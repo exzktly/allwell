@@ -64,7 +64,12 @@ has approved it.
 To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
 plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
 can be planned while the conversion that makes its dataset is still going (after_job). A run that ends as "partial" did
-not measure everything: say what is missing before anything is concluded from it."""
+not measure everything: say what is missing before anything is concluded from it.
+
+Any step can wait for the job that makes its dataset (after_job for a run, after_jobs for the others), and jobs take turns by
+themselves. list_jobs shows what is queued, running and finished, and why a job waits. To do a chain of steps again on other
+files, save it with save_recipe and plan it with plan_recipe. To have work start by itself once a microscope has finished
+writing a folder, use plan_watch. start_recipe and start_watch ask the person first, once for everything they will do."""
 
 
 class Group(BaseModel):
@@ -276,6 +281,12 @@ class ChangeApproval(BaseModel):
     agree: bool = Field(description="Yes, do this.")
 
 
+class WatchApproval(BaseModel):
+    """What the person fills in when asked about work that starts later by itself."""
+
+    agree: bool = Field(description="Yes, watch the folder, and do all of this when it has settled, without asking me again.")
+
+
 class Answer(BaseModel):
     """The worker's answer, whatever it holds, and what this server has to add."""
 
@@ -313,7 +324,11 @@ Analyse = Annotated[RunSettings, Field(description="What the person said about t
 DatasetFolder = Annotated[str | None, Field(
     description="The absolute path of the dataset folder: the one that holds the folder in. Leave out with after_job.")]
 AfterJob = Annotated[str | None, Field(
-    description="In place of path: the job_id of a conversion. The run waits for it and starts only if it ends whole.")]
+    description="In place of path: the job_id of the job that is making the dataset. The run waits for it and starts only if it "
+                "ends whole.")]
+AfterJobs = Annotated[list[str], Field(description=(
+    "The job_id of each job that is still making one of the datasets named here. The work waits for them and starts only if "
+    "they end whole."))]
 RunOn = Annotated[str | None, Field(
     description='Where to run: "this computer", or a name list_run_targets gives. The person decides.')]
 Replace = Annotated[bool, Field(
@@ -325,6 +340,7 @@ NewDataset = Annotated[str | None, Field(description=(
     "The absolute path of the new dataset's folder, outside the others. It need not exist, and must hold no dataset."))]
 InPlace = Annotated[bool, Field(description="Always refused: changing a dataset's raw archives is for the person, in All-Well.")]
 Chosen = Annotated[list[str] | None, Field(description="Those to keep, as plan_subset's answer names them. Left out: all.")]
+RecipeName = Annotated[str, Field(description="The recipe's name, as list_recipes gives it.")]
 JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
@@ -446,7 +462,7 @@ def run_question(plan: dict) -> str:
               f"Channels measured: {', '.join(settings['fluor_tokens'])}",
               f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
     if plan["after_job"]:
-        lines.append(f"Starts when the conversion {plan['after_job']} has ended whole, and not otherwise")
+        lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     replaced = would["replaces_wells"]
@@ -481,9 +497,11 @@ def change_question(plan: dict) -> str:
                 "subset": "copy part of a dataset"}[plan["tool"]]
         lines = [f"An AI agent asks to {does}, as a new dataset.", ""]
         lines += [f"From {s['called']}: {s['path']} ({s['wells']['count']} well(s), {s['timepoints']['count']} timepoint(s))"
-                  for s in plan["sources"]]
+                  + (f", which job {s['made_by_job']} is still making" if s["made_by_job"] else "") for s in plan["sources"]]
+        size = (", as many images as are there then" if would["images"] is None else
+                f", {would['images']} image(s), about {_size(would['about_bytes'])}")
         lines += [f"To: {dest['path']}", *plan["told"],
-                  f"The new dataset: {plan['summary']}, {would['images']} image(s), about {_size(would['about_bytes'])}",
+                  f"The new dataset: {plan['summary']}{size}",
                   f"Its wells: {_some(would['wells']['names'], would['wells']['count'])}"]
         lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
         lines += [f"Differs: {text}" for text in plan["differences"]]
@@ -496,6 +514,43 @@ def change_question(plan: dict) -> str:
     return _form([*lines, *(f"Note: {text}" for text in plan["warnings"]), "", last])
 
 
+def recipe_question(plan: dict) -> str:
+    """What the person reads before a recipe starts: every step as its own question has it, a job called by its step."""
+    asks = {"plan_conversion": approval_question, "plan_run": run_question}
+    number = {step["job_id"]: f"step {n}" for n, step in enumerate(plan["steps"], 1)}
+    parts = [_form([f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
+                    f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."])]
+    for n, step in enumerate(plan["steps"], 1):
+        text = asks.get(step["method"], change_question)(step["plan"])
+        for job_id, called in number.items():
+            text = text.replace(f"job {job_id}", called).replace(job_id, called)
+        parts.append(f"STEP {n} OF {len(number)}. " + text)
+    return "\n\n".join(parts)
+
+
+def watch_question(plan: dict) -> str:
+    """What the person reads before a watch is set up. It is the only time they are asked, so it names all that may follow."""
+    new = "after something in it has changed and then nothing" if plan["waits_for_new_files"] else "when nothing in it"
+    lines = ["An AI agent asks to watch a folder and to start work by itself when the files are there.", "",
+             f"Folder watched: {plan['folder']}",
+             f"Starts {new} has changed for {plan['settled_after_quiet_minutes']:g} minute(s), once"]
+    if plan["gives_up_after_hours"]:
+        lines.append(f"Gives up after {plan['gives_up_after_hours']:g} hour(s)")
+    if plan["recipe"]:
+        lines.append(f"What it does is the recipe {plan['recipe']}")
+    for n, step in enumerate(plan["steps"], 1):
+        lines += ["", f"Step {n}: {step['does']}" + (f" ({step['on']})" if step["on"] else ""), *step["settings"],
+                  f"Writes: {step['writes']}"]
+        if step["runs_on"]:
+            lines.append(f"Runs on: {_place(step['runs_on'])}")
+    lines += ["", "Every other setting is read from the files or is All-Well's default.",
+              f"May read: {', '.join(plan['folders']['reads'])}", f"May write, and only where nothing is yet: "
+              f"{', '.join(plan['folders']['writes'])}",
+              "YOU WILL NOT BE ASKED AGAIN. If anything would be otherwise, or needs an answer, nothing is started.",
+              plan["must_stay_running"], *(f"Note: {text}" for text in plan["warnings"]), "", "The files in the folder are only read."]
+    return _form(lines)
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
@@ -503,7 +558,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         try:
             for name in {"path", "source"} & params.keys():
                 if params[name] is not None:
-                    params[name] = allowed.check(params[name])
+                    # What a job is still making need not be there yet.
+                    params[name] = (allowed.check_new if params.get("after_jobs") else allowed.check)(params[name])
             if "destination" in params:
                 params["destination"] = allowed.check_new(params["destination"])
                 # The images go into this folder of it, which may be there already and be a link.
@@ -860,10 +916,12 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def ask_of_change(method: str, **params) -> dict:
         """A question about work on datasets, once every folder it reads or writes is one this server may use. A plan_id says
         nothing of where, so the folders are the ones the answer names."""
+        for job_id in params.get("after_jobs", ()):
+            await job(job_id)
         try:
             for name in ("dataset1", "dataset2"):
                 if name in params:
-                    params[name] = allowed.check(params[name])
+                    params[name] = (allowed.check_new if params["after_jobs"] else allowed.check)(params[name])
             if params.get("destination", "") is None:
                 params.pop("destination")
             answer = await ask(method, **params)
@@ -879,7 +937,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         gap: Annotated[str | None, Field(description=(
             "The time from dataset 1's last timepoint to dataset 2's first, like 24h, 90m or 1d 6h. Leave it out unless the "
             "person said it."))] = None,
-        in_place: InPlace = False,
+        in_place: InPlace = False, after_jobs: AfterJobs = [],
     ) -> Annotated[CallToolResult, Answer]:
         """Work out joining dataset 2 after dataset 1 in time: the same plate, imaged again later. Writes no dataset.
 
@@ -889,7 +947,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         takes. Tell the person about the differences and warnings.
         """
         return said(await ask_of_change("plan_concatenate", dataset1=dataset1, dataset2=dataset2, destination=destination,
-                                        gap=gap, in_place=in_place))
+                                        gap=gap, in_place=in_place, after_jobs=after_jobs))
 
     @tool
     async def plan_subset(
@@ -903,7 +961,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             "Only for a dataset that is not analysed, when the answer asks for it: what each part of a file name is, like "
             "experiment:channel:well:fov:timepoint."))] = None,
         filename_separator: Annotated[str | None, Field(description="With filename_schema: what parts them. Left out: _")] = None,
-        in_place: InPlace = False,
+        in_place: InPlace = False, after_jobs: AfterJobs = [],
     ) -> Annotated[CallToolResult, Answer]:
         """Work out copying part of a dataset, by wells, timepoints, fields, channels or Z planes, into a new one. Writes no
         dataset.
@@ -915,7 +973,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask_of_change(
             "plan_subset", source=source, destination=destination, wells=wells, timepoints=timepoints, fovs=fovs,
             channels=channels, z_plane_indices=z_plane_indices, filename_schema=filename_schema,
-            filename_separator=filename_separator, in_place=in_place))
+            filename_separator=filename_separator, in_place=in_place, after_jobs=after_jobs))
 
     @tool
     async def plan_merge_plates(
@@ -925,6 +983,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         dataset2_first_well: Annotated[str | None, Field(description=(
             "Where the top left corner of dataset 2's wells goes, like E01; they move together. Leave it out unless the person "
             "said it: every well then keeps its place."))] = None,
+        after_jobs: AfterJobs = [],
     ) -> Annotated[CallToolResult, Answer]:
         """Work out putting the wells of two analysed datasets on one plate, as different samples. Writes no dataset.
 
@@ -933,7 +992,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         start_dataset_change takes. Tell the person about the differences and warnings.
         """
         return said(await ask_of_change("plan_merge_plates", dataset1=dataset1, dataset2=dataset2, destination=destination,
-                                        dataset2_first_well=dataset2_first_well))
+                                        dataset2_first_well=dataset2_first_well, after_jobs=after_jobs))
 
     @tool
     async def plan_repair(path: Folder) -> Annotated[CallToolResult, Answer]:
@@ -1053,7 +1112,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         force: Annotated[bool, Field(description="End the job even if it does not stop when asked. Use only after a "
                                                  "plain stop left it in the state \"stopping\".")] = False,
     ) -> Annotated[CallToolResult, Answer]:
-        """Stop a job. It is asked to finish what it is in the middle of, so that what it has made stays usable.
+        """Stop a job, or take one that waits out of the queue. It is asked to finish what it is in the middle of, so that what it
+        has made stays usable. Jobs that were to follow it do not start.
 
         Answers with its status. "stopping" means it has not stopped yet: look again with job_status. Stop a job only
         when the person wants it stopped.
@@ -1062,6 +1122,196 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("stop_job", job_id=job_id, force=force))
 
     tool(stop_job, STOPS_WORK)
+
+    # ── the queue, recipes and Watch folder ──
+
+    def within(folders: list[str]) -> None:
+        try:
+            for folder in folders:
+                allowed.check_new(folder)
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
+
+    def may_use(folders: list[str]) -> bool:
+        try:
+            within(folders)
+        except ToolError:
+            return False
+        return True
+
+    def only_ours(answer: dict) -> dict:
+        """The list without what lies in folders this server may not use, and how much was left out."""
+        persons = answer["persons_queue"]
+        kept = {**answer, "persons_queue": {**persons, "jobs": [j for j in persons["jobs"] if may_use([*j["reads"], *j["writes"]])]},
+                **{key: [j for j in answer[key] if may_use([j["folder"]])] for key in ("jobs", "ended")}}
+        hidden = sum(len(answer[key]) - len(kept[key]) for key in ("jobs", "ended"))
+        kept["not_shown"] = {"jobs": hidden, "persons_jobs": len(persons["jobs"]) - len(kept["persons_queue"]["jobs"]),
+                             "why": "They are about folders this server may not use."}
+        return kept
+
+    @tool
+    async def list_jobs() -> Annotated[CallToolResult, Answer]:
+        """List the jobs that are queued, running and finished.
+
+        "jobs" are those started through these tools that have not ended, in the order they stand; "stage" says what a waiting
+        one waits for. They begin by themselves, one at a time on this computer and one on remote hosts. "ended" are the
+        latest that have. "persons_queue" is the Job Queue of All-Well itself: it is the person's, and only they can start,
+        change or remove what is in it. Use job_status for one job, move_job to change the order and stop_job to remove one.
+        """
+        return said(only_ours(await ask("list_jobs")))
+
+    async def move_job(
+        job_id: JobId,
+        before: Annotated[str | None, Field(description="The job_id of the waiting job it is put ahead of. Left out: last.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Change when a waiting job gets its turn. Answers with the new order, as list_jobs does.
+
+        Only a job that still waits can be moved, and never ahead of a job whose dataset it takes. Nothing that runs is
+        interrupted.
+        """
+        await job(job_id)
+        if before is not None:
+            await job(before)
+        return said(only_ours(await ask("move_job", job_id=job_id, before=before)))
+
+    tool(move_job, STOPS_WORK)
+
+    @tool
+    async def list_recipes() -> Annotated[CallToolResult, Answer]:
+        """List the recipes: chains of steps saved to be used again on other files, by the person in All-Well or by save_recipe.
+
+        Look at one with read_recipe before you suggest it.
+        """
+        return said(await ask("list_recipes"))
+
+    @tool
+    async def read_recipe(name: RecipeName) -> Annotated[CallToolResult, Answer]:
+        """Say what a recipe does: each step with all its settings, and the notes on what saving left out.
+
+        "fixed_paths" are places it uses whatever it is applied to.
+        """
+        answer = await ask("read_recipe", name=name)
+        if not may_use(answer["fixed_paths"]):
+            raise ToolError(f"The recipe {name} names folders that this server may not use. Only the person can allow them.")
+        return said(answer)
+
+    async def save_recipe(
+        name: Annotated[str, Field(description="A name for it. A recipe saved here before under this name is replaced.")],
+        job_id: Annotated[str, Field(description="Any job of the chain. The whole chain is saved.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Save a chain of jobs as a recipe, to do the same with other files.
+
+        What belonged to that one acquisition is left out, and "notes" says what. The chain must begin with one job, and each
+        new folder must be named after its input. Then use plan_recipe. The person's own recipes are never changed.
+        """
+        await job(job_id)
+        return said(await ask("save_recipe", name=name, job_id=job_id))
+
+    tool(save_recipe, CHANGES_SAVED)
+
+    def within_the_allowed_steps(plan: dict) -> dict:
+        """*plan*, a recipe's, unless one of its steps reads or writes outside: a recipe can name any folder."""
+        for step in plan["steps"]:
+            answer, method = step["plan"], step["method"]
+            if method == "plan_run":
+                within_the_allowed(answer)
+                continue
+            dest = answer["destination"]["path"]
+            folders = ([answer["source"]["path"], dest, f"{dest}/in"] if method == "plan_conversion" else
+                       [*answer["folders"]["reads"], *answer["folders"]["writes"]])
+            within(folders)
+        return plan
+    @tool
+    async def plan_recipe(
+        name: RecipeName,
+        source: Annotated[str, Field(description="The absolute path of the file or folder to apply it to.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Work out what a recipe would do with a file or folder. Writes no dataset.
+
+        "steps" holds the plan of every step, as plan_conversion, plan_run and the others give it. If needs_an_answer is not
+        empty the recipe cannot be used as it is: put the questions to the person and plan the steps one by one. Otherwise
+        plan_id is what start_recipe takes. Tell the person about each step's warnings.
+        """
+        return said(within_the_allowed_steps(await ask("plan_recipe", name=name, source=source)))
+
+    async def ask_about_the_recipe(ctx: Context, plan_id: str) -> Elicit[ChangeApproval]:
+        must_be_able_to_ask(ctx, "use the recipe in All-Well themselves, on the Job Queue page")
+        plan = within_the_allowed_steps(await ask("start_recipe", plan_id=plan_id, approved=False))
+        return Elicit(recipe_question(plan), ChangeApproval)
+
+    async def start_recipe(
+        plan_id: Annotated[str, Field(description="The plan_id plan_recipe answered with.")], *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Start every step of a recipe, as plan_recipe planned them. Writes files.
+
+        The person is asked once, in their own client, and sees every step in full. Only that answer counts: telling this
+        tool that they agreed is not approval. Each step is a job of its own that waits for the one before; if one fails or is
+        stopped, those after it do not start. Follow them with list_jobs. Raw images are only read.
+        """
+        must_be_approved(approval, "agree", "recipe")
+        return said(await ask("start_recipe", plan_id=plan_id, approved=True))
+
+    start_recipe.__annotations__["approval"] = Annotated[
+        ElicitationResult[ChangeApproval], Resolve(ask_about_the_recipe)]
+    tool(start_recipe, STARTS_WRITING)
+
+    async def ask_of_watch(method: str, **params) -> dict:
+        answer = await ask(method, **params)
+        within([*answer["folders"]["reads"], *answer["folders"]["writes"]])
+        return answer
+
+    @tool
+    async def plan_watch(
+        folder: Annotated[str, Field(description="The absolute path of the folder the files arrive in. It need not exist yet.")],
+        recipe: Annotated[str | None, Field(description=(
+            "The recipe to apply to the folder, in place of destination, convert and analyse."))] = None,
+        destination: Annotated[str | None, Field(description=(
+            "The absolute path of the dataset folder to make, outside the watched folder. It must be new or empty."))] = None,
+        convert: Settings = ConversionSettings(),
+        analyse: Annotated[RunSettings | None, Field(description=(
+            "Analyse the new dataset too, with what the person said about that. Left out: convert only."))] = None,
+        run_on: RunOn = None,
+        quiet_minutes: Annotated[float | None, Field(description=(
+            "How long nothing in the folder may have changed before the work starts. It must be longer than the longest pause "
+            "between two timepoints. Left out: what the recipe says, or 5."))] = None,
+        require_change: Annotated[bool | None, Field(description=(
+            "Wait for new files even if some are there now. false when the files may be complete already. Left out: true."))] = None,
+        give_up_hours: Annotated[float | None, Field(description="End the watch after this long. Left out: never.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Work out waiting for an acquisition to finish and then converting, and analysing, its files. Starts nothing.
+
+        Nobody is asked when the files are there, so settle everything now: put needs_an_answer to the person and call this
+        again with the answers. Ask them how long the pauses between timepoints are. Tell them what must_stay_running says.
+        Otherwise plan_id is what start_watch takes. A watch works once.
+        """
+        if destination is not None:
+            within([destination, f"{destination}/in"])
+        within([folder])
+        return said(await ask_of_watch(
+            "plan_watch", folder=folder, recipe=recipe, convert=convert.model_dump(), run_on=run_on,
+            analyse=None if analyse is None else analyse.model_dump(), quiet_minutes=quiet_minutes,
+            require_change=require_change, give_up_hours=give_up_hours,
+            **({} if destination is None else {"destination": destination})))
+
+    async def ask_about_the_watch(ctx: Context, plan_id: str) -> Elicit[WatchApproval]:
+        must_be_able_to_ask(ctx, "set the watch up in All-Well themselves, on the Watch folder page")
+        return Elicit(watch_question(await ask_of_watch("start_watch", plan_id=plan_id, approved=False)), WatchApproval)
+
+    async def start_watch(
+        plan_id: Annotated[str, Field(description="The plan_id plan_watch answered with.")], *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Watch the folder, and do what plan_watch planned once it has settled.
+
+        The person is asked now, in their own client, and not again: they see the folder, every step, where it may write and
+        where it runs. Only that answer counts: telling this tool that they agreed is not approval. The answer carries a job_id.
+        Tell the person what must_stay_running says. Ask job_status for how it goes: when it is "done", its result names the
+        jobs it started; when it "failed", the error says why nothing was started. End a watch with stop_job.
+        """
+        must_be_approved(approval, "agree", "watch")
+        return said(await ask("start_watch", plan_id=plan_id, approved=True))
+
+    start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(ask_about_the_watch)]
+    tool(start_watch, STARTS_WRITING)
 
     @tool
     async def read_plate_map(

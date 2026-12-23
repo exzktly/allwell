@@ -316,6 +316,8 @@ class PlanConcatenate:
     destination: str | None = None
     gap: str | None = None
     in_place: bool = False
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -334,6 +336,8 @@ class PlanSubset:
     filename_schema: str | None = None
     filename_separator: str | None = None
     in_place: bool = False
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -347,6 +351,8 @@ class PlanMergePlates:
     dataset2: str
     destination: str
     dataset2_first_well: str | None = None
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -404,7 +410,7 @@ class RunSettings:
 class PlanRun:
     """What analysing a dataset would do. Writes nothing in it.
 
-    The dataset is *path*, or what the conversion job *after_job* makes. *run_on* is a saved connection's name or
+    The dataset is *path*, or what the job *after_job* makes. *run_on* is a saved connection's name or
     ``this computer``. *replace* analyses wells again whose results are there and finished.
     """
 
@@ -446,6 +452,82 @@ class StopJob:
 
     job_id: str
     force: bool = False
+
+
+@dataclass(frozen=True)
+class ListJobs:
+    """The agent's own jobs, in the order they stand, and the person's Job Queue, which is only read."""
+
+
+@dataclass(frozen=True)
+class MoveJob:
+    """Put a job that waits ahead of *before*, or last."""
+
+    job_id: str
+    before: str | None = None
+
+
+@dataclass(frozen=True)
+class ListRecipes:
+    """The recipes the person saved in All-Well, and those the agent saved."""
+
+
+@dataclass(frozen=True)
+class ReadRecipe:
+    name: str
+
+
+@dataclass(frozen=True)
+class SaveRecipe:
+    """Keep the chain *job_id* belongs to as a recipe of the agent's own."""
+
+    name: str
+    job_id: str
+
+
+@dataclass(frozen=True)
+class PlanRecipe:
+    """What the recipe would do with *source*, the file or folder it is applied to."""
+
+    name: str
+    source: str
+
+
+@dataclass(frozen=True)
+class StartRecipe:
+    """Begin every step, as :class:`PlanRecipe` planned them. Without *approved* it answers with the checked plan."""
+
+    plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class PlanWatch:
+    """Wait until *folder* stops changing, and then do what is said here to it, once.
+
+    That is *recipe*, or a conversion into *destination* and, with *analyse*, a run on what it makes. How to watch is what
+    the recipe says, or else the Watch folder page's own, where it is left out."""
+
+    folder: str
+    recipe: str | None = None
+    destination: str | None = None
+    convert: ConversionSettings = field(default_factory=ConversionSettings)
+    analyse: RunSettings | None = None
+    run_on: str | None = None
+    #: No file may have changed for this long.
+    quiet_minutes: float | None = None
+    #: What is in the folder now is not taken for the acquisition that is waited for.
+    require_change: bool | None = None
+    #: ``None`` waits for as long as it takes.
+    give_up_hours: float | None = None
+
+
+@dataclass(frozen=True)
+class StartWatch:
+    """Begin the watch, as :class:`PlanWatch` planned it. *approved* covers what it will start. Without it, the checked plan."""
+
+    plan_id: str
+    approved: bool = False
 
 
 @dataclass(frozen=True)
@@ -583,6 +665,15 @@ METHODS: dict[str, type] = {
     "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
+    "list_jobs": ListJobs,
+    "move_job": MoveJob,
+    "list_recipes": ListRecipes,
+    "read_recipe": ReadRecipe,
+    "save_recipe": SaveRecipe,
+    "plan_recipe": PlanRecipe,
+    "start_recipe": StartRecipe,
+    "plan_watch": PlanWatch,
+    "start_watch": StartWatch,
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
     "save_groups": SaveGroups,

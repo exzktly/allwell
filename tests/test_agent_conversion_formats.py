@@ -756,7 +756,7 @@ def test_a_run_is_planned_on_the_conversion_and_again_on_its_dataset(tmp_path, k
     monkeypatch.setattr(jobs, "start", lambda *_a, **k: begun.append(k) or {})
     C.start(_start(source, dest, _plan(source, dest, **settings)["plan_id"], **settings))
     monkeypatch.setattr(jobs, "asked", lambda _id: {
-        "kind": "conversion", "writes": str(dest), "makes": json.loads(json.dumps(begun[0]["makes"]))})
+        "title": "t", "writes": str(dest), "makes": json.loads(json.dumps(begun[0]["makes"]))})
     state = {"state": jobs.DONE, "result": {"shortfall": None}}
     monkeypatch.setattr(jobs, "state", lambda _id: state["state"])
     monkeypatch.setattr(jobs, "status", lambda _id: state)
@@ -781,7 +781,7 @@ def test_a_run_reads_the_names_as_the_conversion_was_told_to(tmp_path, monkeypat
     monkeypatch.setattr(jobs, "start", lambda *_a, **k: begun.append(k) or {})
     C.start(_start(source, dest, _plan(source, dest, **settings)["plan_id"], **settings))
     assert (begun[0]["makes"]["schema"], begun[0]["makes"]["separator"]) == ("channel:well:timepoint:fov", "-")
-    monkeypatch.setattr(jobs, "asked", lambda _id: {"kind": "conversion", "writes": str(dest), "makes": begun[0]["makes"]})
+    monkeypatch.setattr(jobs, "asked", lambda _id: {"title": "t", "writes": str(dest), "makes": begun[0]["makes"]})
     state = {"state": next(iter(jobs.LIVE)), "result": {"shortfall": None}}
     monkeypatch.setattr(jobs, "state", lambda _id: state["state"])
     monkeypatch.setattr(jobs, "status", lambda _id: state)

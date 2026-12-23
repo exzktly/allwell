@@ -133,7 +133,7 @@ def _through_the_worker(tmp_path, method, **params) -> tuple[dict, dict]:
     with AgentProcess(tmp_path) as worker:
         plan = worker.ask(method, **params)["result"]
         shown = worker.ask("start_dataset_change", plan_id=plan["plan_id"])["result"]
-        assert shown["plan_id"] == plan["plan_id"] and "job_id" not in shown and not jobs._all()
+        assert shown["plan_id"] == plan["plan_id"] and "job_id" not in shown and not jobs.every()
         begun = worker.ask("start_dataset_change", plan_id=plan["plan_id"], approved=True)["result"]
         deadline = time.monotonic() + 60
         while (got := worker.ask("job_status", job_id=begun["job_id"])["result"])["state"] in jobs.LIVE:
@@ -507,7 +507,7 @@ def test_a_plan_is_refused_once_anything_it_stands_for_changed(tmp_path):
                lambda: A.start(P.StartDatasetChange(plan["plan_id"])), lambda: _run(tmp_path, plan)):
         with pytest.raises(P.Refused, match="A01.zip was changed.*Call plan_concatenate again"):
             do()
-    assert not new.exists() and not jobs._all()
+    assert not new.exists() and not jobs.every()
     plan = _join(one, two, new, gap="2h")
     _raw(new)
     with pytest.raises(P.Refused, match="already has files"):

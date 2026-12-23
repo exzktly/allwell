@@ -13,35 +13,45 @@ worked out again from what was kept, against the disk as it is then, and once mo
 **A copy that ends early leaves nothing that looks like a dataset.** The tools leave what they had copied, for a rerun to
 clear; half a raw plate is then a folder of whole archives, which any reader takes for a small plate. So the job clears it
 (:meth:`Copy.clean_up`). One that is killed cannot, and the tool's own marker is what ``agent/unfinished.py`` goes by.
+
+**A source can be a dataset another job is still making** (``after_jobs``). The tool's planner then reads a stand-in of what
+that job promised (``core/stand_in.py``), and the plan's id stands for what was read there, for the settings and for every
+warning. The job works all of it out again from the real files, and does nothing when they give anything else, or a warning
+the person was not shown.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import shutil
+import tempfile
 import zipfile
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar
 
-from agent import jobs, open_windows, plans
+from agent import jobs, links, open_windows, plans
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import Refused
 from agent.unfinished import refuse_unfinished_source
 from datasets.core.agent_conversion import can_be_made, plain
+from datasets.core import stand_in
 from datasets.core.containers import clear_destination
 from datasets.core.dataset_paths import (
     DatasetPaths,
+    collect_input_image_stems,
+    dataset_depth,
     dataset_wells,
     in_containers,
     named_in_problem,
     refuse_unfinished_append,
     z_summary,
 )
-from util.acquisition_record import AcquisitionRecordError, dataset_pixel_size_um, read_record, scales_differ
+from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError, dataset_pixel_size_um, read_record, scales_differ
 from util.aw_safe import swallowed
 from util.image_exts import is_run_input_member
+from util.well_token import canonical_well_label
 
 #: The folders of ``out`` whose files the tools carry. The rest of its folders are caches and logs.
 _CARRIED_FOLDERS = ("nanowells", "tracks")
@@ -120,12 +130,14 @@ def listed(names) -> str:
 
 @dataclasses.dataclass
 class Source:
-    """One dataset that is read, as an answer describes it."""
+    """One dataset that is read, as an answer describes it. *made_by* is the job that has still to make it: *root* is then its
+    stand-in, whose names are right and whose images are not there."""
 
     called: str
     root: Path
     info: dict
     analysed: bool
+    made_by: str | None = None
 
     def __post_init__(self) -> None:
         containers = in_containers(paths_of(self.root))
@@ -137,9 +149,28 @@ class Source:
         self.pixel_size_um = pixel_size_um(self.root)
 
     def answer(self) -> dict:
-        return {"called": self.called, "path": str(self.root), "analysed": self.analysed, "wells": plans.named(self.wells),
-                "timepoints": plans.named(self.timepoints), "channels": self.channels, "images": self.images,
-                "pixel_size_um": self.pixel_size_um, "z": z_summary(paths_of(self.root), self.info) or None}
+        return {"called": self.called, "path": str(self.root), "analysed": self.analysed, "made_by_job": self.made_by,
+                "wells": plans.named(self.wells), "timepoints": plans.named(self.timepoints), "channels": self.channels,
+                "images": None if self.made_by else self.images, "pixel_size_um": self.pixel_size_um,
+                "z": z_summary(paths_of(self.root), self.info) or None}
+
+    def found(self, promised: dict) -> dict:
+        """What a plan made before the dataset was there has to find when it is, under the names its answer uses."""
+        said = {"wells": self.wells, "timepoints": links.held_to(promised, self.timepoints),
+                "channels": sorted(self.channels), "pixel size in µm": self.pixel_size_um and round(self.pixel_size_um, 6),
+                "planes of each Z stack": dataset_depth(paths_of(self.root))[0] or 1, "analysed": self.analysed}
+        return {f"{self.called}'s {name}": value for name, value in said.items()}
+
+    def named(self, slot: str) -> dict[str, set[str]]:
+        """By well, what stands at *slot* (``fov``, ``channel``) in its images' names, spelled as they are."""
+        at, well_at = self.info[f"{slot}_index"], self.info["well_index"]
+        out: dict[str, set[str]] = {well: set() for well in self.wells}
+        for stem in collect_input_image_stems(self.root / "in"):
+            parts = stem.split(self.info["separator"])
+            well = canonical_well_label(parts[well_at]) if len(parts) == len(self.info["schema_fields"]) else None
+            if well in out and at >= 0:
+                out[well].add(parts[at])
+        return out
 
 
 def differences(first: Source, second: Source, *axes: str) -> list[str]:
@@ -194,6 +225,13 @@ class Change(ABC):
     @abstractmethod
     def carry_out(self, job: Job) -> dict: ...
 
+    #: The jobs that make a dataset this one reads.
+    after: tuple[str, ...] = ()
+
+    def promise(self) -> dict | None:
+        """What the dataset will hold, for a step that follows this one, where that is known (``agent/links.py``)."""
+        return None
+
     def identity(self, files: list[Path], settings: dict) -> dict:
         return {"work": "dataset change", "tool": self.TOOL, "request": plain(self.request), "settings": settings,
                 "files": plans.identities(files)}
@@ -235,6 +273,10 @@ class Copy(Change):
         self.differ: list[str] = []
         self.leftovers: list[str] = []
         self.dest: Path
+        #: The job that makes a source, by the source's folder.
+        self.links: dict[Path, links.Link] = {}
+        self._stand_ins: tempfile.TemporaryDirectory | None = None
+        self._read_at: dict[Path, Path] = {}
 
     # what a tool says of itself
 
@@ -255,6 +297,17 @@ class Copy(Change):
         """The wells and the timepoints of the new dataset."""
 
     @abstractmethod
+    def fields_of(self, well: str) -> set[str]:
+        """The fields *well* of the new dataset gets."""
+
+    def kept_channels(self) -> list[str]:
+        """The new dataset's channels, spelled as its file names do."""
+        return sorted({c for source in self.sources for found in source.named("channel").values() for c in found})
+
+    def kept_planes(self) -> int:
+        return max(dataset_depth(paths_of(source.root))[0] or 1 for source in self.sources)
+
+    @abstractmethod
     def size(self) -> tuple[int, int]:
         """The images it gets, and about how many bytes it takes."""
 
@@ -268,7 +321,7 @@ class Copy(Change):
 
     def bytes_read(self) -> int:
         """What the sources take, which is about what a copy of all of both takes."""
-        return sum(p.stat().st_size for root in self.reads for p in files_of(root))
+        return sum(p.stat().st_size for root in self.reads for p in files_of(self.at(root)))
 
     def left_out(self) -> list[dict]:
         return []
@@ -288,7 +341,14 @@ class Copy(Change):
         if request.destination is None:
             raise Refused("Give a destination: the folder of the new dataset.")
         self.dest = self.writes = plans.absolute(request.destination, "destination")
+        self._follow_the_jobs()
+        for root in self.waiting:
+            if self.dest == root or root in self.dest.parents or self.dest in root.parents:
+                raise Refused(f"The destination {self.dest} and the dataset {root}, which is still being made, lie in one "
+                              "another. Choose a folder outside every dataset that is read.")
         for root in self.reads:
+            if root in self.waiting:
+                continue
             if not root.is_dir():
                 raise Refused(f"{root} is not a folder.")
             refuse_unfinished_source(root)
@@ -299,17 +359,82 @@ class Copy(Change):
         if problem:
             raise Refused(f"{self.dest}: {problem}")
         can_be_made(self.dest)
+        if self.links and self.dest.is_dir() and any(self.dest.iterdir()):
+            raise Refused(f"{self.dest} is not empty. What waits for another job writes only into a new or empty folder, since "
+                          "nobody sees what is there when it begins.")
         try:
             self.make_the_plan()
-        except self.ERRORS as exc:
-            raise Refused(str(exc)) from exc
+        except (*self.ERRORS, Refused) as exc:
+            raise Refused(self._by_its_name(str(exc))) from exc
+        for source in self.sources:
+            source.made_by = next((self.links[root].job_id for root in self.waiting if self.at(root) == source.root), None)
         if self.plan is not None and self.plan.dest_is_restart:
             self.leftovers = sorted(str(p.relative_to(self.dest)) for name in ("in", "out")
                                     for p in (self.dest / name).rglob("*") if p.is_file())
 
+    # a source that another job makes
+
+    @property
+    def waiting(self) -> list[Path]:
+        """The sources that are not there yet."""
+        return [root for root, link in self.links.items() if link.waiting]
+
+    def _follow_the_jobs(self) -> None:
+        for job_id in self.request.after_jobs:
+            link = links.follow(job_id)
+            if link.folder not in self.reads:
+                raise Refused(f"Job {job_id} makes {link.folder}, which is not one of the datasets named here. Leave it out of "
+                              "after_jobs, or name that folder.")
+            self.links[link.folder] = link
+        self.after = tuple(self.request.after_jobs)
+        for number, root in enumerate(self.waiting):
+            self._stand_ins = self._stand_ins or tempfile.TemporaryDirectory(prefix="aw_planned_", ignore_cleanup_errors=True)
+            self._read_at[root] = Path(self._stand_ins.name) / str(number) / root.name
+            stand_in.make(self._read_at[root], self.links[root].makes)
+
+    def at(self, root: Path) -> Path:
+        """Where the source *root* is read: there, or at its stand-in while it is still being made."""
+        return self._read_at.get(root, root)
+
+    def _by_its_name(self, text: str) -> str:
+        for root, place in self._read_at.items():
+            text = text.replace(str(place), str(root))
+        return text
+
+    def promise(self) -> dict | None:
+        """What this job's own dataset will hold, for the step that follows it. ``None`` where that is not known: the source
+        gives no layout of its file names, or holds nanowell results, whose fit is judged from the tables themselves."""
+        info = next((s.info for s in self.sources if s.analysed), None)
+        first = self.sources[0].info
+        if not first.get("schema") or any("nanowell" in s.info for s in self.sources):
+            return None
+        wells, timepoints = self.makes()
+        sizes = {s.pixel_size_um for s in self.sources}
+        return links.makes(
+            self.dest, wells={well: max(1, len(self.fields_of(well))) for well in wells}, channels=self.kept_channels(),
+            timepoints=timepoints, z_planes=self.kept_planes(), pixel_size_um=sizes.pop() if len(sizes) == 1 else None,
+            schema=first["schema"], separator=first["separator"],
+            recorded=all((s.root / "in" / RECORD_FILENAME).is_file() for s in self.sources),
+            analysed=wells if info is not None else None, info=self.plan.merged_info if info is not None else None,
+            names_timepoints=self._names_timepoints())
+
+    def _names_timepoints(self) -> bool:
+        """Every timepoint is known by name, those of a dataset still to be made too."""
+        return all(link.makes.get("names_timepoints", True) for link in self.links.values())
+
     def record(self) -> dict:
-        return {**self.identity([p for root in self.reads for p in files_of(root)], self.settings()),
-                "destination": str(self.dest), "clears": plans.identities([self.dest / name for name in self.leftovers])}
+        there = [root for root in self.reads if root not in self.links]
+        record = {**self.identity([p for root in there for p in files_of(root)], self.settings()),
+                  "destination": str(self.dest), "clears": plans.identities([self.dest / name for name in self.leftovers])}
+        if self.links:
+            followed = {self.at(root) for root in self.links}
+            makes = {self.at(root): link.makes for root, link in self.links.items()}
+            record["found"] = {k: v for s in self.sources if s.root in followed for k, v in s.found(makes[s.root]).items()}
+            wells, timepoints = self.makes()
+            record["found"] |= {"the new dataset's wells": wells, "the new dataset's timepoints": links.held_to(
+                {"names_timepoints": self._names_timepoints()}, timepoints)}
+            record["said"] = sorted(self._by_its_name(text) for text in (*self.notes(), *self.differ) if text)
+        return record
 
     def title(self) -> str:
         return f"{self.NAME}: {' and '.join(r.name for r in self.reads)} into {self.dest.name}"
@@ -319,28 +444,34 @@ class Copy(Change):
         wells, timepoints = self.makes() if settled else ([], [])
         would, said = None, [*(self.notes() if settled else [])]
         if settled:
-            images, size = self.size()
+            images, size = (None, None) if self.waiting else self.size()
             free = shutil.disk_usage(next(p for p in (self.dest, *self.dest.parents) if p.exists())).free
             would = {"wells": plans.named(wells), "timepoints": plans.named(timepoints), "images": images, "about_bytes": size,
                      "free_bytes": free, "clears_leftovers": plans.named(self.leftovers), "keeps": [], "replaces": []}
-            if size > free:
+            if size is None:
+                names = ", ".join(self.links[root].job_id for root in self.waiting)
+                said.append(f"This waits for {names} and starts only if that ends whole. Everything here is worked out again from "
+                            "the real files then, and nothing is done if they give anything else.")
+            elif size > free:
                 said.append("There is not enough free space at the destination for this.")
+        said += [text for link in self.links.values() if link.waiting for text in links.warning(link.makes)]
         said += open_windows.warnings(self.dest, self.dest / "out")
         holds = sorted(p.name for p in self.dest.iterdir()) if self.dest.is_dir() else []
         return {
             "plan_id": self.plan_id(), "needs_an_answer": self.questions, "tool": self.TOOL,
-            "sources": [s.answer() for s in self.sources], "differences": self.differ,
+            "sources": [{**s.answer(), "path": self._by_its_name(str(s.root))} for s in self.sources],
+            "differences": self.differ, "after_jobs": list(self.request.after_jobs),
             "settings": self.settings() if settled else None, "told": self.told() if settled else [],
             "summary": f"{len(wells)} well(s) at {len(timepoints)} timepoint(s)" if settled else None,
             "left_out": self.left_out() if settled else [], "not_offered": self.not_offered(),
             "destination": {"path": str(self.dest), "exists": self.dest.exists(), "holds": plans.named(holds)},
             "would_write": would, "next": self.next_step() if settled else None, "folders": self.folders(),
-            "warnings": [text for text in said if text]}
+            "warnings": [self._by_its_name(text) for text in said if text]}
 
     def carry_out(self, job: Job) -> dict:
         wells, _timepoints = self.makes()
         there_before = self.dest.exists()
-        planned = self.record()["files"]
+        planned = plans.identities([p for root in self.reads for p in files_of(root)])
         ended: dict[str, str] = {}
         job.progress(stage="Copying", done=0, total=len(wells), unit="wells")
 

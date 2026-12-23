@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent import jobs, plans
+from agent import app_jobs, jobs, plans
 from agent.job_process import Job
 from agent.protocol import (
     METHODS,
@@ -37,19 +37,29 @@ def _work_out(tool: str, request: Any, *, running: bool = False) -> Change:
     return worked
 
 
-def plan(request: PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair) -> dict:
-    """What *request* would do. Nothing is written but the note of what this plan's id stands for."""
+def plan_with_promise(request: PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair) -> tuple[dict, dict | None]:
+    """What *request* would do, and what the dataset will hold for a step that follows. Nothing is written but the note of
+    what this plan's id stands for."""
     (tool,) = (name for name, c in CHANGES.items() if METHODS[c.PLAN_METHOD] is type(request))
     worked = _work_out(tool, request)
     answer = worked.answer()
-    if answer["plan_id"] is not None:
-        plans.remember(worked.record())
-    return answer
+    if answer["plan_id"] is None:
+        return answer, None
+    plans.remember(worked.record())
+    return answer, worked.promise()
+
+
+def plan(request: PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair) -> dict:
+    """What *request* would do."""
+    return plan_with_promise(request)[0]
 
 
 def _what_changed(was: dict, now: dict) -> str:
     said = plans.settings_changed(was["settings"], now["settings"]) + plans.files_changed(was["files"], now["files"])
     cleared = plans.files_changed(was.get("clears", {}), now.get("clears", {}))
+    said += plans.settings_changed(was.get("found", {}), now.get("found", {}))
+    said += [f"All-Well now says what the person was not shown: {text}" for text in now.get("said", [])
+             if text not in was.get("said", [])]
     return "; ".join([*said, *(f"in the destination, {line}" for line in cleared)])
 
 
@@ -59,22 +69,29 @@ def _again(plan_id: str, *, running: bool = False) -> Change:
     method = CHANGES[was["tool"]].PLAN_METHOD
     worked = _work_out(was["tool"], read_params(METHODS[method], was["request"]), running=running)
     # What settled a question before, such as an acquisition record, can be gone since.
-    changed = "it now needs an answer from the person" if worked.questions else (
-        "" if worked.plan_id() == plan_id else _what_changed(was, worked.record()))
+    if worked.questions:
+        changed = "it now needs an answer from the person"
+    else:
+        now = worked.record()
+        if "said" in was and set(now["said"]) <= set(was["said"]):
+            now["said"] = was["said"]       # a warning that has gone by itself changes nothing the person agreed to
+        changed = "" if plans.plan_id(now) == plan_id else _what_changed(was, now)
     if changed:
         raise Refused(f"What would be done is not what was planned: {changed}. Call {method} again and show the person the "
                       "new plan.")
     return worked
 
 
-def start(request: StartDatasetChange) -> dict:
-    """Begin what the plan says, as a job. Without the person's approval, the checked plan and no job."""
+def start(request: StartDatasetChange, job_id: str | None = None) -> dict:
+    """Begin what the plan says, as a job, which may have to be *job_id*. Without the person's approval, the checked plan and
+    no job."""
     worked = _again(request.plan_id)
     worked.before_starting()
     if not request.approved:
         return worked.answer()
     return jobs.start("dataset-change", {"plan_id": request.plan_id}, title=worked.title(), writes=worked.writes,
-                      if_it_stops=worked.IF_IT_STOPS)
+                      reads=worked.reads, after=worked.after, makes=worked.promise(), if_it_stops=worked.IF_IT_STOPS,
+                      app_job=app_jobs.of_change(worked.TOOL, worked.request), job_id=job_id)
 
 
 def run(instructions: dict, job: Job) -> dict:

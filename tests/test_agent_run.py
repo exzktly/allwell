@@ -11,6 +11,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -23,9 +24,11 @@ from agent import jobs, plans
 from agent import protocol as P
 from agent.job_process import Failed, Job, Short, Stopped
 from analyze import agent_run as R
+from pipeline.converter_record import TileSource, build_record
 from tests._agent_worker import AgentProcess
 from tests._czi_fixture import plate_metadata_xml, plate_tiles, write_czi
 from tests._standin_remote import _blobs_tif, field_plate
+from util.acquisition_record import write_record
 
 SETTINGS = {"plate": "ordinary", "segmentation_method": "classical_threshold"}
 WELLS = ("A01", "A02", "B01")
@@ -354,7 +357,7 @@ def test_only_an_approved_start_begins_a_job(plate, begun):
     assert begun == []
     R.start(_request(plate, planned["plan_id"]))
     (args, how), = begun
-    assert args[0] == "run" and how["writes"] == plate / "out" and how["after"] is None
+    assert args[0] == "run" and how["writes"] == plate / "out" and how["after"] == [] and how["reads"] == [plate / "in"]
     assert how["title"] == "Analyse 1 well of plate"
 
 
@@ -524,7 +527,8 @@ def test_a_wells_transfer_is_told_in_words(tmp_path):
 # ── after a conversion ──────────────────────────────────────────────────────
 
 MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,
-         "pixel_size_um": 0.65, "schema": "experiment:channel:well:fov:timepoint", "separator": "_"}
+         "pixel_size_um": None, "schema": "experiment:channel:well:fov:timepoint", "separator": "_", "recorded": False,
+         "analysed": [], "info": {}}
 
 
 def _conversion(plate, *, alive=True, **result) -> tuple[str, subprocess.Popen]:
@@ -534,9 +538,9 @@ def _conversion(plate, *, alive=True, **result) -> tuple[str, subprocess.Popen]:
     folder = jobs.jobs_dir() / "conversion-1"
     folder.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen(["sleep", "60" if alive else "0"])
-    files = {"job": {"kind": "conversion", "title": "t", "writes": str(plate), "if_it_stops": "Again.", "makes": MAKES,
-                     "created": time.time(), "started_at": "then", "instructions": {}},
-             "process": {"pid": process.pid, "started": process_started(process.pid)}}
+    files = {"job": {"kind": "conversion", "title": "t", "writes": str(plate), "if_it_stops": "Again.", "lane": "local",
+                     "makes": {**MAKES, "folder": str(plate)}, "reads": [], "after": [], "created": time.time(), "started_at": "then", "instructions": {}},
+             "process": {"pid": process.pid, "started": process_started(process.pid)}, "began": {}}
     if result:
         files["result"] = {"ended_at": "now", **result}
     for name, value in files.items():
@@ -587,24 +591,28 @@ def test_a_window_with_the_dataset_open_is_told_before_the_run_and_does_not_stop
     assert result["wells_measured"] == list(WELLS)
 
 
-def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(converting, tmp_path):
+def _as_a_job(request, monkeypatch, meanwhile=lambda: None) -> dict:
+    """What becomes of the approved *request*, through the job's own process code: *meanwhile* happens while it waits."""
+    from types import SimpleNamespace
+
+    from agent import job_process, turns
+
+    monkeypatch.setattr(jobs, "_launch", lambda _folder: SimpleNamespace(poll=lambda: 0))
+    job_id = R.start(request)["job_id"]
+    waited = []
+    monkeypatch.setattr(turns.time, "sleep", lambda _s: waited or (waited.append(1), meanwhile()))
+    job_process.main(jobs.jobs_dir() / job_id)
+    return jobs.status(job_id) | {"waited": bool(waited)}
+
+
+def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(converting, monkeypatch):
     dest, job_id, end = converting
     planned = _plan(dest, after_job=job_id)
     assert planned["found"]["wells"] == list(WELLS) and planned["after_job"] == job_id
-    assert any("still being converted" in text for text in planned["warnings"])
-
-    class _Waits(Job):
-        looks = 0
-
-        def stop_asked(self):
-            self.looks += 1
-            if self.looks == 3:
-                assert not dest.exists()
-                end()
-            return False
-
-    result = R.run(dataclasses.asdict(_request(dest, planned["plan_id"], after_job=job_id)), _Waits(tmp_path))
-    assert result["wells_measured"] == list(WELLS)
+    assert any("still being made" in text for text in planned["warnings"])
+    ended = _as_a_job(_request(dest, planned["plan_id"], after_job=job_id), monkeypatch, end)
+    assert ended["state"] == "done" and ended["waited"] and ended["after"] == [job_id], ended
+    assert ended["result"]["wells_measured"] == list(WELLS)
 
 
 def test_a_run_is_planned_while_the_conversion_renames_an_archive(converting, monkeypatch):
@@ -631,57 +639,64 @@ def test_a_start_after_the_conversion_ended_is_still_the_one_planned(converting,
     dest, job_id, end = converting
     plan_id = _plan(dest, after_job=job_id)["plan_id"]
     R.start(_request(dest, plan_id, after_job=job_id))
-    assert begun[-1][1]["after"] == job_id, "it writes inside the folder the conversion is writing"
+    assert begun[-1][1]["after"] == [job_id], "it writes inside the folder the conversion is writing"
     end()
     R.start(_request(dest, plan_id, after_job=job_id))
-    assert begun[-1][1]["after"] is None
+    assert begun[-1][1]["after"] == [job_id]
 
 
 @pytest.mark.parametrize("how, says", [
-    ({"shortfall": {"images_missing": {"A01": 3}}}, "ended short of some images"),
-    ({"state": "stopped"}, "did not finish .stopped."),
-    ({"state": "failed", "error": "The disk is full."}, "did not finish .failed.*The disk is full"),
+    ({"shortfall": {"images_missing": {"A01": 3}}}, "ended short of what it was asked for"),
+    ({"state": "stopped"}, 'did not finish: it is "stopped"'),
+    ({"state": "failed", "error": "The disk is full."}, 'did not finish: it is "failed".*The disk is full'),
 ])
-def test_a_conversion_that_did_not_end_whole_is_not_followed(converting, tmp_path, how, says):
+def test_a_conversion_that_did_not_end_whole_is_not_followed(converting, monkeypatch, how, says):
     dest, job_id, end = converting
-    asked = dataclasses.asdict(_request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id))
-    end(**how)
-    with pytest.raises(P.Refused, match=says):
-        R.run(asked, Job(tmp_path))
+    asked = _request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id)
+    ended = _as_a_job(asked, monkeypatch, lambda: end(**how))
+    assert ended["state"] == "failed" and ended["waited"] and re.search(says, ended["error"]), ended
     assert not (dest / "out").exists()
+    with pytest.raises(P.Refused, match=says):
+        _plan(dest, after_job=job_id)
 
 
-def test_a_conversion_that_made_other_wells_is_not_run(converting, tmp_path):
+@pytest.mark.parametrize("how, says", [
+    ("a well less", "the wells was ['A01', 'A02', 'B01'] and is ['A01', 'A02']"),
+    ("a pixel size", "the pixel size in µm was None and is 0.5")])
+def test_a_conversion_that_made_something_else_is_not_run(converting, tmp_path, monkeypatch, how, says):
     dest, job_id, end = converting
-    asked = dataclasses.asdict(_request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id))
-    (tmp_path / "made" / "plate" / "in" / "B01.zip").unlink()
-    end()
-    with pytest.raises(P.Refused, match="the wells it would run were A01, A02, B01 and are A01, A02"):
-        R.run(asked, Job(tmp_path))
+    asked = _request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id)
+    made = tmp_path / "made" / "plate"
+    if how == "a well less":
+        (made / "in" / "B01.zip").unlink()
+    else:
+        write_record(made, build_record("run.nd2", {
+            (well, "1", "T01"): TileSource((0.0, 0.0), (0.5, 0.5), (8, 8)) for well in WELLS}))
+    ended = _as_a_job(asked, monkeypatch, end)
+    assert ended["state"] == "failed" and says in ended["error"], ended
 
 
-def test_a_run_stopped_while_it_waits_never_begins(converting, tmp_path):
+def test_a_run_stopped_while_it_waits_never_begins(converting, monkeypatch):
     dest, job_id, _end = converting
-    asked = dataclasses.asdict(_request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id))
-    job = _StopsOnce(tmp_path, "")
-    job.seen = True
-    with pytest.raises(Stopped, match="before the analysis began"):
-        R.run(asked, job)
+    asked = _request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id)
+    ended = _as_a_job(asked, monkeypatch, lambda: next(jobs.jobs_dir().glob("run-*/")).joinpath("stop").touch())
+    assert (ended["state"], ended["error"]) == ("stopped", "It was stopped while it waited, and nothing was done.")
+    assert not dest.exists()
 
 
 def test_results_there_before_the_conversion_are_replaced_only_when_asked(converting, plate):
     dest, job_id, _end = converting
     dest.mkdir()
     shutil.copytree(plate / "out", dest / "out")
-    with pytest.raises(P.Refused, match="already holds results of A01, A02"):
+    with pytest.raises(P.Refused, match="holds results of A01, A02 already"):
         _plan(dest, after_job=job_id)
     assert _plan(dest, after_job=job_id, replace=True)["would_do"]["replaces_wells"] == ["A01", "A02"]
 
 
-def test_only_a_conversion_can_be_followed(plate):
+def test_a_job_that_promises_no_dataset_cannot_be_followed(plate):
     job_id, process = _conversion(plate)
     process.kill(), process.wait()
     path = jobs.jobs_dir() / job_id / "job.json"
-    path.write_text(json.dumps(json.loads(path.read_text()) | {"kind": "run"}))
-    with pytest.raises(P.Refused, match="is not a conversion"):
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"makes": None}))
+    with pytest.raises(P.Refused, match="makes no dataset that can be planned with before it is there"):
         _plan(plate, after_job=job_id)

@@ -8,6 +8,8 @@ worker's state folder, so a worker started later answers for it as well as the o
 ==================  ==========================================================================================
 ``job.json``        what was asked: kind, title, the folder it writes, its instructions; written before it starts
 ``process.json``    the process doing it, by id and start time; its own first act
+``began.json``      present once its turn had come and it began its work (``agent/turns.py``)
+``order.json``      its place among those that wait, once somebody moved it
 ``progress.json``   how far it is, rewritten as it goes
 ``log.txt``         everything it printed
 ``stop``            present once somebody asked it to stop
@@ -18,7 +20,8 @@ No state is stored. :func:`status` works it out from those files and from whethe
 killed is ``died`` however it was killed, and nothing has to be running to say so. The job writes every file but
 ``job.json`` and ``stop``; the exception is the result of one killed on request, which cannot write its own.
 
-Nothing here knows what a job does. ``job_process.KINDS`` does.
+A job that has to wait, for another whose dataset it takes or for its turn, waits in its own process: ``agent/turns.py``
+says when it may begin. Nothing here knows what a job does. ``job_process.KINDS`` does.
 """
 
 from __future__ import annotations
@@ -31,11 +34,12 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.protocol import Refused
+from services.job_lanes import LOCAL
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
 from util.process_identity import still_running
@@ -45,11 +49,11 @@ from util.state_dir import gui_state_dir
 REPO = Path(__file__).resolve().parents[1]
 JOBS_SUBDIR = "jobs"
 
-STARTING, RUNNING, STOPPING = "starting", "running", "stopping"
+STARTING, WAITING, RUNNING, STOPPING = "starting", "waiting", "running", "stopping"
 DONE, FAILED, STOPPED, DIED = "done", "failed", "stopped", "died"
 #: It went to its end and what it made is short of what it was asked for. Never said as done.
 PARTIAL = "partial"
-LIVE = frozenset({STARTING, RUNNING, STOPPING})
+LIVE = frozenset({STARTING, WAITING, RUNNING, STOPPING})
 
 #: How long a job may take to write its first file before its silence means it never ran.
 START_LIMIT_S = 60.0
@@ -59,8 +63,6 @@ LOG_LINES = 20
 #: Ended jobs kept; the oldest go when another starts.
 KEEP = 50
 _POLL_S = 0.05
-#: How often a job that waits for another looks at it.
-_WAIT_S = 1.0
 #: The end of a log is read, not all of it.
 _LOG_TAIL_BYTES = 16_384
 
@@ -85,7 +87,7 @@ def read(path: Path) -> dict | None:
         return None
 
 
-def _all() -> list[str]:
+def every() -> list[str]:
     """Every job id, newest first."""
     found = [p.parent for p in jobs_dir().glob("*/job.json")]
     return [p.name for p in sorted(found, key=lambda p: (_created(p), p.name), reverse=True)]
@@ -97,7 +99,7 @@ def _created(folder: Path) -> float:
 
 def _find(job_id: str) -> Path:
     # Compared with the folders there are and never joined to a path first: an id is what somebody typed.
-    known = _all()
+    known = every()
     if job_id not in known:
         raise Refused(f"There is no job {job_id!r}.", known)
     return jobs_dir() / job_id
@@ -105,32 +107,45 @@ def _find(job_id: str) -> Path:
 
 # ── starting ────────────────────────────────────────────────────────────────
 
-def start(kind: str, instructions: dict, *, title: str, writes: Path, if_it_stops: str, after: str | None = None,
-          makes: dict | None = None) -> dict:
-    """Begin a job and answer its :func:`status`, once its process is known to be there.
+def new_id(kind: str) -> str:
+    return f"{re.sub('[^a-z0-9]+', '-', kind.lower())}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
-    *writes* is the folder it changes: one job at a time may write in a folder, above it or below it. *if_it_stops* is
-    what the caller can do about one that ends early, said in its status when it has. *after* is a job this one waits
-    for by itself (:func:`wait_for`), so the two may name one folder. *makes* is what the work will leave there, for one
-    planned to follow it (:func:`asked`).
+
+def start(kind: str, instructions: dict, *, title: str, writes: Path | None, if_it_stops: str, reads: Iterable[Path] = (),
+          lane: str = LOCAL, after: Iterable[str] = (), makes: dict | None = None, app_job: dict | None = None,
+          job_id: str | None = None) -> dict:
+    """Begin a job and answer its :func:`status`, once its process works or has said what it waits for.
+
+    *writes* is the folder it changes, or ``None`` for one that only looks: one job at a time may write in a folder, above
+    it or below it. *reads* and *lane* decide with it whose turn it is. *after* are the jobs whose datasets this one takes,
+    so they and it may name one folder. *if_it_stops* is what the caller can do about one that ends early, said in its status when it has. *makes* is
+    the dataset the work will leave, for one planned to follow it (``agent/links.py``), and *app_job* the same work as the
+    app's own Job Queue would write it down, for a recipe. An id given as *job_id* starts at most one job, ever.
     """
     _forget_old()
-    job_id = f"{re.sub('[^a-z0-9]+', '-', kind.lower())}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+    after = list(after)
+    job_id = job_id or new_id(kind)
     folder = jobs_dir() / job_id
-    folder.mkdir(parents=True)
+    try:
+        folder.mkdir(parents=True)
+    except FileExistsError:
+        raise Refused(f"This was started before, as job {job_id}. Look at it with job_status. To do it again, plan it "
+                      "again.", [job_id]) from None
     write_json_atomic(folder / "job.json", {
-        "kind": kind, "title": title, "writes": str(writes), "if_it_stops": if_it_stops, "created": time.time(),
-        "started_at": now(), "instructions": instructions,
-        "makes": makes})
+        "kind": kind, "title": title, "writes": str(writes) if writes else None, "reads": [str(p) for p in reads],
+        "lane": lane, "after": after,
+        "if_it_stops": if_it_stops, "created": time.time(), "started_at": now(), "instructions": instructions,
+        "makes": makes, "app_job": app_job})
     # Looked for after this one is on record, not before: of two workers starting at once, each then sees the other.
-    other = _writing_near(writes, besides={job_id, after})
+    other = _writing_near(writes, besides={job_id, *ancestors(job_id)}) if writes else None
     if other:
         safe_rmtree(folder, inside=jobs_dir())
         raise Refused(f"Job {other} is already writing to that folder. Follow it with job_status, or stop it with "
                       "stop_job.", [other])
     process = _launch(folder)
     deadline = time.monotonic() + START_LIMIT_S
-    while not (folder / "process.json").exists() and process.poll() is None and time.monotonic() < deadline:
+    while (not any((folder / name).exists() for name in ("began.json", "progress.json", "result.json"))
+           and process.poll() is None and time.monotonic() < deadline):
         time.sleep(_POLL_S)
     return status(job_id)
 
@@ -155,21 +170,26 @@ def asked(job_id: str) -> dict:
     return read(_find(job_id) / "job.json")
 
 
-def wait_for(job_id: str, stop_asked: Callable[[], bool]) -> str:
-    """The state *job_id* ended in, or the one it is in when *stop_asked* first says so."""
-    while state(job_id) in LIVE and not stop_asked():
-        time.sleep(_WAIT_S)
-    return state(job_id)
+def ancestors(job_id: str) -> set[str]:
+    """Every job *job_id* waits for, and every one those wait for."""
+    found: set[str] = set()
+    look = [job_id]
+    while look:
+        begun = read(jobs_dir() / look.pop() / "job.json") or {}
+        new = set(begun.get("after", ())) - found
+        found |= new
+        look += new
+    return found
 
 
 def _writing_near(folder: Path, besides: set) -> str | None:
     """A live job that writes in *folder*, above it or below it."""
-    for job_id in _all():
+    for job_id in every():
         if job_id in besides:
             continue
         other = read(jobs_dir() / job_id / "job.json")
-        if other is None:
-            continue        # another worker's, taken back just now for the reason this one is looking
+        if other is None or other["writes"] is None:
+            continue        # another worker's, taken back just now for the reason this one is looking; or one that only looks
         theirs = Path(other["writes"])
         if (theirs == folder or theirs in folder.parents or folder in theirs.parents) and state(job_id) in LIVE:
             return job_id
@@ -182,7 +202,10 @@ def writing_in(folder: Path) -> str | None:
 
 
 def _forget_old() -> None:
-    ended = [job_id for job_id in _all() if state(job_id) not in LIVE]
+    known = every()
+    live = {job_id for job_id in known if state(job_id) in LIVE}
+    followed = set().union(*map(ancestors, live))       # one that waits still has to read how these ended
+    ended = [job_id for job_id in known if job_id not in live | followed]
     for job_id in ended[KEEP:]:
         with swallow("forgetting an old job"):       # another worker may be at it too
             safe_rmtree(jobs_dir() / job_id, inside=jobs_dir())
@@ -212,7 +235,9 @@ def state(job_id: str) -> str:
         return DIED
     if (folder / "stop").exists():
         return STOPPING
-    return RUNNING if (folder / "process.json").exists() else STARTING
+    if (folder / "began.json").exists():
+        return RUNNING
+    return WAITING if (folder / "process.json").exists() else STARTING
 
 
 def status(job_id: str) -> dict:
@@ -222,7 +247,9 @@ def status(job_id: str) -> dict:
     found = state(job_id)
     begun, ended = read(folder / "job.json"), read(folder / "result.json") or {}
     answer = {
-        "job_id": job_id, "kind": begun["kind"], "title": begun["title"], "state": found, "folder": begun["writes"],
+        "job_id": job_id, "kind": begun["kind"], "title": begun["title"], "state": found,
+        "folder": begun["writes"] or begun["reads"][0],
+        "after": begun.get("after", []),
         "started_at": begun["started_at"], "ended_at": ended.get("ended_at"),
         "progress": read(folder / "progress.json"), "log": _last_lines(folder / "log.txt"),
         "log_file": str(folder / "log.txt"), "result": ended.get("result"), "error": ended.get("error")}

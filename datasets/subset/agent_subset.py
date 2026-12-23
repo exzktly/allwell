@@ -27,6 +27,7 @@ from datasets.subset.subset_compute import (
     missing_from_source,
     timepoint_kept,
 )
+from domain.image_identity import normalize_fov
 from util.acquisition_record import AcquisitionRecordError
 from util.image_exts import is_run_input_member
 from util.schema import DEFAULT_SEP
@@ -47,34 +48,37 @@ class Subset(Copy):
         self.schema, self.separator = request.filename_schema or "", request.filename_separator or DEFAULT_SEP
 
     def make_the_plan(self) -> None:
-        request = self.request
+        request, self.here = self.request, self.at(self.source)
+        if self.waiting and request.fovs is not None:
+            raise Refused("Which fields to keep can be chosen only once the dataset is there: until then only their number is "
+                          "known. Leave fovs out, or wait until the job has ended.")
         for name in _AXES:
             if getattr(request, name) == []:
                 raise Refused(f"{name} is empty, which would keep nothing. Leave it out to keep all.")
-        problem = unusable_reason(self.source, tool="Subset")
+        problem = unusable_reason(self.here, tool="Subset")
         if problem:
-            raise Refused(f"{self.source}: {problem}")
-        raw = is_raw_dataset(self.source)
+            raise Refused(f"{self.here}: {problem}")
+        raw = is_raw_dataset(self.here)
         if raw:
-            self.raw = resolve_raw_source(raw_paths(self.source), typed_schema=self.schema, typed_sep=self.separator)
+            self.raw = resolve_raw_source(raw_paths(self.here), typed_schema=self.schema, typed_sep=self.separator)
             info = self.raw.info
         else:
             if request.filename_schema or request.filename_separator:
                 raise Refused("filename_schema and filename_separator are only for a dataset that is not analysed. This one "
                               "records how its files are named.")
             self.raw = None
-            info = read_info(resolve_dataset(self.source, label="source dataset"), label="source dataset")
+            info = read_info(resolve_dataset(self.here, label="source dataset"), label="source dataset")
         self.info = info
-        self.sources = [Source("the source", self.source, info, not raw)]
+        self.sources = [Source("the source", self.here, info, not raw)]
         if not self.sources[0].wells:
-            raise Refused(f"{self.source} holds no well: there is no well archive in {self.source / 'in'}.")
+            raise Refused(f"{self.here} holds no well: there is no well archive in {self.here / 'in'}.")
         self.filter = SubsetFilter(
             wells=None if request.wells is None else frozenset(canonical_well_label(w) or w for w in request.wells),
             **{ours: None if given is None else frozenset(v.strip() if isinstance(v, str) else v for v in given)
                for ours, given in (("timepoint_labels", request.timepoints), ("fovs", request.fovs),
                                    ("channels", request.channels), ("plane_indices", request.z_plane_indices))})
         # First, because it says why a kind of choice is not possible here at all; what is missing is asked after.
-        plan = build_subset_plan(self.source, self.dest, self.filter, schema=self.schema, separator=self.separator)
+        plan = build_subset_plan(self.here, self.dest, self.filter, schema=self.schema, separator=self.separator)
         missing = missing_from_source(
             wells=request.wells, timepoints=request.timepoints, fovs=request.fovs, channels=request.channels,
             source_wells=self.sources[0].wells, source_timepoints=self.sources[0].timepoints,
@@ -101,15 +105,26 @@ class Subset(Copy):
     def makes(self) -> tuple[list[str], list[str]]:
         return list(self.plan.wells_kept), [t for t in self.sources[0].timepoints if timepoint_kept(t, self.filter)]
 
+    def fields_of(self, well: str) -> set[str]:
+        fields = self.sources[0].named("fov").get(well, set())
+        return fields if self.request.fovs is None else {f for f in fields if normalize_fov(f) in self.filter.fov_tokens}
+
+    def kept_channels(self) -> list[str]:
+        kept = {c.lower() for c in self.request.channels or []}
+        return [c for c in super().kept_channels() if not kept or c.lower() in kept]
+
+    def kept_planes(self) -> int:
+        return len(self.request.z_plane_indices or []) or super().kept_planes()
+
     def _keeps(self, name: str) -> bool:
         return member_matches(name, schema=self.plan.schema, channels=self.plan.channels, filt=self.filter)
 
     def _images(self, well: str) -> tuple[int, int]:
-        container = in_containers(paths_of(self.source)).get(well)
+        container = in_containers(paths_of(self.here)).get(well)
         return (0, 0) if container is None else images_in(container, self._keeps)
 
     def size(self) -> tuple[int, int]:
-        paths = paths_of(self.source)
+        paths = paths_of(self.here)
         tables, archives = out_csvs(paths), out_zips(paths)
         images = size = 0
         for well in self.plan.wells_kept:
@@ -133,7 +148,7 @@ class Subset(Copy):
         said = []
         if all(getattr(self.request, name) is None for name in _AXES):
             said.append("Nothing was chosen, so this is a copy of the whole dataset.")
-        containers = in_containers(paths_of(self.source))
+        containers = in_containers(paths_of(self.here))
         bare = [w for w in self.plan.wells_kept if w in containers and not self._images(w)[0]]
         if bare:
             said.append(f"{listed(bare)}: none of the well's images is among what is kept.")
@@ -141,7 +156,7 @@ class Subset(Copy):
             self.plan.filt.axes) else 0
         if odd:
             said.append(f"{odd} image(s) whose names cannot be read are kept, whatever timepoint or field they are of.")
-        tracked = [w for w in wells_with_track_files(self.source / "out") if w in self.plan.wells_kept]
+        tracked = [w for w in wells_with_track_files(self.here / "out") if w in self.plan.wells_kept]
         if tracked and self.plan.filt.axes:
             said.append(f"The cell tracks of {listed(tracked)} are not carried, because the cut changes what they were made from.")
         return said

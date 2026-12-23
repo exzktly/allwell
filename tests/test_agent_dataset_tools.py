@@ -130,11 +130,11 @@ CHANGE_FIELDS = {
     "merge_dataset1": "dataset1", "merge_dataset2": "dataset2", "merge_destination": "destination",
     "merge_remap": "dataset2_first_well", "merge_remap_origin": "dataset2_first_well", "merge_open": None,
     "validate_dataset": "path", "validate_apply_repairs": "path", "validate_complete_run": None}
-#: What a page holds outside its control list, as the job queue saves it: Concatenate's destination choice, and the lists of
-#: what Subset keeps.
+#: What a page holds outside its control list, as the job queue saves it: Concatenate's destination choice, the lists of what
+#: Subset keeps, and the jobs a source comes from, which the queue keeps as links.
 NOT_CONTROLS = {
-    "plan_concatenate": {"in_place"}, "plan_subset": {"wells", "timepoints", "fovs", "channels", "z_plane_indices"},
-    "plan_merge_plates": set(), "plan_repair": set()}
+    "plan_concatenate": {"in_place", "after_jobs"}, "plan_subset": {"after_jobs", "wells", "timepoints", "fovs", "channels", "z_plane_indices"},
+    "plan_merge_plates": {"after_jobs"}, "plan_repair": set()}
 
 
 @pytest.mark.parametrize("method, controls", [
@@ -159,4 +159,4 @@ def test_everything_a_queued_job_of_the_tool_holds_can_be_asked_for(tool, rename
     (spec,) = [node for node in ast.walk(parse_source(source)) if isinstance(node, ast.FunctionDef) and node.name == "collect_spec"]
     (keys,) = [node.keys for node in ast.walk(spec) if isinstance(node, ast.Dict)]
     asked = {renamed.get(key.value, key.value) for key in keys}
-    assert asked == {f.name for f in dataclasses.fields(P.METHODS[f"plan_{tool}"])}
+    assert asked | {"after_jobs"} == {f.name for f in dataclasses.fields(P.METHODS[f"plan_{tool}"])}

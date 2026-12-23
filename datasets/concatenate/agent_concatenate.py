@@ -47,7 +47,7 @@ class Concatenate(Copy):
         self.reads = [plans.absolute(request.dataset1, "dataset1"), plans.absolute(request.dataset2, "dataset2")]
 
     def make_the_plan(self) -> None:
-        first, second = self.reads
+        first, second = map(self.at, self.reads)
         gap = parse_gap_hours(self.request.gap) if self.request.gap is not None else None
         ds1, ds2, info1, info2, kind = open_pair(first, second)
         self.sources = [Source("dataset 1", first, info1, kind in (KIND_ANALYSED, KIND_ANALYSED_RAW)),
@@ -85,6 +85,9 @@ class Concatenate(Copy):
         times = dict.fromkeys([*self.sources[0].timepoints, *self._new_labels()])
         return sorted({*plan.wells_ds1_only, *plan.wells_ds2_only, *plan.wells_both}), sorted(times, key=sort_key)
 
+    def fields_of(self, well: str) -> set[str]:
+        return set().union(*(source.named("fov").get(well, ()) for source in self.sources))
+
     def size(self) -> tuple[int, int]:
         return sum(s.images for s in self.sources), self.bytes_read()
 
@@ -96,7 +99,7 @@ class Concatenate(Copy):
                         "whole new dataset.")
         if not plan.raw and (plan.merged_info.get("cell_gating") or plan.merged_info.get("sample_definitions")):
             said.append("Dataset 1's gates and sample definitions apply to dataset 2's cells too.")
-        tracked = sorted({w for root in self.reads for w in wells_with_track_files(root / "out")})
+        tracked = sorted({w for s in self.sources for w in wells_with_track_files(s.root / "out")})
         if tracked:
             said.append(f"{listed(tracked)}: {TRACKS_NOT_CARRIED}")
         if plan.nanowell_link is not None:

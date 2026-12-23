@@ -11076,9 +11076,10 @@ Every copy is recorded in the dataset's history (`provenance.jsonl`).
 
 Switch to **Datasets** with the title-bar segmented control (the third segment,
 beside Review and Analyze). Unlike Review there is no plate/well picker — the left
-sidebar is just a list of dataset-level tools, grouped under **Combine**
-(Concatenate, Merge Plates, Subset / Split), **Convert** (OME-TIFF, CZI, ND2, Zip
-Loose Folder) and **Maintain** (Validate & Repair, Watch Folder, Automation).
+sidebar is just a list of dataset-level tools, grouped under **Get started**
+(Sample Data), **Combine** (Concatenate, Merge Plates, Subset / Split), **Convert**
+(OME-TIFF, CZI, ND2, Zip Loose Folder) and **Maintain** (Validate & Repair, Watch
+Folder, Automation).
 
 Every tool's page reads the same way: its title and a line saying what it does
 (where there is more to say — the edge cases, what Pause and Stop do — press
@@ -11096,6 +11097,70 @@ and the run log says by name when the second dataset's were different, so you
 can check them before comparing the plates. Anything that could not be carried
 (an unreadable settings file, an exclusion of a well or timepoint the tool did
 not keep) is counted in the log.
+
+### Sample datasets
+
+**Datasets ▸ Sample Data** gives you small datasets to try All-Well on, or to check that an install works, without
+any images of your own. Each sample is one card:
+
+| Sample | What it exercises | Size and source |
+|---|---|---|
+| **Synthetic test plate** | Four wells of drawn nuclei whose positions are known, so the run can be checked. Needs no internet. | About 3 MB, made on this computer |
+| **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. The first ten timepoints of both sequences become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
+| **Mouse embryo nuclei (3-D, over time)** | Four mouse embryos in Z stacks, one per well (A01–A04), at eleven timepoints 500 minutes apart: Z stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early timepoints and about two thirds by the last, with extra objects. Not tracked. | 134.1 MB, downloaded from the Broad Bioimage Benchmark Collection |
+
+Each card says what state the sample is in (**Not downloaded**, **Not made yet**, **Downloaded**, **Downloading**,
+**Checking**, **Converting**, **Making**, **Ready**, **Failed** or **Offline**), and has one main button:
+
+* **Download and analyze** (the synthetic plate: **Make and analyze**) downloads the sample from its original host,
+  checks it against the size and checksum recorded for it, turns it into a dataset, and then opens it in Analyze.
+  While it works the button is replaced by **Cancel** and a progress bar shows how far it has got. A download
+  that stops — cancelled, or cut off by the network — keeps what had arrived, and the next try carries on from
+  there. A download whose checksum does not match is deleted. A sample that was downloaded but not yet turned into a
+  dataset reads **Downloaded**, and its button **Prepare and analyze**.
+* **Analyze with suggested settings**, once the sample is ready, switches to Analyze with the sample's folder as
+  the input and the form filled with settings that suit it; the line under Run says the settings came from the
+  sample. Nothing runs until you press Run, and you can change any setting first. A sample whose suggested settings
+  have not been written yet reads **Open in Analyze** and hands over the folder alone.
+* **Try again** after a failure. The reason stays on the card: the host did not answer, there is no connection
+  (**Offline**), the download was damaged, there is not enough space (with how much is needed and where), or the
+  download folder could not be used.
+* **Cancel** stops the download or the preparation. A cancelled download keeps what had arrived, and the card says
+  so: the next try resumes the download from there. A sample left half prepared, because the app was closed or
+  stopped while it was converting, is cleared and prepared afresh the next time you press its button.
+
+**Other ways in.** Analyze's arrow beside **Browse…** has **Sample dataset**, one entry per sample: a ready one is
+opened in Analyze with its settings, as its card does it; any other opens its card. The dataset menu at the head of
+the rail has **Sample datasets…** under **Open…**, which opens this page.
+
+**The strip in Analyze.** After a sample fills the form, the Data card says *Filled from the sample “…”*, and how
+many settings you have changed since. The count, and **Reset to sample** (which puts the form back and applies the
+sample's settings again), wait for the folder to be scanned. The strip goes away when you choose another input
+folder. When the sample's settings track cells and Trackastra is not set up on this computer, the strip says so
+before you run.
+
+Only one sample is downloaded or prepared at a time; the other cards say so until it finishes. A sample whose
+suggested settings track cells says on its card, before anything runs, when tracking is not set up on this computer,
+because Analyze refuses a tracked run it cannot do.
+
+**After the run**, come back to the page: a sample with known answers (the synthetic plate) says whether the run
+found them — *Diagnostic passed: 64 of 64 nuclei found.* — or what it missed, and a run that did not finish, or was
+made with settings the answers do not hold for, is reported as such rather than as a pass. **Open in Review** opens
+the sample's results.
+
+**Delete** (asked inside the card, with the size it frees) removes the sample's folder, its results included, and the
+downloaded archive. It is refused while a run is still writing the sample's results, and the card says which
+process to stop or wait for. Samples are kept in a `samples` folder in the app's own folder (`~/.allwell/samples` on macOS
+and Linux, `%LOCALAPPDATA%\allwell\samples` on Windows); the page says where. The archives are kept in its
+`downloads` folder, or in the folder `ALLWELL_PUBLIC_DATA_DIR` names when it is set.
+
+**Terms.** Each card shows the host's terms and the credit it asks for, and links to the source and its terms page.
+All-Well downloads only from the original host and never re-hosts a sample. The Cell Tracking Challenge's
+conditions of use are quoted on the CHO card: among them, any public use that is not related to the challenge, and
+any commercial use, needs the organisers' permission, so read them and judge your own use before you publish
+anything made from it. The mouse embryos' card quotes the Broad Bioimage Benchmark Collection's licence (Creative
+Commons Attribution 3.0 Unported, commercial use allowed, by Akira Funahashi) and the citation its page recommends,
+and links to that page, the licence and the paper.
 
 ### Convert OME-TIFF
 

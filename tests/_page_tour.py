@@ -72,6 +72,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             (shell._pick_tool if phone else win._datasets.show_tool)(tool)
             pump(qapp, 20, 200)
             yield f"datasets/{tool}"
+            yield from _sample_data_states(win, qapp, tool)
         win._on_titlebar_mode_seg(1)
         pump(qapp)
         views = shell._h.page_views() if phone else [""]
@@ -102,6 +103,44 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
         yield "chrome/wells sheet"
         shell.close_wells(now=True)
         pump(qapp, 20, 200)
+
+
+#: The Sample Data page with each card in a state seen only after a press (``"datasets/Sample Data ▸ working"``).
+SAMPLE_STATES_STOP = "datasets/Sample Data ▸ working"
+
+
+def sample_data_states(controller) -> None:
+    """Put the Sample Data page's cards in the states no page shows as it opens (CLAUDE.md §7.10 #1): the synthetic
+    plate ready with a long diagnostic and its delete confirmation open, CHO downloading with the tracking note, and
+    the mouse embryos failed with their reason. Shown as the controller shows them; nothing is downloaded."""
+    from datasets.demo_data.card_compute import CardState
+
+    cards = controller.page.cards
+    note = ("Its suggested settings track cells, which needs Trackastra on this computer. Local tracking is not set "
+            "up. Set it up under Track cells, choose a remote under Run on, or untick Track cells.")
+    cards["synthetic"].show_state(CardState(
+        "ready", "Ready", "success", action="Analyze with suggested settings", can_delete=True, can_review=True,
+        diagnostic="Diagnostic failed: 60 of 64 nuclei found. Missed in A01 (fields f0, f1) and B02 (field f1).",
+        diagnostic_tone="failure"))
+    cards["synthetic"].ask_delete(3_412_345)
+    cards["cho"].show_state(CardState("working", "Downloading", "attention", action="", cancellable=True, note=note))
+    cards["cho"].show_progress("downloading", 42_000_000, 108_592_002)
+    cards["bbbc050"].show_state(CardState(
+        "failed", "Failed", "failure", action="Try again", can_delete=True,
+        reason="data.broadinstitute.org did not answer (URLError: <urlopen error timed out>)."))
+
+
+def _sample_data_states(win, qapp, tool: str) -> Iterator[str]:
+    controller = getattr(win._datasets, "_controllers", {}).get("demo_data")
+    if tool != "Sample Data" or controller is None:
+        return
+    sample_data_states(controller)
+    pump(qapp, 20, 200)
+    yield SAMPLE_STATES_STOP
+    controller.refresh()
+    for card in controller.page.cards.values():
+        card.close_confirm()
+    pump(qapp, 20, 100)
 
 
 #: The pages that host a Z bar, each with the registry key of its bar, and the suffix of the stop the tour yields on

@@ -1901,6 +1901,7 @@ allwell/
 │   │                              the settings that produced it
 │   ├── progress.py             ← run-progress rendering (ETA + progress events → dashboard)
 │   ├── suspend.py              ← suspend / resume offers on the form side
+│   ├── sample_strip.py         ← the "Filled from the sample" strip on the Data card: changed count, Reset
 │   ├── run_spec.py             ← collect the form into a runnable spec, validate it, start it + the run-controls row
 │   ├── granted_node_panel.py   ← Manage Remotes' Granted node panel: Request a node / Release / Test the node / Show log + the readout
 │   ├── granted_node_log_dialog.py ← the window Show log opens: this app's record of a node request + the cluster's view of the hold job
@@ -1933,6 +1934,10 @@ allwell/
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
+│   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
+│   │                              plate, the CHO and BBBC050 conversions, and the check of a
+│   │                              run against a sample's answer key (Qt-free), and the page,
+│   │                              its controller and its download worker (§6b)
 │   ├── watch_folder/           ← Watch a folder until it stops receiving files, as the
 │   │                              first step of a queued chain
 │   ├── job_queue/              ← the queue the ten tools (and Analyze) submit runs to;
@@ -2073,7 +2078,7 @@ allwell/
 │   ├── zstack_measure.py       ← the Z-stack measurements that need a GPU (Cellpose 3-D against stitched
 │   │                              planes, the tracking linker on a volume, Cellpose on nanowell crops,
 │   │                              label-free counting), run alone on a remote host from Manage Remotes;
-│   │                              it imports nothing from this repository (§6.4, `services/zstack_measure.py`)
+│   │                              it imports only the two public-data modules of util/, sent with it (§6.4)
 │   ├── run_settings_log.py     ← the settings a run states in its log before it starts
 │   ├── io.py                   ← atomic output writers (images / CSVs / overlay)
 │   │                              + a well's own archive, read and written
@@ -2108,6 +2113,8 @@ allwell/
 │   │                              of one os.scandir rather than a stat per entry — the
 │   │                              difference between instant and twenty minutes when the
 │   │                              folder is on a Windows network or cloud-synced volume
+│   ├── public_archives.py      ← the one record of each public dataset archive (URL, size, SHA-256) (§10.9)
+│   ├── public_data.py          ← fetch and verify one: resume, cancel, progress, free space (§10.9)
 │   ├── well_token.py           ← canonical 96-well token parser (single source of truth:
 │   │                              process_microscopy, well_plate_zipper, analyze.tab and
 │   │                              input_resolution_service all parse well names through it)
@@ -11045,8 +11052,10 @@ listed)`: the filenames are split with the schema and separator the run will use
 the result is the listed channels in their order, then whatever detection put in
 the list, then every other carried channel in first-seen order — compared
 case-insensitively because the pipeline writes each channel's columns under its
-lower-cased name, and never including the segmentation channel except under a
-label-free method. A listed channel the files lack is kept: the option only adds.
+lower-cased name, and never adding the segmentation channel except under a
+label-free method. A listed channel is kept, the segmentation channel among them
+when the form lists it for quantifying, and so is one the files lack: the option
+only adds.
 A schema with no `channel` field, or an input from which no channel can be read,
 raises `DetectionError` rather than running the listed channels as if the input
 had been checked, and the merged list is held against `channel_option_errors`.
@@ -20852,7 +20861,7 @@ Small dependency-light service modules used by `analyze/tab.py`:
 | `remote_batch_staging.py` | Keeping a retry's staged batch directories clean (what it reuses from the remote is `remote_batch_resume.py`). `prune_staged` empties a kept `b<i>` / `bg/` of every entry not in the batch about to be uploaded and logs how many of the batch's wells were already there, falling back to `rm -rf` of the directory on any answer but a clean listing. The reuse is safe because the run directory is keyed on the staged archives' fingerprint; the *Batched mode* paragraph in the `remote_runner.py` row says why. |
 | `remote_batch_resume.py` | What a batched run takes from the remote **before** it uploads or computes anything — a restart never sends what the host already holds. After the local-completion filter, `take_from_remote` lists this run's own directory and every earlier attempt's that the run journal recorded under the same settings, source images and host (`run_journal.stored_remote_addresses`; an earlier attempt matters because every resume is incremental, so its staged archives — and so its run id and directory — differ from the attempt it resumes). A well finished there only when one of those output directories holds its `<well>_out.zip` **and** its completion seal `<out>/.aw_complete/<WELL>.json` (`pipeline.run_report.seal_well_complete`): the archive alone proves nothing, because a well that was suspended part way — by the user, or by the mid-batch watchdog after the app died — or that failed some of its groups writes its CSV and out.zip from the groups it finished and prints `— done.` like a whole one. An unsealed archive is listed as `part_way`, logged by name, and the well is uploaded and run again; in a re-attached output directory the checkpoints its suspended attempt kept carry its finished groups over, and its new output replaces the partial one. An output directory written before seals existed reads the same way, which costs recomputed wells, never stale ones (`tests/test_a_batched_restart_reuses_the_remote.py::test_a_well_the_remote_left_part_way_is_run_again_not_adopted`). A sealed well is, unless the run is forced, not uploaded or run: `adopt_finished` hard-links (or copies) its output files and its seal into this run's output directory — on a nanowell run, its `nanowells/` tables, template and cell masks (`_NANOWELL_FILES`; one an older attempt never wrote is skipped), with the plate's `nanowells/_confluence_reference/` too when the adopted well is the one it was measured from and this directory has none, or every well the attempt computes would find no empty reference — and `announce_adopted` gives the progress count its completion line at once, so the plate shows its state before anything else happens, and `download_adopted` hands it to the Fetcher only once batch 1 is handed to the job (or as the run winds down, when it launched nothing): the scheduler gets its node request and first batch before the earlier attempt's output is drained, which then fills the queue wait and the compute. It downloads and is deleted from the remote like any other well. An archive `stage_leftovers` places logs its own `↑ <well>.zip already on the remote` line, which paints it uploaded. Every other `<well>.zip` under `in/`, a `b<i>/`, `bg/` or an earlier input directory is put into the directory this run uploads it to by `stage_leftovers` — its batch's `b<i>`, or `bg/` for an empty-well blank, which a resume in a new run directory otherwise sent again whole — moved within this run's directory, linked out of an earlier one, which is never emptied — before `_start_driver` clears `in/`, and rsync's quick check then sends only what differs. Before any of that, `reattach_output_dir` (called in `_BatchedRemoteProcess.__init__`) picks the output directory: the newest journal address under the same settings — current or earlier-build argv digest — images and host that the remote still has, unless the run is forced. The pipeline keys a well's part-way checkpoints on its output directory, so only there does a well the earlier attempt left half-finished continue rather than start again; the run is then `reattached`, its own run directory removed at cleanup and the borrowed one left, as on the single-shot path, and the borrowed run directory's archives are moved rather than linked. **The blank's path moves with the run directory, and it is part of the settings digest** (`background_dir` is in `KEYED_ON`), so a resume's digest differed from the attempt it resumed and the pipeline's `prune_superseded_staging` deleted that attempt's checkpoints as another configuration's. `background_aliases` therefore passes `--background_dir_alias=<root>/bg` for every earlier attempt's run directory — from `run_journal.recorded_remote_attempts`, which, unlike `stored_remote_addresses`, keeps apart two attempts that wrote into one output directory, since each kept its blank in its own run directory — and for the re-attached output directory's root. `util.settings_digest.legacy_settings_digests` adds the digest computed with each alias in place of `background_dir`, so the prune keeps those directories, `_staging_dir_for` takes them over and the checkpoints inside are accepted; nothing else is widened. `_blank_argv` gives the pre-run checkpoint report the same arguments. That report (`report_resumable_checkpoints`, for a re-attached run) lists the checkpoint folders in the scratch the journal recorded, else the host's scratch folder, else the re-attached output folder itself, which is the pipeline's `--scratch_fallback_dir` when no scratch folder is set; a Slurm job that took its node's own disk kept them there, out of the login node's sight, and the line says so when it finds none. `tests/test_a_resume_keeps_checkpoints_when_the_blank_moves.py`. The decisions come from the listing, which is the only thing that knows a file is still there; the previous attempt's per-well journal states (`run_journal.previous_well_states`) are read beside it to name, in the log, each well the journal recorded as finished, uploaded or downloaded that is nonetheless being redone, and why. Best-effort throughout: a listing or link that fails costs an upload, never a result. `tests/test_a_batched_restart_reuses_the_remote.py` drives the batch loop against a local directory standing in for the host. |
 | `slurm_batch_script.py` | Turning a JupyterHub profile into an `srun` launcher the way the cluster does: `launcher_from_batch_script` renders the spawner's job template (Jinja-style `{{ var }}` / `{% if var %}` or `{var}`, each `req_<name>` as `<name>`) and keeps the `#SBATCH` resource options only — partition, CPUs, memory, time, GPUs, constraint and their kin — because `--output`, `--export`, `--chdir` and `--ntasks` describe JupyterHub's batch job and would break a step the app runs. `directive_flags` sorts one directive's words into flags and stray words. `single_task` folds a task count into the CPU count: a template that asks for cores the batch way (`#SBATCH -n {nprocs}`) gives a batch job that many CPUs, while `-n` on the app's `srun` would start the pipeline that many times, so the step asks for one task with *tasks × cpus-per-task* CPUs — dropping it left the step one CPU and the pipeline one worker — and *tasks × gpus-per-task* GPUs (`remote_srun_retry.gpus_for_tasks`). A resource option whose whole value is a variable the profile leaves unset is skipped quietly (the profile asks for no such resource); one with more around the variable is reported. A stray word, or a resource line that needs a value the profile does not set, is reported in `ScriptLauncher.dropped`; nothing is appended to a launcher where `srun` would take it for the program. |
-| `zstack_measure.py` (`services/zstack_measure.py`) | Manage Remotes' **Z-stack measurements…** (the window is `analyze/zstack_measure_dialog.py`): `MeasureRun` runs `pipeline/zstack_measure.py` on the selected host in two ssh sessions. The first sends that one file on standard input to `<staging dir>/zstack_measure/`, a folder of its own, so the measurement does not depend on which version last synced code to the host and the script's directory cannot shadow a library it imports (run from `pipeline/`, `import cellpose` finds `pipeline/cellpose.py`). The second launches it as a run is launched: `_compose_remote_cmd` with the host's scheduler command — or, when the host has a granted node (Manage Remotes' *Request a node*, `services/remote_hold.py`), as a step of that node (`step_launcher`), after the claim a run makes on it: `MeasureRun(…, granted_node=True)` (what the window passes) builds a `RemoteRunner` and a `GrantedRun` and calls `claim()`, `await_granted_node()` and `launcher()` on its worker thread, so the node's `busy` marker and heartbeat stop its idle rule releasing it mid-measurement, a node another run is using is waited for (never a second node beside it, bounded by the host's Max queue wait) and a cancel ends that wait; the claim is given back in a `finally` when the measurements end, fail or are cancelled, and a host with no granted node launches on its own command as before; the window's status line then reads `(granted node)` — in the environment a Cellpose run uses (`cellpose_env_selector`), over `ssh -tt`, so closing the window hangs up the scheduler's job (on a granted node, only the step: the node stays). The script imports nothing from this repository (a test holds that) and prints one `[zmeasure] {json}` line per case, a case that raises recorded with its exception because a refusal is a finding; `parse_lines` reads them back, `summarize` makes the window's sentences, `report_json` is the record that is copied or saved. The script is in the upload manifest so that a packaged app has its source to send. It measures Cellpose's native 3-D against its stitched planes, the tracking linker on a volume, Cellpose on nanowell crops, and and Cellpose's cell count on a label-free phase crop that is a volume, each on the host it is run on. Qt-free |
+| `zstack_measure.py` (`services/zstack_measure.py`) | Manage Remotes' **Z-stack measurements…** (the window is `analyze/zstack_measure_dialog.py`): `MeasureRun` runs `pipeline/zstack_measure.py` on the selected host in two ssh sessions. The first sends, on standard input, that file and the two it imports for the public dataset (`util/public_archives.py`, `util/public_data.py`) into `<staging dir>/zstack_measure/`, a folder of its own, so the measurement does not depend on which version last synced code to the host and the script's directory cannot shadow a library it imports (run from `pipeline/`, `import cellpose` finds `pipeline/cellpose.py`). The second launches it as a run is launched: `_compose_remote_cmd` with the host's scheduler command — or, when the host has a granted node (Manage Remotes' *Request a node*, `services/remote_hold.py`), as a step of that node (`step_launcher`), after the claim a run makes on it: `MeasureRun(…, granted_node=True)` (what the window passes) builds a `RemoteRunner` and a `GrantedRun` and calls `claim()`, `await_granted_node()` and `launcher()` on its worker thread, so the node's `busy` marker and heartbeat stop its idle rule releasing it mid-measurement, a node another run is using is waited for (never a second node beside it, bounded by the host's Max queue wait) and a cancel ends that wait; the claim is given back in a `finally` when the measurements end, fail or are cancelled, and a host with no granted node launches on its own command as before; the window's status line then reads `(granted node)` — in the environment a Cellpose run uses (`cellpose_env_selector`), over `ssh -tt`, so closing the window hangs up the scheduler's job (on a granted node, only the step: the node stays). The script imports nothing from this repository but those two files (a test holds that) and prints one `[zmeasure] {json}` line per case, a case that raises recorded with its exception because a refusal is a finding; `parse_lines` reads them back, `summarize` makes the window's sentences, `report_json` is the record that is copied or saved. The script is in the upload manifest so that a packaged app has its source to send. It measures Cellpose's native 3-D against its stitched planes, the tracking linker on a volume, Cellpose on nanowell crops, and and Cellpose's cell count on a label-free phase crop that is a volume, each on the host it is run on. Qt-free |
 | `scheduler_probe.py` | The Remotes dialog's scheduler **Test**: `ProbeRun` sends a job through the real launch path — `_compose_remote_cmd` (conda activation, the environment guard, the host's scratch-directory export and its refusal of shell syntax, the `srun` wrapper and its stray-word refusal), `pack_for_login_shell` and the host's `ssh -tt` argv — with a short Python probe in the host's conda environment in place of the pipeline. The probe prints `[probe] key=value` lines (node, the job's CPUs and the node's, `SLURM_JOB_ID` / `SLURM_CPUS_PER_TASK` / `CUDA_VISIBLE_DEVICES`, `nvidia-smi -L`, Torch and CUDA, Cellpose); `parse_probe` and `summarize` turn them into the verdict the dialog shows, using `pipeline.parallelism.slurm_cpu_shortfall` for the CPU rule. It exists because every scheduler defect so far was invisible to tests that drive stand-in schedulers and obvious on the real cluster within a minute. `analyze/scheduler_test_dialog.py` runs it on a worker thread, streams the launch's output, and closing it ends the ssh session, which hands back the allocation. `tests/test_scheduler_probe.py` runs the real command under `sh` against stand-in `srun`, `sinfo` and `conda`. |
 | `remote_srun_retry.py` | The `srun` launch wrapper: **one task on one node, always** — `one_task` writes `--nodes=1 --ntasks=1` last, because `srun` starts the job script once per task and reads `SLURM_NTASKS` / `SLURM_NNODES` from the login shell's environment as it reads the flags (five batch drivers once raced over one run directory, and the losers deleted batch 1's swapped-in input: "could not stage its input"); a `-n` / `--ntasks` in the launcher is folded into `--cpus-per-task` as `slurm_batch_script.single_task` folds a profile's — and a `--gpus-per-task` beside it is multiplied by the same count (`gpus_for_tasks`, which `single_task` uses too), so `-n 4 --gpus-per-task=1` still asks for four GPUs — and `-N` / `--nodes` / `--ntasks-per-node` are dropped. Behind it, every launched job script starts with `remote_commands._FIRST_TASK_ONLY`, which sends any copy but `SLURM_PROCID` 0 away before it touches the run and has the first say how many it was started beside — the backstop for a launcher that is not `srun`. `tests/test_a_launch_runs_one_copy_of_the_job.py` runs both through a stand-in `srun` that starts one copy per task. It also: prefer powered-on nodes via `sinfo` while one is `idle` and `srun --test-only` expects a start within `START_SLACK_S`, give up on them and ask again if still queued after `PENDING_FALLBACK_S`, retry a node that fails to boot with it excluded, with no retry count (`BOOT_RETRY_PAUSE_S` between attempts; when the accumulated boot exclusions make Slurm refuse the request, drop them back to the user's own and ask again; the host's Max queue wait is the only bound, checked before each attempt as well as by the per-attempt watchdog, because attempts that fail instantly never meet a once-a-second watchdog; the wrapper writes its own PID to the pidfile at the top of each attempt and before each pause, so the cancel channel stops the loop between attempts) — **only before the job's own first line, `ALLOCATION_GRANTED`, is in the launch's output**: `Node failure on X` is also what `srun` prints when a node dies under a running job, and retrying that replayed the batch driver from batch 1 or a single run from its top, so after that line it is reported (`node X failed while the run was going on it — not retried`) and the run ends; the job asked for before staging prints that line and then waits on its node for its run (`HANDOVER_WAIT_LINE` until `HANDOVER_TAKEN_LINE`), and a node that fails in between is reported as failing while it waited, with nothing started on it — the app asks for another once the run is ready (`remote_reservation`) — rather than with advice to resume a run that never ran — merge the user's own `--exclude`, and enforce the host's **Max queue wait** (`queue_wait_seconds(host)`, from `queue_wait_timeout_min`; `0` is none): a watchdog beside each attempt, timed from the first request across every attempt, cancels a job still without `ALLOCATION_GRANTED` when the time is up (booting a granted node counts as waiting) and the wrapper exits `QUEUE_WAIT_EXIT` with a line naming the setting and the wait. Non-`srun` launchers are not wrapped and wait as long as their scheduler makes them. `stray_launcher_words`, which finds a word `srun` would run as the program; `redirect_launcher_words` / `redirect_words_message`, which find `-o` / `--output` / `-e` / `--error` / `--pty` — the job's output would go to a file or a terminal of its own and the app, which reads the whole run off `srun`'s stdout, would hear nothing — refused by `wrap_srun_launch` at launch and by the Remotes dialog's `form_error`; and `with_exclusive`, which adds `--exclusive` after `srun` unless the launcher already says `--exclusive[=…]`, `--oversubscribe` or `-s` (inserted into the text, so the user's quoting survives). The *Scheduled compute* paragraph in the `remote_runner.py` row says why. |
 | `JOB_CLOSED_LINE` / `JOB_UNKNOWN_PREFIX` (in `pipeline_runner.py`) | What `PipelineRunner._settle_remote_job` prints, on a host with a `compute_launcher` only, once the remote process that held the run's Slurm job has exited (or the run failed before it had one) — printed locally because the single-run launch `exec`s the pipeline, so nothing inside the job runs after it. It first runs `close_remote_job` (the `scancel` backstop, whose answer is discarded; it says "could not reach the host" for an ssh exit of 255 and "no job left to cancel" otherwise, never that the job finished), then asks the host with `services/remote_liveness.probe` — one bounded ssh that reads the run's pidfile and `.slurm` sidecar and asks `kill -0` and `squeue`, falling back to a job id the stream itself named. `JOB_CLOSED_LINE` ("job closed — the scheduler no longer lists it") only when the scheduler no longer lists the job; otherwise `JOB_UNKNOWN_PREFIX` with what the probe found (the host did not answer; the scheduler still lists it RUNNING). It used to be printed the moment the local ssh returned, including when it returned because the network went — exactly when a single-shot job keeps running and billing. `ProgressTracker` turns the closed line, or the batched driver's `releasing the allocation`, into `("slurm_job", ("closed", {}))` and the unknown one into `("slurm_job", ("unknown", {}))`, which the indicator shows in the warning colour rather than putting it out (`analyze/domain/slurm_job.UNKNOWN`), and the node-specs line `pipeline/slurm_node.py` logs into `("slurm_job", ("specs", {…}))`; the Analyze pane's job indicator (`analyze/slurm_job_view.py`) folds those with the existing `sched` events. `tests/test_the_slurm_job_indicator.py`. |
@@ -22542,7 +22551,7 @@ page per feature. Features are declared in one local tuple (`_FEATURES`) — a
 `_Feature(name, icon, build, kind, group)` per entry — so adding a Datasets
 feature is a one-line change, without pulling in Review's well/selection-scoped
 `FeatureRegistry`/`ViewerContext` machinery. Each names the eyebrow it is listed
-under (`group`: Combine, Convert or Maintain), and the rail draws a caption
+under (`group`: Get started, Combine, Convert or Maintain), and the rail draws a caption
 (`RailNav.addCaption`) wherever the group changes. The rail's `currentChanged`
 drives `NamedPageStack.setCurrentByName`; the pages sit under no band, since a
 tool page carries its controls in cards and its actions in a foot row.
@@ -22593,6 +22602,169 @@ deletable:
 | `datasets/core/timepoint_picker.py` | `TokenPicker` (the shared picker) and `TimepointPicker` — the three converters' *Timepoints* picker: a `MultiSelectButton` of the source's own timepoint tokens whose `subset()` is `()` with everything ticked, `None` with nothing, and otherwise the ticked tokens; a restored token the source lacks stays listed as missing (§6.2c). |
 | `datasets/core/raw_dataset.py` | Qt-free reading of a *raw* dataset, shared by Concatenate and Subset (`in/` present, `out/` missing or holding only OS debris such as `.DS_Store`, judged by `datasets.core.member_names.is_os_junk_member`): `is_raw_dataset`, `raw_paths`, `unusable_reason` (each page's source-field hint, naming the asking tool in its closing sentence, and Concatenate `open_pair`'s first refusal: why a folder is neither an analysed nor a raw dataset — not there, loose images never converted, no `in/`, or an `out/` with files but no `pipeline_info.json` — each naming what to do), and Concatenate's `raw_info`, which infers the filename schema from the archives' member names (`util/schema_infer`) and returns a sidecar-shaped dict **only when the inference is confident and has a timepoint slot** — a guessed schema would shift the wrong filename field. `check_raw_compatible` compares separator and schema fields (`RAW_COMPAT_KEYS`) where analysed datasets compare the full sidecar. |
 | `datasets/core/nanowell_rim.py` | `step_against_roster` / `MIN_CRESCENT` / `site_address` — read a lattice step off a nanowell timepoint's rim from its sites table: the one way a step shows in tables that have rows only at the roster's addresses. Not proof (a bubble or glare over one side reads the same), so Validate's relabel moves only a timepoint the run flagged by it and Concatenate's link sets a timepoint aside for Analyze on it (§6.2i, §6b). Qt-free. |
+
+**Sample datasets** (`datasets/demo_data/`, Qt-free). A sample is a dataset
+folder with a `demo.json` answer key at its root.
+`synthetic_compute.render_synthetic_plate(dest)` draws the offline plate into a
+folder that holds no dataset yet (it refuses one that does, and removes what it
+wrote when it fails part way): four wells of two fields at two timepoints, four
+nuclei per field, DAPI and GFP stacks of five planes, its acquisition record,
+and the key. Each nucleus's GFP is a flat disc of `g * (1, 3, 7, 4, 2)` over the
+planes, so under a maximum projection its mean is exactly `7 g`. The key's
+`requires` lists the run settings that answer depends on, each measured to move
+the means: *Measure on* (`z_handling: max`), *Planes* (`z_range_index` unset),
+*Use every nth plane* (`z_step_every` unset) and *Flat-field correction*
+(`flatfield: none`). Every background method and both top-hat switches were
+measured to leave the means exact, so they are not listed.
+`tests/test_demo_synthetic.py` runs the pipeline on it, shows each required
+setting changes the answer, and holds the renderer pixel for pixel against the
+test suite's own generator, which does not ship. Its pipeline flags are the ones
+the app builds from the catalogue's synthetic preset.
+
+`check_compute.check_result(dataset_root, output_dir=None)` compares a run's
+per-cell CSVs (default `<root>/results`; the Sample Data page passes the folder an
+Analyze run of the sample writes, the input planner's `<root>/out`; the
+CSV prefix is the one `pipeline_info.json` says the run used) with the key and
+returns a `CheckReport(state, message, details, found, expected)`. A nucleus is
+found when one detection, used once, lies within the key's radius of its centre;
+extra detections and means that differ fail the check. A well the run processed
+to its end and found no cells in (recorded `missing`, every group in
+`no_cells`) counts as missed, not as unfinished. The states are `passed`,
+`failed`, `partial` (no run record, no `run_check` block or one the run skipped
+with `--no_run_check`, a completeness record that cannot be read, a run stopped
+early, failed fields, a well that did not finish, a well with no readable CSV),
+`not_run` and `not_checked` (no answer key, a key that cannot be read, a run
+whose `requires` settings differ, results whose recorded input folder is another
+folder on this computer, or a measured channel the run did not write). An input
+folder that does not exist on this computer, such as a remote worker's staging
+path, is not taken as another dataset. Only `passed` is a pass; `partial` is
+decided before any verdict, and the settings and source before a failure.
+
+`catalogue.CATALOGUE` is the one list of samples (`synthetic`, `cho`,
+`bbbc050`): title, what it exercises, size, source, the terms text and links
+shown beside the download (no acceptance tick), the credit, the
+`util/public_archives.py` record, `preset` and `expected_objects`. The app
+downloads from the original host only.
+
+A preset is `{"execution_options": {...}}` in argparse keys, the shape the
+Datasets-to-Analyze hand-off restores onto the form, and states every setting
+that changes the answer, so earlier values on the form do not reach the run. All
+three use the classical segmenter. The synthetic one measures the maximum
+projection with no background, flat-field or top-hat correction. CHO's is a
+whole volume in 3-D with a 10 um nucleus diameter, tracked (`greedy`, the `ctc`
+model, a 9.5 minute step); the Z step and pixel size come from the stamped
+record. It is refused on a computer that cannot track. BBBC050's is a whole
+volume in 3-D seeded by the `spacing` rule (one nucleus per distance maximum
+within 8 um), not tracked: its frames are 500 minutes apart. Against the test
+set's instance labels at IoU above 0.5, summed over the four embryos, it finds
+8 of 8 nuclei at t001, 26 of 26 at t301 and 86 of 134 at t501 (8, 32 and 169
+objects); the default `h_maxima` rule finds 431 objects at t501.
+`expected_objects` records the objects per field at the first timepoint (CHO 12
+and 9, where the challenge annotates 10 and 4 nuclei, all of them matched at IoU
+above 0.5, and the extras are pieces at the image edge; BBBC050 2 in each well's
+`f0`).
+`tests/test_demo_presets.py` drives each preset through the form and reads the
+argv back with the pipeline's parser; `tests/test_demo_public.py` (public-data
+lane) runs CHO and BBBC050 on the real archives, the second against its ground
+truth. Both take the argv from `tests/_demo_argv.py`.
+
+`demo_data_compute` turns a verified archive into a dataset folder. The
+converters are passed in, so the package imports no other tool:
+`prepare_cho(archive, dest, convert_loose)` extracts the first ten timepoints of
+both sequences as fields `f0` and `f1` of well `A01`
+(`ctc_nuc_A01_f0_t000.tif`, ...), converts with Zip Loose Folder's
+`convert_to_new_destination`, and calls `stamp_scale(dest, 0.202, 1.0)`.
+`prepare_bbbc050(archive, dest, convert_loose)` extracts the four test embryos
+(`Images/test/Images/Emb{1..4}_t{001,051..501}.tif`) as wells `A01` to `A04`,
+field `f0` (`bbbc_nuc_A01_f0_t001.tif`, ..., keeping the source's frame
+numbers), converts the same way, and calls `stamp_scale(dest, 0.8, 2.0)`; the
+train set, whose Z step is 1.75 um, is left in the archive.
+Both refuse a destination that holds anything, take `log` and `cancelled`, write
+`demo.json` last (`expected: null`, plus a `source` block with the archive hash,
+terms and credit), remove the extracted files either way, and remove what they
+wrote into the destination on a failure or a cancel (`PrepareCancelled`; a
+missing member is `PrepareError`). The extracted files sit in a
+`.sample-source-*` folder beside the destination that names its owning process
+(`core.process.write_owner`); each prepare first removes any such folder, named
+exactly as this module names them and not a link, whose owner on this host has
+ended, so a killed prepare's copy does not stay, and one whose owner is running,
+unknown or on another host is kept. `stamp_scale` writes the pixel size into every
+timepoint of `in/acquisition.json`, and the plane spacing into those that hold
+stacks, making the record from the well archives when there is none: Zip Loose
+writes none (CHO's pixel size is only in a TIFF tag, BBBC050's files state
+none), so without it a whole-volume run would seed in pixels; every name in the archives must follow
+the default schema (`PrepareError` otherwise).
+The record has no field for an interval between timepoints (only an absolute
+`started_at`), so CHO's stated 9.5 min time step and BBBC050's 500 min are not
+written.
+
+**The Sample Data page** (`datasets/demo_data/controller.py`, `view.py`,
+`worker.py`, `card_compute.py`) is the first rail page, under *Get started*. It
+has no `kind`: it is not queueable, so its worker starts outside
+`_start_worker` (an exemption in `tests/test_queue_adopts_a_page_run.py`), and
+it is one `_Feature` line (`_build_demo_data`) to remove. `tab.py` passes it the
+converter (`{"loose": convert_to_new_destination}`) and Analyze's `_local_tracking_problem`,
+duck-typed, so a sample whose preset ticks *Track cells* says before it runs
+that this computer cannot track (ruling S3); a missing converter shows that
+sample disabled with the reason. One card per catalogue entry
+(`view.SampleCard`): name and state chip, what it exercises, size with source
+and terms links, the terms and credit (shown, no tick), then one
+`OverflowRow` of actions — the main button, *Cancel* in its place while the
+sample's work runs, *Open in Review* once a run has results, *Delete* — and an
+inline delete confirmation in a second row. `card_compute.card_state` decides
+each card from the disk and the controller's memory, Qt-free and cheap enough
+for the UI thread: *working* (this sample's job runs), *ready* (`demo.json`
+exists; the prepare steps write it last), *failed* / *offline* (the last
+attempt's reason, kept for the session), *downloaded* (the archive is cached
+but not converted), or not downloaded / not made yet. One sample's work runs at
+a time; the other cards say so. `worker.SampleWorker` (a `QThread`) runs
+`util.public_data.fetch` into `<samples>/downloads` (`$ALLWELL_PUBLIC_DATA_DIR`
+when set) with progress and Qt's interruption flag as the cancel, then the
+prepare callable, and names how it ended: *offline* when the cause is a name
+that does not resolve or no route (read from the exception's cause, never its
+text), the host not answering, a damaged download, no space, the folder
+failing, the preparation refusing, or a cancel (a cancelled download keeps its
+`.part`, and the card shows that the next try resumes it, as a notice in no
+tone). Errors of this computer's own (the download folder, anything unexpected)
+are wrapped in a sentence that names the error. Before preparing, the worker
+clears a sample folder that has no `demo.json`: that is what a preparation
+the app was closed or killed in the middle of left behind, and the prepare
+steps would otherwise refuse it as a folder that already holds files. The samples live in `gui_state_dir()/"samples"/<id>`. The main
+button downloads and prepares, then hands over; once ready it hands over at
+once: `DatasetsTab._open_in_analyze(folder, preset, settings_source="the sample
+“<title>”")` with a copy of the entry's `preset`, or the folder alone (*Open in
+Analyze*) while the preset is `None`. Each time the page is shown it re-checks
+every ready sample's run off the UI thread (`core.worker_bridge.run_off_thread`)
+and shows the `CheckReport`'s message in its tone. Each check is keyed by the
+sample's generation, which a new preparation and a delete move on, so a check
+of the folder as it was is dropped when it lands; the controller's `_teardown`
+drops any that land after the app closes. *Delete* removes the
+sample's folder through `util.safe_delete.safe_rmtree` (inside the samples
+folder only) and the archive through `util.public_data.remove`, and is refused
+with the reason on the card while `pipeline.suspend.live_pipeline_pid` finds a
+pipeline writing into the sample's results folder: an Analyze run started from
+the hand-off is not this page's to stop.
+
+**Entry points outside the page.** Three lead to it, all wired where the panes meet, so neither Analyze nor Review
+imports Datasets. Analyze's arrow beside *Browse…* (`analyze/run_spec.py`) holds lists that are offered to it:
+`offer_sample_datasets` (from `datasets/tab.py::_offer_sample_datasets`, one entry per catalogue sample) and
+`offer_queued_outputs` (the Job Queue). A queue list alone is the menu itself; with a second list each is a
+submenu. A pick goes to `DatasetsTab.open_sample`: a *ready* sample is handed over through the controller's
+`hand_off`, any other to `show_sample_datasets`, which shows the pane and the page with that card scrolled to the
+top. The rail head's dataset menu has *Sample datasets…* under *Open…* when `allwell.py` has registered
+`show_sample_datasets` under `app_shell_view.SAMPLE_DATASETS_KEY`.
+
+**The sample strip** (`analyze/sample_strip.py`). The page's hand-off is `DatasetsTab._open_sample_in_analyze`: the
+usual hand-off, then `AnalyzeTab.show_sample_strip(title, preset, folder)`, which puts a `widgets.notice.Notice` at
+the top of the Data card. Its baseline is the whole `_collect_run_options()`, with the two run-time detection
+boxes (which the hand-off unticks), read once the folder's Z scan has
+answered, because a whole-volume restore is put back only then; until then there is no count and *Reset to sample*
+is off. The count is every option differing from the baseline, except one that reads what the preset asks for (a Z
+step typed as the value the record states). Values are compared as settings, so `"10.0"` and `10.0`,
+or `""` and `None`, are one. Reset hydrates the baseline, applies the preset again and puts the two boxes back. A 300 ms timer
+re-reads the form, and the strip is hidden once the input folder differs from the sample's. A preset that ticks
+*Track cells* adds `_local_tracking_problem`'s sentence in the attention tone while the form tracks on this computer
+(ruling S3).
 
 **Every copy tool refuses a dataset that spells one well two ways.** Subset,
 Merge Plates and Concatenate each call `well_spelling_collisions` from their own
@@ -23510,6 +23682,17 @@ either, left alone, would narrow, unforce, re-force or refuse the run being
 handed over — a remote nanowell *Re-run wells*, handed over with Incremental
 off because such a run refuses it, would get it back from a completion run's
 sidecar (`tests/test_only_wells_handoff.py`).
+
+**A handoff says where its settings came from.** The dashboard's arrival message names the dataset's
+`pipeline_info.json` as the source of the settings it applied. A caller that made the settings itself passes
+`settings_source` (`DatasetsTab._open_in_analyze` → `AllWellApp._open_dataset_in_analyze` →
+`_announce_analyze_handoff`), a phrase such as `the sample “CHO nuclei”`, and the message reads "settings filled
+from …" instead. With no settings applied it says they were not loaded, whatever source was named
+(`tests/test_handoff_settings_source.py`). Settings with a source also untick both run-time detection boxes (*Detect schema & channels at
+run time* and *Also add channels found in the input at run time*): those settings name the schema and every channel,
+and either box, left ticked from earlier work, would replace them when Run is pressed or refuse the run
+(`tests/test_demo_presets.py`). The Z volume method and scale of an applied setting reach the form
+only when the input folder's scan answers (`_z_reapply_restore`), so a reader of the form waits for it.
 
 **A remote run needs telling twice.** The flag on the remote command line is not
 enough on its own, because the client decides what to upload before the remote
@@ -27885,7 +28068,7 @@ column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a 
   a caution as an attention notice; a foot card with the primary *Run pipeline* and the reason it cannot run yet.
   Beside it, the *Run* card — status, progress, stages, the plate and a sentence-case legend — whose progress stays
   on the card while its log waits behind *Show log* until a run starts.
-- *Datasets* lists its tools under three eyebrows, *Combine*, *Convert* and *Maintain*, each tool naming its group.
+- *Datasets* lists its tools under four eyebrows, *Get started*, *Combine*, *Convert* and *Maintain*, each tool naming its group.
   A tool page is a form page no wider than `Metrics.tool_page_w`: a title, a line or two of help (the rest behind *More about this page*), cards, and a foot row
   with the reason, *Add to queue* and the primary action (`datasets/core/tool_page.py`), and no band. The Job Queue's
   empty state is a heading, two lines and one *Add job*; *Stop* is shown only while a job runs.
@@ -29853,7 +30036,7 @@ you're in before you type the command.
   `nanowell-features`, `remote`, `public-data` and `gl` — each with its roster and the harness paths
   that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`,
   `.github/workflows/ci.yml`; the public-data gate adds
-  `scripts/fetch_public_data.py`, which holds its manifest; the GL gate adds
+  `util/public_archives.py` and `util/public_data.py`; the GL gate adds
   `tests/requirements-gl.txt` and the two reaches no import graph follows, the
   `review/features/view_3d/` modules (the canvas is imported inside a function) and the
   Segmentation page's side-views reader and 3-D entry, reached through registry services
@@ -31215,38 +31398,71 @@ named `ssh` or `rsync`.
 ---
 
 
-### 10.9 The public datasets (`scripts/fetch_public_data.py`, `tests/_public_data.py`)
+### 10.9 The public datasets (`util/public_archives.py`, `util/public_data.py`)
 
 The Z-stack work is tested on two datasets other people's software wrote, because a synthetic fixture proves a
 rule and cannot prove the feature works on a real file. Neither is committed to the repository or redistributed
 from it: each is fetched from its own host into a cache outside the tree and checked before any test reads it.
 Each dataset's terms are its host's own (`celltrackingchallenge.net` for the Cell Tracking Challenge data, the
-Open Microscopy Environment's downloads page for the OME sample), and the URL in the manifest is the public
+Open Microscopy Environment's downloads page for the OME sample), and the URL in the record is the public
 download link of each.
 
-- **The manifest** is `DATASETS` in `scripts/fetch_public_data.py`, a dict of frozen `PublicDataset(name, url,
-  filename, size, sha256)`: `cho` is `Fluo-N3DH-CHO.zip` (108,592,002 bytes: two fields, 92 timepoints, five
+- **The records** are `ARCHIVES` in `util/public_archives.py`, a dict of frozen `PublicArchive(name, url,
+  filename, size, sha256, licence, attribution, terms_url)`; the last three are empty until recorded from the
+  hosts' pages. `cho` is `Fluo-N3DH-CHO.zip` (108,592,002 bytes: two fields, 92 timepoints, five
   LZW-compressed planes each) and `tubhiswt` is `tubhiswt-4D.zip` (108,469,270 bytes: 86 OME-TIFF files, two
-  channels, 43 timepoints, ten planes). The script is standard library only, so CI can run it before the test
-  stack is installed and every guard that reads `scripts/` reads it.
-- **The cache** is `$ALLWELL_PUBLIC_DATA_DIR`, else `~/.cache/allwell-zstack-data`. `fetch(name)` returns the
-  archive's path. A file with a `<file>.verified` stamp (`"<sha256> <size> <mtime_ns>"`) whose size and modification
-  time still match is returned without being hashed. Any other cached file is hashed, stamped when it is right and
-  deleted when it is wrong. A download streams into `<file>.part` while hashing, is checked for size and then for the
-  hash, and is renamed into place only when both match, so a partial or wrong file is never returned.
-- **Two errors, kept apart.** `PublicDataUnavailable` is the network's doing (refused, timed out, a non-200 answer);
-  its message names the host and the error. `PublicDataCorrupt` is the bytes' (size or SHA-256 differ); its message
-  names both values and the file is deleted. A test never treats one as the other.
+  channels, 43 timepoints, ten planes). `bbbc050` is BBBC050's `Images.zip` (134,087,127 bytes, saved as
+  `BBBC050-Images.zip`: mouse-embryo Z stacks) and `bbbc050-gt` its `GroundTruth.zip` (2,103,460 bytes, saved as
+  `BBBC050-GroundTruth.zip`, read only by tests). It is the only place a URL, size or hash is written
+  (`tests/test_public_archives_are_written_once.py`).
+- **The fetcher** is `util/public_data.py`, standard library only, so CI can run it before the test stack is
+  installed. `fetch(name, *, dest_dir=None, progress=None, cancelled=None, opener=None, timeout=60)` returns the
+  archive's path; `opener` stands in for `urllib.request.urlopen` in tests. The cache is `dest_dir`, else
+  `cache_dir(default)`: `$ALLWELL_PUBLIC_DATA_DIR`, else `default`, else `~/.cache/allwell-zstack-data`. A file
+  with a `<file>.verified` stamp (`"<sha256> <size> <mtime_ns>"`) whose size and modification time still match is
+  returned without being hashed. Any other cached file is hashed, stamped when right and deleted when wrong.
+- **Resume, cancel, progress, space.** A download streams into `<file>.part`. An interruption (a network error, or
+  a body shorter than its declared `Content-Length`) or a cancel keeps it; the next call hashes what is there and
+  asks for the rest with `Range`. A 206 whose `Content-Range` starts where the part ends appends; a 206 that starts
+  anywhere else, or does not say, restarts the file without `Range`, as a 200 does; a 416 discards the part. A
+  download that resumed a part and is then the wrong size or hash is deleted and fetched once more from the start,
+  because the part it continued may have been the damaged half; a second wrong download raises. The network is read
+  through `read1` at most `NET_CHUNK` (64 KiB) at a time, and files are hashed `CHUNK` (1 MiB) at a time.
+  `cancelled` (a callable or an event) is looked at before each of those reads, while a held part or an unstamped
+  cached file is hashed, and while another process's lock is waited for, raising `DownloadCancelled`; it cannot
+  interrupt one blocked read, which the `timeout` bounds. `progress(done, total)` is called as a held part or an
+  unstamped file is hashed, as bytes arrive, and with `(total, total)` on every success, a stamped cache hit
+  included; a host that restarts the file starts the count again from 0. Before the request, the volume must have
+  the bytes still to come plus a tenth of the archive's size, else `PublicDataNoSpace`. A lock on `<file>.lock`
+  (`flock`, `msvcrt` on Windows) keeps two processes off one part; the second waits, then finds the first's archive.
+  Only the errors a held lock gives (`EWOULDBLOCK`, `EAGAIN`, `EACCES`, `EDEADLOCK`) mean "wait": a volume that
+  cannot lock at all (Lustre without `flock`, NFS mounted `nolock`, some network shares) is downloaded to without
+  the lock, with a logged warning, rather than waited on for ever. The part is renamed into place only when size
+  and hash both match, so a partial or wrong file is never returned. `remove(name, dest_dir=None)` deletes an
+  archive with its `.verified`, `.part` and `.lock` files and returns the paths it removed; it refuses with
+  `PublicDataLocalError` while another process holds the lock.
+- **Errors, kept apart.** `PublicDataUnavailable` is the network's doing and names the host and the error.
+  `PublicDataCorrupt` is the bytes' (size or SHA-256 differ): it names both values and the file is deleted.
+  `PublicDataLocalError` is this machine's folder (it cannot be made, a file cannot be written, deleted or
+  renamed, the disk filled while writing) and names the path. A test never treats one as another.
+- **Users.** `scripts/fetch_public_data.py` is the command line over the two modules. `pipeline/zstack_measure.py`
+  calls `fetch("cho", dest_dir=…)` on a remote host, where `services/zstack_measure.py` writes both modules beside
+  the script (`SCRIPT_COMPANIONS`) and they are imported by their bare names: a module with no package (the script,
+  and `public_data` imported beside it) imports its sibling, never `util.…`, so a `util` package of another version
+  on the host's `PYTHONPATH` cannot answer for it.
 - **The helper** is `tests/_public_data.py`. `require(name)` returns the verified path; when the fetch is
   unavailable it skips the test with the reason, or fails it when `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets so
-  that a lane which could not download reads as failed and not as run. A corrupt file always fails.
+  that a lane which could not download reads as failed and not as run. A corrupt file always fails, and so does a
+  failure of the cache folder itself (`PublicDataLocalError`, `PublicDataNoSpace`), which is the machine's, not the
+  network's.
   `extract(zip_path, members, dest)` extracts only the named members, never the archive. Only the files in
   `PUBLIC_DATA_FILES` call `require` (`tests/test_zstack_public_fetch.py` holds that).
 - **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
   runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
-  run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('scripts/fetch_public_data.py')`,
-  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 217 MB once
-  per change to the manifest, and a pull request that reaches no public-data test starts no download.
+  run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
+  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 353 MB once
+  per change to the records, and a pull request that reaches no public-data test starts no download. Filling in a
+  record's `licence`, `attribution` or `terms_url` changes that file too, so it costs one such download.
 - **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,
   dimensions, dtype, compression, OME sizes) by reading it with `zipfile` and `tifffile` directly.
 - **`tests/test_zstack_public_cho.py`** makes the CHO stacks an All-Well dataset (one well `A01`, the two sequences

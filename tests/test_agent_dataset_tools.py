@@ -38,6 +38,7 @@ OFFERED = {"czi_import": "czi", "nd2_import": "nd2", "ome_import": "ome_tiff", "
 NOT_OFFERED = {
     "watch_folder": "AG31: starts work by itself while nobody is there to approve it, which needs a decision of its own.",
     "Automation": "AG31: the job queue, the recipes and the runs, which hold work of every other tool.",
+    "Sample Data": "AG43 offers it: downloading a sample and making it a dataset, which the person approves.",
 }
 #: What a tool that is offered can do and an agent cannot ask for.
 PARTS_NOT_OFFERED = {

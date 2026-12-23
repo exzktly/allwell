@@ -237,7 +237,7 @@ def test_text_the_app_reads_as_blank_is_refused_and_blank_itself_is_taken():
     """The Heat Map's own limits: its page clears one that is no number, which here would be a setting ignored."""
     page, settings = _page([ControlSpec(
         id="limit", kind=k.TEXT, label="vmin", place=k.appearance("Axes"), bind="limit",
-        to_text=lambda v: "" if v is None else f"{v:g}", from_text=lambda t: float(t) if t.isdigit() else None)])
+        to_text=lambda v: "" if v in (None, "") else f"{v:g}", from_text=lambda t: float(t) if t.isdigit() else None)])
     assert _refusal(settings, {"limit": "low"}) == "limit cannot be 'low': All-Well reads nothing from it."
     settings.apply({"limit": "7"})
     assert page.held["limit"] == 7.0

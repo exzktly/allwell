@@ -412,9 +412,14 @@ def settings_left_out(ctx, plate: Plate, params, column: str) -> list[str]:
     return [text for on, text in pairs if on]
 
 
+def time_correction(plate: Plate) -> dict | None:
+    """Both hours of each timepoint, where the dataset's Interval and Offset correct those of the file names."""
+    return stated(_hours(plate.data), plate.rescale)
+
+
 def common(ctx, plate: Plate, params, column: str) -> dict:
     """What both answers state about the nanowells and settings behind them."""
-    return {"time_correction": stated(_hours(plate.data), plate.rescale),
+    return {"time_correction": time_correction(plate),
             "rules": rules_said(plate), "nanowells": nanowells_said(plate),
             "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
             "page_settings": {"moving_average": "off", "baseline_window": "off", "fixed_cohort": "off",

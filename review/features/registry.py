@@ -1468,6 +1468,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
+            "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
             "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
             "agent.save_plot": lambda: _import_attr("review.features.agent.save_plot", "save_plot"),

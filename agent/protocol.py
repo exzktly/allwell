@@ -200,6 +200,14 @@ class FieldImage:
     channel: str
     outlines: bool = True
     max_px: int = 800
+    #: Which image: the run's saved one, background and flat-field corrected, or the camera's own.
+    stage: Literal["corrected", "raw"] = "corrected"
+    #: The brightness window, in the image's own units. ``None`` is the image's own lowest or highest value.
+    window_low: float | None = None
+    window_high: float | None = None
+    #: One plane of a Z stack, by the number the app shows (from 1), or a projection. Neither is the image as measured.
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
 
 
 @dataclass(frozen=True)

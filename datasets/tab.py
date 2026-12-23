@@ -67,7 +67,8 @@ class _Feature:
     build: Callable[["DatasetsTab"], tuple[QWidget, Callable[[], None] | None]]
     # The job-queue kind this page runs, so an edit session can find the page
     # for a job without a second name -> kind map to keep in step. None for a
-    # page that is not a queueable tool (the Job Queue's own page).
+    # page that is not a queueable tool (Sample Data, and Automation, which
+    # holds the queue and is found by its builder, not by this field).
     kind: str | None = None
     # The eyebrow the tool is listed under in the rail (ARCHITECTURE.md §8, *The pages*): Get started, Combine,
     # Convert or Maintain. A new tool names its group; the rail draws a caption wherever the group changes.
@@ -424,7 +425,8 @@ class DatasetsTab(QWidget):
         watching that very run; only the banner's own buttons, which the user
         pressed, take them back (:meth:`_return_from_analyze`)."""
         self._drop_session_banner()
-        queue_page = self._page_name_for(None)
+        # By its builder: Sample Data has no kind either, and comes first.
+        queue_page = next((feat.name for feat in _FEATURES if feat.build is _build_automation), None)
         if queue_page is not None:
             self._show_page(queue_page)
             automation = getattr(self, "_automation", None)

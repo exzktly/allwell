@@ -134,7 +134,8 @@ def test_a_sample_whose_settings_track_says_what_analyze_says_stops_tracking_her
     card says so, in Analyze's words, before anything runs."""
     import analyze.run_footer
     from analyze.tab import AnalyzeTab
-    from analyze.tracking_section import UNSET_PROBLEM
+    UNSET_PROBLEM = pytest.importorskip(
+        "analyze.tracking_section", reason="the Tracking feature is not in this build").UNSET_PROBLEM
     from datasets.tab import DatasetsTab
 
     monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})

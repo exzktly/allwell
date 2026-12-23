@@ -314,7 +314,10 @@ def test_the_samples_own_input_or_a_path_not_on_this_computer_is_checked(sample,
     assert _check(sample).passed
 
 
-@pytest.mark.parametrize("damage", [b"not gzip", gzip.compress(HEADER.encode() * 50)[:-12]])
+# gzip.compress stamps the current time into its header, so the second case needs an id of its own: an id taken from
+# the bytes differs between xdist workers, which then refuse to run the lane.
+@pytest.mark.parametrize("damage", [b"not gzip", gzip.compress(HEADER.encode() * 50, mtime=0)[:-12]],
+                         ids=["not gzip", "truncated gzip"])
 def test_an_unreadable_csv_is_incomplete(sample, damage):
     (sample / "results" / "measurements_B02.csv.gz").write_bytes(damage)
     report = _check(sample)

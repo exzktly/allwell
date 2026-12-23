@@ -27,6 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from util.bounded_run import run_bounded  # noqa: E402
 from util.json_write import write_json_atomic  # noqa: E402
 from util.state_dir import gui_state_dir  # noqa: E402
 
@@ -64,8 +65,8 @@ def python_in(env: Path) -> Path:
 
 def _version(command: list[str]) -> tuple[int, int] | None:
     try:
-        said = subprocess.run([*command, "-c", "import sys; print(*sys.version_info[:2])"], capture_output=True, text=True,
-                              timeout=60, check=True).stdout.split()
+        said = run_bounded([*command, "-c", "import sys; print(*sys.version_info[:2])"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=60, check=True).stdout.split()
         return int(said[0]), int(said[1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return None
@@ -107,7 +108,8 @@ def make_environment(env: Path, tell=print) -> Path:
 
 def _run(command: list[str], otherwise: str, env: dict[str, str] | None = None) -> str:
     try:
-        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, env=env)
     except OSError as exc:
         raise CannotConnect(f"{otherwise}: {exc}") from exc
     if done.returncode:

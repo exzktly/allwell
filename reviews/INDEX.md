@@ -417,6 +417,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aa9aab4e43a8128d3` | Demo D6 CHO+tubhiswt prepare |
 | `agent-aa9e86fc3464f7ff8` | Fix rare-donor page regression |
+| `agent-aa9fb3b4105e961aa` | Review D7 presets |
 | `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
 | `agent-aaac41ad3e340a64b` | Review D3+D4 synthetic+checker |
 | `agent-aaacd5238728ffdc7` | Implement Z-stack row V1 |

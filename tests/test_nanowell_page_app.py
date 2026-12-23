@@ -167,14 +167,11 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     nwc.set_axis(ctx, "wells")
     from tests._fold_change_page import open_row, spec_widget
 
-    # The full app has a Color & split row on the shared Plotting band as well (hidden on this page); this page's is
-    # the one inside its own band, so the row is looked for under the widget that holds it.
-    nw_band = ctx.widgets.get("_nw_decorate_btn").parentWidget()
-    colour = spec_widget(open_row(ctx, "Color & split", within=nw_band), "decor_colour_by")
+    colour = spec_widget(open_row(ctx, "Color & split"), "decor_colour_by")
     colour.setCurrentIndex(colour.findData("line"))
     assert ctx.state.plot.colour_by_variable == "line"
     # The band's page shows it too: opened, it reads the same state.
-    assert spec_widget(open_row(ctx, "Color & split", within=nw_band), "decor_colour_by").currentData() == "line"
+    assert spec_widget(open_row(ctx, "Color & split"), "decor_colour_by").currentData() == "line"
     qtbot.waitUntil(lambda: not st.computing, timeout=30000)
     ax = ctx.widgets.get("_nw_fig").axes[0]
     ticks = [t.get_text() for t in ax.get_xticklabels()]

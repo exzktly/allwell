@@ -109,16 +109,14 @@ def test_adding_a_metric_flows_everywhere(monkeypatch):
         smfish_channels: list[str] = []
         label_to_channel_key: dict[str, str] = {}   # X5: typed on ChannelState
 
-    from types import SimpleNamespace
-
     class _State:
         channel = _Chan()
-        dataset = SimpleNamespace(pipeline_info={})  # a 2-D dataset: no ``z`` block
 
     class _App:
         _app_state = _State()
 
     cb = _FakeCombo()
+    from types import SimpleNamespace
     _a = _App()
     # populate_metric_combo reads the channel slice off ctx.state (A8).
     _a._ctx = SimpleNamespace(app=_a, state=_a._app_state)

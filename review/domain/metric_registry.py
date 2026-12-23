@@ -202,8 +202,9 @@ def cutoff_kind_for_column(col: str) -> str:
     from review.domain.observation import is_nanowell_cell_column
     if is_nanowell_cell_column(col):
         return CUTOFF_NONE              # a nanowell metric has no ON cutoff
-    if count_metric_of_column(col):
-        return CUTOFF_COUNT
+    for m in METRICS:
+        if m.kind == "count" and col.endswith(f"_{m.key}"):
+            return CUTOFF_COUNT
     from pipeline.shape_features import is_shape_column
     if is_shape_column(col):
         return CUTOFF_NONE
@@ -234,13 +235,6 @@ def count_metric_of_column(col: str) -> str:
 #: The metrics only a whole-volume run writes. A Property list leaves them out of any other dataset (they are not greyed:
 #: nothing in a 2-D dataset could make them available).
 VOLUME_ONLY_METRICS = frozenset({"smfish_spots3d"})
-
-
-def metric_column_exists_here(metric_key: str, volume: bool) -> bool:
-    """Whether a dataset (a whole-volume one when *volume*) can carry *metric_key*'s column at all: a metric only a
-    whole-volume run writes (:data:`VOLUME_ONLY_METRICS`) has none in any other. The one rule the Property lists, the Cell
-    Gating table's headers and cells and the rebuild's dead-edit sweep ask."""
-    return volume or metric_key not in VOLUME_ONLY_METRICS
 
 
 def channel_supports_metric(metric_key: str, channel_entry: str, channel_state) -> bool:

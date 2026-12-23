@@ -113,26 +113,6 @@ def test_the_batch_export_list_says_voxels_in_a_volume_dataset():
     assert shown["smFISH Count"] == "smFISH Count (voxels)" and shown[SPOTS] == SPOTS
 
 
-def test_a_greyed_spot_metric_in_the_batch_export_list_says_why_it_is_greyed_not_that_there_is_no_count():
-    """A channel with a voxel count but no 3-D spot column is greyed for the spots, and the reason is the spots' own."""
-    from review.core.channel_state_controller import NO_SPOTS3D_TIP
-    from review.features.batch_export.base_panel import BatchExportPanel
-    from review.features.batch_export.controls import NO_SMFISH, _property_options
-
-    ctx = _state_ctx()
-    panel = SimpleNamespace(_picks={"x": SimpleNamespace(channel="gfp", include_fraction=False)}, _ctx=ctx)
-    panel._property_items = lambda attr: BatchExportPanel._property_items(panel, attr)
-    shown = {o.value: o for o in _property_options("x")(SimpleNamespace(panel=panel))}
-    assert not shown[SPOTS].enabled and shown[SPOTS].tip == NO_SPOTS3D_TIP
-    assert shown["smFISH Count"].enabled, "gfp does carry the count"
-
-    ctx = _state_ctx(smfish=("mcherry",), spots3d=("mcherry",))
-    panel = SimpleNamespace(_picks={"x": SimpleNamespace(channel="gfp", include_fraction=False)}, _ctx=ctx)
-    panel._property_items = lambda attr: BatchExportPanel._property_items(panel, attr)
-    shown = {o.value: o for o in _property_options("x")(SimpleNamespace(panel=panel))}
-    assert not shown["smFISH Count"].enabled and shown["smFISH Count"].tip == NO_SMFISH
-
-
 # ── the aggregate scatter ────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -234,43 +214,17 @@ def _quick_edit_ctx(active_metric):
 ])
 def test_the_band_quick_edit_shows_and_writes_the_active_counts_own_cutoff(qtbot, metric, shown, written, service):
     from review.core.channel_state_controller import (
-        ON_SPOTS3D_TIP, ON_VOXELS_TIP, quick_edit_cutoff, quick_edit_cutoff_tip, set_on_cutoff)
+        ON_COUNT_TIP, ON_SPOTS3D_TIP, quick_edit_cutoff, quick_edit_cutoff_tip, set_on_cutoff)
 
     ctx, edits, called = _quick_edit_ctx(metric)
     for edit in edits.values():
         qtbot.addWidget(edit)
     assert quick_edit_cutoff(ctx, "mcherry") == shown
-    assert quick_edit_cutoff_tip(ctx) == (ON_SPOTS3D_TIP if metric == "smfish_spots3d" else ON_VOXELS_TIP)
+    assert quick_edit_cutoff_tip(ctx) == (ON_SPOTS3D_TIP if metric == "smfish_spots3d" else ON_COUNT_TIP)
     set_on_cutoff(ctx, 9, "mcherry")
     assert called == [service]
     assert {name: edit.text() for name, edit in edits.items()} == {
         "frac": "50.0", "count": "9.0" if written == "count" else "7.0", "spots3d": "9.0" if written == "spots3d" else "2.0"}
-
-
-@pytest.mark.parametrize(("volume", "metric", "caption", "tip"), [
-    (True, "smfish_count", "ON voxels", "ON_VOXELS_TIP"),
-    (True, "smfish_spots3d", "ON spots", "ON_SPOTS3D_TIP"),
-    (False, "smfish_count", "ON spots", "ON_COUNT_TIP"),
-])
-def test_the_quick_edit_names_what_its_cutoff_counts(volume, metric, caption, tip):
-    """In a whole-volume dataset the voxel count's box is captioned and explained as voxels (Cell Gating heads that
-    column "voxel count"); the 3-D spot count's is spots; a 2-D dataset keeps its earlier words."""
-    from review.core import channel_state_controller as csc
-
-    ctx = _state_ctx(volume=volume, active_metric=metric, spots3d=("mcherry",) if volume else ())
-    count = csc.quick_edit_cutoff_is_count(ctx, "mcherry")
-    assert count is True
-    assert csc.on_cutoff_caption(count, voxels=csc.quick_edit_cutoff_is_voxels(ctx, "mcherry")) == caption
-    assert csc.quick_edit_cutoff_tip(ctx, "mcherry") == getattr(csc, tip)
-    assert getattr(csc, tip) != (csc.ON_COUNT_TIP if tip != "ON_COUNT_TIP" else csc.ON_VOXELS_TIP)
-
-
-def test_the_intensity_quick_edit_is_never_captioned_voxels():
-    from review.core import channel_state_controller as csc
-
-    ctx = _state_ctx(volume=True, active_metric="mean_intensity")
-    assert csc.quick_edit_cutoff_is_voxels(ctx, "mcherry") is False
-    assert csc.on_cutoff_caption(False, voxels=csc.quick_edit_cutoff_is_voxels(ctx, "mcherry")) == "ON threshold"
 
 
 def test_a_channel_without_the_spot_column_keeps_the_intensity_cutoff_in_the_quick_edit():

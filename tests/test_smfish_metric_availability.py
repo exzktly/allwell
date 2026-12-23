@@ -77,7 +77,7 @@ class _Combo:
 def _ctx_with_smfish(*channels: str):
     channel = ChannelState()
     channel.smfish_channels = set(channels)
-    return SimpleNamespace(state=SimpleNamespace(channel=channel, dataset=SimpleNamespace(pipeline_info={})))
+    return SimpleNamespace(state=SimpleNamespace(channel=channel))
 
 
 def test_smfish_item_enables_for_an_upper_case_channel_label(qapp):

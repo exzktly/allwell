@@ -15,7 +15,7 @@ leaves (:func:`make_mode_row`); the rows read their value from the state, and th
 
 The **ON threshold** row is a number spec on the same binder (:data:`ON_CUTOFF`, :func:`make_on_cutoff_row`): the active
 channel's ON cutoff, whichever one the selected Property is measured against (``quick_edit_cutoff_is_count``) — the
-spot-count cutoff, captioned *ON spots* (*ON voxels* for the voxel count of a whole-volume dataset), a whole number from −1, or the intensity cutoff, captioned *ON threshold*, to
+spot-count cutoff, captioned *ON spots*, a whole number from −1, or the intensity cutoff, captioned *ON threshold*, to
 one decimal place from 0. Its caption, range, places, tooltip and value are read from the state; a change writes
 ``set_on_cutoff``. Its page is built when the row is pressed and deleted when it leaves, and the row and its page are
 titled what the caption says (#1385 review row C4).
@@ -142,7 +142,7 @@ MODE_SPECS: tuple[ControlSpec, ...] = (OBSERVATIONS, POINTS)
 #: always the number written.
 ON_CUTOFF = ControlSpec(
     id="plotting_on_cutoff", kind=k.NUMBER, place=k.data("ON threshold"), bind="plot.on_cutoff",
-    label=lambda s: csc.on_cutoff_caption(s.on_cutoff_is_count(), voxels=csc.quick_edit_cutoff_is_voxels(s.ctx, None)),
+    label=lambda s: csc.on_cutoff_caption(s.on_cutoff_is_count()),
     tooltip=lambda s: csc.quick_edit_cutoff_tip(s.ctx, None),
     minimum=lambda s: -1.0 if s.on_cutoff_is_count() else 0.0, maximum=1e9, step=1.0,
     decimals=lambda s: 0 if s.on_cutoff_is_count() else 1)

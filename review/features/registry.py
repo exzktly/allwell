@@ -1920,8 +1920,8 @@ def _register_mask_source(registry: FeatureRegistry) -> None:
     if registry.get("Tracking") is None:
         return
 
-    def _edit(ctx, well, fov, tp, original, plane_indices=None):
-        return _import_attr("review.data.effective_mask_source", "edit_frame")(ctx, well, fov, tp, original, plane_indices)
+    def _edit(ctx, well, fov, tp, original):
+        return _import_attr("review.data.effective_mask_source", "edit_frame")(ctx, well, fov, tp, original)
 
     def _signature(ctx, well):
         return _import_attr("review.data.effective_mask_source", "signature")(ctx, well)

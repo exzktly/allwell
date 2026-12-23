@@ -19,7 +19,6 @@ from review.core.channel_state_controller import (
     seg_channel_token_of,
 )
 from review.core.lazy import lazy_names
-from review.domain.gating_state import CUTOFF_BANKS
 from review.persistence import view_state
 
 logger = logging.getLogger(__name__)
@@ -91,7 +90,7 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
 def _capture_gating_block(ctx) -> dict:
     """The non-default gating block (gate values + scatter-gate config) for the
     live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating.save_to_pipeline_info``."""
-    from review.domain.gating_state import build_gating_block, count_cutoff_values
+    from review.domain.gating_state import build_gating_block
 
     cg = ctx.state.cell_gating
 
@@ -107,8 +106,9 @@ def _capture_gating_block(ctx) -> dict:
         scatter_gate_choices_thresh=_sorted_or_none(cg.thresh_choices),
         use_scatter_thresh=cg.use_scatter_thresh,
         seg_channel_token=seg_channel_token_of(ctx),
+        thresh_count_on=dict(cg.thresh_count_on),
+        thresh_spots3d_on=dict(cg.thresh_spots3d_on),
         fov_selection=_sorted_or_none(cg.fov_selection),
-        **count_cutoff_values(cg),
     )
 
 
@@ -315,9 +315,20 @@ def build_summary(tab: str, params: dict, thresholds: dict) -> str:
         g = fg.get(ch)
         if g is not None:
             lines.append(f"FluorGating[{ch}]: {g:g}")
-    for bank in CUTOFF_BANKS:
-        value = (thresholds.get(bank.values_attr) or {}).get(ch)
-        if value is not None:
-            lines.append(f"{bank.label}[{ch}]: {value:g}")
+    tfo = thresholds.get("thresh_frac_on") or {}
+    if tfo:
+        t = tfo.get(ch)
+        if t is not None:
+            lines.append(f"ThreshFracOn[{ch}]: {t:g}")
+    tco = thresholds.get("thresh_count_on") or {}
+    if tco:
+        c = tco.get(ch)
+        if c is not None:
+            lines.append(f"ThreshCountOn[{ch}]: {c:g}")
+    ts3 = thresholds.get("thresh_spots3d_on") or {}
+    if ts3:
+        c3 = ts3.get(ch)
+        if c3 is not None:
+            lines.append(f"ThreshSpots3DOn[{ch}]: {c3:g}")
 
     return "\n".join(lines)

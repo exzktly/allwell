@@ -28,8 +28,8 @@ from pipeline.auto_threshold import estimate_thresholds_from_outputs, no_thresho
 from pipeline.threshold_optimize import estimate_thresholds_from_controls
 from pipeline.zstack import ZSpec
 from pipeline.zstack_record import (
-    AUTO_THRESHOLD_KEY, Z_KEYS, estimated_on, is_auto_value, merge_threshold_estimates,
-    run_z_spec, setting_words, z_setting)
+    AUTO_THRESHOLD_KEY, AUTO_THRESHOLD_SKIPPED_FOR_VOLUME, Z_KEYS, estimated_on, is_auto_value, merge_threshold_estimates,
+    setting_words, z_setting)
 from util.json_write import write_json_atomic
 
 
@@ -130,25 +130,15 @@ def _referenced_channels(args) -> list[str]:
     return [phase] if phase else []
 
 
-def _run_spec(args) -> ZSpec:
-    """The run's ``ZSpec`` with the acquisition record's kept planes, as the run itself reads its members
-    (:func:`pipeline.zstack_record.run_z_spec`; the run has already refused a plane choice the record cannot honour, so the
-    refusal is not repeated here)."""
-    input_dir = getattr(args, "input_dir", None)
-    if not input_dir:
-        return ZSpec.from_args(args)
-    return run_z_spec(args, input_dir, lambda _sentence: None)
-
-
 def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list[str],
-                            log: logging.Logger) -> dict[str, float]:
+                            log: logging.Logger, *, volume: bool = False) -> dict[str, float]:
     """Write the post-run per-channel ThreshFracOn defaults. Three modes:
 
     * ``--no_auto_threshold`` — skip entirely.
+    * *volume* (a whole-volume run, whose ``_labels`` and ``_tophat`` are stacks) — skip entirely, and say why: both estimates
+      read one plane of each archived image, so the pass would sample plane 0 of every stack and call it the estimate.
     * no control wells — Otsu on a pooled cell-mean / background-pixel
-      distribution (:func:`pipeline.auto_threshold.estimate_thresholds_from_outputs`). A whole-volume run's ``_labels`` and
-      ``_tophat`` are stacks, read whole: each sample is a 3-D cell's mean over its voxels, the number its CSV holds (the
-      run is known as such from the output's own ``z`` block).
+      distribution (:func:`pipeline.auto_threshold.estimate_thresholds_from_outputs`).
     * both control wells — the threshold maximising the relative fraction-on gap
       between them, read from the per-well CSVs this run just wrote.
 
@@ -163,6 +153,9 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
     """
     if getattr(args, "no_auto_threshold", False):
         log.info("Auto-threshold skipped (--no_auto_threshold).")
+        return {}
+    if volume:
+        log.info("%s", AUTO_THRESHOLD_SKIPPED_FOR_VOLUME)
         return {}
     try:
         seg_tokens = _segmentation_tokens(args)
@@ -192,7 +185,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                 input_dir=getattr(args, "input_dir", None),
                 referenced_channels=_referenced_channels(args),
                 first_refusal=refusals,
-                z_spec=_run_spec(args),
+                z_spec=ZSpec.from_args(args),
             )
         # Which readout channels the estimate actually produced, before the
         # segmentation channel's unconditional zero joins them — the two say

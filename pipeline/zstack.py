@@ -80,15 +80,6 @@ def plane_index(number: int) -> int:
     return number - 1
 
 
-def middle_plane(planes: Iterable[int]) -> int | None:
-    """The middle of the 0-based plane *indices*: the upper middle when their number is even (the tracker's §8 Q46 rule), ``None``
-    for none. The one place a blank field's reference plane (``pipeline.io.load_2d_reduced``, and Review's reading of it in
-    ``review.domain.z_view.reference_read``) and a whole-volume dataset's opening plane (``review.domain.z_view.volume_default_plane``)
-    take it from."""
-    ordered = sorted(int(i) for i in planes)
-    return ordered[len(ordered) // 2] if ordered else None
-
-
 def plane_words(indices: Iterable[int]) -> str:
     """The planes of 0-based *indices* as a sentence names them: ``plane 4``, ``planes 3 to 9`` for a run (a pair included),
     else ``planes 3, 5, 7`` (:func:`util.z_words.plane_list`, over plane numbers, never indices). Subset's and Validate's

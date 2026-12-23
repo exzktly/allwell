@@ -28,8 +28,7 @@ import numpy as np
 from skimage.filters import threshold_otsu
 
 from pipeline.io import ColourImageError, load_2d_reduced
-from pipeline.zstack import ZSpec, read_page0_2d, read_plane_indices, read_stack
-from pipeline.zstack_record import outputs_are_stacks
+from pipeline.zstack import read_page0_2d
 from pipeline.threshold_optimize import round_stored_threshold
 from util.image_exts import is_group_image
 from util.well_token import canonical_well_label
@@ -289,37 +288,6 @@ def _read_one_plane(raw: bytes, name: str) -> np.ndarray:
     return read_page0_2d(raw, name)           # colour: equal planes are the grey image, differing ones are refused
 
 
-def read_sample_frame(zf, name: str, *, volume: bool, plane_indices=None, kept=None) -> np.ndarray:
-    """One archive member as the run measured it, for the auto-threshold sample: the one rule the end-of-run pass and
-    Cell Gating's button share, so they cannot sample differently.
-
-    *zf* is anything with ``read(name) -> bytes`` (a ``ZipFile``, or Review's one-member adapter); see
-    :func:`sample_frame_from_bytes` for what is read of it.
-    """
-    return sample_frame_from_bytes(zf.read(name), name, volume=volume, plane_indices=plane_indices, kept=kept)
-
-
-def sample_frame_from_bytes(raw: bytes, name: str, *, volume: bool, plane_indices=None, kept=None) -> np.ndarray:
-    """:func:`read_sample_frame` for a member already read: without *volume* the member is its one measured plane
-    (:func:`_read_one_plane`; a projection run's outputs are 2-D). With *volume* a whole-volume run's stack is read whole
-    (``ZYX``; ``YX`` for a one-plane member), so a cell is sampled over every voxel the run's CSV mean covers.
-
-    *plane_indices* (the acquisition planes of the run's ``_labels`` stack, ``pipeline.zstack.read_plane_indices``) cuts a
-    member holding more planes than the run measured, an input frame, to those planes, in that order. The page of each is the
-    run's own rule (:meth:`pipeline.zstack.ZSpec.page_of`): the member's own record of the planes its pages hold, else *kept*
-    (the acquisition record's ``z_plane_indices_kept``) when it is the member's depth, else the page number is the plane. A
-    member that does not hold one of them raises :class:`ValueError`, which the callers count as a failed read.
-    """
-    if not volume:
-        return _read_one_plane(raw, name)
-    stack = read_stack(raw)
-    if plane_indices is None or stack.ndim == 2:
-        return stack
-    own = read_plane_indices(raw)
-    spec = ZSpec().with_kept(own if own is not None else kept)
-    return stack[[spec.page_of(int(i), stack.shape[0]) for i in plane_indices]]
-
-
 def _archive_name(zf) -> str:
     """The file name of an opened archive, for a sentence that has to point at it."""
     filename = getattr(zf, "filename", None)
@@ -328,7 +296,7 @@ def _archive_name(zf) -> str:
 
 def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                      attempted, decode_failed, cap, rng, log,
-                     input_zf=None, input_frames=None, first_refusal=None, z_spec=None, volume=False) -> None:
+                     input_zf=None, input_frames=None, first_refusal=None, z_spec=None) -> None:
     """Accumulate per-cell + background samples for one archive, in place.
 
     A ``(ch, fov, tp)`` with no archived ``_tophat`` is read from *input_zf*
@@ -343,13 +311,6 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
     *z_spec* is the run's Z handling: a frame read from the input archive is a referenced phase frame, and the run
     measured the plane its handling chose on it (its best-focus plane, or the named one), so it is reduced the same way
     here (:func:`pipeline.io.load_2d_reduced`, ``phase=True``). Archived ``_tophat`` and ``_labels`` members are 2-D.
-
-    The *z_spec*'s ``kept`` (the acquisition record's kept planes) is what maps a referenced frame's pages to acquisition
-    planes when the frame carries no record of its own, as it does for the run.
-
-    *volume* is a whole-volume run, whose ``_labels`` and ``_tophat`` members are stacks of the measured planes: every
-    member is read whole through :func:`read_sample_frame`, and a referenced input frame (which holds every stored plane)
-    is cut to the planes the label stack holds, so each cell is sampled over its voxels.
     """
     input_frames = input_frames or {}
     for (fov, tp), label_name in labels.items():
@@ -374,19 +335,14 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                 # grey image exported as RGB its grey plane, and a colour
                 # page is refused (and counted below) rather than measured at
                 # its red plane. Integer labels stay integer.
-                label_raw = zf.read(label_name)
-                labels_arr = sample_frame_from_bytes(label_raw, label_name, volume=volume)
+                labels_arr = _read_one_plane(zf.read(label_name), label_name)
                 reading = fluor_zf
-                if volume:
-                    fluor_arr = read_sample_frame(
-                        fluor_zf, fluor_name, volume=True, kept=getattr(z_spec, "kept", None),
-                        plane_indices=read_plane_indices(label_raw) if fluor_zf is input_zf else None)
-                elif fluor_zf is input_zf and getattr(z_spec, "handling", None) is not None:
+                if fluor_zf is input_zf and getattr(z_spec, "handling", None) is not None:
                     data = io.BytesIO(fluor_zf.read(fluor_name))
                     data.name = fluor_name
                     fluor_arr = load_2d_reduced(data, z_spec, phase=True).image
                 else:
-                    fluor_arr = read_sample_frame(fluor_zf, fluor_name, volume=False)
+                    fluor_arr = _read_one_plane(fluor_zf.read(fluor_name), fluor_name)
             except Exception as exc:
                 decode_failed[ch] += 1
                 if first_refusal is not None and isinstance(exc, ColourImageError):
@@ -408,10 +364,9 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
             per_channel[ch].extend(bg_values)
 
 
-def _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, first_refusal=None, *, volume=False
+def _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, first_refusal=None
                       ) -> dict[str, float]:
-    """Reduce the pooled samples to one threshold per channel. In a whole-volume run the line says the cells are 3-D ones, so the
-    count cannot be read as planes' worth (each cell contributes its mean, and one background pixel beside it)."""
+    """Reduce the pooled samples to one threshold per channel."""
     thresholds: dict[str, float] = {}
     for ch in channels:
         # A biased threshold reports itself: if a large fraction of this
@@ -454,11 +409,7 @@ def _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, firs
         # ``round_stored_threshold``.
         thr = round_stored_threshold(raw)
         thresholds[ch] = thr
-        if volume:
-            log.info("Auto-threshold: %s — %d cells (whole volume, one mean per 3-D cell) and as many background pixels → %.4g (n=%d)",
-                     ch.upper(), int(arr.size) // 2, thr, int(arr.size))
-        else:
-            log.info("Auto-threshold: %s → %.4g (n=%d)", ch.upper(), thr, int(arr.size))
+        log.info("Auto-threshold: %s → %.4g (n=%d)", ch.upper(), thr, int(arr.size))
     return thresholds
 
 
@@ -559,7 +510,6 @@ def estimate_thresholds_from_outputs(
     referenced_channels: Iterable[str] = (),
     first_refusal: dict[str, str] | None = None,
     z_spec=None,
-    volume: bool | None = None,
 ) -> dict[str, float]:
     """Otsu per-channel thresholds sampled from a run's ``*_out.zip`` archives.
 
@@ -588,9 +538,6 @@ def estimate_thresholds_from_outputs(
 
     *first_refusal*, when given, is filled with each channel's first refused colour image (the sentence, naming
     the archive it was read from), for a caller that has to say why nothing could be estimated.
-
-    *volume* says the run was a whole-volume one, whose archived images are stacks and whose cells are sampled in 3-D (see
-    :func:`read_sample_frame`); ``None`` (the default) asks the output's own ``z`` block (``outputs == "stacks"``).
     """
     channels = [str(c).strip().lower() for c in fluor_channels if str(c).strip()]
     if not channels:
@@ -600,8 +547,6 @@ def estimate_thresholds_from_outputs(
         log.warning("Auto-threshold: output dir not found (%r)", str(output_dir))
         return {}
 
-    if volume is None:
-        volume = outputs_are_stacks(output_dir)
     reader = _SchemaReader(filename_schema, filename_sep)
     referenced = {str(c).strip().lower() for c in referenced_channels
                   if str(c).strip()} & set(channels)
@@ -667,10 +612,10 @@ def estimate_thresholds_from_outputs(
                     zf, labels, tophats, channels=channels, picked_tps=picked_tps,
                     per_channel=per_channel, attempted=attempted,
                     decode_failed=decode_failed, cap=cells_per_image_cap,
-                    rng=_well_rng(rng_seed, zpath.name), log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec, volume=volume,
+                    rng=_well_rng(rng_seed, zpath.name), log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
                     input_frames=(_index_input_frames(in_zf, reader, referenced)
                                   if in_zf is not None else None))
         log.info("Auto-threshold: completed well %d/%d (%s)",
                  w_idx, len(well_zips), zpath.name)
 
-    return _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, refused, volume=volume)
+    return _otsu_per_channel(channels, per_channel, attempted, decode_failed, log, refused)

@@ -32,7 +32,7 @@ from review.core.ui_helpers import norm_timepoint
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
-from review.features.image_browser.review_image import volume_view
+from review.domain.z_view import is_look_only
 import numpy as _np
 
 from core.safe import swallowed
@@ -145,7 +145,7 @@ def on_review_image_click(ctx, event, logger) -> None:
     tp = tp_cb.currentText().strip() if tp_cb is not None else ""
     if ctx.state.review_image.include_edit_mode:
         set_review_cell_included(ctx, fov, tp, str(nid), "0")
-        ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}." + volume_view.delete_note(ctx, fov, tp, nid))
+        ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}.")
         return
     from review.core.cell_focus import focus_cell
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
@@ -518,7 +518,7 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
                 # The cell's numbers were measured on the measured image: while a plane or a projection is shown the
                 # pixel value above is the shown pixel's, and these are not (§6.4 rule 3).
                 view = getattr(getattr(ctx.state, "image_view", None), "z_view", None)
-                extra = f"  {MEASURED_PREFIX if view is not None and volume_view.look_only(ctx, view) else ''}cell:{nid}"
+                extra = f"  {MEASURED_PREFIX if view is not None and is_look_only(view) else ''}cell:{nid}"
                 mfi_by_nid = ctx.state.review_image.mfi_by_nid or {}
                 mfi = mfi_by_nid.get(nid)
                 if mfi is not None:

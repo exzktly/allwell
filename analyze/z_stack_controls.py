@@ -1,8 +1,8 @@
 """The Analyze form's *Z stack* card, as control specs on the typed state.
 
-The card is rows over plain fields of ``AnalyzeFormState`` (``z_handling``, ``z_plane``, ``z_range`` and
-``z_step_every``, and for a whole volume the Z step, pixel size, volume method and smFISH filter) and the facts the input
-scan found (``z_stacks``, the depth of the plate's stacks, ``z_projected`` and ``z_record``, the acquisition record). They are rendered into the rows ``analyze.z_stack_section`` builds, and the form's binder keeps each on
+The card is four rows over four plain fields of ``AnalyzeFormState`` (``z_handling``, ``z_plane``, ``z_range`` and
+``z_step_every``) and the two facts the input scan found (``z_stacks``, the depth of the plate's stacks, and
+``z_projected``). They are rendered into the rows ``analyze.z_stack_section`` builds, and the form's binder keeps each on
 its state in both directions, so a run reads the state and a restore that sets a control from code reaches the state
 through the same change signal a click does.
 
@@ -24,9 +24,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import row_choice, row_text
-from analyze.z_volume_rule import stride_of
-from analyze.z_volume_rule import three_d_blocked as rule_blocked
-from pipeline.zstack import EVERY_PLANE, REDUCTIONS
+from pipeline.zstack import REDUCTIONS
 from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
 from ui.controls import spec as k
@@ -35,12 +33,8 @@ from ui.controls.spec import ControlSpec, Option, heading
 #: The values of ``--z_handling`` this card offers, as ``(value, label)``; the first is the default. They are the
 #: reductions (:data:`pipeline.zstack.REDUCTIONS`) and each label is the run's own word for it
 #: (:data:`pipeline.zstack_record.HANDLING_WORDS`), so the card and every sentence about a run name a handling alike.
-#: *Each plane separately* is not offered yet.
+#: *Whole volume* and *Each plane separately* are not offered yet.
 HANDLINGS = tuple((handling, HANDLING_WORDS[handling]) for handling in REDUCTIONS)
-#: The value offered under *Every plane*: the stack is measured whole, as one 3-D object per cell.
-VOLUME_HANDLINGS = tuple((handling, HANDLING_WORDS[handling]) for handling in EVERY_PLANE)
-#: Every value of ``--z_handling`` the card offers, by value.
-OFFERED = dict(HANDLINGS + VOLUME_HANDLINGS)
 DEFAULT_HANDLING = "max"
 
 #: The most planes either bound of the *Planes* range takes; the section narrows it to the stack's depth.
@@ -52,15 +46,6 @@ PROJECTED = "This dataset was projected when it was converted."
 BEST_FOCUS_TIP = ("For each field and timepoint, the sharpest plane of the segmentation channel. Fields and frames "
                   "may sit at different depths.")
 STEP_TIP = "Measure every 2nd, 3rd… plane of the range. Applies to every choice of Measure on."
-VOLUME_TIP = ("Segments and measures each cell as one 3-D object. The classical segmenter and the seeded watershed can do "
-              "it in 3-D; StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a "
-              "Cellpose method is not yet available.")
-Z_STEP_TIP = ("The distance between adjacent planes of the stored images, in micrometres. Blank uses the one the "
-              "acquisition record holds.")
-PIXEL_SIZE_TIP = ("The width of one pixel of the stored images, in micrometres. Blank uses the one the acquisition "
-                  "record holds.")
-Z_STEP_BAD = "Z step must be a number of micrometres greater than zero, or blank."
-PIXEL_SIZE_BAD = "Pixel size must be a number of micrometres greater than zero, or blank."
 
 _Z = k.card("Z stack")
 
@@ -68,11 +53,6 @@ _Z = k.card("Z stack")
 def _depth(store) -> int | None:
     """The depth of the plate's stacks the input scan found: ``1`` for none, ``None`` before it has answered."""
     return store.read("analyze.z_stacks")
-
-
-def stride(store) -> int:
-    """The stride typed, ``1`` for blank or one that is not a whole number of 2 or more (a problem says so)."""
-    return stride_of(store.read("analyze.z_step_every"))
 
 
 def _no_stacks(store) -> str | None:
@@ -88,32 +68,6 @@ def _one_plane(store) -> bool:
 
 def _not_one_plane(store) -> bool:
     return not _one_plane(store)
-
-
-def _whole_volume(store) -> bool:
-    return store.read("analyze.z_handling") == "volume"
-
-
-def _volume_method_applies(store) -> bool:
-    """Whether the engine in use takes a choice of volume method: the classical segmenter and the seeded watershed (Cellpose
-    is always 3-D and StarDist always plane-linked)."""
-    from pipeline.zstack_volume import BUILT_3D
-
-    return store.read("analyze.seg_method") in BUILT_3D
-
-
-def _whole_volume_and_method(store) -> bool:
-    return _whole_volume(store) and _volume_method_applies(store)
-
-
-def _whole_volume_and_smfish(store) -> bool:
-    return _whole_volume(store) and bool(store.read("analyze.has_smfish"))
-
-
-def three_d_blocked(store) -> str:
-    """Why a 3-D option cannot run on the form as it reads, in the card's words, or ``""`` when it can (the run's own rule,
-    ``analyze.z_volume_rule.three_d_blocked``, asked of the form's typed state)."""
-    return rule_blocked(store.form)
 
 
 def z_setting_non_default(store) -> bool:
@@ -170,9 +124,7 @@ def _planes_tip(store) -> str:
 MEASURE_ON = row_choice(
     "analyze_z_handling", "Measure on", "analyze.z_handling", _Z,
     (heading("One image per stack"),
-     *(Option(handling, label, tip=BEST_FOCUS_TIP if handling == "best_focus" else "") for handling, label in HANDLINGS),
-     heading("Every plane"),
-     *(Option(handling, label, tip=VOLUME_TIP) for handling, label in VOLUME_HANDLINGS)),
+     *(Option(handling, label, tip=BEST_FOCUS_TIP if handling == "best_focus" else "") for handling, label in HANDLINGS)),
     tooltip="How each stack becomes the one image a field is measured on.", disabled=_no_stacks)
 #: The field is a ceiling, not a fixed width: it takes the room its placeholder needs and yields on a phone.
 PLANE = replace(row_text(
@@ -187,33 +139,4 @@ STEP = replace(row_text(
     "analyze_z_step_every", "Use every nth plane", "analyze.z_step_every", _Z, placeholder="all", tooltip=STEP_TIP,
     visible=_not_one_plane, disabled=_no_stacks), max_width=theme.Metrics.form_column_w)
 
-
-
-def _step_choice(three_d: str, other: str, three_d_label: str, other_label: str):
-    """The options of a 3-D-or-not row: the 3-D one is greyed, with its reason, while the run could not do it."""
-    def options(store) -> list[Option]:
-        why = three_d_blocked(store)
-        return [Option(three_d, three_d_label, enabled=not why, tip=why), Option(other, other_label)]
-    return options
-
-
-#: Whole volume only. Both are typed in micrometres; their placeholders (set by the card) show the recorded values.
-Z_STEP = replace(row_text(
-    "analyze_z_step_um", "Z step (µm)", "analyze.z_step_um", _Z, placeholder="from the acquisition record",
-    visible=_whole_volume, disabled=_no_stacks, tooltip=Z_STEP_TIP), max_width=theme.Metrics.form_column_w)
-PIXEL_SIZE = replace(row_text(
-    "analyze_pixel_size_um", "Pixel size (µm)", "analyze.pixel_size_um", _Z, placeholder="from the acquisition record",
-    visible=_whole_volume, disabled=_no_stacks, tooltip=PIXEL_SIZE_TIP), max_width=theme.Metrics.form_column_w)
-#: The row binds the value as shown (``z_volume_method_shown``): ``linked`` while the run could not do the 3-D one.
-VOLUME_METHOD = row_choice(
-    "analyze_z_volume_method", "Volume segmentation", "analyze.z_volume_method_shown", _Z,
-    _step_choice("3d", "linked", "3-D watershed", "Each plane, linked"),
-    tooltip="How the cells are segmented in a whole volume: as one 3-D watershed, or plane by plane with the pieces that "
-            "overlap joined into one cell.", visible=_whole_volume_and_method, disabled=_no_stacks)
-SMFISH_FILTER = row_choice(
-    "analyze_smfish_filter_z", "smFISH filter", "analyze.smfish_filter_z_shown", _Z,
-    _step_choice("3d", "per_plane", "3-D", "Each plane"),
-    tooltip="How the spot filter runs in a whole volume: over the volume with the Z step and pixel size, or on each plane "
-            "alone.", visible=_whole_volume_and_smfish, disabled=_no_stacks)
-
-SPECS: tuple[ControlSpec, ...] = (MEASURE_ON, PLANE, PLANES, STEP, Z_STEP, PIXEL_SIZE, VOLUME_METHOD, SMFISH_FILTER)
+SPECS: tuple[ControlSpec, ...] = (MEASURE_ON, PLANE, PLANES, STEP)

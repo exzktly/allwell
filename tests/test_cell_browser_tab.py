@@ -139,9 +139,7 @@ def test_cell_browser_click_sets_normalized_timepoint(loaded_app):
             return self.texts[-1] if self.texts else ""
 
     fov_rec, tp_rec = _Rec(), _Rec()
-    # The jump sets the Segmentation field menu, registered as ``_review_image_fov_menu`` (``_navigate.show_in_segmentation``
-    # reads it by that name; ``_preview_fov_cb`` is not on that path).
-    app._ctx.widgets.register("_review_image_fov_menu", fov_rec)
+    app._preview_fov_cb = fov_rec
     app._ctx.runtime.review_image.tp_cb = tp_rec
 
     ctl.on_cell_clicked(app._ctx, cell)
@@ -214,7 +212,7 @@ def test_compose_widens_the_page_s_extent_to_each_channel_s_crop(monkeypatch):
     frame[3:6, 3:6] = [[5, 6, 7], [8, 9, 10], [11, 12, 40]]
     mask = np.zeros((10, 10), dtype=np.int32)
     mask[3:6, 3:6] = 7
-    monkeypatch.setattr(w, "CELL_PAD_PX", 0)
+    monkeypatch.setattr(w, "_CROP_PAD_PX", 0)
     monkeypatch.setattr(w, "load_frame_array", lambda *_a, **_k: frame)
     monkeypatch.setattr(w, "load_mask_array", lambda *_a, **_k: mask)
     desc = CellDescriptor(well="A1", fov="1", tp_token="1", timepoint_h=0.0, filename="f", nucleus_id="7",

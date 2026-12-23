@@ -300,7 +300,6 @@ def test_a_flat_icon_button_is_drawn_as_a_button_in_the_sheet(qtbot, qapp):
     from ui import theme
 
     theme.set_touch_unit(1.0)
-    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     try:
         band, _parts, w = _band(qtbot)
@@ -322,7 +321,7 @@ def test_a_flat_icon_button_is_drawn_as_a_button_in_the_sheet(qtbot, qapp):
         assert fill() != theme.Colors.control.upper()
     finally:
         theme.set_touch_unit(None)
-        qapp.setStyleSheet(before)
+        qapp.setStyleSheet("")
 
 
 def test_a_form_gets_its_whole_height_in_a_column_that_does_not_size_to_it(qtbot):

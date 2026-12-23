@@ -203,7 +203,7 @@ def test_an_operation_and_a_top_level_key_of_a_later_version_survive_append_and_
 def test_a_newer_format_is_refused_by_every_function_and_the_file_is_not_touched(tmp_path):
     path = pm.mask_edits_path(tmp_path, WELL)
     path.parent.mkdir(parents=True)
-    text = json.dumps({"format_version": 3, "ops": []})
+    text = json.dumps({"format_version": 2, "ops": []})
     path.write_text(text)
     for call in (
         lambda: pm.read_mask_edits(tmp_path, WELL),
@@ -212,7 +212,7 @@ def test_a_newer_format_is_refused_by_every_function_and_the_file_is_not_touched
     ):
         with pytest.raises(pm.EditsFormatTooNew) as err:
             call()
-        assert (err.value.found, err.value.supported) == (3, 2)
+        assert (err.value.found, err.value.supported) == (2, 1)
     assert path.read_text() == text
 
 

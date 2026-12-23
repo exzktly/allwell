@@ -148,13 +148,6 @@ def _as_float(text: str) -> float | None:
         return None
 
 
-def positive_number(text) -> float | None:
-    """*text* as a finite number above zero, or ``None`` (blank, not a number, zero, negative, ``nan`` or ``inf``). The one
-    reading of "a length or an interval the person typed" that the Z card's scale boxes and the tracking interval share."""
-    value = _as_float(str(text).strip())
-    return value if value is not None and math.isfinite(value) and value > 0 else None
-
-
 def _non_finite_error(label: str, raw: str, value: float) -> str | None:
     """The error for ``nan`` / ``inf``, or ``None`` when *value* is ordinary.
 

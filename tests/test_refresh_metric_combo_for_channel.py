@@ -79,7 +79,6 @@ class _Chan:
 
 class _State:
     channel = _Chan()
-    dataset = SimpleNamespace(pipeline_info={})  # a 2-D dataset: no ``z`` block
 
 
 def _make_ctx():

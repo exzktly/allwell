@@ -41,8 +41,6 @@ GUARDED = (
     "get_thresh_frac_on",
     "get_thresh_count_on",
     "get_thresh_spots3d_on",
-    # The one reader behind the two count accessors above: reaching it names a count bank directly, which is the same choice.
-    "get_count_cutoff",
     "cell_gating_get_thresh_frac_on",
 )
 
@@ -58,9 +56,6 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset({
     # and a spot count are never judged against each other's number. It is what ``on_cutoff_for_column`` and the
     # quick-edit read and write paths go through.
     ("review/core/channel_state_controller.py", "count_cutoff_for_metric"),
-    # The two count accessors are each a one-line call of the shared reader with their own bank.
-    ("review/core/channel_state_controller.py", "get_thresh_count_on"),
-    ("review/core/channel_state_controller.py", "get_thresh_spots3d_on"),
     # The quick-edit display sync reads the value it is about to show. It picks
     # its accessor from ``quick_edit_cutoff_is_count`` — the same predicate the
     # resolver uses — so it cannot disagree with what the write path stores.

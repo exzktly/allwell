@@ -14,8 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from review.core.lazy import lazy as _lazy
-from review.data.volume_mask import is_volume, look_only as _shown_look_only
-from review.domain.z_view import BINARY_LOOK_ONLY, STAGE_LOOK_ONLY_TIP, STAGE_NAMES, look_only_reason
+from review.domain.z_view import BINARY_LOOK_ONLY, STAGE_LOOK_ONLY_TIP, STAGE_NAMES, is_look_only
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -150,14 +149,13 @@ RESET_COLORS = ControlSpec(id="reset_colors", kind=k.ACTION, label="Reset colors
 
 def _look_only(store) -> bool:
     """Whether the shown Z view is a plane or a projection rather than the measured image."""
-    return _shown_look_only(store.ctx)
+    return is_look_only(store.ctx.state.image_view.z_view)
 
 
 def stage_options(store) -> list[Option]:
     """The Stage's entries: while the view is a plane or a projection only Raw can be chosen, and Flat-field and Corrected
-    stay in the list, greyed, with the reason (§6.4 rule 4: nothing is hidden). A whole-volume dataset has a corrected image
-    for every measured plane, so its Stage is free in every view (§6.14 rule 6) and nothing is greyed."""
-    look_only = _look_only(store) and not is_volume(store.ctx)
+    stay in the list, greyed, with the reason (§6.4 rule 4: nothing is hidden)."""
+    look_only = _look_only(store)
     return [Option(key, label, enabled=not (look_only and key != "raw"),
                    tip=STAGE_LOOK_ONLY_TIP if look_only and key != "raw" else "")
             for key, label in STAGES.items()]
@@ -165,7 +163,7 @@ def stage_options(store) -> list[Option]:
 
 def binary_disabled(store) -> str | None:
     """Why the binary render cannot be switched on now, or ``None``."""
-    return look_only_reason(BINARY_LOOK_ONLY, volume=is_volume(store.ctx)) if _look_only(store) else None
+    return BINARY_LOOK_ONLY if _look_only(store) else None
 
 
 SPECS: tuple[ControlSpec, ...] = (

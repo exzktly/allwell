@@ -278,12 +278,11 @@ def test_in_the_280_px_column_all_three_jumps_fit_the_line_and_the_switch_waits_
     from PySide6.QtWidgets import QApplication
     from ui import theme
     app = QApplication.instance()
-    before = app.styleSheet()
     app.setStyleSheet(theme.qss())   # the app's own sheet: a bare app gives every button Qt's 80 px minimum
     try:
         _all_three_jumps_fit(page)
     finally:
-        app.setStyleSheet(before)
+        app.setStyleSheet("")
 
 
 def _all_three_jumps_fit(page):

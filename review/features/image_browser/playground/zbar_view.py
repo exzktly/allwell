@@ -25,11 +25,9 @@ from dataclasses import dataclass
 import numpy as np
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QComboBox, QWidget
 
-from review.core.z_bar_view import (
-    NEEDS_IN_FOLDER, ZBar, add_phone_show, build_bar, sync_measured_entry, sync_phone_show, update_chip,
-)
+from review.core.z_bar_view import NEEDS_IN_FOLDER, ZBar, add_phone_show, build_bar, sync_phone_show, update_chip
 from review.domain.z_view import (
     ZRead, ZView, is_look_only, loose_chip_text, loose_tuning_text, tuning_text,
 )
@@ -252,7 +250,7 @@ def sync_z(ctx) -> None:
         bar.setVisible(False)
     _sync_chip(ctx, z if stacks else None)
     phone = ctx.widgets.get_or_none(PHONE_SHOW_KEY)
-    sync_measured_entry(bar, phone, reason=LOOSE_REASON if stacks and z.loose else "")
+    _sync_measured_entry(bar, phone, loose=bool(stacks and z.loose))
     sync_phone_show(phone, bar)
 
 
@@ -268,3 +266,20 @@ def _sync_chip(ctx, z: PlaygroundZ | None) -> None:
     else:
         update_chip(chip, ctx, z, well=z.well)
     place_chip(ctx)
+
+
+def _sync_measured_entry(bar, phone_item, *, loose: bool) -> None:
+    """A loose file has no run, so *As measured* is not a choice of *Show*: its entry is disabled, with the reason, in the bar's
+    combo and in the phone's. Enabled again for a frame of a dataset."""
+    combos = [bar.show_combo]
+    if phone_item is not None and shiboken6.isValid(phone_item):
+        combos += phone_item.findChildren(QComboBox)
+    # Greyed through the combo's own item data (the flags a QStandardItemModel keeps at ``UserRole - 1``), never through a
+    # ``model().item()`` wrapper (``ui/controls/build.py``'s choice adapter says why).
+    on = int((Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled).value)
+    off = int(Qt.ItemFlag.ItemIsSelectable.value)
+    for combo in combos:
+        if combo.count() == 0:
+            continue
+        combo.setItemData(0, off if loose else on, Qt.UserRole - 1)
+        combo.setItemData(0, LOOSE_REASON if loose else "", Qt.ToolTipRole)

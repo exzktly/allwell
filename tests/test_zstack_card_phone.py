@@ -110,22 +110,3 @@ def test_a_restored_plane_note_fits_a_phone(phone_tab, qtbot, tmp_path):
     _pump()
     assert phone_tab._z_restore_lbl.isVisibleTo(phone_tab._section_widgets[CARD])
     assert _measure(phone_tab) == []
-
-
-def test_the_whole_volume_rows_and_cost_note_fit_a_phone(phone_tab, qtbot, tmp_path):
-    """Whole volume's Z step, pixel size, method and smFISH rows and its cost lines appear only once it is chosen (§7.10 #1)."""
-    _land(phone_tab, qtbot, tmp_path)
-    combo = phone_tab._seg_method_cb
-    combo.setCurrentIndex(combo.findData("classical_threshold"))
-    row = phone_tab._form_state.channels[0]
-    phone_tab._form_binder.write(f"analyze.channel.{row.uid}.name", "GFP")
-    phone_tab._form_binder.write(f"analyze.channel.{row.uid}.smfish", True)
-    _choose(phone_tab, "volume")
-    phone_tab._z_step_um_edit.setText("0.5")
-    phone_tab._z_pixel_size_um_edit.setText("0.325")
-    _pump()
-    card = phone_tab._section_widgets[CARD]
-    shown = (phone_tab._z_step_um_edit, phone_tab._z_pixel_size_um_edit, phone_tab._z_volume_method_combo, phone_tab._z_smfish_filter_combo,
-             phone_tab._z_cost_lbl)
-    assert all(w.isVisibleTo(card) for w in shown)
-    assert _measure(phone_tab) == []

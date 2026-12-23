@@ -31,7 +31,6 @@ from startup import boot_diag
 from review.data.curation import apply_curation_to_cache
 from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
-from review.domain.gating_state import CUTOFF_BANKS
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -336,8 +335,9 @@ def _reset_gating_state(ctx) -> None:
     # Cell-Gating rows to their defaults before re-applying any persisted values,
     # and the gating accessors read this slice, not the edits.
     cg.fluor_gates.clear()
-    for bank in CUTOFF_BANKS:
-        getattr(cg, bank.values_attr).clear()
+    cg.thresh_frac_on.clear()
+    cg.thresh_count_on.clear()
+    cg.thresh_spots3d_on.clear()
     ctx.runtime.review.included_overrides = {}
     # Through ``feature_slice``, like every other feature slice this function
     # touches: attribute access raises for a build with Heat Map profiled out,

@@ -35,7 +35,6 @@ def save_to_pipeline_info(ctx) -> bool:
     )
     from review.domain.gating_state import (
         build_gating_block,
-        count_cutoff_values,
         save_gating_to_pipeline_info,
     )
     cg = state.cell_gating
@@ -58,9 +57,9 @@ def save_to_pipeline_info(ctx) -> bool:
         # default, so the block builder needs to know which channel it is to
         # diff each value against the right one.
         seg_channel_token=seg_channel_token_of(ctx),
+        thresh_count_on=dict(cg.thresh_count_on),
+        thresh_spots3d_on=dict(cg.thresh_spots3d_on),
         fov_selection=_sorted_or_none(cg.fov_selection),
-        # Each count cutoff bank (the voxel count's, the 3-D spot count's) is its own keyword and its own sidecar row.
-        **count_cutoff_values(cg),
     )
     save_gating_to_pipeline_info(state.dataset.data_dir, block)
     _note_sidecar_block(ctx)
@@ -207,12 +206,12 @@ def restore_gating_block(ctx, block) -> None:
     values), and the worker kick refreshes the Included flags every plot reads.
     Best-effort — a missing / empty / all-default block still resets + refreshes.
     """
-    from review.domain.gating_state import CUTOFF_BANKS
     cg = ctx.state.cell_gating
     previous = _fov_selection_of(ctx)
     cg.fluor_gates.clear()
-    for bank in CUTOFF_BANKS:
-        getattr(cg, bank.values_attr).clear()
+    cg.thresh_frac_on.clear()
+    cg.thresh_count_on.clear()
+    cg.thresh_spots3d_on.clear()
     cg.scatter_gates = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
@@ -291,7 +290,6 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
-    from review.domain.gating_state import CUTOFF_BANKS
     # ``cell_area_threshold`` is retired from this block — the QC layer now owns
     # cell-area gating and migrates any legacy value (see QCParams.from_pipeline_info).
     applied = False
@@ -305,18 +303,39 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
             cg.fluor_gates[str(ch)] = fval
             applied = True
 
-    # Each ON-cutoff bank reads alike. A bank's row is absent from every sidecar written before it existed (the count
-    # cutoff, then the 3-D spot cutoff, arrived later); nothing to migrate: the bank's default then applies.
-    for bank in CUTOFF_BANKS:
-        stored = block.get(bank.values_attr) or {}
-        if isinstance(stored, dict):
-            for ch, val in stored.items():
-                try:
-                    fval = float(val)
-                except (ValueError, TypeError):
-                    continue
-                getattr(cg, bank.values_attr)[str(ch)] = fval
-                applied = True
+    thresh_frac_on = block.get("thresh_frac_on") or {}
+    if isinstance(thresh_frac_on, dict):
+        for ch, val in thresh_frac_on.items():
+            try:
+                fval = float(val)
+            except (ValueError, TypeError):
+                continue
+            cg.thresh_frac_on[str(ch)] = fval
+            applied = True
+
+    # Absent on every sidecar written before count metrics carried their own
+    # cutoff. Nothing to migrate: the accessor's default then applies, which is
+    # the value that makes those plots draw at all.
+    thresh_count_on = block.get("thresh_count_on") or {}
+    if isinstance(thresh_count_on, dict):
+        for ch, val in thresh_count_on.items():
+            try:
+                fval = float(val)
+            except (ValueError, TypeError):
+                continue
+            cg.thresh_count_on[str(ch)] = fval
+            applied = True
+
+    # The 3-D spot count's own cutoff: absent on a sidecar written before a whole-volume run counted spots in 3-D.
+    thresh_spots3d_on = block.get("thresh_spots3d_on") or {}
+    if isinstance(thresh_spots3d_on, dict):
+        for ch, val in thresh_spots3d_on.items():
+            try:
+                fval = float(val)
+            except (ValueError, TypeError):
+                continue
+            cg.thresh_spots3d_on[str(ch)] = fval
+            applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already
     # carry their axis columns, so they are usable straight from the sidecar.

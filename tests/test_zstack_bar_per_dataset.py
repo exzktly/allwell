@@ -262,7 +262,7 @@ def test_segmentation_hides_its_bar_after_a_swap_to_a_dataset_whose_z_block_is_r
     w = _segmentation(qtbot, tmp_path, block=PLANE_RUN)
     assert w.bar.isVisible() and w.bar.isEnabled()
     w.ctx.state.dataset.pipeline_info = {"available_timepoints": ["0"],
-                                         "z": {"handling": "sideways", "planes_total": 5}}   # a handling no reader knows: refused
+                                         "z": {"handling": "volume", "planes_total": 5}}     # a whole-volume run: refused
     w.R.invalidate_review_image_frame_cache(w.ctx)
     w.refresh()
     assert w.bar.isHidden(), "the earlier dataset's usable bar outlived a z block the frame reader refuses"

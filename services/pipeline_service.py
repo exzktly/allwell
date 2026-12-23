@@ -82,12 +82,6 @@ def _emit_z_flags(args: list[str], opts: dict) -> None:
     step = opts.get("z_step_every")
     if step is not None and str(step).strip() != "":
         args += ["--z_step_every", str(int(step))]
-    for key in ("z_volume_method", "smfish_filter_z"):          # a whole-volume run's own choices, as they will run
-        value = str(opts.get(key) or "").strip()
-        if value:
-            args += [f"--{key}", value]
-    _emit_num_flag(args, opts, "z_step_um", "--z_step_um", float)
-    _emit_num_flag(args, opts, "pixel_size_um", "--pixel_size_um", float)
 
 
 def _emit_nanowell_flags(args: list[str], opts: dict) -> None:

@@ -10,8 +10,7 @@ from ui import theme
 @pytest.fixture(params=theme.available_themes())
 def sheet(qapp, request):
     theme.apply_theme(request.param)
-    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield theme
     theme.apply_theme("blue")
-    qapp.setStyleSheet(before)
+    qapp.setStyleSheet("")

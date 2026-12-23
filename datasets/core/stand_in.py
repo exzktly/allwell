@@ -13,7 +13,6 @@ every timepoint and every channel at least once, and the record states the same 
 from __future__ import annotations
 
 import io
-import json
 import zipfile
 from pathlib import Path
 
@@ -22,6 +21,7 @@ import tifffile
 
 from pipeline.converter_record import TileSource, build_record
 from util.acquisition_record import write_record
+from util.json_write import write_json_atomic
 
 
 def _one_pixel(planes: int) -> bytes:
@@ -56,5 +56,4 @@ def make(folder: Path, makes: dict) -> None:
         write_record(folder, build_record("not made yet", tiles))
     if makes["analysed"]:
         (folder / "out").mkdir()
-        (folder / "out" / "pipeline_info.json").write_text(json.dumps(
-            {**makes["info"], "available_timepoints": makes["timepoints"]}), encoding="utf-8")
+        write_json_atomic(folder / "out" / "pipeline_info.json", {**makes["info"], "available_timepoints": makes["timepoints"]})

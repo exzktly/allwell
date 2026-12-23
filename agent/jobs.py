@@ -198,8 +198,8 @@ def ancestors(job_id: str) -> set[str]:
     return found
 
 
-def _writing_near(folder: Path, besides: set) -> str | None:
-    """A live job that writes in *folder*, above it or below it."""
+def _writing_near(folder: Path, besides: set, states: frozenset = LIVE) -> str | None:
+    """A job in one of *states* that writes in *folder*, above it or below it."""
     for job_id in every():
         if job_id in besides:
             continue
@@ -207,14 +207,14 @@ def _writing_near(folder: Path, besides: set) -> str | None:
         if other is None or other["writes"] is None:
             continue        # another worker's, taken back just now for the reason this one is looking; or one that only looks
         theirs = Path(other["writes"])
-        if (theirs == folder or theirs in folder.parents or folder in theirs.parents) and state(job_id) in LIVE:
+        if (theirs == folder or theirs in folder.parents or folder in theirs.parents) and state(job_id) in states:
             return job_id
     return None
 
 
-def writing_in(folder: Path) -> str | None:
-    """The job that is writing in *folder* now, if one is."""
-    return _writing_near(folder, set())
+def writing_in(folder: Path, *, waiting: bool = True) -> str | None:
+    """The job that writes in *folder*, if one does. *waiting*: or will, when its turn comes."""
+    return _writing_near(folder, set(), LIVE if waiting else LIVE - {WAITING})
 
 
 def _forget_old() -> None:

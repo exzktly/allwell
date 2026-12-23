@@ -336,6 +336,10 @@ def test_while_one_sample_works_the_others_wait_and_cancel_stops_it(qtbot, page)
     fetch.release.set()
     _finish(qtbot, ctrl)
     assert cho.chip.text() == "Ready"
+    import shutil
+    shutil.rmtree(ctrl.samples_root() / "cho")                     # removed outside the app: no old notice returns
+    ctrl.refresh()
+    assert (cho.chip.text(), cho.reason.text()) == ("Downloaded", "")
 
 
 @pytest.mark.parametrize("error, chip, reason", [

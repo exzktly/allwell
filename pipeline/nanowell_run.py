@@ -914,6 +914,9 @@ class Measured:
     #: site index -> (offset, gain) each site was brought to the template's levels with (``nanowell_measure.rim_suppress``);
     #: not written, kept for a caller that suppresses a site again (Test detection's crops).
     levels: dict = field(default_factory=dict)
+    #: A Whole volume run's measure of how far each plane sits from the focus plane (:func:`_plane_drift`); ``None`` for
+    #: any other run. It is written into the timepoint's grid block as ``z_drift`` and kept with a checkpoint.
+    z_drift: dict | None = None
 
 
 def _roster_positions(located: Located, radius_um: float | None, sites=None):
@@ -1387,7 +1390,6 @@ def _segmenter_rim(settings: NanowellSettings, fit_sites, rim, reference_rim) ->
 
 RIM_NOT_APPLIED_NOTE = ("Whole volume: the cell count is made on the stack as imaged, not divided by the empty-nanowell "
                         "template, which exists on the plane the wells were located on only")
-SEAM_NOT_MEASURED_NOTE = "fused sites are not yet measured in a Whole volume run"
 
 
 @dataclass(frozen=True)
@@ -1725,13 +1727,16 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
                               positions_um=located.positions)
     fused = set(report.fused_indices)
     out = Measured(located.timepoint, notes=list(located.notes))
+    if volume is not None:
+        out.z_drift = _plane_drift(images, volume, px)
+        out.notes += [drift_sentence(out.z_drift)] if out.z_drift else []
     kind = located.fit.kind if located.fit is not None else None
     # The fused sites are given an image to be counted on (an edge site its holding tile, a blend site a seam tile
     # blended from every tile covering it), so a nanowell on a seam has a count like any other (pipeline.nanowell_seams).
-    located, images, channels, report, seams = _with_seam_tiles(located, images, channels, report, centres, settings,
-                                                                volume=volume is not None)
+    located, images, channels, report, seams, volume = _with_seam_tiles(located, images, channels, report, centres,
+                                                                        settings, volume=volume)
     if volume is not None:
-        out.notes += _volume_notes(settings, report.blend_indices)
+        out.notes += _volume_notes(settings)
     geoms, by_tile = _owned_geometries(located, images, settings, centres, report)
     # The format check's second half, which needs fitted nanowells and so could not run while locating (the montage
     # is too coarse to fit them): the sites fitted here at full resolution against the setting's diameter. A
@@ -1781,6 +1786,84 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
                      cellpose=segmenter is None and count_cells, reported=seams.reported, volume=volume)
 
 
+#: The grid block's key holding a Whole volume timepoint's plane drift (:func:`_plane_drift`).
+Z_DRIFT_KEY = "z_drift"
+
+
+def _plane_drift(images: dict, volume: VolumeInputs, px: float) -> dict | None:
+    """How far each plane of a Whole volume timepoint sits from the focus plane, in the well's tiles, for the record.
+
+    The tiles are registered once, on their locating (best-focus) planes, and that layout serves every plane; a stage
+    drift shared by every tile is invisible to the offsets that registration solves for, so it is measured here and
+    stated, and the wells are not moved for it. Each tile's planes are correlated against the tile's own locating plane
+    (:func:`pipeline.tile_register.plane_shifts`, the registration's own correlator); the *focus plane* is the well's
+    median locating plane (an actual plane of the stack), and a tile whose locating plane is another is brought to it by
+    subtracting its own measured shift of that plane. A plane's shift is the median over the tiles that matched it.
+
+    ``{"focus_plane_index", "tiles", "tiles_measured", "planes": [{"plane_index", "shift_px": [dx, dy] | None,
+    "shift_um": [dx, dy] | None, "tiles"}], "max_shift_px", "max_shift_um"}``, with plane indices in acquisition order.
+    A plane no tile could match has ``None`` shifts, never zero. ``None`` for a stack of one plane."""
+    from pipeline.nanowell_seams import is_seam_tile
+    from pipeline.tile_register import plane_shifts
+
+    reads = {}
+    for tile in sorted(t for t in images if not is_seam_tile(t)):
+        stack, planes = volume.phase(tile), volume.planes(tile)
+        if stack is not None and planes is not None:
+            reads[tile] = (stack, list(planes[0]), planes[1])
+    if not reads or max(len(r[1]) for r in reads.values()) < 2:
+        return None
+    focuses = sorted(indices[at] for _stack, indices, at in reads.values())
+    focus = focuses[(len(focuses) - 1) // 2]
+    every = sorted({i for _stack, indices, _at in reads.values() for i in indices})
+    found: dict = {i: [] for i in every}
+    measured = 0
+    for stack, indices, at in reads.values():
+        shifts = plane_shifts(stack, at)
+        if focus not in indices or shifts[indices.index(focus)] is None:
+            continue
+        measured += 1
+        fx, fy = shifts[indices.index(focus)]
+        for i, shift in zip(indices, shifts):
+            if shift is not None:
+                found[i].append((shift[0] - fx, shift[1] - fy))
+    planes_out = []
+    for i in every:
+        if found[i]:
+            dx, dy = (float(v) + 0.0 for v in np.median(np.asarray(found[i]), axis=0))
+            planes_out.append({"plane_index": int(i), "shift_px": [round(dx, 3), round(dy, 3)],
+                               "shift_um": [round(dx * px, 3), round(dy * px, 3)], "tiles": len(found[i])})
+        else:
+            planes_out.append({"plane_index": int(i), "shift_px": None, "shift_um": None, "tiles": 0})
+    largest = max((math.hypot(*p["shift_px"]) for p in planes_out if p["shift_px"]), default=None)
+    return {"focus_plane_index": int(focus), "tiles": len(reads), "tiles_measured": measured, "planes": planes_out,
+            "max_shift_px": None if largest is None else round(largest, 3),
+            "max_shift_um": None if largest is None else round(largest * px, 3)}
+
+
+def drift_sentence(drift: dict) -> str:
+    """What Details says of a timepoint's plane drift (:func:`_plane_drift`), and the run log of the well's largest."""
+    focus = drift["focus_plane_index"] + 1
+    if drift["max_shift_px"] is None:
+        return (f"The planes' drift from the focus plane (plane {focus}) was not measured: no plane of any tile matched "
+                "it. The wells were registered once, on the focus plane, and serve every plane.")
+    unmatched = sum(1 for p in drift["planes"] if p["shift_px"] is None)
+    left_out = f" {unmatched} plane(s) could not be matched to it and are left out." if unmatched else ""
+    return (f"The planes drift from the focus plane (plane {focus}) by up to {drift['max_shift_px']:.2f} px "
+            f"({drift['max_shift_um']:.2f} µm), the median over {drift['tiles_measured']} of {drift['tiles']} tile(s)."
+            f"{left_out} The wells were registered once, on the focus plane, and are not moved for it.")
+
+
+def _say_plane_drift(note, outcome: WellOutcome) -> None:
+    """Once per well, in the run log, the largest plane drift any of its timepoints measured."""
+    blocks = {tp: b[Z_DRIFT_KEY] for tp, b in outcome.timepoints.items() if b.get(Z_DRIFT_KEY)}
+    if not blocks:
+        return
+    tp = max(blocks, key=lambda t: -1.0 if blocks[t]["max_shift_px"] is None else blocks[t]["max_shift_px"])
+    more = f" (the largest of {len(blocks)} timepoints, at {tp})" if len(blocks) > 1 else ""
+    _say(note, drift_sentence(blocks[tp]) + more)
+
+
 def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeInputs | None):
     """The segmenter a run counts with when none is handed in: Cellpose's label-free path on a plane, its 3-D counterpart
     (``nanowell_measure.cellpose_volume_segmenter``) on a volume."""
@@ -1794,14 +1877,10 @@ def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeI
                                         **settings.segmenter_options())
 
 
-def _volume_notes(settings: NanowellSettings, blend_indices) -> list[str]:
+def _volume_notes(settings: NanowellSettings) -> list[str]:
     """What a timepoint of a Whole volume run says it did not do as a 2-D run does, for its notes (Details and the run
-    log): the rim is not divided out of the segmenter's input when the run asked for that, and the nanowells on a seam
-    between tiles are not measured."""
-    notes = [RIM_NOT_APPLIED_NOTE] if settings.segment_on == "rim" else []
-    if blend_indices:
-        notes.append(f"{len(blend_indices)} nanowell(s) lie on a seam between tiles: {SEAM_NOT_MEASURED_NOTE}")
-    return notes
+    log): the rim is not divided out of the segmenter's input when the run asked for that."""
+    return [RIM_NOT_APPLIED_NOTE] if settings.segment_on == "rim" else []
 
 
 def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels, *, volume: bool = False) -> list[str]:
@@ -1833,32 +1912,34 @@ def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels,
 
 
 def _with_seam_tiles(located: Located, images: dict, channels: dict | None, report, centres,
-                     settings: NanowellSettings, *, volume: bool = False):
-    """``(located, images, channels, report, seams)`` with every fused site given an owner it can be counted on:
+                     settings: NanowellSettings, *, volume: VolumeInputs | None = None):
+    """``(located, images, channels, report, seams, volume)`` with every fused site given an owner it can be counted on:
     the seam tiles' positions and images added beside the real tiles', the channels answering a seam tile id with
     that channel blended the same way, and *report*'s owners naming the new owners (``pipeline.nanowell_seams``).
     Nothing changes when no site is fused.
 
-    In a Whole volume run (*volume*) only the edge sites get an owner (the tile that holds them): blending a seam tile
-    needs the stacks blended plane by plane, which is not built, and a nanowell on a seam is left without an owner, so its
-    row has no count rather than a count from one tile's part of it. *report* keeps naming the blend sites."""
+    In a Whole volume run (*volume*) a seam tile is a stack: its phase stack and every channel's stack are the covering
+    tiles' stacks blended plane by plane (``tile_register.fused_crop``), its planes are those of the tile its sites are
+    reported under, and its 2-D geometry image is blended in 2-D as for any run. The returned *volume* answers a seam
+    tile id with these."""
     from pipeline import nanowell_measure as nm
     from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_tiles
 
     if not report.fused_indices:
-        return located, images, channels, report, SeamTiles(report.owners)
+        return located, images, channels, report, SeamTiles(report.owners), volume
     px = located.pixel_size_um
     pitch = located.pitch_um or settings.pitch_um
     diameter = located.diameter_um or settings.diameter_um
     rectangles = rectangles_of(located.plan, located.positions)
     surround = nm.template_half(diameter / 2 / px) * px + 0.5 * pitch
-    seams = seam_tiles(replace(report, blend_indices=()) if volume else report, centres, rectangles, images, diameter,
-                       pitch, surround, px)
+    seams = seam_tiles(report, centres, rectangles, images, diameter, pitch, surround, px)
     if seams.positions:
         located = replace(located, positions={**located.positions, **seams.positions})
         images = {**images, **seams.images}
         channels = seams.channels(channels, rectangles, px)
-    return located, images, channels, replace(report, owners=seams.owners), seams
+        if volume is not None:
+            volume = VolumeInputs(*seams.volume(volume.phase, volume.planes, rectangles, px))
+    return located, images, channels, replace(report, owners=seams.owners), seams, volume
 
 
 def _finish_timepoint(prep: _Prepared, *, on_segmented=None, inspect: dict | None = None) -> Measured:
@@ -3247,6 +3328,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
                 future.cancel()
             wait([f for f in started.values() if isinstance(f, Future)])
     flag_template_drift(outcome.timepoints, timepoints)     # the caller re-runs it over kept timepoints too
+    _say_plane_drift(note, outcome)
     steps.finish()
     outcome.inspection = steps.inspected
     return outcome
@@ -3287,6 +3369,8 @@ def _record_measured(outcome: WellOutcome, tp, measured, consistency, reference,
                  roster_size=len(measured.sites),
                  template={k: v for k, v in measured.template.items() if k != "_object"},
                  notes=list(measured.notes))
+    if measured.z_drift:
+        block[Z_DRIFT_KEY] = measured.z_drift
     status = None if agree is None else agree.status
     if (reference is not None and status == "consistent" and tp in anchored
             and len(measured.sites) != reference["roster_size"]):

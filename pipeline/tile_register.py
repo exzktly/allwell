@@ -398,6 +398,24 @@ def _require_2d(tile_id, image) -> None:
                          "takes one 2-D image per tile, the tile's geometry image.")
 
 
+def _require_2d_or_volume(tiles: dict) -> int | None:
+    """The depth of *tiles*' images: ``None`` when every image is one 2-D array, ``Z`` when every one is a ``(Z, Y, X)``
+    stack of the same depth. Raise, naming the tiles and their depths, for any other mix (a 2-D tile among stacks, stacks
+    of two depths) or an image of another rank: one blend is of one kind of tile."""
+    depths = {}
+    for name in sorted(tiles):
+        image = tiles[name][0]
+        if np.ndim(image) not in (2, 3):
+            raise ValueError(f"Tile {name} is a {np.ndim(image)}-D array of shape {np.shape(image)}; a blend takes "
+                             "2-D tiles or (Z, Y, X) stacks.")
+        depths[name] = None if np.ndim(image) == 2 else int(np.shape(image)[0])
+    if len(set(depths.values())) > 1:
+        listed = ", ".join(f"{name} ({'2-D' if d is None else f'{d} planes'})" for name, d in depths.items())
+        raise ValueError(f"The tiles to blend differ in depth: {listed}. A blend takes tiles that are all 2-D or all "
+                         "stacks of one depth.")
+    return next(iter(depths.values()), None)
+
+
 class _AperiodicTiles:
     """Each tile's :func:`aperiodic_tile`, made once and only when asked for."""
 
@@ -685,6 +703,41 @@ def correlate_overlap(image_i, image_j, expected_offset_px, *, search_radius: in
         return OverlapShift(False, f"The best match is ambiguous (peak {peak:.2f}, runner-up "
                                    f"{second:.2f})", offset, correction, peak, ratio, kept)
     return OverlapShift(True, "", offset, correction, peak, ratio, kept)
+
+
+#: The widest shift :func:`plane_shifts` looks for, px: a stage's drift over a stack is a few pixels, and a radius
+#: this far inside half a pitch keeps the lattice's periodicity out of reach (:func:`correlate_overlap`).
+PLANE_SHIFT_SEARCH_PX = 5
+#: The side of the central window each plane is correlated on, px: the shift is a property of the whole plane, so a
+#: window holding a few lattice pitches reads it as the whole tile does, at a fraction of the cost.
+PLANE_SHIFT_WINDOW_PX = 512
+
+
+def plane_shifts(stack, focus: int, *, search_radius: int = PLANE_SHIFT_SEARCH_PX,
+                 window: int = PLANE_SHIFT_WINDOW_PX) -> list[tuple[float, float] | None]:
+    """How far each plane of one ``(Z, Y, X)`` *stack* sits from plane *focus*: ``(dx, dy)`` px, the amount a feature of
+    the focus plane has moved to in that plane (``(0.0, 0.0)`` for the focus plane itself), ``None`` for a plane the
+    correlation could not match (its overlap with the focus plane is weak or ambiguous, as a plane far out of focus or
+    contrast-inverted is). Never ``0`` for a plane that was not measured.
+
+    This is :func:`correlate_overlap`, the correlator registration uses, between the focus plane and each plane on the
+    central *window* px of both, within ``±search_radius`` px, with its sub-pixel peak. A drift every tile shares cannot
+    be seen by the tile-to-tile offsets registration solves for; it is seen here, in one tile against itself."""
+    stack = np.asarray(stack)
+    if stack.ndim != 3:
+        raise ValueError(f"plane_shifts takes one (Z, Y, X) stack, not a {stack.ndim}-D array of shape {stack.shape}.")
+    height, width = stack.shape[1:]
+    y0, x0 = max((height - window) // 2, 0), max((width - window) // 2, 0)
+    crop = stack[:, y0:y0 + window, x0:x0 + window]
+    out: list = []
+    for k in range(len(crop)):
+        if k == focus:
+            out.append((0.0, 0.0))
+            continue
+        found = correlate_overlap(crop[focus], crop[k], (0, 0), search_radius=search_radius)
+        # Tile j's origin lies at minus the shift of its content in tile i's pixels.
+        out.append((-found.offset_px[0], -found.offset_px[1]) if found.ok else None)
+    return out
 
 
 def overlap_constraints(tiles, images: dict, pixel_size_um: float, pitch_um: float
@@ -990,9 +1043,15 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     bilinearly at the crop's pixel centres from each covering tile and weighted
     by distance from that tile's edge. The site's cells belong to the tile
     holding most of its disk (a tie goes to the lexically first id), so a cell is counted once.
+
+    *tiles* may also map to ``(Z, Y, X)`` stacks, all of one depth (a Whole volume run's tiles): the crop is then
+    ``(Z, n, n)``, plane *k* blended from every tile's plane *k* with the one set of sampling coordinates and weights
+    the crop's geometry fixes (computed once per tile, not once per plane). The attribution, the fractions and the
+    coverage are geometric, so they are the same for every plane. Tiles of mixed depths raise, naming each.
     """
     from scipy import ndimage
 
+    depth = _require_2d_or_volume(tiles)
     half = diameter_um / 2 + margin_um
     n = int(math.ceil(2 * half / pixel_size_um))
     cx, cy = float(site_xy_um[0]), float(site_xy_um[1])
@@ -1000,29 +1059,33 @@ def fused_crop(site_xy_um, diameter_um: float, tiles: dict, pixel_size_um: float
     ys = cy - half + (np.arange(n) + 0.5) * pixel_size_um
     gx, gy = np.meshgrid(xs, ys)
     disk = np.hypot(gx - cx, gy - cy) <= diameter_um / 2
-    total = np.zeros((n, n))
+    planes = 1 if depth is None else depth
+    total = np.zeros((planes, n, n))
     weight = np.zeros((n, n))
     counts = {}
     covered_any = np.zeros((n, n), dtype=bool)
     for name in sorted(tiles):
         image, left, top = tiles[name]
-        _require_2d(name, image)
-        image = np.asarray(image, dtype=np.float64)
+        stack = np.asarray(image, dtype=np.float64).reshape(planes, *np.shape(image)[-2:])
+        height, width = stack.shape[1:]
+        # The sampling coordinates and weights are geometry: made once for the tile and applied to every plane.
         u = (gx - left) / pixel_size_um - 0.5
         v = (gy - top) / pixel_size_um - 0.5
-        inside = (u >= 0) & (u <= image.shape[1] - 1) & (v >= 0) & (v <= image.shape[0] - 1)
+        inside = (u >= 0) & (u <= width - 1) & (v >= 0) & (v <= height - 1)
         if not inside.any():
             continue
-        sample = ndimage.map_coordinates(image, [v, u], order=1, mode="nearest")
-        ramp = np.minimum.reduce([u + 1, image.shape[1] - u, v + 1, image.shape[0] - v])
+        ramp = np.minimum.reduce([u + 1, width - u, v + 1, height - v])
         w = np.where(inside, np.maximum(ramp, 1e-3), 0.0)
-        total += sample * w
+        for k in range(planes):
+            total[k] += ndimage.map_coordinates(stack[k], [v, u], order=1, mode="nearest") * w
         weight += w
         covered_any |= inside
         counts[name] = int((inside & disk).sum())
-    crop = np.full((n, n), np.nan, dtype=np.float32)
+    crop = np.full((planes, n, n), np.nan, dtype=np.float32)
     ok = weight > 0
-    crop[ok] = (total[ok] / weight[ok]).astype(np.float32)
+    crop[:, ok] = (total[:, ok] / weight[ok]).astype(np.float32)
+    if depth is None:
+        crop = crop[0]
     disk_total = int(disk.sum())
     fractions = {name: c / disk_total for name, c in counts.items() if c > 0}
     attributed = None

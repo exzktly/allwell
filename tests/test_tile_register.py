@@ -271,6 +271,44 @@ def test_a_fused_crop_matches_the_same_field_imaged_whole():
     assert alone.uncovered_fraction > 0 or np.isnan(alone.crop).any()
 
 
+def _plane_variants(image, planes=3):
+    """*planes* images that differ from one another in value and in layout, so that a blend of plane 0 broadcast, of a
+    projection, or of planes with their coordinates shuffled is a different array from each plane's own."""
+    return [(image * (k + 1) + 0.3 * k * np.roll(image, 9 * k, axis=1)).astype(np.float32) for k in range(planes)]
+
+
+def test_a_fused_crop_of_stacks_is_each_planes_fused_crop():
+    """Three planes of two overlapping tiles: the blended volume's plane k is the 2-D blend of the tiles' plane k, to the
+    last bit, and the attribution, fractions and coverage (geometry) are what the 2-D blend of any one plane says."""
+    plan, tiled, _ = _seam_scene()
+    site = (817.0, 400.0)
+    placed = {n: tiled.true_left_top_um[n] for n in ("F0", "F1")}
+    variants = {n: _plane_variants(tiled.images[n]) for n in placed}
+    stacks = {n: (np.stack(variants[n]), *placed[n]) for n in placed}
+    volume = fused_crop(site, DIAMETER, stacks, PX, margin_um=10.0)
+    assert volume.crop.shape[0] == 3 and volume.crop.ndim == 3
+    for k in range(3):
+        plane = fused_crop(site, DIAMETER, {n: (variants[n][k], *placed[n]) for n in placed}, PX, margin_um=10.0)
+        np.testing.assert_array_equal(volume.crop[k], plane.crop)
+        assert (volume.attributed_tile, volume.disk_fraction, volume.uncovered_fraction, volume.tiles_used,
+                volume.origin_um) == (plane.attributed_tile, plane.disk_fraction, plane.uncovered_fraction,
+                                      plane.tiles_used, plane.origin_um)
+    assert len(volume.tiles_used) == 2 and not np.array_equal(volume.crop[0], volume.crop[1])
+
+
+def test_mixed_depths_are_refused_naming_the_tiles():
+    plan, tiled, _ = _seam_scene()
+    flat = tiled.images["F0"]
+    cases = {"a 2-D tile among stacks": {"F0": (np.stack([flat] * 3), 0.0, 0.0), "F1": (tiled.images["F1"], 774.0, 0.0)},
+             "stacks of two depths": {"F0": (np.stack([flat] * 3), 0.0, 0.0),
+                                      "F1": (np.stack([tiled.images["F1"]] * 2), 774.0, 0.0)}}
+    expected = {"a 2-D tile among stacks": "F0 (3 planes), F1 (2-D)", "stacks of two depths": "F0 (3 planes), F1 (2 planes)"}
+    for case, tiles in cases.items():
+        with pytest.raises(ValueError) as caught:
+            fused_crop((817.0, 400.0), DIAMETER, tiles, PX)
+        assert expected[case] in str(caught.value), (case, str(caught.value))
+
+
 def test_cells_of_a_fused_site_belong_to_the_tile_holding_most_of_its_disk():
     plan, tiled, _ = _seam_scene()
     assert plan.step_um[0] == pytest.approx(774.0) and plan.extent_um[0] == pytest.approx(860.0)
@@ -661,17 +699,13 @@ def _call_correlate_overlap(rendered, flat, stacked, tiles):
     correlate_overlap(stacked["F0"], flat["F1"], (10.0, 0.0), search_radius=5)
 
 
-def _call_fused_crop(rendered, flat, stacked, tiles):
-    fused_crop((100.0, 100.0), DIAMETER, {n: (img, *rendered.true_left_top_um[n]) for n, img in stacked.items()}, PX)
-
-
 def _call_aperiodic_get(rendered, flat, stacked, tiles):
     _AperiodicTiles(stacked, PX, tiles).get("F0", np.eye(2) * PITCH)
 
 
 @pytest.mark.parametrize("fn, names", [
     (_call_register_tiles, "F0"), (_call_build_montage, "F0"), (_call_correlate_overlap, "i"),
-    (_call_fused_crop, "F0"), (_call_aperiodic_get, "F0")], ids=lambda v: getattr(v, "__name__", v))
+    (_call_aperiodic_get, "F0")], ids=lambda v: getattr(v, "__name__", v))
 def test_a_stack_passed_to_registration_raises_naming_the_tile(fn, names):
     with pytest.raises(ValueError) as caught:
         fn(*_stack_scene())

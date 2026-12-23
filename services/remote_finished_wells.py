@@ -13,10 +13,9 @@ This is that step for a remote run, asked once, before staging, with the pipelin
   ``.aw_settings/<well>.json``, which the Fetcher brings back — compared by ``well_settings_allow_reuse``, with and
   without ``--no_auto_threshold`` (``settings_key_either_way``: it changes no well's own output, and a batched host, or one
   sent part of a plate, is always given it);
-* **the output** is what the pipeline's own skip asks (``pipeline.well_skip.output_exists_for_well``): the well's
-  per-cell CSV **and** its ``<well>_out.zip``, each present and not empty. Every run writes the archive (a volume well's
-  holds its masks as stacks, a nanowell's its montages), so a well kept here with a CSV and no archive — a plate
-  measured before whole-volume runs wrote one — is sent again and gains it;
+* **the output** is the well's per-cell CSV, present and not empty. Not ``<well>_out.zip`` as the local check also
+  asks: a fetched well keeps that archive only in a zip-layout, full-output fetch (a folder layout extracts it, a
+  CSV-only fetch never brings it), so requiring it would recompute every such well on every re-run;
 * **the well is whole** by its completeness record in the sidecar's ``run_report``, when there is one: a well wound
   down part way, or with failed groups, writes a CSV and a settings record too;
 * **a forced well is never finished**, nor is any well under ``--force``, and an incremental run decides per field
@@ -92,26 +91,13 @@ def untracked_finished_wells(output_dir: Path, finished: Iterable[str], pipeline
 
 
 def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterable[str], *,
-                  extras: Sequence[str] = (), keep: Iterable[str] = (),
-                  require_archive: bool = True) -> list[str]:
+                  extras: Sequence[str] = (), keep: Iterable[str] = ()) -> list[str]:
     """The *wells* (canonical labels, in the order given) finished in *output_dir* under the run *pipeline_argv*
-    (the local argv, launcher and all) describes, with the host's *extras* appended; *keep* are never finished.
-
-    *require_archive* says whether a finished well must also hold its non-empty ``<well>_out.zip``. It is required
-    only where the run's fetch brings that archive back (the Fetcher's own rule: ``OutputFilter.FULL``, so callers
-    pass ``output_filter is OutputFilter.FULL``): a CSV-only run never fetches an archive, so demanding one called
-    every well it had finished unfinished and sent it to the host again. With ``False`` the output is the well's
-    non-empty CSV alone; the settings record, the completion seal, the coverage and Force are judged either way."""
+    (the local argv, launcher and all) describes, with the host's *extras* appended; *keep* are never finished."""
     from pipeline.cli_args import build_parser
     from pipeline.settings_record import well_settings_allow_reuse
     from pipeline.well_skip import _canonical_force_wells
-    from pipeline.well_skip import existing_csv_for_well, output_exists_for_well
-
-    def output_here(label: str) -> bool:
-        if require_archive:
-            return output_exists_for_well(output_dir, label, prefix)
-        csv_path = existing_csv_for_well(output_dir, label, prefix)
-        return csv_path.exists() and csv_path.stat().st_size > 0
+    from util.csv_gz import existing_csv
 
     flags = _flags(pipeline_argv)
     try:
@@ -139,7 +125,8 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         label = canonical_well_label(well) or well
         if label in never or label in out:
             continue
-        if (output_here(label)
+        csv = existing_csv(Path(output_dir) / f"{prefix}_{label}.csv")
+        if (csv is not None and csv.stat().st_size > 0
                 and (well_settings_allow_reuse(output_dir, label, key)
                      or (page0_key and well_settings_allow_reuse(output_dir, label, page0_key)))
                 and _whole(records.get(label)) and covered(label)):

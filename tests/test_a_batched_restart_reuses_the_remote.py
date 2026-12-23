@@ -128,7 +128,6 @@ def test_a_restart_in_the_same_run_directory_sends_only_what_the_remote_lacks(tm
     """A01 downloaded; A02 finished on the remote, not downloaded; A03/A04 swapped into ``in/`` mid-batch."""
     p, plate, run_dir, sent, observed, _ = _harness(tmp_path, monkeypatch)
     (p._local_output_dir / "measurements_A01.csv").write_text("well\nA01\n")
-    (p._local_output_dir / "A01_out.zip").write_bytes(b"finished output")      # a downloaded well has its archive too
     _finished_on(run_dir / "out", "A02")
     for w in ("A03", "A04"):
         _uploaded_copy(plate, run_dir / "in", w)
@@ -266,7 +265,6 @@ def test_a_plate_with_nothing_left_to_run_still_downloads_what_finished_on_the_r
     p, plate, run_dir, sent, observed, _ = _harness(tmp_path, monkeypatch)
     for w in WELLS[1:]:
         (p._local_output_dir / f"measurements_{w}.csv").write_text(f"well\n{w}\n")
-        (p._local_output_dir / f"{w}_out.zip").write_bytes(b"finished output")
     _finished_on(run_dir / "out", "A01")
 
     _run(p, monkeypatch)

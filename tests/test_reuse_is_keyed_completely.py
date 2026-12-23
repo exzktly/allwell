@@ -343,9 +343,6 @@ REUSE_CONTRACTS = {
         "settings": "the well's settings marker against this run's settings key (argv plus the host's flags): a well "
                     "made under other settings is not this run's result",
         "per_cell_csv": "the well's measurements, present and not empty: nothing else this check reads is a result",
-        "archive": "the well's <well>_out.zip, present and not empty, as the pipeline's own skip asks "
-                   "(well_skip.output_exists_for_well): a well with a CSV and no archive — one an earlier build "
-                   "measured whole-volume — is to be run again and gain its masks",
         "completeness_record": "the sidecar's record of the well, when there is one, whole: a well wound down part "
                                "way, or with failed groups, writes a CSV and a settings marker too",
         "force": "--force asks for every well to be computed again",
@@ -1507,7 +1504,6 @@ def _field_plate(tmp_path, opts: dict):
             for ch in ("DAPI", "GFP"):
                 zf.writestr(f"e_{ch}_A01_{fov}_T01.tif", b"x")
     (out / "measurements_A01.csv").write_text("well,fov,timepoint\nA01,1,T01\nA01,2,T01\n")
-    (out / "A01_out.zip").write_bytes(b"zip")                         # the archive every run writes beside the CSV
     argv = build_pipeline_args(_Path("process_microscopy.py"), inp, out, opts)
     record_well_settings(out, "A01", settings_key_from_argv(argv[2:]))
     if opts.get("nanowell_format"):
@@ -1536,8 +1532,6 @@ def _finished_here_case(tmp_path, key: str) -> tuple[list, list]:
         record_well_settings(out, "A01", "0123456789abcdef")
     elif key == "per_cell_csv":
         (out / "measurements_A01.csv").unlink()
-    elif key == "archive":
-        (out / "A01_out.zip").unlink()
     elif key == "completeness_record":
         (out / "pipeline_info.json").write_text(_json.dumps({"run_report": {"wells": {
             "A01": {"groups_total": 2, "groups_covered": 1, "aborted_reason": "suspended"}}}}))
@@ -1702,7 +1696,6 @@ def _nothing_left_case(tmp_path, key: str):
     opts = _opts(background="empty_well", background_well="B02")
     inp, out, argv = _field_plate(tmp_path, opts)
     (out / "measurements_A01.csv").rename(out / "measurements_B02.csv")
-    (out / "A01_out.zip").rename(out / "B02_out.zip")
     from pipeline.cli_args import settings_key_from_argv
     from pipeline.settings_record import record_well_settings
 

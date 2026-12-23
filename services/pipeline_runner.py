@@ -2354,8 +2354,7 @@ class PipelineRunner:
                                          opts.get("background_well_map", ""))
         prefix = opts.get("csv_prefix", "measurements")
         finished = finished_here(output_dir, args, wells_with_csvs(output_dir, prefix),
-                                 extras=extras, keep=blanks,
-                                 require_archive=OutputFilter(self._output_filter) is OutputFilter.FULL)
+                                 extras=extras, keep=blanks)
         if finished:
             shown = ", ".join(finished[:12]) + (f" and {len(finished) - 12} more" if len(finished) > 12 else "")
             self._enqueue(("line", f"[remote] {len(finished)} well(s) already finished here under these "
@@ -2448,10 +2447,10 @@ class PipelineRunner:
         """Whether every staged archive is an empty-well blank already finished
         here — the rule every other well is held to
         (``services.remote_finished_wells.finished_here``): its CSV, recorded
-        under these settings, whole, and not forced, and its non-empty
-        ``<well>_out.zip`` too when this run's fetch brings archives back
-        (``OutputFilter.FULL``). A CSV-only run never fetches one, so asking for
-        it would upload a finished blank alone and recompute it every time."""
+        under these settings, whole, and not forced. Not its ``<well>_out.zip``,
+        which only a zip-layout full fetch keeps: requiring it uploaded a
+        finished blank alone and recomputed it after every folder-layout or
+        CSV-only run, and a blank named in Force wells was never redone."""
         from services.remote_finished_wells import finished_here
 
         if "empty_well" not in (opts.get("background"), opts.get("flatfield")):
@@ -2466,9 +2465,7 @@ class PipelineRunner:
         # Asked of the blank itself, which staging sends whole on an incremental run too: `finished_here` answers
         # nothing for an incremental run (its split decides per field), so the question is put without the flag.
         whole_run = [a for a in args if a != "--incremental"]
-        return set(finished_here(
-            output_dir, whole_run, staged, extras=extras,
-            require_archive=OutputFilter(self._output_filter) is OutputFilter.FULL)) == set(staged)
+        return set(finished_here(output_dir, whole_run, staged, extras=extras)) == set(staged)
 
     def _recover_remote_outputs(self, output_dir: Path, args: list[str],
                                 opts: dict) -> bool | None:

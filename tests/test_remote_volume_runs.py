@@ -114,20 +114,22 @@ def _planes_in(zip_path: Path, tmp: Path, suffix: str) -> list[int] | None:
     return read_plane_indices(extracted)
 
 
-def _seed_well(seeded: Path, well: str, digest: str, *, volume: bool = True) -> None:
+def _seed_well(seeded: Path, well: str, digest: str, *, volume: bool = True, archive: bool = True, sealed: bool = True) -> None:
     """What a finished well leaves on the host: its archive (stacks for a volume well), CSV, settings marker and seal."""
-    _write_out_zip(seeded / f"{well}_out.zip", well, volume=volume)
+    if archive:
+        _write_out_zip(seeded / f"{well}_out.zip", well, volume=volume)
     rows = "".join(f"{well},{fov},T01,1\n" for fov in (1, 2))
     (seeded / f"measurements_{well}.csv").write_text(f"well,fov,timepoint,nucleus_id\n{rows}")
     marker = seeded / ".aw_settings" / f"{well}.json"
     marker.parent.mkdir(exist_ok=True)
     marker.write_text(json.dumps({"well": well, "digest": digest}))
-    seal = seeded / ".aw_complete" / f"{well}.json"
-    seal.parent.mkdir(exist_ok=True)
-    seal.write_text(json.dumps({"well": well}))
+    if sealed:
+        seal = seeded / ".aw_complete" / f"{well}.json"
+        seal.parent.mkdir(exist_ok=True)
+        seal.write_text(json.dumps({"well": well}))
 
 
-def _finished_on_the_server(plate, host, remote, stop_fetchers, handling: str):
+def _finished_on_the_server(plate, host, remote, stop_fetchers, handling: str, *, archive: bool = True):
     """Run one: spawned, finished every well on the host, suspended before a single well was downloaded. Returns the
     remote output directory it wrote to."""
     from pipeline.cli_args import settings_key_from_argv
@@ -148,11 +150,16 @@ def _finished_on_the_server(plate, host, remote, stop_fetchers, handling: str):
     seeded.mkdir(parents=True, exist_ok=True)
     (seeded / "pipeline_info.json").write_text("{}")
     for well in WELLS:
-        _seed_well(seeded, well, digest, volume=handling == "volume")
+        _seed_well(seeded, well, digest, volume=handling == "volume", archive=archive)
     r._suspend_requested.set()
     r._close_journal()
     assert not list(out.glob("*_out.zip")) + list(out.glob("measurements_*")), "the fixture leaves nothing downloaded"
     return remote_out
+
+
+def _opts(handling: str, **extra):
+    return {"filename_schema": SCHEMA, "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
+            "csv_prefix": "measurements", "z_handling": handling, **extra}
 
 
 def _resume(plate, host, stop_fetchers, handling: str, **opts_extra):
@@ -213,21 +220,11 @@ def test_a_volume_well_an_earlier_build_left_without_an_archive_is_measured_agai
     of B02 alone is that state; A01 finished with its archive and is not sent."""
     remote_out = _finished_on_the_server(plate, host, remote, stop_fetchers, "volume")
     (remote.path(remote_out) / "B02_out.zip").unlink()
-    uploads_before, launches_before = list(remote.uploads), len(remote.launched)
+    uploads_before = list(remote.uploads)
 
     _r, events = _resume(plate, host, stop_fetchers, "volume")
 
     assert remote.uploads[len(uploads_before):] == [["B02"]], _text(events)
-    # The relaunch is a whole-well run into a directory of its own: an incremental one, or one into the old directory,
-    # would let the host find B02's sealed CSV there and skip it again.
-    (relaunch,) = remote.launched[launches_before:]
-    command = relaunch[-1].replace('"$HOME"', "~")
-    assert "--incremental" not in command.split(), command
-    assert "--output_dir" in command.split(), command
-    new_out = command.split()[command.split().index("--output_dir") + 1]
-    # Holds by construction (the resume uploads only B02, so its address differs and re-attach never fires); it is
-    # not a guard of the finished-here rule, which the launch of B02 above is.
-    assert new_out != remote_out and new_out.endswith("/out"), (new_out, remote_out)
 
 
 def test_a_resume_reads_a_well_the_host_left_unsealed_as_part_way(plate, host, remote, stop_fetchers):

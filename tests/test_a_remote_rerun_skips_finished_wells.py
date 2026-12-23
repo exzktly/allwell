@@ -27,12 +27,6 @@ SCHEMA = "experiment:channel:well:fov:timepoint"
 NANOWELL = {"nanowell_format": "100um", "phase_token": "DAPI", "segmentation_method": "cellpose_labelfree"}
 
 
-def _archive(out: Path, well: str) -> None:
-    """The ``<well>_out.zip`` every run writes beside a well's CSV; the pipeline's own skip asks for it."""
-    with zipfile.ZipFile(out / f"{well}_out.zip", "w") as zf:
-        zf.writestr(f"e_DAPI_{well}_1_T01_overlay.png", b"png")
-
-
 def _plate(tmp_path: Path) -> tuple[Path, Path]:
     """Two wells, A01 and B02, each measured in the output folder."""
     inp, out = tmp_path / "in", tmp_path / "out"
@@ -48,7 +42,6 @@ def _plate(tmp_path: Path) -> tuple[Path, Path]:
             w.writeheader()
             for fov in (1, 2):
                 w.writerow({"well": well, "fov": str(fov), "timepoint": "T01"})
-        _archive(out, well)
     return inp, out
 
 
@@ -212,73 +205,6 @@ def test_a_nanowell_re_run_skips_its_finished_wells_too(tmp_path):
     assert sent == ["A01", "B02"]
 
 
-@pytest.mark.parametrize("z_handling", [None, "volume"])
-def test_a_well_with_its_csv_and_record_but_no_archive_is_not_finished_here(tmp_path, z_handling):
-    """The pipeline's own skip (``well_skip.finished_output``) asks for ``<well>_out.zip`` as well as the CSV, so the
-    remote client must too: a CSV with a settings record and no archive (a plate an earlier build measured whole-volume
-    wrote exactly that) is sent again and gains its masks. B02 is that well; A01 and the empty archive of C03 are the
-    controls that the archive, and only a non-empty one, is what decides."""
-    from services.remote_finished_wells import finished_here
-
-    inp, out = _plate(tmp_path)
-    opts = _opts(**({"z_handling": z_handling} if z_handling else {}))
-    (out / "measurements_C03.csv").write_text("well,fov,timepoint\nC03,1,T01\n")
-    (out / "C03_out.zip").write_bytes(b"")
-    for well in ("A01", "B02", "C03"):
-        _record(out, well, opts)
-    (out / "B02_out.zip").unlink()
-    from services.pipeline_service import build_pipeline_args
-
-    argv = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
-
-    assert finished_here(out, argv, ["A01", "B02", "C03"]) == ["A01"]
-    sent, _lines = _run(inp, out, opts)
-    assert sent == ["B02"], "C03 has no input here, so only the finished_here answer above speaks for it"
-
-
-def test_a_csv_only_run_finishes_a_well_that_has_its_csv_and_record_without_an_archive(tmp_path):
-    """A CSV-only fetch never brings ``<well>_out.zip`` back, so the archive is asked for only where the run's fetch
-    returns it (``require_archive``): B02 has a CSV and a record and no archive, and is finished here under CSV-only
-    and not under the full fetch. An empty CSV is no output under either."""
-    from services.pipeline_service import build_pipeline_args
-    from services.remote_finished_wells import finished_here
-
-    inp, out = _plate(tmp_path)
-    opts = _opts()
-    (out / "measurements_C03.csv").write_text("")
-    for well in ("A01", "B02", "C03"):
-        _record(out, well, opts)
-    (out / "B02_out.zip").unlink()
-    argv = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
-
-    assert finished_here(out, argv, ["A01", "B02", "C03"], require_archive=False) == ["A01", "B02"]
-    assert finished_here(out, argv, ["A01", "B02", "C03"], require_archive=True) == ["A01"]
-
-
-def test_the_batched_path_takes_the_archive_rule_from_the_run_s_output_filter(tmp_path):
-    """The batched local-completion filter passes ``OutputFilter.FULL`` as ``require_archive``: under CSV-only a well
-    with a CSV and no archive is skipped as complete; under the full fetch it is not."""
-    from services.remote_run_state import OutputFilter
-    from tests.test_batched_run_progress import _bare_batched
-
-    def skipped_under(output_filter) -> str:
-        (tmp_path / output_filter.value).mkdir()
-        proc, out = _bare_batched(tmp_path / output_filter.value, ["A01", "A02"])
-        (out / "measurements_A01.csv").write_text("cell_id\n1\n")
-        (out / "measurements_A02.csv").write_text("cell_id\n1\n")
-        _archive(out, "A01")                                              # A02 has no archive
-        proc._output_filter = output_filter
-        logged: list[str] = []
-        proc._log = logged.append
-        proc._run_batches()
-        return " ".join(ln for ln in logged if "already complete locally" in ln)
-
-    full = skipped_under(OutputFilter.FULL)
-    assert "A01" in full and "A02" not in full, full
-    csv_only = skipped_under(OutputFilter.CSV_ONLY)
-    assert "A01" in csv_only and "A02" in csv_only, csv_only
-
-
 def test_an_unparsable_run_finishes_nothing(tmp_path):
     """No key means "cannot tell", never "matches": settings_match would accept an empty key as matching anything."""
     from services.remote_finished_wells import finished_here
@@ -300,7 +226,6 @@ def test_the_batched_path_asks_the_same_question(tmp_path):
     proc, out = _bare_batched(tmp_path, ["A01", "A02", "A03"])
     for well in ("A01", "A02", "A03"):
         (out / f"measurements_{well}.csv").write_text("cell_id\n1\n")
-        _archive(out, well)
     record_well_settings(out, "A03", "0123456789abcdef")                  # made under other settings
     proc._pipeline_argv = ["--csv_prefix", "measurements", "--force_wells", "A01"]
     logged: list[str] = []
@@ -534,7 +459,6 @@ def test_a_batched_run_s_blank_measured_against_its_run_directory_copy_is_finish
     proc, out = _bare_batched(tmp_path, ["A01", "H12"])
     for well in ("A01", "H12"):
         (out / f"measurements_{well}.csv").write_text("cell_id\n1\n")
-        _archive(out, well)
     argv = ["--csv_prefix", "measurements", "--background", "empty_well", "--background_well", "H12"]
     proc._pipeline_argv = argv
     proc._runner = types.SimpleNamespace(host=types.SimpleNamespace(remote_staging_dir="/stage"),

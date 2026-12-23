@@ -39,6 +39,7 @@ from services.remote_staging import (
     _required_tokens,
 )
 from services.remote_fetch import Fetcher
+from tests._repo_scan import parse_source
 from services.remote_fetch import FetchedOutputVerifier
 from services import remote_fetch
 from services import remote_scratch
@@ -1979,6 +1980,33 @@ def test_required_files_list_is_what_we_promised():
         "requirements-remote.txt",
         "requirements-remote-cellpose.txt",
         "requirements-remote-tracking.txt",
+    )
+
+
+def test_required_remote_files_cover_pipeline_root_module_imports():
+    """Every repo-root single-file module ``process_microscopy`` imports (at any
+    level) must be uploaded, or a remote run aborts with ModuleNotFoundError —
+    the ``flatfield_core`` regression. Guards against future drift when a new
+    shared repo-root module is added to the pipeline.
+    """
+    import ast
+    from services.remote_runner import repo_root
+    root = repo_root()
+    tree = parse_source((root / "process_microscopy.py"))
+    imported_roots: set[str] = set()
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module.split(".")[0]]
+        elif isinstance(node, ast.Import):
+            names = [a.name.split(".")[0] for a in node.names]
+        for nm in names:
+            if (root / f"{nm}.py").is_file():   # a repo-root single-file module
+                imported_roots.add(f"{nm}.py")
+    missing = imported_roots - set(_REQUIRED_REMOTE_FILES)
+    assert not missing, (
+        "repo-root modules imported by process_microscopy but NOT in "
+        f"_REQUIRED_REMOTE_FILES (remote run would ModuleNotFoundError): {sorted(missing)}"
     )
 
 

@@ -1,14 +1,15 @@
-"""Guardrail: the remote upload manifest covers every first-party module a remote run imports.
+"""Guardrail: the remote upload manifest covers every repo-root module that
+``process_microscopy`` imports.
 
 The remote worker only receives the files listed in
 ``services.remote_runner._REQUIRED_REMOTE_FILES``. If the pipeline grows a new
-dependency (as happened with ``flatfield_core`` and now ``pipeline.background``)
-and it's not added to the manifest, the remote run aborts with
-``ModuleNotFoundError`` — a class of bug this test prevents.
+repo-root dependency (as happened with ``flatfield_core`` and now
+``pipeline.background``) and it's not added to the manifest, the remote run
+aborts with ``ModuleNotFoundError`` — a class of bug this test prevents.
 
-``test_manifest_covers_every_first_party_module_a_run_imports`` walks the import closure of
-``process_microscopy.py`` (module-level and function-local imports, relative ones resolved), which includes every
-repo-root module it imports directly — the check the earlier top-level scans here and in ``test_remote_runner.py`` made.
+It scans *all* imports in ``process_microscopy.py`` (module-level and
+function-local), keeps the ones that resolve to a sibling repo-root ``*.py``
+module, and asserts each is in the manifest.
 """
 
 import ast
@@ -22,6 +23,44 @@ except ModuleNotFoundError:  # pragma: no cover
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PIPELINE = REPO_ROOT / "process_microscopy.py"
+
+
+def _repo_root_modules() -> set[str]:
+    return {p.stem for p in REPO_ROOT.glob("*.py")}
+
+
+def _imported_top_modules(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            # Only absolute imports (level 0) name a top-level module.
+            if node.level == 0 and node.module:
+                names.add(node.module.split(".")[0])
+    return names
+
+
+def test_remote_manifest_covers_pipeline_root_imports():
+    from services.remote_runner import _REQUIRED_REMOTE_FILES
+
+    manifest = set(_REQUIRED_REMOTE_FILES)
+    root_modules = _repo_root_modules()
+    tree = parse_source(PIPELINE)
+
+    needed = {
+        f"{name}.py"
+        for name in _imported_top_modules(tree)
+        if name in root_modules and name != "process_microscopy"
+    }
+    missing = sorted(f for f in needed if f not in manifest)
+    assert not missing, (
+        "process_microscopy imports repo-root module(s) not in the remote "
+        "upload manifest (services.remote_runner._REQUIRED_REMOTE_FILES). The "
+        "remote run will crash with ModuleNotFoundError. Add them:\n  "
+        + "\n  ".join(missing)
+    )
 
 
 def test_manifest_includes_all_pipeline_and_util_files():
@@ -248,9 +287,9 @@ def test_manifest_covers_every_first_party_module_a_run_imports():
     first-party module it reaches, a whole-volume run's ``pipeline/zstack_volume.py`` / ``zstack_cells.py`` /
     ``zstack_quantify.py`` / ``zstack_link.py`` among them — is wholly in the manifest.
 
-    The guard above reads the ``pipeline/`` and ``util/`` directories whole; it does not follow an import out of a
-    module that is uploaded into one that is not, and a module in
-    another package (``domain/``, ``core/``) imported only from the volume path would pass it and abort a remote
+    The two guards above read the repo-root imports of ``process_microscopy`` alone and the ``pipeline/`` and ``util/``
+    directories whole; neither follows an import out of a module that is uploaded into one that is not, and a module in
+    another package (``domain/``, ``core/``) imported only from the volume path would pass both and abort a remote
     volume run with ``ModuleNotFoundError``."""
     from services.remote_runner import _REQUIRED_REMOTE_FILES
 
@@ -261,22 +300,6 @@ def test_manifest_covers_every_first_party_module_a_run_imports():
         package = REPO_ROOT / name.replace(".", "/") / "__init__.py"
         return package if package.is_file() else None
 
-    def imported_by(name: str, path: Path, node: ast.AST) -> list[str]:
-        """The module names *node* (an import in module *name* at *path*) names, a relative import resolved against
-        the importing module's own package."""
-        if isinstance(node, ast.Import):
-            return [a.name for a in node.names]
-        if not isinstance(node, ast.ImportFrom):
-            return []
-        module = node.module
-        if node.level:
-            package = name.split(".") if path.name == "__init__.py" else name.split(".")[:-1]
-            package = package[:len(package) - (node.level - 1)] if node.level > 1 else package
-            module = ".".join([*package, *([node.module] if node.module else [])])
-        if not module:
-            return []
-        return [module, *(f"{module}.{a.name}" for a in node.names)]
-
     reached: dict[str, Path] = {}
     todo = ["process_microscopy"]
     while todo:
@@ -286,7 +309,11 @@ def test_manifest_covers_every_first_party_module_a_run_imports():
             continue
         reached[name] = path
         for node in ast.walk(parse_source(path)):
-            todo.extend(imported_by(name, path, node))
+            if isinstance(node, ast.Import):
+                todo.extend(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                todo.append(node.module)
+                todo.extend(f"{node.module}.{a.name}" for a in node.names)
 
     assert any(n.endswith("zstack_volume") for n in reached), "the walk never reached the volume path: it measures nothing"
     manifest = set(_REQUIRED_REMOTE_FILES)

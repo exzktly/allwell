@@ -1331,9 +1331,8 @@ the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-
 estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
 *Auto-threshold* button says the same on such a dataset and estimates nothing.
 
-A whole-volume plate measured by an earlier build of this work wrote no image archive for its wells. A remote Resume or
-re-run sends such a well whole and it gains its masks. A local Resume (incremental) that finds the well's CSV keeps it as up
-to date, and *Redo it* recomputes it.
+A whole-volume plate measured by an earlier build of this work wrote no image archive for its wells. When such a plate is
+resumed or run again, those wells are recomputed, and they gain their masks.
 
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what

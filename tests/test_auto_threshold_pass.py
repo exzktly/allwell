@@ -54,6 +54,32 @@ def _thresholds(tmp_path) -> dict:
     return info.get("cell_gating", {}).get("thresh_frac_on", {})
 
 
+def test_a_nanowell_run_says_once_that_it_estimates_no_cutoff(tmp_path, caplog):
+    """It archives no segmentation image, so the scan found one missing in every well of a run that went well."""
+    import zipfile
+
+    for well in ("A01", "A02"):
+        with zipfile.ZipFile(tmp_path / f"{well}_out.zip", "w") as archive:
+            archive.writestr("montage.png", b"x")
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({"schema_version": 2}))
+    with caplog.at_level(logging.INFO):
+        run_auto_threshold_pass(_args(nuclear_token="PHASE", nanowell_format="100um"), tmp_path, ["GFP", "PHASE"], LOG)
+    assert [r.message for r in caplog.records if r.levelno >= logging.WARNING] == []
+    assert sum("no cutoff is estimated for GFP, because a nanowell run" in r.message for r in caplog.records) == 1
+    assert _thresholds(tmp_path) == {"phase": 0.0}, "the segmentation channel's own zero is kept"
+    caplog.clear()
+    run_auto_threshold_pass(_args(nuclear_token="PHASE"), tmp_path, ["GFP", "PHASE"], LOG)
+    assert sum("'_labels' segmentation image" in r.message for r in caplog.records) == 2, "another run is still told"
+
+
+def test_a_nanowell_run_with_control_wells_is_still_told_that_they_gave_nothing(tmp_path, caplog):
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({"schema_version": 2}))
+    with caplog.at_level(logging.INFO):
+        run_auto_threshold_pass(_args(nuclear_token="PHASE", nanowell_format="100um", pos_control_well="B02",
+                                      neg_control_well="B11"), tmp_path, ["GFP", "PHASE"], LOG)
+    assert any("no threshold could be estimated" in r.message for r in caplog.records if r.levelno == logging.WARNING)
+
+
 # ── segmentation tokens ──────────────────────────────────────────────────────
 
 def test_segmentation_tokens_is_the_nuclear_token():

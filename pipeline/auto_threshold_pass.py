@@ -149,6 +149,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
       distribution (:func:`pipeline.auto_threshold.estimate_thresholds_from_outputs`). A whole-volume run's ``_labels`` and
       ``_tophat`` are stacks, read whole: each sample is a 3-D cell's mean over its voxels, the number its CSV holds (the
       run is known as such from the output's own ``z`` block).
+      A nanowell run archives no ``_labels``, so nothing is estimated and one line says so.
     * both control wells — the threshold maximising the relative fraction-on gap
       between them, read from the per-well CSVs this run just wrote.
 
@@ -171,6 +172,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                    if str(c).strip().lower() not in seg_tokens]
         pos = str(getattr(args, "pos_control_well", "") or "").strip()
         neg = str(getattr(args, "neg_control_well", "") or "").strip()
+        nanowells = getattr(args, "nanowell_format", None)
         if pos and neg:
             log.info("Auto-threshold: control wells %s (positive) vs %s (negative).",
                      pos, neg)
@@ -182,6 +184,11 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                 neg_well=neg,
                 log=log,
             )
+        elif nanowells:
+            log.info("Auto-threshold: no cutoff is estimated for %s, because a nanowell run keeps no segmentation image of "
+                     "each cell to estimate it from. The nanowells' own measurements do not use one.",
+                     ", ".join(c.upper() for c in non_seg))
+            thresholds = {}
         else:
             thresholds = estimate_thresholds_from_outputs(
                 output_dir,
@@ -209,7 +216,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         # zero *is* a write, so it makes `written` truthy and the run reads as a
         # success that happened to produce one value. That is exactly how the
         # reported run looked.
-        if non_seg and not estimated:
+        if non_seg and not estimated and (pos and neg or not nanowells):
             # The reason is chosen by the mode that actually ran. The two fail
             # for unrelated reasons and only one of them reads an output
             # archive, so naming the Otsu reason under the control method sent

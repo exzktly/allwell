@@ -78,10 +78,12 @@ def test_started_by_hand_with_no_input_it_says_what_it_is_and_ends(state):
 
 
 def test_an_error_ends_an_agents_process_instead_of_leaving_it_to_a_message_box(state, tmp_path):
-    """On Windows an exception that leaves a windowed build waits for a click. A job without a folder raises at once."""
+    """On Windows an exception that leaves a windowed build waits for a click. A job whose
+    folder cannot be made raises at once, before there is a place to record it."""
     code = f"{NO_STREAMS.replace('sys.stdin = sys.stdout = sys.stderr = None; ', '')}; print('not reached')"
     code = code.replace("runpy.run_path(", "sys.excepthook = lambda *e: print('A MESSAGE BOX'); runpy.run_path(")
-    done = subprocess.run([sys.executable, "-c", code, str(LAUNCHER), jobs.FROZEN_SENTINEL, str(tmp_path / "none")],
+    (tmp_path / "file").touch()
+    done = subprocess.run([sys.executable, "-c", code, str(LAUNCHER), jobs.FROZEN_SENTINEL, str(tmp_path / "file" / "job")],
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 1 and "Traceback" in done.stderr
     assert "MESSAGE BOX" not in done.stdout + done.stderr

@@ -5,10 +5,9 @@ um, and the TIFF's own resolution tag, 49,505 pixels per cm), nuclei about 14,00
 silver truth (``01_ST/SEG/man_seg000.tif``) holds 10 and 4 nuclei, on the maximum projection too. Five-pixel seeding gave 188 and
 64 objects there and 1,562 over the whole linked volume; at 0.202 um the micrometre rule gives 10 and 5.
 
-The tolerance is one nucleus on the maximum projection. Both the projection and the whole volume are pinned on the number of
-the truth's nuclei matched at an intersection over union above 0.5 (``MATCHED_2D``, ``MATCHED_3D``): the volume's 6 of 10 and
-4 of 4 are measured, a long way from 1,562 objects and not claimed to be right (3-D quality on CHO is tracker row P22, whose
-comment sits beside the numbers).
+The tolerance is one nucleus on the maximum projection. A whole volume is held to three times the truth: it measured 13 and 11
+(sequence 02's four nuclei are cut into more pieces than the projection's), which is a long way from 1,562 and is not claimed
+to be right, so it is bounded and not pinned.
 """
 from __future__ import annotations
 

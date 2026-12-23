@@ -254,11 +254,8 @@ class _Run:
 
     made: list["_Run"] = []
 
-    on_granted_node = False
-
-    def __init__(self, host, which, *, quick=False, granted_node=False):
+    def __init__(self, host, which, *, quick=False):
         self.host, self.which, self.quick, self.cancelled = host, list(which), quick, False
-        self.granted_node = granted_node
         type(self).made.append(self)
 
     def run(self, on_line):

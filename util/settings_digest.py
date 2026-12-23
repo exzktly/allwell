@@ -543,21 +543,11 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
 
     before, after = payload(recorded_opts), payload(current_opts)
     differs = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
-    if "pixel_size_um" in differs:
-        # The flag itself differs (a volume run, whose plan fills it in): it is the whole story, the seeding follows it.
+    if _SEEDING_KEY in differs:
+        # The seeding is derived from the pixel size (the record's, when no flag gives one): name the option a person sets.
         differs.discard(_SEEDING_KEY)
+        differs.add("pixel_size_um")
     return sorted(differs)
-
-
-#: What the seeding is called in a "What differs" list: it is derived from the pixel size and no flag names it, so the
-#: sentence says what a person changed (the acquisition record's pixel size appeared, went, or moved) and why it matters.
-SEEDING_DIFFERENCE_PHRASE = "the pixel size (the classical segmenter's seed spacing follows it)"
-
-
-def difference_phrase(key: str) -> str:
-    """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
-    (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding, which has no flag."""
-    return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
 
 
 def settings_match(recorded: str, current: str) -> bool:

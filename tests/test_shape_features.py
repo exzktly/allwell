@@ -79,10 +79,7 @@ class _Chan:
 
 class _AppState:
     def __init__(self):
-        from types import SimpleNamespace
         self.channel = _Chan()
-        # The real AppState always carries the dataset slice; the combo asks whether it is a whole-volume run.
-        self.dataset = SimpleNamespace(pipeline_info={})
 
 
 class _FakeApp:

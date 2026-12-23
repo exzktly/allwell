@@ -50,17 +50,6 @@ def _keys_in_tree(tree: ast.AST) -> set[str]:
         if not isinstance(node, ast.Call):
             continue
         fn = node.func
-        if isinstance(fn, ast.Name) and fn.id == "CutoffBank":
-            # A Cell Gating cutoff bank names the two services core dispatches for it
-            # (``ctx.features.call(bank.changed_service, ctx)`` and ``bank.load_service``),
-            # so the keys written into the bank are the keys called: positions 6 and 7,
-            # or the keywords of the same names.
-            named = {kw.arg: kw.value for kw in node.keywords}
-            for pos, name in ((6, "changed_service"), (7, "load_service")):
-                val = node.args[pos] if len(node.args) > pos else named.get(name)
-                if isinstance(val, ast.Constant) and isinstance(val.value, str):
-                    keys.add(val.value)
-            continue
         if not (isinstance(fn, ast.Attribute) and fn.attr in ("call", "query")):
             continue
         # The receiver has to be the feature registry, or every ``.call`` in the

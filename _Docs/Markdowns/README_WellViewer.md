@@ -2850,16 +2850,13 @@ their project shows as "—".
 Trackastra on volumes over time (M6), the cost of one nanowell well as volumes (M8), and Cellpose on label-free
 phase crops as volumes (M10). Press **Run**. All-Well sends one small script to the server and starts it the way
 it starts a run, through the server's scheduler command and in the Cellpose environment, so it lands on the kind
-of node a run gets. If the server has a granted node (**Request a node** under the server list), the measurements
-run on that node instead of asking the scheduler for another: they wait their turn if a run is using it, keep it
-from being released while they run, and the status line says "(granted node)". The log shows what the server
-prints, and when it ends each case has one line: whether it ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
+of node a run gets. The log shows what the server prints, and when it ends each case has one line: whether it
+ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
 library refuses is listed with what the library said; that is a result, not a fault. **Copy results** and
 **Save results…** give the whole record as JSON. The first run downloads a public test stack (104 MB) to the
 server's staging folder; where the server cannot download it, rendered stacks are used and each line says so.
 Tick **Quick check** first to see in a minute or two that the launch, the environment and the GPU work; its times
-are not a plate's. Closing the window while it runs cancels the measurements and gives back a node the scheduler
-gave them; a granted node stays yours.
+are not a plate's. Closing the window while it runs cancels the job and gives the node back.
 
 **It only ever deletes All-Well's own run and dataset folders, and only yours.**
 Every deletion is checked twice, once in All-Well and again on the server at the
@@ -8613,7 +8610,7 @@ flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads 
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane.
 
 #### The tracking files
 

@@ -387,20 +387,6 @@ def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None) -> tu
     return pixel, record
 
 
-def derive_run_settings(args, input_dir, log_: logging.Logger) -> tuple[VolumePlan | None, float | None, dict | None]:
-    """``(plan, pixel_size_um, seeding_record)``: everything the run's settings key reads that is not a flag as typed, filled in
-    on *args* in the one order the pipeline uses (:func:`resolve_volume_plan`, then :func:`run_classical_seeding`).
-
-    ``process_microscopy.main`` calls it, and so does every caller that must derive the key the pipeline will record from the
-    run's flags alone (``pipeline.cli_args.run_options_from_argv``): the remote client's finished-well split, its refusal to mix
-    settings under ``--incremental`` and its checkpoint stamps. Without it the client's key lacks the pixel size and the seeding
-    taken from the acquisition record (read here from *input_dir*, which is the client's own folder), and is a different key from
-    the host's for the same run."""
-    plan = resolve_volume_plan(args, input_dir, log_)
-    pixel, record = run_classical_seeding(args, input_dir, plan)
-    return plan, pixel, record
-
-
 def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,
                        log_: logging.Logger, *, segmentation_method: str, available: int | None = None) -> int:
     """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.

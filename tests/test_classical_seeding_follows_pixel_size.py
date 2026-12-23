@@ -245,7 +245,7 @@ def test_an_incremental_run_after_the_record_appeared_is_refused_and_adds_no_row
     assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 2
     err = " ".join(capsys.readouterr().err.split())
     assert "Fill in what's missing cannot add to C01: it was measured with other settings" in err
-    assert "What differs: the pixel size (the classical segmenter's seed spacing follows it)." in err
+    assert "What differs: --pixel_size_um." in err
     assert csv.read_bytes() == first
     info = json.loads((plate / "out" / "pipeline_info.json").read_text())
     assert info["classical_seeding"]["basis"] == "pixels", "the sidecar still describes the 27 rows"

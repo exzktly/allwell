@@ -106,7 +106,7 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
         return
     import json
 
-    from pipeline.cli_args import run_options_from_argv
+    from pipeline.cli_args import apply_labelfree_preset, build_parser, nanowell_options_from_args
     from pipeline.input_layout import find_well_zips
     from pipeline.settings_record import (
         input_holds_no_stack, mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
@@ -118,8 +118,14 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
     key = settings_key_either_way([*flags, *(str(e) for e in extras)])
     if not key:
         return
-    args = run_options_from_argv([*flags, *(str(e) for e in extras)])      # the options the key is over, seeding included
-    if args is None:
+    def _refuse(message: str) -> None:
+        raise ValueError(message)
+
+    try:
+        args = build_parser().parse_known_args([*flags, *(str(e) for e in extras)])[0]
+        apply_labelfree_preset(args)
+        nanowell_options_from_args(args, _refuse)
+    except (SystemExit, ValueError):
         return
     wells = [w for w, _p in find_well_zips(Path(input_dir))]
     wells = [w for w, _p in select_only_wells([(w, None) for w in wells], args.only_wells)[0]]

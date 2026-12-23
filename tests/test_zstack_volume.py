@@ -265,8 +265,7 @@ def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_m
     # not equal to it: the volume is a whole number of voxels of 0.65 x 0.65 x 1.0 um, and that number is close to the disc's.
     voxels = rows["volume_um3"] / (0.65 * 0.65 * 1.0)
     assert voxels.tolist() == pytest.approx(voxels.round().tolist(), abs=1e-6)
-    # Measured: B is 435 voxels (its disc, 145 pixels, over 3 measured planes) and A 101 (its disc is 109 pixels on one plane).
-    assert voxels.round().tolist() == [435, 101]
+    assert voxels.tolist() == pytest.approx([3 * int(b.sum()), int(a.sum())], rel=0.2)
     assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
 
 

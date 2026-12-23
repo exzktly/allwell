@@ -143,6 +143,7 @@ BUDGET: dict[str, int] = {
     "review/features/image_browser/cell_browser/sort_view.py": 1,
     "review/features/image_browser/cell_browser/state.py": 1,
     "review/features/image_browser/cell_browser/tab_view.py": 2,
+    "review/features/image_browser/cell_browser/worker.py": 1,
     "review/features/image_browser/image_table/_colour_key.py": 4,
     "review/features/image_browser/image_table/_phone_fit.py": 1,
     "review/features/image_browser/image_table/builder_view.py": 4,

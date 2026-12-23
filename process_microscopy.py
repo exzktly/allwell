@@ -615,7 +615,7 @@ from pipeline.classical_segment import segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
 from pipeline.zstack_volume import (
-    VolumeSteps, block_arguments, derive_run_settings, fit_volume_workers, process_volume_group)
+    VolumeSteps, block_arguments, fit_volume_workers, process_volume_group, resolve_volume_plan, run_classical_seeding)
 from pipeline.smfish_filter import apply_smfish_log
 from pipeline.output_images import write_processed_images as _write_processed_images
 from pipeline.zstack_load import GroupLoader as _GroupLoader
@@ -2521,8 +2521,8 @@ def main() -> None:
             )
     nanowell = nanowell_options_from_args(args, parser.error)
     z_options_from_args(args, parser.error)                        # before the tracking call: it reads the Z request
-    # before any settings key: the scale and the seeding are in it
-    volume_plan, pixel_size_um, seeding_record = derive_run_settings(args, input_dir, log)
+    volume_plan = resolve_volume_plan(args, input_dir, log)        # before any settings key: the scale is in it
+    pixel_size_um, seeding_record = run_classical_seeding(args, input_dir, volume_plan)
     tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)

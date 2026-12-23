@@ -43,12 +43,12 @@ scripts/test.sh                                # THE test command — CI runs th
 scripts/test.sh --nanowell                     # the nanowell end-to-end lane (gated)
 scripts/test.sh --nanowell-features            # the other nanowell tests (gated)
 scripts/test.sh --remote                       # the remote / HPC tests (gated)
-scripts/test.sh --public-data                  # the Z-stack work's tests on the two public datasets (gated; downloads
-                                               # ~217 MB into ~/.cache/allwell-zstack-data once)
+scripts/test.sh --public-data                  # the tests on the public datasets — the Z-stack work's and the sample datasets' (gated;
+                                               # downloads ~353 MB into ~/.cache/allwell-zstack-data once)
 scripts/test.sh --gl                           # the 3-D view on real OpenGL (Mesa llvmpipe under Xvfb): needs
                                                # tests/requirements-gl.txt and Xvfb; skips without them, except
                                                # under ALLWELL_GL_REQUIRED=1, which CI sets
-python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
+python scripts/fetch_public_data.py [cho|tubhiswt|bbbc050|bbbc050-gt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
@@ -105,7 +105,7 @@ the container**:
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
   - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
-    work's tests on two public datasets (today the archives' shape checks and the best-focus score on CHO). They are fetched by
+    work's tests and the sample datasets' on four public archives (CHO and tubhiswt for the Z-stack work: shape checks and the best-focus score on CHO; BBBC050's mouse embryos and their ground truth for the in-app samples). They are fetched by
     `scripts/fetch_public_data.py` into `$ALLWELL_PUBLIC_DATA_DIR` (default
     `~/.cache/allwell-zstack-data`), checked against a recorded size and SHA-256,
     and never committed. A fetch the network refuses **skips** the test with the

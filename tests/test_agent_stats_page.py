@@ -101,12 +101,12 @@ def test_a_paired_test_matches_wells_by_the_variable_and_not_by_their_order(ctx,
         want = scipy.stats.ttest_rel(*([side[d] for d in both] for side in by_donor))
         assert (row["statistic"], row["p"]) == pytest.approx((want.statistic, want.pvalue))
     assert got["adjustment"]["applied"] is False and got["wells_without_a_value_of_it"] == []
-    assert got["settings_in_force"][0]["value"] == "Donor"
+    assert got["settings_in_force"][0]["reads"] == "Donor"
 
 
 def test_wells_without_a_value_of_the_pairing_variable_are_named(ctx):
     got = ask(ctx, test=label_of("paired", parametric=True), settings={"var_a": "Donor"})
-    assert got["wells_without_a_value_of_it"] == MID and len(got["comparisons"]) == 3
+    assert got["wells_without_a_value_of_it"] == sorted(MID) and len(got["comparisons"]) == 3
     assert got["comparisons"][1]["p"] is None and got["comparisons"][1]["not_computed"]
 
 
@@ -131,7 +131,7 @@ def test_the_two_way_anova_is_the_pages(ctx, log):
 
 def test_the_two_way_anova_on_fields_warns_and_names_what_is_left_out(ctx):
     got = ask(ctx, test=label_of("two_way", log=False), replicate_unit="field", settings={"var_a": "Dose", "var_b": "Donor"})
-    assert "count fields, not wells" in got["two_way"]["note"] and got["two_way"]["wells_left_out"] == [*sorted(MID)]
+    assert "count fields, not wells" in got["two_way"]["note"] and got["two_way"]["wells_left_out"] == ["B03", *sorted(MID)]
 
 
 def test_the_test_of_two_wells_cells(ctx, plate):

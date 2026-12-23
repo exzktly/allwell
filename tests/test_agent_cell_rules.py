@@ -91,7 +91,7 @@ def test_a_cutoff_for_one_request_gives_the_share_above_it(ctx, plate, saved, as
         assert ask(ctx, statistic="fraction_on")["cutoff"]["on_above"] == 88.0
     else:
         assert "no cutoff of its own for gfp" in ask(ctx)["cutoff"]["is"]
-    assert "for_this_request" not in ask(ctx)
+    assert "for_this_request" not in ask(ctx, statistic="fraction_on" if saved else "mean")
 
 
 def test_a_cell_exactly_at_the_cutoff_is_not_on(ctx, plate):

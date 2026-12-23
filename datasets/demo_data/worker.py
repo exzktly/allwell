@@ -25,7 +25,7 @@ from PySide6.QtCore import QThread, Signal
 
 from datasets.demo_data.card_compute import CHECKING, CONVERTING, DOWNLOADING, FAILED, MAKING, OFFLINE
 from datasets.demo_data.catalogue import SampleEntry
-from datasets.demo_data.demo_data_compute import PrepareCancelled
+from datasets.demo_data.demo_data_compute import PrepareCancelled, PrepareError
 from util import public_data
 from util.public_archives import ARCHIVES
 from util.public_data import (
@@ -124,7 +124,10 @@ class SampleWorker(QThread):
             self.failed.emit(FAILED, NO_SPACE.format(n=_space_needed(exc, sample), folder=self._downloads))
         except PublicDataLocalError as exc:
             self.failed.emit(FAILED, str(exc))
-        except Exception as exc:   # the preparation's own refusals (PrepareError, FileExistsError) and anything else
+        except PrepareError as exc:   # the preparation's own refusal, written for the card
+            log.warning("preparing sample %s refused: %s", sample.id, exc)
+            self.failed.emit(FAILED, str(exc))
+        except Exception as exc:   # anything else, FileExistsError included: named with its type
             log.warning("preparing sample %s failed", sample.id, exc_info=True)
             self.failed.emit(FAILED, f"{type(exc).__name__}: {exc}")
         else:

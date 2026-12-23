@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import errno
+import re
 import socket
 import threading
 import urllib.error
@@ -362,7 +363,7 @@ def test_a_preparation_that_refuses_is_a_failure_and_try_again_runs_it_again(qtb
     card.main.click()
     _finish(qtbot, ctrl)
     assert (card.chip.text(), card.reason.text()) == (
-        "Failed", "PrepareError: Fluo-N3DH-CHO.zip does not hold Fluo-N3DH-CHO/01/t000.tif")
+        "Failed", "Fluo-N3DH-CHO.zip does not hold Fluo-N3DH-CHO/01/t000.tif")
     assert handed == []
     monkeypatch.setattr(demo_data_compute, "prepare_cho", _Prepare())
     card.main.click()
@@ -468,11 +469,15 @@ def test_the_card_says_before_a_run_that_its_settings_need_tracking(qtbot, page)
 def test_the_terms_and_links_are_on_the_card_with_no_tick(qtbot, page):
     from PySide6.QtWidgets import QCheckBox
     ctrl, *_ = page()
-    cho = ctrl.page.cards["cho"]
+    cho, worm = ctrl.page.cards["cho"], ctrl.page.cards["tubhiswt"]
     assert cho.terms.text() == f"{catalogue.CHO_TERMS}\n{catalogue.CHO_ATTRIBUTION}"
-    for url in (catalogue.CTC_3D_PAGE, catalogue.CTC_DATASETS_PAGE, catalogue.CTC_PAPER):
-        assert f'href="{url}"' in cho.meta.text()
-    assert catalogue.TUBHISWT_TERMS == ctrl.page.cards["tubhiswt"].terms.text()
+    assert worm.terms.text() == f"{catalogue.TUBHISWT_TERMS}\n{catalogue.TUBHISWT_ATTRIBUTION}"
+    for card, links in ((cho, [("Source", catalogue.CTC_3D_PAGE), ("Terms", catalogue.CTC_DATASETS_PAGE),
+                               ("Paper", catalogue.CTC_PAPER), ("Earlier paper", catalogue.CTC_EARLIER_PAPER)]),
+                        (worm, [("Source", catalogue.OME_FOLDER), ("Terms", catalogue.OME_DOCS_PAGE), ("Licence", catalogue.CC_BY_4),
+                                ("Terms source", catalogue.OME_DOCS_SOURCE)])):
+        shown = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', card.meta.text())
+        assert [(label, url) for url, label in shown] == links
     assert not ctrl.page.cards["synthetic"].terms.isVisibleTo(ctrl.page.cards["synthetic"])
     assert ctrl.page.findChildren(QCheckBox) == []
 

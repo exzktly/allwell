@@ -11143,7 +11143,8 @@ and Linux, `%LOCALAPPDATA%\allwell\samples` on Windows); the page says where. Th
 All-Well downloads only from the original host and never re-hosts a sample. The Cell Tracking Challenge's
 conditions of use are quoted on the CHO card: among them, any public use that is not related to the challenge, and
 any commercial use, needs the organisers' permission, so read them and judge your own use before you publish
-anything made from it. The worm embryo's card points you to the Open Microscopy Environment's site for its terms.
+anything made from it. The worm embryo's card quotes the Open Microscopy Environment's terms (Creative Commons
+Attribution 4.0 unless specified otherwise) and the credit its page gives, and links to that page and the licence.
 
 ### Convert OME-TIFF
 

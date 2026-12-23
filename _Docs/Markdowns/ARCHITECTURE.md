@@ -22656,11 +22656,21 @@ Both refuse a destination that holds anything, take `log` and `cancelled`, write
 `demo.json` last (`expected: null`, plus a `source` block with the archive hash,
 terms and credit), remove the extracted files either way, and remove what they
 wrote into the destination on a failure or a cancel (`PrepareCancelled`; a
-missing member is `PrepareError`). `stamp_scale` writes the pixel size into every
+missing member is `PrepareError`). The extracted files sit in a
+`.sample-source-*` folder beside the destination that names its owning process
+(`core.process.write_owner`); each prepare first removes any such folder, named
+exactly as this module names them and not a link, whose owner on this host has
+ended, so a killed prepare's copy does not stay, and one whose owner is running,
+unknown or on another host is kept. After Convert OME-TIFF, the `source` of its
+`.aw_converted` marker is rewritten to the archive's name, since the extracted
+copy it read is removed. `stamp_scale` writes the pixel size into every
 timepoint of `in/acquisition.json`, and the plane spacing into those that hold
 stacks, making the record from the well archives when there is none: Zip Loose
 writes none, and CHO's pixel size is only in a TIFF tag, so without it a
-whole-volume run would seed in pixels. tubhiswt's files state no scale.
+whole-volume run would seed in pixels; every name in the archives must follow
+the default schema (`PrepareError` otherwise). tubhiswt's files state no scale.
+The record has no field for an interval between timepoints (only an absolute
+`started_at`), so CHO's stated 9.5 min time step is not written.
 
 **The Sample Data page** (`datasets/demo_data/controller.py`, `view.py`,
 `worker.py`, `card_compute.py`) is the first rail page, under *Get started*. It

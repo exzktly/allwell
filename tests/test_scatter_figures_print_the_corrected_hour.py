@@ -99,6 +99,9 @@ def test_properties_offers_the_correction_and_its_box_changes_the_figure(ctx, pl
 
     _cells(ctx, {48})
     controller.redraw_scatter_agg_orchestrate(ctx)
+    # The page on show and its view, which is what a change of the correction draws again.
+    ctx.window._current_centre_tab = lambda: "Scatter Plot"
+    ctx.state.scatter.mode = "cells" if plot == "scatter_cells" else "aggregate"
     panel = style_sidebar(ctx.window, plot)
     (box,) = [w for w in panel.findChildren(QWidget) if w.property("specId") == "time_shift"]
     box.stepBy(2)

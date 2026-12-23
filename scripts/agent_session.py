@@ -121,7 +121,7 @@ def read_session(lines: Iterable[str]) -> Session:
         elif kind == "result":
             session.reply, session.cost_usd = event.get("result") or "", event.get("total_cost_usd") or 0.0
             ended = event.get("subtype")
-            session.broken = (f"it ended with {ended}" if ended != "success" or event.get("is_error") else
+            session.broken = (f"it ended with {ended}: {session.reply[:200]}" if ended != "success" or event.get("is_error") else
                               "All-Well's server was not connected" if not connected else
                               "the answer is empty" if not session.reply.strip() else "")
     return session

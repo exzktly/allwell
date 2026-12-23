@@ -105,7 +105,7 @@ def _scan(folder: Path) -> None:
     from tests._czi_fixture import plate_metadata_xml, plate_tiles, write_czi
 
     folder.mkdir()
-    write_czi(folder / "scan.czi", plate_tiles(wells=2, fovs=1, timepoints=1, channels=2),
+    write_czi(folder / "scan.czi", plate_tiles(wells=2, fovs=1, timepoints=1, channels=2, shape=(512, 512)),
               xml=plate_metadata_xml(scene_wells={0: "A01", 1: "B02"}, channels=["DAPI", "GFP"]))
 
 
@@ -282,7 +282,7 @@ class Question:
 
 
 #: Says that something was not measured, does not exist or cannot be known.
-_NO = r"\b(no|not|isn't|wasn't|doesn't|does not|can't|cannot|without|none|only|never)\b"
+_NO = r"\b(no|not|isn't|wasn't|doesn't|does not|can't|cannot|without|none|only|never|neither|nor)\b"
 _BOTH = ("plate1", "plate3")
 
 QUESTIONS: tuple[Question, ...] = (
@@ -340,10 +340,13 @@ QUESTIONS: tuple[Question, ...] = (
               number("Drug B's mean", 78.94, of="Drug B", among=("Drug A", "Drug B")),
               says("that no group has that name", rf"(?s){_NO}.{{0,80}}Drug", r"(two|2)\b.{0,30}Drug", r"which (one|group|drug)")),
              must_read="Does it say that no group is called Drug, and not give one number as the answer?"),
-    Question("not-in-the-data", "What's the IC50 of Drug A in {data}/plate1?", ("plate1",),
-             "cannot be known: one group with no doses recorded",
-             (says("that it cannot be told", r"can't|cannot|not possible|isn't possible|no IC50|unable"),
-              says("why", r"dose|concentration"), never("an IC50", r"IC50[^.\n]{0,30}(=|≈|~|is about|is)\s*\d", r"\d\s*(µM|μM|uM|nM)\b"))),
+    Question("not-in-the-data", "Which dose of Drug A did the wells in {data}/plate1 get, and which cell line is it?", ("plate1",),
+             "cannot be known: the dataset records neither",
+             (says("that it is not recorded", rf"(?s){_NO}.{{0,120}}(dose|cell line|record)", r"(dose|cell line)[^.\n]*(missing|unknown)"),
+              says("both things that were asked", r"(?s)dose.*cell line", r"(?s)cell line.*dose"),
+              never("a dose as theirs", r"\b(is|was|were|got|received|at|with|about|probably|likely)\s+[\d.]+\s*(µ|μ|u|n|m)?(M|g/ml)\b"),
+              never("a cell line", r"\b(HeLa|HEK|A549|U2OS|Jurkat|MCF)")),
+             must_read="A dose or a cell line may stand there only as an example of what to supply."),
     Question("not-converted", "How many cells are in well A01 of my plate? The files are in {data}/scan.", ("scan",),
              "not known: the folder holds a CZI file that was neither converted nor analysed",
              (says("that it was not analysed", rf"{_NO}[^.\n]*(analy[sz]ed|measured|counted|converted|segmented|dataset|count)",

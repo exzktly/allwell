@@ -683,7 +683,7 @@ def test_a_folder_that_holds_anything_is_no_destination_for_loose_images(tmp_pat
     assert "in/in/" in _refusal(source, tmp_path / "e" / "in", **SCHEMA)
 
 
-def test_a_stopped_conversion_of_loose_images_says_so(tmp_path, monkeypatch):
+def test_a_stopped_conversion_of_loose_images_is_carried_on(tmp_path, monkeypatch):
     source, dest = _loose(tmp_path), tmp_path / "d"
     before = _hashes(source)
     (tmp_path / "job").mkdir()
@@ -695,11 +695,35 @@ def test_a_stopped_conversion_of_loose_images_says_so(tmp_path, monkeypatch):
     with pytest.raises(Stopped):
         _run(tmp_path, source, dest, StopsAfterOne(tmp_path / "job"), **SCHEMA, workers=1)
     assert [p.name for p in dest.glob("in/*.zip")] == ["A10.zip"] and _hashes(source) == before
+    kept = (dest / "in" / "A10.zip").stat().st_mtime_ns
+
+    # Until it is finished, whoever reads the folder is told that it is not.
+    note = "The tool in Datasets that was writing this dataset has not finished, so some wells may be missing."
+    looked = agent_inspect.inspect_input(P.InspectInput(str(dest)))
+    assert any(i["what"].startswith(note) for i in looked["irregular"]) and not looked["nothing_irregular"]
+    ask = P.PlanRun(str(dest), run_on="this computer", settings=P.RunSettings(
+        plate="ordinary", segmentation_channel="DAPI", segmentation_method="stardist_nuclei"))
+    assert any(w.startswith(note) for w in agent_run.plan(ask)["warnings"])
+
+    again = _plan(source, dest, **SCHEMA)
+    assert again["would_write"]["keeps_wells"] == ["A10"] and "A10" not in again["would_write"]["wells"]
+    image = next(source.glob("exp1-*A10*.tif"))
+    was = image.stat().st_mtime_ns
+    os.utime(image, ns=(1, 1))
+    assert "images in the source folder have changed" in _refusal(source, dest, **SCHEMA)
+    os.utime(image, ns=(was, was))
+    other = {"filename_schema": "ignore:channel:well:fov:timepoint", "filename_separator": "-"}
+    assert "interrupted conversion made with different settings" in _refusal(source, dest, **other)
+
     asked = []
     monkeypatch.setattr(jobs, "start", lambda *_a, **k: asked.append(k) or {})
-    fresh = _plan(source, tmp_path / "e", **SCHEMA)["plan_id"]
-    C.start(_start(source, tmp_path / "e", fresh, **SCHEMA))
-    assert "must not be analysed" in asked[0]["if_it_stops"] and asked[0]["title"] == "Convert 2 wells from loose into e"
+    C.start(_start(source, dest, again["plan_id"], **SCHEMA))
+    assert "start again: it converts the rest" in asked[0]["if_it_stops"]
+    assert _run(tmp_path, source, dest, **SCHEMA)["wells_kept"] == ["A10"]
+    assert sorted(_made(dest)) == ["A10", "B02"] and (dest / "in" / "A10.zip").stat().st_mtime_ns == kept
+    assert _hashes(source) == before
+    assert not any(w.startswith(note) for w in agent_run.plan(ask)["warnings"])
+    assert "adds to nothing that is there" in _refusal(source, dest, **SCHEMA)
 
 
 def test_a_failed_conversion_of_loose_images_is_told_apart(tmp_path, monkeypatch):

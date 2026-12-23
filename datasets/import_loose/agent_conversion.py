@@ -12,35 +12,37 @@ for: one that fits no well, two that are the same image spelled twice and one th
 from __future__ import annotations
 
 import dataclasses
-import re
 from collections.abc import Callable
 from pathlib import Path
-
-import tifffile
 
 from agent import links, plans
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import Refused
 from datasets.core.agent_conversion import Conversion, ending, entries
+from datasets.core.convert_marker import converted_wells
 from datasets.core.dataset_paths import (
     DatasetPaths,
     destination_has_content,
     destination_is_complete_dataset,
     named_in_problem,
 )
+from datasets.import_loose import resume
 from datasets.import_loose.apply import archive_falls_short, convert_to_new_destination
 from datasets.import_loose.import_loose_compute import (
+    ImageHeader,
     ImportPreview,
     group_files_by_well_counting,
     missing_planes,
     multipage_refusal,
     plane_groups,
+    read_header,
+    same_image_sentence,
+    same_image_twice,
     scan_folder,
-    z_number,
+    some as _some,
 )
 from pipeline.czi_set import natural_key
-from pipeline.zstack import open_stack
-from util.schema import SCHEMA_FIELDS, parse_schema, validate_schema
+from util.schema import SCHEMA_FIELDS, parse_schema, unknown_words, validate_schema
 from util.schema_infer import infer_schema, sample_names
 
 
@@ -57,48 +59,15 @@ class LooseParams:
     workers: int = 0
 
 
-@dataclasses.dataclass(frozen=True)
-class _Image:
-    """What a file's headers say of it."""
-
-    width: int
-    height: int
-    dtype: str
-    pages: int
-    color: bool
-
-
-def _some(names: list[str], most: int = 5) -> str:
-    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
-
-
-def _look_at(path: Path) -> _Image:
-    """Read *path*'s headers, no pixel. Raises for a file that is no whole TIFF image."""
-    size = path.stat().st_size
-    if not size:
-        raise ValueError("it is empty")
-    with open_stack(path) as stack:
-        rows, columns, dtype, depth = stack.header()
-        color = stack.kind == "colour"
-    with tifffile.TiffFile(path) as tif:
-        ends = max((at + count for page in tif.pages for at, count in zip(page.dataoffsets, page.databytecounts)), default=0)
-    if ends > size:
-        raise ValueError(f"its images need {ends} bytes and it holds {size}, so it was not copied whole")
-    return _Image(columns, rows, str(dtype), depth, color)
-
-
 class LooseConversion(Conversion):
     FORMAT, NOUN = "loose_images", "a folder of loose images"
     SETTINGS = frozenset({"filename_schema", "filename_separator", "leave_out_unmatched", "workers"})
-    IF_IT_STOPS = (
-        "The folder holds only some of the wells and must not be analysed as it is. This conversion cannot be carried on: "
-        "call plan_conversion again with a new, empty folder as the destination.")
 
     def work_out(self) -> None:
         settings, source = self.settings, self.source
         self.preview: ImportPreview | None = None
         self.by_well: dict[str, list[Path]] = {}
-        self.images: dict[Path, _Image] = {}
+        self.images: dict[Path, ImageHeader] = {}
         self.uneven, self.short = "", 0
         if settings.workers < 0:
             raise Refused("workers must be 0 (automatic) or more.")
@@ -114,6 +83,7 @@ class LooseConversion(Conversion):
         self.params = LooseParams(settings.filename_schema, settings.filename_separator,
                                   bool(settings.leave_out_unmatched), settings.workers)
         self._read_the_names()
+        self._look_for_an_interrupted_run()
         self._look_at_the_images()
 
     def keep_clear(self) -> None:
@@ -123,15 +93,34 @@ class LooseConversion(Conversion):
                           "dataset.")
 
     def _check_the_destination(self) -> None:
-        dest = DatasetPaths(root=self.dest, in_dir=self.dest / "in", out_dir=self.dest / "out")
         problem = named_in_problem(self.dest)
-        if not problem and destination_is_complete_dataset(dest):
-            problem = "Already holds a finished dataset. Choose an empty folder."
-        if not problem and destination_has_content(dest):
-            problem = ("Already has files under 'in' or 'out', and this conversion adds to nothing that is there. Choose a new, "
-                       "empty folder.")
         if problem:
             raise Refused(f"{self.dest}: {problem}")
+        # What an interrupted conversion left is judged once the names are read (:meth:`_look_for_an_interrupted_run`).
+        if not resume.interrupted(self.dest):
+            self._refuse_what_it_holds()
+
+    def _refuse_what_it_holds(self) -> None:
+        dest = DatasetPaths(root=self.dest, in_dir=self.dest / "in", out_dir=self.dest / "out")
+        if destination_is_complete_dataset(dest):
+            raise Refused(f"{self.dest}: Already holds a finished dataset. Choose an empty folder.")
+        if destination_has_content(dest):
+            raise Refused(f"{self.dest}: Already has files under 'in' or 'out', and this conversion adds to nothing that is "
+                          "there. Choose a new, empty folder.")
+
+    def _look_for_an_interrupted_run(self) -> None:
+        """Keep the wells an interrupted run of this same conversion made; refuse those of another."""
+        this_run = resume.signature(self.source, self.params.filename_schema, self.params.filename_separator, self.by_well)
+        problem = resume.refusal(self.dest, this_run)
+        if problem:
+            raise Refused(f"{self.dest}: {problem}")
+        found = resume.state(self.dest, this_run)
+        if not found.resumable:
+            self._refuse_what_it_holds()
+            return
+        there = set(converted_wells(self.dest))
+        self.kept = [well for well in self.writes if well in there]
+        self.resume_hint = found.hint() if self.kept else ""
 
     # ── the names ───────────────────────────────────────────────────────────
 
@@ -163,7 +152,7 @@ class LooseConversion(Conversion):
         if not sep:
             raise Refused("filename_separator is empty. Give the character or text that stands between the parts of a name.")
         # ``parse_schema`` takes a word it does not know for "ignore", so a misspelt one would silently lose its meaning.
-        unknown = [word for word in given.strip().split(":") if word not in SCHEMA_FIELDS]
+        unknown = unknown_words(given) + [word for word in given.strip().split(":") if not word]
         if unknown:
             raise Refused(f"filename_schema has {', '.join(map(repr, unknown))}, which is none of {', '.join(SCHEMA_FIELDS)}.")
         self.schema = schema = parse_schema(given)
@@ -223,19 +212,10 @@ class LooseConversion(Conversion):
                 raise Refused(f"The {name} is empty in the name of {_some(empty)}.")
 
     def _refuse_two_for_one_place(self) -> None:
-        def plain(text: str) -> str:
-            return re.sub(r"\d+", lambda digits: str(int(digits.group())), text.casefold())
-
-        taken: dict[tuple, Path] = {}
-        for well, files in sorted(self.by_well.items()):
-            for path in sorted(files):
-                place = (well, *(plain(self._part(path, name)) for name in _PLACE),
-                         z_number(self._part(path, "z")) if "z" in self.schema else None)
-                first = taken.setdefault(place, path)
-                if first != path:
-                    raise Refused(f"{first.name} and {path.name} are the same image by this schema: one well, channel, field, "
-                                  "timepoint and plane. All-Well does not choose between them. If another part of the names "
-                                  "tells them apart, the schema is wrong; otherwise have the person take one out.")
+        twice = same_image_twice(self.by_well, self.schema, self.params.filename_separator)
+        if twice:
+            raise Refused(f"{same_image_sentence(*twice[0])} All-Well does not choose between them. If another part of the "
+                          "names tells them apart, the schema is wrong; otherwise have the person take one out.")
 
     def _count_what_is_missing(self) -> None:
         """Images some fields of the plate have and others lack: read as a whole plate, it would hide them."""
@@ -255,7 +235,7 @@ class LooseConversion(Conversion):
         bad = []
         for path in self.files:
             try:
-                self.images[path] = _look_at(path)
+                self.images[path] = read_header(path)
             except Exception as exc:  # whatever a damaged file makes its reader raise, it is that file's name that helps
                 bad.append(f"{path.name} ({exc})")
         if bad:
@@ -367,7 +347,7 @@ class LooseConversion(Conversion):
                 raise Failed(f"The archive of well {well} is not what its images are: {lacks}.")
         job.log(summary)
         return {"summary": summary, "folder_to_analyse": str(self.dest), "channel_tokens": self._named("channel"),
-                "timepoints": self._named("timepoint"), "wells": self.writes, "wells_kept": [],
+                "timepoints": self._named("timepoint"), "wells": self.writes, "wells_kept": self.kept,
                 "images_written": self.size_of(self.writes)[0],
                 "shortfall": {"images_missing": {}, "of_those_unreadable": {}, "stacks_short_of_planes": self.short,
                               "details": plans.named(self._short_stacks())} if self.short else None}

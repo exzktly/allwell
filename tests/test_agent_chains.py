@@ -76,7 +76,7 @@ def _chain(ask, tmp_path):
 def _measured(folder, well="A01"):
     import pandas as pd
 
-    return pd.read_csv(next((folder / "out").rglob(f"*{well}*.csv")))
+    return pd.read_csv(next((folder / "out").glob(f"*_{well}.csv*"))).select_dtypes("number")
 
 
 def test_a_chain_a_recipe_and_a_watch(worker, tmp_path):

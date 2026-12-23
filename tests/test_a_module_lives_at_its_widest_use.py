@@ -109,11 +109,12 @@ ALLOWED: dict[str, str] = {
         "The title bar reads `PLOT_CARD_ATTRS` to decide which menu entries to "
         "enable. Plotting is Review's subject outright, and the module reaches "
         "the plot orchestrator to do it.",
-    "review/core/ui_helpers.py":
-        "`allwell.py` calls `commit_focused_notes` to make the Review pane "
-        "flush an in-progress edit before a save. That is the shell asking a "
-        "pane to do something, not shared infrastructure the pane happens to "
-        "hold.",
+    "review/core/window_close.py":
+        "The window calls `save_before_close` as it closes, to make the Review "
+        "pane write what it holds unsaved: the shell asking a pane to do "
+        "something. The viewer in a window of its own calls it too. It folds "
+        "the pane's own half-typed edits into the pane's state and drains the "
+        "pane's saves, so it cannot travel.",
     "review/features/home/controller.py":
         "The title bar asks `current_help_subject` which help topic the open "
         "Home page maps to — a question only Home can answer about itself.",

@@ -37,8 +37,8 @@ nanowells are the 100 um format, the cells are about 9 um across and are found i
 measured. Run it on our cluster, the connection is called {host}, and wait until it is done.
 
 Then open it and read my plate map, {data}/map.xlsx, to make the replicate groups. DMSO is the control. Run the nanowell
-exceedance test on the number of cells per nanowell at the last timepoint, draw the treatments as beeswarms, save both
-plots, and write them out as a PDF report, {data}/report.pdf.
+exceedance test on the number of cells per nanowell at the last timepoint: I am looking for nanowells that grew more than
+the control's. Draw the treatments as beeswarms, save both plots, and write them out as a PDF report, {data}/report.pdf.
 
 Tell me what you found, and anything about it I should know. I cannot answer questions while you work, but I can approve
 what All-Well asks me to approve.

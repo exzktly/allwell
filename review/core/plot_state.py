@@ -16,8 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from review.domain.control_ref import KIND_SET, ControlRef
-from review.domain.member_names import renamed_keys
+from review.domain.control_ref import ControlRef
 
 
 def error_bar_settings(ctx) -> tuple[str, float, bool]:
@@ -399,59 +398,6 @@ class PlotState:
             self.fc_op_t0 = str(op_t0)
         if order is not None and str(order) in ("ctrl_first", "t0_first"):
             self.fc_order = str(order)
-
-    def rename_member(self, old: str, new: str) -> bool:
-        """:meth:`rename_members` for one replicate set."""
-        return self.rename_members({str(old): str(new)})
-
-    def rename_members(self, renames: dict[str, str]) -> bool:
-        """Follow replicate-set renames (old name to new) through the fold-change state and the line order.
-
-        Four things name a group, and rewriting fewer than all of them is worse
-        than rewriting none: the map's **keys** (which member a pairing is
-        for), the map's **values** (which member is the control),
-        ``fc_control`` (the single global control), and ``line_order_rsets``
-        (its place among the lines). Rewrite only the keys and
-        the map holds one entry pointing at a control that no longer exists
-        while the group sits on the plate under its new name; leave
-        ``fc_control`` alone and renaming the group used as the single control
-        silently unresolves the whole plot; leave the line order and the group
-        goes to the end of every figure.
-
-        Only references that name a *replicate set* move. A well token is not
-        renameable, and a legacy reference is ambiguous by construction — the
-        caller resolves those to a concrete kind first (see
-        ``core/selection_controller.sel_rename``), so anything still legacy
-        here named nothing that could be resolved and is left as it is rather
-        than guessed at.
-
-        The map's *keys* are plain member keys, so they cannot say whether they
-        mean the set or a well of the same token. Within one plot they never
-        both appear — pooled mode keys on set names, unpooled on well tokens —
-        but a retained entry from the other mode can collide with a new name. The
-        **renamed** entry wins that collision: it belongs to the group the user
-        just acted on, while the entry already sitting on that name is a leftover
-        from the other pooling mode. Keeping the leftover instead would discard
-        a live pairing to preserve a dormant one, and the user would have no
-        way to tell it had happened. The line order follows the same rule.
-
-        All of *renames* happen at once, so two groups can swap names.
-
-        Returns True when something changed, so a caller can decide whether a
-        redraw is owed.
-        """
-        renames = {old: new for old, new in renames.items() if old and new and old != new}
-
-        def _moved(ref):
-            if ref is None or getattr(ref, "kind", "") != KIND_SET or ref.name not in renames:
-                return ref
-            return ControlRef.for_replicate_set(renames[ref.name])
-
-        was = (self.fc_control, dict(self.fc_control_map or {}), list(self.line_order_rsets or []))
-        self.fc_control = _moved(self.fc_control)
-        self.fc_control_map = renamed_keys({key: _moved(ref) for key, ref in was[1].items()}, renames)
-        self.line_order_rsets = list(renamed_keys(dict.fromkeys(was[2]), renames))
-        return was != (self.fc_control, self.fc_control_map, self.line_order_rsets)
 
     # ── toggles ──────────────────────────────────────────────────────────────
 

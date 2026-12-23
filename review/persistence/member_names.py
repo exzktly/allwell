@@ -80,19 +80,27 @@ def for_nanowell(ctx, config: dict) -> dict:
     return {**config, "control": _page_name(ctx, config["control"], grouping)}
 
 
+def of_groups(ctx, renames: dict[str, str], grouping: str) -> dict[str, str]:
+    """*renames* without the names that mean a value of *grouping*, the variable a view pools by."""
+    vset = _variables(ctx)
+    if grouping and any(vset.value_id_for(grouping, w) for w in ctx.state.dataset.well_paths or {}):
+        pooled = {str(rset.name) for rset in _pooled_sets(ctx, vset, grouping)}
+        renames = {old: new for old, new in renames.items() if old not in pooled}
+    return renames
+
+
 def after_a_group_rename(ctx, doc: dict, renames: dict[str, str]) -> dict:
     """The sections of the saved settings *doc* that name a group of *renames* (old name to new), as they read with the
     new names. Sections that name none are left out.
 
     A saved view that pools by a sample variable names that variable's values, one of which may be called what a group
     was called. Such a name is the value's, and stays. Saved plots are not looked at: each has its own copy of its groups.
+
+    This is the only statement of what names a group. A rename in the running app goes through it too, with the settings
+    it holds in the place of the saved ones (``group_rename.follow``).
     """
     view = doc.get("view_state")
-    grouping = str(view.get("group_by_variable") or "") if isinstance(view, dict) else ""
-    vset = _variables(ctx)
-    if grouping and any(vset.value_id_for(grouping, w) for w in ctx.state.dataset.well_paths or {}):
-        pooled = {str(rset.name) for rset in _pooled_sets(ctx, vset, grouping)}
-        renames = {old: new for old, new in renames.items() if old not in pooled}
+    renames = of_groups(ctx, renames, str(view.get("group_by_variable") or "") if isinstance(view, dict) else "")
     changed = {
         "line_order": _with(doc.get("line_order"), rsets=lambda names: _names_moved(names, renames)),
         "view_state": _with(

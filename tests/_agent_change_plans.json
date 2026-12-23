@@ -28,7 +28,8 @@
     ],
     "images": 8,
     "pixel_size_um": null,
-    "z": null
+    "z": null,
+    "made_by_job": null
    },
    {
     "called": "dataset 2",
@@ -53,7 +54,8 @@
     ],
     "images": 8,
     "pixel_size_um": null,
-    "z": null
+    "z": null,
+    "made_by_job": null
    }
   ],
   "differences": [
@@ -150,7 +152,8 @@
   },
   "warnings": [
    "The gap is a guess\nTo: /elsewhere"
-  ]
+  ],
+  "after_jobs": []
  },
  "repair": {
   "plan_id": "34e8b77abc63ef2b",

@@ -240,17 +240,18 @@ def test_a_folder_of_czi_files_is_pointed_to_the_conversion(tmp_path):
     got = _ask(tmp_path / "czi")
     assert got["is"] == "Zeiss CZI files" and got["can_be_analysed"] is False and got["holds"]["files"] == {".czi": 2}
     assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path / "czi"))
+    assert got["problem"] == ("All-Well does not analyse Zeiss CZI files directly: plan_conversion makes a dataset from what is "
+                              "here first.")
     assert "wells" not in got and "results" not in got, "none are known, which is not none"
     one = _ask(tmp_path / "czi" / "one.czi")
     assert one["way_on"]["source"].endswith("one.czi") and one["holds"]["files"] == {".czi": 1}
 
 
-@pytest.mark.parametrize("name, kind, page", [("p.nd2", "a Nikon ND2 file", "Convert ND2"),
-                                              ("p.ome.tif", "a packed OME-TIFF file", "Convert OME-TIFF")])
-def test_other_packed_files_are_pointed_to_the_conversion_too(tmp_path, name, kind, page):
+@pytest.mark.parametrize("name, kind", [("p.nd2", "a Nikon ND2 file"), ("p.ome.tif", "a packed OME-TIFF file")])
+def test_other_packed_files_are_pointed_to_the_conversion_too(tmp_path, name, kind):
     (tmp_path / name).write_bytes(b"x")
     got = _ask(tmp_path)
-    assert got["is"] == kind and page in got["problem"]
+    assert got["is"] == kind and got["problem"].startswith(f"All-Well does not analyse {kind} directly: plan_conversion")
     assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path))
 
 

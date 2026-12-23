@@ -43,7 +43,7 @@ def test_a_beeswarm_is_kept_whole_and_described(ctx):  # noqa: F811
 def test_every_part_of_a_test_is_kept_in_one_figure(ctx):  # noqa: F811
     from PIL import Image
 
-    said = answer(ctx, "test_nanowells", **ASKED, control="Untreated")
+    said = answer(ctx, "test_nanowells", **ASKED, control="Untreated", direction="higher")
     figure = _kept(ctx, said)
     assert figure.caption.splitlines() == [
         "Nanowells, Statistics, Rare responders: Cell count at 10 h, higher than Untreated", "Drug: rare responders detected",

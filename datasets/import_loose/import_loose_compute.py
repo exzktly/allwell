@@ -17,10 +17,14 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
-from pipeline.zstack import page_count
+import tifffile
+
+from pipeline.zstack import open_stack, page_count
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.schema import parse_schema
@@ -228,6 +232,123 @@ def multipage_refusal(name: str, planes: int) -> str:
             "Remove z from the schema to keep these files as they are.")
 
 
+# ── what would be packed and should not be, unseen ───────────────────────────
+#
+# An agent's plan refuses these. The page says them and leaves it to the person.
+
+#: The parts of a name that say which image it is, besides the well and the plane.
+_PLACE = ("channel", "fov", "timepoint")
+
+
+@dataclass(frozen=True)
+class ImageHeader:
+    """What a file's headers say of the image in it."""
+
+    width: int
+    height: int
+    dtype: str
+    pages: int
+    color: bool
+
+
+def read_header(path: Path) -> ImageHeader:
+    """Read *path*'s headers, no pixel. Raises for a file that is no whole TIFF image."""
+    size = path.stat().st_size
+    if not size:
+        raise ValueError("it is empty")
+    with open_stack(path) as stack:
+        rows, columns, dtype, depth = stack.header()
+        color = stack.kind == "colour"
+    with tifffile.TiffFile(path) as tif:
+        ends = max((at + count for page in tif.pages for at, count in zip(page.dataoffsets, page.databytecounts)), default=0)
+    if ends > size:
+        raise ValueError(f"its images need {ends} bytes and it holds {size}, so it was not copied whole")
+    return ImageHeader(columns, rows, str(dtype), depth, color)
+
+
+def unreadable_images(
+    paths: Iterable[Path], *, stop: Callable[[], bool] = lambda: False, known: dict | None = None,
+) -> list[tuple[str, str]]:
+    """``(file name, what is wrong)`` for each of *paths* that is no whole TIFF image. It opens every file, so it is not
+    for the UI thread. *stop* ends it early. *known* keeps the answers between calls, by path, size and time."""
+    known = {} if known is None else known
+    bad = []
+    for path in paths:
+        if stop():
+            break
+        try:
+            stat = path.stat()
+            key = (str(path), stat.st_size, stat.st_mtime_ns)
+            if key not in known:
+                known[key] = _what_is_wrong(path)
+            wrong = known[key]
+        except OSError as exc:
+            wrong = str(exc)
+        if wrong:
+            bad.append((path.name, wrong))
+    return sorted(bad)
+
+
+def _what_is_wrong(path: Path) -> str:
+    try:
+        read_header(path)
+    except Exception as exc:  # whatever a damaged file makes its reader raise, it is that file's name that helps
+        return str(exc) or type(exc).__name__
+    return ""
+
+
+def some(names: list[str], most: int = 5) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def unreadable_sentence(bad: list[tuple[str, str]], schema: Iterable[str], *, done: bool = False) -> str:
+    """What the page says of *bad* (:func:`unreadable_images`) before a run, or, when *done*, after it; or ``""``."""
+    if not bad:
+        return ""
+    what = ("were packed as they are" if done else
+            "a stack that needs one of them cannot be made" if "z" in schema else "would be packed as they are")
+    joined = "," if "z" in schema and not done else ""
+    return f"{len(bad)} image(s) cannot be read{joined} and {what}: {some([f'{name} ({why})' for name, why in bad])}."
+
+
+@lru_cache(maxsize=4096)
+def _plain(text: str) -> str:
+    """*text* as it reads whatever its case and however its numbers are padded: ``F01`` and ``f1`` are one field."""
+    return _NUMBER.sub(lambda digits: str(int(digits.group())), text.casefold())
+
+
+def same_image_twice(by_well: dict[str, list[Path]], schema: list[str], sep: str) -> list[tuple[Path, Path]]:
+    """Files that by *schema* are the same image as one before them, each with that one. From the names alone."""
+    slots = [i for i in (_field_index(schema, name) for name in _PLACE) if i is not None]
+    z_idx = _field_index(schema, "z")
+    twice = []
+
+    def place(path: Path) -> tuple:
+        parts = path.name.rpartition(".")[0].split(sep)
+        n = len(parts)
+        where = [_plain(parts[i]) if i < n else "" for i in slots]
+        if z_idx is not None:
+            where.append(z_number(parts[z_idx]) if z_idx < n else None)
+        return tuple(where)
+
+    for _well, files in sorted(by_well.items()):
+        # This runs over every name of a plate at each keystroke in the schema, so the files are put in order, which
+        # costs more than the rest, only where there is something to name.
+        if len({place(path) for path in files}) == len(files):
+            continue
+        taken: dict[tuple, Path] = {}
+        for path in sorted(files):
+            first = taken.setdefault(place(path), path)
+            if first is not path:
+                twice.append((first, path))
+    return twice
+
+
+def same_image_sentence(first: Path, second: Path) -> str:
+    return (f"{first.name} and {second.name} are the same image by this schema: one well, channel, field, timepoint and "
+            "plane.")
+
+
 @dataclass(frozen=True)
 class ImportPreview:
     """What a loose-TIF folder will convert into, without writing anything."""
@@ -276,6 +397,21 @@ class ImportPreview:
     #: The sentence refusing a run whose planes cannot be stacked: two files claiming one plane, or channels numbered
     #: from 0 and from 1. ``""`` otherwise.
     stack_conflict: str = ""
+    #: The matched files, well by well.
+    files: tuple[Path, ...] = field(default_factory=tuple, repr=False)
+    #: Files that are the same image as another by the schema, each with that other (:func:`same_image_twice`).
+    twice: tuple[tuple[Path, Path], ...] = field(default_factory=tuple, repr=False)
+
+    def twice_note(self, *, done: bool = False) -> str:
+        """What the page says of images that are there twice before a run, or, when *done*, after it; or ``""``."""
+        if not self.twice:
+            return ""
+        rest = len(self.twice) - 1
+        more = f", and so {'were' if done else 'would'} {rest} more such pair(s)" if rest else ""
+        if done:
+            return f"{same_image_sentence(*self.twice[0])} Both were packed{more}."
+        return (f"{same_image_sentence(*self.twice[0])} Both would be packed{more}. If another part of the names tells them "
+                "apart, the schema is wrong; otherwise take one out of the folder.")
 
     def problem(self) -> str:
         """Why a run cannot start from this folder, or ``""``: a multi-page file under a schema that names ``z``, two
@@ -600,6 +736,8 @@ def scan_folder(
         multipage_refusal=refusal,
         plane_base=base,
         stack_conflict=conflict,
+        files=tuple(p for files in result.by_well.values() for p in files),
+        twice=tuple(same_image_twice(result.by_well, schema, filename_sep)),
     )
 
 

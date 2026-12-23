@@ -25,6 +25,8 @@ import typing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+#: Raised when a param becomes required, goes, or changes its meaning. One that is added needs nothing: the hello carries
+#: every name (:func:`param_names`), and a server that sends one the app does not know says so instead of starting.
 PROTOCOL_VERSION = 1
 
 #: The caller can fix it: a name that does not exist, too few replicates, a folder that is no dataset.
@@ -94,7 +96,8 @@ class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
     ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
-    dataset's own setting, which the answer states.
+    dataset's own setting, which the answer states. ``timepoint_h`` is one timepoint, under the name the other methods
+    have for it, and goes into ``timepoints_h``.
     """
 
     kind: PlotKind
@@ -105,6 +108,14 @@ class DrawPlot:
     channel_y: str | None = None
     variable: str | None = None
     dpi: int = 80
+    timepoint_h: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.timepoint_h is not None:
+            if self.timepoints_h:
+                raise Refused("Give either timepoint_h, for one timepoint, or timepoints_h, for several.")
+            object.__setattr__(self, "timepoints_h", [self.timepoint_h])
+            object.__setattr__(self, "timepoint_h", None)
 
 
 @dataclass(frozen=True)
@@ -166,7 +177,8 @@ class DrawNanowells:
 
 @dataclass(frozen=True)
 class NanowellTest:
-    """The Nanowells page's Rare responders test. ``control`` has no default: which group is the control is never guessed.
+    """The Nanowells page's Rare responders test. ``control`` and ``direction`` have no default: which group is the control,
+    and whether a responding nanowell is higher or lower than it, is never guessed.
 
     ``donor`` names the sample variable that splits the groups by donor, or is ``"none"``; left out, it is the variable
     named Donor when the dataset has one.
@@ -175,10 +187,10 @@ class NanowellTest:
     groups: list[Group]
     control: str
     metric: str
+    direction: Literal["higher", "lower"]
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
-    direction: Literal["higher", "lower"] = "higher"
     donor: str | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 110
@@ -441,9 +453,13 @@ class ListRunTargets:
 
 @dataclass(frozen=True)
 class JobStatus:
-    """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``)."""
+    """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``).
 
-    job_id: str
+    Without a *job_id* the answer lists the jobs there are. Waiting for one to end is the MCP server's, which asks this
+    again and again, so that no request holds the worker meanwhile.
+    """
+
+    job_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -531,17 +547,26 @@ class StartWatch:
 
 
 @dataclass(frozen=True)
+class RenameGroup:
+    """Also for a sample variable."""
+
+    name: str
+    new_name: str
+
+
+@dataclass(frozen=True)
 class ReadPlateMap:
     """A plate map file to understand, with a dataset open or without.
 
-    The last two answer a question an earlier reading came back with: ``leave_out`` names variables that only label the
-    wells, and ``decimal_mark`` says what the comma in ``1,000`` is.
+    The last three answer a question an earlier reading came back with: ``leave_out`` names variables that only label the
+    wells, ``decimal_mark`` says what the comma in ``1,000`` is, and ``rename`` gives a variable the name the person said.
     """
 
     path: str
     sheet: str | None = None
     leave_out: list[str] = field(default_factory=list)
     decimal_mark: Literal[".", ","] | None = None
+    rename: list[RenameGroup] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -582,12 +607,6 @@ class PlateMapProposal:
 
     variables: list[PlateMapVariable]
     groups: list[Group]
-
-
-@dataclass(frozen=True)
-class RenameGroup:
-    name: str
-    new_name: str
 
 
 @dataclass(frozen=True)
@@ -803,6 +822,29 @@ def encode_error(id: int, kind: str, message: str, available: list | None = None
     return _line({"id": id, "ok": False, "error": error})
 
 
+def _names_in(hint, where: str) -> list[str]:
+    if dataclasses.is_dataclass(hint):
+        out = []
+        for name, inner in typing.get_type_hints(hint).items():
+            out += [f"{where}.{name}", *_names_in(inner, f"{where}.{name}")]
+        return out
+    return [name for inner in typing.get_args(hint) if not isinstance(inner, str) for name in _names_in(inner, where)]
+
+
+def param_names() -> list[str]:
+    """Every method and every name its params have, nested ones too: ``draw_plot``, ``draw_plot.groups.wells``."""
+    return sorted(name for method, cls in METHODS.items() for name in (method, *_names_in(cls, method)))
+
+
+def not_known_to(theirs) -> list[str]:
+    """What this side could send that a worker whose hello said *theirs* would refuse."""
+    return sorted(set(param_names()) - set(theirs if isinstance(theirs, list) else ()))
+
+
 def hello(app_version: str, methods) -> str:
-    """The worker's first line: what it speaks and which methods this build answers."""
-    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods)}})
+    """The worker's first line: what it speaks, which methods this build answers, and every name this version knows.
+
+    The last two differ on purpose. A build without the Nanowells page knows ``draw_nanowells`` and does not answer it;
+    an older app does not know it."""
+    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods),
+                            "params": param_names()}})

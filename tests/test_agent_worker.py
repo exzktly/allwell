@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -71,6 +72,18 @@ def app(monkeypatch):
     with _io._suspend_lock:
         _io._suspended_roots.clear()
     assert built is not None
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _the_environment_is_put_back():
+    """The worker sets variables of its own process, which here is the process every later test runs in.
+
+    Looked at once the file has ended, because what a test set through ``monkeypatch`` is put back only after the test.
+    """
+    before = dict(os.environ)
+    yield
+    changed = {name for name in before.keys() | os.environ.keys() if before.get(name) != os.environ.get(name)}
+    assert not changed - {"PYTEST_CURRENT_TEST"}, "a test here changed the environment of the tests after it"
 
 
 def _folder(tmp_path, name, *files):
@@ -245,6 +258,9 @@ def test_it_keeps_its_own_state_folder_with_the_persons_settings(tmp_path, monke
     monkeypatch.setenv("ALLWELL_STATE_DIR", str(shared))
     monkeypatch.setenv("ALLWELL_DESKTOP", "")
     monkeypatch.setenv("ALLWELL_OPEN_DATASETS_DIR", "")
+    monkeypatch.setenv("ALLWELL_APP_STATE_DIR", "")
+    # Set by the call below. Named here so that it is put back: every later test in this process would read it.
+    monkeypatch.setenv("ALLWELL_REMOTES", "")
     A.use_own_state_folder()
     assert on_the_desktop(), "the pipeline's caches would go to the folder a remote host uses"
     assert gui_state_dir() == shared / "agent"

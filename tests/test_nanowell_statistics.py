@@ -213,9 +213,9 @@ def test_the_statistics_view_tests_the_wells_drawn_and_names_what_it_compared(pa
     # Wrapped lines are joined with their continuation indent taken out, so a phrase reads the same wherever the
     # figure's width happens to break it.
     header = " ".join(" ".join(_report(page, sc.GID_HEADER)).split())
-    # The timepoint is named as the Timepoint control names it (by its hours, 5 h from the acquisition record) beside
-    # its label, so the report never reads as a different timepoint from the one chosen.
-    assert header.startswith("t-test (Welch, unequal var) · Cell count · at t_a · 5 h")
+    # The timepoint is named as the Timepoint control names it, by its hours (5 h from the acquisition record), so the
+    # report never reads as a different timepoint from the one chosen.
+    assert header.startswith("t-test (Welch, unequal var) · Cell count · at 5 h Values: each well's nanowells"), header
     assert "This compares these wells, not the conditions behind them" in header
     samples = " ".join(_report(page, sc.GID_SAMPLE))
     assert "A01:  n = 4   mean = 2.5" in samples
@@ -261,7 +261,7 @@ def test_the_band_shows_the_views_controls_and_each_one_changes_the_test(page, q
     # Another timepoint is another test: at t_c, A01's occluded nanowell is the excluded one.
     _choose(page, "_nw_stats_test_cb", "welch")
     _choose(page, "_nw_tp_cb", "t_c")
-    assert "· at t_c · 0 h" in _report(page, sc.GID_HEADER)[0]
+    assert _report(page, sc.GID_HEADER)[0].endswith("· at 0 h")
     assert "A01:  n = 3   mean = 1" in " ".join(_report(page, sc.GID_SAMPLE))
 
 
@@ -366,4 +366,7 @@ def test_a_report_names_a_timepoint_with_its_hours_unless_the_label_is_them():
     assert timepoint_phrase("t_a", float("nan")) == "t_a" and timepoint_phrase("t_a", None) == "t_a"
     result = sc.compare([_sample("A01", [1, 2]), _sample("B01", [3, 4])], "welch", label="Cell count",
                         timepoint="t_a", timepoint_h=5.0)
-    assert sc.report_lines(result)[0][1] == "t-test (Welch, unequal var) · Cell count · at t_a · 5 h"
+    assert sc.report_lines(result)[0][1] == "t-test (Welch, unequal var) · Cell count · at 5 h"
+    # Without a known time there is only the label to say.
+    result = sc.compare([_sample("A01", [1, 2]), _sample("B01", [3, 4])], "welch", label="Cell count", timepoint="t_a")
+    assert sc.report_lines(result)[0][1] == "t-test (Welch, unequal var) · Cell count · at t_a"

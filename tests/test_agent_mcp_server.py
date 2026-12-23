@@ -14,6 +14,7 @@ import asyncio
 import base64
 import dataclasses
 import json
+import re
 import signal
 import subprocess
 import sys
@@ -46,11 +47,14 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
+            "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
-               ("start_dataset_change", "approved")}
+               ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved")}
+#: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
+SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True,
@@ -106,7 +110,7 @@ def test_one_tool_per_method_with_the_protocols_own_params():
     assert list(tools) == OFFERED
     for name, tool in tools.items():
         fields = {f.name: f for f in dataclasses.fields(METHODS[name]) if (name, f.name) not in NOT_OFFERED}
-        shown = tool.parameters["properties"]
+        shown = {k: v for k, v in tool.parameters["properties"].items() if (name, k) not in SERVERS_OWN}
         assert set(shown) == set(fields), name
         needed = {n for n, f in fields.items()
                   if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING}
@@ -164,7 +168,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "run_errors": {"path": str(tmp_path / "data" / "plate"), "limit": 7},
         "inspect_input": {"path": str(tmp_path / "data")},
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
-                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120},
+                      "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None},
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
                            "replicate_unit": "field", "statistic": "fraction_on"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
@@ -185,12 +189,13 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                              "plan_id": "b0bc", "settings": SETTINGS},
         "plan_concatenate": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
-                             "destination": str(tmp_path / "data" / "new"), "gap": "6h", "in_place": True},
+                             "destination": str(tmp_path / "data" / "new"), "gap": "6h", "in_place": True,
+                             "after_jobs": [str(tmp_path / "data" / "one")]},
         "plan_subset": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                         "wells": ["A01"], "timepoints": ["6h"], "fovs": ["f2"], "channels": ["GFP"], "z_plane_indices": [3],
-                        "filename_schema": "well:fov", "filename_separator": "-", "in_place": True},
+                        "filename_schema": "well:fov", "filename_separator": "-", "in_place": True, "after_jobs": []},
         "plan_merge_plates": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
-                              "destination": str(tmp_path / "data" / "new"), "dataset2_first_well": "E05"},
+                              "destination": str(tmp_path / "data" / "new"), "dataset2_first_well": "E05", "after_jobs": []},
         "plan_repair": {"path": str(tmp_path / "data" / "plate")},
         "start_dataset_change": {"plan_id": "9f3c"},
         "list_run_targets": {},
@@ -200,8 +205,19 @@ def test_every_argument_reaches_the_worker(tmp_path):
                       "run_on": "hpc", "replace": True},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
+        "list_jobs": {},
+        "move_job": {"job_id": str(tmp_path / "data" / "one"), "before": str(tmp_path / "data" / "two")},
+        "list_recipes": {},
+        "read_recipe": {"name": "mine"},
+        "save_recipe": {"name": "mine", "job_id": str(tmp_path / "data" / "one")},
+        "plan_recipe": {"name": "mine", "source": str(tmp_path / "data" / "plate")},
+        "start_recipe": {"plan_id": str(tmp_path / "data" / "plate")},
+        "plan_watch": {"folder": str(tmp_path / "data" / "inbox"), "recipe": None, "destination": str(tmp_path / "data" / "new"),
+                       "convert": SETTINGS, "analyse": RUN, "run_on": "hpc", "quiet_minutes": 7.5, "require_change": False,
+                       "give_up_hours": 9.0},
+        "start_watch": {"plan_id": str(tmp_path / "data" / "inbox")},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
-                           "decimal_mark": ","},
+                           "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}]},
         "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
                           "replace": True},
         "save_groups": {
@@ -227,23 +243,80 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change"):
+    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "start_watch"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
+    names = [m for m, _p in got]
+    got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
+        "plan_concatenate", "move_job", "save_recipe"))]
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
 def test_an_argument_the_tool_does_not_have_is_refused(tmp_path):
     """The SDK alone drops it and answers with the default: here, every timepoint instead of the one asked for."""
     async def scenario(client):
-        flat = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp", "timepoint_h": 48})
-        assert flat.is_error and "timepoint_h" in words(flat)
+        flat = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp", "timepoint": 48})
+        assert flat.is_error and "timepoint" in words(flat)
         nested = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp",
                                                       "groups": [{"name": "a", "wells": ["A01"], "colour": "red"}]})
         assert nested.is_error and "colour" in words(nested)
 
     talk(tmp_path, scenario)
     assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
+
+
+def test_one_timepoint_goes_by_the_name_it_has_elsewhere(tmp_path):
+    async def scenario(client):
+        assert not (await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp", "timepoint_h": 48})).is_error
+
+    talk(tmp_path, scenario)
+    assert (asked(tmp_path)[0]["params"]["timepoint_h"], asked(tmp_path)[0]["params"]["timepoints_h"]) == (48.0, [])
+
+
+def test_the_direction_of_a_nanowell_test_has_to_be_given(tmp_path):
+    async def scenario(client):
+        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
+        assert result.is_error and "direction" in words(result) and "Field required" in words(result)
+
+    talk(tmp_path, scenario)
+    assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
+
+
+def test_only_what_changes_nothing_is_asked_again_of_a_new_worker(tmp_path):
+    """Both requests reach a worker that is just stopping."""
+    async def scenario(client):
+        drawn = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "die-once"})
+        assert not drawn.is_error and drawn.structured_content["server_notices"] == [
+            "All-Well was started again, because it stopped (exit code 3) during draw_plot."]
+
+    talk(tmp_path, scenario)
+    assert [r["method"] for r in asked(tmp_path)] == ["draw_plot", "draw_plot", "shutdown"] and len(pids(tmp_path)) == 2
+
+
+def test_what_writes_is_never_asked_again(tmp_path):
+    made = []
+
+    class _Watched(Supervisor):
+        async def call(self, method, params, *, again=False):
+            made.append((method, again))
+            return await super().call(method, params, again=again)
+
+    async def body():
+        worker = _Watched([sys.executable, str(FAKE), str(tmp_path / "journal"), "all"], tmp_path / "log")
+        (tmp_path / "data" / "plate").mkdir(parents=True)
+        try:
+            server = build_server(worker, Allowed([str(tmp_path / "data")]), await worker.start())
+            async with Client(server, elicitation_callback=_person()) as client:
+                await client.call_tool("start_conversion", _start_args(tmp_path))
+                await client.call_tool("start_run", _run_args(tmp_path))
+                await client.call_tool("stop_job", {"job_id": str(tmp_path / "data" / "one")})
+                await client.call_tool("save_plot", {"figure_id": "f", "title": "t"})
+        finally:
+            await worker.close()
+
+    asyncio.run(asyncio.wait_for(body(), 60))
+    assert {m for m, again in made if again} == {"job_status"} and {m for m, _ in made} == {
+        "start_conversion", "start_run", "job_status", "stop_job", "save_plot"}
 
 
 def test_a_picture_comes_with_its_values(tmp_path):
@@ -265,7 +338,8 @@ def test_a_picture_comes_with_its_values(tmp_path):
 
 def test_a_test_in_several_pictures_brings_them_all_in_order(tmp_path):
     async def scenario(client):
-        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
+        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n",
+                                                             "direction": "lower"})
         text, *images = result.content
         assert "more_png" not in result.structured_content and "png" not in text.text
         assert [base64.b64decode(image.data)[-1:] for image in images] == [b"\n", b"1", b"2"]
@@ -547,7 +621,7 @@ def test_every_replaced_well_is_named_however_many():
     ({"run_on": {"partition": None, "gpus": None, "cpus": None, "time_limit": None}},
      "Runs on: hpc (through Slurm: host login.example.org, partition the cluster default)"),
     ({"would_do": {"replaces_wells": []}}, "Results that will be replaced: none"),
-    ({"after_job": "conversion-1"}, "Starts when the conversion conversion-1 has ended whole, and not otherwise"),
+    ({"after_job": "conversion-1"}, "Starts when job conversion-1 has ended whole, and not otherwise"),
     ({"dataset": {"output": "/d/out", "output_is_really": "/big/out"}}, "... which is really /big/out"),
     ({"settings": {"said": {"segmentation_method": "stardist_nuclei"}}}, "Plate: ordinary"),
     # A channel's name comes out of a file.
@@ -567,6 +641,65 @@ def test_anything_but_a_yes_runs_nothing(tmp_path, person):
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)})
     assert set(_starts(tmp_path, "start_run")) == {False}
+
+
+def _changes_while_open(tmp_path, seen, changes, yes=True):
+    """The person, while whose first question is open the plan becomes something else."""
+    async def answer(context, params):
+        if not seen:
+            (tmp_path / "data" / "plate" / "plan").write_text(json.dumps(changes))
+        return await _person(content={"run": yes or len(seen) == 0}, seen=seen)(context, params)
+    return {"elicitation_callback": answer}
+
+
+def _following(tmp_path) -> dict:
+    return _run_args(tmp_path, path=None, after_job=str(tmp_path / "data" / "plate"))
+
+
+def test_a_conversion_that_ends_while_the_question_is_open_does_not_ask_again(tmp_path):
+    """The images then have notes of their own. What the person approved is the same."""
+    seen = []
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_run", _following(tmp_path))).is_error
+        assert len(seen) == 1 and "Note: No overlap is recorded." in seen[0].message
+        assert [a for a in _starts(tmp_path, "start_run") if a] == [True]
+        # Asked for anew, it is what there is to say now.
+        await client.call_tool("start_run", _following(tmp_path))
+        assert len(seen) == 2 and "Note: The tiles overlap by 78 um." in seen[1].message.splitlines()
+        assert not seen[1].message.startswith("You were asked")
+
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+    talk(tmp_path, scenario, client_options=_changes_while_open(tmp_path, seen, {"warnings": ["The tiles overlap by 78 um."]}))
+
+
+OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": [], "timepoints": "all", "free_bytes_here": 1}
+
+
+@pytest.mark.parametrize("yes", [True, False])
+@pytest.mark.parametrize("arguments, changes, says", [
+    (_following, {"would_do": OTHER_WELLS, "warnings": []},
+     ["NEW: Wells to run (1 of 4): A01", "NEW: Results that will be replaced: none",
+      "NO LONGER SO: Wells to run (2 of 4): A01, B02", "NO LONGER SO: RESULTS THAT WILL BE REPLACED (1): B02",
+      "NO LONGER SO: Note: No overlap is recorded."]),
+    (_run_args, {"warnings": ["A window has it open."]},
+     ["NEW: Note: A window has it open.", "NO LONGER SO: Note: No overlap is recorded."])])
+def test_an_approval_of_something_else_starts_nothing_and_the_next_question_says_what_changed(
+        tmp_path, yes, arguments, changes, says):
+    seen = []
+
+    async def scenario(client):
+        result = await client.call_tool("start_run", arguments(tmp_path))
+        assert result.is_error is not yes, words(result)
+
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+    talk(tmp_path, scenario, client_options=_changes_while_open(tmp_path, seen, changes, yes))
+    first, second = (p.message.splitlines() for p in seen)
+    assert first[0] == "An AI agent asks to run All-Well's analysis on a plate."
+    assert second[0] == ("You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
+                         "started.")
+    assert second[1:second.index("")] == says and second[second.index("") + 1] == first[0]
+    assert [a for a in _starts(tmp_path, "start_run") if a] == [True] * yes
 
 
 def test_a_client_that_cannot_ask_runs_nothing(tmp_path):
@@ -700,6 +833,291 @@ def test_work_on_datasets_stays_inside_the_allowed_folders(tmp_path):
     assert seen == [] and True not in _starts(tmp_path, "start_dataset_change")
     assert not any(out in (p.get("dataset1"), p.get("dataset2"), p.get("source"), p.get("path"))
                    for p in (r["params"] or {} for r in asked(tmp_path)))
+
+
+# ── the queue, recipes and Watch folder ─────────────────────────────────────
+
+def test_the_list_leaves_out_what_is_elsewhere_and_says_how_much(tmp_path):
+    async def scenario(client):
+        for call in (client.call_tool("list_jobs", {}), client.call_tool("move_job", {"job_id": str(tmp_path / "data" / "one")})):
+            got = (await call).structured_content
+            assert [j["job_id"] for j in got["jobs"]] == [str(tmp_path / "data" / "one")] and got["ended"] == []
+            assert [j["title"] for j in got["persons_queue"]["jobs"]] == ["mine"]
+            assert (got["not_shown"]["jobs"], got["not_shown"]["persons_jobs"]) == (2, 2)
+
+    talk(tmp_path, scenario)
+
+
+@pytest.mark.parametrize("call", [
+    ("move_job", {"job_id": "SECRET"}), ("move_job", {"job_id": "OK", "before": "SECRET"}), ("save_recipe", {"name": "n", "job_id": "SECRET"}),
+    ("plan_subset", {"source": "OK", "destination": "OK/new", "after_jobs": ["SECRET"]}), ("read_recipe", {"name": "SECRET"}),
+    ("plan_recipe", {"name": "n", "source": "SECRET"}), ("plan_recipe", {"name": "n", "source": "LINKED"}), ("start_recipe", {"plan_id": "SECRET"}),
+    ("start_recipe", {"plan_id": "LINKED"}), ("plan_watch", {"folder": "SECRET", "recipe": "n"}), ("plan_watch", {"folder": "LINKED", "recipe": "n"}),
+    ("plan_watch", {"folder": "OK", "destination": "SECRET"}), ("start_watch", {"plan_id": "SECRET"}), ("start_watch", {"plan_id": "LINKED"})])
+def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, call):
+    """LINKED is inside, and what one of its steps writes beside it is a link that leads out."""
+    data, secret, seen = tmp_path / "data", tmp_path / "secret", []
+    for folder in (data / "plate", data / "linked", secret):
+        folder.mkdir(parents=True)
+    (data / "linked_part").symlink_to(secret)
+    (data / "linked_made").symlink_to(secret)
+    tool, arguments = call
+    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked")}
+
+    def placed(value):
+        if isinstance(value, list):
+            return [placed(v) for v in value]
+        return at.get(value) or value.replace("OK/", f"{at['OK']}/")
+
+    async def scenario(client):
+        result = await client.call_tool(tool, {k: placed(v) for k, v in arguments.items()})
+        assert result.is_error and re.search("outside the folders|may not use|not one this server may use", words(result)), words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert seen == [] and not {(r["method"], True) for r in asked(tmp_path) if (r["params"] or {}).get("approved")}
+
+
+def test_a_dataset_that_a_job_still_makes_need_not_be_there(tmp_path):
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+    ask = {"source": str(tmp_path / "data" / "to_come"), "destination": str(tmp_path / "data" / "new")}
+
+    async def scenario(client):
+        assert (await client.call_tool("plan_subset", ask)).is_error
+        result = await client.call_tool("plan_subset", {**ask, "after_jobs": [str(tmp_path / "data" / "plate")]})
+        assert not result.is_error, words(result)
+
+    talk(tmp_path, scenario)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_is_shown_every_step_of_a_recipe_and_asked_once(tmp_path, mode):
+    seen = []
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_recipe", {"plan_id": str(tmp_path / "data" / "plate")})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    (asked_once,), source = seen, tmp_path / "data" / "plate"
+    lines = asked_once.message.splitlines()
+    assert lines[:3] == ["An AI agent asks to run a recipe the person saved, with 3 step(s): mine", f"On: {source}",
+                         "One answer is for all of it. A step starts only when the one before it ended whole."]
+    # Each step is its own form, whole, with the steps called by their number.
+    assert "STEP 1 OF 3. An AI agent asks to convert CZI files into an All-Well dataset." in lines and "WILL BE WRITTEN OVER: A10" in lines
+    assert f"From dataset 1: {source}_made (2 well(s), 2 timepoint(s)), which step 1 is still making" in lines
+    assert "The new dataset: 3 well(s) at 3 timepoint(s), as many images as are there then" in lines
+    assert "Starts when step 2 has ended whole, and not otherwise" in lines and "RESULTS THAT WILL BE REPLACED (1): B02" in lines
+    assert "conversion-1" not in asked_once.message and list(asked_once.requested_schema["properties"]) == ["agree"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_watch_is_approved_once_with_all_it_may_do(tmp_path, mode):
+    seen = []
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_watch", {"plan_id": str(tmp_path / "data" / "inbox")})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    folder = tmp_path / "data" / "inbox"
+    assert [p.message for p in seen] == ["\n".join([
+        "An AI agent asks to watch a folder and to start work by itself when the files are there.", "", f"Folder watched: {folder}",
+        "Starts after something in it has changed and then nothing has changed for 5 minute(s), once", "Gives up after 48 hour(s)",
+        "What it does is the recipe mine", "", "Step 1: Convert the files into a dataset", "z import: kept", f"Writes: {folder}_made", "",
+        f"Step 2: Analyse ({folder}_made)", "plate: ordinary", f"Writes: {folder}_made/out", "Runs on: this computer", "",
+        "Every other setting is read from the files or is All-Well's default.", f"May read: {folder}",
+        f"May write, and only where nothing is yet: {folder}_made, {folder}_made/in",
+        "YOU WILL NOT BE ASKED AGAIN. If anything would be otherwise, or needs an answer, nothing is started.",
+        "This computer has to stay on.", "Note: It does not exist yet.", "", "The files in the folder are only read."])]
+    assert list(seen[0].requested_schema["properties"]) == ["agree"]
+
+
+@pytest.mark.parametrize("tool", ["start_recipe", "start_watch"])
+@pytest.mark.parametrize("options, says", [
+    ({"elicitation_callback": _person("decline")}, "Nothing was started: the person did not approve"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, "Nothing was started: the person did not approve"),
+    ({}, "this client has no way to ask")])
+def test_anything_but_a_yes_starts_no_recipe_and_no_watch(tmp_path, tool, options, says):
+    async def scenario(client):
+        ask = {"plan_id": str(tmp_path / "data" / "plate")}
+        result = await client.call_tool(tool, ask)
+        assert result.is_error and says in words(result)
+        assert (await client.call_tool(tool, {**ask, "approved": True})).is_error
+
+    talk(tmp_path, scenario, client_options=options)
+    assert True not in _starts(tmp_path, tool)
+
+
+@pytest.mark.parametrize("changes, times", [
+    ({"warnings": ["Notes of the images."]}, 1), ({"summary": "1 well(s) at 3 timepoint(s)"}, 2)])
+def test_a_job_that_ends_while_a_change_waits_for_an_answer_does_not_ask_again(tmp_path, changes, times):
+    """The number of images is then known. Anything else that differs is asked about."""
+    seen, plan = [], json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))["copy"]
+    waits = {"after_jobs": ["j"], "would_write": {**plan["would_write"], "images": None, "about_bytes": None},
+             "sources": [{**plan["sources"][0], "made_by_job": "j"}, plan["sources"][1]]}
+    place = tmp_path / "data" / "plate"
+    place.mkdir(parents=True)
+    (place / "plan").write_text(json.dumps(waits))
+
+    async def answer(context, params):
+        (place / "plan").write_text(json.dumps({"after_jobs": ["j"], **changes}))
+        return await _person(seen=seen)(context, params)
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_dataset_change", {"plan_id": str(place)})).is_error
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": answer})
+    assert len(seen) == times and "which job j is still making" in seen[0].message
+
+
+# ── waiting for a job ───────────────────────────────────────────────────────
+
+def _job(tmp_path, name="one", **status) -> str:
+    """A job whose status is what this says, until it is called again."""
+    folder = tmp_path / "data" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "next").write_text(json.dumps(status))
+    (folder / "next").replace(folder / "status")
+    return str(folder)
+
+
+async def _wait(client, job: str, wait_s: float = 30, **more) -> dict:
+    result = await client.call_tool("job_status", {"job_id": job, "wait_s": wait_s}, **more)
+    assert not result.is_error, words(result)
+    return result.structured_content
+
+
+@pytest.fixture
+def looks_often(monkeypatch):
+    monkeypatch.setattr(server, "LOOK_EVERY_S", 0.05)
+
+
+def test_a_wait_ends_when_the_job_does_and_others_are_answered_meanwhile(tmp_path, looks_often):
+    told = []
+
+    async def progress(done, total, message):
+        told.append((done, total, message))
+
+    async def scenario(client):
+        job = _job(tmp_path, state="running", progress={"stage": "Wells"})
+        waiting = asyncio.create_task(_wait(client, job, progress_callback=progress))
+        await asyncio.sleep(0.5)
+        other = await asyncio.wait_for(client.call_tool("describe_dataset", {}), 2)
+        assert not other.is_error and not waiting.done()
+        _job(tmp_path, state="done", result={"wells": 3})
+        got = await asyncio.wait_for(waiting, 5)
+        assert (got["state"], got["result"], got["answered_because"]) == ("done", {"wells": 3}, "The job has ended.")
+        # One that has ended is not waited for.
+        assert (await asyncio.wait_for(_wait(client, job), 2))["state"] == "done"
+
+    talk(tmp_path, scenario)
+    assert len(told) >= 3 and {t[1:] for t in told} == {(30, "Wells")} and [t[0] for t in told] == sorted({t[0] for t in told})
+
+
+def test_a_wait_that_is_over_says_that_the_job_goes_on(tmp_path, looks_often):
+    async def scenario(client):
+        began = time.monotonic()
+        got = await _wait(client, _job(tmp_path, state="running"), 1)
+        assert 1 <= time.monotonic() - began < 3 and (got["state"], got["waited_s"]) == ("running", 1)
+        assert got["answered_because"] == "The 1 s are over and the job is still going. Call again to go on waiting."
+        at_once = await client.call_tool("job_status", {"job_id": str(tmp_path / "data" / "one")})
+        assert at_once.structured_content["state"] == "running" and "answered_because" not in at_once.structured_content
+
+    talk(tmp_path, scenario)
+
+
+def test_what_is_to_be_acted_on_ends_a_wait_once(tmp_path, looks_often):
+    """The first well that fails, then twice as many as were last told of, and a stop that somebody else asked for."""
+    async def scenario(client):
+        job, short = _job(tmp_path, state="running"), []
+
+        async def ends_when(state="running", wells=()) -> bool:
+            _job(tmp_path, state="running", progress={"attention": list(short)})
+            waiting = asyncio.create_task(_wait(client, job, 1))
+            await asyncio.sleep(0.3)
+            short.extend(wells)
+            _job(tmp_path, state=state, progress={"attention": list(short)})
+            return (await waiting)["answered_because"].startswith("Something changed")
+
+        assert [await ends_when(), await ends_when(wells=["A01 failed"]), await ends_when(), await ends_when(wells=["A02 failed"]),
+                await ends_when(wells=["A03 failed"]), await ends_when(wells=["A04", "A05", "A06"]),
+                await ends_when(state="stopping")] == [False, True, False, True, False, True, True]
+        _job(tmp_path, state="stopping", progress={"attention": short})
+        assert (await _wait(client, job, 0.5))["answered_because"].startswith("The 0.5 s are over")
+
+    talk(tmp_path, scenario)
+
+
+def test_a_stop_the_agent_asked_for_itself_does_not_end_the_wait_for_its_end(tmp_path, looks_often):
+    async def scenario(client):
+        job = _job(tmp_path, state="stopping")
+        await client.call_tool("stop_job", {"job_id": job})
+        assert (await _wait(client, job, 0.5))["answered_because"].startswith("The 0.5 s are over")
+
+    talk(tmp_path, scenario)
+
+
+def test_a_wait_outlasts_a_worker_that_is_busy(tmp_path, looks_often):
+    async def scenario(client):
+        job = _job(tmp_path, state="running")
+        busy = asyncio.create_task(client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "slow"}))
+        await asyncio.sleep(0.1)
+        unknown = await client.call_tool("job_status", {"job_id": job, "wait_s": 0.3})
+        assert unknown.is_error and "All-Well was busy with another call for 0.3 s" in words(unknown)
+        await busy
+        waiting = asyncio.create_task(_wait(client, job, 0.5))
+        await asyncio.sleep(0.2)
+        busy = asyncio.create_task(client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "slow"}))
+        assert (await waiting)["state"] == "running" and not busy.done()
+        await busy
+
+    talk(tmp_path, scenario)
+
+
+def test_a_client_that_gives_up_ends_the_wait(tmp_path, looks_often):
+    async def scenario(client):
+        waiting = asyncio.create_task(_wait(client, _job(tmp_path, state="running")))
+        await asyncio.sleep(0.4)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        await asyncio.sleep(0.3)
+        before = len(asked(tmp_path))
+        assert before >= 2
+        await asyncio.sleep(0.5)
+        assert len(asked(tmp_path)) == before, "the server went on asking about the job"
+
+    talk(tmp_path, scenario)
+
+
+def test_a_restart_during_a_wait_is_said(tmp_path, looks_often):
+    async def scenario(client):
+        waiting = asyncio.create_task(_wait(client, _job(tmp_path, state="running")))
+        await asyncio.sleep(0.3)
+        await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "die"})
+        got = await asyncio.wait_for(waiting, 10)
+        assert got["state"] == "running" and got["answered_because"].startswith("All-Well was started again")
+        assert len(got["server_notices"]) == 1
+
+    talk(tmp_path, scenario)
+
+
+def test_a_later_session_finds_its_jobs_and_only_those_it_may_see(tmp_path):
+    jobs = [{"job_id": name, "folder": str(tmp_path / name / "plate")} for name in ("data", "secret")]
+    (tmp_path / "jobs.json").write_text(json.dumps(jobs))
+
+    async def scenario(client):
+        result = await client.call_tool("job_status", {})
+        assert result.structured_content == {"jobs": jobs[:1]}
+        for bad in ({"wait_s": 5}, {"job_id": "x", "wait_s": 111}, {"job_id": "x", "wait_s": -1}):
+            assert (await client.call_tool("job_status", bad)).is_error
+
+    talk(tmp_path, scenario)
+
+
+def test_the_instructions_are_whole_in_a_client_that_cuts_them_and_say_how_to_wait():
+    said = " ".join(INSTRUCTIONS.split())
+    assert len(INSTRUCTIONS) < 4096, "Claude Code cuts them there"
+    assert f"call job_status with its job_id and wait_s {server.LONGEST_WAIT_S}:" in said
+    assert "A job goes on when this session ends." in said and "list_jobs has every job, also of earlier sessions" in said
 
 
 # ── the report, and the person's approval to replace one ────────────────────

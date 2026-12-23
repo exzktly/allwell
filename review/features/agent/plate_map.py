@@ -16,7 +16,7 @@ from pathlib import Path
 
 from agent.protocol import Group, PlateMapProposal, PlateMapValue, PlateMapVariable, Refused
 from review.data.plate_map_file import read_file
-from review.domain.dataset_name import dataset_display_name
+from review.domain.dataset_name import dataset_display_name, dataset_folder
 from review.domain.plate_map import PlateMap, PlateMapError, understand
 from review.domain.sample_variables import wells_with_value
 
@@ -28,7 +28,8 @@ def read_plate_map(ctx, params) -> dict:
     path = Path(params.path).expanduser()
     try:
         file = read_file(path, params.sheet)
-        got = understand(file.sheets, leave_out=params.leave_out, decimal_mark=params.decimal_mark)
+        got = understand(file.sheets, leave_out=params.leave_out, decimal_mark=params.decimal_mark,
+                         rename=[(r.name, r.new_name) for r in params.rename])
     except PlateMapError as exc:
         raise Refused(str(exc), exc.available) from exc
     in_dataset = None if ctx is None else set(ctx.state.dataset.well_paths)
@@ -64,6 +65,6 @@ def _proposal(got: PlateMap) -> PlateMapProposal:
 
 def _against(dataset, got: PlateMap) -> dict:
     loaded = set(dataset.well_paths)
-    return {"path": str(dataset.data_dir), "name": dataset_display_name(dataset.data_dir),
+    return {"path": str(dataset_folder(dataset.data_dir)), "name": dataset_display_name(dataset.data_dir),
             "wells_only_in_map": sorted(set(got.wells) - loaded),
             "wells_only_in_dataset": sorted(loaded - set(got.wells))}

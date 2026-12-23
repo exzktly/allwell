@@ -22,8 +22,15 @@ def test_a_request_round_trips_with_its_nested_groups():
     assert (got.id, got.method, got.params) == (9, "draw_plot", sent)
 
 
+def test_one_timepoint_is_a_list_of_one_and_survives_the_wire():
+    asked = P.read_params(P.DrawPlot, dict(kind="Bar Plots", channel="gfp", timepoint_h=0))
+    assert asked == P.DrawPlot("Bar Plots", "gfp", timepoints_h=[0.0])
+    assert P.decode_request(P.encode_request(1, "draw_plot", asked)).params == asked
+
+
 @pytest.mark.parametrize("params, says", [
-    (dict(kind="Bar Plots", channel="gfp", timepoint_h=48), "Unknown key in params 'timepoint_h'"),
+    (dict(kind="Bar Plots", channel="gfp", timepoint=48), "Unknown key in params 'timepoint'"),
+        (dict(kind="Bar Plots", channel="gfp", timepoint_h=48, timepoints_h=[6]), "Give either timepoint_h"),
     (dict(kind="Bar Plots"), "params needs channel"),
     (dict(kind="Bars", channel="gfp"), "Unknown params.kind 'Bars'. Available: Bar Plots, Line Graphs"),
     (dict(kind="Bar Plots", channel="gfp", timepoints_h=["48"]), "params.timepoints_h[0] must be float, not str"),
@@ -77,3 +84,13 @@ def test_the_contract_loads_on_the_standard_library_alone():
     done = subprocess.run([sys.executable, "-S", "-c", "import agent.protocol"], cwd=REPO_ROOT,
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_the_names_a_version_knows_reach_into_what_a_param_holds():
+    """Through a list, an optional and a list of a dataclass that holds a list of another."""
+    names = P.param_names()
+    assert {"draw_plot", "draw_plot.groups", "draw_plot.groups.name", "draw_plot.groups.wells", "shutdown"} <= set(names)
+    assert not [n for n in names if n.startswith("shutdown.")]
+    assert "start_run.settings.segmentation_channel" in names and "save_groups.plate_map.variables.values.wells" in names
+    assert P.not_known_to([n for n in names if n != "draw_plot.groups"] + ["zoom"]) == ["draw_plot.groups"]
+    assert P.not_known_to(names) == [] and P.not_known_to(None) == names

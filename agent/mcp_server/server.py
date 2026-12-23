@@ -10,6 +10,7 @@ relies on and allow the rest, so a field a worker adds reaches the model without
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 from collections.abc import Callable
@@ -50,11 +51,10 @@ On a nanowell plate ("nanowells" in open_dataset's answer is not null), test wit
 draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
 nanowells at ring 21 or less with more than 5 starting cells; tell the person so, and lift that only when they ask for
 it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
-the control if the person has not said.
+the control, and whether a response is "higher" or "lower" than it, if the person has not said.
 
 To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
-needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id;
-follow that with job_status.
+needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id.
 
 To make a new dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
 plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
@@ -63,13 +63,16 @@ has approved it.
 
 To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
 plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
-can be planned while the conversion that makes its dataset is still going (after_job). A run that ends as "partial" did
-not measure everything: say what is missing before anything is concluded from it.
+that ends as "partial" did not measure everything: say what is missing before anything is concluded from it.
 
-Any step can wait for the job that makes its dataset (after_job for a run, after_jobs for the others), and jobs take turns by
-themselves. list_jobs shows what is queued, running and finished, and why a job waits. To do a chain of steps again on other
-files, save it with save_recipe and plan it with plan_recipe. To have work start by itself once a microscope has finished
-writing a folder, use plan_watch. start_recipe and start_watch ask the person first, once for everything they will do."""
+A conversion, a run or work on datasets is a job. To follow one, call job_status with its job_id and wait_s 110: it answers
+as soon as the job ends or something needs attention, so never call it in quick succession. A job goes on when this session
+ends. If one will take hours, do not wait it out: after a few waits tell the person how far it is and its job_id, and end
+your turn. Look again when they ask. list_jobs has every job, also of earlier sessions, and why one waits.
+
+Any step can be planned while a job still makes its dataset (after_job for a run, after_jobs for the others); it starts by
+itself. To do a chain of steps again on other files, save_recipe and plan_recipe. To have work start by itself when a
+microscope has finished writing a folder, plan_watch. The person approves a recipe or a watch once, for all it will do."""
 
 
 class Group(BaseModel):
@@ -84,7 +87,7 @@ class Group(BaseModel):
 class RenameGroup(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(description="The group's name now.")
+    name: str = Field(description="The name it has now.")
     new_name: str = Field(description="The name it gets.")
 
 
@@ -343,6 +346,12 @@ Chosen = Annotated[list[str] | None, Field(description="Those to keep, as plan_s
 RecipeName = Annotated[str, Field(description="The recipe's name, as list_recipes gives it.")]
 JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
+#: The longest one job_status call waits. Of the limits the clients document, Claude Desktop's is the shortest, at 180 s a
+#: call whatever progress is sent, and after 120 s Claude Code moves a call to the background (ARCHITECTURE.md 6c).
+LONGEST_WAIT_S = 110
+#: How often a waiting call looks at the job. Each look is a short request of its own, so other calls go in between.
+LOOK_EVERY_S = 2.0
+
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
                                  open_world_hint=False)
 STOPS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
@@ -473,6 +482,14 @@ def run_question(plan: dict) -> str:
     return _form(lines)
 
 
+def changed_question(before: str, now: str) -> str:
+    """*now*, which is asked because it is not what the person answered a moment ago, saying first what is different."""
+    was, is_ = before.splitlines(), now.splitlines()
+    return "\n".join(["You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
+                      "started.", *(f"NEW: {line}" for line in is_ if line not in was),
+                      *(f"NO LONGER SO: {line}" for line in was if line not in is_), "", now])
+
+
 def replace_question(plan: dict) -> str:
     """What the person reads before an earlier report is written over. Like the others, it says only what cannot move."""
     there, plots = plan["would_replace"], plan["plots"]
@@ -551,6 +568,87 @@ def watch_question(plan: dict) -> str:
     return _form(lines)
 
 
+class _JobsTold:
+    """What the agent was last told of each job, and the wait for more to tell."""
+
+    def __init__(self) -> None:
+        self._told: dict[str, tuple[str, int]] = {}
+
+    def note(self, job_id: str, status: dict) -> None:
+        self._told[job_id] = self._to_act_on(status)
+
+    @staticmethod
+    def _to_act_on(status: dict) -> tuple[str, int]:
+        """``(the state, unless it is just going; how many wells have come out short so far)``."""
+        state = status["state"]
+        return "" if state in ("starting", "waiting", "running") else state, len((status.get("progress") or {}).get("attention", []))
+
+    async def follow(self, ctx: Context, read, job_id: str, wait_s: float) -> dict:
+        """The job's status once there is something to do about it, or when *wait_s* is over.
+
+        The worker is asked again and again, by *read*, so other calls are answered in between. Cancelled, it ends at once."""
+        clock = asyncio.get_running_loop().time
+        began, status = clock(), None
+        while True:
+            try:
+                status = await asyncio.wait_for(read(job_id), max(0.1, began + wait_s - clock()))
+            except asyncio.TimeoutError:
+                if status is None:
+                    raise ToolError(f"All-Well was busy with another call for {wait_s:g} s, so nothing is known of this job "
+                                    "yet. It goes on by itself. Ask again.") from None
+            waited, (state, short) = clock() - began, self._to_act_on(status)
+            before, short_before = self._told.get(job_id, ("", 0))
+            # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
+            if state not in ("", "stopping"):
+                why = "The job has ended."
+            elif status.get("server_notices"):
+                why = "All-Well was started again: see server_notices. The job is not affected."
+            elif state != before or short >= max(1, 2 * short_before):
+                why = "Something changed: see state, and attention under progress."
+            elif waited >= wait_s:
+                why = f"The {wait_s:g} s are over and the job is still going. Call again to go on waiting."
+            else:
+                progress = status.get("progress") or {}
+                await ctx.report_progress(waited, wait_s, progress.get("stage"))
+                await asyncio.sleep(min(LOOK_EVERY_S, max(0.0, began + wait_s - clock())))
+                continue
+            return {**status, "waited_s": round(waited), "answered_because": why}
+
+
+class _QuestionsAsked:
+    """The questions asked about work that can follow a job, so that an answer is not lost to a change that is not of the work.
+
+    On a client of the newer protocol the question is worked out once more when the person has answered, and their answer
+    counts only if it is word for word the one they saw. A job that ends meanwhile puts notes about its images in place of the
+    note that it is running, and the number of them where it was not known. Where all else is the same they approved this
+    work, and a run's start answers with the notes. The plan's id covers what the question does not say. A call of its own is always asked afresh."""
+
+    def __init__(self) -> None:
+        #: By plan: the facts of the question last asked, the question as the plan gave it, and as it was shown.
+        self._asked: dict[str, tuple[str, str, str]] = {}
+
+    @staticmethod
+    def _but_for_the_job(plan: dict) -> dict:
+        """*plan* without what the end of the job it follows changes."""
+        plan = {**plan, "warnings": []}
+        if plan.get("after_jobs"):
+            plan["sources"] = [{**source, "made_by_job": None} for source in plan["sources"]]
+            plan["would_write"] = {**plan["would_write"], "images": None, "about_bytes": None}
+        return plan
+
+    def question(self, form: Callable, plan_id: str, plan: dict, *, answering: bool) -> str:
+        facts, question = form(self._but_for_the_job(plan)), form(plan)
+        shown = question
+        if answering and plan_id in self._asked:
+            facts_before, question_before, shown_before = self._asked[plan_id]
+            if question == question_before or facts == facts_before and (plan.get("after_job") or plan.get("after_jobs")):
+                question, shown = question_before, shown_before
+            else:
+                shown = changed_question(question_before, question)
+        self._asked[plan_id] = facts, question, shown
+        return shown
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
@@ -566,10 +664,18 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                 allowed.check_new(f"{params['destination']}/in")
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
-        answer = await worker.call(method, params)
+        # What only reads can be asked again of a new worker when the one it was sent to was just gone.
+        answer = await worker.call(method, params, again=tools[method].annotations.read_only_hint)
         if answer.error is not None:
             raise ToolError(" ".join([*answer.notices, explain(answer.error)])) from answer.error
         return {**answer.result, "server_notices": answer.notices} if answer.notices else answer.result
+
+    def within(folder: str) -> bool:
+        try:
+            allowed.check_new(folder)
+        except Refused:
+            return False
+        return True
 
     def within_the_allowed(answer: dict) -> dict:
         """*answer*, unless the images or the results it is about lie outside: either folder can be a link, or a sibling."""
@@ -684,6 +790,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
                                                           "such as a dose, as open_dataset lists it.")] = None,
         dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours, in place of timepoints_h.")] = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw one figure from the open dataset, as All-Well draws it, and return the picture with its numbers.
 
@@ -694,7 +801,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
-                             variable=variable, dpi=dpi)
+                             variable=variable, dpi=dpi, timepoint_h=timepoint_h)
 
     @tool
     async def compare_groups(
@@ -787,11 +894,13 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         control: Annotated[str, Field(description="The name of the group that is the control. Ask the person if they have "
                                                   "not said; never guess it.")],
         metric: Metric,
+        direction: Annotated[Literal["higher", "lower"], Field(
+            description="Whether a responding nanowell has a higher or a lower value than the control's. Ask the person if they "
+                        "have not said: only this direction is tested, and a response in the other goes unnoticed. Cells "
+                        "that are killed lower a cell count.")],
         channel: NanowellChannel = None,
         timepoint_h: At = None,
         first_timepoint_h: First = None,
-        direction: Annotated[Literal["higher", "lower"], Field(
-            description="Whether a responding nanowell has a higher or a lower value than the control's.")] = "higher",
         donor: Annotated[str | None, Field(description='The sample variable that says which donor a well is from, or "none" '
                                                        "for no split. Left out: the variable named Donor, if there is one.")
                          ] = None,
@@ -804,7 +913,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         "cannot be decided with these wells" is neither a yes nor a no: there are too few wells, whatever the p-value.
         So is "too few wells to detect rare responders": nothing was found, and these wells could not have shown it.
         "treatments" holds the counts past the cutoff per well, p, q, the p from relabeling the wells with the lowest it
-        could be, the supporting tests and the caveats. The figure comes as several pictures, and save_plot
+        could be, the supporting tests and the caveats. "direction_is" says which direction was tested and that the other was
+        not: report it beside the verdict. The figure comes as several pictures, and save_plot
         keeps them as one figure by its "figure_id". "nanowells_past_cutoff" names each nanowell counted past the cutoff:
         look at the furthest with nanowell_image before you call them responders. Needs an open nanowell dataset.
         """
@@ -850,9 +960,35 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """Say whether test_nanowells could detect anything with these numbers of wells, before running it.
 
         One treatment needs about 4 control and 3 treated wells. When "possible" is false the test can still be run and its
-        figures drawn, but it cannot find responders however many there are: tell the person first. Needs no open dataset.
+        figures drawn, but it cannot find responders however many there are: tell the person first. needs_an_answer holds what
+        only the person can say before the test: put it to them unless they have said. Needs no open dataset.
         """
         return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
+
+    job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
+    _add_the_queue_recipes_and_watches(tool, ask, said, within, within_the_allowed, allowed, job)
+    _add_plate_map_and_what_is_saved(tool, ask, said)
+    return tools
+
+
+def must_be_able_to_ask(ctx: Context, by_hand: str) -> None:
+    if not can_ask(ctx):
+        raise ToolError(
+            "Nothing was started. This needs the person's approval, and this client has no way to ask them (it does "
+            f"not support MCP elicitation). Use a client that does, or ask the person to {by_hand}. Telling this tool "
+            "that they agreed does not help.")
+
+
+def must_be_approved(approval: ElicitationResult, answer: str, what: str) -> None:
+    if not (isinstance(approval, AcceptedElicitation) and getattr(approval.data, answer)):
+        raise ToolError(f"Nothing was started: the person did not approve this {what}. Ask them what they want "
+                        "changed before you try again.")
+
+
+def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within: Callable, within_the_allowed: Callable,
+                          allowed: Allowed) -> Callable:
+    """The tools that plan a conversion, a change of datasets or a run, start it once it is approved, and follow it. Answers
+    with what reads a job's status, for the tools about its place in the queue."""
 
     @tool
     async def plan_conversion(source: Source, destination: Destination,
@@ -869,18 +1005,6 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return said(await ask("plan_conversion", source=source, destination=destination,
                               settings=settings.model_dump()))
-
-    def must_be_able_to_ask(ctx: Context, by_hand: str) -> None:
-        if not can_ask(ctx):
-            raise ToolError(
-                "Nothing was started. This needs the person's approval, and this client has no way to ask them (it does "
-                f"not support MCP elicitation). Use a client that does, or ask the person to {by_hand}. Telling this tool "
-                "that they agreed does not help.")
-
-    def must_be_approved(approval: ElicitationResult, answer: str, what: str) -> None:
-        if not (isinstance(approval, AcceptedElicitation) and getattr(approval.data, answer)):
-            raise ToolError(f"Nothing was started: the person did not approve this {what}. Ask them what they want "
-                            "changed before you try again.")
 
     async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
                              settings: ConversionSettings) -> Elicit[Approval]:
@@ -1005,10 +1129,12 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return said(await ask_of_change("plan_repair", path=path))
 
+    jobs_told, questions = _JobsTold(), _QuestionsAsked()
+
     async def ask_about_the_change(ctx: Context, plan_id: str) -> Elicit[ChangeApproval]:
         must_be_able_to_ask(ctx, "do it in All-Well themselves, on its Datasets pane")
         plan = await ask_of_change("start_dataset_change", plan_id=plan_id, approved=False)
-        return Elicit(change_question(plan), ChangeApproval)
+        return Elicit(questions.question(change_question, plan_id, plan, answering=bool(ctx.input_responses)), ChangeApproval)
 
     async def start_dataset_change(
         plan_id: Annotated[str, Field(description=(
@@ -1027,6 +1153,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     start_dataset_change.__annotations__["approval"] = Annotated[
         ElicitationResult[ChangeApproval], Resolve(ask_about_the_change)]
     tool(start_dataset_change, STARTS_WRITING)
+
+
 
     async def job(job_id: str) -> dict:
         """The job's status, if it writes in a folder this server may use. Another server's jobs are listed with ours."""
@@ -1072,7 +1200,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
         plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
                                 settings=settings.model_dump(), replace=replace, approved=False)
-        return Elicit(run_question(plan), RunApproval)
+        return Elicit(questions.question(run_question, plan_id, plan, answering=bool(ctx.input_responses)), RunApproval)
 
     async def start_run(
         plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
@@ -1084,8 +1212,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
         wells and every well whose results would be replaced. Only that answer counts: telling this tool that they agreed
         is not approval. It is refused if anything is no longer what was planned, and if a saved connection needs the
-        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status.
-        Raw images are only read.
+        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
+        under warnings what is to be noted about the plate, which can be more than the person was shown. Raw images are only
+        read.
         """
         must_be_approved(approval, "run", "run")
         return said(await ask("start_run", plan_id=plan_id, path=path, after_job=after_job, settings=settings.model_dump(),
@@ -1095,17 +1224,33 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     tool(start_run, STARTS_WRITING)
 
     @tool
-    async def job_status(job_id: JobId) -> Annotated[CallToolResult, Answer]:
-        """Say how a job is going: its state, how much is done, and the last lines of its log.
+    async def job_status(
+        ctx: Context,
+        job_id: Annotated[str | None, Field(description="The job_id the tool that started the job answered with. Left out: "
+                                                        "every job is listed, newest first.")] = None,
+        wait_s: Annotated[float, Field(
+            ge=0, le=LONGEST_WAIT_S,
+            description="Wait up to this many seconds for the job to end or for something to act on, and answer then. Use "
+                        "110 to follow a job, or 50 if your client ended a call for taking too long: that did not touch the "
+                        "job. 0 answers at once.")] = 0,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Say how a job is going: its state, how much is done, and the last lines of its log. With wait_s it waits first.
 
         "done" comes with the result, which names the folder to use next and states under "shortfall" anything that is
         missing; tell the person about a shortfall. "partial" is an analysis that measured less than it was asked to:
         its result names partial_wells and failed_wells and counts the error records, which run_errors explains. "failed"
         comes with the error. "died" means the job's process ended
-        without saying how it went. For any of those that did not finish, what_next says how to go on. A long job takes
-        minutes to hours, so wait between calls.
+        without saying how it went. For any of those that did not finish, what_next says how to go on. While a run goes on,
+        attention under progress names wells that failed or came out short; tell the person, who may want it stopped.
         """
-        return said(await job(job_id))
+        if job_id is None:
+            if wait_s:
+                raise ToolError("wait_s needs the job_id of the job to wait for.")
+            answer = await ask("job_status", job_id=None)
+            return said({**answer, "jobs": [j for j in answer["jobs"] if within(j["folder"])]})
+        status = await (jobs_told.follow(ctx, job, job_id, wait_s) if wait_s else job(job_id))
+        jobs_told.note(job_id, status)
+        return said(status)
 
     async def stop_job(
         job_id: JobId,
@@ -1119,31 +1264,31 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         when the person wants it stopped.
         """
         await job(job_id)
-        return said(await ask("stop_job", job_id=job_id, force=force))
+        status = await ask("stop_job", job_id=job_id, force=force)
+        jobs_told.note(job_id, status)
+        return said(status)
 
     tool(stop_job, STOPS_WORK)
 
-    # ── the queue, recipes and Watch folder ──
+    return job
 
-    def within(folders: list[str]) -> None:
+
+def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Callable, within: Callable,
+                                       within_the_allowed: Callable, allowed: Allowed, job: Callable) -> None:
+    """The tools for the order of the agent's jobs, for chains of steps that are kept, and for work that starts by itself."""
+
+    def refuse_outside(folders: list[str]) -> None:
         try:
             for folder in folders:
                 allowed.check_new(folder)
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
 
-    def may_use(folders: list[str]) -> bool:
-        try:
-            within(folders)
-        except ToolError:
-            return False
-        return True
-
     def only_ours(answer: dict) -> dict:
         """The list without what lies in folders this server may not use, and how much was left out."""
         persons = answer["persons_queue"]
-        kept = {**answer, "persons_queue": {**persons, "jobs": [j for j in persons["jobs"] if may_use([*j["reads"], *j["writes"]])]},
-                **{key: [j for j in answer[key] if may_use([j["folder"]])] for key in ("jobs", "ended")}}
+        kept = {**answer, "persons_queue": {**persons, "jobs": [j for j in persons["jobs"] if all(map(within, [*j["reads"], *j["writes"]]))]},
+                **{key: [j for j in answer[key] if within(j["folder"])] for key in ("jobs", "ended")}}
         hidden = sum(len(answer[key]) - len(kept[key]) for key in ("jobs", "ended"))
         kept["not_shown"] = {"jobs": hidden, "persons_jobs": len(persons["jobs"]) - len(kept["persons_queue"]["jobs"]),
                              "why": "They are about folders this server may not use."}
@@ -1191,7 +1336,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         "fixed_paths" are places it uses whatever it is applied to.
         """
         answer = await ask("read_recipe", name=name)
-        if not may_use(answer["fixed_paths"]):
+        if not all(map(within, answer["fixed_paths"])):
             raise ToolError(f"The recipe {name} names folders that this server may not use. Only the person can allow them.")
         return said(answer)
 
@@ -1219,7 +1364,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             dest = answer["destination"]["path"]
             folders = ([answer["source"]["path"], dest, f"{dest}/in"] if method == "plan_conversion" else
                        [*answer["folders"]["reads"], *answer["folders"]["writes"]])
-            within(folders)
+            refuse_outside(folders)
         return plan
     @tool
     async def plan_recipe(
@@ -1257,7 +1402,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     async def ask_of_watch(method: str, **params) -> dict:
         answer = await ask(method, **params)
-        within([*answer["folders"]["reads"], *answer["folders"]["writes"]])
+        refuse_outside([*answer["folders"]["reads"], *answer["folders"]["writes"]])
         return answer
 
     @tool
@@ -1285,8 +1430,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         Otherwise plan_id is what start_watch takes. A watch works once.
         """
         if destination is not None:
-            within([destination, f"{destination}/in"])
-        within([folder])
+            refuse_outside([destination, f"{destination}/in"])
+        refuse_outside([folder])
         return said(await ask_of_watch(
             "plan_watch", folder=folder, recipe=recipe, convert=convert.model_dump(), run_on=run_on,
             analyse=None if analyse is None else analyse.model_dump(), quiet_minutes=quiet_minutes,
@@ -1313,6 +1458,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(ask_about_the_watch)]
     tool(start_watch, STARTS_WRITING)
 
+def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callable) -> None:
+    """The tools that read a plate map, and those that write a report or change what the open dataset has saved."""
+
     @tool
     async def read_plate_map(
         path: Annotated[str, Field(description="The absolute path of the plate map file: an Excel workbook (.xlsx), or "
@@ -1326,6 +1474,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         decimal_mark: Annotated[Literal[".", ","] | None, Field(
             description="What the person said a comma in a number such as 1,000 is: \",\" for the decimal mark, \".\" for "
                         "a separator of thousands. Only when an earlier call asked for it.")] = None,
+        rename: Annotated[list[RenameGroup], Field(
+            description="Variables to give another name, by the names an earlier answer gave: for when the person says "
+                        "what one is.")] = [],
     ) -> Annotated[CallToolResult, Answer]:
         """Read a plate map file: what each well was given, and the replicate groups that would follow. Saves nothing.
 
@@ -1336,7 +1487,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         zero. "likely_controls" is a guess from the names, so ask which group is the control. A refusal names the cells in
         question: ask the person rather than choose.
         """
-        return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark))
+        return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark,
+                              rename=[r.model_dump() for r in rename]))
 
     async def ask_before_replacing(ctx: Context, destination: str, plots: list[str], title: str,
                                    replace: bool) -> Elicit[ReplaceReport] | None:
@@ -1436,8 +1588,6 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("remove_saved_plot", plot_id=plot_id))
 
     tool(remove_saved_plot, CHANGES_SAVED)
-
-    return tools
 
 
 def check_plate(path: Annotated[str, Field(description="The dataset folder.")]) -> str:

@@ -370,10 +370,11 @@ def test_renaming_a_group_keeps_an_unresolvable_control():
 
 def test_renaming_onto_an_existing_key_keeps_the_renamed_entry():
     """The live pairing wins the collision, not the dormant one it lands on."""
-    from review.core.plot_state import PlotState
-    plot = PlotState()
+    from review.persistence import group_rename
+    ctx = _two_set_app()._ctx
+    plot = ctx.state.plot
     plot.fc_control_map = {"A": _SET("CTRL_A"), "B": _SET("CTRL_B")}
-    assert plot.rename_member("A", "B") is True
+    assert group_rename.follow(ctx, {"A": "B"}) == ["view_state"]
     assert plot.fc_control_map == {"B": _SET("CTRL_A")}
 
 

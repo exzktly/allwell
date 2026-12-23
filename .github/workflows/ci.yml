@@ -411,7 +411,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-            if grep -qE '^(agent/|allwell_agent\.py|analyze/agent_|review/features/agent/|review/features/[a-z_]+/_agent_|datasets/.*agent|requirements-agent\.txt|scripts/agent_|tests/.*agent|tests/_mcp_client|tests/_nanowell_czi|tests/_standin_remote|\.github/workflows/ci\.yml)' <<< "$changed"; then
+            if grep -qE '^(agent/|allwell_agent\.py|analyze/agent_|review/features/agent/|review/features/[a-z_]+/_agent_|datasets/.*agent|requirements-agent\.txt|scripts/agent_|scripts/build_mcpb|all_well_launcher\.py|tests/fixtures/mcpb|tests/_installed_app|tests/.*agent|tests/_mcp_client|tests/_nanowell_czi|tests/_standin_remote|\.github/workflows/ci\.yml)' <<< "$changed"; then
               echo "run=true" >> "$GITHUB_OUTPUT"
             else
               echo "run=false" >> "$GITHUB_OUTPUT"
@@ -431,7 +431,7 @@ jobs:
         if: steps.agent.outputs.run == 'true'
         run: |
           "$RUNNER_TEMP/agent/bin/python" -c "import mcp"
-          "$RUNNER_TEMP/agent/bin/python" -m pytest --noconftest -p no:cacheprovider -q tests/test_agent_mcp_server.py
+          "$RUNNER_TEMP/agent/bin/python" -m pytest --noconftest -p no:cacheprovider -q tests/test_agent_mcp_server.py tests/test_agent_mcpb.py
       - name: The server with the real worker, and the whole workflow
         if: steps.agent.outputs.run == 'true'
         env:

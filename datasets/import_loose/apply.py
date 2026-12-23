@@ -10,7 +10,9 @@ Two modes, one code path each:
   parallel — each one is an independent file with its own `atomic_zip`
   handle and no shared state, the same disjoint-ownership shape
   `pipeline.ome_explode.explode_ome_tiff` uses for its own per-well thread
-  pool.
+  pool. A marker in the destination says the run is not finished
+  (:mod:`~datasets.import_loose.resume`); a run stopped midway is finished by
+  starting it again.
 * **In-place** (opt-in, destructive) — shells out through
   :func:`datasets.import_loose.zipper.run_zipper` (which invokes
   ``pipeline/well_plate_zipper.py`` as a subprocess). ``run_zipper`` produces
@@ -59,7 +61,9 @@ from util.z_words import planes_phrase
 from util.zip_write import atomic_zip, replace_folder_with_archive
 from datasets.core.concurrency import pick_workers
 from datasets.core.containers import WellFraction
+from datasets.core.convert_marker import converted_wells
 from datasets.core.dataset_paths import DatasetPaths, destination_has_content
+from datasets.import_loose import resume
 from datasets.import_loose.import_loose_compute import (
     existing_well_folders,
     group_files_by_well_counting,
@@ -257,7 +261,8 @@ def convert_to_new_destination(
     report = progress or _null_progress
     report_fraction = sub_progress or _null_sub_progress
 
-    _check_new_destination(dest_root)
+    if not resume.interrupted(dest_root):
+        _check_new_destination(dest_root)
 
     by_well, unreadable = group_files_by_well_counting(
         search_dir, filename_schema=filename_schema, filename_sep=filename_sep,
@@ -272,6 +277,18 @@ def convert_to_new_destination(
             "No files matched the filename schema — check the schema and "
             "separator against the actual filenames."
         )
+
+    # An archive is there only once it is whole, so a run that stopped is finished by writing the others: but only the
+    # same run, as another schema or a replaced image gives archives of the same names with something else in them.
+    this_run = resume.signature(search_dir, filename_schema, filename_sep, by_well)
+    problem = resume.refusal(dest_root, this_run)
+    if problem:
+        raise ValueError(f"{dest_root}: {problem}")
+    kept: list[str] = []
+    if resume.state(dest_root, this_run).resumable:
+        kept = [well for well in converted_wells(dest_root) if well in by_well]
+    else:
+        _check_new_destination(dest_root)
 
     dest_in = Path(dest_root) / "in"
     dest_in.mkdir(parents=True, exist_ok=True)
@@ -295,8 +312,8 @@ def convert_to_new_destination(
         lacking = missing_planes(merged, schema, filename_sep)
         emit(_NO_Z_STEP)
 
+    resume.begin(dest_root, this_run)
     callback_lock = threading.Lock()
-    short_logged: list[str] = []
 
     def _write_well(well: str) -> None:
         if cancelled():
@@ -319,7 +336,6 @@ def convert_to_new_destination(
             for member, files in groups:
                 if stacking and member in lacking:
                     with callback_lock:
-                        short_logged.append(member)
                         emit(f"  {_short_label(member, files, schema, filename_sep)}: "
                              f"{len(files)} of {planes_phrase(len(files) + len(lacking[member]))}\n")
                 if stacking:
@@ -332,17 +348,20 @@ def convert_to_new_destination(
         with callback_lock:
             report(well, "done")
 
-    wells = sorted(by_well)
-    written_wells = 0
+    for well in kept:
+        emit(f"  {well}: already converted by the interrupted run, kept")
+        report(well, "done")
+    wells = [well for well in sorted(by_well) if well not in kept]
     with ThreadPoolExecutor(max_workers=pick_workers(workers, len(wells))) as ex:
         futures = [ex.submit(_write_well, well) for well in wells]
         for fut in as_completed(futures):
             fut.result()  # re-raises the first well's exception, incl. Cancelled
-            written_wells += 1
+    resume.finish(dest_root)
 
-    summary = f"Wrote {written_wells} well(s) into {dest_in}."
+    carried_on = f" ({len(kept)} kept from an interrupted run)" if kept else ""
+    summary = f"Wrote {len(by_well)} well(s){carried_on} into {dest_in}."
     if stacking:
-        summary += _stacking_summary(schema, len(short_logged), base)
+        summary += _stacking_summary(schema, len(lacking), base)
     return summary
 
 

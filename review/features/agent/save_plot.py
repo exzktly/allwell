@@ -16,6 +16,7 @@ One block of ``persistence.json`` is written, ``saved_plots``, as the file has i
 
 from __future__ import annotations
 
+from agent import open_windows
 from agent.protocol import Refused, RemoveSavedPlot, SavePlot
 from review.core.lazy import lazy, lazy_names
 from review.persistence import _doc
@@ -29,8 +30,6 @@ _store, _record = lazy_names("review.features.saved_plots.state", "get_store", "
 
 BLOCK = "saved_plots"
 AGENT = "agent"
-OTHER_WINDOW = ("An All-Well window that has this dataset open shows this only once the dataset is opened again, and the next "
-                "setting changed in it writes its own list of saved plots over this one.")
 
 
 def save_plot(ctx, params: SavePlot) -> dict:
@@ -39,6 +38,8 @@ def save_plot(ctx, params: SavePlot) -> dict:
         raise Refused("A saved plot needs a title: it is what the person sees it by.")
     figure = _figures.find(ctx, params.figure_id)
     _need_a_gallery(ctx)
+    # Before the replay, which takes seconds, and again when it is written.
+    open_windows.refuse_if_open(ctx.state.dataset.data_dir)
     was = _section(ctx)
     why_a_picture = _why_not_redrawn(ctx, figure)
     as_picture = bool(why_a_picture)
@@ -60,7 +61,7 @@ def save_plot(ctx, params: SavePlot) -> dict:
     return {"plot_id": record.id, "title": title, "kind": figure.tab, "description": figure.caption,
             "saved_as": "picture" if as_picture else "plot", "saved_as_picture_because": why_a_picture,
             "files": [str(p) for p in (store.image_path(ctx, record), store.vector_path(ctx, record)) if p is not None],
-            "note": OTHER_WINDOW}
+            "note": open_windows.SAVED}
 
 
 def remove_saved_plot(ctx, params: RemoveSavedPlot) -> dict:
@@ -78,7 +79,7 @@ def remove_saved_plot(ctx, params: RemoveSavedPlot) -> dict:
     _write(ctx, was, [entry for entry in was or [] if not (isinstance(entry, dict) and entry.get("id") == record.id)])
     store._discard_files(ctx, record)
     store.records.remove(record)
-    return {"plot_id": record.id, "title": record.title, "removed": True, "note": OTHER_WINDOW}
+    return {"plot_id": record.id, "title": record.title, "removed": True, "note": open_windows.SAVED}
 
 
 def _need_a_gallery(ctx) -> None:
@@ -108,6 +109,7 @@ def _section(ctx) -> list | None:
 
 
 def _write(ctx, was: list | None, section: list) -> None:
+    open_windows.refuse_if_open(ctx.state.dataset.data_dir)
     path = _doc.path_for(ctx.state)
     new = {BLOCK: section}
     if not path.exists():

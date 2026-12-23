@@ -1830,6 +1830,7 @@ allwell/
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
 │   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
+│   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
@@ -2242,6 +2243,8 @@ allwell/
 │   │                              presentation, the rail's section, the phone strip's toggles); Qt-free
 │   ├── process.py              ← owner.pid and pid_alive(): whether the process that
 │   │                              made one of the app's working folders still runs
+│   ├── open_datasets.py        ← which dataset each running window of this person has open, recorded by the
+│   │                              window for another process to ask (§5.2, *An agent beside an open window*); Qt-free
 │   ├── local_storage.py        ← the app's own files on this machine, as the areas the
 │   │                              storage dialog offers: listed, measured, cleared (Qt-free;
 │   │                              its dialog is ui/local_storage_view.py)
@@ -5255,9 +5258,8 @@ check that its record still draws it. A request of another kind that draws hands
 file: it flushes the pending saves first, so that they meet the suspension, lets that one file through
 (`_io.writes_allowed`), and writes with `_io.update_json_atomic`. Every other key is kept as the file has it. The caller
 passes what it read of each block, and one that holds something else by now is `ChangedUnderneath`, which becomes a
-refusal. For groups and variables that is `SelectionState.blocks_read`, set by the two loaders. The other direction cannot
-be seen: a window that has the same dataset open holds its own copy, shows nothing of the agent's until the dataset is
-opened again, and writes its copy over the agent's with the next change of that kind made in it. Every answer says so.
+refusal. For groups and variables that is `SelectionState.blocks_read`, set by the two loaders. The other direction, a window
+that would write its own copy over the agent's, is refused before anything is written (next section).
 
 **`agent.save_groups`** adds, replaces, removes and renames groups by name, removes variables, and takes a
 `PlateMapProposal` as `read_plate_map` answered it. A request is made whole or refused. Names mean the groups before the
@@ -5292,6 +5294,41 @@ a record that was refused are deleted.
 `tests/test_agent_save_groups.py` holds the groups against a person's file; `test_agent_save_plot_app.py` (slow lane)
 replays every kind, gated and not, under a busy saved view; `test_agent_saves_app.py` (slow lane) goes through the worker,
 a second worker and the report, whose pictures are the saved ones byte for byte.
+
+#### An agent beside an open window (`core/open_datasets.py`, `agent/open_windows.py`)
+
+A window keeps its own copy of a dataset's groups, saved plots and settings: it shows nothing another process saves until
+the dataset is opened again, and its next autosave of a block replaces what is there. So each window records what it has
+open, and the agent's side asks.
+
+**The record** is `open-datasets/<pid>-<random>.json` in the app's folder, never in the dataset: the process, its start
+time, the computer's name and the folders open. It counts only while `util.process_identity.still_running` says that the
+process is the one that wrote it, so a crash or a reused process number leaves nothing that misleads; the next window
+removes such a record if this computer wrote it. Folders are compared with `os.path.samefile`, so a link, another
+spelling and the root against its `out/` are one dataset; where one of them is not there, their resolved names are.
+
+- **Who writes it.** `DatasetState.window_record`, set by `AllWellApp` and by `review.runtime_app.main` and by nothing else
+  (`tests/test_open_datasets.py`). It is `None` in the worker, the headless report and a bare `ReviewApp`.
+- **When.** `load_controller._announce_opening` records the incoming dataset before anything of it is read, beside the
+  outgoing one, which the load still saves. After the load it is whatever is then open. The order matters: a save that sees
+  no window is one the window has yet to read. `closeEvent` removes the record after everything that could write has
+  stopped. What remains is the moment between a save's check and its write.
+- **A record that cannot be written** is logged at WARNING and stops nothing.
+- **The worker reads the person's records**, not a folder of its own: `use_own_state_folder` passes the place on in
+  `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
+
+**What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
+that means or what could not be seen. `save_groups`, `save_plot` and `remove_saved_plot` are refused, right before the
+write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion` and
+`start_conversion` add a warning, which the approval shows as a note, and go on, as the app lets a person run on the
+dataset they have open. It is no part of a plan's id, so closing the window does not void a plan.
+
+**Not seen:** a window on another computer or of another user, one whose record failed, and one started with another
+`ALLWELL_STATE_DIR` than the server. A home folder shared by several computers brings their records together, but a process
+of another computer cannot be looked for, so those do not count.
+
+`tests/test_open_datasets.py` holds the records and the load; `tests/test_agent_beside_a_window_app.py` (slow lane) runs the
+real window (`tests/_app_window.py`) beside the real worker.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
@@ -8465,7 +8502,8 @@ two copies sharing one would each rebuild the other's), `tmp/`, where
 (`util.state_dir.gui_temp_dir`), the run scratch and the CZI scan cache
 (below), and the user's records: `settings.ini` (`core.app_settings`),
 `remotes.toml` (`services.remote_config.default_config_path`, unless
-`ALLWELL_REMOTES` points elsewhere), `job_queue.json`
+`ALLWELL_REMOTES` points elsewhere), `open-datasets/`, a record per running window
+of the dataset it has open (`core.open_datasets`), `job_queue.json`
 (`services.job_queue.queue_path`), `run_index.json`
 (`services.run_journal.index_path`), `suspended_runs.json`
 (`services.suspend_record.record_path`) and `analyze_presets.json`

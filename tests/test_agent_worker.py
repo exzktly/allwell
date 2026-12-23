@@ -236,6 +236,7 @@ def test_nothing_printed_reaches_a_reply_and_no_child_takes_a_request(tmp_path):
 
 # ── the machine it runs on ───────────────────────────────────────────────────
 def test_it_keeps_its_own_state_folder_with_the_persons_settings(tmp_path, monkeypatch):
+    from core.open_datasets import records_dir
     from util.state_dir import gui_state_dir, on_the_desktop
 
     shared = tmp_path / "state"
@@ -243,9 +244,11 @@ def test_it_keeps_its_own_state_folder_with_the_persons_settings(tmp_path, monke
     (shared / "settings.ini").write_text("[ui]\npalette=light\n")
     monkeypatch.setenv("ALLWELL_STATE_DIR", str(shared))
     monkeypatch.setenv("ALLWELL_DESKTOP", "")
+    monkeypatch.setenv("ALLWELL_OPEN_DATASETS_DIR", "")
     A.use_own_state_folder()
     assert on_the_desktop(), "the pipeline's caches would go to the folder a remote host uses"
     assert gui_state_dir() == shared / "agent"
+    assert records_dir() == shared / "open-datasets", "no window would be seen"
     assert (shared / "agent" / "settings.ini").read_text() == "[ui]\npalette=light\n"
 
 

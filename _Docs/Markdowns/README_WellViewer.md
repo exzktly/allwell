@@ -10951,8 +10951,10 @@ tab's Edit menu, which is the same action as the Curation checkbox above.
 The **storage** button (the hard-drive icon, to the left of Help, in every mode)
 shows how much room the app's own files take and clears them. Everything the
 app keeps on this computer outside your dataset folders is in one folder — its
-logs and caches, an Analyze run's scratch, the CZI scan cache, and your
-settings, remote hosts, job queue and suspended runs:
+logs and caches, an Analyze run's scratch, the CZI scan cache, your
+settings, remote hosts, job queue and suspended runs, and, while a window is
+open, a note of which dataset it has (an AI agent on this computer reads it, so
+as not to save over your work):
 
 - **Windows:** `%LOCALAPPDATA%\allwell` — usually
   `C:\Users\<you>\AppData\Local\allwell`.

@@ -14,7 +14,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent import open_windows
 from agent.protocol import Group, PlateMapProposal, Refused, SavedDefinitions, SaveGroups, jsonable, read_params
+from core.open_datasets import WindowRecord
 from review.core.app_state import AppState
 from review.features.agent.save_groups import save_groups
 from review.persistence import _io, sample_definitions, sample_variables
@@ -329,6 +331,27 @@ def test_a_change_made_by_another_program_is_not_written_over(plate, block):
     with pytest.raises(Refused, match="changed by another program since it was opened here, so nothing was saved"):
         _ask(ctx, remove=["Mine"])
     assert _files(plate) == files
+
+
+def test_nothing_is_saved_while_a_window_has_the_dataset_open(plate, tmp_path):
+    ctx, window, files = _ctx(plate), WindowRecord(), _files(plate)
+    assert open_windows.seen(plate) == {"open": False, "note": open_windows.NOT_OPEN}
+    # Opened since the dataset was described, by another name.
+    (tmp_path / "link").symlink_to(plate)
+    window.holds(tmp_path / "link")
+    assert open_windows.seen(plate) == {"open": True, "note": open_windows.OPEN}
+    for params in ({"remove": ["Mine"]}, {"restore": {
+            "dataset": str(plate), "groups": None, "current_group_id": None, "variables": None}}):
+        with pytest.raises(Refused) as refused:
+            _ask(ctx, **params)
+        assert str(refused.value) == open_windows.REFUSED and _files(plate) == files
+    # Another window's own dataset is no reason, and neither is one that was closed.
+    window.holds(tmp_path)
+    assert _ask(ctx, remove=["Mine"])["note"] == open_windows.SAVED
+    window.holds(plate)
+    window.close()
+    _ask(ctx, remove=["Ctrl"])
+    assert _names(plate) == []
 
 
 def test_another_block_written_by_another_program_is_kept(plate):

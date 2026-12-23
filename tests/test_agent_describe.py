@@ -47,6 +47,20 @@ def test_a_dataset_nobody_configured_says_it_has_none_of_each(ctx, mini_dataset)
                               {"channel": "dapi", "on_above": None, "app_starts_at": 0.0}]
 
 
+def test_a_window_with_the_dataset_open_is_told(ctx, mini_dataset, tmp_path):
+    from core.open_datasets import WindowRecord
+
+    window = WindowRecord()
+    got = describe(ctx)["open_in_a_window"]
+    assert got["open"] is False and "another computer" in got["note"]
+    window.holds(tmp_path)
+    assert describe(ctx)["open_in_a_window"] == got
+    window.holds(mini_dataset)
+    got = describe(ctx)["open_in_a_window"]
+    window.close()
+    assert got["open"] is True and "are refused until" in got["note"]
+
+
 def test_channels_carry_the_metrics_their_tables_hold(ctx):
     ctx.state.channel.ratio_metrics = [RatioMetric("G/R", "gfp", "mean_intensity", "mcherry", "mean_intensity")]
     ctx.state.channel.shape_features = ["shape_area"]

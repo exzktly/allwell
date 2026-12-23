@@ -32,8 +32,10 @@ INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
 save_plot and remove_saved_plot change what All-Well has saved with the open dataset: its groups and sample variables, and
-its list of saved plots. start_conversion and start_run write files, and only after the person has approved it in their own
-client. No tool writes over raw image files, and none changes a dataset's gates or cutoffs.
+its list of saved plots. They are refused while an All-Well window on this computer has the dataset open
+("open_in_a_window" in open_dataset's answer): ask the person to close or switch it there. start_conversion
+and start_run write files, and only after the person has approved it in their own client. No tool writes over raw image
+files, and none changes a dataset's gates or cutoffs.
 
 To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
 those names work elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
@@ -449,7 +451,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     @tool
     async def describe_dataset() -> Annotated[CallToolResult, Answer]:
-        """List again what the open dataset contains: the same answer open_dataset gave.
+        """List again what the open dataset contains, as open_dataset did, and whether a window has it open now.
 
         Use it to look up a well, channel, timepoint or group name. Needs an open dataset.
         """

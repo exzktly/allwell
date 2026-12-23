@@ -46,6 +46,7 @@ __all__ = [
     "FIELD_STATUSES",
     "LabelFrame",
     "RECORD_FORMAT_VERSION",
+    "RELINKED_KEY",
     "TILE_MAX_CELLS",
     "TRACKS_DIR",
     "LINK_COLUMNS",
@@ -93,8 +94,8 @@ __all__ = [
 EDGE_MARGIN_PX = 15
 
 # The record's format; a reader refuses a newer one by name (``TrackFormatTooNew``) rather than misread it.
-# Format 2 carries ``provenance["z"]`` (the Z handling the raw frames were read under) and, per field, ``z_planes``
-# and ``plane_index_by_timepoint``. The launcher's record for an untracked well has no ``z``: a missing ``z`` reads as
+# Format 2 added ``provenance["z"]`` (the Z handling the raw frames were read under) and, per field, ``z_planes``
+# and ``plane_index_by_timepoint``. A format-1 record has none of them: read them with ``.get``, a missing ``z`` as
 # "no handling" and a missing ``z_planes`` as "not recorded", never as 1.
 RECORD_FORMAT_VERSION = 2
 
@@ -918,6 +919,8 @@ def describe_columns() -> dict[str, dict[str, dict[str, str]]]:
     return {"links": links, "tracks": tracks}
 
 
+#: The record's one optional top-level key (see :func:`build_record`).
+RELINKED_KEY = "relinked_from_format"
 _RECORD_KEYS = ("format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields")
 _PROVENANCE_KEYS = (
     "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
@@ -950,13 +953,13 @@ def build_record(
     provenance: Mapping,
     parameters: Mapping,
     fields: Mapping[str, Mapping],
+    relinked_from_format: int | None = None,
 ) -> dict:
     """The well's record: one JSON-ready object holding what made the tracks and what every column means.
 
-    The record has exactly the top-level keys ``format_version``, ``well``, ``timepoints``, ``provenance``,
-    ``parameters``, ``columns`` and ``fields``. The one other shape is the record the tracking launcher writes for a
-    well it did not track (``pipeline/tracking_launch.py``): it adds ``not_tracked`` (``status`` and ``reason``) and
-    has empty ``provenance`` and no fields; :func:`build_record` never writes it.
+    *relinked_from_format* is the one optional key, ``relinked_from_format``: the format number of the earlier
+    record this run linked the well again because of (the record's format had changed), written only when given, so
+    that the Tracking page can say the well was linked again once. A reader tolerates its absence.
 
     Adds ``format_version`` and ``columns`` itself and checks the rest, raising :class:`TrackFormatError` naming
     the first missing or extra key of *provenance*, *parameters* or any field's entry, or a field status that is
@@ -979,6 +982,8 @@ def build_record(
         "columns": describe_columns(),
         "fields": {str(fov): dict(entry) for fov, entry in fields.items()},
     }
+    if relinked_from_format is not None:
+        record[RELINKED_KEY] = int(relinked_from_format)
     return record
 
 

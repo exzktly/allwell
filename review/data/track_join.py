@@ -71,11 +71,13 @@ def _listed(wells: Sequence[str]) -> str:
 
 def summary(
     stale: Sequence[str], unverified: Sequence[str], unreadable: Sequence[str], corrections: Sequence[str] = (),
+    relinked: Sequence[str] = (),
 ) -> str:
     """``"Tracks: "`` and one sentence per non-empty list, in the order stale, unverified, unreadable, corrections.
 
-    The lists are well labels, already sorted; each names at most five wells and then how many
-    more. Empty when all are empty.
+    The lists are well labels, already sorted; each names at most five wells and then how many more. *relinked* is
+    different: it holds one finished sentence per well (``"<well>: "`` and :func:`track_store.relink_note`, whose
+    counts are the well's own), added last. Empty when all are empty.
     """
     sentences = []
     if stale:
@@ -91,6 +93,7 @@ def summary(
         sentences.append(f"{len(unreadable)} well(s) have tracking files that cannot be read ({_listed(unreadable)}).")
     if corrections:
         sentences.append(f"{len(corrections)} well(s) have corrections that are not applied ({_listed(corrections)}).")
+    sentences.extend(relinked)
     return "Tracks: " + " ".join(sentences) if sentences else ""
 
 
@@ -214,7 +217,7 @@ def report_unreported(ctx) -> str:
     """
     dataset = ctx.state.dataset
     out_dir = Path(dataset.data_dir)
-    announced: dict[str, list[str]] = {"stale": [], "unverified": [], "unreadable": [], "corrections": []}
+    announced: dict[str, list[str]] = {"stale": [], "unverified": [], "unreadable": [], "corrections": [], "relinked": []}
     first = ""
     for lbl in sorted(dataset.well_paths or ()):
         line = track_store.take_unreported(out_dir, lbl)
@@ -223,10 +226,11 @@ def report_unreported(ctx) -> str:
         first = first or line
         tracks = load_for(ctx, lbl)
         for kind in track_store.problems(tracks):
-            announced[kind].append(lbl)
+            announced[kind].append(f"{lbl}: {track_store.relink_note(tracks)}" if kind == "relinked" else lbl)
     if not first:
         return ""
-    text = summary(announced["stale"], announced["unverified"], announced["unreadable"], announced["corrections"])
+    text = summary(announced["stale"], announced["unverified"], announced["unreadable"], announced["corrections"],
+                   announced["relinked"])
     ctx.notify.set_status(first)
     ctx.notify.toast(text, kind="warn", msec=9000)
     return text

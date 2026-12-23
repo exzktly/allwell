@@ -30,11 +30,13 @@ from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. start_conversion
-writes files, and only after the person has approved it in their own client. No tool writes over raw image files.
+per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
+save_plot and remove_saved_plot change what All-Well has saved with the open dataset: its groups and sample variables, and
+its list of saved plots. start_conversion writes files, and only after the person has approved it in their own client. No
+tool writes over raw image files, and none changes a dataset's gates or cutoffs.
 
-To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
-elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
+To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
+those names work elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a
@@ -52,6 +54,50 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+class RenameGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The group's name now.")
+    new_name: str = Field(description="The name it gets.")
+
+
+class PlateMapValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    number: float | None
+    wells: list[str]
+
+
+class PlateMapVariable(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    kind: Literal["text", "number"]
+    unit: str
+    values: list[PlateMapValue]
+
+
+class PlateMapProposal(BaseModel):
+    """The "proposal" of read_plate_map's answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    variables: list[PlateMapVariable]
+    groups: list[Group]
+
+
+class SavedDefinitions(BaseModel):
+    """The "before" of an earlier save_groups answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str
+    groups: list[dict[str, Any]] | None
+    current_group_id: str | None
+    variables: dict[str, Any] | None
 
 
 class ConversionSettings(BaseModel):
@@ -118,6 +164,9 @@ JobId = Annotated[str, Field(description="The job_id the tool that started the j
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
                                  open_world_hint=False)
 STOPS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+#: Changes what the person saved, which can be put back.
+CHANGES_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+ADDS_TO_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
@@ -298,7 +347,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
         "drawn" states what is in the picture, read back after drawing: the groups with their wells, the timepoints, the
         replicate unit, the gates and cutoffs, and the values with their spread and n. Take numbers from "drawn", never
-        by eye from the picture. A setting the figure does not use is refused, not ignored. Needs an open dataset.
+        by eye from the picture. A setting the figure does not use is refused, not ignored. "figure_id" is what save_plot
+        takes to keep the figure with the dataset. Needs an open dataset.
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
@@ -452,6 +502,65 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         question: ask the person rather than choose.
         """
         return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark))
+
+    async def save_groups(
+        add: Annotated[list[Group], Field(description="Groups to add. A well is in one group, so none of their wells may be "
+                                                      "in another.")] = [],
+        replace: Annotated[list[Group], Field(description="Saved groups, by name, that get these wells instead. Name, "
+                                                          "color and place in the list stay.")] = [],
+        remove: Annotated[list[str], Field(description="Names of saved groups to take away.")] = [],
+        rename: Annotated[list[RenameGroup], Field(description="Saved groups to give another name.")] = [],
+        remove_variables: Annotated[list[str], Field(description="Names of sample variables to take away, with the value "
+                                                                 "each well has.")] = [],
+        plate_map: Annotated[PlateMapProposal | None, Field(
+            description="The \"proposal\" of read_plate_map's answer, unchanged: its sample variables and groups are "
+                        "added.")] = None,
+        restore: Annotated[SavedDefinitions | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: puts the groups and variables back as they were. "
+                        "With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Change the groups and sample variables saved with the open dataset. All of a request is saved, or none of it.
+
+        This writes to the dataset, and the person sees the result in All-Well. Do it when they asked for groups; before
+        replacing, renaming or removing groups they made, tell them which. "changes" states what is different now, and
+        "before" what was there: keep it, since passing it back as restore undoes the change exactly. A map's wells that
+        the dataset does not have are left out of its groups and listed in "wells_only_in_map". "still_named_elsewhere"
+        lists other saved settings that use a name no group has any more. Results, gates and cutoffs are not touched.
+        """
+        return said(await ask("save_groups", add=[g.model_dump() for g in add], replace=[g.model_dump() for g in replace],
+                              remove=remove, rename=[r.model_dump() for r in rename], remove_variables=remove_variables,
+                              plate_map=plate_map.model_dump() if plate_map else None,
+                              restore=restore.model_dump() if restore else None))
+
+    tool(save_groups, CHANGES_SAVED)
+
+    async def save_plot(
+        figure_id: Annotated[str, Field(description="The figure_id of the answer that drew the figure. The last few are "
+                                                    "kept while the dataset stays open.")],
+        title: Annotated[str, Field(description="The title the person will see. Say what the figure shows: the channel, the "
+                                                "measure and what is compared.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Add a figure you drew to the open dataset's Saved Plots, where the person and All-Well's reports find it.
+
+        This writes to the dataset and replaces nothing. "description" is what All-Well writes under the figure, made from
+        what is in it. "saved_as" is "plot" when All-Well redraws the same figure from its settings, which was checked, and
+        "picture" when it cannot: then the picture is kept as drawn, and "saved_as_picture_because" gives the reason.
+        """
+        return said(await ask("save_plot", figure_id=figure_id, title=title))
+
+    tool(save_plot, ADDS_TO_SAVED)
+
+    async def remove_saved_plot(
+        plot_id: Annotated[str, Field(description="The plot_id save_plot answered with, or the id of one that "
+                                                  "open_dataset marks saved_by_agent.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Take a plot that an agent saved out of the open dataset's Saved Plots, with its pictures. It cannot be undone.
+
+        A plot the person saved is refused: only they can remove it, in All-Well.
+        """
+        return said(await ask("remove_saved_plot", plot_id=plot_id))
+
+    tool(remove_saved_plot, CHANGES_SAVED)
 
     return tools
 

@@ -28,6 +28,8 @@ pytest.importorskip("mcp", reason="the MCP server's own environment only (requir
 from mcp import Client, StdioServerParameters  # noqa: E402
 from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
+from agent import protocol  # noqa: E402
+from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
 from agent.mcp_server.server import INSTRUCTIONS, ConversionSettings, build_server, build_tools  # noqa: E402
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
@@ -39,7 +41,8 @@ REPO = Path(__file__).resolve().parents[1]
 FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
-CHANGES = {"start_conversion": (True, False), "stop_job": (False, True)}
+CHANGES = {"start_conversion": (True, False), "stop_job": (False, True), "save_groups": (True, False),
+           "save_plot": (False, False), "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -108,6 +111,14 @@ def test_one_tool_per_method_with_the_protocols_own_params():
         assert len(tool.description) > 80 and tool.output_schema["type"] == "object"
 
 
+def test_a_plate_maps_proposal_and_a_before_are_the_protocols():
+    for ours, theirs in ((server.PlateMapProposal, protocol.PlateMapProposal), (server.RenameGroup, protocol.RenameGroup),
+                         (server.PlateMapVariable, protocol.PlateMapVariable), (server.PlateMapValue, protocol.PlateMapValue),
+                         (server.SavedDefinitions, protocol.SavedDefinitions)):
+        assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
+        assert all(f.is_required() for f in ours.model_fields.values()), "a part left out would be saved as its default"
+
+
 def test_the_conversion_settings_are_the_protocols():
     ours, theirs = ConversionSettings.model_fields, dataclasses.fields(ProtocolSettings)
     assert list(ours) == [f.name for f in theirs]
@@ -148,6 +159,16 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
                            "decimal_mark": ","},
+        "save_groups": {
+            "add": GROUPS, "replace": [{"name": "Old", "wells": ["C01"]}], "remove": ["Gone"],
+            "rename": [{"name": "a", "new_name": "b"}], "remove_variables": ["Dose"],
+            "plate_map": {"variables": [{"name": "Dose", "kind": "number", "unit": "nM", "values": [
+                {"label": "10", "number": 10.0, "wells": ["A01"]}, {"label": "DMSO", "number": None, "wells": ["A02"]}]}],
+                "groups": GROUPS},
+            "restore": {"dataset": "/d", "groups": [{"id": "ab", "a key of a later version": [1.0]}],
+                        "current_group_id": "ab", "variables": None}},
+        "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
+        "remove_saved_plot": {"plot_id": "p7"},
     }
     (tmp_path / "data").mkdir(exist_ok=True)
     (tmp_path / "data" / "map.xlsx").write_bytes(b"PK")
@@ -381,7 +402,9 @@ def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_p
 
 
 def test_the_instructions_do_not_claim_that_nothing_is_written():
-    assert "start_conversion\nwrites files, and only after the person has approved it" in INSTRUCTIONS
+    said = " ".join(INSTRUCTIONS.split())
+    assert "start_conversion writes files, and only after the person has approved it" in said
+    assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 
 

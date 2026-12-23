@@ -2617,6 +2617,8 @@ review/
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
+│   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
+│   │                 save_plot.py ← ``agent.save_plot``, ``agent.remove_saved_plot``: a drawn figure in Saved Plots
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
@@ -2912,7 +2914,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`), each a service with no tab, state or controller behind it.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -4985,7 +4987,9 @@ under the offscreen platform, loads the dataset, and replays each record through
 the `saved_plots.render` service (`features/saved_plots/_render.py`): restore the
 record onto its tab, finish the gating pass on this thread, capture the figure
 in publication mode — the replay the PowerPoint export's vector repair already
-performs. Measured before choosing this route: construction and load of the mini
+performs. The card is the one `cards_by_tab` holds for the tab, except on a tab that draws on several: Scatter Plot has
+one for its per-cell page and one for its per-group page, and its `scatter_plot.card_for_view` service names the one the
+record's view was drawn on. Measured before choosing this route: construction and load of the mini
 dataset take about 7 s and 400 MB, no window is shown and no modal is raised.
 The alternative — a widget-free context driving collectors and renderers —
 would need Batch Export's orchestration lifted out of its panels first and
@@ -5093,10 +5097,11 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   `idle_memory.busy`, `progress_jobs.frames_busy` and every background read are done. A pass that failed
   (`GatingWorker.error`) fails the open, since the rows would then be ungated under a description naming the gates. It
   also carries out Qt's deferred deletions, which wait for an event loop that never starts.
-- **Nothing is written.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
+- **Nothing is written but what a request asks to save.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
   another dataset has opened; during an open both are held, because the load saves the outgoing dataset's view. Pending
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
-  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added.
+  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added. `save_groups`,
+  `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below).
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
   metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
@@ -5218,7 +5223,7 @@ spread, and `n` is the number of replicates with a value, not of wells named. `v
 
 **A channel with no saved ON cutoff is drawn with none.** The app starts a readout channel at 50, which is the app's
 choice and not the dataset's, so a mean over "cells above 50" would be stated under a rule nobody set.
-`CellGatingState.starting_cutoffs`, false only while an agent's figure is drawn, makes
+`CellGatingState.starting_cutoffs`, false only while an agent's figure is drawn or a saved one is replayed, makes
 `channel_state_controller.get_thresh_frac_on` answer minus infinity for such a channel and `on_cut_not_set` true: the
 mean is over every included cell, and Fraction and Events are blank on the figure and `null` in the answer. The figure
 can therefore differ from the same tab opened by a person. A cutoff typed as exactly the starting value is not written
@@ -5228,8 +5233,57 @@ lists, so finding a cutoff there proves nothing. `describe` answers from it too,
 number apart, as `app_starts_at`.
 
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
-filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. Scatter Plot's picture is
-taken from `_scatter_card`: `cards_by_tab` holds one card per tab, and that tab's is the per-group one.
+filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. The request only names the
+plate layout, and `controller.active_layout` makes it when the list has none of that name, so a record of the figure
+replays on any dataset. Scatter Plot has two cards, and the request draws on the per-cell one, `_scatter_card`.
+
+The answer carries a `figure_id`. The figure is kept in the worker (`_figures.keep`, the last `MAX_FIGURES` of the load that
+is open) with the 300-dpi picture and the vector of the replay, its record's parameters and gates, a description, and the
+check that its record still draws it. A request of another kind that draws hands its figure to the same function.
+
+#### What an agent saves (`features/agent/save_groups.py`, `save_plot.py`)
+
+**The one opening in the suspension.** `persistence/checked_update.replace_blocks` changes named top-level keys of one JSON
+file: it flushes the pending saves first, so that they meet the suspension, lets that one file through
+(`_io.writes_allowed`), and writes with `_io.update_json_atomic`. Every other key is kept as the file has it. The caller
+passes what it read of each block, and one that holds something else by now is `ChangedUnderneath`, which becomes a
+refusal. For groups and variables that is `SelectionState.blocks_read`, set by the two loaders. The other direction cannot
+be seen: a window that has the same dataset open holds its own copy, shows nothing of the agent's until the dataset is
+opened again, and writes its copy over the agent's with the next change of that kind made in it. Every answer says so.
+
+**`agent.save_groups`** adds, replaces, removes and renames groups by name, removes variables, and takes a
+`PlateMapProposal` as `read_plate_map` answered it. A request is made whole or refused. Names mean the groups before the
+request, so two can swap. `selections` and `current_id` of the `sample_definitions` block change, and the `variables`
+block; well labels, notes and plate selections in the same block do not. A replaced or renamed group keeps its id, colour,
+hidden state and place. A new one has `source: "agent"`, and one from a map is marked `name_is_verbatim`, as its name is a
+value. The app moves a well out of its old group when it joins another; here that is a refusal naming the group, because
+it would change a group nobody named. A map's wells that the dataset lacks are left out of its groups and listed, and
+stay in its variables.
+`before` and `after` are both parts as the file holds them (`agent.protocol.SavedDefinitions`), and `before` passed back
+as `restore` gives the same bytes. The person's line order, fold-change control and other settings of `persistence.json`
+name groups by name and are not changed: `still_named_elsewhere` lists those left with a name no group has. After the write the
+app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+
+**`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
+inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
+deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
+`panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
+kinds `draw_plot` draws pass. Three things a record of the person's does not state are stated in an agent's:
+
+- `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
+  it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
+  next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
+- `params["observations"]` and `params["pool_replicates"]`, which every plot reads and no view snapshot holds for it
+  (`view_state._restore_what_a_member_is`).
+
+The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, not by
+`build_summary`, which describes the page's settings. `SavedPlot.saved_by` is `"agent"`, and `remove_saved_plot` removes
+only a plot with that mark. Both change the `saved_plots` section and nothing else of `persistence.json`; the pictures of
+a record that was refused are deleted.
+
+`tests/test_agent_save_groups.py` holds the groups against a person's file; `test_agent_save_plot_app.py` (slow lane)
+replays every kind, gated and not, under a busy saved view; `test_agent_saves_app.py` (slow lane) goes through the worker,
+a second worker and the report, whose pictures are the saved ones byte for byte.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 
@@ -27159,7 +27213,9 @@ the repository root or with it on `PYTHONPATH`. It imports the standard library,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` writes, after the person's approval, and is marked destructive;
-`stop_job` is marked as neither read-only nor destructive.
+`stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked destructive,
+because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the three asks for
+approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that

@@ -91,7 +91,7 @@ def _why_not_redrawn(ctx, figure) -> str:
     if figure.draws_the_same is None:
         return f"All-Well cannot redraw this kind of {figure.tab} figure from its settings."
     record = _record(id="agent-replay", created_at="", tab=figure.tab, title="", png_filename="", params=figure.params,
-                     thresholds=figure.thresholds)
+                     thresholds=figure.thresholds, panel_only=False)
     with held_view(ctx, figure.tab):
         return figure.draws_the_same(ctx, record)
 

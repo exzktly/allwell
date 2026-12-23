@@ -379,6 +379,17 @@ def _apply_fold_change(ctx, fc) -> None:
         plot.fc_order = o_in if o_in in ("ctrl_first", "t0_first") else "ctrl_first"
 
 
+def _restore_what_a_member_is(ctx, state: dict) -> None:
+    """The two switches every plot reads and :func:`snapshot` does not hold: *Observations*, and whether a group's wells are
+    pooled (which the Bar page's own block has, for its page). Only a record that states them has them applied: an
+    agent's saved plot (``features/agent/draw.py``), which must not take them from whatever the window shows."""
+    plot = ctx.state.plot
+    if state.get("observations") in ("cells", "nanowells"):
+        plot.observations = state["observations"]
+    if isinstance(state.get("pool_replicates"), bool):
+        plot.bar_pool_replicates = state["pool_replicates"]
+
+
 def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     """Apply *state* in two phases — cross-cutting now, per-tab deferred.
 
@@ -418,7 +429,9 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # X14: remember wells saved for datasets/plates not currently loaded so
         # ``snapshot`` can re-persist them — a subset load must not prune them.
         ctx.runtime.view_state.absent_wells = saved - current
-        if valid:
+        # A view saved with nothing selected takes the selection off (Heat Map outlines it); one whose wells are all
+        # elsewhere, or that does not say, leaves it.
+        if valid or state.get("selected_wells") == []:
             from review.core.selection_controller import set_selected_wells
             try:
                 set_selected_wells(ctx, valid, commit=False)
@@ -448,6 +461,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
             failed.append("group visibility")
             swallowed()
 
+    _restore_what_a_member_is(ctx, state)
     if "use_sem" in state:
         try:
             ctx.state.plot.use_sem = bool(state["use_sem"])

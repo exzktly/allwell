@@ -66,7 +66,8 @@ def test_the_worker_opens_describes_refuses_and_moves_on(tmp_path):
         assert opened["groups"] == [{"name": "Treated", "wells": ["B02", "A02"], "wells_not_in_dataset": ["H12"]}]
         assert opened["variables"][0]["values"] == [{"label": "10 uM", "number": 10.0, "wells": ["B01"]}]
         assert opened["replicate_unit"] == "field"
-        assert opened["saved_plots"] == [{"id": "p1", "title": "GFP at 48 h", "kind": "Bar Plots"}]
+        assert opened["saved_plots"] == [{"id": "p1", "title": "GFP at 48 h", "kind": "Bar Plots",
+                                           "saved_by_agent": False}]
 
         assert "Unknown key in params 'folder'" in worker.ask("describe_dataset", folder="x")["error"]["message"]
         assert worker.send("{")["error"]["message"].startswith("The request is not JSON")

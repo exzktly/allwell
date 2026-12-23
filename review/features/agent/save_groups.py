@@ -173,6 +173,8 @@ def _edited(ctx, params: SaveGroups, before: SavedDefinitions) -> _Edit:
     adding = [(g.name.strip(), _tidy(g.wells), False) for g in params.add]
     if params.plate_map is not None:
         adding += _from_map(params.plate_map, in_dataset, edit)
+    if "" in {name for name, *_rest in adding} | set(new_names.values()):
+        raise Refused("A group needs a name.")
     for name, group_wells, verbatim in adding:
         edit.groups.append(make_selection(
             name=name, wells=group_wells, source="agent", name_is_verbatim=verbatim,
@@ -208,8 +210,6 @@ def _check_edits(params: SaveGroups, there: list[str], in_dataset: set[str]) -> 
 
 def _check_names(groups: list[dict]) -> None:
     names = Counter(g["name"] for g in groups)
-    if "" in names or any(not name.strip() for name in names):
-        raise Refused("A group needs a name.")
     if twice := sorted(name for name, n in names.items() if n > 1):
         raise Refused(f"There would be two groups called {_quoted(twice)}. Replace, rename or remove the one that is there, "
                       f"in the same request if you like.")

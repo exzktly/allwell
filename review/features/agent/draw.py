@@ -178,7 +178,9 @@ def _made_up_record(ctx, plan: _Plan, block: dict):
     kind = plan.params.kind
     snap = copy.deepcopy(view_state.snapshot(ctx))
     snap.update(active_channel=plan.params.channel, active_metric=METRIC, active_centre_tab=kind,
-                active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections))
+                active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections),
+                # Not in a view's snapshot, and read by every plot.
+                observations="cells", pool_replicates=True)
     if KINDS[kind].one_timepoint:
         snap["focus_timepoint"] = plan.timepoints[0]
     snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {})}

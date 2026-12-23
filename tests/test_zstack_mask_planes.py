@@ -101,7 +101,7 @@ def test_a_plane_the_run_did_not_measure_is_not_a_decode_failure(tmp_path):
 def test_the_signature_changes_with_the_plane():
     from review.data import mask_source
 
-    mask_source.register_mask_source(lambda ctx, well, fov, tp, original, plane_indices=None: original,
+    mask_source.register_mask_source(lambda ctx, well, fov, tp, original, plane=None: original,
                                      lambda ctx, well: ("corrections.json", 120, 7))
     try:
         ctx = SimpleNamespace()
@@ -112,17 +112,17 @@ def test_the_signature_changes_with_the_plane():
         mask_source.clear_mask_source()
 
 
-def test_edit_frame_mask_passes_the_stacks_plane_indices_to_the_source():
+def test_edit_frame_mask_passes_the_plane_to_the_source():
     from review.data import mask_source
 
     seen = []
-    mask_source.register_mask_source(lambda ctx, well, fov, tp, original, plane_indices=None: seen.append(plane_indices) or original,
+    mask_source.register_mask_source(lambda ctx, well, fov, tp, original, plane=None: seen.append(plane) or original,
                                      lambda ctx, well: None)
     try:
         frame = np.zeros((3, 3), np.int32)
-        mask_source.edit_frame_mask(SimpleNamespace(), "A01", "1", "0", frame, plane_indices=(0, 2, 4))
+        mask_source.edit_frame_mask(SimpleNamespace(), "A01", "1", "0", frame, plane=4)
         mask_source.edit_frame_mask(SimpleNamespace(), "A01", "1", "0", frame)
-        assert seen == [(0, 2, 4), None]
+        assert seen == [4, None]
     finally:
         mask_source.clear_mask_source()
 
@@ -277,17 +277,22 @@ def test_a_plane_index_is_an_integer_and_a_merge_has_none(tmp_path):
         append_ops(tmp_path, "A01", [_op("merge", labels=[1, 2], into=1, plane_index=1)])
 
 
-def test_the_effective_frame_of_a_volume_applies_each_edit_to_its_plane_and_a_lone_slice_is_no_volume(tmp_path):
+def test_the_effective_frame_of_a_plane_applies_the_edits_made_on_it(tmp_path):
     effective_frame = _effective().effective_frame
-    append_ops = _persistence().append_ops
+    persistence = _persistence()
+    append_ops = persistence.append_ops
 
     append_ops(tmp_path, "A01", [_op("add", label=7, polygon=_square(0, 0, 4, 4), plane_index=3, id="1" * 32),
                                  _op("add", label=8, polygon=_square(10, 10, 14, 14), plane_index=1, id="2" * 32)])
     stack = _labels()
+    on_3 = effective_frame(tmp_path, "A01", "1", "0", stack[3], plane=3, schema=None, sep=None)
+    assert _ids(on_3.mask) == [2, 7], "plane 3's slice holds the cell drawn on plane 3 and not the one drawn on plane 1"
+    on_1 = effective_frame(tmp_path, "A01", "1", "0", stack[1], plane=1, schema=None, sep=None)
+    assert _ids(on_1.mask) == [1, 8]
     whole = effective_frame(tmp_path, "A01", "1", "0", stack, plane_indices=(0, 1, 2, 3, 4), schema=None, sep=None)
     assert [_ids(page) for page in whole.mask] == [[1], [1, 8], [1, 2], [2, 7], [2]]
-    lone = effective_frame(tmp_path, "A01", "1", "0", stack[3], schema=None, sep=None)
-    assert lone.problem and np.array_equal(lone.mask, stack[3]), "a 2-D slice is not edited on a guessed plane"
+    unsure = effective_frame(tmp_path, "A01", "1", "0", stack[3], schema=None, sep=None)
+    assert unsure.problem and np.array_equal(unsure.mask, stack[3]), "a slice not told its plane is not edited on a guessed one"
 
 
 # ── the words ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -304,51 +309,6 @@ def test_the_edit_sentences():
 
 
 VOLUME = {"handling": "volume", "planes_total": 11, "plane_indices": list(range(2, 9))}
-
-
-def test_one_middle_plane_rule_serves_the_opening_plane_and_the_blank_fields_reference_plane():
-    """Four planes: the upper middle (index 2), not the lower one, whichever of the two callers asks."""
-    from pipeline.zstack import middle_plane
-    from review.domain.z_view import volume_default_plane
-
-    assert middle_plane([3, 1, 0, 2]) == 2 and middle_plane([4]) == 4 and middle_plane([]) is None
-    assert volume_default_plane({"plane_indices": [1, 3, 5, 7]}) == 5, "the middle of the measured planes, as an acquisition index"
-    assert volume_default_plane({"planes_total": 4}) == 2
-
-
-def test_every_page_to_acquisition_conversion_goes_through_the_plane_index_rule(monkeypatch):
-    """A cut file holds acquisition planes 2, 4, 6 (plane numbers 3, 5, 7) as pages 0, 1, 2. The page a user picked is turned
-    into the plane the run knows by ``plane_number`` / ``plane_index``, in each of the three places that need it."""
-    from review.data import dataset_dims
-    from review.data.volume_mask import shown_plane
-    from review.domain.z_view import ZRead, is_measured_plane
-
-    numbers = (3, 5, 7)
-    assert [shown_plane(ZRead("plane", page), numbers) for page in range(3)] == [2, 4, 6]
-    block = {"handling": "max", "planes_total": 3, "plane_indices": [2, 6]}
-    assert [is_measured_plane(page, block, numbers=numbers) for page in range(3)] == [True, False, True]
-    monkeypatch.setattr(dataset_dims, "source_planes", lambda ctx: ((2, 4, 6), 7))
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(pipeline_info={"z": block})))
-    assert dataset_dims.plane_options(ctx) == [("3", 0), ("5 (not measured)", 1), ("7", 2)]
-
-
-def test_the_reviewers_blank_reference_read_is_the_shared_middle_plane():
-    """``reference_read`` for a blank best-focus field names the upper middle plane of an even number, from ``middle_plane``."""
-    from review.domain.z_view import reference_read
-
-    read = reference_read({"handling": "best_focus"}, 4, blank=True, phase=False)
-    assert (read.kind, read.plane_index) == ("plane", 2)
-
-
-def test_the_blank_fields_reference_plane_is_the_shared_middle_plane(tmp_path):
-    from pipeline.io import load_2d_reduced
-    from pipeline.zstack import ZSpec
-
-    stack = np.zeros((4, 6, 6), np.uint16)
-    path = tmp_path / "blank.tif"
-    write_stack(path, stack, z_step_um=None)
-    frame = load_2d_reduced(path, ZSpec(handling="best_focus"), blank=True)
-    assert frame.plane_index == 2, "a blank field's reference is the shared upper-middle plane of four"
 
 
 @pytest.mark.parametrize("view,expected", [
@@ -513,181 +473,29 @@ def test_edit_tools_are_disabled_under_a_projection_with_the_reason_and_back_on_
     assert all(world.ctx.widgets.get(n).isEnabled() for n in names), "a plane is the measured data: its tools are on"
 
 
-def _click_delete(world, monkeypatch, label_id):
-    """Arm Delete and click cell *label_id* on the page's shown plane; return the status line it set and what it wrote."""
+def test_the_delete_notice_names_the_cells_planes_with_a_real_page(world, monkeypatch):
     from PySide6.QtCore import QPointF
 
+    from review.domain.z_view import ZView
+
+    world.show(ZView("plane", 1))
+    world.R.set_review_image_include_mode(world.ctx, True)
     from review.features.image_browser.review_image import controller as C
 
-    world.R.set_review_image_include_mode(world.ctx, True)
     messages, written = [], []
     world.ctx.notify.set_status = messages.append
     monkeypatch.setattr(C, "set_review_cell_included", lambda ctx, fov, tp, nid, value: written.append((nid, value)))
     label = world.ctx.runtime.review_image.label
     label._mask_arr = world.mask
-    row, col = np.argwhere(world.mask == label_id)[0]
+    row, col = np.argwhere(world.mask == 1)[0]
     world.ctx.runtime.review_image.scale = 1.0
     pm = label.pixmap()
     off_x, off_y = max(0, (label.width() - pm.width()) // 2), max(0, (label.height() - pm.height()) // 2)
     event = SimpleNamespace(position=lambda: QPointF(float(col + off_x), float(row + off_y)))
     C.on_review_image_click.__wrapped__(world.ctx, event, SimpleNamespace(info=lambda *a, **k: None))
-    return messages, written
-
-
-def test_the_delete_notice_names_the_cells_planes_with_a_real_page(world, monkeypatch):
-    from review.domain.z_view import ZView
-
-    world.show(ZView("plane", 1))
-    messages, written = _click_delete(world, monkeypatch, 1)
     assert written == [("1", "0")]
     assert messages and messages[-1].endswith("Delete removes the cell from every plane (1 to 3).")
     world.R.set_review_image_include_mode(world.ctx, False)
     messages.clear()
     world.R.set_review_image_include_mode(world.ctx, True)
     assert messages[-1].endswith("Editing plane 2 of 5. A cell here is one object through its planes.")
-
-
-def test_the_delete_notice_of_a_strided_run_names_acquisition_planes_not_pages(qtbot, tmp_path, monkeypatch):
-    """Kept planes 0, 2, 4: cell 2 is on the pages 1 and 2, which are acquisition planes 2 and 4 (planes 3 to 5 as a person
-    reads them). A notice built from the page numbers would read ``2 to 3``."""
-    from review.domain.z_view import ZView
-
-    w = _World(qtbot, tmp_path, kept=(0, 2, 4))
-    w.show(ZView("plane", 4))
-    messages, _written = _click_delete(w, monkeypatch, 2)
-    assert messages[-1].endswith("Delete removes the cell from every plane (3 to 5).")
-
-
-class _Corrected:
-    """The Tracking feature's mask source registered for one test, so a page draws the saved corrections as the app does."""
-
-    def __enter__(self):
-        from review.data import effective_mask_source, mask_source
-
-        self.calls = []
-
-        def edit(ctx, well, fov, tp, original, plane_indices=None):
-            self.calls.append(plane_indices)
-            return effective_mask_source.edit_frame(ctx, well, fov, tp, original, plane_indices)
-
-        mask_source.register_mask_source(edit, effective_mask_source.signature)
-        return self
-
-    def __exit__(self, *exc):
-        from review.data import mask_source
-
-        mask_source.clear_mask_source()
-
-
-def test_a_planes_view_of_a_refused_split_still_shows_the_cell_with_a_real_page(world):
-    """Cell 1 is a column on planes 0 to 2 and the saved correction erases it on plane 1 only: the volume refuses it (it would
-    cut the cell in two), so the page on plane 1 draws the cell as it was. Editing the shown slice alone would erase it."""
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("delete", label=1, plane_index=1, fov="F001", id="3" * 32)])
-    with _Corrected():
-        world.show(ZView("plane", 1))
-        assert _ids(world.mask) == [1], "the refused erase leaves cell 1 on plane 1"
-        world.show(ZView("plane", 0))
-        assert _ids(world.mask) == [1]
-        world.show(ZView("plane", 2))
-        assert _ids(world.mask) == [1, 2]
-
-
-def test_a_planes_view_of_a_redraw_that_grows_a_cell_onto_a_new_plane_with_a_real_page(world):
-    """Cell 1 is on planes 0 to 2; a correction redraws it on plane 3, where it is not. The volume accepts that (the cell grows
-    one plane), so plane 3 draws it. Editing plane 3's slice alone refuses it with ``the cell is not in this frame``."""
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("redraw", label=1, polygon=_square(6, 6, 11, 11), plane_index=3, fov="F001", id="4" * 32)])
-    with _Corrected():
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 2], "cell 1 now reaches plane 3"
-        world.show(ZView("plane", 4))
-        assert _ids(world.mask) == [2], "and no further"
-
-
-def test_stepping_the_bar_applies_the_saved_corrections_to_the_volume_once_with_a_real_page(world):
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("redraw", label=1, polygon=_square(6, 6, 11, 11), plane_index=3, fov="F001", id="4" * 32)])
-    with _Corrected() as source:
-        for plane in (3, 4, 3, 2, 1):
-            world.show(ZView("plane", plane))
-        assert source.calls == [(0, 1, 2, 3, 4)], "the whole stack is edited once for the field, whichever plane is shown"
-
-
-def test_as_measured_is_not_offered_for_a_volume_with_a_real_page(world):
-    """The Show list of a whole-volume dataset has no *As measured*: the entry is greyed with the reason and left out of the list."""
-    from PySide6.QtCore import Qt
-
-    from review.features.image_browser.review_image.volume_view import NO_MEASURED_IMAGE
-
-    combo = world.ctx.widgets.get("_review_image_z_bar").show_combo
-    assert combo.itemText(0) == "As measured"
-    assert not (combo.itemData(0, Qt.UserRole - 1) & Qt.ItemFlag.ItemIsEnabled.value)
-    assert combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
-    assert combo.view().isRowHidden(0)
-    assert not combo.view().isRowHidden(1), "One plane stays in the list"
-    from PySide6.QtWidgets import QComboBox
-
-    phone = world.ctx.widgets.get("_review_image_phone_show")
-    phone_combos = phone.findChildren(QComboBox)
-    assert phone_combos, "the phone's Show item holds the same list"
-    for phone_combo in phone_combos:
-        assert phone_combo.itemText(0) == "As measured"
-        assert not (phone_combo.itemData(0, Qt.UserRole - 1) & Qt.ItemFlag.ItemIsEnabled.value)
-        assert phone_combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
-        assert phone_combo.view().isRowHidden(0)
-
-
-def test_a_new_edit_appended_between_two_showings_of_a_plane_is_drawn_with_a_real_page(world):
-    """The kept edited stack is keyed on the corrections file's state: an op appended after plane 3 was shown (the file already
-    existed, so the stack was kept) is drawn when plane 3 is shown again."""
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("redraw", label=2, polygon=_square(16, 12, 22, 17), plane_index=4, fov="F001", id="5" * 32)])
-    with _Corrected():
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [2], "the first correction does not touch plane 3: cell 1 stops at plane 2"
-        _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                                  [_op("redraw", label=1, polygon=_square(6, 6, 11, 11), plane_index=3, fov="F001", id="4" * 32)])
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 2], "the new edit is applied, not the stack kept before it"
-
-
-def test_a_label_file_rewritten_at_the_same_path_is_drawn_anew_with_a_real_page(world):
-    """A pipeline re-run into the same folder rewrites the label stack (cell 2 renumbered 5) and leaves the corrections file as
-    it was: the kept edited stack must not serve the old labels, with or without the frame cache being invalidated."""
-    from review.data import image_discovery as D
-    from review.domain.z_view import ZView
-
-    _domain()
-    _persistence().append_ops(world.ctx.state.dataset.data_dir, "A01",
-                              [_op("redraw", label=1, polygon=_square(6, 6, 11, 11), plane_index=3, fov="F001", id="4" * 32)])
-    with _Corrected():
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 2]
-        stack = _labels(world.kept)
-        stack[stack == 2] = 5
-        write_stack(world.mask_path, stack, z_step_um=None, plane_indices=list(world.kept))
-        D.invalidate_decode_cache()
-        world.show(ZView("plane", 4))
-        world.show(ZView("plane", 3))
-        assert _ids(world.mask) == [1, 5]
-
-
-def test_invalidating_the_frame_cache_drops_the_kept_edited_stacks(world):
-    from review.features.image_browser.review_image import volume_view
-
-    volume_view._EDITED[("k",)] = (np.zeros((1, 2, 2), np.int32), (0,))
-    world.R.invalidate_review_image_frame_cache(world.ctx)
-    assert not volume_view._EDITED

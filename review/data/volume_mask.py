@@ -20,7 +20,7 @@ import logging
 
 import numpy as np
 
-from pipeline.zstack import held_planes, plane_index, plane_number
+from pipeline.zstack import held_planes, plane_number
 from review.domain.z_view import ZRead, ZView, is_look_only, measured_read
 
 __all__ = ["cell_plane_span", "footprints", "is_volume", "look_only", "plane_slice", "shown_plane", "stack_of"]
@@ -52,7 +52,7 @@ def shown_plane(read: ZRead | None, numbers: tuple[int, ...] | None = None) -> i
     index = int(read.plane_index)
     if read.acquisition:
         return index
-    return plane_index(int(numbers[index])) if numbers is not None and 0 <= index < len(numbers) else index
+    return int(numbers[index]) - 1 if numbers is not None and 0 <= index < len(numbers) else index
 
 
 def plane_slice(ref, plane: int, kept: tuple[int, ...] | None = None) -> np.ndarray | None:

@@ -211,15 +211,18 @@ def effective_frame(
     *,
     schema: object = None,
     sep: object = None,
+    plane: int | None = None,
     plane_indices: tuple[int, ...] | None = None,
 ) -> EffectiveFrame:
     """*original*, the label image of ``(well, fov, timepoint)``, with the saved mask edits of that frame applied.
 
-    In a whole-volume dataset *original* is a ``ZYX`` stack (*plane_indices*: the acquisition plane of each page, ``range(depth)``
-    when ``None``): the edits are applied to the whole volume, each pixel edit to the page of its ``plane_index``, and judged
-    against the whole cell (a redraw may grow a cell onto a plane it was not on; an erase that would split it is refused). A plane
-    is shown by taking its page of the result, never by editing the page alone, which would drop the other planes the rules
-    depend on. A 2-D frame that is handed edits addressed to planes is returned untouched with a ``problem``: it is no volume.
+    In a whole-volume dataset *original* is one of two things. A ``ZYX`` stack (*plane_indices*: the acquisition plane of each
+    page, ``range(depth)`` when ``None``): the edits are applied to the whole volume, each pixel edit to the page of its
+    ``plane_index``. Or one 2-D plane of it, with *plane* its **acquisition plane index** (what a page's ``plane_indices`` entry
+    says): the edits are applied to that plane alone, and an edit addressed to another plane is left out of this plane's frame.
+    A plane is edited as itself, so an edit that redraws a cell on a plane where the cell is not (it exists on others) is not
+    applicable here; the whole-volume form is the one that judges an edit against the whole cell. A 2-D frame with no *plane*
+    that is handed edits addressed to planes is returned untouched with a ``problem``: it is no plane to guess.
 
     *out_dir* is the dataset's output folder (the one holding ``tracks/`` and ``<WELL>_out.zip``). *schema* and
     *sep* are the dataset's filename schema and separator (``pipeline_info["schema"]`` / ``["separator"]``); ``None``
@@ -252,12 +255,18 @@ def effective_frame(
                 original, None, f"{archive.name} cannot be read ({err}), so the mask corrections to {well} are not applied."
             )
         checksum = NO_SUCH_FRAME if entry is None else entry.checksum
-    if original.ndim == 2 and any(op.get("plane_index") is not None for op in mine):
+    if original.ndim == 2 and plane is None and any(op.get("plane_index") is not None for op in mine):
         return EffectiveFrame(
             original, None,
-            f"The mask corrections for {well} are made on planes of a volume, and this frame is one image, "
+            f"The mask corrections for {well} are made on planes of a volume, and this frame is not told which plane it is, "
             "so they are not applied.",
         )
+    if original.ndim == 2 and plane is not None:
+        here = [op for op in mine if op.get("plane_index") in (None, int(plane))]
+        if not here:
+            return EffectiveFrame(original, None)
+        edited, report = apply_mask_edits(original[None], here, checksum, plane_indices=(int(plane),))
+        return EffectiveFrame(edited[0], report)
     edited, report = apply_mask_edits(original, mine, checksum, plane_indices=plane_indices)
     return EffectiveFrame(edited, report)
 
@@ -271,10 +280,11 @@ def effective_mask(
     *,
     schema: object = None,
     sep: object = None,
+    plane: int | None = None,
     plane_indices: tuple[int, ...] | None = None,
 ) -> np.ndarray:
     """The label image alone: :func:`effective_frame`'s ``mask``. Read it, never write it."""
-    return effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep,
+    return effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep, plane=plane,
                            plane_indices=plane_indices).mask
 
 

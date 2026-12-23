@@ -41,8 +41,8 @@ __all__ = [
 
 @dataclass(frozen=True)
 class MaskSource:
-    """What a feature supplies: *edit* maps ``(ctx, well, fov, timepoint, original)`` (and, in a whole-volume dataset, a
-    ``plane_indices=`` keyword naming the acquisition plane of each page of a ``ZYX`` *original*) to the label image to draw (the *original* itself when nothing addresses the frame), and *signature* maps ``(ctx, well)`` to a hashable that
+    """What a feature supplies: *edit* maps ``(ctx, well, fov, timepoint, original)`` (and, in a whole-volume dataset, a ``plane=``
+    keyword) to the label image to draw (the *original* itself when nothing addresses the frame), and *signature* maps ``(ctx, well)`` to a hashable that
     changes whenever *edit*'s answer for some frame of the well could (``None`` for "no corrections")."""
 
     edit: Callable
@@ -134,20 +134,18 @@ def has_mask_source() -> bool:
     return _SOURCE is not None
 
 
-def edit_frame_mask(ctx, well, fov, tp, original: np.ndarray | None,
-                    plane_indices: tuple[int, ...] | None = None) -> np.ndarray | None:
+def edit_frame_mask(ctx, well, fov, tp, original: np.ndarray | None, plane: int | None = None) -> np.ndarray | None:
     """*original*, the label image of ``(well, fov, tp)``, as the registered source says it stands (read it, never
     write it); *original* itself with no source, no ``ctx`` or no image.
 
-    In a whole-volume dataset *original* is the ``ZYX`` stack of the measured planes and *plane_indices* the **acquisition plane
-    index** of each page, so the source applies every correction to the whole volume (a page is then the plane's view of it);
-    ``None`` for every other dataset, which no source is then asked a second question of."""
+    *plane* is, in a whole-volume dataset, the **acquisition plane index** of the 2-D slice *original* is, so the source applies
+    the corrections made on that plane (``None`` for every other dataset, which no source is then asked a second question of)."""
     source = _SOURCE
     if source is None or ctx is None or original is None:
         return original
-    if plane_indices is None:
+    if plane is None:
         return source.edit(ctx, well, fov, tp, original)
-    return source.edit(ctx, well, fov, tp, original, plane_indices=tuple(int(i) for i in plane_indices))
+    return source.edit(ctx, well, fov, tp, original, plane=int(plane))
 
 
 def mask_signature(ctx, well, plane: int | None = None) -> Hashable | None:

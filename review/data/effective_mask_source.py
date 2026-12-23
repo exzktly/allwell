@@ -62,11 +62,11 @@ def _archive_token(ops: list[dict], fov: str, tp: str) -> str | None:
     return None
 
 
-def edit_frame(ctx, well, fov, tp, original: np.ndarray, plane_indices: tuple[int, ...] | None = None) -> np.ndarray:
+def edit_frame(ctx, well, fov, tp, original: np.ndarray, plane: int | None = None) -> np.ndarray:
     """*original* with the well's saved mask corrections to ``(fov, tp)`` applied; *original* itself when none.
 
-    *plane_indices* is, in a whole-volume dataset (``None`` elsewhere), the acquisition plane index of each page of the ``ZYX``
-    *original*: the corrections are applied to the whole volume (:func:`review.data.effective_mask.effective_frame`)."""
+    *plane* is the acquisition plane index *original* is the slice of, in a whole-volume dataset (``None`` elsewhere): the
+    corrections addressed to that plane are applied (:func:`review.data.effective_mask.effective_frame`)."""
     if signature(ctx, well) is None:
         return original
     out_dir = _out_dir(ctx)  # not None: the signature found a file under it
@@ -81,7 +81,7 @@ def edit_frame(ctx, well, fov, tp, original: np.ndarray, plane_indices: tuple[in
     info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
     result = effective_mask.effective_frame(
         out_dir, well, str(fov), token, original, schema=info.get("schema"), sep=info.get("separator"),
-        plane_indices=plane_indices,
+        plane=plane,
     )
     if result.problem:
         _say(result.problem)

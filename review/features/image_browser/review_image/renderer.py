@@ -18,7 +18,7 @@ from PySide6.QtGui import QImage, QPixmap
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
-from review.data.mask_source import mask_signature
+from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import is_volume, look_only, shown_plane
 from review.domain.z_view import (
     EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
@@ -432,7 +432,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
         # Tracking feature is in the build; the original image otherwise.
-        center_int = volume_view.edit_mask(ctx, mask_ref, well, fov_raw, tp_raw, center_int, volume_plane)
+        center_int = edit_frame_mask(ctx, well, fov_raw, tp_raw, center_int, plane=volume_plane)
         padded = _np.pad(center_int, 1, mode="constant", constant_values=0)
         center = padded[1:-1, 1:-1]
         boundary = (center > 0) & (
@@ -733,15 +733,13 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
 def sync_z_bar(ctx, zf: ZFrame) -> None:
     """Put the Z bar in the state the shown field allows: gone for a dataset of 2-D images, disabled with the reason where the
     field has one plane or the dataset's ``in/`` folder is not there, and otherwise holding the field's depth."""
-    from review.core.z_bar_view import NEEDS_IN_FOLDER, sync_measured_entry
+    from review.core.z_bar_view import NEEDS_IN_FOLDER
 
     bar = ctx.widgets.get_or_none("_review_image_z_bar")
     if bar is None:
         return
     bar.sync(stacks=zf.stacks, depth=zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total,
              no_input_reason=NEEDS_IN_FOLDER)
-    sync_measured_entry(bar, ctx.widgets.get_or_none("_review_image_phone_show"),
-                        reason=volume_view.NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
     sync_phone_show(ctx)
 
 
@@ -1581,7 +1579,6 @@ def invalidate_review_image_frame_cache(ctx) -> None:
     ctx.state.review_image.frame_cache = None
     ctx.state.review_image.include_cache.clear()
     ctx.state.review_image.override_version += 1
-    volume_view.clear_edited()
     # The dataset-wide answers kept beside the frame cache (does it hold stacks, which planes do its files hold) are the
     # previous dataset's once the data is swapped. This runs before the on_dataset_loaded hooks, and smFISH's hook reads them
     # before Image Browser's own ``clear_caches`` runs, so they are dropped here, not only there.

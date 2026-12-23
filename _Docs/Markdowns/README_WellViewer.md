@@ -8996,10 +8996,9 @@ page (the bar is greyed with that reason).
 measured* image to return to: a plane is the measured data. **Show: Plane** draws that plane's cells with solid outlines, and
 **Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys
 those controls with `Switch Show to Plane to edit.` A plane the run did not measure has no outlines and reads `not measured (run
-used planes 3 to 9)`. **Stage** can be Raw or Corrected in every view. The chip ends `measured as a whole volume`. Arming Delete
-says which plane you are editing (`Editing plane N of M`), and deleting a cell reports how many planes it spanned. A correction is
-checked against the whole volume, whichever plane you are looking at: an edit that would leave a cell in two separate pieces is
-refused with the cell named, and a plane shows the cell as the volume leaves it (a redraw can grow a cell onto a plane it was not on).
+used planes 3 to 9)`. **Stage** can be Raw or Corrected in every view. The chip ends `measured as a whole volume`. Arming Edit
+says which plane you are editing (`Editing plane N of M`), and deleting a cell reports how many planes it spanned. A cell you
+redraw or paint is checked as a whole volume: an edit that would leave it in two separate pieces is refused with the cell named.
 Your corrections remember which plane each drawing was made on, and a dataset of 2-D images keeps the file format it always had.
 
 **A plane the run did not measure.** A run that measured a range or every *n*th plane, or one plane, or a best-focus plane, left

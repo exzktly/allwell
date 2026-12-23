@@ -18786,28 +18786,19 @@ its input.
   operation (`add`, `redraw`, `paint`) on such a frame carries `plane_index`, the 0-based acquisition plane index, never a stored
   page index; the page is found through the member's own plane list (`review/domain/mask_edits._Frame.page`). A pixel operation on a
   3-D frame with no plane is refused (`REASON_NO_PLANE`), and one naming a plane the stack does not hold is refused
-  (`REASON_PLANE_NOT_HELD`). `delete` without a plane, and `merge` (which never carries one), act on every plane. An `add`, `redraw`
-  or `paint`, and a `delete` that names a plane, that would leave a cell it touched in more than one 26-connected piece in 3-D is
-  refused (`split_check`, `split_refusal`; the spec's own case is the plane-addressed delete of a cell that is a column through
-  three planes). `effective_frame` applies every edit to the whole stack (`plane_indices` says each page's acquisition plane) and a
-  2-D frame handed plane-addressed edits comes back untouched with a stated problem. A plane is shown by taking its page of the
-  edited stack, never by editing the page as a one-page volume, which would drop the other planes `split_check` and the cell's
-  existence depend on: a redraw may grow a cell onto a plane it was not on, and an erase that cuts it is refused whichever plane
-  is shown. `volume_view.edit_mask` does that for Segmentation and keeps the edited stack per label file (its path, modification time and size), field, timepoint and corrections-file state, and drops it whenever the frame cache is invalidated
-  (`mask_source.edit_frame_mask(..., plane_indices=)` is the seam). The file is written `format_version: 2` only
+  (`REASON_PLANE_NOT_HELD`). `delete` without a plane, and `merge` (which never carries one), act on every plane. A `redraw` or
+  `paint` that would leave its cell in more than one 26-connected piece in 3-D is refused (`split_check`, `split_refusal`).
+  `effective_frame` applies a plane-addressed edit either to the whole stack or, given `plane`, to that plane's slice edited as a
+  one-page volume, using only the operations whose `plane_index` is that plane or absent. The file is written `format_version: 2` only
   when an operation carries a `plane_index` and `1` otherwise, so a dataset of 2-D images keeps a file an older build reads; a build
   that knows only format 1 refuses a format 2 file as one a newer All-Well wrote. `mask_signature(ctx, well, plane)` returns the
-  signature paired with the plane, so a plane's cached outline is keyed by it.
+  signature paired with the plane, so a plane's cached render is never reused for another.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`; `cell_plane_span`; `look_only`, true
   for a projection). `review/features/image_browser/review_image/volume_view.py` holds the Segmentation page's volume decisions
   (`decode_mask`, `open_on_plane`, `armed_note`, `delete_note`) so `renderer.py` and `controller.py` stay inside their budgets. A
-  volume dataset opens on its middle measured plane (`z_view.volume_default_plane`, which takes the middle from
-  `pipeline.zstack.middle_plane`, the rule `pipeline.io.load_2d_reduced` uses for a blank field); the Show list has no *As measured*
-  for it (`review.core.z_bar_view.sync_measured_entry` greys the entry with `volume_view.NO_MEASURED_IMAGE` and leaves it out of the
-  list, the same function that greys it for a loose file in the Playground); a page picked by the user becomes an acquisition plane
-  only through `pipeline.zstack.plane_index` / `plane_number`; *Plane* draws the plane's solid outlines and
+  volume dataset opens on its middle measured plane (`z_view.volume_default_plane`); *Plane* draws the plane's solid outlines and
   keeps the tools, a projection draws dashed footprints and greys the tools with `z_view.EDIT_PROJECTION`, and a plane the run did
   not measure has no outlines and reads `not measured`. Stage is free in every view. The chip ends `measured as a whole volume`.
   `frame_load.load_mask_array(..., plane=)` reads one plane and returns no mask, with no decode error, for a plane the stack does not

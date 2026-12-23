@@ -273,24 +273,19 @@ def invalidate_decode_cache() -> int:
     return _DECODE_CACHE.invalidate()
 
 
-def source_stamp(ref: ImgRef) -> tuple[int, int]:
-    """``(mtime_ns, size)`` of the ref's backing file (disk image or outer zip), ``(0, 0)`` if unavailable.
+def _source_mtime_ns(ref: ImgRef) -> int:
+    """mtime of the ref's backing file (disk image or outer zip), 0 if unavailable.
 
-    Part of a cache key so a pipeline re-run that rewrites a file within the same session auto-misses instead of serving stale
-    pixels (mirrors ``zipfile_cache._get_or_open``)."""
+    Part of the cache key so a pipeline re-run that rewrites a zip within the same
+    session auto-misses instead of serving stale pixels (mirrors
+    ``zipfile_cache._get_or_open``)."""
     src = ref.disk_path or ref.zip_path
     if src is None:
-        return (0, 0)
+        return 0
     try:
-        st = os.stat(src)
+        return os.stat(src).st_mtime_ns
     except OSError:
-        return (0, 0)
-    return (st.st_mtime_ns, st.st_size)
-
-
-def _source_mtime_ns(ref: ImgRef) -> int:
-    """mtime of the ref's backing file, 0 if unavailable (:func:`source_stamp`'s first half)."""
-    return source_stamp(ref)[0]
+        return 0
 
 
 #: Tag of a cache key that holds a stack member's raw bytes rather than a decoded frame. Measured (tracker M1):

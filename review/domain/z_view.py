@@ -21,7 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
-from pipeline.zstack import middle_plane
 from util.z_words import lower_first as _lower_first
 from util.z_words import plane_list, z_step_not_recorded
 
@@ -189,7 +188,7 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     if not planes:
         raise ValueError("No planes are left to read.")
     if handling == "best_focus":
-        return measured_read(ZRead("plane", middle_plane(planes)), kept)
+        return measured_read(ZRead("plane", planes[len(planes) // 2]), kept)
     return measured_read(ZRead(handling, planes=tuple(planes)), kept)
 
 
@@ -339,12 +338,11 @@ def volume_default_plane(z_block: dict | None) -> int | None:
     """The plane a whole-volume dataset opens on (§6.14 rule 1): the middle of the planes the run measured (the upper middle
     when their number is even, as §8 Q46 chooses a blank's), as an acquisition index; ``None`` when the block lists no
     planes, in which case the viewer opens on its first. Never restored from disk: a plane means nothing on another dataset."""
-
     block = z_block or {}
-    planes = [int(i) for i in block.get("plane_indices") or ()]
+    planes = sorted(int(i) for i in block.get("plane_indices") or ())
     if not planes and block.get("planes_total"):
         planes = list(range(int(block["planes_total"])))
-    return middle_plane(planes)
+    return planes[len(planes) // 2] if planes else None
 
 
 def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | None = None, well: str | None = None,
@@ -355,9 +353,7 @@ def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | 
     planes = measured_planes(z_block, field_record=field_record, well=well)
     if planes is None:
         return True
-    from pipeline.zstack import plane_index
-
-    acquisition = plane_index(numbers[int(index)]) if numbers is not None and 0 <= int(index) < len(numbers) else int(index)
+    acquisition = numbers[int(index)] - 1 if numbers is not None and 0 <= int(index) < len(numbers) else int(index)
     return acquisition in planes
 
 
@@ -510,9 +506,8 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     plane (``phase_plane_index``), which the chip names as ``Plane 4 of 11 \u00b7 phase channel's best-focus plane``; a
     plane or projection the user chose is the same on every channel.
 
-    A plane or a projection of a whole-volume run is answered (``Plane 3 of 5 · measured as a whole volume``); only *As measured*
-    raises ``NotImplementedError`` for one, as :func:`resolve` does (a volume has no single measured image), and ``ValueError``
-    for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
+    Raises ``NotImplementedError`` for a whole-volume run, as :func:`resolve` does (its Show has three values), and
+    ``ValueError`` for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
     handling, total, page0 = _block_facts(z_block, well)
     total = _planes_total(source_total, numbers, total, int(depth) if depth and handling is None else None)
@@ -663,8 +658,8 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
 
     *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
     stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
-    ``NotImplementedError`` for *As measured* of a whole-volume run only, as :func:`chip_text` does, and ``ValueError`` for a
-    ``plane`` run with no ``plane_index``."""
+    ``NotImplementedError`` for a whole-volume run, as :func:`chip_text` does, and ``ValueError`` for a ``plane`` run with no
+    ``plane_index``."""
     block = z_block if isinstance(z_block, dict) else {}
     handling, total, _page0 = _block_facts(block, None)
     total = _planes_total(source_total, numbers, total, None)      # a cut file of unknown acquired depth has no total (Q88)

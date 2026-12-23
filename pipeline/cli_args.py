@@ -940,9 +940,7 @@ def nanowell_options_from_args(args, error) -> dict | None:
     if not (-45.0 <= args.nanowell_square_edge_deg <= 45.0):
         error("--nanowell_square_edge_deg must be within -45 and 45 degrees (a square repeats every 90).")
     args.nuclear_token = str(args.phase_token).strip()
-    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
-
-    args.segmentation_method = NANOWELL_SEGMENTATION_METHOD
+    args.segmentation_method = "cellpose_labelfree"      # no StarDist model is built for a run that never calls it
     options = {"plate_format": args.nanowell_format, "cell_diameter_um": float(args.nanowell_cell_diameter_um),
                "margin_um": None if args.nanowell_margin_um is None else float(args.nanowell_margin_um),
                "square_edge_deg": float(args.nanowell_square_edge_deg),

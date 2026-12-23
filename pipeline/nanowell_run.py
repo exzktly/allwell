@@ -124,9 +124,6 @@ FLUOR_BACKGROUNDS = (FLUOR_BACKGROUND_FLOOR, FLUOR_BACKGROUND_EMPTY_WELL)
 #: Every run before the count took thresholds segmented at these, so a run at them keeps its reuse key, its settings
 #: and its kept masks: none of the three is told about a threshold left at its default.
 COUNT_FLOW_THRESHOLD = 0.4
-#: The segmentation method a nanowell run is given (``pipeline.cli_args`` sets it): no StarDist model is built for a run that
-#: never calls it, and the Whole volume plan's default method is read for it (Test detection resolves the plan for it too).
-NANOWELL_SEGMENTATION_METHOD = "cellpose_labelfree"
 COUNT_CELLPROB_THRESHOLD = 0.0
 
 GEOMETRY_HEX_CIRCLE = "hex_circle"

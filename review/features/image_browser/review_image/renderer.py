@@ -12,7 +12,6 @@ import logging
 from dataclasses import dataclass
 
 from ui import theme
-from ui.dash_mask import look_only_dash_mask
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
@@ -983,6 +982,16 @@ def _scan_shortfall_suffix(ctx) -> str:
         f"{why}. Fields or timepoints the well holds may be missing from the "
         "menus above, so what is shown is not the whole well."
     )
+
+
+def look_only_dash_mask(h: int, w: int):
+    """Where a look-only view's outlines are painted: the pixels on every other diagonal band, so an outline of any
+    direction is broken into dashes. The dash length is derived from the image size as the crop rectangle's is
+    (``_draw_crop_outline``), long enough never to subsample into a solid line at low zoom."""
+    t = max(2, int(round(min(h, w) / 200)))
+    dash = max(2 * t, int(round(min(h, w) / 25)))
+    yy, xx = _np.indices((h, w))
+    return ((yy + xx) // dash) % 2 == 0
 
 
 def binary_wanted(ctx) -> bool:

@@ -1235,7 +1235,7 @@ caches) and `pinned_plane_token` / `pinned_z_view` read the snapshot once one ex
 hover's frame cache is keyed on it. A restore that clamped a saved plane also leaves
 `ImageTableState.plane_clamp`, which Generate's status line repeats
 (`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
-boundary overlay is dashed with `ui.dash_mask.look_only_dash_mask`, the hover's
+boundary overlay is dashed with `review_image.renderer.look_only_dash_mask`, the hover's
 MFI is prefixed `measured:`, and `cell_z_token` defaults to the pinned view, so
 `cell_identity_label` (the burned-in label, the PNG title and the pptx frame name) ends
 with the `Z:` token of what was drawn. The grid's cells share the page's width
@@ -2252,7 +2252,6 @@ allwell/
 │   │                              NOT_SET, how an unset value reads (§8)
 │   ├── palette_setting.py      ← the palette the user chose (stored, offered in the rail head's
 │   │                              Palette menu) and the start-up order that applies it (§8)
-│   ├── dash_mask.py            ← Qt-free: where a look-only outline is painted dashed (Review's views, Test detection)
 │   ├── help_topics.py          ← Qt-free: which manual heading documents which page (help drawer)
 │   ├── nanowell_sites.py       ← how a nanowell is drawn over a montage: the state palette, the
 │   │                              fused colour, the outline and its address, the greyscale image.
@@ -14808,16 +14807,6 @@ planes considered) and `measure_phase_frame` (the image it measures and cuts its
 itself otherwise). `TileReads` calls the same two functions, so the preview and a run share them rather than copying them. `PreviewResult` gains
 `geometry_planes` (tile to stored plane index, empty with no handling) and `geometry_image` (the rule's name), the first note says which planes
 were used (plane numbers, as a person reads them), and a stack that lacks the plane asked for is the result's `reason` naming the member.
-**Under *Whole volume*** the job's `"z"` also carries the Z card's `z_step_um`, `pixel_size_um` and `z_volume_method` (each `None` where the form is blank, meaning
-"from the acquisition record"). `services.nanowell_preview_job.volume_plan_of` resolves the plan with the run's own function over the folder the archive is in
-(`pipeline.zstack_volume.resolve_volume_plan_with_notes`, which `resolve_volume_plan` calls and logs), so a blank Z step takes the run's fallback and the
-sentences the run logs (an entered step set against the record's; a fallback in the plain words of `zstack_volume.fallback_sentence`, which name what the engine does instead of the option) come back as `plan_notes`, the first notes of the result. The
-settings carry the plan, `preview_timepoint` builds the run's `VolumeInputs` from `pipeline.nanowell_tiles.volume_stack_of` and `volume_planes_of` (the two
-functions `TileReads.volume_stack` and `volume_planes` call), counts with `nanowell_run._production_segmenter` (the 3-D Cellpose segmenter under a plan) and
-measures with `measure_timepoint(volume=)`, so seam sites are skipped as in a run and the rim-not-applied note is the run's. Its crops (`_volume_tile_segmented`)
-show the locating plane as stored, not rim-divided, with `labels` the cells' footprints (`pipeline.zstack_cells.cell_footprints`) painted into one image and
-`outlines` the boolean image of every footprint's outline (`footprint_outlines`; two cells stacked in Z are both outlined), and carry `"plane": "locating"`;
-`analyze.nanowell_preview.render_crop` draws `outlines` dashed. A note says which planes the cells were segmented over (`plane_list` of the plane numbers).
 The Playground's array search (`montage_from_archive`) reads each tile through `geometry_frame` too: with the loaded dataset's own Z block
 (`ZSpec.from_block`) when the archive is the dataset's, otherwise, for an archive whose members are stacks, best focus over every plane (which agrees with a Z run over the whole stack; an archive of the loaded dataset is read with that dataset's own handling, page 0 when it recorded none), and the
 montage's notes say the tiles were located on each tile's sharpest phase plane, as a Z-stack run locates them. The window or the whole tab can be closed and
@@ -25086,7 +25075,7 @@ projection the user chose reads the same on every channel. An overlay tile that 
 frame itself is not decoded.
 
 On the Segmentation renderer (`review_image/renderer.py`): `draw_review_image` paints every outline (kept, excluded, focused)
-only on every other diagonal band while the shared view is look-only (`ui.dash_mask.look_only_dash_mask`, shared with the Image Table, the Playground and Test detection; its dash derived from the image
+only on every other diagonal band while the shared view is look-only (`look_only_dash_mask`, its dash derived from the image
 size as the crop rectangle's is); `binary_wanted(ctx)` is the one test for the binary render and is false under a look-only
 view whatever the switch holds; `apply_look_only` greys Delete cell, Crop cells, Edit and the ON-threshold stepper with their
 reasons, the no-label-map reason winning when both hold (`set_cell_editing(ctx, enabled, why)`). The stepper half,

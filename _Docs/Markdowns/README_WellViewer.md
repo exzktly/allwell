@@ -457,10 +457,6 @@ On a Z stack, **Test detection…** finds the wells where the run will: it uses 
 sharpest phase plane (among the planes you chose to consider) and counts cells on the plane or projection the run would measure on.
 The first note under the montage says which planes it used, for example "Located on each tile's sharpest phase plane (planes 2 to 4
 of 11); cells counted on plane 6". If a stack has no plane 6, it says which file and does not run.
-With *Whole volume* it counts the cells in 3-D as the run does (using the Z step and pixel size on the form, or the acquisition
-record's when they are blank, and the same fallback and reason the run gives when there is no Z step), shows each crop on the plane the wells
-were located on, as stored, and outlines each cell's footprint with a dashed line. The notes say "Cells segmented in 3-D over planes 2 to 9;
-outlines are each cell's footprint" and that the empty-nanowell template is not divided out.
 
 The same run from the command line:
 

@@ -106,13 +106,8 @@ def z_job(opts: dict) -> dict:
 
     spec = ZSpec.from_args(SimpleNamespace(**{k: opts.get(k) for k in
                                               ("z_handling", "z_plane_index", "z_range_index", "z_step_every")}))
-    out = {"handling": spec.handling, "plane_index": spec.plane_index,
-           "range_index": None if spec.range_index is None else list(spec.range_index), "step_every": spec.step_every}
-    if spec.handling == "volume":
-        # The Z card's own entries, each ``None`` where the form is blank ("from the acquisition record"): what the run
-        # resolves its volume plan from (:func:`volume_plan_of`).
-        out.update({key: opts.get(key) for key in ("z_step_um", "pixel_size_um", "z_volume_method")})
-    return out
+    return {"handling": spec.handling, "plane_index": spec.plane_index,
+            "range_index": None if spec.range_index is None else list(spec.range_index), "step_every": spec.step_every}
 
 
 def z_spec_of(job: dict) -> ZSpec | None:
@@ -126,30 +121,6 @@ def z_spec_of(job: dict) -> ZSpec | None:
     return ZSpec.from_block(z)
 
 
-def volume_plan_of(job: dict, spec: ZSpec | None):
-    """``(settings, notes)``: the job's nanowell settings with the Whole volume plan the run would resolve (``None`` plan for
-    any other handling) and the sentences that resolution says (an entered Z step against the record's, a fallback and why).
-
-    The plan is the run's own (:func:`pipeline.zstack_volume.resolve_volume_plan_with_notes`) over the dataset folder the
-    archive is in, from the card's Z step, pixel size and volume method; a nanowell run is given one segmentation method
-    (``NANOWELL_SEGMENTATION_METHOD``), so that is the engine the method's default is read for."""
-    from dataclasses import replace
-    from types import SimpleNamespace
-
-    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
-    from pipeline.zstack_volume import resolve_volume_plan_with_notes
-
-    if spec is None or spec.handling != "volume":
-        return job["settings"], []
-    z = job["z"]
-    args = SimpleNamespace(z_handling=spec.handling, z_plane_index=spec.plane_index,
-                           z_range_index=spec.range_index,
-                           z_step_every=spec.step_every, z_step_um=z.get("z_step_um"), pixel_size_um=z.get("pixel_size_um"),
-                           z_volume_method=z.get("z_volume_method"), segmentation_method=NANOWELL_SEGMENTATION_METHOD, smfish_tokens=None)
-    plan, notes = resolve_volume_plan_with_notes(args, Path(job["zip"]).parent)
-    return replace(job["settings"], volume_plan=plan), notes
-
-
 def compute(job: dict, segmenter=None):
     """The preview itself, in whichever process calls it. ``PreviewResult`` on success; raises on failure."""
     import process_microscopy as pm
@@ -157,14 +128,12 @@ def compute(job: dict, segmenter=None):
     from pipeline.nanowell_preview import preview_timepoint
     from util.schema import parse_schema
 
-    spec = z_spec_of(job)
-    settings, plan_notes = volume_plan_of(job, spec)
     with tempfile.TemporaryDirectory(prefix="allwell-preview-") as scratch:
         return preview_timepoint(
-            job["zip"], job["well"], job["timepoint"], settings, grouper=pm.find_image_groups_in_zip,
+            job["zip"], job["well"], job["timepoint"], job["settings"], grouper=pm.find_image_groups_in_zip,
             parse=pm.parse_filename, schema=parse_schema(job["schema"]), sep=job["sep"],
             phase_token=job["phase_token"], scratch=Path(scratch), pattern=job.get("pattern"), segmenter=segmenter,
-            z_spec=spec, plan_notes=plan_notes)
+            z_spec=z_spec_of(job))
 
 
 def serve(job_path: Path, out_path: Path) -> None:

@@ -598,21 +598,3 @@ def test_the_shared_2d_reader_refuses_volume_and_only_the_blank_loader_converts_
     from pipeline.empty_well import _load_image_source
 
     assert float(_load_image_source(path, ZSpec(handling="volume"))[0, 0]) == pytest.approx(20.0)
-
-
-def test_a_missing_z_step_is_told_in_the_words_of_what_the_engine_then_does():
-    from types import SimpleNamespace
-
-    from pipeline.zstack_volume import fallback_sentence, plan_volume
-
-    for engine, sentence in (("cellpose_labelfree", "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched "
-                                                    "into 3-D cells."),
-                             ("classical_threshold", "The 3-D watershed needs the Z step, so each plane was segmented and the "
-                                                     "planes linked into 3-D cells.")):
-        args = SimpleNamespace(z_handling="volume", segmentation_method=engine, z_volume_method="3d", z_step_um=None,
-                               pixel_size_um=0.5, z_range_index=None, z_step_every=1, smfish_tokens=None)
-        (fallback,) = plan_volume(args, None, depth=5).fallbacks
-        assert fallback == {"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"}   # record unchanged
-        assert fallback_sentence(fallback, engine) == sentence
-    other = {"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no Z step"}
-    assert fallback_sentence(other, "cellpose") == "smfish_filter_z: 3d asked, per_plane used (no Z step)."

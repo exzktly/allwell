@@ -297,19 +297,4 @@ def test_a_nanowell_crop_run_caps_its_wells_on_the_crop_figure_not_the_field_fig
     assert cap({"segment_scope": "tile"}) == 2
     assert cap(None) == 2                                           # a plate run: the field figure
 
-    # The options as the run builds them: the default whole-tile scope leaves segment_scope out of the options, and an
-    # absent scope is the tile scope, so it must keep the field figure.
-    from pipeline.cli_args import build_parser, nanowell_options_from_args
-
-    def run_spec(*flags):
-        args = build_parser().parse_args(["--input_dir", "in", "--output_dir", "out", "--z_handling", "volume",
-                                          "--nanowell_format", "100um", "--phase_token", "BF", *flags])
-        def refused(message):
-            raise AssertionError(message)
-
-        return nanowell_options_from_args(args, refused)
-
-    assert cap(run_spec("--nanowell_segment_scope", "tile")) == 2
-    assert cap(run_spec("--nanowell_segment_scope", "nanowells")) == 4
-
 

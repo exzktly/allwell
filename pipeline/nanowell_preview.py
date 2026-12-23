@@ -86,16 +86,10 @@ def _missing_import(exc: BaseException) -> str | None:
 
 
 def _tile_segmented(owner: str, measured, images: dict, located, template, segment, px: float,
-                    segment_on: str = "rim", segment_scope: str = "tile", segment_scale: str = "tile",
-                    volume: nr.VolumeInputs | None = None, settings: nr.NanowellSettings | None = None):
+                    segment_on: str = "rim", segment_scope: str = "tile", segment_scale: str = "tile"):
     """``(the tile the segmenter was given, labels)`` for *owner* exactly as the run made them: the tile as imaged
     (*segment_on* ``raw``) or every site the tile owns, at the level the run brought it to, divided by the template
     (``rim``), and the segmenter called once on the whole tile.
-
-    In a Whole volume run (*volume*, with the run's *settings*) the tile is the stack as the run gives the segmenter it
-    (:func:`pipeline.nanowell_run._volume_tile`: the rim is not divided out), and what is returned is the locating plane
-    as stored, the cells' footprints painted into one ``YX`` label image, and the boolean image of every footprint's
-    outline (two cells stacked in Z are both outlined). A 2-D run's fourth element is ``None``.
 
     The crops are cut from this rather than segmented on their own, because Cellpose scales each image by its own
     brightest and darkest pixels: a crop holding one nanowell is scaled differently from the tile holding a hundred,
@@ -107,30 +101,11 @@ def _tile_segmented(owner: str, measured, images: dict, located, template, segme
     local = [SiteGeometry(i, (row["well_x_um"] - left, row["well_y_um"] - top), row["radius_um"], row["geometry"])
              for i, row in enumerate(measured.sites) if row["owner"] == owner and i in measured.levels]
     fit, _too_large = nm.fits_template(template, local, pixel_size_um=px)
-    if volume is not None:
-        return _volume_tile_segmented(owner, volume, settings, images[owner], px, fit, segment, segment_scope)
     rim = nm.rim_suppress(images[owner], px, template, fit, levels=measured.levels)
     seen, lowhigh = nm.segmenter_scale(nm.segmenter_input(images[owner], rim, segment_on), px, fit, segment_scale)
     labels = (nm.segment_sites(seen, px, fit, segment, lowhigh=lowhigh) if segment_scope == "nanowells"
               else nm.segment_tile(seen, segment, lowhigh=lowhigh))
-    return seen, labels, lowhigh, None
-
-
-def _volume_tile_segmented(owner: str, volume: nr.VolumeInputs, settings: nr.NanowellSettings, locating_image, px: float,
-                           fit, segment, segment_scope: str):
-    """:func:`_tile_segmented` of a Whole volume run: the tile's stack as the run makes it (``nr._volume_tile``) segmented as
-    ``nr._tile_contents`` segments it. ``(the locating plane as stored, the footprints painted into one YX label image, the
-    stack's range, the footprints' outlines)``."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.zstack_cells import cell_footprints, footprint_outlines
-
-    vol = nr._volume_tile(owner, volume, settings, px, fit)
-    labels = (nm.segment_sites(vol.seen, px, fit, segment, lowhigh=vol.lowhigh) if segment_scope == "nanowells"
-              else nm.segment_tile(vol.seen, segment, lowhigh=vol.lowhigh))
-    painted = np.zeros(labels.shape[1:], dtype=labels.dtype)
-    for cell, (ys, xs, footprint) in cell_footprints(labels).items():
-        painted[ys, xs][footprint] = cell
-    return locating_image, painted, vol.lowhigh, footprint_outlines(labels)
+    return seen, labels, lowhigh
 
 
 def _crop_for(site: dict, tile, located, px: float, half_um: float) -> dict | None:
@@ -141,7 +116,7 @@ def _crop_for(site: dict, tile, located, px: float, half_um: float) -> dict | No
     owner = site["owner"]
     if owner is None or tile is None:
         return None
-    rim, labels, lowhigh, outlines = tile
+    rim, labels, lowhigh = tile
     left, top = located.positions[owner]
     cx, cy = (site["well_x_um"] - left) / px - 0.5, (site["well_y_um"] - top) / px - 0.5
     half = int(np.ceil(half_um / px))
@@ -154,29 +129,20 @@ def _crop_for(site: dict, tile, located, px: float, half_um: float) -> dict | No
     finite = rim[np.isfinite(rim)]
     scale = (tuple(float(v) for v in lowhigh) if lowhigh is not None else
              tuple(float(v) for v in np.percentile(finite, nm.SEGMENTER_PERCENTILES)) if finite.size else None)
-    crop = {"label": site["address"], "n_cells": site["n_cells"], "rim": window.astype(np.float32),
+    return {"label": site["address"], "n_cells": site["n_cells"], "rim": window.astype(np.float32),
             "labels": labels[y0:y0 + 2 * half + 1, x0:x0 + 2 * half + 1], "scale": scale}
-    if outlines is not None:       # a Whole volume run: the image is the locating plane, the outlines each cell's footprint
-        crop["outlines"] = outlines[y0:y0 + 2 * half + 1, x0:x0 + 2 * half + 1]
-        crop["plane"] = "locating"
-    return crop
 
 
 def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.NanowellSettings, *, grouper, parse, schema,
                       sep: str, phase_token: str, scratch: Path, segmenter=None, n_crops: int = 4,
-                      pattern: dict | None = None, z_spec=None, plan_notes=()) -> PreviewResult:
+                      pattern: dict | None = None, z_spec=None) -> PreviewResult:
     """Locate, measure and describe one (well, timepoint). Never raises on bad data: a refusal is the result's status.
 
     *z_spec* is the form's Z handling (``None``: page 0, as ever). Each phase member is read once with the run's own
     reads (:func:`pipeline.nanowell_tiles.geometry_frame`, which the wells are located on, and
     :func:`~pipeline.nanowell_tiles.measure_phase_frame`, which they are measured and their crops cut from), so the
-    preview finds the wells where the run will. A stack that lacks the plane asked for is a refusal naming the member.
-
-    Under ``volume`` (*z_spec*, with ``settings.volume_plan`` set) it measures as a Whole volume run does: each tile's
-    planes are read once more as the run's stack (:func:`pipeline.nanowell_tiles.volume_stack_of`), the cells are counted
-    by the run's 3-D segmenter, and each crop shows the locating plane as stored with every cell's footprint outlined.
-    *plan_notes* are the sentences the plan's resolution says (an entered Z step against the record's, a fallback and why),
-    put first among the notes."""
+    preview finds the wells where the run will. A stack that lacks the plane asked for is a refusal naming the member."""
+    from pipeline import nanowell_measure as nm
     from pipeline.io import extract_zip
     from util.acquisition_record import read_record_file
 
@@ -209,11 +175,6 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
         result.geometry_image = ntl.geometry_rule(z_spec)
         result.geometry_planes = {fov: f.plane_index for fov, f in frames.items() if f.plane_index is not None}
         result.notes = [_z_note(z_spec, frames)]
-    volume = _volume_inputs(index, timepoint, z_spec, frames) if getattr(z_spec, "handling", None) == "volume" else None
-    if volume is not None:
-        if settings.volume_plan is None:             # the caller resolves it (``services.nanowell_preview_job.volume_plan_of``)
-            raise ValueError("A Whole volume preview was given settings with no volume plan.")
-        result.notes = [*plan_notes, *result.notes]
     z_notes = list(result.notes)
     geometry = {fov: f.image.astype(np.float32, copy=False) for fov, f in frames.items()}
     images = {fov: f.image.astype(np.float32, copy=False) for fov, f in measured_frames.items()}
@@ -245,13 +206,12 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
     if located.status not in (nr.OK, nr.UNADDRESSED) or (located.boundary is None and located.array_sites is None):
         return result
     px = located.pixel_size_um
-    segment = segmenter or nr._production_segmenter(settings, px, volume)
+    segment = segmenter or nm.cellpose_segmenter(settings.segmenter_diameter_px(px), **settings.segmenter_options())
     missing = None
     try:
         radius, own = nr.own_array_model(located, settings)
         try:
-            measured = nr.measure_timepoint(located, images, settings, radius, roster=own, segmenter=segment,
-                                            volume=volume)
+            measured = nr.measure_timepoint(located, images, settings, radius, roster=own, segmenter=segment)
         except Exception as exc:
             missing = _missing_import(exc)
             if missing is None:
@@ -259,15 +219,13 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
             # Finding the nanowells needs no segmenter, only counting the cells in them does: measure again without
             # counting, so the array is still shown, and say why no site has a count.
             log.warning("Test detection: the segmenter could not be loaded (%s); measuring without counting", missing)
-            measured = nr.measure_timepoint(located, images, settings, radius, roster=own, count_cells=False, volume=volume)
+            measured = nr.measure_timepoint(located, images, settings, radius, roster=own, count_cells=False)
             result.counted, segment = False, None
     except Exception as exc:          # the location above is still worth showing; the reason goes with it (X27)
         log.warning("Test detection: measuring %s %s failed", well, timepoint, exc_info=True)
         result.notes = [*z_notes, f"Measuring failed ({type(exc).__name__}: {exc}); the lattice and addresses above stand."]
         return result
     result.notes = [*z_notes, *measured.notes]
-    if volume is not None:
-        result.notes.insert(len(z_notes), _volume_note(volume, frames))
     if not result.counted:
         result.notes.insert(0, f"Cells were not counted: Cellpose could not be loaded ({missing}). The nanowells, "
                                "their addresses and states are found without it; a run needs it to count cells, so "
@@ -285,7 +243,7 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
     if segment is not None:
         result.crops = _sample_crops(result.sites, measured, images, located, segment, px,
                                      0.75 * settings.diameter_um, n_crops, settings.segment_on, settings.segment_scope,
-                                     settings.segment_scale, volume, settings)
+                                     settings.segment_scale)
     return result
 
 
@@ -336,10 +294,9 @@ def reference_input_note(settings: nr.NanowellSettings, well: str) -> str | None
 
 def _sample_crops(sites: list, measured, images: dict, located, segment, px: float, half_um: float,
                   n_crops: int, segment_on: str = "rim", segment_scope: str = "tile",
-                  segment_scale: str = "tile", volume: nr.VolumeInputs | None = None,
-                  settings: nr.NanowellSettings | None = None) -> list:
+                  segment_scale: str = "tile") -> list:
     """Up to *n_crops* crops: the most loaded measured sites, then one empty one, each cut from its owner tile
-    segmented as the run segments it (:func:`_tile_segmented`; *volume* and *settings* for a Whole volume run)."""
+    segmented as the run segments it (:func:`_tile_segmented`)."""
     template = measured.template.get("_object")
     ranked = sorted((s for s in sites if s["state"] == "measured" and (s["n_cells"] or 0) > 0 and not s["fused"]),
                     key=lambda s: -(s["n_cells"] or 0))
@@ -352,7 +309,7 @@ def _sample_crops(sites: list, measured, images: dict, located, segment, px: flo
         # One tile segmented at a time and dropped once its crops are cut: a full sensor's tile and labels are a
         # couple of hundred megabytes.
         tile = _tile_segmented(owner, measured, images, located, template, segment, px, segment_on, segment_scope,
-                               segment_scale, volume, settings)
+                               segment_scale)
         for site in (s for s in wanted if s["owner"] == owner):
             crop = _crop_for(site, tile, located, px, half_um)
             if crop is not None:
@@ -360,29 +317,3 @@ def _sample_crops(sites: list, measured, images: dict, located, segment, px: flo
             crops[id(site)] = crop
         del tile
     return [crops[id(s)] for s in wanted if crops.get(id(s)) is not None]
-
-
-def _volume_inputs(index: dict, timepoint: str, z_spec, frames: dict) -> nr.VolumeInputs:
-    """The timepoint's tiles as a Whole volume run measures them (:class:`pipeline.nanowell_run.VolumeInputs`): each tile's
-    stack (:func:`pipeline.nanowell_tiles.volume_stack_of`) and its planes (:func:`~pipeline.nanowell_tiles.volume_planes_of`
-    of the planes its geometry read considered and the one it chose), from the files the geometry frames came from."""
-    members = {fov: member for (tp, fov), (member, _fl) in index.items() if tp == timepoint}
-
-    def planes(fov) -> tuple[list[int], int] | None:
-        frame = frames.get(fov)
-        if frame is None:
-            return None
-        return ntl.volume_planes_of(*ntl.tile_planes(z_spec, frame))
-
-    return nr.VolumeInputs(lambda fov: ntl.volume_stack_of(members[fov], z_spec, name=members[fov])
-                           if fov in members else None, planes)
-
-
-def _volume_note(volume: nr.VolumeInputs, frames: dict) -> str:
-    """What the preview says of its 3-D count: the planes the cells were segmented over (plane *numbers*) and what the
-    outlines are."""
-    from pipeline.zstack import plane_number
-    from util.z_words import plane_list
-
-    considered = {i for fov in frames for i in volume.planes(fov)[0]}
-    return f"Cells segmented in 3-D over {plane_list(plane_number(i) for i in considered)}; outlines are each cell's footprint"

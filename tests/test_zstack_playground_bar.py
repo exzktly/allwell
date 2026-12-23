@@ -226,7 +226,7 @@ def _key(ctx):
 
 def test_the_pipeline_mask_is_dashed_off_measured(ctx, tmp_path, monkeypatch):
     from review.core.frame_render import boundary_mask
-    from ui.dash_mask import look_only_dash_mask
+    from review.features.image_browser.review_image.renderer import look_only_dash_mask
 
     _dataset(ctx, tmp_path, monkeypatch)
     mask = np.zeros((H, W), np.int32)

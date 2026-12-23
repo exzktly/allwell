@@ -69,6 +69,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG40 | What AG12 met in the approval forms and in reduced builds | AG12, AG30 | doing | Claude's chat shows at most 4,000 characters of a form (its documentation), so a form that says more must keep what will be replaced or deleted within them and say what it left out; a client that declines by itself is reported as "the person did not approve this"; the yes/no field is a required tick box, which that documentation advises against; a *thin* or *plotting only* build answers `open_dataset` with nothing where it should be refused by name |
 | AG41 | The exceedance report, as the second real session left it | AG19, AG34 | doing | seen in that session's PDF: the p-value that treats nanowells as independent (6.4e-05) stands at the top of the page and in the plot, and the sentence that it overstates the evidence is in small print on the last of the test's five pages; four of those pages are about half empty |
 | AG42 | Concatenate in place and Subset / Split in place for an agent | AG30, AG31 | doing | ruling R10 |
+| AG43 | The Sample Data page for an agent: list the samples, and with approval download one and make it a dataset | AG31 | todo | ruling R9: the page is a Datasets tool |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
 
 ## 2. What the exploration measured

@@ -1930,6 +1930,8 @@ allwell/
 │                                  a sentence per case, Copy / Save the record as JSON
 ├── datasets/                    ← Datasets pane: the page-rail shell + the dataset tools —
 │   │                              Qt-free compute/apply beneath their feature views (§6b)
+│   ├── agent_conversion.py     ← the converters planned and started by an AI agent (§6c): which one a
+│   │                              source is for; each tool's half is its own agent_conversion.py
 │   ├── tab.py                  ← the pane itself — DatasetsTab, and the _FEATURES roster
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
@@ -1940,7 +1942,8 @@ allwell/
 │   │                              raw_dataset (an in-only dataset, for Concatenate and Subset),
 │   │                              pending_inputs (an input a queued job has still to write),
 │   │                              watched_source (which file a converter handed a watched
-│   │                              folder reads)
+│   │                              folder reads), agent_conversion (what every conversion an
+│   │                              AI agent asks for has in common)
 │   ├── concatenate/            ← Concatenate datasets (compute/apply/in_place/worker/view/controller/dashboard)
 │   ├── merge_plates/           ← Merge two plates into one, remapping wells
 │   ├── subset/                 ← Subset / Split a dataset by well, FOV or timepoint (and, for an
@@ -1962,8 +1965,7 @@ allwell/
 │   ├── ome_import/             ← Convert OME-TIFF (de-interleave a packed OME-TIFF → dataset folder)
 │   ├── czi_import/             ← Convert CZI (a Zeiss .czi plate scan, or a folder of
 │   │                              per-scene ones → dataset folder; wells read from the
-│   │                              files' scene names, grid as fallback). agent_conversion.py: the same
-│   │                              conversion planned and started by an AI agent (§6c)
+│   │                              files' scene names, grid as fallback)
 │   └── nd2_import/             ← Convert ND2 (a Nikon .nd2 plate scan → dataset
 │                                  folder; wells read from the stage positions' own
 │                                  names, grid as fallback). Always one file — Nikon
@@ -24926,8 +24928,9 @@ lookup and `canonical_well_label` — rather than calling
 scan banner, a per-5000-files progress line, a completion line) for the
 command line and would otherwise pollute this app's own captured output.
 `scan_folder` and the executor's `group_files_by_well` share one `_walk`
-helper, which lists the folder with `os.scandir` and asks each `DirEntry` about
-itself, and the preview asks it nothing: it reads names only, because
+helper, which leaves out the hidden twins macOS writes beside every image
+(`._x.tif`, by `util.image_exts.is_run_input_member`, as the zipper does), lists the folder with `os.scandir` and asks each
+`DirEntry` about itself, and the preview asks it nothing: it reads names only, because
 on a filesystem that reports no entry types `is_dir` / `is_file` is a `stat` per
 file, and a scan of ~10^5 loose TIFs on a network share was twenty minutes of
 them on the GUI thread (`tests/test_import_loose_scan_cost.py`). The executor
@@ -27493,31 +27496,60 @@ folder will hold, so that a run can be planned before it does. `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
 ended jobs are kept.
 
-### Converting CZI files (`datasets/czi_import/agent_conversion.py`)
+### Converting files (`datasets/agent_conversion.py`)
 
-`plan_conversion` and `start_conversion` are the Convert CZI page's own planning and executor (`czi_import_compute`,
-`apply.convert_with_result`) without the page. The module is in that package because it is that tool's half of the agent,
-as `review/features/agent/` is Review's.
+One pair of requests, `plan_conversion` and `start_conversion`, converts CZI, ND2 and OME-TIFF files and folders of loose
+TIFF images, because a person says "convert this folder" and not which page does it. `datasets/agent_conversion.py` finds
+out what the source is and holds plan, start and the job. Each converter's own half is `<tool>/agent_conversion.py`: that
+page's planning and executor (`*_compute`, `apply.convert_with_result`, `apply.convert_to_new_destination`) without the
+page. What none of them may differ in is `datasets/core/agent_conversion.py`: `Conversion`, and `PackedConversion` for the
+three that read packed files.
 
-- **Asked, not guessed.** Where the page starts from a value a person can see and correct, the plan answers with
+- **What a source is** comes from the file names in it. A folder that holds two formats, one TIFF file that may be a whole
+  scan or one image, and several ND2 or OME-TIFF files are questions (`format`, `source`). A setting the format has no
+  use for is refused by name, so that it is not taken to be in force.
+- **Asked, not guessed.** Where a page starts from a value a person can see and correct, the plan answers with
   `needs_an_answer`: the settings that would answer it, and a question. It does so for wells the files do not name and
-  for how a grid was walked, for a Z stack nobody chose for, for one file with other CZI files beside it, and for files
+  for how a grid was walked, for a Z stack nobody chose for, for one CZI file with others beside it, and for CZI files
   that disagree. While anything is open there is no `plan_id`, and what would be written is not stated.
+- **Suggested, not applied.** Where the files support an answer without settling it, the question carries `suggested`,
+  settings to show the person: for an OME-TIFF the layout its stage coordinates describe (`suggest_layout`, turned by
+  `flip_x` and `flip_y`), for loose images the schema `infer_schema` reads in the names. An OME-TIFF's wells and the meaning
+  of loose images' names are always asked.
+- **Loose images are each accounted for.** The page counts the names that do not fit; the plan asks whether to go on
+  without them. A name with other than the schema's parts, an empty part, two names for one image (`f1` and `f01`), a
+  misspelt word in the schema, a file that is empty, cut short or no TIFF, and planes that make no stack are refused by
+  name. Every file's headers are read for this. After writing, the job checks every archive against its images
+  (`archive_falls_short`). This conversion leaves no marker, so a stopped one cannot be carried on, and `if_it_stops` says
+  that its folder is not to be analysed.
+- **What is left out** is listed under `left_out`, on the approval form too: images of no well, other files in a source
+  folder, folders inside it, and files of the same kind beside a chosen one. What a page can do and an agent may not is
+  under `not_offered`: grouping loose images in place, which deletes the originals.
+- **The form says what the places rest on** (`server._as_told`): the grid, the order of the wells or the reading of the file
+  names, so that an answer an agent made up for the person is in front of them before they approve.
 - **The plan's id** is a digest of the resolved settings, the destination, every source file's path, size and
   modification time, and the converted wells that would be written over. `start_conversion` works all of it out again and
   refuses an id that differs, naming what changed from the record kept in `agent/plans/`. The job does so once more
   before it writes.
-- **Raw files are never written** (`_keep_off_the_raw_files`). A destination that is a source file, lies inside one, or is
+- **Raw files are never written** (`keep_off_the_raw_files`). A destination that is a source file, lies inside one, or is
   a folder holding any is refused by device and inode, so a link, a second mount or another spelling does not hide it.
-  Its `in` folder is judged the same way, and for one chosen file every CZI file beside it is protected. A new folder
-  beside the source files is allowed, as on the page. A folder that holds other archives is refused by the page's own
-  `destination_problem`.
-- **What is there already.** An interrupted conversion with the same settings is resumed, and its whole wells are listed
-  as kept. A finished one is topped up, and wells it holds that were asked for again are listed as replaced, in the answer
-  and in the question the person is asked.
+  Its `in` folder is judged the same way, and for one chosen file every file of its kind beside it is protected. For
+  packed files a new folder beside the source files is allowed, as on their pages; for loose images it is not. A folder
+  that holds other archives is refused by the converter's own rule.
+- **What is there already.** An interrupted conversion of packed files with the same settings is resumed, and its whole
+  wells are listed as kept. A finished CZI one is topped up, and wells it holds that were asked for again are listed as
+  replaced, in the answer and in the question the person is asked. Loose images take only a folder with an empty `in` and
+  `out`.
 - **The result** is the executor's summary, the folder to analyse, the channel tokens, and `shortfall`: `null` when the
-  dataset is whole, else what is missing, unreadable or short, wells converted earlier included.
-- **The size** counts the pixels as stored, uncompressed, with each channel's own kept planes.
+  dataset is whole, else what is missing, unreadable or short, wells converted earlier included. The ND2 and OME-TIFF
+  readers end at the first image they cannot read, so those are whole or not finished; the plan reads the file's last
+  image and warns when it cannot.
+- **The size** counts packed files' pixels as stored, uncompressed, with each channel's own kept planes, and loose images
+  as the files they are.
+
+`tests/test_agent_dataset_tools.py` holds the pane's `_FEATURES` against two rosters: the tools an agent is offered and
+those it is not, each with its reason. It also holds every field of the converters' `ConversionParams` and every control
+of their pages against `ConversionSettings`, so a tool or an option added later has to be decided on.
 
 ### Running the analysis (`analyze/agent_run.py`)
 
@@ -27559,7 +27591,8 @@ and not guessed, an id that is a digest, everything worked out again at the star
   winds down by itself (`pipeline.suspend.watch_parent`) and one on a host may go on. Starting the same run again finds
   that one through the run journal and continues it, as in the window; `what_next` says so, and that the host's own queue
   is the place to look if the run is not wanted.
-- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make, waits for it in
+- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make (`makes`, which
+  carries the schema and separator of the names: loose images keep theirs), waits for it in
   its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
   and other wells than planned are refused.
 
@@ -27592,7 +27625,8 @@ what was left out. Text that comes from files, such as an exception's message, i
   each unevenness with its wells: a missing channel or timepoint, another number of fields, single images missing, names
   that do not fit, images of another well, archives that cannot be opened, stacks of different depth, a record that
   disagrees. `can_be_analysed` and `problem` are what `plan_run` would say of the folder itself, and `way_on` names the tool that takes it further:
-  `plan_conversion` for CZI files, none where the person must convert it in the window. Names do not show whether a plate
+  `plan_conversion` for packed files and for loose images, with the folder they lie in as its source, and none for images
+  in folders of their own, which the person must zip in the window. Names do not show whether a plate
   has nanowells, so that is `yes` only when results made as one are beside it.
 
 `server.py` withholds `inspect_input`'s answer when the images or the results it is about lie outside the allowed folders
@@ -27604,7 +27638,8 @@ cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendere
 `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
 `test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
-and kill its process group in the middle of a conversion. `test_agent_mcp_server.py` (the tools
+and kill its process group in the middle of a conversion. It holds what is the same for every format, with CZI files;
+`test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment and in CI. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 

@@ -25,7 +25,9 @@ from agent import jobs, plans
 from agent import protocol as P
 from agent.job_process import Job, Stopped
 from agent.mcp_server.supervisor import Supervisor, worker_command
-from datasets.czi_import import agent_conversion as C
+from datasets import agent_conversion as C
+from datasets.core import agent_conversion as core
+from datasets.czi_import import agent_conversion as czi
 from datasets.czi_import.czi_import_compute import ConversionParams
 from tests._agent_processes import alive
 from tests._agent_worker import AgentProcess
@@ -167,15 +169,30 @@ def test_no_window_is_built_and_no_qt_is_loaded(tmp_path):
 
 # ── what the plan says ──────────────────────────────────────────────────────
 
+def _czi_params(**settings) -> ConversionParams:
+    return czi.CziConversion(Path("s"), Path("d"), P.ConversionSettings(**settings)).params
+
+
 def test_the_settings_are_the_converters_own():
-    ours = {f.name: f for f in dataclasses.fields(P.ConversionSettings)}
-    assert set(ours) == {f.name for f in dataclasses.fields(ConversionParams)}
-    assert C._params(P.ConversionSettings()) == ConversionParams()
-    given = P.ConversionSettings(well_source="grid", grid_rows=2, grid_cols=3, origin="B02", direction="col",
-                                 serpentine=False, timepoint_subset=["t1"], z_plane_indices=[2], use_folder=False)
-    assert C._params(given) == ConversionParams(
+    """Each is a field of the converter's own form, or its answer is listed in ``tests/test_agent_dataset_tools.py``."""
+    assert czi.CziConversion.SETTINGS == {f.name for f in dataclasses.fields(ConversionParams)}
+    assert _czi_params() == ConversionParams()
+    assert _czi_params(
+        well_source="grid", grid_rows=2, grid_cols=3, origin="B02", direction="col", serpentine=False,
+        timepoint_subset=["t1"], z_plane_indices=[2], use_folder=False) == ConversionParams(
         well_source="grid", grid_rows=2, grid_cols=3, origin="B02", direction="col", serpentine=False,
         timepoint_subset=("t1",), z_plane_indices=(2,), use_folder=False)
+
+
+def test_what_else_is_in_a_folder_is_told_and_another_format_asked_about(tmp_path):
+    source = _source(tmp_path)
+    for name in (".DS_Store", "._run0.czi", "notes.txt"):
+        (source / name).write_bytes(b"x")
+    assert _plan(source, tmp_path / "o")["left_out"] == [
+        {"what": "other files in the source folder, which this conversion does not read", "count": 1, "names": ["notes.txt"]}]
+    (source / "overview.tif").write_bytes(b"x")
+    assert [q["settings"] for q in _plan(source, tmp_path / "o")["needs_an_answer"]] == [["format"]]
+    assert _plan(source, tmp_path / "o", format="czi")["left_out"][0]["names"] == ["notes.txt", "overview.tif"]
 
 
 def test_a_plan_says_what_would_be_made_and_writes_nothing(tmp_path):
@@ -221,7 +238,7 @@ def test_a_plan_that_does_not_fit_and_stacks_that_are_short_are_said(tmp_path, m
     short = [t for t in plate_tiles(wells=2, fovs=2, z=3) if (t.scene, t.tile, t.c, t.z) != (1, 1, 0, 2)]
     source = _source(tmp_path, {})
     _czi(source / "a.czi", ("B01", "A01"), tiles=short)
-    monkeypatch.setattr(C.shutil, "disk_usage", lambda _p: SimpleNamespace(free=1000))
+    monkeypatch.setattr(core.shutil, "disk_usage", lambda _p: SimpleNamespace(free=1000))
     got = _plan(source, tmp_path / "o", z_import="kept")
     assert any(text.startswith("1 stack(s) hold fewer Z planes") for text in got["warnings"])
     assert any("not enough free space" in text for text in got["warnings"])
@@ -247,8 +264,8 @@ GRID = {"well_source": "grid", "grid_rows": 1, "grid_cols": 2, "origin": "B02", 
 
 @pytest.mark.parametrize("files, shape, given, asked, answers", [
     # Wells the files do not name, all of them or one; then how the grid was walked, whatever is still unsaid.
-    ({"a.czi": ("", "")}, {}, {}, ["well_source", *C.GRID_SETTINGS], GRID),
-    ({"a.czi": ("A01", "")}, {}, {}, ["well_source", *C.GRID_SETTINGS], GRID),
+    ({"a.czi": ("", "")}, {}, {}, ["well_source", *core.GRID_SETTINGS], GRID),
+    ({"a.czi": ("A01", "")}, {}, {}, ["well_source", *core.GRID_SETTINGS], GRID),
     ({"a.czi": ("", "")}, {}, {"well_source": "grid", "grid_rows": 1, "grid_cols": 2, "origin": "B02"},
      ["direction", "serpentine"], GRID),
     # A Z stack nobody chose for.
@@ -312,7 +329,7 @@ def test_settings_that_cannot_be_are_refused(tmp_path, settings, says):
 
 def test_a_source_that_cannot_be_read_is_refused(tmp_path):
     source = _source(tmp_path)
-    for given, says in ((tmp_path / "nope", "does not exist"), (tmp_path, "nor a folder with any in it")):
+    for given, says in ((tmp_path / "nope", "does not exist"), (tmp_path, "holds nothing All-Well converts")):
         with pytest.raises(P.Refused, match=says):
             _plan(given, tmp_path / "o")
     (source / "torn.czi").write_bytes(b"not a CZI")
@@ -376,7 +393,7 @@ def test_a_destination_that_holds_other_images_or_cannot_be_made_is_refused(tmp_
     (tmp_path / "a-file").write_text("x")
     with pytest.raises(P.Refused, match="a-file is a file"):
         _plan(source, tmp_path / "a-file" / "plate")
-    monkeypatch.setattr(C.os, "access", lambda p, _mode: Path(p) != tmp_path)
+    monkeypatch.setattr(core.os, "access", lambda p, _mode: Path(p) != tmp_path)
     with pytest.raises(P.Refused, match="does not let All-Well write in"):
         _plan(source, tmp_path / "plate")
 
@@ -555,6 +572,6 @@ def test_a_converter_refusal_in_the_job_is_an_answer_and_a_defect_is_not(tmp_pat
     for raised, expected in ((ValueError("no"), P.Refused), (OSError("disk"), OSError)):
         def fails(*_a, _raised=raised, **_k):
             raise _raised
-        monkeypatch.setattr(C, "convert_with_result", fails)
+        monkeypatch.setattr(czi, "convert_with_result", fails)
         with pytest.raises(expected):
             C.run(asked, Job(tmp_path))

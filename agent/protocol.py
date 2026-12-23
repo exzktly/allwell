@@ -204,8 +204,9 @@ class FieldImage:
 
 @dataclass(frozen=True)
 class ConversionSettings:
-    """How CZI files become a dataset, by the names ``datasets.czi_import``'s ``ConversionParams`` uses.
+    """How files become a dataset, by the names the converters' own ``ConversionParams`` use.
 
+    One set for every format (``datasets/agent_conversion.py``): a setting its format has no use for is refused by name.
     ``None`` is "nobody has said". Where the app's form starts from a value a person can see and correct, here it is a
     question back (``needs_an_answer``), because an agent would otherwise carry the starting value through unseen.
     """
@@ -227,11 +228,25 @@ class ConversionSettings:
     well_subset: list[str] = field(default_factory=list)
     workers: int = 0
     use_folder: bool | None = None
+    #: What the source is, where its files alone do not say.
+    format: Literal["czi", "nd2", "ome_tiff", "loose_images"] | None = None
+    #: OME-TIFF only: how a file that is one long sequence of frames divides into fields and timepoints.
+    frame_order: Literal["single", "pos_in_time", "time_in_pos"] | None = None
+    #: OME-TIFF only: the wells in the order they were imaged, in place of a grid.
+    well_order: list[str] = field(default_factory=list)
+    #: OME-TIFF only: mirror the stage coordinates from which a layout is suggested. They change the suggestion alone.
+    flip_x: bool = False
+    flip_y: bool = False
+    #: Loose images only: what each part of a file's name is, and what parts them.
+    filename_schema: str | None = None
+    filename_separator: str | None = None
+    #: Loose images only: go on without the images whose names give no well.
+    leave_out_unmatched: bool | None = None
 
 
 @dataclass(frozen=True)
 class PlanConversion:
-    """What converting *source*, a folder of CZI files or one file, into *destination* would do. Writes neither."""
+    """What converting *source*, a file or a folder, into *destination* would do. Writes neither."""
 
     source: str
     destination: str

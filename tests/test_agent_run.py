@@ -510,7 +510,7 @@ def test_the_job_ends_only_after_the_runner_has_cleaned_up(tmp_path):
 # ── after a conversion ──────────────────────────────────────────────────────
 
 MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,
-         "pixel_size_um": 0.65}
+         "pixel_size_um": 0.65, "schema": "experiment:channel:well:fov:timepoint", "separator": "_"}
 
 
 def _conversion(plate, *, alive=True, **result) -> tuple[str, subprocess.Popen]:

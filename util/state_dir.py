@@ -19,7 +19,7 @@ machine outside a dataset folder, in one fixed layout:
 ``agent/``                 the same layout again for the agent worker, which may run
                            beside an open window (``allwell_agent.py``), and with it
                            ``jobs/`` (``agent.jobs``) and ``plans/``
-                           (``datasets.czi_import.agent_conversion``)
+                           (``datasets.agent_conversion``)
 ``open-datasets/``         which dataset each running window has open, for the agent's
                            worker to see (``core.open_datasets``)
 ``settings.ini``           window geometry, recent datasets and the other Qt

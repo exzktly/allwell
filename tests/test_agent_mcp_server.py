@@ -52,7 +52,9 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "stop_
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
-            "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True}
+            "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True,
+            "format": "ome_tiff", "frame_order": "pos_in_time", "well_order": ["B02", "A01"], "flip_x": True, "flip_y": True,
+            "filename_schema": "well:channel", "filename_separator": "-", "leave_out_unmatched": True}
 RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
        "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
@@ -407,7 +409,7 @@ def test_a_client_that_cannot_ask_is_told_what_to_do(tmp_path, options, mode):
     async def scenario(client):
         result = await client.call_tool("start_conversion", _start_args(tmp_path))
         assert result.is_error
-        assert "this client has no way to ask" in words(result) and "Datasets, Convert CZI" in words(result)
+        assert "this client has no way to ask" in words(result) and "on its Datasets pane" in words(result)
 
     talk(tmp_path, scenario, client_options={"mode": mode, **options})
     assert _starts(tmp_path) == []
@@ -433,6 +435,36 @@ def test_a_name_cannot_write_a_line_of_the_question(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person("decline", seen=seen)})
     assert [line for line in seen[0].message.splitlines() if line.startswith("Already there")] == [
         "Already there: .aw_converted, in, notes.txt and 27 more"]
+
+
+@pytest.mark.parametrize("kind, called", [("czi", "CZI files"), ("nd2", "ND2 files"), ("ome_tiff", "OME-TIFF files"),
+                                          ("loose_images", "loose images")])
+def test_the_form_names_the_files_and_what_is_left_out(kind, called):
+    plan = json.loads((REPO / "tests" / "_agent_plan.json").read_text())
+    plan["source"]["format"] = kind
+    plan["left_out"] = [{"what": "images whose names give no well", "count": 2, "names": ["over\nview.tif", "x.tif"]}]
+    lines = server.approval_question(plan).split("\n")
+    assert lines[0] == f"An AI agent asks to convert {called} into an All-Well dataset."
+    assert lines[-1] == f"The {called} themselves are not changed."
+    assert "Left out, images whose names give no well: over?view.tif, x.tif" in lines
+
+
+GRID = {"grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "row", "serpentine": True}
+
+
+@pytest.mark.parametrize("settings, line", [
+    (GRID, "Wells are laid out as: 2 row(s) by 3 column(s) from B02, along rows, every second line backwards"),
+    ({**GRID, "well_source": "grid", "direction": "col", "serpentine": False},
+     "Wells are laid out as: 2 row(s) by 3 column(s) from B02, down columns, every line the same way"),
+    ({**GRID, "well_order": ["C03", "A01"]}, "Wells in the order they were imaged: C03, A01"),
+    ({"filename_schema": "well:channel", "filename_separator": "-"},
+     "File names are read as: well:channel, with '-' between the parts"),
+    ({**GRID, "well_source": "file"}, None)])
+def test_the_form_says_what_the_images_places_rest_on(settings, line):
+    plan = json.loads((REPO / "tests" / "_agent_plan.json").read_text())
+    before = server.approval_question(plan).split("\n")
+    plan["settings"] = settings
+    assert [text for text in server.approval_question(plan).split("\n") if text not in before] == ([line] if line else [])
 
 
 @pytest.mark.parametrize("tool", ["plan_conversion", "start_conversion"])

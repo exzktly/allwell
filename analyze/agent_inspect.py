@@ -258,14 +258,22 @@ def _results(out: Path) -> dict:
             "says": "Results are beside these images. Whether they are whole is validate_dataset's question."}
 
 
+def _loose_in(folder: Path) -> Path | None:
+    """The folder whose own images are loose: *folder*, or the ``in`` inside it."""
+    return next((place for place in (folder, folder / "in") if place.is_dir() and any(
+        p.suffix.lower() in (".tif", ".tiff") and not p.name.startswith(".") for p in files_in(place))), None)
+
+
 def _way_on(folder: Path, plan: InputPlan, stopped_by: str | None) -> dict:
-    if plan.action == PACKED_CZI:
-        return {"tool": "plan_conversion", "source": str(folder),
+    source = folder if plan.action in PACKED_ACTIONS else _loose_in(folder) if plan.action == NEEDS_ZIPPING else None
+    if source:
+        return {"tool": "plan_conversion", "source": str(source),
                 "says": "They must become a dataset before they can be analysed. plan_conversion says what that would do."}
     if plan.runnable and stopped_by is None:
         return {"tool": "plan_run", "path": str(folder), "says": "It can be analysed. plan_run says what that would do."}
-    if plan.action in PACKED_ACTIONS or plan.action == NEEDS_ZIPPING:
-        return {"tool": None, "says": "The person must convert it in All-Well first, on the page `problem` names."}
+    if plan.action == NEEDS_ZIPPING:
+        return {"tool": None, "says": "The images lie in folders inside it, which plan_conversion does not look into. The person "
+                                      "must zip them in All-Well first, on the page `problem` names."}
     return {"tool": None, "says": "It cannot be analysed as it is: see `problem`."}
 
 
@@ -284,7 +292,8 @@ def inspect_input(request: InspectInput) -> dict:
     plan = plan_input_layout(folder)
     if plan.action == NOT_A_DIR:
         raise Refused(f"There is no folder {folder}." if not folder.exists() else
-                      f"{folder} is one file, and not of a kind All-Well converts. Give the folder that holds the images.")
+                      f"{folder} is one file, and nothing here says that it is a whole scan. Give the folder that holds the images. "
+                      "If it is a TIFF file that holds a whole scan, call plan_conversion with it.")
     answer = {"path": str(folder), "is": KINDS[plan.action], "can_be_analysed": False,
               "problem": None if plan.runnable else plan.message}
     if plan.action == UNREADABLE:

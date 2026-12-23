@@ -146,7 +146,11 @@ def test_every_argument_reaches_the_worker(tmp_path):
                              "plan_id": "b0bc", "settings": SETTINGS},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
+        "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
+                           "decimal_mark": ","},
     }
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "map.xlsx").write_bytes(b"PK")
     assert list(calls) == OFFERED
 
     async def scenario(client):
@@ -209,7 +213,7 @@ def test_a_refusal_reaches_the_model_with_what_is_available(tmp_path):
     talk(tmp_path, scenario)
 
 
-@pytest.mark.parametrize("tool", ["open_dataset", "validate_dataset", "run_errors", "inspect_input"])
+@pytest.mark.parametrize("tool", ["open_dataset", "validate_dataset", "run_errors", "inspect_input", "read_plate_map"])
 def test_a_folder_that_is_not_allowed_never_reaches_the_worker(tmp_path, tool):
     (tmp_path / "data").mkdir()
     (tmp_path / "secret").mkdir()

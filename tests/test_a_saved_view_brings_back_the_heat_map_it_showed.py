@@ -12,10 +12,13 @@ import pytest
 from domain.selections_format import make_selection
 from review.domain.heatmap_metrics import METRIC_COUNT, METRIC_MEAN, METRIC_MEAN_ALL
 from review.features.heatmap import controller as hc
+from review.features.heatmap.layout_view import grid_summary
+from review.features.heatmap.models import HeatmapLayout
 from review.features.saved_plots._describe import read
 from review.features.saved_plots.collect import capture_params
 from review.features.saved_plots.controller import absent_wells, restore_saved_plot, save_plot_from_card
 from review.persistence import view_state
+from review.persistence.heatmap_layouts import load_from_data_dir
 from tests._minimal_shell import build_page
 from tests.fixtures.mini_dataset import build_mini_dataset
 
@@ -101,11 +104,14 @@ def test_editing_a_restored_grid_changes_the_figure_and_neither_the_record_nor_t
     own = _own_grids(ctx)
     _restore(ctx, params)
     before = _drawn(ctx)
+    assert (own[0]["rows"], own[0]["cols"]) == (2, 3) and grid_summary(ctx) == "2 × 2, restored"
     store = ctx.widgets.get("_heatmap_binder").store
     store.write("heatmap.label.col.1", "treated")
     store.transpose()
     assert _drawn(ctx)[1] != before[1] and _drawn(ctx)[2] == ["1", "treated"]
     assert _own_grids(ctx) == own and json.dumps(params) == was
+    ctx.widgets.get("_heatmap_layout_own_grid_btn").click()
+    assert grid_summary(ctx) == "2 × 3"
 
 
 def test_a_session_comes_back_on_the_grid_it_was_left_on(heat):
@@ -136,6 +142,36 @@ def test_the_same_grid_is_not_a_second_one(heat):
     _restore(ctx, _saved(ctx))
     assert ctx.state.heatmap.restored_layout is None
     assert ctx.widgets.get("_heatmap_layout_own_grid_btn").isHidden()
+
+
+def test_a_grid_the_user_still_has_is_drawn_as_theirs(heat):
+    ctx, hm = heat, heat.state.heatmap
+    ctx.runtime.heatmap.layouts = []            # the whole plate, which is in no list of layouts
+    whole = _saved(ctx)
+    _restore(ctx, whole)
+    assert hm.restored_layout is None
+
+    first, second = (HeatmapLayout(name=name, rows=1, cols=1) for name in ("first", "second"))
+    first.assign(0, 0, ["A01"])
+    second.assign(0, 0, ["B01"])
+    ctx.runtime.heatmap.layouts, hm.active_layout_name = [first, second], "second"
+    params = _saved(ctx)
+    hm.active_layout_name = "first"
+    _restore(ctx, params)
+    assert (hm.restored_layout, hm.active_layout_name) == (None, "second")
+    second.assign(0, 0, ["B02"])                # the same name, and no longer the same grid
+    _restore(ctx, params)
+    assert hm.restored_layout.cells == {(0, 0): ["B01"]}
+
+
+def test_the_next_dataset_does_not_open_on_the_last_one_s_grid(heat):
+    ctx = heat
+    params = _saved(ctx)
+    _change_everything(ctx)
+    _restore(ctx, params)
+    assert ctx.state.heatmap.restored_layout is not None
+    load_from_data_dir(ctx)
+    assert ctx.state.heatmap.restored_layout is None
 
 
 def test_a_view_waiting_for_the_page_is_kept_whole_by_the_next_save(heat):

@@ -79,13 +79,11 @@ class AnalyzeSampleStripMixin:
         self._sample_strip.hide()
 
     def _sample_settled(self) -> bool:
-        """Whether the folder's Z scan has answered and any restore waiting on it has been put back."""
+        """Whether the folder's Z scan has answered. A restore waiting on it is put back in that same answer."""
         wanted = self._z_probe_wanted
         if not wanted:
             return True
-        if self._z_probe is None or self._z_probe_folder != wanted:
-            return False
-        return getattr(self, "_z_restored", None) is None
+        return self._z_probe is not None and self._z_probe_folder == wanted
 
     def _sample_changes(self) -> int:
         """How many settings differ from the form as the sample filled it."""

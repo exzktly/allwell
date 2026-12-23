@@ -118,6 +118,15 @@ def test_the_arrow_offers_samples_above_the_queue_one_entry_each(qtbot, rig):
     assert [a.text() for a in _root_menu(form).actions()] == ["Sample dataset", "Output of a queued job"]
 
 
+def test_the_samples_are_a_submenu_even_with_no_queue_list(qtbot):
+    from analyze.tab import AnalyzeTab
+
+    form = AnalyzeTab()
+    qtbot.addWidget(form)
+    form.offer_sample_datasets("Sample dataset", lambda: [("s", "Plate")], lambda _k: None, "none", "tip")
+    assert [a.text() for a in _submenus(_root_menu(form))["Sample dataset"].actions()] == ["Plate"]
+
+
 def test_a_queued_job_is_still_picked_through_its_submenu(qtbot, monkeypatch):
     from analyze.tab import AnalyzeTab
 
@@ -294,6 +303,7 @@ def test_a_sample_that_does_not_track_says_nothing_of_tracking(qtbot, rig):
     _handed_over(qtbot, rig, "tubhiswt")
     _datasets, form, _shell = rig
     form._form_state.track_local = "unset"
+    form._form_state.track_on = True                                # the reader's own tick, not the sample's
     form._update_sample_strip()
     assert form._sample_strip.text() == "You can change any setting before you run."
 

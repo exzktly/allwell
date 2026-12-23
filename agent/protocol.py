@@ -242,8 +242,8 @@ class RenameGroup:
 @dataclass(frozen=True)
 class SavedDefinitions:
     """A dataset's saved groups and sample variables as its file holds them: ``save_groups``' ``before`` and ``after``.
-    ``None`` is a part the file does not have, or for the current group one it does not name. Meant to be passed back unchanged, so a group is not typed further: a key
-    this build does not know has to survive the round trip."""
+    ``None`` is a part the file does not have, or for the current group one it does not name. Meant to be passed back
+    unchanged, so a group is not typed further: a key this build does not know has to survive the round trip."""
 
     dataset: str
     groups: list[dict] | None
@@ -312,7 +312,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image",
+ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image", "read_plate_map",
                                     "save_groups", "save_plot", "remove_saved_plot"})
 
 

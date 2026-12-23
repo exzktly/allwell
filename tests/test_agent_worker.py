@@ -117,8 +117,7 @@ def test_every_method_in_the_table_is_one_the_protocol_has():
 
 def test_the_methods_about_the_open_dataset_are_those_a_service_answers():
     """The MCP server reopens a lost dataset for these alone, and cannot read this table: it runs without the app."""
-    assert {m for m, how in A.METHODS_HERE.items()
-            if isinstance(how, str) and how not in A.WITHOUT_A_DATASET} == P.ABOUT_THE_OPEN_DATASET
+    assert {m for m, how in A.METHODS_HERE.items() if isinstance(how, str)} == P.ABOUT_THE_OPEN_DATASET
 
 
 # ── open, and what stays shut ────────────────────────────────────────────────

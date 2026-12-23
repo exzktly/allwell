@@ -17,9 +17,9 @@ no total is typed anywhere. File references drift: find the named function first
 Estimate: 55 h in all, most of it spent by test runs waiting for one another; the rows not done are about 20 to 32 h of it,
 of which R13's pages (AG46 to AG51) are about 10 to 16 h.
 
-Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG18 -> AG20 -> AG34 -> AG41.
+Critical path: AG27 -> AG50 -> AG13.
 
-Of the rows not done, AG25 holds up the most: the other settings rows follow it, and the manual comes last.
+That is the longest chain of the rows not done; AG28 -> AG51 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
 
 ## 1. Rows
 
@@ -80,7 +80,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
 | AG51 | The pages that are left: Playground (trying segmentation on one field), QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info | AG25, AG28 | todo | ruling R13; first find which of them an existing tool already answers |
 | AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
-| AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8 | todo | |
+| AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG51 | todo | |
 
 ## 2. What the exploration measured
 
@@ -362,6 +362,25 @@ which are wrong for the one it means.
   may do and where it may write, and work outside that is refused and reported.
 
 ## 5. How the rows are built
+
+How the rows left are tested and planned, under CLAUDE.md section 6.4 and section 2:
+
+- **While building,** a worker runs only the test files it touches, with one worker process.
+- **Before it reports,** a worker runs one wide run: its branch's own selection of the fast lane, plus the nanowell or
+  remote lane only when its row touches that code. After fixes it runs what they reach, not the wide run again.
+- **One wide run at a time in the container, with three processes.** Wide runs queue for their turn; one test slot stays
+  free for small runs.
+- **After review,** rows that finish close together are merged as one group and tested once. The full lanes run once, one
+  after another, on the combined branch before its pull request.
+- **No row edits the test setup** (`scripts/test.sh`, `ci.yml`, `tests/_lanes.py`, `tests/conftest.py`, the test
+  requirements, pytest's configuration). Such a change goes to `main` first, in a pull request of its own.
+- **Before a page row starts** (AG46 to AG51), its smallest useful version is written down with a time, and that is built
+  first. Its data is checked for what the page needs before anything is built on it. Two page rows run at once at most
+  while wide runs are queued.
+- **Its brief names what earlier reviews found:** tests that a mutation leaves green, results that are cut short or
+  substituted without a word, tests that leave settings behind for the next one.
+- **The finish is estimated again** when a group merges. If it moves by more than half, the user is told why and offered
+  a cut.
 
 At most five Opus workers at once (raised from three by the user), each in its own git worktree on a branch named `agentsrv/<row>`. The orchestrating
 session reviews each result, merges it into `claude/inspiring-allen-ahgitm`, updates the row in the merge, and starts the

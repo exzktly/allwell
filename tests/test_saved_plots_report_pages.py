@@ -153,8 +153,8 @@ def _strip(*bands) -> np.ndarray:
             row[:, [2, 197]] = 0
         elif kind == "axis":
             row[:, [2, 60]] = 0
-        elif kind in ("tint", "bar"):              # a section's ground, or a bar of the figure's own, inside a frame
-            row[:, 2:198] = 243 if kind == "tint" else 200
+        elif kind in ("tint", "line", "bar"):      # a section's ground, its faint border, or a bar, inside a frame
+            row[:, 2:198] = {"tint": 243, "line": 235, "bar": 200}[kind]
             row[:, [2, 197]] = 0
         rows.append(row)
     return np.concatenate(rows)
@@ -183,8 +183,19 @@ def test_a_tinted_section_taller_than_a_page_is_cut_between_its_rows():
 
 def test_the_line_round_a_section_is_not_part_of_the_gap_beside_it():
     """Page, border, tint: the cut goes into the taller of the two, never through the border."""
-    pixels = _strip((60, "ink"), (3, "gap"), (1, "ink"), (12, "tint"), (84, "ink"))
+    pixels = _strip((60, "ink"), (3, "gap"), (1, "line"), (12, "tint"), (84, "ink"))
     assert _planned(pixels).rows == ((0, 70), (70, 160))
+
+
+def test_a_gap_starts_below_the_last_row_that_holds_something():
+    pixels = _strip((60, "ink"), (10, "axis"), (20, "frame"), (70, "ink"))
+    assert P.empty_bands(pixels, 4)[1] == [(70, 90)]
+
+
+def test_a_picture_too_narrow_to_have_an_inside_is_cut_at_its_gaps_alone():
+    pixels = np.full((40, 200, 3), 255, np.uint8)
+    pixels[10:20, 100] = 0
+    assert P.empty_bands(pixels, 4) == ([(0, 10), (20, 40)], [])
 
 
 def test_a_plain_bar_across_the_figure_is_not_a_gap():

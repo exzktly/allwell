@@ -16,7 +16,7 @@ from analyze.domain.job_edit import _opts_as_pinfo_keys
 from datasets.demo_data import catalogue
 from datasets.demo_data.check_compute import write_answer_key
 from tests.fixtures.zstack_plate import render_plate
-from tests.test_demo_handoff import _STAND_IN, _Notebook, _fake_fetch
+from tests.test_demo_handoff import _STAND_IN, _Notebook, _fake_fetch, _form_keys
 from util import public_data
 
 SAMPLES = [s.id for s in catalogue.CATALOGUE]
@@ -104,7 +104,7 @@ def _pick(form, label_start: str) -> None:
 
 
 def _settings(sample_id) -> dict:
-    return catalogue.entry(sample_id).preset["execution_options"]
+    return _form_keys(catalogue.entry(sample_id).preset["execution_options"])
 
 
 def _lead(form) -> str:

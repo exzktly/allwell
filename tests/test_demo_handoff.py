@@ -109,7 +109,21 @@ def _norm(value):
         return value
 
 
+_TRACKING_KEYS = ("track", "track_interval_min", "track_model", "track_no_drift")
+
+
+def _form_keys(settings: dict) -> dict:
+    """The settings the Analyze form can hold: a build without the Tracking feature has no tracking controls, so the
+    preset's tracking keys reach nothing there (Analyze refuses a tracked run with its own reason)."""
+    try:
+        import analyze.tracking_section  # noqa: F401
+    except ImportError:
+        return {key: value for key, value in settings.items() if key not in _TRACKING_KEYS}
+    return settings
+
+
 def _arrived(qtbot, form, settings: dict) -> None:
+    settings = _form_keys(settings)
     def check():   # a whole-volume restore is put back when the folder's Z scan answers, on a worker
         got = form._collect_run_options()
         assert {key: _norm(got.get(key)) for key in settings} == {key: _norm(v) for key, v in settings.items()}

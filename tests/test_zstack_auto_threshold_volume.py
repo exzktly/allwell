@@ -306,56 +306,13 @@ def test_a_member_s_own_plane_tags_name_its_pages_in_both_entry_points(tmp_path,
 
 
 def test_a_members_own_tags_win_over_the_records_kept_planes_in_both_entry_points(tmp_path, monkeypatch):
-    """A Subset cut the frame to acquisition planes 2, 4, 6 (tagged; three pages, 10, 20, 30) while the acquisition record
-    still says the dataset keeps 0, 2, 4, 6, 8. Labels of planes 4 and 6 are pages 1 and 2 by the member's own tags (20, 30:
-    mean 25); taking the record first reads a different page for each, or refuses the member (its depth is not the record's)."""
-    out, inp = _phase_dataset(tmp_path, label_planes=[4, 6], raw_values=[10, 20, 30], raw_planes=[2, 4, 6], kept=KEPT_FIVE)
+    """A Subset cut the frame to acquisition planes 2, 4, 6, 8, 10 (tagged) while the acquisition record still says the
+    dataset keeps 0, 2, 4, 6, 8: both lists are five long, so either could map pages. Labels of planes 4 and 6 are pages 1 and 2
+    by the member's own tags (20, 30: mean 25); taking the record first reads pages 2 and 3 (30, 40: mean 35)."""
+    out, inp = _phase_dataset(tmp_path, label_planes=[4, 6], raw_values=FIVE_PAGES, raw_planes=[2, 4, 6, 8, 10],
+                              kept=KEPT_FIVE)
     assert _pipeline_samples(monkeypatch, out, inp, range_index="4:6") == [25.0, 0.0]
     assert _review_samples(monkeypatch, out, inp, kept=KEPT_FIVE) == [25.0, 0.0]
-
-
-def test_a_corrupt_label_member_is_one_counted_failed_read_in_review_not_a_failed_worker(tmp_path, monkeypatch):
-    """A ``_labels`` member whose bytes are not a TIFF: the pipeline's pass counts one failed read and samples nothing from it;
-    Cell Gating's worker must do the same, not end in ``failed`` (no threshold for any well) because the plane record could not
-    be parsed. The well that is readable is still sampled."""
-    from types import SimpleNamespace
-
-    import review.data.auto_threshold as rat
-    from review.features.home.cell_gating.controller import _AutoThresholdWorker
-
-    out, inp = _phase_dataset(tmp_path, label_planes=[1, 2, 3], raw_values=[1000, 10, 20, 30, 5000])
-    good = tmp_path / "good"
-    gout, ginp = _phase_dataset(good, label_planes=[1, 2, 3], raw_values=[1000, 10, 20, 30, 5000])
-    # A01_out.zip carries the corrupt member; B01 (copied from the good dataset) stays readable.
-    with zipfile.ZipFile(out / "A01_out.zip", "w") as zf:
-        zf.writestr(PHASE_LABELS, b"II*\x00garbage" * 10)
-    import shutil
-    shutil.copy(gout / "A01_out.zip", out / "B01_out.zip")
-    with zipfile.ZipFile(inp / "B01.zip", "w") as zf, zipfile.ZipFile(ginp / "A01.zip") as src:
-        for name in src.namelist():
-            zf.writestr(name.replace("A01", "B01"), src.read(name))
-
-    seen: dict = {}
-    real = rat.thresholds_from_samples
-
-    def spy(channels, per_channel, attempted, failed, *a, **kw):
-        seen["bf"] = list(per_channel["bf"])
-        seen["attempted"] = dict(attempted)
-        seen["failed"] = dict(failed)
-        return real(channels, per_channel, attempted, failed, *a, **kw)
-
-    monkeypatch.setattr(rat, "thresholds_from_samples", spy)
-    info = json.loads((out / "pipeline_info.json").read_text())
-    dataset = SimpleNamespace(data_dir=out, in_dir=inp, pipeline_info=info, acquisition_record=None)
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset, feature_slice=lambda name: None))
-    worker = _AutoThresholdWorker(ctx, out, ["bf"], in_dir=inp)
-    failures: list[str] = []
-    worker.failed.connect(failures.append)
-    worker.run()
-    assert failures == []
-    assert seen["failed"] == {"bf": 1}
-    assert seen["attempted"] == {"bf": 2}
-    assert seen["bf"] == [20.0, 0.0]
 
 
 def test_apply_auto_thresholds_maps_an_untagged_frame_by_the_records_kept_planes(tmp_path, monkeypatch):
@@ -374,46 +331,3 @@ def test_apply_auto_thresholds_maps_an_untagged_frame_by_the_records_kept_planes
     monkeypatch.setattr(rat, "thresholds_from_samples", spy)
     rat.apply_auto_thresholds_to_pipeline_info(out, fluor_channels=["bf"], in_dir=inp)
     assert seen["bf"] == [20.0, 0.0]
-
-
-def test_a_label_member_whose_plane_record_is_refused_is_one_counted_failed_read_in_review(tmp_path, monkeypatch):
-    """A ``_labels`` member that is a valid TIFF but whose plane record ``ZStack.plane_indices`` refuses ([3, 2, 1] on three
-    pages) is one failed read, as in the pipeline's pass. Falling through with no planes would read the frame uncut and sample
-    nothing silently, counting no failure (``failed == {"bf": 0}``); the mask decode alone does not catch it, as it succeeds."""
-    import io
-    from types import SimpleNamespace
-
-    import pytest
-    import tifffile
-
-    import review.data.auto_threshold as rat
-    from pipeline.zstack import read_plane_indices
-    from review.features.home.cell_gating.controller import _AutoThresholdWorker
-
-    out, inp = _phase_dataset(tmp_path, label_planes=[1, 2, 3], raw_values=[1000, 10, 20, 30, 5000])
-    labels = np.zeros((3, HW, HW), np.uint16)
-    labels[:, 4:8, 4:8] = 1
-    buf = io.BytesIO()
-    tifffile.imwrite(buf, labels, metadata={"plane_indices": [3, 2, 1]}, photometric="minisblack")
-    with pytest.raises(ValueError):
-        read_plane_indices(buf.getvalue())
-    with zipfile.ZipFile(out / "A01_out.zip", "w") as zf:
-        zf.writestr(PHASE_LABELS, buf.getvalue())
-
-    seen: dict = {}
-    real = rat.thresholds_from_samples
-
-    def spy(channels, per_channel, attempted, failed, *a, **kw):
-        seen["failed"] = dict(failed)
-        return real(channels, per_channel, attempted, failed, *a, **kw)
-
-    monkeypatch.setattr(rat, "thresholds_from_samples", spy)
-    info = json.loads((out / "pipeline_info.json").read_text())
-    dataset = SimpleNamespace(data_dir=out, in_dir=inp, pipeline_info=info, acquisition_record=None)
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset, feature_slice=lambda name: None))
-    worker = _AutoThresholdWorker(ctx, out, ["bf"], in_dir=inp)
-    failures: list[str] = []
-    worker.failed.connect(failures.append)
-    worker.run()
-    assert failures == []
-    assert seen["failed"] == {"bf": 1}

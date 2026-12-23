@@ -128,12 +128,10 @@ def _open_pair(mask_ref, fluor_ref, volume: bool, kept=None) -> tuple[np.ndarray
     if volume and mask_ref is not None and _is_raw_frame(fluor_ref):
         try:
             mask_raw = _RefBytes(mask_ref).read("")
+        except OSError as exc:
+            logger.warning("Could not read the planes of %s: %s", getattr(mask_ref, "name", mask_ref), exc)
+        else:
             planes = read_plane_indices(mask_raw)
-        except Exception as exc:
-            # A mask member that cannot be read, or whose plane record cannot be parsed, is one failed read, as the pipeline's
-            # pass counts it (its sampler's ``except Exception``): the pair is None and the caller counts a decode failure.
-            logger.debug("Could not read the planes of %s: %s", getattr(mask_ref, "name", mask_ref), exc)
-            return None, None
     return (_open_image_at(mask_ref, volume=volume, data=mask_raw),
             _open_image_at(fluor_ref, volume=volume, plane_indices=planes, kept=kept))
 

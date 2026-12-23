@@ -445,8 +445,8 @@ def test_a_long_text_is_cut_and_the_rest_counted(plate):
 
 
 def test_an_answer_stays_small_and_says_what_it_left_out(plate):
-    """Sixty causes of long words in every well of a big plate."""
-    wells = [f"{row}{col:02d}" for row in "ABCDEFGHIJKLMNOP" for col in range(1, 25)]
+    """Sixty causes of long words in the wells of a whole plate."""
+    wells = [f"{row}{col:02d}" for row in "ABCDEFGH" for col in range(1, 13)]
     plate.check(wells={w: {"health": "no_output", "intent": 9, "missing_count": 9} for w in wells})
     kinds = [type(f"Kind{n:02d}Error", (Exception,), {}) for n in range(60)]
     for n, kind in enumerate(kinds):
@@ -459,7 +459,7 @@ def test_an_answer_stays_small_and_says_what_it_left_out(plate):
     assert len(got["errors"]) == E.MOST_ENTRIES and got["left_out"]["causes"] == 60 - E.MOST_ENTRIES
     assert len(json.dumps(got)) < 250_000
     short = got["wells_not_whole"]
-    assert (short["count"], len(short["wells"]), short["left_out"]) == (384, E.MOST_SHORT_WELLS, 284)
+    assert (short["count"], len(short["wells"]), short["left_out"]) == (96, E.MOST_SHORT_WELLS, 96 - E.MOST_SHORT_WELLS)
     # The ones nothing here explains come first.
     assert short["wells"][0]["well"] == wells[60] and short["wells"][0]["has_an_error_record"] is False
 

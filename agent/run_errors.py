@@ -35,7 +35,7 @@ from util.well_token import canonical_well_label
 #: The most entries one answer holds, whatever ``limit`` asks: together with the lengths below, what bounds an answer.
 MOST_ENTRIES = 40
 MOST_FIELDS = 12
-MOST_SHORT_WELLS = 100
+MOST_SHORT_WELLS = 48
 MESSAGE_CHARS = 400
 TRACEBACK_LINES = 12
 TRACEBACK_CHARS = 1400
@@ -54,6 +54,8 @@ MEANINGS = {
 
 _CHAINED = re.compile(r"\n\n(?:The above exception was the direct cause of the following exception"
                       r"|During handling of the above exception, another exception occurred):\n")
+#: A word, and what makes one a file's name. Two steps, because one pattern for both takes the square of a long word's length.
+_WORD, _FILE = re.compile(r"[^\s'\"]+"), re.compile(r"[\\/]|\.(?:tiff?|zip|csv|json|npy|gz)\b")
 _FRAME = re.compile(r'^  File "([^"\n]*)", line (\d+), in (.+)$', re.MULTILINE)
 
 
@@ -119,7 +121,7 @@ class _Read:
     def cause(self) -> tuple:
         """What makes two records one cause: the same exception, raised in the same line, saying the same thing but for
         the names and numbers in it."""
-        words = re.sub(r"[^\s'\"]*[\\/][^\s'\"]*|[^\s'\"]+\.(?:tiff?|zip|csv|json|npy|gz)\b", "<file>", self.message)
+        words = _WORD.sub(lambda word: "<file>" if _FILE.search(word[0]) else word[0], self.message)
         for name in filter(None, (self.record.fov_group, self.record.path.stem)):
             words = words.replace(name, "<file>")
         words = re.sub(r"0x[0-9a-fA-F]+|\b[A-Pa-p]\d{1,2}\b|\d+(?:\.\d+)?", "#", words)

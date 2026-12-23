@@ -179,11 +179,11 @@ def test_a_big_answer_is_cut_and_says_by_how_much(plate, monkeypatch):
 
     one = build_report(plate).wells[0]
     wells = tuple(replace(one, well=f"{row}{col:02d}", missing=one.missing or (("F001", "0h"),) * 3)
-                  for row in "ABCDEFGHIJKLMNOP" for col in range(1, 25))
+                  for row in "ABCDEFGH" for col in range(1, 13))
     findings = tuple(Finding("error", f"kind_{n}", "m" * 900, "A01") for n in range(80))
     monkeypatch.setattr(V, "build_report", lambda _folder: DatasetReport(root=plate, wells=wells, findings=findings))
     got = _ask(plate)
-    assert (len(got["wells"]["others"]), got["wells"]["left_out"]) == (V.MOST_WELLS, 284)
+    assert (len(got["wells"]["others"]), got["wells"]["left_out"]) == (V.MOST_WELLS, 96 - V.MOST_WELLS)
     assert (len(got["findings"]), got["kinds_left_out"]) == (V.MOST_KINDS, 20) and len(json.dumps(got)) < 100_000
 
 

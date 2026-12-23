@@ -26,7 +26,7 @@ from util.well_token import canonical_well_label
 MOST_KINDS = 60
 MOST_EXAMPLES = 3
 EXAMPLE_CHARS = 500
-MOST_WELLS = 100
+MOST_WELLS = 48
 
 _NOTHING = "Nothing: this states what was found."
 _AGAIN = "Measure the well again."

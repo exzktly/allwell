@@ -12,14 +12,15 @@ no total is typed anywhere. File references drift: find the named function first
 - Smallest: about 15 h for the target workflow of section 6, from CZI files to the PDF (AG20 and the rows it depends on).
 - Full: about 55 h for every row below: also every setting of the app and every Datasets tool.
 - Choice: Full. The user asked for the target workflow first, then for every parameter of the app (R8), every Datasets tool
-  (R9), the two in-place modes (R10) and every page that had no agent tool (R13).
+  (R9), the two in-place modes (R10) and every page that had no agent tool (R13). Five of those pages are a later stage
+  (R16, AG51), outside the estimate below.
 
 Estimate: 55 h in all, most of it spent by test runs waiting for one another; the rows not done are about 20 to 32 h of it,
-of which R13's pages (AG46 to AG51) are about 10 to 16 h.
+of which R13's pages (AG46 to AG50, AG56) are about 9 to 14 h.
 
 Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG19 -> AG25 -> AG27 -> AG50 -> AG13.
 
-Of that chain AG27, AG50 and AG13 are not done; AG28 -> AG51 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
+Of that chain AG50 and AG13 are not done; AG28 -> AG56 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
 
 ## 1. Rows
 
@@ -78,12 +79,13 @@ as its code. Section 4 specifies each row under the same id.
 | AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | todo | ruling R13 |
 | AG49 | The smFISH page and the 3-D view for an agent | AG25 | todo | ruling R13 |
 | AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
-| AG51 | The pages that are left: Playground (trying segmentation on one field), QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info | AG25, AG28 | todo | ruling R13; first find which of them an existing tool already answers |
+| AG56 | The Playground for an agent: trying segmentation settings on one field before a run | AG25, AG28 | todo | rulings R13 and R16 |
+| AG51 | A later stage: the pages QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info for an agent | AG56 | todo | ruling R16: built after the current stage, and nothing in it waits for this row; first find which of the pages an existing tool already answers |
 | AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
 | AG53 | A step in place in a recipe: the recipe stops before it, and it starts only when the person has approved that step on a form of its own that names what is deleted or added | AG31, AG42 | doing | ruling R14 |
 | AG54 | One command that connects a copy of the source to Claude Desktop or Claude Code, without a built app and without editing settings by hand | AG12 | done | `scripts/connect_claude.py`, `tests/test_connect_claude.py`; asked for by the user. Tried on Linux only |
 | AG55 | Gates and cutoffs as the user settled them: unused drawn gates are kept, a cutoff saved at the starting value is remembered, an agent's test of a ratio applies the channel's cutoff, the cutoff optimizer and a gate for one request are offered to an agent | AG27 | doing | ruling R15 |
-| AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG51 | todo | |
+| AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG56 | todo | |
 
 ## 2. What the exploration measured
 
@@ -124,6 +126,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R13 | Which pages that had no agent tool should get one? | All of them. Ruled by the user, who was asked about Multivariate, Spatial, Tracking, smFISH, Batch Export and Image Table. **The assistant's reading, not ruled:** the pages not named in the question (AG51, Cell Browser, Cell Inspector, Saved Cells, the 3-D view) are included. |
 | R14 | May a step in place (Subset or Concatenate in place) be part of a recipe? | Yes, with the person's explicit approval. Ruled by the user; it replaces the reading in R10 that kept both out of recipes. **The assistant's reading, not ruled:** approving the recipe is not enough. What the step deletes or adds is often not known until the steps before it have ended, so the recipe waits there, the person sees that step's own form with the real names and counts, and nothing changes until they accept. A no, or no answer, leaves the dataset as it is. A watch still holds no step in place, since nobody is there to ask. |
 | R15 | Gates and cutoffs: five questions AG27 raised | Ruled by the user. All-Well keeps drawn gates that no layer uses. It tells a cutoff saved at the starting value (50, or 0 for the nuclear channel) from none. A ratio is tested with the channel's intensity cutoff, by an agent as on the Statistics page. An agent may run the cutoff optimizer, and may use a gate for one request without saving it. |
+| R16 | Which of the pages left are built in this stage? | Ruled by the user: the Playground now (AG56), and the rest of AG51 as a later stage. The other page rows (AG46 to AG50) stay in this one. |
 
 ## 4. Specification
 
@@ -435,7 +438,7 @@ How the rows left are tested and planned, under CLAUDE.md section 6.4 and sectio
   after another, on the combined branch before its pull request.
 - **No row edits the test setup** (`scripts/test.sh`, `ci.yml`, `tests/_lanes.py`, `tests/conftest.py`, the test
   requirements, pytest's configuration). Such a change goes to `main` first, in a pull request of its own.
-- **Before a page row starts** (AG46 to AG51), its smallest useful version is written down with a time, and that is built
+- **Before a page row starts** (AG46 to AG51, AG56), its smallest useful version is written down with a time, and that is built
   first. Its data is checked for what the page needs before anything is built on it. Two page rows run at once at most
   while wide runs are queued.
 - **Its brief names what earlier reviews found:** tests that a mutation leaves green, results that are cut short or

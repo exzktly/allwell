@@ -37,7 +37,7 @@ OFFERED = {"czi_import": "czi", "nd2_import": "nd2", "ome_import": "ome_tiff", "
            # The Job Queue page: the agent's own queue, and the recipes that hold work of every other tool.
            "Automation": "list_jobs"}
 #: Tools an agent cannot use, and why. The first word of each reason is the tracker's row that would offer it.
-NOT_OFFERED: dict[str, str] = {}
+NOT_OFFERED: dict[str, str] = {"Sample Data": "AG43 offers it: downloading a sample and making it a dataset, which the person approves."}
 #: What a tool that is offered can do and an agent cannot ask for.
 PARTS_NOT_OFFERED = {
     "validate": "R9: removing the unfinished files a killed process left in the folder of raw images. The plan names them.",

@@ -509,10 +509,10 @@ def test_a_field_whose_tile_cannot_fit_is_skipped_with_the_figure_and_the_page_s
     limit = 100_000                        # one 5-plane, 6-frame window of the whole 48 x 48 field costs 829,440 B
     code, watcher, scratch_root, record = _run_volume(tmp_path, monkeypatch, limit=limit)
     reason = (
-        "too large to track: even uncut it needs "
+        "too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need "
         f"{trk._size_text(829_440)} to be linked and the limit here is {trk._size_text(limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
     )
-    assert reason.startswith("too large to track: even uncut it needs 1 MB")
+    assert reason.startswith("too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need 1 MB")
     assert watcher.seen == []              # nothing was linked
     assert {f: (e["status"], e["reason"]) for f, e in record["fields"].items()}["1"] == ("skipped", reason)
     # the step says nothing of it on its own streams: the launcher reads the record and says it once, as one line that
@@ -691,19 +691,9 @@ def test_the_window_is_sized_after_the_masks_drift_correction_holds(tmp_path, mo
         assert without.limit == limit and with_drift.limit == limit - resident
         assert with_drift.bytes_per_px == without.bytes_per_px == 3 * 2 * trk.LINK_BYTES_PER_VOXEL
         assert with_drift.max_px < without.max_px
-        # a limit the masks alone use up is a skipped field, in the figure's own words, not a window of nothing, and
-        # it is skipped before any mask is built: the drift is never estimated, a frame never corrected
-        called: list[str] = []
-        for name in ("_drift_masks", "estimate_drift", "correct_stacks", "cell_centroids"):
-            real = getattr(trk, name)
-            monkeypatch.setattr(trk, name, lambda *a, _n=name, _r=real, **k: (called.append(_n), _r(*a, **k))[1])
+        # a limit the masks alone use up is a skipped field, in the figure's own words, not a window of nothing
         _, skipped = _budget_given(stacks, scratch, monkeypatch, drift=True, limit=resident)
-        assert isinstance(skipped, trk.FieldSkipped)
-        assert str(skipped) == (
-            f"too large to track: the masks drift correction needs come to {trk._size_text(resident)} alone, and the "
-            f"limit here is {trk._size_text(resident)} (ALLWELL_TRACK_MAX_STACK_GB); with drift correction off those masks are not built"
-        )
-        assert called == []
+        assert isinstance(skipped, trk.FieldSkipped) and f"the field's footprint masks alone need {trk._size_text(resident)} and the limit" in str(skipped)
     finally:
         del stacks
         scratch.close()

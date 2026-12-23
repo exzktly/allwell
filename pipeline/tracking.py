@@ -1208,13 +1208,10 @@ def plan_tiles(
         narrowest = min(min(np.diff(plan.row_edges)), min(np.diff(plan.col_edges)))
         if narrowest < 2 * overlap:
             if busiest <= max_cells:
-                cut = (
-                    "even uncut it needs" if last == (1, 1)
-                    else f"the smallest tiles it can be cut into ({last[0]} × {last[1]} grid) still need"
-                )
                 raise FieldSkipped(
-                    f"too large to track: {cut} {_size_text(budget.need(last_px))} to be linked and the limit here "
-                    f"is {_size_text(budget.limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
+                    f"too large to track: the smallest tiles it can be cut into ({last[0]} × {last[1]} grid) "
+                    f"still need {_size_text(budget.need(last_px))} to be linked and the limit here is "
+                    f"{_size_text(budget.limit)} (ALLWELL_TRACK_MAX_STACK_GB)"
                 )
             raise FieldSkipped(
                 f"too dense to tile: a {last[0]} × {last[1]} grid still has {busiest} cells in one tile, "
@@ -1886,17 +1883,6 @@ def track_field(
     tt.check_ids_fit(top, tt.NODE_ID_BASE, fov=stacks.fov)
     if top <= 0:
         raise FieldSkipped(f"field {stacks.fov!r} has no cell in any of its frames")
-    # What is resident depends on the shape alone, so a field whose masks by themselves reach the limit is skipped here,
-    # before a mask is built, the drift estimated or a frame corrected; the window is sized from the rest below.
-    total = resident = 0
-    if stacks.streamed:
-        total = stack_limit_bytes() if limit is None else limit
-        resident = resident_bytes(stacks, drift_correction)
-        if resident >= total:
-            raise FieldSkipped(
-                f"too large to track: the masks drift correction needs come to {_size_text(resident)} alone, and the "
-                f"limit here is {_size_text(total)} (ALLWELL_TRACK_MAX_STACK_GB); with drift correction off those masks are not built"
-            )
     if drift_correction:
         drift, not_estimated = estimate_drift(_drift_masks(stacks.labels))
         corrected_labels, corrected_images, shifted_out = correct_stacks(
@@ -1912,6 +1898,13 @@ def track_field(
     budget = None
     if stacks.streamed:
         longest = max((len(run) for run in runs), default=1)
+        total = stack_limit_bytes() if limit is None else limit
+        resident = resident_bytes(stacks, drift_correction)
+        if resident >= total:
+            raise FieldSkipped(
+                f"too large to track: the field's footprint masks alone need {_size_text(resident)} and the limit "
+                f"here is {_size_text(total)} (ALLWELL_TRACK_MAX_STACK_GB)"
+            )
         budget = WindowBudget(
             total - resident, max(longest, 1) * int(stacks.labels.shape[1]) * LINK_BYTES_PER_VOXEL
         )

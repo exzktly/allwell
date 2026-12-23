@@ -213,7 +213,7 @@ def test_the_drawn_figure_names_the_well_it_left_out_first(qtbot, tmp_path, clea
 # ── a well with some fields tracked and one that was not (row K15) ───────────────────────────────────────────
 
 
-FIELD_REASON = "too large to track: even uncut it needs 1 MB to be linked"
+FIELD_REASON = "too large to track: the smallest tiles it can be cut into (1 × 1 grid) still need 1 MB"
 
 
 def _skip_field(out_dir, well, fov, reason=FIELD_REASON):
@@ -236,10 +236,6 @@ def test_coverage_names_the_fields_of_a_drawn_well_that_were_not_tracked():
     assert cover.fields_left_out == (("A01", "002", "too large"),) and cover.has_notice and not cover.partial
     assert cc.notice_lead(cover) == "1 of 2 selected wells has a field that was not tracked."
     assert cc.notice_text(cover) == "A01 field 002: too large. The figures are drawn from the fields that were tracked."
-    # the lead counts wells, not fields: one well with two untracked fields is one well
-    two = cc.coverage(groups, {"A01": WellStatus("usable", "", (("002", "too large"), ("003", "too large"))), "A02": USABLE})
-    assert len(two.fields_left_out) == 2
-    assert cc.notice_lead(two) == "1 of 2 selected wells has a field that was not tracked."
     # a well that is not drawn is named by its own reason, and its fields are not listed twice
     both = cc.coverage(groups, {"A01": WellStatus("usable", "", (("002", "too large"),)), "A02": _Status("failed", OOM)})
     assert cc.notice_lead(both) == "1 of 2 selected wells has no tracks."

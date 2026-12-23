@@ -2169,13 +2169,11 @@ def _run_well_worker_pool(
             log.warning("  %s — %d failed FOV-group(s): %s",
                         name, len(fovs), ", ".join(fovs))
     # Not a partial well and not a reason to exit non-zero: the well's measurements are whole, and re-running it with
-    # --incremental would track nothing more. Read from the records on disk for every well in the folder, not only the
-    # wells this run processed: a field an earlier run left untracked is still untracked in the dataset the user holds,
-    # and an --incremental run that processed other wells must not read as though the dataset were fully tracked.
+    # --incremental would track nothing more. Read from the records on disk, for the wells this run processed.
     if shared_kwargs_template.get("_track") is not None:
-        not_tracked = untracked_field_lines(output_dir)
+        not_tracked = untracked_field_lines(output_dir, {well for well, _path in to_process})
         if not_tracked:
-            log.warning("Wells with fields not tracked (their measurements are complete; each field's reason is in brackets):")
+            log.warning("Wells with fields not tracked (measured in full; the reason is each field's record):")
             for line in not_tracked:
                 log.warning("  %s", line)
     # Surfaced to main() so a run with per-well failures sets a non-zero exit

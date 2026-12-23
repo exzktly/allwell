@@ -609,6 +609,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aec7ba14ce920dcfa` | Review Z-stack row K11 |
 | `agent-aeca680790161143e` | bgmesh round 2 fixes |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
+| `agent-aed3b9e1474553eab` | Fetch BBBC046 page details |
 | `agent-aee32757d7dbb2841` | Fix V1d round 3 |
 | `agent-aee35aa3df49ddd83` | Review P22 round 2 Li (Opus) |
 | `agent-aeeb7bc4bc2398998` | Implement H14 (integration guard repairs) |

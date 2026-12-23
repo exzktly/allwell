@@ -78,18 +78,11 @@ jobs:
         run: ruff check .
 
   test:
-    name: pytest (fast lane, part ${{ matrix.shard }} of 2)
+    name: pytest (fast lane)
     runs-on: ubuntu-latest
-    # The lane is split across two jobs by test file (tests/_lanes.py shard_of; FAST_LANE_SHARDS there must
-    # match the matrix below). Whole, it measured about 13 minutes on a runner, and the 20-minute cap was
-    # reached twice when installing Qt's system libraries took 6m47s and 9m52s instead of under a minute.
-    # Each half runs in its own job beside the other, so the lane now takes about half that.
-    # The cap stays 20: it is the backstop for a hang, not a budget.
+    # 20 rather than 15: run whole on main the lane measured 12 minutes end to end, and the track
+    # editor's ~2,300 tests (about 560 s of worker time) took a pull request's run past 15 at 99%.
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -134,7 +127,6 @@ jobs:
         if: steps.scope.outputs.scope != 'version-only'
         env:
           QT_QPA_PLATFORM: offscreen
-          ALLWELL_SHARD: ${{ matrix.shard }}/2
         # Gated on the JUnit report, not the exit code: see scripts/junit_gate.py
         # (a PySide6 teardown SIGSEGV after a green run is tolerated).
         run: |

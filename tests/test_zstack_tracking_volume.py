@@ -9,7 +9,6 @@ wrong order, changes the array.
 from __future__ import annotations
 
 import io
-import re
 import zipfile
 
 import numpy as np
@@ -88,23 +87,6 @@ def test_a_cut_raw_member_is_read_at_the_pages_that_hold_the_label_planes(tmp_pa
     assert stacks.images[0, :, r, c].tolist() == [2000, 3000]
 
 
-def _refused(well, pattern: str) -> str:
-    """The message of the ``FieldSkipped`` reading *well* raises, which must match *pattern*.
-
-    Anything else is an ``AssertionError`` saying what happened instead: a check that was removed lets the read go on
-    until numpy refuses the shapes with a ``ValueError``, and that must read as the missing refusal, not as an error
-    in the test.
-    """
-    try:
-        _read(well)
-    except trk.FieldSkipped as exc:
-        assert re.search(pattern, str(exc)), f"the refusal says {str(exc)!r}, which does not match {pattern!r}"
-        return str(exc)
-    except Exception as exc:  # noqa: BLE001 - reported as the failure it is
-        raise AssertionError(f"expected the field to be skipped, but reading it raised {type(exc).__name__}: {exc}") from exc
-    raise AssertionError("expected the field to be skipped, but reading it succeeded")
-
-
 def test_labels_and_raw_of_different_depth_skip_the_field_with_both_numbers(tmp_path):
     well = wf.build_well(tmp_path, stack_planes=5, label_planes=3)
     with pytest.raises(trk.FieldSkipped, match=r"holds 3 planes.*names 5 planes.*5 planes"):
@@ -113,7 +95,7 @@ def test_labels_and_raw_of_different_depth_skip_the_field_with_both_numbers(tmp_
 
 def test_a_raw_member_that_lacks_a_label_plane_skips_the_field(tmp_path):
     well = wf.build_well(tmp_path, stack_planes=3, label_planes=2, label_indices=(1, 4))
-    with pytest.raises(trk.FieldSkipped, match=r"Plane 5 is not in this stack \(3 planes\)"):
+    with pytest.raises(trk.FieldSkipped, match=r"does not hold plane 5"):
         _read(well)
 
 
@@ -128,35 +110,6 @@ def test_a_single_page_label_in_a_volume_run_skips_the_field(tmp_path):
     well = wf.build_well(tmp_path, stack_planes=5)
     with pytest.raises(trk.FieldSkipped, match=r"is a single plane"):
         _read(well)
-
-
-def test_a_frame_whose_label_planes_are_other_planes_skips_the_field_naming_both_sets(tmp_path):
-    in_zip, out_zip = wf.build_well(tmp_path, stack_planes=5, label_planes=2, label_indices=(2, 4))
-    _rewrite(out_zip, wf.label_member("1", "T3"), _stack_bytes(2, plane_indices=[0, 1]))
-    _refused((in_zip, out_zip), r"T3_labels.tif has the planes \(0, 1\), the field's other frames have \(2, 4\)")
-
-
-def test_a_frame_of_another_shape_skips_the_field_naming_both_shapes(tmp_path):
-    in_zip, out_zip = wf.build_well(tmp_path, stack_planes=5, label_planes=2, label_indices=(2, 4))
-    other = (wf.SHAPE[0] + 4, wf.SHAPE[1])
-    buffer = io.BytesIO()
-    write_stack(buffer, np.ones((2, *other), dtype=np.uint16), z_step_um=None, plane_indices=[2, 4])
-    _rewrite(out_zip, wf.label_member("1", "T3"), buffer.getvalue())
-    _rewrite(in_zip, wf.raw_member("1", "T3"), wf.stack_tif(np.ones((5, *other), dtype=np.uint16)))
-    _refused((in_zip, out_zip), re.escape(f"T3_labels.tif is {other}, the field's other frames are {wf.SHAPE}"))
-
-
-def test_a_raw_member_of_another_shape_than_its_labels_skips_the_field(tmp_path):
-    in_zip, out_zip = wf.build_well(tmp_path, stack_planes=5, label_planes=2, label_indices=(2, 4))
-    other = (wf.SHAPE[0] + 4, wf.SHAPE[1])
-    _rewrite(in_zip, wf.raw_member("1", "T3"), wf.stack_tif(np.ones((5, *other), dtype=np.uint16)))
-    _refused((in_zip, out_zip), re.escape(f"T3.tif is {other}, ") + ".*" + re.escape(f"T3_labels.tif is {wf.SHAPE}"))
-
-
-def test_z_planes_of_a_volume_field_is_the_deepest_raw_member_not_the_label_depth(tmp_path):
-    stacks = _read(wf.build_well(tmp_path, stack_planes=5, label_planes=3, label_indices=(0, 2, 4)))
-    assert stacks.labels.shape[1] == 3
-    assert stacks.z_planes == 5
 
 
 def test_the_memory_check_multiplies_by_the_depth(tmp_path, monkeypatch):

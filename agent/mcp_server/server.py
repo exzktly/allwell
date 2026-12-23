@@ -885,8 +885,10 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         This writes to the dataset, and the person sees the result in All-Well. Do it when they asked for groups; before
         replacing, renaming or removing groups they made, tell them which. "changes" states what is different now, and
         "before" what was there: keep it, since passing it back as restore undoes the change exactly. A map's wells that
-        the dataset does not have are left out of its groups and listed in "wells_only_in_map". "still_named_elsewhere"
-        lists other saved settings that use a name no group has any more. Results, gates and cutoffs are not touched.
+        the dataset does not have are left out of its groups and listed in "wells_only_in_map". A new name is
+        given to the saved line order, fold-change control and other settings that name the group too
+        ("renamed_in_settings"); "still_named_elsewhere" lists settings that use a name no group has any more, such as a
+        removed group's. Results, gates and cutoffs are not touched.
         """
         return said(await ask("save_groups", add=[g.model_dump() for g in add], replace=[g.model_dump() for g in replace],
                               remove=remove, rename=[r.model_dump() for r in rename], remove_variables=remove_variables,

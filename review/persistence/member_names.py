@@ -12,7 +12,8 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
-from review.domain.member_names import any_renamed, renamed, units_in_labels
+from review.domain.control_ref import KIND_WELL
+from review.domain.member_names import any_renamed, renamed, renamed_keys, units_in_labels
 from review.domain.sample_variables import VariableSet
 from review.persistence import _doc
 
@@ -79,6 +80,57 @@ def for_nanowell(ctx, config: dict) -> dict:
     return {**config, "control": _page_name(ctx, config["control"], grouping)}
 
 
+def after_a_group_rename(ctx, doc: dict, renames: dict[str, str]) -> dict:
+    """The sections of the saved settings *doc* that name a group of *renames* (old name to new), as they read with the
+    new names. Sections that name none are left out.
+
+    A saved view that pools by a sample variable names that variable's values, one of which may be called what a group
+    was called. Such a name is the value's, and stays. Saved plots are not looked at: each has its own copy of its groups.
+    """
+    view = doc.get("view_state")
+    grouping = str(view.get("group_by_variable") or "") if isinstance(view, dict) else ""
+    vset = _variables(ctx)
+    if grouping and any(vset.value_id_for(grouping, w) for w in ctx.state.dataset.well_paths or {}):
+        pooled = {str(rset.name) for rset in _pooled_sets(ctx, vset, grouping)}
+        renames = {old: new for old, new in renames.items() if old not in pooled}
+    changed = {
+        "line_order": _with(doc.get("line_order"), rsets=lambda names: _names_moved(names, renames)),
+        "view_state": _with(
+            view, line_order_rsets=lambda names: _names_moved(names, renames),
+            fold_change=lambda fold: _with(
+                fold, control=lambda ref: _ref_moved(ref, renames), control_label=lambda name: renames.get(name, name),
+                control_map=lambda refs: renamed_keys({key: _ref_moved(r, renames) for key, r in refs.items()}, renames)),
+            tabs=lambda tabs: {tab: _with(block, bar_order=lambda names: _names_moved(names, renames),
+                                          control=lambda name: _ref_moved(name, renames))
+                               for tab, block in tabs.items()}),
+        "nanowell": _with(doc.get("nanowell"), control=lambda name: _ref_moved(name, renames)),
+        "export_groups": {slot: [_with(g, members=lambda names: _names_moved(names, renames)) for g in groups]
+                          if isinstance(groups, list) else groups
+                          for slot, groups in doc["export_groups"].items()}
+        if isinstance(doc.get("export_groups"), dict) else None}
+    return {key: block for key, block in changed.items() if block is not None and block != doc[key]}
+
+
+def _with(block, **changes):
+    """*block* with each key it holds a value for passed through that key's change; anything but a dict as it is."""
+    if not isinstance(block, dict):
+        return block
+    return {key: changes[key](value) if key in changes and value else value for key, value in block.items()}
+
+
+def _names_moved(names, renames: dict[str, str]):
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        return names
+    return list(renamed_keys(dict.fromkeys(names), renames))
+
+
+def _ref_moved(ref, renames: dict[str, str]):
+    """A saved reference to a group: a name, or an object that says whether it names a group or a well."""
+    if isinstance(ref, dict):
+        return {**ref, "name": renames.get(ref.get("name"), ref.get("name"))} if ref.get("kind") != KIND_WELL else ref
+    return renames.get(ref, ref) if isinstance(ref, str) else ref
+
+
 def _variables(ctx) -> VariableSet:
     held = getattr(getattr(ctx.state, "selection", None), "variables", None)
     return held if isinstance(held, VariableSet) else VariableSet()
@@ -131,13 +183,10 @@ def _page_name(ctx, name: str, grouping: str) -> str:
 def _page_names(ctx, vset: VariableSet, grouping: str) -> list[str]:
     """What such a page calls each group and each well when the plate's variables are *vset*, always in one order."""
     from review.core.group_names import _with_well, named_groups
-    from review.domain.plot_members import plot_replicate_sets_loaded
     from review.domain.selections_model import well_display_label
 
-    plate = SimpleNamespace(state=SimpleNamespace(
-        dataset=ctx.state.dataset, plot=SimpleNamespace(group_by_variable=grouping),
-        selection=SimpleNamespace(selections=ctx.state.selection.selections, variables=vset)))
-    sets = plot_replicate_sets_loaded(plate)
+    plate = _plate(ctx, vset, grouping)
+    sets = _pooled_sets(ctx, vset, grouping)
     placed = {w for rset in sets for w in rset.wells}
     names = list(named_groups(plate, [(rset, rset.wells) for rset in sets], []))
     for well in sorted(set(ctx.state.dataset.well_paths or {}) - placed):
@@ -145,3 +194,16 @@ def _page_names(ctx, vset: VariableSet, grouping: str) -> list[str]:
         label = well_display_label(plate, well)
         names += [label, _with_well(label, well)]
     return names
+
+
+def _plate(ctx, vset: VariableSet, grouping: str) -> SimpleNamespace:
+    """The open plate with *vset* as its variables, pooled by *grouping*."""
+    return SimpleNamespace(state=SimpleNamespace(
+        dataset=ctx.state.dataset, plot=SimpleNamespace(group_by_variable=grouping),
+        selection=SimpleNamespace(selections=ctx.state.selection.selections, variables=vset)))
+
+
+def _pooled_sets(ctx, vset: VariableSet, grouping: str) -> list:
+    from review.domain.plot_members import plot_replicate_sets_loaded
+
+    return plot_replicate_sets_loaded(_plate(ctx, vset, grouping))

@@ -75,7 +75,7 @@ def test_show_legend_off_hides_every_key_and_a_click_says_so(page):
     assert _keys(page) == dict.fromkeys(PANELS, False)
     prefs["legend_show"] = True
     _redraw(page)
-    assert _keys(page) == dict.fromkeys(PANELS, True)
+    assert _keys(page) == {"mean": True, "frac": True, "n": False, "cdf": True}      # the click counted, and only it
 
 
 def test_batch_export_draws_the_keys_the_page_starts_with(page):
@@ -113,4 +113,4 @@ def test_an_agent_sets_what_the_clicks_set(page):
     store.write(spec.bind, ["n", "frac"])
     _redraw(page)
     assert _keys(page) == {"mean": False, "frac": True, "n": True, "cdf": False}
-    assert "panel_keys" not in {s.id for s in specs(ExtraStore(page, "Bar Plots"))}
+    assert "panel_keys" not in {s.id for s in specs(ExtraStore(page, "Distribution"))}

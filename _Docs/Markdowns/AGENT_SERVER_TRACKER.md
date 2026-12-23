@@ -16,7 +16,7 @@ as its code. Section 4 specifies each row under the same id.
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
-| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | todo | |
+| AG2 | Validate a dataset, read its run errors, inspect a raw input | AG1 | doing | |
 | AG3 | The MCP server, read-only: tools, allowed folders, worker supervision | AG0 | done | `tests/test_agent_supervisor.py`, `test_agent_server_config.py`, and `test_agent_mcp_server.py` (needs `mcp`, so it skips in CI: AG8); 41 mutations red. A real client opened two datasets through the real worker |
 | AG4 | Draw the six plots, answering with what was drawn | AG0 | done | `tests/test_agent_draw_params.py`, `test_agent_draw_plot_app.py` (slow); a starting cutoff is the app's, not the dataset's (`_cutoffs.py`), and AG5 takes the same rule at its merge |
 | AG5 | Compare groups with a named test | AG0 | done | `tests/test_agent_compare.py`, `test_agent_compare_app.py` (slow) |
@@ -24,13 +24,13 @@ as its code. Section 4 specifies each row under the same id.
 | AG7 | A dataset open in the app at the same time | AG1 | todo | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
-| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | doing | rulings R4, R5 |
+| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG16 | done | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7, AG8 | doing | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | doing | ruling R7 |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
 | AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG12) |
-| AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | doing | target workflow, step 2 |
+| AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | done | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | done | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | doing | target workflow, step 6; `saved_plots.report_pdf` |
 | AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | todo | section 6; a first pass by script reached the PDF |

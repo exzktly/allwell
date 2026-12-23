@@ -31,23 +31,29 @@ from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapabil
 from agent import protocol  # noqa: E402
 from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
-from agent.mcp_server.server import INSTRUCTIONS, ConversionSettings, build_server, build_tools  # noqa: E402
+from agent.mcp_server.server import INSTRUCTIONS, ConversionSettings, RunSettings, build_server, build_tools, run_question  # noqa: E402
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import ConversionSettings as ProtocolSettings  # noqa: E402
+from agent.protocol import RunSettings as ProtocolRunSettings  # noqa: E402
 from tests._agent_processes import gone  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
-CHANGES = {"start_conversion": (True, False), "stop_job": (False, True), "save_groups": (True, False),
-           "save_plot": (False, False), "remove_saved_plot": (True, False)}
+CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "stop_job": (False, True),
+           "save_groups": (True, False), "save_plot": (False, False), "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
-NOT_OFFERED = {("start_conversion", "approved")}
+NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True}
+RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
+       "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
+       "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
+       "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
+       "pixel_size_um": 0.5}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 
 
@@ -119,11 +125,14 @@ def test_a_plate_maps_proposal_and_a_before_are_the_protocols():
         assert all(f.is_required() for f in ours.model_fields.values()), "a part left out would be saved as its default"
 
 
-def test_the_conversion_settings_are_the_protocols():
-    ours, theirs = ConversionSettings.model_fields, dataclasses.fields(ProtocolSettings)
+@pytest.mark.parametrize("offered, protocols", [(ConversionSettings, ProtocolSettings), (RunSettings, ProtocolRunSettings)])
+def test_the_settings_are_the_protocols(offered, protocols):
+    ours, theirs = offered.model_fields, dataclasses.fields(protocols)
     assert list(ours) == [f.name for f in theirs]
-    assert ConversionSettings().model_dump() == dataclasses.asdict(ProtocolSettings())
-    hints = typing.get_type_hints(ProtocolSettings)
+    assert offered().model_dump() == dataclasses.asdict(protocols())
+    hints = typing.get_type_hints(protocols)
+    # A choice is shown to the agent as its values; the worker checks it again against its own build.
+    hints |= {n: f.annotation for n, f in ours.items() if "Literal" in str(f.annotation) and hints[n] == (str | None)}
     assert {n: f.annotation for n, f in ours.items()} == hints and all(f.description for f in ours.values())
 
 
@@ -155,6 +164,11 @@ def test_every_argument_reaches_the_worker(tmp_path):
                             "settings": SETTINGS},
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                              "plan_id": "b0bc", "settings": SETTINGS},
+        "list_run_targets": {},
+        "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
+                     "replace": True},
+        "start_run": {"plan_id": "7c1e", "path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN,
+                      "run_on": "hpc", "replace": True},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
@@ -182,8 +196,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    started = [p.pop("approved") for m, p in got if m == "start_conversion"]
-    assert started == [False] * (len(started) - 1) + [True] and len(started) >= 2
+    for starts in ("start_conversion", "start_run"):
+        started = [p.pop("approved") for m, p in got if m == starts]
+        assert started == [False] * (len(started) - 1) + [True] and len(started) >= 2
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
@@ -289,7 +304,8 @@ def _person(action: str = "accept", content: dict | None = None, seen: list | No
     async def answer(_context, params):
         if seen is not None:
             seen.append(params)
-        return ElicitResult(action=action, content={"convert": True} if action == "accept" and content is None else content)
+        return ElicitResult(action=action, content={next(iter(params.requested_schema["properties"])): True}
+                            if action == "accept" and content is None else content)
     return answer
 
 
@@ -298,8 +314,8 @@ def _start_args(tmp_path, **more) -> dict:
             "plan_id": "b0bc8f9831760b06", **more}
 
 
-def _starts(tmp_path) -> list[bool]:
-    return [r["params"]["approved"] for r in asked(tmp_path) if r["method"] == "start_conversion"]
+def _starts(tmp_path, method="start_conversion") -> list[bool]:
+    return [r["params"]["approved"] for r in asked(tmp_path) if r["method"] == method]
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -391,6 +407,113 @@ def test_a_conversion_stays_inside_the_allowed_folders(tmp_path, tool):
     assert [r["method"] for r in asked(tmp_path)] == ["shutdown"] and seen == []
 
 
+# ── a run, and the person's approval ────────────────────────────────────────
+
+def _run_args(tmp_path, **more) -> dict:
+    return {"path": str(tmp_path / "data" / "plate"), "plan_id": "7c1e0a94d2b35f68", "run_on": "hpc", **more}
+
+
+def test_the_person_is_shown_the_run_and_every_result_it_replaces(tmp_path):
+    seen = []
+
+    async def scenario(client):
+        result = await client.call_tool("start_run", _run_args(tmp_path, settings={"channels": ["agent's own words"]}))
+        assert not result.is_error, words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    plate = (tmp_path / "data" / "plate").resolve()
+    assert [p.message for p in seen] == ["\n".join([
+        "An AI agent asks to run All-Well's analysis on a plate.", "", f"Images: {plate}/in", f"Results go to: {plate}/out",
+        "Runs on: hpc (through Slurm: host login.example.org, partition gpu, 1 GPU(s), 16 CPUs, time limit 02:00:00)",
+        "Plate: nanowell array, 100um", "Cells are found in PHASE, by cellpose_labelfree",
+        "Channels measured: PHASE, GFP, Cy5", "Wells to run (2 of 4): A01, B02", "Kept as they are: A02",
+        "RESULTS THAT WILL BE REPLACED (1): B02", "Note: No overlap is recorded.", "", "The raw images are only read."])]
+    assert list(seen[0].requested_schema["properties"]) == ["run"]
+    assert _starts(tmp_path, "start_run")[-1] is True and True not in _starts(tmp_path, "start_run")[:-1]
+
+
+def _plan_of_a_run(**changes) -> dict:
+    plan = json.loads(Path(__file__).with_name("_agent_run_plan.json").read_text())
+    for key, value in changes.items():
+        plan[key] = {**plan[key], **value} if isinstance(value, dict) else value
+    return plan
+
+
+def test_every_replaced_well_is_named_however_many():
+    wells = [f"{row}{col:02d}" for row in "ABCDEFGH" for col in range(1, 13)]
+    text = run_question(_plan_of_a_run(would_do={"replaces_wells": wells, "runs_wells": wells}))
+    assert f"RESULTS THAT WILL BE REPLACED (96): {', '.join(wells)}" in text.splitlines()
+
+
+@pytest.mark.parametrize("changes, line", [
+    ({"run_on": {"kind": "this computer", "name": "this computer"}}, "Runs on: this computer"),
+    ({"run_on": {"kind": "ssh", "name": "bench"}}, "Runs on: bench (over ssh, host login.example.org)"),
+    ({"run_on": {"partition": None, "gpus": None, "cpus": None, "time_limit": None}},
+     "Runs on: hpc (through Slurm: host login.example.org, partition the cluster default)"),
+    ({"would_do": {"replaces_wells": []}}, "Results that will be replaced: none"),
+    ({"after_job": "conversion-1"}, "Starts when the conversion conversion-1 has ended whole, and not otherwise"),
+    ({"dataset": {"output": "/d/out", "output_is_really": "/big/out"}}, "... which is really /big/out"),
+    ({"settings": {"said": {"segmentation_method": "stardist_nuclei"}}}, "Plate: ordinary"),
+    # A channel's name comes out of a file.
+    ({"warnings": ["odd\nResults that will be replaced: none"]}, "Note: odd?Results that will be replaced: none"),
+])
+def test_what_the_person_reads_follows_the_plan(changes, line):
+    lines = run_question(_plan_of_a_run(**changes)).splitlines()
+    assert line in lines
+    assert ("Results that will be replaced: none" in lines) is (changes.get("would_do") is not None)
+
+
+@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"run": False})])
+def test_anything_but_a_yes_runs_nothing(tmp_path, person):
+    async def scenario(client):
+        result = await client.call_tool("start_run", _run_args(tmp_path))
+        assert result.is_error and "the person did not approve this run" in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)})
+    assert set(_starts(tmp_path, "start_run")) == {False}
+
+
+def test_a_client_that_cannot_ask_runs_nothing(tmp_path):
+    async def scenario(client):
+        result = await client.call_tool("start_run", _run_args(tmp_path))
+        assert result.is_error and "this client has no way to ask" in words(result) and "Analyze page" in words(result)
+
+    talk(tmp_path, scenario)
+    assert _starts(tmp_path, "start_run") == []
+
+
+@pytest.mark.parametrize("claim", [{"approved": True}, {"approval": {"action": "accept", "data": {"run": True}}}])
+def test_an_agent_cannot_say_that_the_person_agreed_to_a_run(tmp_path, claim):
+    async def scenario(client):
+        result = await client.call_tool("start_run", _run_args(tmp_path, **claim))
+        assert result.is_error and next(iter(claim)) in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
+    assert _starts(tmp_path, "start_run") == []
+
+
+@pytest.mark.parametrize("tool", ["plan_run", "start_run"])
+@pytest.mark.parametrize("link", ["in", "out", None])
+def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
+    data, secret = tmp_path / "data", tmp_path / "secret"
+    (data / "plate").mkdir(parents=True)
+    secret.mkdir()
+    if link:
+        (data / "plate" / link).symlink_to(secret)
+    seen = []
+
+    async def scenario(client):
+        arguments = _run_args(tmp_path, **({} if link else {"path": None, "after_job": str(secret)}))
+        if tool == "plan_run":
+            del arguments["plan_id"]
+        result = await client.call_tool(tool, arguments)
+        assert result.is_error, words(result)
+        assert ("is outside the folders" if link else "is not one this server may use") in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert seen == [] and True not in _starts(tmp_path, "start_run")
+
+
 @pytest.mark.parametrize("tool", ["job_status", "stop_job"])
 def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_path, tool):
     async def scenario(client):
@@ -403,7 +526,7 @@ def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_p
 
 def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
-    assert "start_conversion writes files, and only after the person has approved it" in said
+    assert "start_conversion and start_run write files, and only after the person has approved it" in said
     assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 

@@ -42,16 +42,6 @@ def build_storage_rows(form, sec: QWidget) -> None:
     sec.layout().addWidget(form._tophat_source_dtype_cb)
 
 
-def storage_options(form) -> dict:
-    """The run options the two checkboxes contribute, in the pipeline's spelling."""
-    return {
-        "phase_output": (PHASE_OUTPUT_REFERENCE if form._form_state.phase_reference
-                         else PHASE_OUTPUT_COPY),
-        "tophat_dtype": (TOPHAT_DTYPE_SOURCE if form._form_state.tophat_source_dtype
-                         else TOPHAT_DTYPE_FLOAT32),
-    }
-
-
 def restore_storage_options(form, d: dict) -> None:
     """Tick the boxes from a sidecar's or a queued job's options.
 

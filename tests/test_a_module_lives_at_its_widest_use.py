@@ -55,6 +55,10 @@ PANE_ENTRY_POINTS = {
 #: root package that reaches back down into a pane is worse than the misplacement
 #: it was meant to fix.
 ALLOWED: dict[str, str] = {
+    "analyze/agent_run.py":
+        "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
+        "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
+        "preflight and run spec.",
     "datasets/czi_import/agent_conversion.py":
         "The CZI converter's half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
         "calls it to plan and start a conversion and `agent/job_process.py` to run one. It is made of the converter's "

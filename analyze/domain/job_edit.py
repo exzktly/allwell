@@ -32,7 +32,7 @@ restored here directly.
 could not have written.** Hydrating puts a spec through the form's own rules,
 so collecting it back gives what the form would have saved for those choices:
 a nanowell job comes back with label-free segmentation and no Image correction
-(``nanowell_section._nanowell_pin_segmentation``, ``qc_section._correction_options``
+(``nanowell_section._nanowell_pin_segmentation``, ``run_options.correction_options``
 — the run applies neither choice, and switching the method hands the
 segmentation channel to the channel rows as it does when a user switches it);
 a blank-well map typed with a range comes back as the well list the range

@@ -225,6 +225,7 @@ NANOWELL_E2E_FILES = {
     "test_nanowell_segmenter_input_sheet.py": "a run writes the sample of what its segmenter was given; 8 s",
     "test_nanowell_outlines_run.py": "every counted cell's outline is kept, centred on its row, through the real run; 23 s",
     "test_a_remote_nanowell_run_on_a_standin_cluster.py": "a batched remote nanowell run through its final re-anchoring pass on the stand-in cluster (tracker P1); 27 s",
+    "test_agent_run_nanowell.py": "an agent plans and runs a nanowell plate through the real worker and pipeline; 30 s",
 }
 
 
@@ -452,6 +453,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_a_slow_heartbeat_is_measured_and_tolerated.py": "A heartbeat on a slow shared filesystem is measured, given time to land, and kept out of the busy folder",
     "test_a_stuck_heartbeat_says_where_it_is_stuck.py": "A beat that never returns, and an app that was not running, each leave a line in the run log",
     "test_a_control_command_returns_at_its_timeout_on_windows.py": "A timed-out ssh control command returns at its timeout on Windows, though a process it started holds its pipes",
+    "test_agent_run_remote.py": "An agent's run on a saved connection: which there are, a host that wants a sign-in, and a Slurm run on the stand-in cluster",
     "test_a_run_stream_has_its_own_connection.py": "A run's output stream rides a connection of its own, never the shared master",
     "test_a_forced_well_keeps_the_plate_s_reuse.py": "Forcing one well redoes it; the run's address and re-attach stay the plate's",
     "test_a_launch_runs_one_copy_of_the_job.py": "A launch runs one copy of the job, however many tasks the environment asks srun for",

@@ -90,6 +90,11 @@ ALLOWED_REACHES = {
     ("analyze/tracking_hook.py", "tracking_section_mixin", "import"):
         "the Analyze form's stand-in seam: imports the section inside a try that treats exactly its own absence as "
         "'no section'",
+    ("analyze/tracking_hook.py", "tracking_options", "import"):
+        "the same seam for an agent's run, which has no form: the section's run options, imported inside a try that treats "
+        "exactly its own absence as 'no options'",
+    ("analyze/tracking_hook.py", "tracking_options", "string"):
+        "the name that try compares a ``ModuleNotFoundError`` against",
     ("analyze/tracking_hook.py", "<module>", "string"):
         "``SECTION_MODULE``, the name the hook compares a ``ModuleNotFoundError`` against",
 }
@@ -392,6 +397,8 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
+                                        "holds just the same when they are not there",
     "tests/test_cell_inspector_track.py": "reaches the tracking feature's ``collect`` and ``controller`` only through "
                                           "module-level ``pytest.importorskip``, which skips the whole file when the feature is absent",
     "tests/test_image_channels_are_one_list.py": "imports the track viewer's ``popup_channels`` inside one parametrised case, "

@@ -1828,6 +1828,7 @@ allwell/
 │                                  run in different environments; every param is checked, an unknown key refused
 │   ├── jobs.py                 ← long work as a process of its own that outlives the worker: start, status, stop,
 │   │                              all of it files in one folder (§6c, *Jobs*)
+│   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
@@ -1838,10 +1839,13 @@ allwell/
 │   │                              responsibility callers can see (§6.1)
 │   ├── tab.py                  ← the pane itself — AnalyzeTab, assembled from the mixins below
 │   ├── form.py                 ← form builders + _collect_run_options
+│   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
+│   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── form_chrome.py          ← form chrome (sections, rows, entries, ⓘ markers)
 │   ├── domain/                 ← the pane's Qt-free half: nothing here imports PySide6,
 │   │   │                          so it is testable without building a window
 │   │   ├── fields.py           ← entry-boundary numeric validation + the field tables
+│   │   ├── run_options.py      ← the run's options from the form's state, for the form and for an agent's run
 │   │   ├── input.py            ← run-dir resolver, OME-TIFF redirect, channel rows,
 │   │   │                          browse-time folder scan, and the input readout
 │   │   │                          (_refresh_output) the scan and a pending input feed
@@ -10088,7 +10092,8 @@ would deadlock the window.
 The split follows the pane's three jobs. *Gathering* what a run is launched with
 is `analyze.form.AnalyzeTabFormMixin`: anything that reads the form's
 widgets lives with the widgets, so `_collect_run_options` and the well-field
-validators are there, and the entry-boundary numeric validation is beside them
+validators are there (what the options are, given the form's state, is
+`analyze/domain/run_options.py`, which an agent's run calls too), and the entry-boundary numeric validation is beside them
 in `analyze/domain/fields.py` (`_numeric_option_errors` and the field tables it
 reads). *Driving* the run is the tab plus `analyze.run_spec` / `analyze.suspend`.
 
@@ -15524,7 +15529,7 @@ directly below Segmentation) holds the plate format, the array geometry (*Hexago
 from the image*, which sends `--nanowell_geometry infer`; `GEOMETRY_CHOICES` in `domain/nanowell_fields.py`), the
 margin, the square's edge angle and the occlusion and
 clipping thresholds; a blank number sends no flag and the pipeline's default applies. **The Image correction section is hidden in nanowell mode** (`qc_section._hide_corrections_for_nanowells`) and
-sends no correction (`_correction_options`); the pipeline also builds no model and plans no blank for a nanowell run
+sends no correction (`correction_options`); the pipeline also builds no model and plans no blank for a nanowell run
 given one on the command line (`pipeline.empty_well.corrections_built`, read by `process_microscopy`'s model builds
 and by `plan_blank_groups`): a nanowell well goes to `nanowell_task.run_zip_task`, which reads neither. **The count's own settings sit
 with segmentation**: the cell count is its own Cellpose call with its own model, input and cell size, and reads none
@@ -27212,10 +27217,10 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
-`.aw_parquet` cache the app adds. `start_conversion` writes, after the person's approval, and is marked destructive;
-`stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked destructive,
-because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the three asks for
-approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
+`.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
+destructive; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
+destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
+three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
@@ -27225,13 +27230,15 @@ approval: a change of groups can be put back from its answer, and only an agent'
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
   exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
   for a folder that need not exist yet: a link on the way is followed even when it leads to nothing. A conversion's
-  destination is checked with it, and so is the `in` folder inside, where the images go. A job whose folder lies outside
+  destination is checked with it, and so is the `in` folder inside, where the images go. A run's `in` and `out` are checked
+  with it from the worker's answer, which is withheld if either leads outside. A job whose folder lies outside
   is not answered for: the state folder is shared by every server the person runs.
-- **Approval (`ask_the_person`).** `start_conversion` has a parameter the SDK fills in with `Resolve`, which appears in no
+- **Approval (`ask_the_person`, `ask_about_the_run`).** Each of the two starts has a parameter the SDK fills in with `Resolve`, which appears in no
   schema. Its function asks the worker for an unapproved start, which makes every check and answers with the plan, writes
-  the question from that plan (`approval_question`) and returns it as an `Elicit`. The tool goes on only if the person
-  accepted *and* ticked `convert`. A client that declares no form elicitation is refused before that, with what to do
-  instead. The protocol's `StartConversion.approved` is offered by no tool, so an agent has no argument that claims
+  the question from that plan (`approval_question`, `run_question`) and returns it as an `Elicit`. The tool goes on only if
+  the person accepted *and* ticked the form's one box. A run's question names its folders, where it runs (host, partition,
+  what is asked of it) and, however many there are, every well under `RESULTS THAT WILL BE REPLACED`. A client that declares no form elicitation is refused before that, with what to do
+  instead. The protocol's `approved` is offered by no tool, so an agent has no argument that claims
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
   question, so the question holds nothing that changes by itself, such as free space. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
@@ -27248,7 +27255,7 @@ approval: a change of groups can be put back from its answer, and only an agent'
 
 | What happens | How it ends |
 |---|---|
-| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening) | The worker is killed and the request reported |
+| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening, and planning or starting a run) | The worker is killed and the request reported |
 | The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
 | A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
 | The worker is found gone between requests | A new one is started and the request is answered |
@@ -27280,15 +27287,18 @@ somebody asked), `result.json` (how it ended). The state is worked out from them
 |---|---|
 | `starting` | `process.json` is not there yet, for up to `START_LIMIT_S` |
 | `running`, `stopping` | the process is there; `stopping` once `stop` exists |
-| `done`, `failed`, `stopped` | as `result.json` says; `done` has `result`, `failed` has `error` |
+| `done`, `partial`, `failed`, `stopped` | as `result.json` says: `done` has `result`; `partial` went to its end and made less than it was asked for; the other three have `error`, and `result` when there is something to state |
 | `died` | no result, and the process is gone: killed, crashed, or the computer restarted |
 
 A process is "there" when its id is in use, by the process that started when the record says, and it is not a zombie
 (`util.process_identity.still_running`): a number the system has given to another program is neither the job nor killed.
 The process is looked for before the result is read, since a job that ends between the two would otherwise read as
-`died`. `failed`, `stopped` and `died` carry `what_next`.
+`died`. All but `done` carry `what_next`. A kind of job ends in one of the three by raising `job_process.Short`, `Failed` or
+`Stopped`, with the message and the result.
 
-One job at a time may write in a folder, above it or below it; a second is refused, naming the first. `stop_job` writes
+One job at a time may write in a folder, above it or below it; a second is refused, naming the first, unless it was
+started to follow that one (`after`) and waits for it (`jobs.wait_for`). `makes`, given by a conversion, states what its
+folder will hold, so that a run can be planned before it does. `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
 ended jobs are kept.
 
@@ -27318,7 +27328,53 @@ as `review/features/agent/` is Review's.
   dataset is whole, else what is missing, unreadable or short, wells converted earlier included.
 - **The size** counts the pixels as stored, uncompressed, with each channel's own kept planes.
 
-**Tests.** `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
+### Running the analysis (`analyze/agent_run.py`)
+
+`list_run_targets`, `plan_run` and `start_run` are the Analyze page's own run without the page: the form's options, a
+`RunSpec` of them, and `PipelineRunner`, on this computer or on a saved connection. The rules of a conversion's plan (asked
+and not guessed, an id that is a digest, everything worked out again at the start and in the job) are the same code,
+`agent/plans.py`.
+
+- **Settings (`agent_run_settings.py`).** A fresh `AnalyzeFormState` with the form's defaults is filled in from what the
+  person said and what the dataset records, and `analyze.domain.run_options.run_options` makes the options of it, the
+  function the form's `_collect_run_options` calls. `tests/test_agent_run_settings.py` fills a real `AnalyzeTab` with the
+  same values and holds the two specs and the two command lines equal. Nothing is read from `QSettings` or another
+  dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults`; one that has no
+  effect with the chosen method is left out, and one the person gave that would have none is refused.
+- **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
+  answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
+  them, with the pixel size; and where to run, when a connection is saved. A nanowell plate finds cells on its phase
+  channel and measures every other one. The pipeline has no choice of timepoints, so a run covers all of them.
+- **Results.** A well is *kept* when both the pipeline's skip rule and `remote_finished_wells.finished_here` call it
+  finished under these settings (for a remote run the second, with the host's own arguments). Every other well that has
+  output is named as *replaced* and, on this computer, forced, so that what is named is what is done. `replace` forces all.
+  `--incremental`, which changes results no plan named, is never used. A plan with nothing to run is refused.
+- **Raw images are never written** (`_keep_off_the_raw_images`). `out` is refused, by device and inode, when it is a
+  folder of the input, holds one or lies in one, and so is a results folder holding a link that leads out of it or a second
+  name of an input file. A linked folder inside `in` counts as the folder it leads to, and its files are part of the plan;
+  each folder is read once, so a loop of links ends. An `out` that is itself a link to another disk is allowed, and the plan says where it leads. An archive
+  with an unfinished in-place addition (`util.zip_append`) is refused, because undoing it writes in `in`.
+- **Connections** are named, with ssh or Slurm, the host, and what the launch command asks for; the key's path and the
+  command stay in the worker. The worker keeps a state folder of its own, so it passes the window's `remotes.toml` on in
+  `ALLWELL_REMOTES`. `_check_sign_in` runs one command on the host before the person is asked and again in the job: a host
+  that wants a password, a passphrase or a host-key confirmation is answered with "the person must sign in themselves".
+  No `ssh` the app starts can prompt, so none waits.
+- **The job** follows the runner's queue, reports wells done of the wells to run, and on a stop calls `runner.stop()`,
+  which ends the pipeline or, on a host, the process and its Slurm job, and waits for that. It is `done` only when the
+  pipeline's own `run_check` block is new and calls every well complete; `partial` when the run reached its end and
+  measured some; else `failed`. The result has `wells_measured`, `partial_wells`, `failed_wells`, `error_records` and
+  `shortfall`.
+- **After a break.** A job outlives the worker and the server. If the job's own process is killed, a run on this computer
+  winds down by itself (`pipeline.suspend.watch_parent`) and one on a host may go on. Starting the same run again finds
+  that one through the run journal and continues it, as in the window; `what_next` says so, and that the host's own queue
+  is the place to look if the run is not wanted.
+- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make, waits for it in
+  its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
+  and other wells than planned are refused.
+
+**Tests.** `test_agent_run.py` runs the real pipeline on this computer, `test_agent_run_remote.py` on the stand-in Slurm
+cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendered nanowell plate (nanowell lane).
+`tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
 `test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. `test_agent_mcp_server.py` (the tools

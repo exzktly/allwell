@@ -180,6 +180,72 @@ class StartConversion:
 
 
 @dataclass(frozen=True)
+class RunSettings:
+    """What the person said about how a plate is to be analysed. ``None`` is "nobody has said".
+
+    What is left out is read from the dataset where it is written there, is a question back (``needs_an_answer``) where
+    only the person knows it, and is All-Well's own default otherwise. The answer says which of the three each setting is.
+    """
+
+    #: ``nanowell``: every well holds an array of nanowells, whose cells are counted on the phase image.
+    plate: Literal["ordinary", "nanowell"] | None = None
+    nanowell_format: Literal["100um", "50um"] | None = None
+    #: The channel cells are found in: a nuclear or cell stain, or the phase image where cells are found label-free.
+    segmentation_channel: str | None = None
+    #: The channels measured. ``None`` is every channel besides the segmentation channel.
+    channels: list[str] | None = None
+    segmentation_method: Literal["stardist_nuclei", "stardist_seeded_watershed_cell", "cellpose", "cellpose_labelfree",
+                                 "classical_threshold"] | None = None
+    cytoplasm_channel: str | None = None
+    min_nucleus_area_px: int | None = None
+    nucleus_diameter_um: float | None = None
+    cell_diameter_px: float | None = None
+    #: The nanowell count's own size of a cell.
+    cell_diameter_um: float | None = None
+    #: The wells to analyse. ``None`` is all of them.
+    wells: list[str] | None = None
+    z_handling: Literal["max", "mean", "best_focus"] | None = None
+    #: The four that place a nanowell plate's tiles where its acquisition record does not.
+    tile_grid: str | None = None
+    scan_order: str | None = None
+    tile_overlap_percent: float | None = None
+    pixel_size_um: float | None = None
+
+
+@dataclass(frozen=True)
+class PlanRun:
+    """What analysing a dataset would do. Writes nothing in it.
+
+    The dataset is *path*, or what the conversion job *after_job* makes. *run_on* is a saved connection's name or
+    ``this computer``. *replace* analyses wells again whose results are there and finished.
+    """
+
+    path: str | None = None
+    after_job: str | None = None
+    settings: RunSettings = field(default_factory=RunSettings)
+    run_on: str | None = None
+    replace: bool = False
+
+
+@dataclass(frozen=True)
+class StartRun:
+    """The plan's own inputs and the ``plan_id`` it answered with. ``approved`` is as in :class:`StartConversion`."""
+
+    plan_id: str
+    path: str | None = None
+    after_job: str | None = None
+    settings: RunSettings = field(default_factory=RunSettings)
+    run_on: str | None = None
+    replace: bool = False
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class ListRunTargets:
+    """Where a run can go: this computer, and the connections the person has saved."""
+
+
+@dataclass(frozen=True)
 class JobStatus:
     """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``)."""
 
@@ -300,6 +366,9 @@ METHODS: dict[str, type] = {
     "field_image": FieldImage,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
+    "list_run_targets": ListRunTargets,
+    "plan_run": PlanRun,
+    "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
     "read_plate_map": ReadPlateMap,

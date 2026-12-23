@@ -77,7 +77,8 @@ def label_of(kind: str, **more) -> str:
 
 # ── the tests that need more than their groups ───────────────────────────────
 def test_dunnett_compares_each_group_with_the_control_that_was_named(ctx, plate):
-    ctx.state.stats.control = "Ctrl"         # what a person last picked decides nothing here
+    # What a person last picked, or looked at on another plot, decides nothing here.
+    ctx.state.stats.control, ctx.state.channel.active_metric = "Ctrl", "max_intensity"
     before = _page(ctx)
     got = ask(ctx, test=label_of("dunnett"), settings={"control": "Drug"})
     ctrl, drug, mid = (well_means(plate, w) for w in (CTRL, DRUG, MID))
@@ -152,6 +153,34 @@ def test_the_test_of_two_wells_cells(ctx, plate):
     assert "Group 'two' has no cell to compare" in str(refusal(ctx, test=ks, groups=groups, cells={"on_cutoffs": {"gfp": 85.0}}))
 
 
+def test_a_test_that_cannot_be_run_says_why(ctx):
+    from types import SimpleNamespace
+
+    from review.features.agent import _other_tests
+
+    # Two groups of two wells, each its own combination of the factors: nothing is left to judge them by.
+    groups = [{"name": "one", "wells": ["A01", "A03"]}, {"name": "two", "wells": ["A02", "B02"]}]
+    at = {"A01": ("high", "x"), "A03": ("low", "x"), "A02": ("high", "y"), "B02": ("low", "y")}
+    vset = ctx.state.selection.variables
+    for i, name in enumerate(("P", "Q")):
+        vset, variable = sv.new_variable(vset, name)
+        for label in sorted({v[i] for v in at.values()}):
+            vset = sv.add_value(vset, variable, label)
+            value = next(v.id for v in vset.by_id(variable).values if v.label == label)
+            vset = sv.assign(vset, variable, [w for w, v in at.items() if v[i] == label], value)
+    ctx.state.selection.variables = vset
+    said = str(refusal(ctx, groups=groups, test=label_of("two_way", log=False), settings={"var_a": "P", "var_b": "Q"}))
+    assert said.startswith("Two-way ANOVA: not run. ") and len(said) > 40
+    with pytest.raises(Refused, match="Dunnett vs 'c': not run. No spread."):
+        _other_tests._dunnett(SimpleNamespace(ok=False, control="c", undefined="No spread.", comparisons=[]))
+
+
+def test_the_ratio_of_two_size_classes_has_no_statistic(ctx):
+    ctx.state.channel.shape_features = ["shape_class_ratio::S::L"]
+    assert str(refusal(ctx, channel="shape_class_ratio::S::L", statistic="mean_all")) == (
+        "shape_class_ratio::S::L is one number for each well, so statistic changes nothing. Leave it out.")
+
+
 def test_what_a_test_needs_has_to_be_given(ctx):
     said = refusal(ctx, test=label_of("dunnett"))
     assert str(said) == (f"{label_of('dunnett')} needs control in settings: it is the group the others are compared with. "
@@ -196,6 +225,8 @@ def test_the_spot_count_has_a_cutoff_of_its_own(ctx, plate):
     want = [mean([v > 4 for v in vs]) for vs in per_well(plate, CTRL, count).values()]
     assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(want)
     assert got["cutoff"]["on_above"] == 4 and want != [mean([v >= 4 for v in vs]) for vs in per_well(plate, CTRL, count).values()]
+    assert ask(ctx, **how)["cutoff"]["is"] == ("This dataset has no cutoff of its own for gfp (smFISH Count), so none was applied: "
+                                               "every counted cell is used."), "50 is where an intensity starts, not a count"
     said = str(refusal(ctx, **how, cells={"on_cutoffs": {"gfp": 4}}))
     assert said == ("on_cutoffs changes nothing in a test of gfp_smfish_count: spot_cutoffs says which of its cells are ON.")
     said = str(refusal(ctx, **how, statistic="fraction_on"))
@@ -226,6 +257,7 @@ def listed(ctx, **asked) -> dict:
 def test_every_test_and_what_it_needs_is_listed(ctx):
     from review.features.stats.controller import TESTS
 
+    ctx.state.stats.var_a = ctx.state.selection.variables.variables[0].id
     before = _page(ctx)
     got = listed(ctx)
     assert [t["test"] for t in got["tests"]] == [t["label"] for t in TESTS]
@@ -235,4 +267,5 @@ def test_every_test_and_what_it_needs_is_listed(ctx):
     (group,) = got["groups"]
     rows = {r["name"]: r for r in listed(ctx, group=group["group"], settings={"test": label_of("paired", parametric=True)})["settings"]}
     assert rows["var_a"]["choices"] and "not_now" not in rows["var_a"] and "which only" in rows["control"]["not_now"]
+    assert not rows["var_a"]["value"], "a person's pick on the page is not said to be in force"
     assert _page(ctx) == before

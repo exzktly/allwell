@@ -11,6 +11,7 @@ import json
 import pytest
 
 from agent.protocol import CellRules, CompareGroups, Refused, encode_result, read_params
+from review.features.agent.compare import NO_GATES
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.compare_dataset import CTRL, DRUG, build_compare_dataset, by_hand
 
@@ -133,10 +134,12 @@ def test_a_floor_for_one_request_leaves_cells_out_and_comes_off_again(ctx, plate
         "30, and it is unchanged.")
     assert values(ask(ctx)) == values(plain) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 30.0)))
     assert _held(ctx) == before
+    assert got["cutoff"]["is"].startswith("This dataset has no cutoff of its own for gfp"), "a floor says nothing of the cutoff"
     for none in (None, 0):
         got = ask(ctx, cells={"inclusion_floors": {"mcherry": none}})
         assert values(got) == pytest.approx(by_hand(plate, CTRL)) and got["for_this_request"][0]["value"] is None
         assert got["for_this_request"][0]["in_words"].startswith("No cell is left out by its mcherry.")
+        assert NO_GATES not in got["notes"], "it has one, and this request left it out"
 
 
 def test_a_floor_on_a_dataset_with_none_says_none_was_saved(ctx):
@@ -169,6 +172,13 @@ def test_which_saved_gates_apply_can_be_said_for_one_request(ctx, plate):
     got = ask(ctx, cells={"gates_to_be_on": ["High", "Top"]}, statistic="fraction_on")
     assert got["cutoff"]["on_inside_gates"] == ["High", "Top"]
     assert _held(ctx) == before
+
+
+def test_gates_that_are_drawn_and_not_used_are_not_said_to_be_saved_as_used(ctx):
+    _with_gates(ctx)
+    said = ask(ctx, cells={"gates_to_count": ["High"]})["for_this_request"][0]
+    assert said["saved"] == [] and said["in_words"].endswith(
+        "In the dataset as saved no scatter gate says which cells count, and that is unchanged.")
 
 
 def test_gates_that_make_a_cell_on_give_way_to_a_cutoff(ctx, plate):
@@ -222,6 +232,30 @@ def test_a_spot_cutoff_is_checked_and_does_nothing_for_an_intensity(ctx):
     assert "changes nothing in a test of gfp_mean_intensity" in refusal(ctx, {"spot_cutoffs": {"gfp": 3}})
     for bad in (-2, 1.5):
         assert "takes a whole number from -1 up" in refusal(ctx, {"spot_cutoffs": {"gfp": bad}})
+
+
+def test_a_count_cutoff_of_minus_one_is_none(ctx):
+    """-1 is where the app starts a count: every cell is above it."""
+    from review.features.agent import _cell_rules
+
+    ctx.state.channel.smfish_channels, held = {"gfp"}, ctx.state.cell_gating.thresh_count_on
+    held["gfp"] = 2
+    (row,) = _cell_rules.put(ctx, CellRules(spot_cutoffs={"gfp": -1}), ["gfp"]).changes
+    assert (row["value"], row["saved"], "gfp" in held) == (None, 2, False)
+    assert row["in_words"].startswith("No spot count cutoff was applied for gfp.")
+    held["gfp"] = -1
+    (row,) = _cell_rules.put(ctx, CellRules(spot_cutoffs={"gfp": 3}), ["gfp"]).changes
+    assert (row["value"], row["saved"], held["gfp"]) == (3, None, 3)
+
+
+def test_a_dataset_with_only_fields_chosen_has_rules_saved(ctx):
+    from review.features.agent import _cell_rules
+
+    floor = CellRules(inclusion_floors={"gfp": 9})
+    assert _cell_rules.put(ctx, floor, ["gfp"]).saved is False
+    ctx.state.cell_gating.fluor_gates.clear()
+    ctx.state.cell_gating.fov_selection = {"2"}
+    assert _cell_rules.put(ctx, floor, ["gfp"]).saved is True
 
 
 def test_rules_that_say_nothing_are_no_rules(ctx):

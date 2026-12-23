@@ -192,6 +192,16 @@ def test_a_gate_on_other_values_than_the_mean(opened, plate):
     assert measured(ctx) == pytest.approx(by_hand(plate, keep=lambda c: 200 <= c["gfp_max_intensity"] <= 400 and 30 <= c[RED] <= 70))
 
 
+def test_a_gate_on_a_shape(opened, plate):
+    ctx = opened(plate)
+    ctx.state.channel.shape_features = ["shape_solidity", "shape_class_ratio::S::L"]
+    save(ctx, add_gates=[{**GATE, "y": "shape_solidity", "y_min": 0.6, "y_max": 0.9}], cells={"gates_to_count": ["Bright"]})
+    assert info(plate)["cell_gating"]["scatter_gates"][0]["y_col"] == "shape_solidity"
+    assert measured(ctx) == pytest.approx(by_hand(plate, keep=lambda c: 40 <= c[GFP] <= 80 and 0.6 <= c["shape_solidity"] <= 0.9))
+    said = refusal(ctx, plate, add_gates=[{**GATE, "name": "Two", "y": "shape_class_ratio::S::L"}])
+    assert said.endswith("is one number for a well or a group and not a value of each cell, so no gate can be on it.")
+
+
 def test_a_gate_is_moved_and_renamed_and_keeps_its_use(opened, plate):
     ctx = opened(plate)
     other = {**GATE, "name": "Other", "x_min": 0, "x_max": 20}

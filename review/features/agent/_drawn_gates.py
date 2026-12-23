@@ -11,6 +11,7 @@ from agent.protocol import Gate, GateChange, Refused, need
 from review.core.channel_state_controller import metric_options
 from review.data.metric_labels import METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, split_metric_col
 from review.domain.gates import norm_gate
+from review.domain.size_classes import is_class_ratio_column, shape_column_label
 
 from ._stats_page import channel_entries
 
@@ -57,7 +58,6 @@ def edit(ctx, *, add: list[Gate], change: list[GateChange], remove: list[str]) -
         need(name, there, "gate")
     if twice := sorted({n for n in named if named.count(n) > 1}):
         raise Refused(f"{', '.join(map(repr, twice))} is changed in two ways that cannot both be made.")
-    # A new list of new gates: whoever kept the old one to put it back has it as it was.
     gates = [dict(g) for g in gating.scatter_gates if name_of(g) not in remove]
     said += [f"Gate {name!r} was removed." for name in remove]
     renames = {}
@@ -67,7 +67,7 @@ def edit(ctx, *, add: list[Gate], change: list[GateChange], remove: list[str]) -
         gates.append(_made(ctx, new))
         said.append(f"Gate {new.name.strip()!r} was added: a cell is inside it when {_in_words(gates[-1])}.")
     names = [name_of(g) for g in gates]
-    if "" in [renames.get(n, n) for n in renames] or any(not n for n in renames.values()) or any(not g.name.strip() for g in add):
+    if any(not n for n in renames.values()) or any(not g.name.strip() for g in add):
         raise Refused("A gate needs a name.")
     if twice := sorted({n for n in names if names.count(n) > 1}):
         raise Refused(f"There would be two gates called {', '.join(map(repr, twice))}. Give another name.")
@@ -114,6 +114,9 @@ def _made(ctx, new: Gate) -> dict:
 def _column(ctx, channel: str, label: str, axis: str) -> str:
     need(channel, channel_entries(ctx), f"channel on {axis}")
     if channel not in ctx.state.channel.fluor_channels:
+        if is_class_ratio_column(channel):
+            raise Refused(f"{shape_column_label(channel)} is one number for a well or a group and not a value of each cell, so no gate "
+                          "can be on it.")
         return channel
     offered = {o.value: METRIC_LABEL_TO_KEY[o.value] for o in metric_options(
         ctx, channel_entry=channel.upper(), smfish_channel=channel) if o.enabled}

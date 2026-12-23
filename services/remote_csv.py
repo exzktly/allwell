@@ -16,7 +16,6 @@ from pathlib import Path
 from util.aw_safe import swallow
 from util.csv_gz import glob_csvs, gz_path, is_gz_csv_name, plain_path
 from util.bounded_run import run_bounded
-from services.remote_delete import refusal
 from services.remote_transport import _remote_quote, guard_script
 
 
@@ -80,15 +79,6 @@ def remote_csv_globs(remote_output_dir: str, well: str) -> str:
     """The remote paths of a well's CSV in both spellings, space-separated for
     ``ls`` / ``rm`` (a run begun before compression leaves plain CSVs)."""
     return f"{remote_output_dir}/*_{well}.csv {remote_output_dir}/*_{well}.csv.gz"
-
-
-def run_csv_name(csv_prefix: str, well: str) -> str:
-    """The remote file name of the run's CSV for *well*: ``<csv_prefix>_<well>.csv`` (add ``.gz`` for the compressed
-    twin). A prefix the delete guard would refuse as a file name (a space, a quote: ``remote_delete.refusal``) would
-    make the whole delete list refuse, so it is spelled ``*`` instead, the pattern every remote path here used before
-    the prefix was named; the run directory holds only this run's CSVs, so the pattern reaches no other run's."""
-    ok = not refusal("/r", f"/r/{csv_prefix}_{well}.csv.gz") and "*" not in csv_prefix
-    return f"{csv_prefix if ok else '*'}_{well}.csv"
 
 
 def csvs_of_well(files: list[str] | None, well: str, csv_prefix: str) -> list[str] | None:

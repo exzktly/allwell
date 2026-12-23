@@ -182,7 +182,7 @@ def test_a_completed_fetch_leaves_nothing_behind(host, tmp_path):
 
     with patch.object(Fetcher, "_rsync", return_value=True), \
          patch.object(Fetcher, "_list_remote_glob",       # the well's one CSV is listed, and lands
-                       lambda self, g: ("test-host", ["/r/out/measurements_A01.csv.gz"], 10)), \
+                       lambda self, g: ("test-host", ["/r/out/m_A01.csv.gz"], 10)), \
          patch.object(Fetcher, "_pull_listed", lambda self, h, files, dest: len(files)), \
          patch.object(Fetcher, "_remote_file_size", lambda self, p: None), \
          patch.object(Fetcher, "_materialize", lambda self, w, z: True), \

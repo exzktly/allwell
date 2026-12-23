@@ -127,22 +127,6 @@ def test_a_forced_well_is_always_fetched(tmp_path):
     assert f._already_local("C08") is None
 
 
-def test_only_the_runs_own_csv_makes_a_well_already_complete_locally(tmp_path):
-    """A well absent from ``expected_wells`` is skipped only when *its* CSV is here: ``other_A01.csv`` beside a
-    complete out.zip is another prefix's file, and the any-prefix glob this replaced took it for the well's."""
-    run = _run(tmp_path)
-    with zipfile.ZipFile(tmp_path / "A01_out.zip", "w") as zf:
-        zf.writestr("A01_f0_t0.tif", b"x")
-    (tmp_path / "other_A01.csv").write_text("well,cell\nA01,1\n")
-    f = remote_fetch.Fetcher.__new__(remote_fetch.Fetcher)
-    f.run = run
-    assert "A01" not in run.expected_wells
-    assert f._already_local("A01") is None
-
-    (tmp_path / "measurements_A01.csv").write_text("well,cell\nA01,1\n")
-    assert f._already_local("A01") == "already complete locally and untouched by this run"
-
-
 def test_an_unforced_complete_well_is_still_skipped(tmp_path):
     """Deliberate: re-pulling a well this run produced nothing for costs a full
     per-well transfer to replace a file with itself."""
@@ -170,7 +154,6 @@ class _Verifier:
         self._run = run
         self._remote = set(remote_wells)
         self._part_way = set()
-        self._finished_only = None            # a plain run: every well with output; a Resume sets its sealed wells
 
     def _list_remote_completed_wells(self):
         return self._remote
@@ -302,7 +285,6 @@ class _Reconciler:
         self._run = run
         self._remote = set(remote_wells)
         self._part_way = set()
-        self._finished_only = None            # a plain run: every well with output; a Resume sets its sealed wells
 
     def _list_remote_completed_wells(self):
         return self._remote
@@ -337,7 +319,6 @@ def test_the_reconciliation_names_the_wells_a_resume_left_part_way(tmp_path):
     run.expected_wells.add("A01")
     rec = _Reconciler(run, {"A01"})
     rec._part_way = {"C03", "B02"}
-    rec._finished_only = {"A01"}
 
     summary = remote_fetch.FetchedOutputVerifier._reconcile_fetch(rec, log=lambda _m: None)
 
@@ -346,18 +327,6 @@ def test_the_reconciliation_names_the_wells_a_resume_left_part_way(tmp_path):
     report = (tmp_path / "remote_fetch_report.txt").read_text()
     assert "wells finished on the remote: 1\n" in report
     assert "wells part way on the remote, left there: B02, C03\n" in report
-
-
-def test_a_plain_run_counts_wells_with_output_not_wells_finished(tmp_path):
-    """Only a Resume knows which wells finished (it reads the seals). A plain run's listing is every well with an
-    archive, so its summary and report must not say "finished"."""
-    run = _run(tmp_path)
-    run.expected_wells.add("A01")
-
-    summary = remote_fetch.FetchedOutputVerifier._reconcile_fetch(_Reconciler(run, {"A01"}), log=lambda _m: None)
-
-    assert summary == "[remote] fetch reconciliation: 1 fetched (of 1 with output on the remote).\n"
-    assert "wells with output on the remote: 1\n" in (tmp_path / "remote_fetch_report.txt").read_text()
 
 
 def test_the_summary_accounts_for_every_well_the_report_lists(

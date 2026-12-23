@@ -21069,10 +21069,7 @@ finishes. For a run that was started before compression existed, the remote stil
 holds plain CSVs; `Fetcher._fetch_one` therefore runs `compress_remote_csvs` (a
 small `gzip`-to-`.part`-then-rename script over ssh, in `services/remote_csv.py`) for a well that is not yet in
 `run.fetched_wells`, before listing and pulling it. A well already transferred is
-never touched again. The per-well delete and the nanowell re-anchoring pull name the run's own CSV
-(`remote_csv.run_csv_name`: `<csv_prefix>_<well>.csv[.gz]`), except for a prefix the delete guard would refuse as a file
-name (a space, a quote), which would refuse the well's whole delete list: those paths fall back to `*_<well>.csv[.gz]`,
-safe because a run directory holds only that run's CSVs. The listing names both spellings (`*_<well>.csv` and
+never touched again. The listing names both spellings (`*_<well>.csv` and
 `*_<well>.csv.gz`), so a host where `gzip` failed still delivers its plain CSV.
 After a non-incremental pull `retire_superseded_csvs` removes the other spelling of
 every CSV that arrived, because a stale plain `x.csv` from an earlier run would
@@ -22593,7 +22590,7 @@ rescues it. `RemoteRunner._reconcile_fetch` runs at the *end* of `verify_and_cle
 after the manifest check, the retry pass that re-pulls what is missing, and the
 second manifest check that records what the retry rescued — and renders
 `<output_dir>/remote_fetch_report.txt` from that record: the run id, the force
-intent, the number of wells with output on the remote (worded "finished" only for a Resume, whose verifier counts just the sealed ones), the wells it found
+intent, the number of wells *finished* on the remote (a Resume's verifier counts only the sealed ones), the wells it found
 part way there and left (`wells part way on the remote, left there:`, repeated in the log's summary line), and one line per finished well. Running it last is the point: written before the retry, the
 report named as never fetched exactly the wells the retry then recovered. Two
 things follow from the order. A run that never reaches the reconciliation — killed, or the app

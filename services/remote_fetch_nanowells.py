@@ -40,7 +40,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from services.remote_csv import run_csv_name
 from services.remote_fetch_tracks import track_paths_to_delete
 
 NANOWELL_DIR = "nanowells"
@@ -123,7 +122,7 @@ def well_files_to_delete(run, well: str, *, keep_tracks: bool = False) -> list[s
 def _per_well_remote_paths(run, well: str) -> list[str]:
     """A well's input archive, output archive and cell CSVs on the remote; never anything under ``nanowells/``."""
     rin, rout = run.remote_input_dir, run.remote_output_dir
-    csv = f"{rout}/{run_csv_name(run.csv_prefix, well)}"     # the run's own CSV, never another prefix's (`well_of_csv`)
+    csv = f"{rout}/{run.csv_prefix}_{well}.csv"          # the run's own CSV, never another prefix's (`well_of_csv`)
     return [f"{rin}/{well}.zip", f"{rout}/{well}_out.zip", csv, f"{csv}.gz"]
 
 
@@ -177,7 +176,7 @@ def pull_nanowell_results(verifier, *, log) -> list[str]:
             # the others', ``services.remote_plate_grids``), and the re-anchoring re-runs only this run's wells.
             continue
         zip_ok = verifier._rsync_optional(f"{remote}/{well}_out.zip", local / f"{well}_out.zip", log_fn=log)
-        csv_ok = verifier._rsync_optional(f"{remote}/{run_csv_name(run.csv_prefix, well)}.gz", local, log_fn=log)
+        csv_ok = verifier._rsync_optional(f"{remote}/{run.csv_prefix}_{well}.csv.gz", local, log_fn=log)
         if not (zip_ok and csv_ok):
             log(f"[remote] {well}: the re-anchored output did not all arrive; keeping it on the remote.\n")
             short.append(f"the re-anchored output of {well} (the copy here predates the re-anchoring)")
@@ -322,7 +321,7 @@ def release_batch(fetcher, wells, *, log, held=()) -> list[str]:
     for well in landed:
         if well in rerun:
             zip_listed, zip_pulled = fetcher._rsync_glob(f"{remote}/{well}_out.zip", local)
-            csv_listed, csv_pulled = fetcher._rsync_glob(f"{remote}/{run_csv_name(run.csv_prefix, well)}.gz", local)
+            csv_listed, csv_pulled = fetcher._rsync_glob(f"{remote}/{run.csv_prefix}_{well}.csv.gz", local)
             # A listing that failed is ``None`` and one that found nothing is 0: either way the re-anchored output
             # is not here, and "0 of 0 arrived" must not read as "all of it arrived".
             if not (zip_listed and csv_listed and zip_pulled == zip_listed and csv_pulled == csv_listed):

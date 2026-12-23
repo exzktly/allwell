@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -133,44 +132,6 @@ def test_a_nanowell_run_deletes_nothing_of_a_well_mid_run():
         "/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/measurements_A01.csv", "/r/out/measurements_A01.csv.gz"]
     assert well_files_to_delete(SimpleNamespace(nanowell=True, csv_prefix="measurements", remote_input_dir="/r/in",
                                                 remote_output_dir="/r/out"), "A01") == []
-
-
-def test_a_custom_prefix_names_its_own_csv_in_the_per_well_delete():
-    """The delete list names ``cells_A01.csv[.gz]``, never ``measurements_A01.csv``, which is another run's."""
-    run = SimpleNamespace(nanowell=False, csv_prefix="cells", tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
-    assert well_files_to_delete(run, "A01") == [
-        "/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/cells_A01.csv", "/r/out/cells_A01.csv.gz"]
-
-
-def test_a_prefix_the_delete_guard_refuses_falls_back_to_the_pattern():
-    """``my cells`` has a space: written out it makes ``remote_delete`` refuse every path of the well, so the CSV is
-    named by ``*_A01.csv[.gz]`` and the command accepts the whole list, input archive and output archive included."""
-    from services import remote_delete
-
-    run = SimpleNamespace(nanowell=False, csv_prefix="my cells", tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
-    paths = well_files_to_delete(run, "A01")
-    assert paths == ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"]
-    script = remote_delete.command("/r", paths)               # raises ValueError when any path is refused
-    assert "A01.zip" in script and "A01_out.zip" in script and "*_A01.csv.gz" in script
-
-
-def test_verification_pulls_a_custom_prefix_csv_and_retires_its_stale_twin(tmp_path):
-    _grid(tmp_path / "nanowells", "A01", ["plate_rigid"])
-    (tmp_path / "cells_A01.csv").write_text("stale plain twin")
-
-    class _Landing(_Verifier):
-        def _rsync_optional(self, src, dest, *, log_fn, absent_note=""):
-            if src.endswith(".csv.gz"):
-                (Path(dest) / src.rsplit("/", 1)[1]).write_bytes(b"fresh")
-            return super()._rsync_optional(src, dest, log_fn=log_fn)
-
-    verifier = _Landing(tmp_path)
-    verifier._run.csv_prefix = "cells"
-    pull_nanowell_results(verifier, log=lambda _m: None)
-
-    assert ("gpu:/r/out/cells_A01.csv.gz", str(tmp_path)) in verifier.pulled
-    assert not any("measurements_" in src for src, _d in verifier.pulled)
-    assert not (tmp_path / "cells_A01.csv").exists(), "the stale plain twin shadows the re-anchored .csv.gz"
 
 
 class _Verifier:

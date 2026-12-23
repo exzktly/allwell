@@ -1026,7 +1026,7 @@ class Fetcher:
             csv_short = f"the remote has no CSV for it at {self.run.remote_output_dir}"
             self._log(
                 f"[remote] ↓ {well}: WARN no CSV files found at "
-                f"{self.run.remote_output_dir}/{self.run.csv_prefix}_{well}.csv\n"
+                f"{self.run.remote_output_dir}/*_{well}.csv\n"
             )
         elif csv_count < csv_listed:
             csv_short = f"only {csv_count} of its {csv_listed} CSV file(s) arrived"
@@ -1897,13 +1897,12 @@ class FetchedOutputVerifier:
         remote_wells = sorted(listed or ())
         part_way = sorted(self._part_way)        # a Resume's unsealed wells: output on the remote, not finished
         on_remote = "unknown — the listing failed" if listed is None else str(len(remote_wells))
-        counted = "finished" if self._finished_only is not None else "with output"      # a Resume counts only sealed wells
         lines = [
             f"run_id: {run.run_id}",
             f"force: {run.force}",
             f"force_wells: {', '.join(sorted(run.force_wells)) or '(none)'}",
             f"incremental: {run.incremental}",
-            f"wells {counted} on the remote: {on_remote}",
+            f"wells finished on the remote: {on_remote}",
             f"wells part way on the remote, left there: {', '.join(part_way) or '(none)'}",
             "",
         ]
@@ -1938,7 +1937,7 @@ class FetchedOutputVerifier:
         summary = (
             f"[remote] fetch reconciliation: "
             f"{', '.join(parts) if parts else 'no wells'}"
-            f" (of {on_remote} {counted} on the remote"
+            f" (of {on_remote} finished on the remote"
             f"{'; part way and left there: ' + ', '.join(part_way) if part_way else ''}).\n"
         )
         log(summary)

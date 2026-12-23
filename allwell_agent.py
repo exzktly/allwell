@@ -239,6 +239,24 @@ def _refuse(message: str) -> None:
     raise Refused(message)
 
 
+def _validate_dataset(_worker: Worker, params) -> dict:
+    from datasets.validate.agent_validate import validate
+
+    return validate(params)
+
+
+def _run_errors(_worker: Worker, params) -> dict:
+    from agent.run_errors import run_errors
+
+    return run_errors(params)
+
+
+def _inspect_input(_worker: Worker, params) -> dict:
+    from analyze.agent_inspect import inspect_input
+
+    return inspect_input(params)
+
+
 def _plan_conversion(_worker: Worker, params) -> dict:
     from datasets.czi_import.agent_conversion import plan
 
@@ -285,6 +303,9 @@ def _stop_job(_worker: Worker, params) -> dict:
 METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
     "describe_dataset": "agent.describe",
+    "validate_dataset": _validate_dataset,
+    "run_errors": _run_errors,
+    "inspect_input": _inspect_input,
     "draw_plot": "agent.draw_plot",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",

@@ -855,6 +855,38 @@ def utc_iso(epoch: float | None) -> str:
     return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def epoch_of(text) -> float | None:
+    """The epoch time a UTC ISO-8601 string of :func:`utc_iso` stands for, or ``None`` when it is not one."""
+    from datetime import datetime, timezone
+
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def whole_since(block) -> dict[str, float]:
+    """``{well: time}`` for every well a ``run_check`` *block* found whole, with nothing failed.
+
+    The time is the start of the run that wrote the record (its finish, for a
+    Validate record, which has no run): a failure record from before then
+    belongs to an earlier run and the well has been found whole since, so it no
+    longer stands. One written *during* the run is never answered this way — a
+    forced re-run that failed leaves the earlier, whole output in place, and the
+    check finding that output whole says nothing about the attempt that failed.
+    """
+    block = block if isinstance(block, dict) else {}
+    since = epoch_of(block.get("started_at")) or epoch_of(block.get("finished_at"))
+    wells = block.get("wells")
+    if since is None or not isinstance(wells, dict):
+        return {}
+    return {str(well): since for well, rec in wells.items()
+            if isinstance(rec, dict) and rec.get("health") == "complete" and not rec.get("failed")}
+
+
 def run_reached_its_end(info_path) -> bool:
     """Whether the run that wrote *info_path* — a sidecar just pulled from a remote run — reached its own end.
 

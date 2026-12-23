@@ -55,6 +55,9 @@ PANE_ENTRY_POINTS = {
 #: root package that reaches back down into a pane is worse than the misplacement
 #: it was meant to fix.
 ALLOWED: dict[str, str] = {
+    "analyze/agent_inspect.py":
+        "What the Analyze page would say of an input folder, told to an agent by `allwell_agent.py`. It holds the parts of "
+        "the dataset `analyze/agent_run.py` plans a run from, and asks this pane's nanowell hook.",
     "analyze/agent_run.py":
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
@@ -64,6 +67,10 @@ ALLOWED: dict[str, str] = {
         "calls it to plan and start a conversion and `agent/job_process.py` to run one. It is made of the converter's "
         "own planning, executor and markers, so in `agent/` it would reach into this pane for nine of its imports, "
         "and removing the tool would leave it behind.",
+    "datasets/validate/agent_validate.py":
+        "The Validate tool's half of the agent worker, as `agent_conversion.py` is the converter's: `allwell_agent.py` calls "
+        "it, and it is that tool's own report with what to do about each kind of finding, so removing the tool must take it "
+        "along.",
     "review/features/view_3d/_gl_probe.py":
         "The 3-D view's graphics check, run as a child process. A frozen app has no Python to run it with, so "
         "`all_well_launcher.py` dispatches `--run-gl-probe` to it, importing it only on that flag. It imports nothing "

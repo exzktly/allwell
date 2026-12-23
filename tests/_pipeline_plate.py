@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pipeline.suspend as _suspend
 import process_microscopy as pm
-from pipeline import well_skip
 from tests.test_a_resumed_run_keeps_its_field_quality import (  # noqa: F401 — re-exported for the files that use this harness
     SCHEMA, _REAL_GROUP, _plate, stubbed_segmenter,
 )
@@ -23,22 +22,18 @@ _REAL_POOL = pm.process_well_zips        # captured at import, before any test r
 
 
 def serial_well_pool(*, well_zips, output_dir, shared_kwargs_template, nuclear_token, fluor_tokens, csv_prefix,
-                     schema, sep, incremental, incremental_prior_dir, settings_key, force, force_wells=None,
-                     **_ignored):
+                     schema, sep, incremental, incremental_prior_dir, settings_key, force, **_ignored):
     """Stands in for ``pm.process_well_zips``: each well runs in this process, one after the other.
 
     A well that raised is a failed well, as in the real pool, and the run goes on; the labels of the failed wells are
-    returned. ``tests/_zstack_oracle.run_plate`` uses it too, with the real per-group function. A well named in
-    *force_wells* runs as the real pool runs it (``process_well_zips._submit``): not incremental, and forced.
+    returned. ``tests/_zstack_oracle.run_plate`` uses it too, with the real per-group function.
     """
     failed_wells: list[str] = []
-    forced = well_skip._canonical_force_wells(force_wells)
     for label, zip_path in well_zips:
         try:
             pm.process_well_zip_task(label, zip_path, output_dir, shared_kwargs_template, nuclear_token,
-                                     fluor_tokens, csv_prefix, schema, sep,
-                                     well_skip.incremental_for_well(incremental, label, forced),
-                                     incremental_prior_dir, settings_key, force or label in forced)
+                                     fluor_tokens, csv_prefix, schema, sep, incremental, incremental_prior_dir,
+                                     settings_key, force)
         except Exception:           # as the real pool: a well that raised is a failed well, and the run goes on
             pm.log.exception("Well %s raised in the serial pool", label)
             failed_wells.append(label)

@@ -157,8 +157,10 @@ def replaced_wells_of(ran_wells, incremental: bool, force_wells) -> list[str]:
     :func:`incremental_for_well` measures again whole — an earlier record merged into theirs would keep a field the
     new rows no longer hold.
     """
+    if not incremental:
+        return list(ran_wells)
     forced = _canonical_force_wells(force_wells)
-    return [w for w in ran_wells if not incremental_for_well(incremental, w, forced)]
+    return [w for w in ran_wells if _canonical_well_label(w) in forced]
 
 
 def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str) -> bool:

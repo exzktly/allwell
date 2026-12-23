@@ -18386,8 +18386,7 @@ parent process supervises the per-well worker pool:
   byte-identical copy the host archived. The `Remedy: force` notes a *local*
   download writes (`<well>_local_csv_cut_short.txt`,
   `<well>_local_zip_unreadable.txt`) never reached the host, so neither path
-  can retire them; once a remote run that forced the well (`--force`, or the
-  well named under `--force_wells`, in an incremental run too: `_RemoteRun.replaces_local`) has
+  can retire them; once a forced, non-incremental remote run of the well has
   been fetched and verified whole, the verifier archives them itself
   (`FetchedOutputVerifier._retire_answered_force_notes` →
   `error_records.retire_force_notes`). Readers go through `current_records`,

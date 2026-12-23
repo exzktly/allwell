@@ -816,7 +816,7 @@ class Fetcher:
         run = self.run
         if well in run.expected_wells:
             return None                       # this run produced new output
-        if run.replaces_local(well):
+        if run.force or well in run.force_wells:
             # The user asked for this well to be reprocessed, so the local
             # artefact is the thing being replaced — "it already exists" is the
             # one reason that cannot justify keeping it. A forced well missing
@@ -875,7 +875,7 @@ class Fetcher:
         # one, on a well whose files look present, is the interesting case.
         if well in self.run.expected_wells:
             why = "this run produced new output"
-        elif self.run.replaces_local(well):
+        elif self.run.force or well in self.run.force_wells:
             why = "forced reprocess — the local copy is being replaced"
         else:
             why = "not complete locally"
@@ -1041,8 +1041,8 @@ class Fetcher:
         """Put a downloaded well into the output, mark it fetched, free its remote copy.
 
         Only a well whose CSVs all arrived (*csv_short* is ``None``) and merged is marked fetched, given its
-        settings marker and deleted from the remote. A merged well (unforced, in an incremental run) short of
-        either keeps its old local archive too: merging the new fields' images beside a CSV without their rows would list them as done.
+        settings marker and deleted from the remote. An incremental well short of either keeps its old local
+        archive too: merging the new fields' images beside a CSV without their rows would list them as done.
         """
         if csv_short is None and pending_csvs is not None:
             failed = merge_fetched_csv_dir(self, pending_csvs)
@@ -1530,9 +1530,8 @@ class FetchedOutputVerifier:
         if merge_fetched_run_report(info_path, prior_run_report):
             log("[remote] merged this run's completeness records into the "
                 "existing pipeline_info run_report.\n")
-        fetched_wells = (read_field_quality_block(info_path) or {}).get("wells") or ()
-        if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental,
-                                       replaced_wells=[w for w in fetched_wells if run.replaces_local(w)]):
+        if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental and not run.force,
+                                      replaced_wells=run.force_wells):
             log("[remote] merged this run's field-quality measurements into "
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
@@ -1640,12 +1639,13 @@ class FetchedOutputVerifier:
 
     def _retire_answered_force_notes(self, scope, *, log: Callable[[str], None]) -> None:
         """Archive the local ``Remedy: force`` notes of the wells this run re-ran from scratch and that verified
-        whole, since the worker host never had those notes to retire (``error_records.retire_force_notes``). Only a
-        well whose output replaced the local copy (``replaces_local``, in an incremental run too) answers such a note."""
+        whole, since the worker host never had those notes to retire (``error_records.retire_force_notes``). Only
+        a forced, non-incremental run answers such a note: an incremental one adds to the well and leaves the gap."""
         run = self._run
-        if run is None:
+        if run is None or run.incremental:
             return
-        for path in retire_force_notes(run.local_output_dir, {w for w in scope if run.replaces_local(w)}):
+        forced = set(scope) if run.force else set(run.force_wells)
+        for path in retire_force_notes(run.local_output_dir, forced):
             log(f"[remote] {path.name}: the forced re-run this note asked for has rebuilt the well; archived in "
                 "errors/superseded/.\n")
 
@@ -1779,7 +1779,7 @@ class FetchedOutputVerifier:
 
         A present, whole file is pulled again only when it is the one this run was meant to replace: a well this
         run reprocessed or announced that still carries its pre-run size and timestamp, or one whose in-stream
-        fetch recorded a shortfall. An unforced well of an incremental run never has a present file pulled over — its remote output holds
+        fetch recorded a shortfall. An incremental run never pulls over a present file — its remote output holds
         only the new fields, so that would discard every earlier one — and a recorded shortfall on it stays failed.
 
         The settings marker, the "downloaded" lines the plate is painted from, and ``fetched_wells`` follow only a

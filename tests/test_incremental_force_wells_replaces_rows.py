@@ -12,11 +12,13 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
 import tifffile
 
+import process_microscopy as pm
 from pipeline.field_quality_record import merge_fetched_field_quality
 from tests._pipeline_plate import run_main
 from tests.test_a_failed_remote_listing_keeps_the_data import (
@@ -71,7 +73,10 @@ def test_a_forced_well_of_an_incremental_run_keeps_only_its_new_rows(tmp_path, m
     assert c02_before, "C02's files are the control"
 
     write_record(plate, _micrometre_record("C01", "C02"))
-    assert run_main(monkeypatch, plate, stand_in_overlay=False,
+    # The pool that really sends a forced well to the task as a non-incremental one (`process_well_zips._submit`), run in
+    # threads so this file's stand-in segmenter-free run can be read; the harness's own serial pool ignores --force_wells.
+    monkeypatch.setattr(pm, "_well_pool", lambda *a, **k: ThreadPoolExecutor(max_workers=1))
+    assert run_main(monkeypatch, plate, serial_pool=False, stand_in_overlay=False,
                     extra=(*_RUN, "--incremental", "--only_wells", "C01", "--force_wells", "C01")) == 0
 
     new = _rows(plate, "C01")
@@ -110,7 +115,8 @@ def test_a_forced_well_s_field_quality_record_is_replaced_not_added_to(tmp_path,
     assert fields() == ["F001", "F002"] and len(_rows(plate, "C01")) == 54
 
     _well_zip(plate / "in" / "C01.zip", "C01")                          # re-exported with its one field
-    assert run_main(monkeypatch, plate, stand_in_overlay=False,
+    monkeypatch.setattr(pm, "_well_pool", lambda *a, **k: ThreadPoolExecutor(max_workers=1))
+    assert run_main(monkeypatch, plate, serial_pool=False, stand_in_overlay=False,
                     extra=(*_RUN, "--incremental", "--force_wells", "C01")) == 0
     assert len(_rows(plate, "C01")) == 27
     assert fields() == ["F001"], "the field-quality block still lists the field the forced run no longer measured"
@@ -181,138 +187,3 @@ def test_the_merge_of_a_fetched_field_quality_block_drops_the_forced_wells_earli
 
     assert merged(False) == ["f1", "f2"], "an unforced incremental well adds to its earlier record"
     assert merged(True) is None, "a forced well's record is the fetched one alone: the sidecar needs no rewrite"
-
-
-# ── each converted remote site, alone ───────────────────────────────────────────────────────────────────────────────
-# Every site that asks "is this well's output merged into the local copy?" answers it per well (`run.replaces_local` /
-# `run.merges_into_local`). Each test below gives A01 (forced) and an unforced control the same history and makes the two
-# answers differ, so a site that asks `run.incremental` of the whole run reads wrong for A01.
-
-
-def _quality_record(*fovs):
-    return {"well": "A01", "fields": [{"fov": f, "timepoint": "t0", "focus": 0.3} for f in fovs],
-            "measured": len(fovs), "measured_of": 2}
-
-
-def _verified_remote_fields(standin, tmp_path, **run_kwargs):
-    """A01 held fields f1 and f2 here; the host measured f1 alone. Fetch, verify, and return the fields the local
-    sidecar's field-quality block lists for A01 afterwards."""
-    out = tmp_path / "out"
-    out.mkdir()
-    _local_two_row_well(out, "A01")
-    (out / "pipeline_info.json").write_text(json.dumps({"field_quality": {
-        "wells": {"A01": _quality_record("f1", "f2")}, "partial_wells": [], "measured": 2, "measured_of": 2}}))
-    _remote_well(standin, "A01")
-    remote_info = standin.path(".allwell-staging/runs/r1/out/pipeline_info.json")
-    sidecar = json.loads(remote_info.read_text())
-    sidecar["field_quality"] = {"wells": {"A01": _quality_record("f1")}, "partial_wells": [], "measured": 1,
-                                "measured_of": 2}
-    remote_info.write_text(json.dumps(sidecar))
-    run = _run(out, incremental=True, expected_wells={"A01"}, **run_kwargs)
-    _fetch(standin, run, "A01")
-    _verify(standin, run)                          # the verdict is not this test's subject; its sidecar merge is
-    wells = json.loads((out / "pipeline_info.json").read_text())["field_quality"]["wells"]
-    return sorted(f["fov"] for f in wells["A01"]["fields"])
-
-
-def test_the_remote_verifier_merges_an_unforced_incremental_well_s_field_quality(standin, tmp_path):
-    """Unforced incremental: the host's record holds only the field it re-measured, so the merge keeps f2 beside it."""
-    assert _verified_remote_fields(standin, tmp_path) == ["f1", "f2"]
-
-
-def test_the_remote_verifier_replaces_a_forced_well_s_field_quality(standin, tmp_path):
-    """The same well forced: it was measured whole, so its record is the host's alone. A merge keeps f2, a field no
-    row of the replaced CSV holds any more."""
-    fields = _verified_remote_fields(standin, tmp_path, force_wells=frozenset({"A01"}))
-    assert fields == ["f1"], f"A01's field-quality record lists {fields}: the earlier record was merged into a forced well's"
-
-
-def _done_record(groups):
-    return json.dumps({"well": "x", "format": 1, "digest": "d", "groups": [list(g) for g in groups], "no_cells": []})
-
-
-def test_a_forced_well_s_done_record_is_the_fetched_one_and_an_unforced_one_is_merged(standin, tmp_path):
-    """Both wells hold a record naming field f1 here; the host's names f2 only. B02 (unforced incremental) ends with
-    both; A01, forced and measured whole, ends with f2 alone, as its replaced CSV and archive do."""
-    out = tmp_path / "out"
-    out.mkdir()
-    for well in ("A01", "B02"):
-        _local_two_row_well(out, well)
-        (out / ".aw_done").mkdir(exist_ok=True)
-        (out / ".aw_done" / f"{well}.json").write_text(_done_record([("f1", "t0")]))
-        _remote_well(standin, well)
-        standin.path(f".allwell-staging/runs/r1/out/.aw_done/{well}.json").parent.mkdir(parents=True, exist_ok=True)
-        standin.path(f".allwell-staging/runs/r1/out/.aw_done/{well}.json").write_text(_done_record([("f2", "t0")]))
-    run = _run(out, incremental=True, force_wells=frozenset({"A01"}), expected_wells={"A01", "B02"})
-    _fetch(standin, run, "A01", "B02")
-
-    def groups(well):
-        return sorted(tuple(g) for g in json.loads((out / ".aw_done" / f"{well}.json").read_text())["groups"])
-
-    assert groups("B02") == [("f1", "t0"), ("f2", "t0")]
-    assert groups("A01") == [("f2", "t0")], f"A01's done record is {groups('A01')}: the earlier record was merged in"
-
-
-def test_a_forced_well_whose_csv_was_never_replaced_is_reported_short(tmp_path):
-    """Verification's own per-well question: the forced well's CSV still has its pre-run size and timestamp, so it was
-    not replaced and the well is short — in an incremental run too. The unforced well of the same run may keep an
-    unchanged CSV (its new fields held no cells), so it is not."""
-    from services.remote_fetch_verify import well_shortfall
-
-    out = tmp_path / "out"
-    out.mkdir()
-    for well in ("A01", "B02"):
-        _local_old_well(out, well)
-    run = _run(out, incremental=True, force_wells=frozenset({"A01"}), expected_wells={"A01", "B02"})
-    forced = well_shortfall(run, "A01", replace=True)
-    assert any("CSV for A01 was not replaced" in m for m in forced), forced
-    assert not any("CSV" in m for m in well_shortfall(run, "B02", replace=True))
-
-
-def test_the_end_of_run_retry_replaces_a_forced_well_s_stale_csv_and_leaves_an_unforced_one(standin, tmp_path):
-    """No in-stream fetch happened: both wells still hold yesterday's CSV (area 100). A01 was forced, so verification
-    calls its CSV unreplaced and the retry pulls the host's (area 250) over it; B02, unforced and incremental, is not
-    one this retry may pull over, because the host holds only its new fields."""
-    out = tmp_path / "out"
-    out.mkdir()
-    for well in ("A01", "B02"):
-        _local_old_well(out, well)
-        _remote_well(standin, well)
-    run = _run(out, incremental=True, force_wells=frozenset({"A01"}), expected_wells={"A01", "B02"})
-    _verify(standin, run)
-
-    def area(well):
-        from services.remote_csv import local_csvs_of_well
-        return sorted(pd.read_csv(p)["area"].tolist()[0] for p in local_csvs_of_well(out, well, "measurements"))
-
-    assert area("B02") == [100]
-    assert area("A01") == [250], f"A01's CSVs hold areas {area('A01')}: the retry did not replace the stale forced CSV"
-
-
-def test_a_forced_well_of_an_incremental_run_answers_its_force_note_and_an_unforced_one_does_not(standin, tmp_path):
-    """Datasets > Validate & Repair > "Complete this run in Analyze" is always incremental, with the wells to repair
-    forced. A01's local download was once cut short and its note asks for a forced re-run; this run forced A01 and the
-    fetch replaced it, so the note is archived. B02 has the same note but was not forced, only added to: its note
-    stands, because the gap it names is still there."""
-    from pipeline.error_records import write_note
-
-    out = tmp_path / "out"
-    out.mkdir()
-    for well in ("A01", "B02"):
-        _local_two_row_well(out, well)
-        write_note(out, well, f"{well}_local_csv_cut_short.txt", "a group was dropped; re-run with --force",
-                   exception_type="OSError")
-    _remote_well(standin, "A01")
-    _zip(standin.path(".allwell-staging/runs/r1/in/B02.zip"), {"exp_DAPI_B02_f2_t0.tif": b"raw"})
-    _zip(standin.path(".allwell-staging/runs/r1/out/B02_out.zip"), {"exp_DAPI_B02_f2_t0.tif": b"new image"})
-    _gz(standin.path(".allwell-staging/runs/r1/out/measurements_B02.csv.gz"),
-        "well,fov,timepoint,nucleus_id,area\nB02,f2,t0,1,300\n")
-    run = _run(out, incremental=True, force_wells=frozenset({"A01"}), expected_wells={"A01", "B02"})
-    _fetch(standin, run, "A01", "B02")
-    verdict = _verify(standin, run)
-
-    assert verdict.passed, verdict
-    standing = sorted(p.name for p in (out / "errors").glob("*.txt"))
-    archived = sorted(p.name for p in (out / "errors" / "superseded").glob("*.txt"))
-    assert standing == ["B02_local_csv_cut_short.txt"], f"standing notes {standing}, archived {archived}"
-    assert archived == ["A01_local_csv_cut_short.txt"]

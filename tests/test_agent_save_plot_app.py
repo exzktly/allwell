@@ -278,3 +278,25 @@ def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(vie
     viewer_app._load_path(_dataset(tmp_path / "next", gated=False))
     assert get_thresh_frac_on(ctx, "mcherry") == 50.0
     assert ctx.state.selection.v2_writes_disabled is False, "one unreadable file stopped every later dataset's groups"
+
+
+def test_an_uncut_figure_is_redrawn_uncut_where_the_cell_gating_page_was_never_built(viewer_app, tmp_path, monkeypatch):
+    """Building the page writes the starting cutoff for every channel, and restoring a figure's cutoffs builds it. Built
+    after they are in place, it would cut a figure that was drawn uncut."""
+    from review.core import channel_state_controller as channels
+    from review.persistence.cell_gating import restore_gating_block
+
+    ctx = viewer_app._ctx
+    viewer_app._load_path(_dataset(tmp_path / "plate", gated=False))
+    build, built = channels.ensure_cell_gating_tab_built, []
+
+    def first_time(ctx):
+        # The page this app has is built already, so what building it writes is written here.
+        if not built:
+            built.append(True)
+            ctx.state.cell_gating.thresh_frac_on["mcherry"] = 50.0
+        return build(ctx)
+
+    monkeypatch.setattr(channels, "ensure_cell_gating_tab_built", first_time)
+    restore_gating_block(ctx, {"starting_cutoffs": False})
+    assert built and channels.get_thresh_frac_on(ctx, "mcherry") == float("-inf")

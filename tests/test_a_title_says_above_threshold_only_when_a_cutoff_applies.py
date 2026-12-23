@@ -87,10 +87,14 @@ def test_the_response_curves_title():
 
 
 def test_the_statistics_report():
-    from review.features.stats.controller import _statistic_words
+    from review.features.stats.controller import _build_header_lines, _statistic_words
 
     assert SAID in _statistic_words("mean", True) and "(all cells)" in _statistic_words("mean", False)
     assert _statistic_words("fraction", False) == _statistic_words("fraction", True)
+    asked = {"test": "t", "channel_lbl": "PHASE", "stat_lbl": "Mean", "threshold": 0.0, "tp_str": "24", "is_ks": False,
+             "use_fov": False}
+    assert "Threshold:  0.00" in _build_header_lines(**asked, cut=True)
+    assert "Threshold:  none (every included cell counts)" in _build_header_lines(**asked, cut=False)
 
 
 def test_the_exported_cells_csv(bar_ctx):  # noqa: F811

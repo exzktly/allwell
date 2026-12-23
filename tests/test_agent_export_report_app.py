@@ -39,6 +39,7 @@ def test_the_worker_writes_the_saved_plots_to_a_pdf(tmp_path):
     assert (tall["title"], short["title"]) == ("GFP Mean Intensity over time by well", "GFP at 48 h")
     assert len(tall["pages"]) > 1 and short["pages"] == [said["pages"]] and said["all_drawn"]
     assert min(tall["smallest_text_pt"], short["smallest_text_pt"]) >= 5
-    assert all(tall["title"] in pages[n - 1].words() and pages[n - 1].pictures for n in tall["pages"])
-    assert "Settings: a=1" not in tall["caption"] and "Measurement: GFP Mean Intensity" in pages[tall["pages"][-1] - 1].text
+    *drawn, settings = (pages[n - 1] for n in tall["pages"])
+    assert len(drawn) > 1 and all(tall["title"] in page.words() and page.pictures for page in drawn)
+    assert "Settings: a=1" not in tall["caption"] and "Measurement: GFP Mean Intensity" in settings.text
     assert "Plate 1" in pages[0].text and _snapshot(root) == before

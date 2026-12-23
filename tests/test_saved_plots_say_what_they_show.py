@@ -203,3 +203,15 @@ def test_a_build_without_nanowells_still_lists_the_plot(monkeypatch):
     from review.core.lazy import lazy
     monkeypatch.setattr(D, "_describe_nanowells", lazy("review.features.nanowell.not_in_this_build", "describe_saved"))
     assert _record().title == "Nanowells"
+
+
+def test_a_plot_saved_without_a_name_is_filed_under_what_it_shows(tmp_path):
+    from review.features.saved_plots.controller import save_figure_to_gallery
+    from review.features.saved_plots.state import get_store
+    from tests.test_saved_plots import _app
+
+    ctx = _app(tmp_path)._ctx
+    said = save_figure_to_gallery(ctx, tab="Nanowells", title=" ", png_bytes=b"x", params=_params("Nanowells", NW), refresh=False)
+    save_figure_to_gallery(ctx, tab="Nanowells", title="Mine", png_bytes=b"x", params=_params("Nanowells", NW), refresh=False)
+    named, mine = get_store(ctx).records
+    assert named.title == "Rare responders: Cell count at 24 h, against DMSO" and named.title in said and mine.title == "Mine"

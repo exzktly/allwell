@@ -52,6 +52,7 @@ def _report(tmp_path, records, pictures, **how):
                                      vector_path_for=lambda r: (pictures.get(r.id) or (None, None))[1], **how)
     pages = read_pdf(out)
     assert len(pages) == built.pages and all(page.holds_everything() for page in pages)
+    assert all(y + h <= page.height - MARGIN + 1 for page in pages for _x, y, _w, h in page.pictures)
     return built, pages
 
 
@@ -86,6 +87,16 @@ def test_a_wide_figure_turns_the_page(tmp_path):
     assert built.plots[0].smallest_text_pt >= P.MIN_TEXT_PT
 
 
+def test_a_page_is_turned_for_a_larger_figure_even_when_it_could_be_read_upright(tmp_path):
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "wide", 11, 5, text=8.0)})
+    assert pages[1].width > pages[1].height and built.plots[0].smallest_text_pt == pytest.approx(8 * 705.6 / 792, abs=0.06)
+
+
+def test_a_tall_figure_that_can_be_read_upright_is_continued_upright(tmp_path):
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "tall", 7, 22, sections=6)})
+    assert len(built.plots[0].pages) > 1 and all(page.width < page.height for page in pages)
+
+
 def test_a_caption_moves_to_the_next_page_before_the_figure_is_shrunk_for_it(tmp_path):
     summary = "Tab: Bar Plots\n" + "\n".join(f"Setting {n}: on" for n in range(40))
     built, pages = _report(tmp_path, [_rec(summary=summary)], {"p": _figure(tmp_path, "a", 8, 9)})
@@ -93,10 +104,13 @@ def test_a_caption_moves_to_the_next_page_before_the_figure_is_shrunk_for_it(tmp
     assert "Setting" not in pages[1].text and "Setting 39: on" in pages[2].text and "settings" in pages[2].text
 
 
-@pytest.mark.parametrize("size, advice", [((30, 8), "from a narrower window"), ((9, 40), "its panels one at a time")])
-def test_text_that_cannot_be_kept_readable_is_said_in_points(tmp_path, size, advice):
-    """Too wide for either page, or too tall with one plot from top to bottom and so nowhere to break."""
-    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "big", *size, dpi=60)})
+@pytest.mark.parametrize("size, sections, advice", [
+    ((30, 8), 1, "from a narrower window"), ((9, 40), 1, "its panels one at a time"), ((30, 40), 6, "from a narrower window")])
+def test_text_that_cannot_be_kept_readable_is_said_in_points(tmp_path, size, sections, advice):
+    """Too wide for either page, or too tall with one plot from top to bottom and so nowhere to break. Too wide *and* too
+    tall is continued, which prints it larger than one page would."""
+    built, pages = _report(tmp_path, [_rec()], {"p": _figure(tmp_path, "big", *size, sections=sections, dpi=60)})
+    assert (len(built.plots[0].pages) > 2) == (sections > 1)
     plot = built.plots[0]
     assert plot.smallest_text_pt < P.MIN_TEXT_PT and not plot.reason
     printed = float(re.search(r"prints at about ([\d.]+) pt, under the 5 pt", pages[1].words())[1])
@@ -175,6 +189,12 @@ def test_a_page_is_filled_before_it_ends():
     assert _planned(pixels).rows == ((0, 73), (73, 166))
 
 
+@pytest.mark.parametrize("gaps, cut", [((6, 12), 86), ((12, 6), 56)])
+def test_a_page_ends_in_the_tallest_gap_it_can(gaps, cut):
+    pixels = _strip((50, "ink"), (gaps[0], "gap"), (24, "ink"), (gaps[1], "gap"), (62, "ink"))
+    assert _planned(pixels).rows == ((0, cut), (cut, 154))
+
+
 def test_a_picture_with_no_ink_is_one_band():
     assert P.empty_bands(np.full((9, 20, 3), 255, np.uint8), 4) == ([(0, 9)], [])
 
@@ -205,6 +225,11 @@ def test_long_titles_group_names_and_settings_wrap_inside_the_page(tmp_path):
     assert min(size for page in pages for size in page.type_sizes) >= 8
 
 
+def test_a_wrapped_settings_line_is_indented_after_its_first(tmp_path):
+    first, *rest = P.wrapped("Groups: one two three four five", 60, 8, hanging="    ")
+    assert first.startswith("Groups:") and rest and all(line.startswith("    ") for line in rest)
+
+
 def test_markup_in_a_name_is_printed_and_not_read(tmp_path):
     rec = _rec(title="Cost $5 and $6_a$", summary="Tab: x\nGroups: a$b_c$ ≤ 5 µM")
     _built, pages = _report(tmp_path, [rec], {"p": _figure(tmp_path, "a", 7, 5)}, title="Up $1^2$", dataset_name="p$x$")
@@ -228,6 +253,13 @@ def test_the_reports_own_title_is_on_the_cover_and_the_file_is_still_a_report(tm
 
 # ── a plot with no picture ───────────────────────────────────────────────────
 
+def _png(image) -> bytes:
+    import io
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return out.getvalue()
+
+
 def _flat(path, shade=255):
     from PIL import Image
     Image.new("RGB", (300, 200), (shade, shade, shade)).save(path)
@@ -246,6 +278,23 @@ def test_a_plot_with_no_picture_is_a_named_page_and_an_outcome(tmp_path, make, r
     assert re.search(reason, lost.reason) and lost.smallest_text_pt is None and fine.reason == ""
     assert (lost.pages, fine.pages) == ((2,), (3,)) and built.not_drawn() == [lost]
     assert "Lost one" in pages[1].text and re.search("Not drawn: " + reason, pages[1].words()) and pages[1].pictures == []
+
+
+def test_a_transparent_picture_is_shown_on_white(tmp_path):
+    """As the page shows it: read without its transparency, its empty part is black."""
+    from PIL import Image
+    image = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
+    assert P.unreadable(_png(image)).startswith("its picture is blank")
+    image.paste((0, 0, 0, 255), (100, 50, 200, 150))
+    image.save(tmp_path / "t.png")
+    picture, reason = P.read_picture(tmp_path / "t.png", None)
+    assert reason == "" and picture.pixels[0, 0].tolist() == [255] * 3 and picture.pixels[100, 150].tolist() == [0] * 3
+
+
+def test_a_plot_copied_from_another_dataset_says_that_it_was(tmp_path):
+    built, pages = _report(tmp_path, [_rec(copied_from="Plate 7")], {})
+    assert built.plots[0].reason.startswith("Copied from Plate 7 and not yet drawn on this dataset.")
+    assert "Not drawn: Copied from Plate 7" in pages[1].words()
 
 
 def test_a_redraw_that_comes_out_blank_is_not_listed_as_drawn(tmp_path):

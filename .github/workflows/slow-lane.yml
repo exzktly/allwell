@@ -261,6 +261,9 @@ jobs:
         with:
           path: ~/.cache/allwell-zstack-data
           key: allwell-zstack-data-${{ hashFiles('util/public_archives.py') }}
+          # A changed manifest restores the last cache under any key, so only the archives it adds or changes are
+          # fetched: each file is checked against its recorded size and SHA-256, so a stale one is fetched again.
+          restore-keys: allwell-zstack-data-
       - name: Run the real-linker tests
         env:
           QT_QPA_PLATFORM: offscreen

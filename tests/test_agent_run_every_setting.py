@@ -349,7 +349,7 @@ def test_what_a_setting_is_called_says_what_it_is_away_from_its_card():
         there = settings_of(_windowless(state)).offered()
         called = [setting.label() for setting in there.values()]
         if "analyze_mesh_ratio" in there:       # its help stands above the row, not in the control
-            assert MESH_HINT in there["analyze_mesh_ratio"].described()["help"]
+            assert MESH_HINT in there["analyze_mesh_ratio"].described(None)["help"]
         assert len(called) == len(set(called))
         assert not set(called) & {"On", "Off", "Disable", "Enable", "Model", "Method", "Mode", "Segment", "Plane", "Planes"}
 

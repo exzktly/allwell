@@ -3,20 +3,22 @@
 The person's recipes are read from the app's folder. An open window keeps those in memory and writes the file whole, so what
 an agent saves goes to a file of the agent's own, in the same format. A recipe that an agent runs is no job in the person's
 queue: each step becomes the request the agent would have made, all of them are planned before the person is asked once about
-the whole, and each is then a job of the agent's (``agent/steps.py``).
+the whole, and each is then a job of the agent's (``agent/steps.py``). A step in place is not approved with the rest: the
+recipe stops before it (``agent/recipe_runs.py``).
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import os
 from pathlib import Path
 
-from agent import app_jobs, jobs, plans, steps
+from agent import app_jobs, jobs, plans, recipe_runs, steps
 from agent.persons_files import app_folder
 from agent.protocol import PlanRecipe, Refused, StartRecipe
 from services import job_recipes as store
-from services.job_kinds import CHAIN_KIND
+from services.job_kinds import CHAIN_KIND, planned_output
 from services.job_queue import ChainLink, JobSpec
 from services.job_recipes import Recipe, RecipeError
 from util.state_dir import gui_state_dir
@@ -109,11 +111,29 @@ def _chain_of(job_id: str) -> list[JobSpec]:
                 raise Refused(f"Job {source}, which {spec.id} followed, is not on record any more, so the chain is not whole.")
             links.append(ChainLink(source, target, CHAIN_KIND))
         spec.set_links(links)
+    _link_the_edits(specs)
     for name in store.connected(specs, job_id):
         if begun[name]["app_job"] is None:
             raise Refused(f"Job {name} ({begun[name]['title']}) is no step a recipe can hold. A recipe is made of conversions, "
                           "Concatenate, Subset, Merge plates and analyses.")
     return specs
+
+
+def _link_the_edits(specs: list[JobSpec]) -> None:
+    """Join a change in place to the jobs before and after it on the same dataset. Approved by itself it names none of them,
+    since it began only when they had ended."""
+    last: dict[str, JobSpec] = {}
+    for spec in specs:
+        links, edits = spec.links(), app_jobs.in_place_folder(spec.kind, spec.spec)
+        for key, folder in app_jobs.reads_of(spec.kind, spec.spec).items():
+            before = last.get(folder)
+            if before is not None and key not in {link.target for link in links} and (
+                    folder == edits or app_jobs.in_place_folder(before.kind, before.spec)):
+                links.append(ChainLink(before.id, key, CHAIN_KIND))
+        spec.set_links(links)
+        written = planned_output(spec.kind, spec.spec)
+        if written:
+            last[os.path.normpath(written)] = spec
 
 
 def save(name: str, job_id: str) -> dict:
@@ -127,7 +147,7 @@ def save(name: str, job_id: str) -> dict:
     except RecipeError as exc:
         raise Refused(str(exc)) from exc
     for step in recipe.steps:
-        app_jobs.refuse_in_place(step.kind, step.spec)
+        app_jobs.refuse_in_place(step.kind, step.spec, asks_again=True)
     own = store.load_recipes(gui_state_dir())
     unread = _unread(gui_state_dir(), own)
     if unread:
@@ -154,16 +174,20 @@ def _answer(record: dict, done: list[steps.Planned]) -> dict:
     return {"plan_id": None if asked else plans.plan_id(record), "recipe": record["name"], "saved_by": record["saved_by"],
             "source": record["source"], "needs_an_answer": asked, "steps_in_all": len(record["jobs"]),
             "steps": [planned.told() for planned in done],
+            "stops_before": [n for n, planned in enumerate(done, 1) if steps.in_place(planned.step)],
             "note": "A recipe cannot be given an answer: it runs as it was saved. Make each step's own plan instead (plan_conversion "
                     "and the others), with the person's answers." if asked else None}
 
 
+def requests_of_record(record: dict) -> dict[str, app_jobs.Step]:
+    """The requests of the recipe that *record* was made of, by their jobs' ids: those it names, or new ones."""
+    asked = steps.requests_of(chain(Recipe.from_json(record["recipe"]), record["source"]), asks_again=True)
+    return with_the_ids(asked, record["jobs"]) if record.get("jobs") else asked
+
+
 def _work_out(record: dict) -> tuple[list[steps.Planned], dict]:
     """The steps of *record* as things are now, and the record that makes."""
-    recipe = Recipe.from_json(record["recipe"])
-    asked = steps.requests_of(chain(recipe, record["source"]))
-    if record.get("jobs"):
-        asked = with_the_ids(asked, record["jobs"])
+    asked = requests_of_record(record)
     done = steps.plan(asked)
     return done, {**record, "jobs": list(asked), "plans": [planned.answer["plan_id"] for planned in done]}
 
@@ -194,9 +218,11 @@ def plan(request: PlanRecipe) -> dict:
 
 
 def start(request: StartRecipe) -> dict:
-    """Begin every step. The recipe is the one that was planned, whatever has become of the saved one since."""
+    """Begin every step, or those before the first one in place. The recipe is the one that was planned, whatever has become
+    of the saved one since."""
     was = plans.recall(request.plan_id, _WORK)
     if request.approved:
+        recipe_runs.refuse_if_begun(request.plan_id)
         jobs.refuse_if_started(was["jobs"][0])
     done, now = _work_out(was)
     if plans.plan_id(now) != request.plan_id:
@@ -206,4 +232,6 @@ def start(request: StartRecipe) -> dict:
                       "because a file, a folder or a setting has changed. Call plan_recipe again and show the person the new plan.")
     if not request.approved:
         return _answer(now, done)
+    if any(steps.in_place(planned.step) for planned in done):
+        return recipe_runs.begin(request.plan_id, now, done)
     return {"started": steps.start(done)}

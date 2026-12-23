@@ -1835,6 +1835,7 @@ allwell/
 │   ├── app_jobs.py             ← a job as the app's queue writes it, and a recipe's step as an agent's request
 │   ├── steps.py                ← several steps planned as one and started as one, for a recipe and a watch
 │   ├── recipes.py              ← recipes listed, read, saved and run
+│   ├── recipe_runs.py          ← a recipe with a step in place: it stops there, and goes on once that step is approved
 │   ├── watches.py              ← a folder watched, and what was approved started once it settles
 │   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
@@ -27972,7 +27973,7 @@ three asks for approval: a change of groups can be put back from its answer, and
   such an app at the start and says it is older and what to install. An app that knows more is used.
   `PROTOCOL_VERSION` is raised only when something both know changes its meaning or shape.
 - **The queue, recipes and watches** are one part of `build_tools` (`_add_the_queue_recipes_and_watches`): `list_jobs`,
-  `move_job`, `list_recipes`, `read_recipe`, `save_recipe`, `plan_recipe`, `start_recipe`, `plan_watch` and `start_watch`. Every
+  `move_job`, `list_recipes`, `read_recipe`, `save_recipe`, `plan_recipe`, `start_recipe`, `continue_recipe`, `plan_watch` and `start_watch`. Every
   folder in a plan's answer is held against the allowed ones, those a stored recipe names too. The form of `start_recipe` states
   each step as the form of that step alone would; the form of `start_watch` states the folder, the steps and their settings,
   where it writes and runs, that nobody will be asked then, and what has to stay on. A plan is made again until what the
@@ -28157,12 +28158,47 @@ approved job as the app's queue would, so `save_recipe` is the app's own `recipe
 
 To run one, `app_jobs.request_of` turns each step into the request an agent would have made for it, and `steps.plan` gives
 each to that request's planner, a later one on the promise of an earlier. So whatever refuses the request refuses the step.
-What no request can say is refused by name: a step in place, a run that replaces or adds to results, Validate with or
+What no request can say is refused by name: loose images grouped in place, a run that replaces or adds to results, Validate with or
 without its repairs, a watch inside a recipe, a conversion of what another step makes, a setting an agent cannot give. An
 option of the Analyze form that an agent's own plan would settle otherwise is refused with both values
 (`refuse_other_options`). A recipe that leaves a question open gets no plan id, since it cannot be given an answer. All steps
 are planned before the person is asked, once, and the jobs' ids are fixed in the plan, so starting it twice meets the first.
 When a step cannot begin, those before it are stopped.
+
+### A recipe that stops for the person (`agent/recipe_runs.py`)
+
+A recipe can hold Subset and Concatenate in place, and approving the recipe does not approve them: what such a step deletes or
+adds is not known before the steps ahead of it are done. `start_recipe` starts the steps before the first one in place and
+answers with a `run_id`. No process waits for the person. `recipe_runs/<run_id>.json` in the state folder holds the approved
+record, whose jobs' ids are fixed, and whether the run was given up. How far the run is, is worked out from its jobs each time
+(`_where`), so a restart changes nothing: `running`, `needs_approval`, `done`, `failed` (a step did not end whole, or a start was
+cut short between two steps) or `stopped` (given up). The jobs of a run on record are not forgotten (`jobs._forget_old`), and a run
+that is not over is kept however long the person takes.
+
+- **Planned before it can be known.** `plan_recipe` looks at the step from afar (`agent_change.look_ahead`,
+  `InPlace.answer_ahead`): the tool's own planner reads the stand-in of what the step before promises, the answer says in words
+  what is to be kept or added and gives no number of images, and what the dataset will hold after it (`InPlace.leaves`) is what the
+  later steps are planned on. Only a step of a recipe that is being planned may do so (`links.only_planned`); the same request by
+  itself takes no `after_jobs`. An addition to a dataset with results promises nothing, so no step can follow it in a recipe.
+- **`continue_recipe` is the one way past the stop.** When every step before it has ended whole, `go_on` plans the step in place as
+  the same request by itself is planned, from the files and with every check (`plan_the_edit`), and plans the steps after it, up to
+  the next one in place, on what it will leave. Those have to have the ids they were approved with, or `steps.as_approved` says
+  what is otherwise and nothing starts: the edit cannot be undone, so it is not begun for a recipe that cannot go on. The person
+  sees the step's own form (`server.step_question`, which is `in_place_lines` with what goes on after a yes). The approval names the
+  plan its form was made of, which the server remembers and no argument can give; if the files are others by then it is refused.
+- **Nothing starts twice.** One call at a time looks at a run and starts its steps (a lock file for each run), a step starts only when
+  the run waits before it, and a job's fixed id starts at most one job ever. If a later step cannot be started, those begun after the
+  edit are stopped, and the edit itself goes on.
+- **A no, or no answer, stores nothing.** The run goes on waiting, and is asked about again only by another call. `stop_job` with the
+  `run_id` gives it up; while a step is at work that is refused, and stopping the step's job ends the run.
+- **Told in the same places as a job.** `job_status` takes the `run_id`, and the status of a step's job says how its recipe stands
+  (`note_of`); `list_jobs` has the runs that wait for the person after the jobs.
+- **A step that reads a dataset changed in place follows the change**, whichever job its stored link names
+  (`steps._after_the_edits`). An edit approved by itself names no job, so `save_recipe` links it by its dataset
+  (`recipes._link_the_edits`).
+
+A watch refuses every step in place, since nobody is there when it works (`app_jobs.refuse_in_place`). The app's own Job Queue is not
+like this: it runs a recipe's step in place when its turn comes, as part of what the person queued.
 
 ### A watch (`agent/watches.py`)
 
@@ -28282,9 +28318,9 @@ protects the only copy of the images. They keep the plan, id and `start_dataset_
 - **One approval for one change.** The form (`server.in_place_lines`) begins with `asks`, the sentence that says what is
   at stake, then `told`, every name under `deletes` and `named` (the wells that stay, are added to or are put back),
   `explains`, the notes, and `last`. Only `explains` and the notes can be left out of a form that would be too long: a cut of
-  300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs`,
-  promises nothing (`makes` is empty), so nothing can be planned to follow it, and recipes and watches refuse such a step
-  (`app_jobs.refuse_in_place`).
+  300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs` and
+  promises nothing (`makes` is empty), so nothing can be planned to follow it. A watch refuses such a step, and a recipe stops
+  before it and asks (`agent/recipe_runs.py`).
 - **It never waits in the queue.** `before_starting` refuses while any other job of an agent on this computer has not ended, or
   one elsewhere touches the dataset (`turns.would_wait_for`). It is asked before the form is shown, at the start, and in the
   job. The job works the plan out again from every file as its last act before the first byte is written.
@@ -28412,7 +28448,8 @@ on datasets, each tool once through the real worker and a real job, with the sou
 `test_agent_in_place.py` what changes raw archives, with the job's process killed at each point.
 `test_agent_turns.py` has whose turn it is, with processes that do nothing else; `test_agent_chains.py` a chain of four jobs from CZI
 files, saved as a recipe, run on other files and then by a watch, all through the real worker and pipeline; and
-`test_agent_recipes.py` what recipes and watches refuse. `test_agent_mcp_server.py` (the tools
+`test_agent_recipes.py` what recipes and watches refuse;
+`test_agent_recipe_runs.py` a recipe that stops before a step in place, with real jobs and every image compared. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 

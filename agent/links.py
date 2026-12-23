@@ -20,7 +20,7 @@ from agent import jobs, turns
 from agent.protocol import Refused
 
 #: What the steps planned so far will make, by the id each will have as a job.
-_PLANNED: dict[str, dict] = {}
+_PLANNED: dict[str, dict | None] = {}
 
 
 @dataclass(frozen=True)
@@ -35,8 +35,9 @@ class Link:
 
 
 @contextlib.contextmanager
-def planned() -> Iterator[dict[str, dict]]:
-    """Within this, a step can follow one that is not a job yet, once it is in the dict this gives."""
+def planned() -> Iterator[dict[str, dict | None]]:
+    """Within this, a step can follow one that is not a job yet, once it is in the dict this gives: with what it makes, or
+    ``None`` when that is not known."""
     _PLANNED.clear()
     try:
         yield _PLANNED
@@ -44,10 +45,19 @@ def planned() -> Iterator[dict[str, dict]]:
         _PLANNED.clear()
 
 
+def only_planned(job_id: str) -> bool:
+    """Whether *job_id* is a step of what is being planned now, and no job yet."""
+    return job_id in _PLANNED
+
+
 def follow(job_id: str) -> Link:
     """The dataset of *job_id*, or a refusal when it makes none or did not end whole."""
     if job_id in _PLANNED:
-        return Link(job_id, Path(_PLANNED[job_id]["folder"]), _PLANNED[job_id], True)
+        promised = _PLANNED[job_id]
+        if promised is None:
+            raise Refused("It takes a dataset of which an earlier step does not say beforehand what it will hold. Make the two one "
+                          "after the other, each with a plan of its own.")
+        return Link(job_id, Path(promised["folder"]), promised, True)
     begun = jobs.asked(job_id)
     makes = begun.get("makes")
     if makes is None:

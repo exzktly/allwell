@@ -159,10 +159,13 @@ def _told(job_id: str) -> dict:
 
 
 def listed() -> dict:
-    """An agent's jobs, those that have not ended in the order they stand, and the person's own queue."""
+    """An agent's jobs, those that have not ended in the order they stand, with the recipes that wait for the person after
+    them, and the person's own queue."""
+    from agent import recipe_runs
+
     live = [q.id for q in _live()]
     ended = [job_id for job_id in jobs.every() if job_id not in live]
-    return {"jobs": [_told(job_id) for job_id in live], "ended": [_told(job_id) for job_id in ended[:MOST_ENDED]],
+    return {"jobs": [*map(_told, live), *recipe_runs.waiting()], "ended": [_told(job_id) for job_id in ended[:MOST_ENDED]],
             "persons_queue": persons_queue()}
 
 

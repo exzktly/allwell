@@ -34,6 +34,8 @@ from datasets.validate.agent_repair import Repair
 CHANGES: dict[str, type[Change]] = {c.TOOL: c for c in (Concatenate, Subset, MergePlates, Repair, UndoAddition)}
 #: The same tool where it changes the dataset itself.
 IN_PLACE: dict[str, type[Change]] = {c.TOOL: c for c in (ConcatenateInPlace, SubsetInPlace)}
+#: The tool each plan request is for.
+CHANGE_OF = {METHODS[c.PLAN_METHOD]: name for name, c in CHANGES.items()}
 AnyPlan = PlanConcatenate | PlanSubset | PlanMergePlates | PlanRepair | PlanUndoAddition
 _WORK = "dataset change"
 
@@ -47,13 +49,32 @@ def _work_out(tool: str, request: Any, *, running: bool = False) -> Change:
 def plan_with_promise(request: AnyPlan) -> tuple[dict, dict | None]:
     """What *request* would do, and what the dataset will hold for a step that follows. Nothing is written but the note of
     what this plan's id stands for."""
-    (tool,) = (name for name, c in CHANGES.items() if METHODS[c.PLAN_METHOD] is type(request))
-    worked = _work_out(tool, request)
+    worked = _work_out(CHANGE_OF[type(request)], request)
     answer = worked.answer()
     if answer["plan_id"] is None:
         return answer, None
     plans.remember(worked.record())
     return answer, worked.promise()
+
+
+def look_ahead(request: PlanConcatenate | PlanSubset) -> tuple[dict, dict | None]:
+    """What a change in place would do, as a step that is not asked about yet, and what the dataset will hold after it. The
+    steps before it need not be done, or even begun."""
+    worked = _work_out(CHANGE_OF[type(request)], request)
+    if worked.questions:
+        return worked.answer_ahead(), None
+    plans.remember(worked.record())
+    return worked.answer_ahead(), worked.leaves()
+
+
+def plan_the_edit(request: PlanConcatenate | PlanSubset) -> tuple[dict, dict | None]:
+    """The plan of a change in place that is a recipe's next step, from the files there are, with every check its start makes,
+    and what the dataset will hold after it."""
+    worked = _work_out(CHANGE_OF[type(request)], request)
+    if not worked.questions:
+        worked.before_starting()
+        plans.remember(worked.record())
+    return worked.answer(), None if worked.questions else worked.leaves()
 
 
 def plan(request: AnyPlan) -> dict:
@@ -70,8 +91,8 @@ def _what_changed(was: dict, now: dict) -> str:
     return "; ".join([*said, *(f"in the destination, {line}" for line in cleared)])
 
 
-def _again(plan_id: str, *, running: bool = False) -> Change:
-    """What *plan_id* stood for, worked out again as things are now."""
+def look_again(plan_id: str, *, running: bool = False) -> tuple[Change, str]:
+    """What *plan_id* stood for, worked out again as things are now, and what is otherwise than it was, ``""`` for nothing."""
     was = plans.recall(plan_id, _WORK)
     method = CHANGES[was["tool"]].PLAN_METHOD
     worked = _work_out(was["tool"], read_params(METHODS[method], was["request"]), running=running)
@@ -83,21 +104,28 @@ def _again(plan_id: str, *, running: bool = False) -> Change:
         if "said" in was and set(now["said"]) <= set(was["said"]):
             now["said"] = was["said"]       # a warning that has gone by itself changes nothing the person agreed to
         changed = "" if plans.plan_id(now) == plan_id else _what_changed(was, now)
+    return worked, changed
+
+
+def _again(plan_id: str, *, running: bool = False) -> Change:
+    worked, changed = look_again(plan_id, running=running)
     if changed:
-        raise Refused(f"What would be done is not what was planned: {changed}. Call {method} again and show the person the "
-                      "new plan.")
+        raise Refused(f"What would be done is not what was planned: {changed}. Call {worked.PLAN_METHOD} again and show the "
+                      "person the new plan.")
     return worked
 
 
-def start(request: StartDatasetChange, job_id: str | None = None) -> dict:
+def start(request: StartDatasetChange, job_id: str | None = None, step_after: list[str] | None = None) -> dict:
     """Begin what the plan says, as a job, which may have to be *job_id*. Without the person's approval, the checked plan and
-    no job."""
+    no job. *step_after* is for a change in place that is a step of a recipe: the steps it follows, all of which have ended. The
+    steps after it are then told what it leaves."""
     worked = _again(request.plan_id)
     worked.before_starting()
     if not request.approved:
         return worked.answer()
+    after, makes = (worked.after, worked.promise()) if step_after is None else (step_after, worked.leaves())
     return jobs.start("dataset-change", {"plan_id": request.plan_id}, title=worked.title(), writes=worked.writes,
-                      reads=worked.reads, after=worked.after, makes=worked.promise(), if_it_stops=worked.IF_IT_STOPS,
+                      reads=worked.reads, after=after, makes=makes, if_it_stops=worked.IF_IT_STOPS,
                       app_job=app_jobs.of_change(worked.TOOL, worked.request), job_id=job_id)
 
 

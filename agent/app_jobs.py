@@ -5,19 +5,21 @@ its own instructions, the entry a person's window would have made for it, which 
 :func:`request_of` turns a recipe's step into the request an agent would have made itself. It then goes through that
 request's own plan, and everything that refuses is met there.
 
-**What a step asks for and a request cannot say is refused by name, never left out.** That is how an in-place mode, a repair
-nobody has seen, or a setting of the Analyze form that an agent is not offered is kept from coming in with a stored recipe.
+**What a step asks for and a request cannot say is refused by name, never left out.** That is how a repair nobody has seen, or
+a setting of the Analyze form that an agent is not offered, is kept from coming in with a stored recipe. A step in place comes
+through only for a recipe, which stops before it (``agent/recipe_runs.py``), and never for a watch.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import os
 from pathlib import Path
 from typing import Any
 
 from agent import protocol as P
 from agent.protocol import Refused
-from services.job_kinds import KIND_LABEL
+from services.job_kinds import KIND_LABEL, planned_output
 from services.run_spec import RunSpec
 from util.channel_roles import LABELFREE_METHODS
 from util.schema import DEFAULT_SEP
@@ -81,29 +83,55 @@ def _refuse(kind: str, why: str) -> None:
                   "the recipe in All-Well, on the Job Queue page.")
 
 
-def refuse_in_place(kind: str, spec: dict) -> None:
-    """A stored step that changes raw archives is refused for a recipe and a watch, whatever an agent may ask for by itself."""
-    if spec.get("in_place"):
-        _refuse(kind, "it works in place, which changes raw image files. That is never a step of other work: it needs an "
-                      "approval of its own, from someone who sees what will change.")
+#: The kinds an agent may do in place, each time with the person's approval of that one change.
+CAN_STOP_FOR = ("subset", "concatenate")
 
 
-def request_of(kind: str, spec: dict, after: list[str]) -> Step:
+def refuse_in_place(kind: str, spec: dict, *, asks_again: bool) -> None:
+    """Refuse a stored step that changes raw archives, unless it is of a kind an agent may do and what holds it stops there
+    to ask (*asks_again*): a recipe does, and a watch cannot, since nobody is there when it works."""
+    if not spec.get("in_place") or asks_again and kind in CAN_STOP_FOR:
+        return
+    _refuse(kind, "it works in place, which changes raw image files, and " + (
+        "nobody is there to approve that when a watched folder has settled. It needs an approval of its own, from someone who "
+        "sees what will change." if kind in CAN_STOP_FOR else "an agent never does that to loose images."))
+
+
+def in_place_folder(kind: str, spec: dict) -> str | None:
+    """The dataset a stored step changes in place, or ``None`` for one that does not."""
+    return os.path.normpath(planned_output(kind, spec) or "") if spec.get("in_place") else None
+
+
+def reads_of(kind: str, spec: dict) -> dict[str, str]:
+    """The datasets a stored step reads, by the key that names each."""
+    found = {}
+    for key in READS.get(kind, ()):
+        value: Any = spec
+        for part in key.split("."):
+            value = (value or {}).get(part)
+        if value:
+            found[key] = os.path.normpath(str(value))
+    return found
+
+
+def request_of(kind: str, spec: dict, after: list[str], *, asks_again: bool = False) -> Step:
     """The request for a step whose folders are filled in; *after* are the jobs that make what it reads."""
-    refuse_in_place(kind, spec)
+    refuse_in_place(kind, spec, asks_again=asks_again)
+    in_place = bool(spec.get("in_place"))
     if kind in _FORMAT_OF:
         if after:
             _refuse(kind, "it converts what another step makes, and an agent's conversion starts from files that are there.")
         return Step("plan_conversion", P.PlanConversion(spec["source"], spec["destination"], _conversion(kind, spec)))
     if kind == "subset":
         return Step("plan_subset", P.PlanSubset(
-            spec["source"], spec["destination"], wells=spec.get("wells"), timepoints=spec.get("timepoint_labels"),
+            spec["source"], None if in_place else spec["destination"], in_place=in_place, wells=spec.get("wells"), timepoints=spec.get("timepoint_labels"),
             fovs=spec.get("fovs"), channels=spec.get("channels"), z_plane_indices=spec.get("plane_indices"),
             filename_schema=spec.get("schema") or None,
             filename_separator=spec.get("separator") if spec.get("schema") else None, after_jobs=after))
     if kind == "concatenate":
         return Step("plan_concatenate", P.PlanConcatenate(
-            spec["dataset1"], spec["dataset2"], spec["destination"], gap=spec.get("gap") or None, after_jobs=after))
+            spec["dataset1"], spec["dataset2"], None if in_place else spec["destination"], in_place=in_place,
+            gap=spec.get("gap") or None, after_jobs=after))
     if kind == "merge_plates":
         return Step("plan_merge_plates", P.PlanMergePlates(
             spec["dataset1"], spec["dataset2"], spec["destination"],

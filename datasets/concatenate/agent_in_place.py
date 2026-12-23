@@ -29,6 +29,7 @@ _UNDO = "plan_undo_addition says whether there is anything to undo, and works ou
 
 class ConcatenateInPlace(InPlace, Concatenate):
     ASKS = "An AI agent asks to ADD images to a dataset's own raw archives. The images that are in them stay."
+    ASKS_LATER = "It is to ADD images to a dataset's own raw archives, for good."
     LAST = ("Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as "
             "they were. Once it has finished there is no undo.")
     IF_IT_STOPS = ("A failure or a stop puts every archive back as it was. A process that was killed cannot: dataset 1 may then hold "
@@ -42,7 +43,7 @@ class ConcatenateInPlace(InPlace, Concatenate):
         self.root = self.dest = self.writes = self.reads[0]
 
     def _ask_the_planner(self, gap_hours: float | None) -> MergePlan:
-        return build_append_plan(*self.reads, gap_hours=gap_hours)
+        return build_append_plan(*map(self.at, self.reads), gap_hours=gap_hours)
 
     def make_the_plan(self) -> None:
         super().make_the_plan()
@@ -81,7 +82,7 @@ class ConcatenateInPlace(InPlace, Concatenate):
         if unshifted:
             said.append(f"{len(unshifted)} image(s) of dataset 2 have no timepoint in their names and are added as they are: "
                         f"{listed(unshifted)}.")
-        if sum(images_in(item.source)[1] for item in self.items) > shutil.disk_usage(self.root / "in").free:
+        if sum(images_in(item.source)[1] for item in self.items) > shutil.disk_usage(self.at(self.root) / "in").free:
             said.append("There is not enough free space for this.")
         return said
 

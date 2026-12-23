@@ -20,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from agent.protocol import NanowellCondition, NanowellRules, Refused, need
+from domain.image_identity import normalize_fov
 from domain.tp_match import tp_close
 from review.core.lazy import lazy_names
 from review.domain import nanowell_rim_focus as rim
@@ -77,6 +78,8 @@ class Plate:
     verdicts: pd.DataFrame
     #: The correction of the dataset's hours in force (``time_rescale``).
     rescale: TimeRescale
+    #: The rim focus rule the metrics were made under.
+    focus: object
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -87,9 +90,14 @@ class Plate:
 # ── reading ──────────────────────────────────────────────────────────────────
 def read_plate(ctx, params) -> Plate:
     """The nanowells of ``params.groups`` under the rules in force, or :class:`Refused`."""
-
     _check_dpi(params.dpi)
-    groups = _groups(ctx, params.groups)
+    plate = judged(ctx, params, _groups(ctx, params.groups))
+    _need_nanowells(plate, plate.kept, "that passes the rules")
+    return plate
+
+
+def judged(ctx, params, groups: dict[str, list[str]]) -> Plate:
+    """Every nanowell of *groups* with what the rules in force decide about it, whether or not any passes."""
     wells = [w for members in groups.values() for w in members]
     data = _tables(ctx, wells)
     rescale = rescale_for(ctx.state.plot)
@@ -110,9 +118,8 @@ def read_plate(ctx, params) -> Plate:
     plate = Plate(data=data, gate=gate, groups=groups, metrics=metrics, added=metrics[ss.combined(passes) == 1],
                   kept=metrics[verdict == 1], base=base, rules=rules, baseline=baseline,
                   first_h=None if first is None else hours_of(data, first), sizes=sizes, verdicts=sites,
-                  rescale=rescale)
+                  rescale=rescale, focus=focus)
     plate.notes = [n for n in (_rules_note(plate), cg.note(gate), rim.note(metrics, focus, wells)) if n]
-    _need_nanowells(plate, plate.kept, "that passes the rules")
     return plate
 
 
@@ -128,10 +135,13 @@ def _need_nanowells(plate: Plate, rows: pd.DataFrame, which: str) -> None:
         plate.notes.append(note)
 
 
-def _groups(ctx, asked) -> dict[str, list[str]]:
+def need_nanowell_run(ctx, instead: str = "draw_plot and compare_groups") -> None:
     if not is_nanowell_run(ctx.state.dataset.pipeline_info):
-        raise Refused("This dataset has no nanowells: it was not measured as a nanowell plate. Use draw_plot and "
-                      "compare_groups for it.")
+        raise Refused(f"This dataset has no nanowells: it was not measured as a nanowell plate. Use {instead} for it.")
+
+
+def _groups(ctx, asked) -> dict[str, list[str]]:
+    need_nanowell_run(ctx)
     if not asked:
         raise Refused("Name at least one group of wells.")
     _check_groups(asked)
@@ -154,7 +164,7 @@ def _tables(ctx, wells: list[str]):
         raise Refused("This dataset has no nanowell tables (out/nanowells).")
     without = [w for w in wells if w not in data.available]
     if without:
-        raise Refused(f"No nanowell table was made for {', '.join(without)}. Leave them out of the groups. Wells with one: "
+        raise Refused(f"No nanowell table was made for {', '.join(without)}. Leave them out. Wells with one: "
                       f"{', '.join(data.available) or 'none'}.", list(data.available))
     if data.problems:
         raise Refused(f"Not every nanowell table asked for can be used. {' '.join(data.problems)}")
@@ -179,6 +189,11 @@ def timepoint_named(data, hours: float, rescale: TimeRescale, what: str = "timep
             raise Refused(why, _hours(data))
         need(hours, [h for h in offered.values() if h is not None], f"{what} in hours")
     return found[0]
+
+
+def tile_named(owner) -> str | None:
+    """The tile a nanowell was measured on as a field's name; ``None`` where no one tile holds it."""
+    return normalize_fov(owner) if isinstance(owner, str) and owner else None
 
 
 def timepoint_said(data, timepoint: str) -> dict:
@@ -297,6 +312,26 @@ def _condition(c: NanowellCondition, where: str, data, gates: list[str], sizes, 
 
 def _texts(plate: Plate, subset) -> list[str]:
     return [plate.sizes.name(c.text()) for c in subset.conditions]
+
+
+def judgement(plate: Plate, rows: pd.DataFrame) -> dict:
+    """What each set of rules says of the one nanowell *rows* is of, and which conditions it fails or has no value for. The
+    base rules are answered for also when they were lifted."""
+    def of(subset) -> dict:
+        each = {plate.sizes.name(c.text()): ss.decisions(rows, ss.Subset((c,)), plate.data).iloc[0] for c in subset.conditions}
+        return {"passes": _yes_no(ss.decisions(rows, subset, plate.data).iloc[0]),
+                "fails": [text for text, verdict in each.items() if verdict == 0],
+                "no_value_for": [text for text, verdict in each.items() if pd.isna(verdict)]}
+
+    v = plate.verdicts
+    mine = (v["well"] == rows["well"].iloc[0]) & (v["nw_q"] == rows["nw_q"].iloc[0]) & (v["nw_r"] == rows["nw_r"].iloc[0])
+    return {"passes_every_rule": _yes_no(v.loc[mine, "verdict"].iloc[0]), "base": of(ss.DEFAULT),
+            **{rule.source: of(rule.subset) for rule in plate.rules}}
+
+
+def _yes_no(verdict: float) -> bool | None:
+    """``None``: a rule has no value to judge by, so the nanowell is not used either."""
+    return None if pd.isna(verdict) else bool(verdict)
 
 
 def _joined(plate: Plate, subset) -> str:

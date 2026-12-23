@@ -20,12 +20,14 @@ from review.core.channel_state_controller import (
     get_all_fluor_gates, metric_options, on_cutoff_for_column, ratio_label_for)
 from review.data.data_loading import get_timepoints_with_rows
 from review.data.metric_labels import METRIC_LABEL_TO_KEY, SMFISH_SPOTS3D_SUFFIX, SMFISH_SUFFIX
-from review.domain.dataset_name import dataset_display_name
+from review.domain.channel_roles import phase_channel
+from review.domain.dataset_name import dataset_display_name, dataset_folder
 from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON
 from review.domain.qc_params import dataset_size_unit, is_nanowell_run
 from review.domain.sample_variables import unassigned_wells, wells_with_value
 from review.domain.size_classes import shape_column_label
 from review.domain.time_rescale import rescale_for, stated
+from util.fov import sort_key as fov_sort_key
 
 from ._cutoffs import own_cutoff, starting_cutoff
 
@@ -36,7 +38,8 @@ def describe(ctx, _params=None) -> dict:
     wells = sorted(dataset.well_paths)
     complete, note = _completeness(dataset.pipeline_info or {})
     return {
-        "path": str(dataset.data_dir),
+        "path": str(dataset_folder(dataset.data_dir)),
+        "results": str(dataset.data_dir),
         "name": dataset_display_name(dataset.data_dir),
         "open_in_a_window": open_windows.seen(dataset.data_dir),
         "wells": wells,
@@ -44,7 +47,7 @@ def describe(ctx, _params=None) -> dict:
         "channels": _channels(ctx),
         "timepoints_h": get_timepoints_with_rows(ctx),
         "time_correction": stated(get_timepoints_with_rows(ctx), rescale_for(ctx.state.plot)),
-        "fields_per_well": {w: list(dataset.summaries[w].fovs) for w in wells},
+        "fields_per_well": {w: sorted(dataset.summaries[w].fovs, key=fov_sort_key) for w in wells},
         "groups": _groups(ctx, wells),
         "variables": _variables(ctx, wells),
         "gates": _gates(ctx),
@@ -62,15 +65,18 @@ def describe(ctx, _params=None) -> dict:
 
 # ── what was measured ────────────────────────────────────────────────────────
 def _channels(ctx) -> list[dict]:
-    """Every value a plot can be drawn of. ``name`` is what the other methods take; ``label`` is what a figure writes."""
+    """Every value a plot can be drawn of. ``name`` is what the other methods take; ``label`` is what a figure writes.
+
+    A phase image is measured like the others, and its brightness is not fluorescence, so it has a kind of its own."""
     channel = ctx.state.channel
     columns = {c for s in ctx.state.dataset.summaries.values() for c in s.columns}
+    phase = phase_channel(ctx.state.dataset.pipeline_info or {})
     out = []
     for name in channel.fluor_channels:
         keys = [METRIC_LABEL_TO_KEY[o.value] for o in metric_options(ctx, channel_entry=name.upper(), smfish_channel=name)
                 if o.enabled]
         # The app's Property list offers every intensity metric; a table that lacks one draws nothing for it.
-        out.append({"name": name, "label": name.upper(), "kind": "fluorescence",
+        out.append({"name": name, "label": name.upper(), "kind": "phase" if name == phase else "fluorescence",
                     "metrics": [k for k in keys if f"{name}_{k}" in columns]})
     out += [{"name": r.key(), "label": ratio_label_for(ctx, r), "kind": "ratio", "metrics": []}
             for r in channel.ratio_metrics]

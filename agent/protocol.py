@@ -25,6 +25,8 @@ import typing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+#: Raised when a param becomes required, goes, or changes its meaning. One that is added needs nothing: the hello carries
+#: every name (:func:`param_names`), and a server that sends one the app does not know says so instead of starting.
 PROTOCOL_VERSION = 1
 
 #: The caller can fix it: a name that does not exist, too few replicates, a folder that is no dataset.
@@ -95,7 +97,8 @@ class DrawPlot:
 
     ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
     dataset's own setting, which the answer states. ``settings`` is ``{name: value}`` for any of the plot's other
-    settings, by the names ``list_settings`` gives.
+    settings, by the names ``list_settings`` gives. ``timepoint_h`` is one timepoint, under the name the other methods
+    have for it, and goes into ``timepoints_h``.
     """
 
     kind: PlotKind
@@ -107,6 +110,14 @@ class DrawPlot:
     variable: str | None = None
     dpi: int = 80
     settings: dict = field(default_factory=dict)
+    timepoint_h: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.timepoint_h is not None:
+            if self.timepoints_h:
+                raise Refused("Give either timepoint_h, for one timepoint, or timepoints_h, for several.")
+            object.__setattr__(self, "timepoints_h", [self.timepoint_h])
+            object.__setattr__(self, "timepoint_h", None)
 
 
 @dataclass(frozen=True)
@@ -182,7 +193,8 @@ class DrawNanowells:
 
 @dataclass(frozen=True)
 class NanowellTest:
-    """The Nanowells page's Rare responders test. ``control`` has no default: which group is the control is never guessed.
+    """The Nanowells page's Rare responders test. ``control`` and ``direction`` have no default: which group is the control,
+    and whether a responding nanowell is higher or lower than it, is never guessed.
 
     ``donor`` names the sample variable that splits the groups by donor, or is ``"none"``; left out, it is the variable
     named Donor when the dataset has one.
@@ -191,13 +203,39 @@ class NanowellTest:
     groups: list[Group]
     control: str
     metric: str
+    direction: Literal["higher", "lower"]
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
-    direction: Literal["higher", "lower"] = "higher"
     donor: str | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 110
+
+
+@dataclass(frozen=True)
+class NanowellAddress:
+    """One nanowell: its well, and its place in the array as the Nanowells page writes it, ``q,r``."""
+
+    well: str
+    q: int
+    r: int
+
+
+@dataclass(frozen=True)
+class NanowellImage:
+    """Nanowells by their addresses, each cut out of one channel's images. ``timepoints_h`` empty is every timepoint.
+    ``rules`` and ``first_timepoint_h`` decide nothing about the picture: the answer says whether each nanowell passes."""
+
+    nanowells: list[NanowellAddress]
+    channel: str
+    timepoints_h: list[float] = field(default_factory=list)
+    marks: bool = True
+    panel_px: int = 240
+    #: The brightness window of every panel, in the image's own units. ``None`` is the page's: the 1st and 99th percentile.
+    window_low: float | None = None
+    window_high: float | None = None
+    first_timepoint_h: float | None = None
+    rules: NanowellRules = field(default_factory=NanowellRules)
 
 
 @dataclass(frozen=True)
@@ -216,12 +254,21 @@ class FieldImage:
     channel: str
     outlines: bool = True
     max_px: int = 800
+    #: Which image: the run's saved one, background and flat-field corrected, or the camera's own.
+    stage: Literal["corrected", "raw"] = "corrected"
+    #: The brightness window, in the image's own units. ``None`` is the image's own lowest or highest value.
+    window_low: float | None = None
+    window_high: float | None = None
+    #: One plane of a Z stack, by the number the app shows (from 1), or a projection. Neither is the image as measured.
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
 
 
 @dataclass(frozen=True)
 class ConversionSettings:
-    """How CZI files become a dataset, by the names ``datasets.czi_import``'s ``ConversionParams`` uses.
+    """How files become a dataset, by the names the converters' own ``ConversionParams`` use.
 
+    One set for every format (``datasets/agent_conversion.py``): a setting its format has no use for is refused by name.
     ``None`` is "nobody has said". Where the app's form starts from a value a person can see and correct, here it is a
     question back (``needs_an_answer``), because an agent would otherwise carry the starting value through unseen.
     """
@@ -243,11 +290,25 @@ class ConversionSettings:
     well_subset: list[str] = field(default_factory=list)
     workers: int = 0
     use_folder: bool | None = None
+    #: What the source is, where its files alone do not say.
+    format: Literal["czi", "nd2", "ome_tiff", "loose_images"] | None = None
+    #: OME-TIFF only: how a file that is one long sequence of frames divides into fields and timepoints.
+    frame_order: Literal["single", "pos_in_time", "time_in_pos"] | None = None
+    #: OME-TIFF only: the wells in the order they were imaged, in place of a grid.
+    well_order: list[str] = field(default_factory=list)
+    #: OME-TIFF only: mirror the stage coordinates from which a layout is suggested. They change the suggestion alone.
+    flip_x: bool = False
+    flip_y: bool = False
+    #: Loose images only: what each part of a file's name is, and what parts them.
+    filename_schema: str | None = None
+    filename_separator: str | None = None
+    #: Loose images only: go on without the images whose names give no well.
+    leave_out_unmatched: bool | None = None
 
 
 @dataclass(frozen=True)
 class PlanConversion:
-    """What converting *source*, a folder of CZI files or one file, into *destination* would do. Writes neither."""
+    """What converting *source*, a file or a folder, into *destination* would do. Writes neither."""
 
     source: str
     destination: str
@@ -267,6 +328,70 @@ class StartConversion:
     destination: str
     plan_id: str
     settings: ConversionSettings = field(default_factory=ConversionSettings)
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class PlanConcatenate:
+    """What joining *dataset2* after *dataset1* in time, in a new dataset at *destination*, would do. Writes neither.
+
+    *gap* is the time from the last timepoint of the first to the first of the second, as a person writes it ("24h",
+    "1d 6h"). *in_place* is here to be refused by name.
+    """
+
+    dataset1: str
+    dataset2: str
+    destination: str | None = None
+    gap: str | None = None
+    in_place: bool = False
+
+
+@dataclass(frozen=True)
+class PlanSubset:
+    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind."""
+
+    source: str
+    destination: str | None = None
+    wells: list[str] | None = None
+    timepoints: list[str] | None = None
+    fovs: list[str] | None = None
+    #: These two only for a dataset that is not analysed.
+    channels: list[str] | None = None
+    z_plane_indices: list[int] | None = None
+    #: How the images of a dataset that is not analysed are named, where nothing in it says so.
+    filename_schema: str | None = None
+    filename_separator: str | None = None
+    in_place: bool = False
+
+
+@dataclass(frozen=True)
+class PlanMergePlates:
+    """What putting the wells of two analysed datasets on one plate at *destination* would do.
+
+    *dataset2_first_well* is where the top left corner of dataset 2's wells goes. ``None`` leaves them where they are.
+    """
+
+    dataset1: str
+    dataset2: str
+    destination: str
+    dataset2_first_well: str | None = None
+
+
+@dataclass(frozen=True)
+class PlanRepair:
+    """What Validate finds in the dataset at *path*, and which of it All-Well can put right."""
+
+    path: str
+
+
+@dataclass(frozen=True)
+class StartDatasetChange:
+    """The ``plan_id`` one of the four requests above answered with, which stands for the whole request.
+
+    ``approved`` is what it is in :class:`StartConversion`.
+    """
+
+    plan_id: str
     approved: bool = False
 
 
@@ -338,9 +463,13 @@ class ListRunTargets:
 
 @dataclass(frozen=True)
 class JobStatus:
-    """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``)."""
+    """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``).
 
-    job_id: str
+    Without a *job_id* the answer lists the jobs there are. Waiting for one to end is the MCP server's, which asks this
+    again and again, so that no request holds the worker meanwhile.
+    """
+
+    job_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -352,17 +481,26 @@ class StopJob:
 
 
 @dataclass(frozen=True)
+class RenameGroup:
+    """Also for a sample variable."""
+
+    name: str
+    new_name: str
+
+
+@dataclass(frozen=True)
 class ReadPlateMap:
     """A plate map file to understand, with a dataset open or without.
 
-    The last two answer a question an earlier reading came back with: ``leave_out`` names variables that only label the
-    wells, and ``decimal_mark`` says what the comma in ``1,000`` is.
+    The last three answer a question an earlier reading came back with: ``leave_out`` names variables that only label the
+    wells, ``decimal_mark`` says what the comma in ``1,000`` is, and ``rename`` gives a variable the name the person said.
     """
 
     path: str
     sheet: str | None = None
     leave_out: list[str] = field(default_factory=list)
     decimal_mark: Literal[".", ","] | None = None
+    rename: list[RenameGroup] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -403,12 +541,6 @@ class PlateMapProposal:
 
     variables: list[PlateMapVariable]
     groups: list[Group]
-
-
-@dataclass(frozen=True)
-class RenameGroup:
-    name: str
-    new_name: str
 
 
 @dataclass(frozen=True)
@@ -473,9 +605,15 @@ METHODS: dict[str, type] = {
     "field_image": FieldImage,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
+    "nanowell_image": NanowellImage,
     "nanowell_test_design": NanowellTestDesign,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
+    "plan_concatenate": PlanConcatenate,
+    "plan_subset": PlanSubset,
+    "plan_merge_plates": PlanMergePlates,
+    "plan_repair": PlanRepair,
+    "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
     "plan_run": PlanRun,
     "start_run": StartRun,
@@ -493,8 +631,8 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
-                                    "test_nanowells", "read_plate_map", "export_report", "save_groups", "save_plot",
-                                    "remove_saved_plot"})
+                                    "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
+                                    "save_plot", "remove_saved_plot"})
 
 
 @dataclass(frozen=True)
@@ -610,6 +748,29 @@ def encode_error(id: int, kind: str, message: str, available: list | None = None
     return _line({"id": id, "ok": False, "error": error})
 
 
+def _names_in(hint, where: str) -> list[str]:
+    if dataclasses.is_dataclass(hint):
+        out = []
+        for name, inner in typing.get_type_hints(hint).items():
+            out += [f"{where}.{name}", *_names_in(inner, f"{where}.{name}")]
+        return out
+    return [name for inner in typing.get_args(hint) if not isinstance(inner, str) for name in _names_in(inner, where)]
+
+
+def param_names() -> list[str]:
+    """Every method and every name its params have, nested ones too: ``draw_plot``, ``draw_plot.groups.wells``."""
+    return sorted(name for method, cls in METHODS.items() for name in (method, *_names_in(cls, method)))
+
+
+def not_known_to(theirs) -> list[str]:
+    """What this side could send that a worker whose hello said *theirs* would refuse."""
+    return sorted(set(param_names()) - set(theirs if isinstance(theirs, list) else ()))
+
+
 def hello(app_version: str, methods) -> str:
-    """The worker's first line: what it speaks and which methods this build answers."""
-    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods)}})
+    """The worker's first line: what it speaks, which methods this build answers, and every name this version knows.
+
+    The last two differ on purpose. A build without the Nanowells page knows ``draw_nanowells`` and does not answer it;
+    an older app does not know it."""
+    return _line({"hello": {"protocol": PROTOCOL_VERSION, "app_version": app_version, "methods": sorted(methods),
+                            "params": param_names()}})

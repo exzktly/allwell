@@ -370,6 +370,8 @@ def test_an_open_question_starts_nothing(plate, begun):
 @pytest.mark.parametrize("change, how, says", [
     (lambda p: os.utime(p / "in" / "B01.zip", (1, 1)), {}, "B01.zip was changed"),
     (lambda p: shutil.copy(p / "in" / "B01.zip", p / "in" / "C03.zip"), {}, "C03.zip is new"),
+    (lambda p: ((p / "out").rename(p.parent / "disk"), (p / "out").symlink_to(p.parent / "disk")), {},
+     "output_is_really was '.*/plate/out' and is '.*/disk'"),
     (lambda p: None, {"segmentation_channel": "GFP"}, "nuclear_token was 'NIR' and is 'GFP'"),
     (lambda p: None, {"replace": True}, "the wells whose results it would replace were none and are A01, A02"),
 ])
@@ -439,7 +441,7 @@ def test_a_run_that_completed_no_well_failed_unless_it_measured_some_of_one(tmp_
     assert type(ended.value) is kind and ended.value.result["wells_measured"] == []
 
 
-def test_a_run_with_no_record_of_its_own_claims_nothing(plate, tmp_path, monkeypatch):
+def test_a_run_with_no_record_of_its_own_names_what_it_did_not_measure_and_claims_nothing_else(plate, tmp_path, monkeypatch):
     """The plate has an earlier run's record, which says that two wells are complete. It is not this run's."""
     script = tmp_path / "process_microscopy.py"
     script.write_text("import sys; print('No space left on the disk.'); sys.exit(3)")
@@ -448,8 +450,12 @@ def test_a_run_with_no_record_of_its_own_claims_nothing(plate, tmp_path, monkeyp
     with pytest.raises(Failed) as ended:
         R.run(dataclasses.asdict(_request(plate, plan_id)), Job(tmp_path))
     assert "code 3" in str(ended.value)
-    assert ended.value.result["wells_measured"] == ended.value.result["failed_wells"] == [] and ended.value.result["error_records"] is None
-    assert "left no record" in ended.value.result["shortfall"]
+    result = ended.value.result
+    assert (result["wells_measured"], result["error_records"]) == ([], None)
+    assert (result["failed_wells"], result["wells_not_judged"]) == (["B01"], ["A01", "A02"])
+    assert result["shortfall"] == (
+        "The pipeline left no record of how complete this run was, so it cannot be called complete. Not measured: B01. "
+        "Results are there for A01, A02, but nothing says that they are whole or that this run made them.")
 
 
 class _StopsOnce(Job):
@@ -507,10 +513,60 @@ def test_the_job_ends_only_after_the_runner_has_cleaned_up(tmp_path):
     assert cleaned == [1]
 
 
+def _told(*lines) -> list[dict]:
+    """The progress a run reports for *lines* of its log."""
+    from queue import Queue
+    from types import SimpleNamespace
+
+    queue, told = Queue(), []
+    for line in (*lines, None):
+        queue.put(("line", line) if line else ("finished", None))
+    job = SimpleNamespace(stop_asked=lambda: False, progress=lambda **how: told.append(how), log=lambda _line: None)
+    R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: None), job)
+    return told
+
+
+def test_a_well_that_comes_out_short_is_named_while_the_run_goes_on():
+    partial = "Well A02 \u2014 PARTIAL: 1 of 4 FOV-group(s) FAILED (2). The per-well CSV / out.zip cover only the 3."
+    told = [t["attention"] for t in _told("Well B02 \u2014 starting", "Well A01 failed (ValueError): no", partial, partial)
+            if "attention" in t]
+    first = "A01 failed"
+    assert told == [[first], [first, "A02: 1 of 4 FOV-group(s) failed; the CSV and out.zip cover the rest"]]
+
+
+def test_a_wait_in_the_clusters_queue_is_told():
+    from services.remote_process import _scheduler_handoff_lines
+
+    told = _told(*_scheduler_handoff_lines("srun -p gpu").splitlines(),
+                 "[remote] scheduler: allocation granted \u2014 job 4812 on n02 (partition gen)")
+    assert told == [{"stage": "Waiting in the cluster's queue"}, {"stage": "Running on the cluster"}]
+
+
+def test_a_note_that_is_the_same_for_several_images_is_said_once():
+    seam = "the tiles overlap by 78 um: a seam."
+    assert R._said_once([f"Overlap: A01 at 0h: {seam}", f"Overlap: A01 at 24h: {seam}", "Overlap: A02 at 0h: other.",
+                         "Overlap: and 9 more.", "No pixel size: B01 at 0h."]) == [
+        f"Overlap: A01 at 0h, A01 at 24h: {seam}", "Overlap: A02 at 0h: other.", "Overlap: and 9 more.", "No pixel size: B01 at 0h."]
+
+
+def test_a_wells_transfer_is_told_in_words(tmp_path):
+    """The window reads these lines into a gauge; a job's stage is read by an agent and by the person it tells."""
+    from queue import SimpleQueue
+    from types import SimpleNamespace
+
+    queue, stages = SimpleQueue(), []
+    for line in ("[remote] ⋯ xfer up A02 1.0000", "[remote] ⋯ xfer down B04 0.4180", "[remote] ⋯ waiting for a node"):
+        queue.put(("line", line))
+    queue.put(("finished", None))
+    job = SimpleNamespace(stop_asked=lambda: False, progress=lambda **how: stages.append(how["stage"]))
+    R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: None), job)
+    assert stages == ["Sending A02: 100%", "Fetching B04: 42%", "[remote] ⋯ waiting for a node"]
+
+
 # ── after a conversion ──────────────────────────────────────────────────────
 
 MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,
-         "pixel_size_um": 0.65}
+         "pixel_size_um": 0.65, "schema": "experiment:channel:well:fov:timepoint", "separator": "_"}
 
 
 def _conversion(plate, *, alive=True, **result) -> tuple[str, subprocess.Popen]:
@@ -593,14 +649,36 @@ def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(convertin
     assert result["wells_measured"] == list(WELLS)
 
 
+def test_a_run_is_planned_while_the_conversion_renames_an_archive(converting, monkeypatch):
+    """Each archive is written under another name first. One is renamed between being found and being looked at."""
+    dest, job_id, _end = converting
+    (dest / "in").mkdir(parents=True)
+    (dest / "in" / "A01.zip").write_bytes(b"whole")
+    being_written = dest / "in" / "__aw_tmp_A02.zip.pid1"
+    being_written.write_bytes(b"half")
+    is_file = Path.is_file
+
+    def found_and_then_renamed(path):
+        found = is_file(path)
+        if path == being_written and found:
+            path.rename(dest / "in" / "A02.zip")
+        return found
+
+    monkeypatch.setattr(Path, "is_file", found_and_then_renamed)
+    planned = _plan(dest, after_job=job_id)
+    assert planned["plan_id"] and (dest / "in" / "A02.zip").exists()
+
+
 def test_a_start_after_the_conversion_ended_is_still_the_one_planned(converting, begun):
     dest, job_id, end = converting
     plan_id = _plan(dest, after_job=job_id)["plan_id"]
     R.start(_request(dest, plan_id, after_job=job_id))
     assert begun[-1][1]["after"] == job_id, "it writes inside the folder the conversion is writing"
     end()
-    R.start(_request(dest, plan_id, after_job=job_id))
+    said = R.start(_request(dest, plan_id, after_job=job_id))
     assert begun[-1][1]["after"] is None
+    note, = said["warnings"]
+    assert note.startswith("No pixel size is recorded"), "the note that it is being converted is no longer so"
 
 
 @pytest.mark.parametrize("how, says", [

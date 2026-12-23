@@ -78,48 +78,11 @@ CELL_GATING_DEBUG = False
 
 
 def _save_review_before_close(review) -> None:
-    """Write everything the Review pane holds unsaved, as the window closes.
-
-    A module-level function, like :func:`_stop_analyze_runner`, so the order
-    of its steps can be driven by a test without a live top-level window:
-    every step that folds an in-progress edit into state must run **before**
-    the drain, and that order is the whole of what this guards.
-    """
+    """Write everything the Review pane holds unsaved, as the window closes (``review/core/window_close.py``)."""
     if review is None or not hasattr(review, "_persistence"):
         return
-    try:
-        review._persistence.save("view_state")
-    except Exception:
-        swallowed()  # was: pass (silent except)
-    try:
-        # An in-progress notes edit reaches the queue only on
-        # focus-out, and closing a window does not move focus.
-        # ``commit_focused_notes`` folds the text on screen into the
-        # state slice *and* queues it, which is why it runs before the
-        # drain below rather than after: draining first would write
-        # everything except the thing the user was typing.
-        from review.core.ui_helpers import commit_focused_notes
-        commit_focused_notes(review._ctx)
-    except Exception:
-        swallowed()
-    try:
-        # The same for a Cell Gating QC bound typed and not yet committed:
-        # it applies on focus-out or a typing pause, neither of which comes
-        # before the drain below.
-        from review.core.ui_helpers import commit_pending_qc_bounds
-        commit_pending_qc_bounds(review._ctx)
-    except Exception:
-        swallowed()
-    try:
-        # Everything else the user edited is behind a 500 ms debounce
-        # timer that will never fire now. Only ``view_state`` had a
-        # force-save here, so an edit to a ratio, a heat-map layout, a
-        # cell override, a line order, a plot group, a note, a sample
-        # definition, a QC parameter or a crop made just before the
-        # window closed was dropped without a word.
-        review._persistence.flush_all()
-    except Exception:
-        swallowed()
+    from review.core.window_close import save_before_close
+    save_before_close(review)
 
 
 #: The Application Log drawer's share of the window's height. Most of it: the

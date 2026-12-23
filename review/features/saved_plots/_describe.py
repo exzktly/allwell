@@ -133,6 +133,20 @@ def _shared(params: dict) -> tuple[str, str]:
     return str(params.get("active_channel") or ""), str(params.get("active_metric") or "")
 
 
+def _measured(params: dict, channel: str, metric: str) -> tuple[str, list[tuple[str, str]], list[str]]:
+    """What a plot of one measurement drew: its words, the measures whose cutoffs shaped it, and the caption's lines for it.
+    Under Observations: Nanowells that is the band's nanowell metric, one value a nanowell, and the cells' Channel and
+    Property are not in it (``observation_band``). A record that does not state its observations is read as cells."""
+    if params.get("observations") != "nanowells":
+        return measure_words(channel, metric), [(channel, metric)], []
+    words = str(params.get("nanowell_metric_label") or params.get("nanowell_metric") or "nanowells")
+    return words, [], ["Observations: nanowells", f"Measurement: {words}"]
+
+
+def _value_of(params: dict) -> str:
+    return "nanowell" if params.get("observations") == "nanowells" else "cell"
+
+
 def _band(params: dict) -> str:
     return "" if params.get("use_sem") is None else spread_label(params["use_sem"])
 
@@ -142,21 +156,22 @@ def _bars(params: dict, block: dict) -> Described:
                   if block.get(key)), "")
     when = _hours(params, block.get("timepoint_selections") or block.get("timepoint"))
     draws_band = not shown and block.get("bar_err_kind") != "none" and block.get("bar_show_mode") != "mean"
-    measure = measure_words(*_shared(params))
-    lines = [f"Timepoints: {when}"] if when else []
+    measure, measures, lines = _measured(params, *_shared(params))
+    if when:
+        lines.append(f"Timepoints: {when}")
     if shown:
-        lines.append(f"Drawn as: {shown}, one value per cell")
+        lines.append(f"Drawn as: {shown}, one value per {_value_of(params)}")
     if block.get("relative_to"):
         lines.append("Then relative to: one value of a sample variable")
     title = f"{measure}{f' at {when}' if when else ''} by {grouping(params)}{f', {shown}' if shown else ''}"
     band = spread_kind_label(str(block.get("bar_err_kind") or ""), bool(params.get("use_sem"))) \
         if draws_band and params.get("use_sem") is not None else ""
-    return Described(title, lines, [_shared(params)], True, band, bool(params.get("show_significance", True)))
+    return Described(title, lines, measures, True, band, bool(params.get("show_significance", True)))
 
 
 def _lines(params: dict, _block: dict) -> Described:
-    return Described(f"{measure_words(*_shared(params))} over time by {grouping(params)}", [], [_shared(params)], True,
-                     _band(params))
+    measure, measures, lines = _measured(params, *_shared(params))
+    return Described(f"{measure} over time by {grouping(params)}", lines, measures, True, _band(params))
 
 
 def _response(params: dict, block: dict) -> Described:
@@ -179,7 +194,10 @@ def _scatter(params: dict, block: dict) -> Described:
     axes = [(channel, METRIC_LABEL_TO_KEY.get(label, label)) for channel, label in axes]
     when = _hours(params, block.get(f"{prefix}tp_selections") or block.get("timepoint"))
     x, y = (measure_words(*axis) for axis in axes)
-    lines = [f"x: {x}", f"y: {y}", f"One dot is: {f'a {grouping(params)}' if per_group else 'a cell'}"]
+    if params.get("observations") == "nanowells":
+        axes = []
+        x, y = (*(str(word) for word in block.get("nw_axis_labels") or ()), "a nanowell metric", "a nanowell metric")[:2]
+    lines = [f"x: {x}", f"y: {y}", f"One dot is: {f'a {grouping(params)}' if per_group else f'a {_value_of(params)}'}"]
     return Described(f"{y} against {x}{f' at {when}' if when else ''}", lines + ([f"Timepoints: {when}"] if when else []),
                      axes, False, _band(params) if per_group else "")
 
@@ -188,18 +206,21 @@ def _distribution(params: dict, block: dict) -> Described:
     when = _hours(params, block.get("timepoint"))
     mode = str(block.get("mode") or "")
     logs = [axis for axis in "xy" if block.get(f"log_{axis}")]
-    lines = [f"Drawn as: {mode}, one value per cell"] if mode else []
+    measure, measures, lines = _measured(params, *_shared(params))
+    if mode:
+        lines.append(f"Drawn as: {mode}, one value per {_value_of(params)}")
     if when:
         lines.append(f"Timepoint: {when}")
     if logs:
         lines.append(f"Log scale: {' and '.join(logs)}")
-    return Described(f"Distribution of {measure_words(*_shared(params))}{f' at {when}' if when else ''} by {grouping(params)}",
-                     lines, [_shared(params)])
+    return Described(f"Distribution of {measure}{f' at {when}' if when else ''} by {grouping(params)}", lines, measures)
 
 
 def _heatmap(params: dict, block: dict) -> Described:
     when = _hours(params, block.get("tp_value"))
-    lines = [f"Timepoint: {when}"] if when else []
+    measure, measures, lines = _measured(params, *_shared(params))
+    if when:
+        lines.append(f"Timepoint: {when}")
     if block.get("active_layout_name"):
         lines.append(f"Layout: {block['active_layout_name']}")
     if block.get("log_scale"):
@@ -207,8 +228,7 @@ def _heatmap(params: dict, block: dict) -> Described:
     # The error bars' kind is one app-wide choice, stored with the Bar tab's settings (``plot_state.error_bar_settings``).
     kind = str(_block("Bar Plots", params).get("bar_err_kind") or "")
     band = spread_kind_label(kind, bool(params.get("use_sem"))) if block.get("show_error") and kind != "none" else ""
-    return Described(f"Heat map: {measure_words(*_shared(params))}{f' at {when}' if when else ''}", lines,
-                     [_shared(params)], False, band, samples=False)
+    return Described(f"Heat map: {measure}{f' at {when}' if when else ''}", lines, measures, False, band, samples=False)
 
 
 def _image_table(params: dict, block: dict) -> Described:

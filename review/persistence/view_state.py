@@ -404,16 +404,23 @@ def _restore_selected_wells(ctx, state: dict, failed: list[str]) -> None:
 
 
 def _restore_what_a_member_is(ctx, state: dict) -> None:
-    """What every plot reads and :func:`snapshot` does not hold: *Observations*, whether a group's wells are pooled and the
-    kind of error bar (which the Bar page's own block has, for its page). Only a record that states them has them applied: an
-    agent's saved plot (``features/agent/draw.py``), which must not take them from whatever the window shows."""
+    """The choices every plot reads and :func:`snapshot` does not hold: *Observations*, its nanowell *Metric*, whether a
+    group's wells are pooled and the kind of error bar (which the Bar page's own block has, for its page). Only a state
+    that says what they are has them applied: a saved plot's record (``saved_plots/collect.py``, ``features/agent/draw.py``), which must not take
+    them from whatever the window shows. A saved view says nothing about them."""
     plot = ctx.state.plot
-    if state.get("observations") in ("cells", "nanowells"):
-        plot.observations = state["observations"]
     if isinstance(state.get("pool_replicates"), bool):
         plot.bar_pool_replicates = state["pool_replicates"]
     if state.get("err_kind") in ("none", "sem", "sd", "ci95"):
         plot.bar_err_kind = state["err_kind"]
+    if state.get("nanowell_metric"):
+        plot.nanowell_metric = str(state["nanowell_metric"])
+    if state.get("observations") in ("cells", "nanowells"):
+        from review.core.observation_band import refresh_current
+
+        plot.observations = state["observations"]
+        # The page may already be the current one, so no page change shows its controls the choice.
+        refresh_current(ctx)
 
 
 def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:

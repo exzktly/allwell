@@ -94,6 +94,14 @@ REUSE_CONTRACTS = {
     # from another: only the CZI converter can widen a file to its folder, and
     # only the OME-TIFF one splits a flat frame axis or takes a clicked well
     # order.
+    # The loose images' resume. Exercised key by key in ``tests/test_import_loose_resume.py``.
+    "import_loose.resume": {
+        "source": "the folder: two plates can hold files of the same names",
+        "filename_schema": "which part of a name is the well decides which archive an image goes into",
+        "filename_sep": "where the names are cut, for the same reason",
+        "images": ("a digest of the place, size and time of every image that is packed. A folder's own time does not "
+                   "change when an image in it is replaced, and a well already packed would keep the old one"),
+    },
     "ome_import.resume_state": {
         "grid_rows": "the imaged block's height; a different one re-labels "
                      "every position after the first row",

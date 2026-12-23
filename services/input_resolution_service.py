@@ -389,10 +389,30 @@ def z_probe_sentence(probe: ZProbe | None) -> str:
     return text
 
 
+def unfinished_dataset_note(input_dir: Path | None) -> str:
+    """What to say of a dataset that a Datasets tool began to write and did not finish, or ``""``.
+
+    Every tool that writes a dataset keeps a ``.aw_<tool>_in_progress`` file in its folder from before the first well to
+    after the last. The archives that are there are whole, so nothing else on disk says that wells are missing.
+    """
+    root = Path(input_dir).parent if input_dir is not None and Path(input_dir).name.lower() == "in" else None
+    if root is None or not any(root.glob(".aw_*_in_progress")):
+        return ""
+    return ("The tool in Datasets that was writing this dataset has not finished, so some wells may be missing. Start it "
+            "again there with the same settings to finish it.")
+
+
 def layout_readout(plan: InputPlan, probe: ZProbe | None) -> str:
-    """The whole line under Analyze's input field: the plan's message, then the Z sentence for a runnable plan."""
-    sentence = z_probe_sentence(probe) if plan.runnable else ""
-    return f"{plan.message} {sentence}" if sentence else plan.message
+    """The whole line under Analyze's input field: the plan's message, then, for a runnable plan, whether the dataset is
+    unfinished and the Z sentence."""
+    if not plan.runnable:
+        return plan.message
+    message = plan.message
+    note = unfinished_dataset_note(plan.input_dir)
+    if note:
+        message = f"{message if message.endswith('.') else message + '.'} {note}"
+    sentence = z_probe_sentence(probe)
+    return f"{message} {sentence}" if sentence else message
 
 
 def _unreadable_plan(folder: Path, exc: OSError) -> InputPlan:

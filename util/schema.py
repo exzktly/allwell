@@ -51,6 +51,15 @@ def parse_schema(schema_str: str) -> list[str]:
     ]
 
 
+def unknown_words(schema_str: str) -> list[str]:
+    """The words of *schema_str* that :func:`parse_schema` takes for ``"ignore"`` because they name no field.
+
+    A saved schema with a word of a later version must load, so parsing does not refuse one. A misspelt word loads the
+    same way, and the part it stood for is then not read: this is for a form to say so. Empty words are not in it.
+    """
+    return [word for word in schema_str.strip().split(":") if word and word not in SCHEMA_FIELDS]
+
+
 #: The fields the analysis pipeline cannot run without. ``channel`` says which
 #: measurement a file holds, ``well`` which plate position it came from.
 PIPELINE_REQUIRED_FIELDS = ("channel", "well")

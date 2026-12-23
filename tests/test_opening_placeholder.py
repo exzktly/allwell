@@ -82,7 +82,7 @@ def test_a_placeholder_without_controls_is_unchanged_by_busy(qtbot):
 # ── the shared refresher ────────────────────────────────────────────────────
 
 def _window(qtbot, *, wells=None):
-    dataset = SimpleNamespace(well_paths=dict(wells or {}), opening=None)
+    dataset = SimpleNamespace(well_paths=dict(wells or {}), opening=None, window_record=None)
     win = SimpleNamespace(
         _app_state=SimpleNamespace(dataset=dataset,
                                    plot=SimpleNamespace(held_for="")),

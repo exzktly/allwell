@@ -1355,6 +1355,7 @@ def _features() -> list[FeatureDescriptor]:
                       # What an AI agent asks of nanowells; a build without the page does not offer it.
                       "agent.draw_nanowells": lambda: _import_attr("review.features.nanowell._agent_draw", "draw_nanowells"),
                       "agent.test_nanowells": lambda: _import_attr("review.features.nanowell._agent_rare", "rare_responders"),
+                      "agent.nanowell_image": lambda: _import_attr("review.features.nanowell._agent_crop", "nanowell_image"),
                       "nanowell.test_design": lambda: _import_attr("review.features.nanowell.rare_reach_compute", "design"),
                       "nanowell.follow_qc_params": _svc_nanowell_follow_qc_params,
                       "observations.nanowell": _svc_nanowell_observations,
@@ -1469,6 +1470,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.list_settings": lambda: _import_attr("review.features.agent.list_settings", "list_settings"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
+            "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
             "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
             "agent.save_plot": lambda: _import_attr("review.features.agent.save_plot", "save_plot"),

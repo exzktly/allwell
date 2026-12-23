@@ -191,6 +191,7 @@ UI_LANE_FILES: dict[str, str] = {
 #: ``tests/test_the_fast_lane_stays_fast.py`` holds every entry to a real file
 #: and the CI workflow to running this lane.
 NANOWELL_E2E_FILES = {
+    "test_agent_workflow.py": "an agent's whole session, CZI files to the PDF, through a real MCP client, server and worker and a run on the stand-in Slurm cluster; 130 s, and skipped without ALLWELL_AGENT_PYTHON",
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
     "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks, and a run under One plane through the task that watches its opens, its tile cache and its thread sizing; about 80 s",
     "test_zstack_nanowell_volume_run.py": "a Whole volume run on rendered seven-plane stacks with known answers, end to end through process_microscopy.main: counts per nanowell (a cell over three planes, a stacked pair, a seam cell, a leaning cell), integrated fluorescence, volumes and Z centres, confluence and focus on the locating plane, the 2-D path unchanged, and the linked and 3d methods told apart by a stand-in engine that labels each as its real one does (two more runs, plus one with no Z step that falls back to linked); about 80 s",
@@ -303,7 +304,11 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_dataset_carry.py": "Subset and Merge Plates carry a dataset's nanowell tables (tracker P10b, P10c), driven …",
     "test_nanowell_dataset_tools.py": "Subset, Merge Plates and Concatenate refuse nanowell results they cannot carry, by name; …",
     "test_agent_nanowell_saves.py": "What saving an AI agent's nanowell figure keeps: the whole picture and what was drawn",
+    "test_agent_nanowell_image.py": "The picture of a nanowell an AI agent asks for by its address, checked pixel by pixel",
     "test_agent_nanowells.py": "The nanowell figure and Rare responders test an AI agent asks for, and how many wells it takes",
+    "test_a_saved_plot_keeps_its_observations.py": "Replaying a saved plot of nanowells or cells, whatever Observations is set to by then",
+    "test_a_saved_beeswarm_is_read_on_white.py": "The saved Nanowells beeswarm: its heading and medians in dark ink, the hours alone in its heading",
+    "test_nanowell_rare_says_what_these_wells_can_show.py": "The Rare responders figure: doses in order, too few wells said as that, room for the HC curves",
     "test_nanowell_default_subset.py": "The Subset a nanowell dataset opens with (ring ≤21, starting cells ≥6), and who keeps their own …",
     "test_nanowell_display_range.py": "The Nanowells page's **Display range**: a *min* / *max* / **Auto** brightness window for …",
     "test_nanowell_values_row.py": "the Display page's Cohort, Baseline and Smoothing lines, and its one Display range row",

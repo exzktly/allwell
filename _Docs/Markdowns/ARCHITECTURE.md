@@ -1811,7 +1811,7 @@ allwell/
 │                                  one JSON line per request (Saved Plots → *The agent worker*)
 ├── all_well_launcher.py         ← the module PyInstaller boots + the --run-pipeline / --run-zipper
 │                                  / --run-bootstrap / --run-report / --run-nanowell-preview / --run-identity
-│                                  / --run-square-calibration dispatch. A helper the *app* spawns is not an entry
+│                                  / --run-square-calibration / --run-agent-worker / --run-agent-job dispatch. A helper the *app* spawns is not an entry
 │                                  point in this sense and does not belong here — it lives in the package
 │                                  whose work it does (see pipeline/well_plate_zipper.py below)
 │
@@ -1830,10 +1830,13 @@ allwell/
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
 │   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
+│   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
-│                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
+│                                  (requirements-agent.txt): tools, allowed folders, worker supervision, finding the
+│                                  installed app (§6c)
+│   └── mcpb/                   ← what scripts/build_mcpb.py adds to it for Claude Desktop's extension (§6c)
 ├── analyze/                     ← Analyze pane: the form, the run controls, the live log.
 │   │                              Every module but `remote_dialog`, `well_scope` and `slurm_job_view` is a mixin of the one
 │   │                              `AnalyzeTab`; the split answers the line budgets in
@@ -1930,6 +1933,10 @@ allwell/
 │                                  a sentence per case, Copy / Save the record as JSON
 ├── datasets/                    ← Datasets pane: the page-rail shell + the dataset tools —
 │   │                              Qt-free compute/apply beneath their feature views (§6b)
+│   ├── agent_conversion.py     ← the converters planned and started by an AI agent (§6c): which one a
+│   │                              source is for; each tool's half is its own agent_conversion.py
+│   ├── agent_change.py         ← Concatenate, Subset, Merge plates and Repair planned and started by an AI
+│   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py
 │   ├── tab.py                  ← the pane itself — DatasetsTab, and the _FEATURES roster
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
@@ -1940,7 +1947,9 @@ allwell/
 │   │                              raw_dataset (an in-only dataset, for Concatenate and Subset),
 │   │                              pending_inputs (an input a queued job has still to write),
 │   │                              watched_source (which file a converter handed a watched
-│   │                              folder reads)
+│   │                              folder reads), agent_conversion and agent_change (what
+│   │                              every conversion, and every other work on datasets, that
+│   │                              an AI agent asks for has in common)
 │   ├── concatenate/            ← Concatenate datasets (compute/apply/in_place/worker/view/controller/dashboard)
 │   ├── merge_plates/           ← Merge two plates into one, remapping wells
 │   ├── subset/                 ← Subset / Split a dataset by well, FOV or timepoint (and, for an
@@ -1962,8 +1971,7 @@ allwell/
 │   ├── ome_import/             ← Convert OME-TIFF (de-interleave a packed OME-TIFF → dataset folder)
 │   ├── czi_import/             ← Convert CZI (a Zeiss .czi plate scan, or a folder of
 │   │                              per-scene ones → dataset folder; wells read from the
-│   │                              files' scene names, grid as fallback). agent_conversion.py: the same
-│   │                              conversion planned and started by an AI agent (§6c)
+│   │                              files' scene names, grid as fallback)
 │   └── nd2_import/             ← Convert ND2 (a Nikon .nd2 plate scan → dataset
 │                                  folder; wells read from the stage positions' own
 │                                  names, grid as fallback). Always one file — Nikon
@@ -2529,6 +2537,8 @@ review/
 │   ├── side_views_figure.py          ← the side-views matplotlib figure: XY, YZ beside it, XZ under it (Qt-free, so the Segmentation page, a film and Batch Export all draw it); its `fitted_height` / `xy_width` / `render_rgba` serve a surface sized by its width that is not a matplotlib canvas (the film's label)
 │   ├── side_views_canvas.py          ← `hold_readable`: the floor a scrolling side-views canvas (Segmentation, the Playground) is held at, `side_views_figure.readable_height` of the figure's inputs, so a screen too short for the figure scrolls to the strips instead of drawing the XY image a ninth of its width
 │   ├── side_views_load.py            ← `StackReader`: the one reader of a side-views surface's planes (Segmentation, the Playground, the film): off the GUI thread, one read under way and one waiting, only the newest request lands, a cleared job stops and the next waits for it, failures remembered; and `weakly`, how the Segmentation page's and the Playground's side-views callbacks hold their context
+│   ├── window_close.py              ← `save_before_close`: what a window with Review in it saves as it closes,
+│   │                                    shared by the app's window and the standalone viewer's
 │   ├── page_follow.py                ← `follow_timer` / `FOLLOW_MS`: the timer a view that shows something read at the Image Browser page's settings (the cell inspector card, the 3-D view window) compares them on while shown, at one shared interval
 │   ├── bus_wiring.py, redraw_coordinator.py, selection_coordinator.py,
 │   │   scope_registry.py, projector_registry.py
@@ -2627,6 +2637,8 @@ review/
 ├── features/                      ← one package per UI feature
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
+│   │                 field_image.py ← ``agent.field_image``: a field's image with its cells' outlines
+│   │                 _field_picture.py ← that picture's pixels (numpy and Pillow only)
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
@@ -2788,7 +2800,7 @@ review/
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
-│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_keep.py ← an AI agent's
+│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py ← an AI agent's
 │   │                 nanowell figure and Rare responders test
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
@@ -2933,7 +2945,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -4869,6 +4881,17 @@ than the file, so the user's groups came back on screen while the last replayed
 record's sat in `pipeline_info.json` until some later edit happened to overwrite
 them.
 
+**What one value of the figure stands for is stated in every record** (`saved_plots.collect.what_a_value_is`): whether a
+group's wells are pooled (`params["pool_replicates"]`), and on a leaf that offers nanowells what *Observations* was in
+effect (`params["observations"]`) and which nanowell metric was drawn (`params["nanowell_metric"]`, with its label for the
+caption). `view_state.snapshot` leaves these out on purpose, because a saved view says nothing about them; every plot
+reads them, so a record without them would be redrawn with whatever the window is set to by then. The Scatter page keeps
+its two axes' nanowell metrics in its own block (`scatter/view_state_io._NANOWELL_KEYS`).
+`view_state._restore_what_a_member_is` applies what a record states and nothing else. A record that states no
+observations is drawn with the current choice, and `controller.unrecorded_observations_sentence` says so on the status
+line and under the figure in the report. `_LiveState` carries the same three choices, the count cutoffs and the drawn
+gates, so an export puts the user's own back. `tests/test_a_saved_plot_keeps_its_observations.py` holds it, page by page.
+
 Two other ways that restore can look like it did nothing. A tab that renders on
 demand rather than on every state change comes back with its controls restored
 and its picture untouched — that is the Image Table, which does not regenerate
@@ -5110,7 +5133,11 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   with the exception's type and message, its traceback goes to standard error, and the worker goes on.
 - **The streams.** `claim_streams` keeps the real input and output for the protocol before the app is imported, points
   descriptor 1 at standard error and descriptor 0 at nothing: a print from Python or C++ cannot land in a reply, and a
-  program the app starts cannot swallow a request.
+  program the app starts cannot swallow a request. It works on the descriptors, because a windowed build on Windows has no
+  `sys.stdin` or `sys.stdout` though the client's pipes are there; Python's streams are then rebuilt
+  (`util.frozen_io.ensure_std_streams`), and Windows' own standard handles are pointed the same way (`_tell_windows`),
+  because those are what a program started there inherits. Started with no input or output it says what it is and exits with 2.
+- **In the packaged app** the worker is `AllWell --run-agent-worker` (§6.3).
 - **Finishing a load.** The loop blocks on its input, so Qt's event loop does not run between requests, and
   `_load_path` returns while a gating pass it started is still on its thread: the rows are ungated and every plot is held
   (`core/plot_hold.py`) until that thread's last signal is delivered. `settle` (`review/core/headless_session.py`) runs the event loop until
@@ -5120,7 +5147,8 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
 - **Nothing is written but what a request asks to save.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
   another dataset has opened; during an open both are held, because the load saves the outgoing dataset's view. Pending
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
-  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added. `save_groups`,
+  load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
+  (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
   `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below).
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
@@ -5136,7 +5164,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   `ALLWELL_DESKTOP`, so that the CZI scan cache goes there as well and not where a remote host keeps its own.
 
 `agent.describe` (`review/features/agent/describe.py`) answers `open_dataset` and `describe_dataset` from the loaded
-state: wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
+state: `path`, the folder a person names (`dataset_name.dataset_folder`), and `results`, the one the tables are in; wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
 quality filters, ON cutoffs (each saying whether it is All-Well's default), the replicate unit, saved plots, and for a
 nanowell run its saved subsets, the active one and the Baseline. What there is none of is answered as an empty list, and
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
@@ -5192,7 +5220,9 @@ units, amounts, dates, words for a control.
 - **Asked or said, never guessed in silence.** Refused, naming the cells: two values for one well, `1,000` among numbers
   (`decimal_mark` answers it), `A5-B8`, two columns of wells, a decimal comma cut in two by a comma delimiter. Settled by
   a rule and said in `notes`: a variable the file does not name, a bare number beside ones with a unit, amounts mixed with
-  names or in several units (both read as text, so there is no number scale to be wrong).
+  names or in several units (both read as text, so there is no number scale to be wrong). A title above a sheet's only grid
+  can be the plate's and not the variable's: when the sheet has another meaningful name, the title is used, and a note
+  names both and asks. `rename` gives a variable the name the person says, and ends the note.
 
 `agent.read_plate_map` (`features/agent/plate_map.py`) puts this in an answer and lists the wells only the map or only the
 open dataset has; with no dataset open, `dataset` is `null` and a sentence says that nothing was compared. `proposal` is
@@ -5346,9 +5376,13 @@ value. The app moves a well out of its old group when it joins another; here tha
 it would change a group nobody named. A map's wells that the dataset lacks are left out of its groups and listed, and
 stay in its variables.
 `before` and `after` are both parts as the file holds them (`agent.protocol.SavedDefinitions`), and `before` passed back
-as `restore` gives the same bytes. The person's line order, fold-change control and other settings of `persistence.json`
-name groups by name and are not changed: `still_named_elsewhere` lists those left with a name no group has. After the write the
-app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
+as `restore` gives the same bytes. The person's settings in `persistence.json` name groups by name, so a rename is
+followed there: `persistence/member_names.after_a_group_rename` rewrites the line order, the saved view's line order, bar
+order and fold-change control (the control map's keys and values both), the Nanowells page's control and the export
+groups' members, all of one request's renames at once so that two groups can swap. A name that is also a value of the
+variable the plots are grouped by is left alone, because there the setting means that value's member. `renamed_in_settings`
+lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
+with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
 **`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
@@ -5359,8 +5393,8 @@ kinds `draw_plot` draws pass. What a record of the person's does not state is st
 - `thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
   it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
   next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
-- `params["observations"]`, `params["pool_replicates"]` and `params["err_kind"]`, which every plot reads and no view snapshot
-  holds for it (`view_state._restore_what_a_member_is`).
+- `params["err_kind"]`, the kind of error bar, which every plot reads and only the Bar page's own block holds
+  (`view_state._restore_what_a_member_is`).
 - the Heat Map block's `aggregation`, which the page keeps for the session only (`heatmap/view_state_io.apply_heatmap`).
 
 The description (`SavedPlot.summary`) is written by `_figures.caption` from what was read off the figure, with the settings the request gave, not by
@@ -5388,7 +5422,8 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   (`tests/test_open_datasets.py`). It is `None` in the worker, the headless report and a bare `ReviewApp`.
 - **When.** `load_controller._announce_opening` records the incoming dataset before anything of it is read, beside the
   outgoing one, which the load still saves. After the load it is whatever is then open. The order matters: a save that sees
-  no window is one the window has yet to read. `closeEvent` removes the record after everything that could write has
+  no window is one the window has yet to read. `closeEvent`, of the app's window and of the standalone viewer's
+  (`review.runtime_app._OwnWindow`), removes the record after everything that could write has
   stopped. What remains is the moment between a save's check and its write.
 - **A record that cannot be written** is logged at WARNING and stops nothing.
 - **The worker reads the person's records**, not a folder of its own: `use_own_state_folder` passes the place on in
@@ -5396,9 +5431,10 @@ spelling and the root against its `out/` are one dataset; where one of them is n
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
 that means or what could not be seen. `save_groups`, `save_plot` and `remove_saved_plot` are refused, right before the
-write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion` and
-`start_conversion` add a warning, which the approval shows as a note, and go on, as the app lets a person run on the
-dataset they have open. It is no part of a plan's id, so closing the window does not void a plan.
+write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
+`start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
+app lets a person run on the dataset they have open. A repair is the exception: it is planned with the warning and refused
+at its start and in its job, because the window saves its own copy of the files a repair writes. It is no part of a plan's id, so closing the window does not void a plan.
 
 **Not seen:** a window on another computer or of another user, one whose record failed, and one started with another
 `ALLWELL_STATE_DIR` than the server. A home folder shared by several computers brings their records together, but a process
@@ -5407,11 +5443,52 @@ of another computer cannot be looked for, so those do not count.
 `tests/test_open_datasets.py` holds the records and the load; `tests/test_agent_beside_a_window_app.py` (slow lane) runs the
 real window (`tests/_app_window.py`) beside the real worker.
 
+#### A field's image for an agent (`features/agent/field_image.py`)
+
+`agent.field_image(ctx, FieldImage)` answers with a PNG of one field in one channel, the outlines of its cells over it,
+and `drawn`. It reads through the functions the Segmentation page draws with (`frame_load`, the renderer's
+`_decode_frame`, `volume_view.decode_mask`, `volume_mask`, `collect.review_build_exclusion_reasons`), into a file cache of
+the request's own, so the page's channel, plane and brightness window stay where they were. The slow test compares
+the picture with the page's own pixels.
+
+- **Which image.** The run's saved, corrected one, or the raw one where `stage` says so or none was saved, which a note
+  states. The page's third stage, flat-field corrected without background removal, is not offered: its estimate is made from
+  what the page has loaded. The window is the image's own lowest and highest value, as the page opens it, unless
+  `window_low` or `window_high` is given; `drawn.window` also holds the median and the 99.5th percentile, and a note says
+  so when a few bright pixels leave the rest dark.
+- **Which cells.** Red is a cell the dataset counts, turquoise one its own gates and quality filters leave out, yellow an
+  outline with no row in the table. `outlines.table` counts the measured cells, `outlines.drawn` those in the picture, and
+  the cells that only one of the table and the label map holds are named. An ON cutoff leaves no cell out, so it changes
+  nothing here. Saved corrections of a tracked dataset are applied to the label map, and a note says so.
+- **What is refused.** An unknown name, with those there are; a missing or damaged image or label map, with the file or
+  the folders searched; a label map of another size; a ratio or shape measurement, which has no image. A missing label map is
+  never answered with a bare picture: the refusal says to ask with `outlines=false`.
+- **Z stacks.** Without `plane` or `projection` the picture is the image as measured, or a whole volume's middle measured
+  plane. `plane` is the number the app shows, which in a cut file is the acquisition's. A plane that was not measured has
+  no outlines and says why; a projection, or a plane of a projected run, has dashed ones, as on the page. Outside a
+  whole-volume run both are read from the raw stack.
+- **Nanowell runs.** One tile, its cells as dots and its nanowells as rings. `nanowells_shown` names the nanowells measured
+  on the tile by their `q` and `r`, with where each one's middle is in the picture, also when `outlines` is off
+  (`segmentation.nanowell_overlay`'s `addresses`). One that lies on two tiles is named on the one that owns it. The
+  stitched montage is not offered.
+- **Time.** `timepoint_h` is the time in the file's name, as for every agent question; `corrected_time` gives what the
+  app's figures print where the dataset corrects it.
+
+The picture is made at its final size (`_field_picture.py`). The gray image is averaged down, but an outline pixel is kept
+wherever one falls inside a picture pixel, so a one-pixel outline survives at any `max_px`. A small image is enlarged by a
+whole number.
+
+`tests/test_agent_field_image.py` holds each of these on `tests/fixtures/field_image_dataset.py`, whose wells, fields,
+times and channels all differ; `test_agent_field_image_app.py` (slow lane) goes through the worker, beside the page.
+
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
 `agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
 group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
-NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. `nanowell_test_design` answers from
+NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. The test counts nanowells
+past the cutoff in one direction, which the request must name: there is no default, `direction_is` in the answer states
+which was tested and that the other was not, and `nanowell_test_design` lists the direction under `needs_an_answer`.
+`nanowell_test_design` answers from
 the numbers of wells alone whether that verdict could be "detected" (`rare_reach_compute`); it needs no dataset, so
 `allwell_agent.METHODS_HERE` holds it as a function, which asks the `nanowell.test_design` service. The modules are in the
 Nanowells package, whose internals they use throughout, and their services are on its descriptor, so a build without the page
@@ -5446,11 +5523,45 @@ with the kept nanowells' own. A group with nothing to show is refused; a well wi
 which the MCP server sends as further images), cut only between tests and above a row of comparisons (`_segments`, from the
 gids `_rare_render` gives its blocks and captions). `drawn["pictures"]` says what each shows.
 
+**The nanowells past the cutoff are named.** Each treatment's `nanowells_past_cutoff` has the address, value, starting cells
+and tile of every nanowell its `by_well` counts, the treatment's before the control's and the furthest past first. They are
+taken from the values the test itself kept, each well against the cutoff it was counted by (a control well's is that of the
+other control wells, which `by_well` gives), and a well whose list is not as long as its count refuses the answer. The list
+is bounded (`MAX_LISTED`), with the whole number beside it.
+
 **Both figures can be saved** (`_agent_keep.keep_figure`): the answer's `figure_id` is what `save_plot` takes. The figure is
 kept whole, at 300 dpi and as a vector with its text as text, and filed as its picture (`panel_only`), since the page's own
 record holds neither the request's groups nor two sets of rules at once and so could not draw it again. The PDF report cuts
 the test's figure between its sections, as it does the page's. The description is written from `drawn`: the verdicts, the
 groups and wells, how many nanowells were used, the rules, and hours with the time correction beside them.
+
+#### One nanowell's image for an agent (`features/nanowell/_agent_crop.py`)
+
+`agent.nanowell_image(ctx, NanowellImage)` answers with one picture of up to 8 nanowells, asked for by well, `q` and `r`,
+in the phase image or one fluorescence channel, at named timepoints or at all of them, and with `drawn`. It is a method of
+its own rather than an address given to `field_image`: whoever has an address does not know the field, half of
+`field_image`'s arguments (stage, plane, outlines of a label map) mean nothing for a crop, and what is stated here
+belongs to a nanowell through time.
+
+- **Which pixels.** `image_compute.crops_for_sites`, the page's own, cuts each crop from the tile that owns the nanowell. A
+  crop at a tile's edge is short on that side; `Crop.rim` says where its nanowell is in it, so the panel is laid out as the
+  whole square with the missing side blank and the rim drawn through it, and `cut_off_at` names the sides. `on_a_seam` is the
+  site table's `fused`: the count was then made on joined tiles, and the picture shows the one that holds most of it.
+- **One window.** `renderer.crop_scale`, the page's rule: the 1st to the 99th percentile of all panels together, or
+  `window_low` and `window_high`. Phase crops cut from the run's 8-bit montage, where the input image is missing, keep a
+  window of their own, and the answer says that they do not compare.
+- **Marks.** The rim, and the nanowell's own cells: outlined where the run kept outlines, else dots, in `field_image`'s
+  colors. The page drops the dots of cells that Cell Gating leaves out; here they are drawn as excluded, with why. At a
+  timepoint where the nanowell has no count (a rim out of focus, for one) none of its cells is counted, so all are excluded.
+- **The rules decide nothing about the picture.** A nanowell that fails them is shown, and `rules` says for the base rules,
+  the dataset's and the request's whether it passes, what it fails and what has no value (`_agent_data.judged`,
+  `judgement`).
+- **What is refused.** An address the well does not have, a well none of whose nanowells has an address, a named timepoint
+  at which one has no picture, a nanowell with no picture at any. In a strip of every timepoint, one without a picture
+  keeps its place, empty, captioned and with the reason in `why_no_picture`. Nothing is drawn in place of what was asked.
+
+`tests/test_agent_nanowell_image.py` compares the panels pixel by pixel with `tests/fixtures/nanowell_address_dataset.py`,
+in which every nanowell has its own brightness in each channel, well, tile and timepoint.
 
 #### The saved plots as a PDF, for an agent (`features/agent/export_report.py`)
 
@@ -5522,7 +5633,7 @@ title. `SavedPlot.from_dict` reads both again for a record stored under its tab'
 `Tab: `, so records of earlier versions are described the same way in the gallery, on Home, in the PDF and in the deck. A
 person's title, and a caption written for one figure, are kept.
 
-**PowerPoint (`_deck.py`)** is one *slide* per plot, and the figure on it is not
+**PowerPoint (`_deck.py`)** is one *slide* per plot (several for a figure too tall for one), and the figure on it is not
 a picture — it is PowerPoint shapes. A bar arrives as a rectangle whose fill
 PowerPoint can change, an axis label as a text box that can be retyped, a marker
 as a curve. The whole figure sits in one `grpSp` group, so it moves and scales as
@@ -5530,15 +5641,25 @@ a unit while a double-click still reaches the shapes inside it. That is the poin
 of the format: restyling a figure for a talk or a thesis stops requiring a
 round-trip through All-Well or Illustrator.
 
-Four modules, in the order the data moves through them:
+Six modules, in the order the data moves through them:
 
 | Module | Does |
 | --- | --- |
 | `_svg_shapes.py` | Reads a Matplotlib SVG into a flat, ordered list of `PathShape` / `TextShape` / `ImageShape` in absolute user-space points. Applies the transform stack, inherits styles down the tree, expands `<use>` references into real geometry, splits mathtext back into positioned runs, and clips to rectangular `<clipPath>`s. Not a general SVG reader — it handles the subset Matplotlib emits and records anything else in `Drawing.unsupported`. |
 | `_drawingml.py` | Turns those shapes into DrawingML. The only module that knows about EMUs (12,700 per point) and hundredths-of-a-point font sizes. `Placement.fit` letterboxes a figure into a target box on the slide. |
 | `_pptx.py` | Writes the Open Packaging container — the zip of XML parts, their relationships, one slide master, one blank layout, one theme. No `python-pptx`: the parts a deck of plain slides needs are small and fixed, so the export adds nothing to the runtime stack. |
+| `_slide_parts.py` | Cuts a figure too tall for one slide into the parts its slides show. |
 | `_align.py` | Turns the recorded plotting areas of a whole gallery into the one anchor box every slide places its figure's axes in. Pure arithmetic. |
 | `_deck.py` | Lays out the slide (title, source-tab badge, timestamp, parameter column) and decides how each plot reaches it. |
+
+**A figure too tall for a slide continues over several (`_slide_parts.py`).** The Rare responders figure is two to three
+times as high as it is wide, and fitted whole to one slide its text came out under 2 points. When cutting it prints it at
+least `MIN_GAIN` (1.5) times larger, `_place_continued` gives each part a slide of its own, titled *(2 of 4)*, all at one
+scale. The cuts are the PDF's (`_pages.plan`), read off the saved picture where it is empty from edge to edge, and
+applied to the capture's shapes: a section's frame, its tint and the page's ground are clipped at the cut, everything
+else lies on one side of it. A capture whose proportions are not the picture's is not cut; the picture's own parts are
+placed and the slide says so. Such a figure takes no part in the anchor box below. A figure with nowhere to cut stays on
+one slide (`tests/test_a_tall_figure_continues_over_slides.py`).
 
 **Vector capture is taken at save time, not at export time.** A gallery record
 holds parameters and a PNG, never a figure, so nothing downstream can reconstruct
@@ -7420,6 +7541,12 @@ The most control-dense tab in Review, and the one whose layout carries the most
 meaning, because it composes four gating layers that are easy to confuse. It is
 laid out as the two questions it answers, in the order the app applies them:
 
+The fields outlive a dataset, and committing any one of them reads all of them back (`_cell_gating_sync_gate_state`). So
+whatever fills them writes every field, a channel with no saved cutoff with the value it starts at
+(`_load_threshold_edits`, `cell_gating_apply_persisted_state`), and a load that finds no gating block still writes them
+(`persistence/cell_gating.load_from_pipeline_info`). A field left alone would hold the previous dataset's cutoff, and the
+next commit would put it into this one's file (`tests/test_cell_gating_fields_follow_the_dataset.py`).
+
 1. **Cell inclusion**, glossed by its hint as *which cells count at all*. The QC
    debris gate leads, labelled *always applied*: it composes with everything
    below and is not one of the alternatives. Then a radio pair for the source of
@@ -7454,10 +7581,13 @@ laid out as the two questions it answers, in the order the app applies them:
    problem — focus moves only after the close has drained the save queue — so
    the builder stamps `ctx.runtime.qc.commit_pending_cb`, which
    `ui_helpers.commit_pending_qc_bounds` calls from
-   `allwell._save_review_before_close` before `flush_all`, putting the typed
+   `core.window_close.save_before_close` before `flush_all`, putting the typed
    bound into state and queuing its save without a recompute or redraw
    (`tests/test_qc_bounds_apply_once.py`, which clicks a `NoFocus` tool button
-   and drives the close sequence).
+   and drives the close sequence). Both windows that can hold Review call it from their
+   `closeEvent`: the app's through `allwell._save_review_before_close`, and the standalone
+   viewer's (`python -m review.runtime_app`), which then tears the pane down
+   (`tests/test_the_standalone_viewer_saves_on_close.py`).
 
    Under the QC controls, also *always applied*, sits the **Fields of view**
    picker (`cell_gating/fov_view.py`, widgets only): a button naming what is
@@ -8046,7 +8176,9 @@ did not (`tests/test_a_capture_keeps_the_font_sizes.py`).
 `plot_style.follows_theme(artist, muted=…)` is the tag (`_aw_theme_ink`, defined
 in `widgets/plot_card.py` because the repaint that honours it is
 `setPlotTheme`'s), and `repaint_theme_ink` applies it over each axes and over the
-figure — a footnote written with `fig.text` belongs to no axes. Data colours are
+figure — a footnote written with `fig.text` belongs to no axes. A title set to the left or the right of an axes is an
+artist of its own, outside `ax.texts`, and is repainted too; so are a tagged line's markers where they were set outright
+in the outgoing ink, as the style pass sets them (`tests/test_a_saved_beeswarm_is_read_on_white.py`). Data colours are
 never tagged: repainting one would substitute the theme's ink for a value the
 plot is using to mean something, which is why the rule is an opt-in tag rather
 than a match on the outgoing colour. It is the mirror of `_aw_no_style_override`
@@ -8080,7 +8212,7 @@ Per-feature controllers / renderers (under `review/features/`):
 | `features/barplot/_per_cell_mode.py` | **The Bar tab's per-cell display mode, read and written in one place.** `BarPlotState` keeps the mode as three exclusive flags (`swarm`, `violin`, `histogram`; all off is Bars) — the shape saved views have always had. `per_cell_mode(bar)` is the one reading (histogram before violin before beeswarm, for a damaged state with two on), and every site that asks which mode is on asks it: the renderer's dispatch in `draw_per_cell_bar_mode`, `_per_cell_mode_name` (the declines, which name `Display ▾ Show: <mode>`), `_class_ratio_has_no_cells`, and `cell_scope_compute`'s overlay note. `set_per_cell_mode` is the one writer, behind the Display popover's **Show** selector (`_bar_show_seg`: Bars / Beeswarm / Violin / Histogram) and the old `controller.toggle_swarm` / `toggle_violin`; `sync_controls` puts the selector, the violin's **Smooth** slider (usable only under Violin) and the **Bins** box (`_hist_bins_spin`, `BarPlotState.hist_bins`, usable only under Histogram) back on the state, and `refresh_bar_layout_btn_state` calls it from every redraw, so a restored view, a reset or a toggle all leave the popover telling the truth. The renderer imports this module, so its writers take `redraw_bars` as an argument rather than importing it. `tests/test_bar_histogram_in_the_tab.py` drives the real selector and box. |
 | `features/distribution/_pooled.py` | **The Distribution tab over a selection larger than it draws.** `collect_distribution` returns `None` — the whole-selection path, unchanged — while the selection's rows (`cell_pool.cells_upper_bound`) fit under `DIST_MAX_VALUES` (200,000). Above it, it walks `plot_group_well_lists` well by well, reads each narrowly, filters it with the same `_all_fluor_values_filtered`, pools the values, and returns the groups with a proportional sample as their drawn values plus an `ExactStats` per group: the count, the range, the median and a histogram over every value. The renderers (`controller._render_overlay` / `_render_faceted_histograms`, given `exact=`) state those instead of what the sample would give: the legend, facet and title counts, the range the shared bin edges and KDE grid span, the histogram bars (drawn as weights on the bin left edges, which matplotlib turns into the same density), and the violin's median line, extrema caps and the bar between them (`_state_every_value`, which also widens the axes' data limits to every value's range, since moving a segment does not and a heavy tail's true maximum would otherwise sit above the figure); the KDE, the CDF and the violin body are drawn from the sample, which `_note_sampled` says on the figure. The bin edges and the KDE grid share one span rule (`controller._axis_span`): on a logarithmic x axis the span is the positive values', log-spaced, and `_note_non_positive` writes on the figure how many values are at or below zero and so not on that axis (`non_positive_count`, counted over every value through `ExactStats.hist` when the groups are a sample); the per-group modes put the value on y and carry no such note. Group colours come from `data_loading.plot_group_color`, the function `iter_plot_groups` now uses too. The CSV export keeps every value. `tests/test_distribution_draws_a_stated_sample.py` holds it to the whole-selection path on rendered artists (bars, title, legend, median segments), and `test_distribution_tab_draws_a_stated_sample.py` drives the real tab. |
 | `features/scatter/{_cells,_pooled}.py` | **The per-cell scatter over a selection larger than it draws.** `_cells.well_cloud` is the one definition of a scatter cell — inclusion without the gate layer, the selected timepoints by the tolerant match, a finite area, finite x and y, the per-axis fluor gate where `metric_registry.fluor_floor_judges_column` says the floor judges the axis (the floor is on — 0.0 is off, never "above zero" — and the axis is the channel's mean intensity, the column a floor is defined on; a cell failing a floor is out of `Included` whichever metric is drawn), and the tab's gate filter with its pre-gate population kept for the percentages — shared by `collect.collect_scatter_data` and the pooled path so a large selection samples from exactly the cells a small one draws. `collect_scatter_data(max_points=...)`: the tab passes `_pooled.SCATTER_MAX_POINTS` (100,000); every export passes nothing and keeps every cell. When the selection's row count (`cell_pool.cells_upper_bound`, from the per-well summaries) exceeds the cap, `_pooled.collect_scatter_pooled` reads each well narrowly, filters it with `well_cloud`, pools the drawn cells (and, with a gate filter on, the pre-gate population) in a `data/cell_pool.CellPool`, and draws a proportional sample whose points each keep their well, file, nucleus and row, so a click opens the right cell. The groups come from `collect.scatter_groups`, the same sets, colours and labels the whole-selection path builds. Each group then carries `n_total` / `n_drawn` and a `PooledPopulation`, which `gating.compute_gate_stats` counts a gate against — the box in SQL with the scatter's own inclusive edges, the timepoints by the tolerant match applied to the pool's distinct values — so a gate's percentage is the whole selection's, never the sample's. `_annotations.note_sampled` writes "Drawn: a sample of n of N cells, in proportion per group; gate percentages count every cell" on the overlay and the faceted layout. The pool is kept on `ctx.runtime.scatter.cell_pools` for the gate redraws and closed by the next collection. `tests/test_scatter_draws_a_stated_sample.py` holds the pooled path to the whole one (a cap that holds every cell draws it exactly, groups, colours, labels, values and click metadata; a smaller one draws real cells in proportion; gate percentages equal the whole selection's in both gate modes, while the sample alone would differ), and `test_scatter_tab_draws_a_stated_sample.py` drives the real tab. |
-| `features/scatter/{controller,callbacks}.py` | Scatter Plot (cells + aggregate). The per-axis fluor-gate (`fluor_gate_x` / `fluor_gate_y`) comes from the Cell Gating tab's per-channel floors, looked up by the axis's channel — which the scatter holds as the upper-cased dropdown label, so `_cell_gating_resolve_key` matches case-insensitively (a case-sensitive lookup returned the 0.0 "gate off" default and the tab's gate silently did nothing here). In the per-cell (Cells) mode it is bypassed when an axis column ends with `_smfish_count` — the gate is a fluorescence-intensity floor and would strip every integer-count cell on a count axis — while the mixed-axis case (one count, one intensity) still gates the intensity axis. A floor is compared against an axis only when it is on and the axis is that channel's mean intensity (`metric_registry.fluor_floor_judges_column`): 0.0 is the off value, which every aggregate skips, and a floor on the mean says nothing about a total or a maximum on the axis — the cell it fails has already left `Included`. `tests/test_scatter_cells_read_a_floor_the_way_the_plots_do.py` holds the drawn count to the Cell Gating count. The per-well (Wells, internally `aggregate`) mode gates differently and deliberately: it passes `get_all_fluor_gates` wholesale to the aggregator, which decides cell *inclusion* against every channel's `_mean_intensity`, so the two modes can report different populations when a fluor gate is non-zero. Each Wells axis reads its ON cutoff through `on_cutoff_for_column` keyed on its own per-axis channel, so a count axis is cut against `ThreshCountOn`. A Wells axis's Property offers the intensity flavours plus the two synthetic entries `metric_labels.SYNTHETIC_METRIC_LABEL_TO_KEY` names — *Fraction above threshold* and *Events above threshold* — which `compose_scatter_agg_stat` spells `Fraction On GFP` / `Events On GFP` and `collect.parse_statistic` reads back as the `frac` / `events` aggregation over the channel's mean-intensity column; `_agg_wells` reduces the matching `ReplicateStat` field (`frac` / `n_above`), so an events point is the Bar Events statistic, and a well with no cells above the cutoff plots at 0 rather than dropping out as its undefined above-cutoff mean does. When that collector returns nothing it reports *why* through a `cut_sink`: an axis whose cells were all cut names the channel, the cutoff and the kept/total counts, which is a different message from having no cells at the selected timepoints — conflating the two told users to fix a selection that was never wrong. A third case is recorded apart from both: a replicate whose `n_above` is NaN — a well with unusable FOV labels under Spread: FOV, whose mean and fraction survive but whose per-field count does not — leaves an Events axis empty, and the sink records it as `undefined_count` rather than as a cut, so the message names the FOV labels instead of sending the user to lower a cutoff that removed nothing. The prose an empty aggregate draws — and its status-line mirror — lives in `scatter/_messages.py`, not in `collect.py`: writing to the status bar is a Qt side effect, and `collect.py` is the pure-collection half. `clear_cut_status` runs once at the top of `redraw_scatter_agg_orchestrate`, not on the branch that succeeds in drawing: every other exit — no timepoints available, none ticked, no wells selected, a collector error — replaces the figure while leaving the shared status line telling the user to lower a cutoff for a plot that is no longer on screen. The interactive rectangular gates live in `scatter/gating.py` (a documented naming exception): each box is stamped at draw time with its axis metric columns (`x_col`/`y_col`) and a `name` (auto-assigned `Gate N`, shown on the plot, editable in the Properties sidebar's gate list via `rename_gate`, which captions each row with those two columns via `data/metric_labels.gate_axes_label` so a gate list spanning several metric pairs is readable), so beyond the on-plot "% inside" labels `review/domain/gates.compute_gate_inclusion` (Qt- and matplotlib-free, `in_gate` + `resolve_value_series`; below the features because Cell Gating's projector and the Cell Browser ask it too, so a build without Scatter still gates every loaded well) lets the Cell Gating tab turn the selected gate(s) into the `Gate_Pass` inclusion layer. The gating (inclusion) and thresholding (fraction-on) layers each have their OWN *Gates* multi-select checkbox menu, so they can be configured independently (`cell_gating_selected_scatter_gates(ctx, mode)`); each selection is a set of names on the typed slice, `ctx.state.cell_gating.gating_choices` / `.thresh_choices` (`None` ⇒ all gates, auto-including ones drawn later). Each box's stamped `x_col`/`y_col` also drive on-axes rendering: `gating.draw_gates` / `gate_edge_at` only show and hit-test a gate when `ctx.runtime.scatter.axes_cols` (the columns currently on the axes, recorded by `paint_gates`) match it — a gate drawn on a different X/Y pair is hidden, since its box coords are meaningless there. Drawing / editing / clearing a gate fans out through `gating._notify_gates_changed` to the callback the Cell Gating tab registers on `ctx.runtime.scatter.gates_changed_cb` (`cell_gating_sync_scatter_gates`), which refreshes the pickers and recomputes inclusion immediately (signature-guarded); the per-cell scatter opts out of `Gate_Pass` by default, so its cloud never shrinks under its own gates. That opt-out is the tab's **Cells: All | In gates** control (`ScatterState.apply_gates_to_points`, a segmented control on the band — a switch belongs only in an inspector row — rendered from `scatter/controls.py`: it changes which cells are plotted, so it is a Data control, not a Display one): on, the plot shows only the gated population. It filters on the gate *geometry*, not on the `Gate_Pass` column — `redraw_scatter` passes `collect_scatter_data(gates=gates_for_axes(ctx, col_x, col_y))` and `_collect_well` ANDs in `compute_gate_inclusion`. That is deliberate and load-bearing: `Gate_Pass` is written by the Cell Gating worker, asynchronously and against *its own* gate selection, so it can describe a different set of boxes than the ones on screen — a gate drawn or resized since the last pass, a selection that omits it, or gates belonging to another metric pair whose boxes this plot hides. Each of those produced the same symptom: survivors in one corner, an empty box in another. Computing membership here makes "the points you see are the points inside the boxes you see" true by construction. `gates_for_axes` applies the same column-pair rule `_gate_on_current_axes` uses for drawing, minus unstamped gates (`compute_gate_inclusion` skips those, so including them would contribute an all-false mask and blank the plot — a box drawn but not filtering beats an empty cloud). `collect.scatter_points_gated` gates the whole thing on the toggle plus one more condition: no gate being drawn or edge-dragged. That matters because a gate release fans out to a recompute and a redraw, so a live filter would erase every point outside the box the instant it was drawn, leaving nothing to judge or resize the gate against. The toggle is otherwise self-contained — it does not consult `use_scatter_gates`, and filtering here changes nothing about what any other view counts. `collect.gate_filter_title_suffix` tags the axes title with `· gate-filtered` while it bites, since the toggle itself does not travel into a copied or saved figure. A second, independent Cell Gating toggle applies the same selected gate as a **fraction-on threshold** instead of (or as well as) inclusion: the worker writes a per-cell `Gate_On` column and `aggregate_with_threshold_df(on_col="Gate_On")` (selected via `stats_compute._thresh_on_col`) makes gate membership the "on" population for fraction-on, replacing the `value > ThreshFracOn` cutoff. The per-cell tab's **Color by time** toggle (`_scatter_color_by_tp`) colours each point by its timepoint instead of by well identity (one `Line2D` per well-timepoint in a shared viridis scale from `collect.timepoint_color_map`, which the aggregate scatter reuses); it overrides density shading, and with >1 well selected it forces the "Separate axes" stacked layout (`_render_scatter_faceted`) so each well's time-coloured cloud gets its own panel. What is written *over* the points rather than drawn as points lives in `scatter/_annotations.py` — the value-label overlay's two answers (labelled aggregate points, a muted note on the per-cell views), the headroom they need, and the aggregate's two compact legend keys (`draw_scatter_agg_legends`: one entry per well/group in its marker shape, one filled dot per timepoint in its viridis colour, each skipped when it would have a single row). The same seam as `barplot/_annotations.py`: nothing there decides what a point *is*. The keys are built as standalone `Legend` artists through `add_artist` rather than `ax.legend`, which leaves `ax.legend_` unset on purpose — `apply_export_style_to_current` repositions `ax.get_legend()` to the `legend_loc` pref and would drop the timepoint key on top of the wells key. That buys the pinned corners and costs nothing else, because the style pass reaches them through `plot_style.legends_on` rather than through `ax.get_legend()`: the font size, the text colour, the font family and *Show legend* all apply, and only the position is withheld. |
+| `features/scatter/{controller,callbacks}.py` | Scatter Plot (cells + aggregate). **Layout** (overlay or separate axes) is in the page's saved block (`view_state_io`), so it comes back with the dataset and with a saved plot; a block without it, or with a word that is no layout, leaves the page's own. The per-axis fluor-gate (`fluor_gate_x` / `fluor_gate_y`) comes from the Cell Gating tab's per-channel floors, looked up by the axis's channel — which the scatter holds as the upper-cased dropdown label, so `_cell_gating_resolve_key` matches case-insensitively (a case-sensitive lookup returned the 0.0 "gate off" default and the tab's gate silently did nothing here). In the per-cell (Cells) mode it is bypassed when an axis column ends with `_smfish_count` — the gate is a fluorescence-intensity floor and would strip every integer-count cell on a count axis — while the mixed-axis case (one count, one intensity) still gates the intensity axis. A floor is compared against an axis only when it is on and the axis is that channel's mean intensity (`metric_registry.fluor_floor_judges_column`): 0.0 is the off value, which every aggregate skips, and a floor on the mean says nothing about a total or a maximum on the axis — the cell it fails has already left `Included`. `tests/test_scatter_cells_read_a_floor_the_way_the_plots_do.py` holds the drawn count to the Cell Gating count. The per-well (Wells, internally `aggregate`) mode gates differently and deliberately: it passes `get_all_fluor_gates` wholesale to the aggregator, which decides cell *inclusion* against every channel's `_mean_intensity`, so the two modes can report different populations when a fluor gate is non-zero. Each Wells axis reads its ON cutoff through `on_cutoff_for_column` keyed on its own per-axis channel, so a count axis is cut against `ThreshCountOn`. A Wells axis's Property offers the intensity flavours plus the two synthetic entries `metric_labels.SYNTHETIC_METRIC_LABEL_TO_KEY` names — *Fraction above threshold* and *Events above threshold* — which `compose_scatter_agg_stat` spells `Fraction On GFP` / `Events On GFP` and `collect.parse_statistic` reads back as the `frac` / `events` aggregation over the channel's mean-intensity column; `_agg_wells` reduces the matching `ReplicateStat` field (`frac` / `n_above`), so an events point is the Bar Events statistic, and a well with no cells above the cutoff plots at 0 rather than dropping out as its undefined above-cutoff mean does. When that collector returns nothing it reports *why* through a `cut_sink`: an axis whose cells were all cut names the channel, the cutoff and the kept/total counts, which is a different message from having no cells at the selected timepoints — conflating the two told users to fix a selection that was never wrong. A third case is recorded apart from both: a replicate whose `n_above` is NaN — a well with unusable FOV labels under Spread: FOV, whose mean and fraction survive but whose per-field count does not — leaves an Events axis empty, and the sink records it as `undefined_count` rather than as a cut, so the message names the FOV labels instead of sending the user to lower a cutoff that removed nothing. The prose an empty aggregate draws — and its status-line mirror — lives in `scatter/_messages.py`, not in `collect.py`: writing to the status bar is a Qt side effect, and `collect.py` is the pure-collection half. `clear_cut_status` runs once at the top of `redraw_scatter_agg_orchestrate`, not on the branch that succeeds in drawing: every other exit — no timepoints available, none ticked, no wells selected, a collector error — replaces the figure while leaving the shared status line telling the user to lower a cutoff for a plot that is no longer on screen. The interactive rectangular gates live in `scatter/gating.py` (a documented naming exception): each box is stamped at draw time with its axis metric columns (`x_col`/`y_col`) and a `name` (auto-assigned `Gate N`, shown on the plot, editable in the Properties sidebar's gate list via `rename_gate`, which captions each row with those two columns via `data/metric_labels.gate_axes_label` so a gate list spanning several metric pairs is readable), so beyond the on-plot "% inside" labels `review/domain/gates.compute_gate_inclusion` (Qt- and matplotlib-free, `in_gate` + `resolve_value_series`; below the features because Cell Gating's projector and the Cell Browser ask it too, so a build without Scatter still gates every loaded well) lets the Cell Gating tab turn the selected gate(s) into the `Gate_Pass` inclusion layer. The gating (inclusion) and thresholding (fraction-on) layers each have their OWN *Gates* multi-select checkbox menu, so they can be configured independently (`cell_gating_selected_scatter_gates(ctx, mode)`); each selection is a set of names on the typed slice, `ctx.state.cell_gating.gating_choices` / `.thresh_choices` (`None` ⇒ all gates, auto-including ones drawn later). Each box's stamped `x_col`/`y_col` also drive on-axes rendering: `gating.draw_gates` / `gate_edge_at` only show and hit-test a gate when `ctx.runtime.scatter.axes_cols` (the columns currently on the axes, recorded by `paint_gates`) match it — a gate drawn on a different X/Y pair is hidden, since its box coords are meaningless there. Drawing / editing / clearing a gate fans out through `gating._notify_gates_changed` to the callback the Cell Gating tab registers on `ctx.runtime.scatter.gates_changed_cb` (`cell_gating_sync_scatter_gates`), which refreshes the pickers and recomputes inclusion immediately (signature-guarded); the per-cell scatter opts out of `Gate_Pass` by default, so its cloud never shrinks under its own gates. That opt-out is the tab's **Cells: All | In gates** control (`ScatterState.apply_gates_to_points`, a segmented control on the band — a switch belongs only in an inspector row — rendered from `scatter/controls.py`: it changes which cells are plotted, so it is a Data control, not a Display one): on, the plot shows only the gated population. It filters on the gate *geometry*, not on the `Gate_Pass` column — `redraw_scatter` passes `collect_scatter_data(gates=gates_for_axes(ctx, col_x, col_y))` and `_collect_well` ANDs in `compute_gate_inclusion`. That is deliberate and load-bearing: `Gate_Pass` is written by the Cell Gating worker, asynchronously and against *its own* gate selection, so it can describe a different set of boxes than the ones on screen — a gate drawn or resized since the last pass, a selection that omits it, or gates belonging to another metric pair whose boxes this plot hides. Each of those produced the same symptom: survivors in one corner, an empty box in another. Computing membership here makes "the points you see are the points inside the boxes you see" true by construction. `gates_for_axes` applies the same column-pair rule `_gate_on_current_axes` uses for drawing, minus unstamped gates (`compute_gate_inclusion` skips those, so including them would contribute an all-false mask and blank the plot — a box drawn but not filtering beats an empty cloud). `collect.scatter_points_gated` gates the whole thing on the toggle plus one more condition: no gate being drawn or edge-dragged. That matters because a gate release fans out to a recompute and a redraw, so a live filter would erase every point outside the box the instant it was drawn, leaving nothing to judge or resize the gate against. The toggle is otherwise self-contained — it does not consult `use_scatter_gates`, and filtering here changes nothing about what any other view counts. `collect.gate_filter_title_suffix` tags the axes title with `· gate-filtered` while it bites, since the toggle itself does not travel into a copied or saved figure. A second, independent Cell Gating toggle applies the same selected gate as a **fraction-on threshold** instead of (or as well as) inclusion: the worker writes a per-cell `Gate_On` column and `aggregate_with_threshold_df(on_col="Gate_On")` (selected via `stats_compute._thresh_on_col`) makes gate membership the "on" population for fraction-on, replacing the `value > ThreshFracOn` cutoff. The per-cell tab's **Color by time** toggle (`_scatter_color_by_tp`) colours each point by its timepoint instead of by well identity (one `Line2D` per well-timepoint in a shared viridis scale from `collect.timepoint_color_map`, which the aggregate scatter reuses); it overrides density shading, and with >1 well selected it forces the "Separate axes" stacked layout (`_render_scatter_faceted`) so each well's time-coloured cloud gets its own panel. What is written *over* the points rather than drawn as points lives in `scatter/_annotations.py` — the value-label overlay's two answers (labelled aggregate points, a muted note on the per-cell views), the headroom they need, and the aggregate's two compact legend keys (`draw_scatter_agg_legends`: one entry per well/group in its marker shape, one filled dot per timepoint in its viridis colour, each skipped when it would have a single row). The same seam as `barplot/_annotations.py`: nothing there decides what a point *is*. The keys are built as standalone `Legend` artists through `add_artist` rather than `ax.legend`, which leaves `ax.legend_` unset on purpose — `apply_export_style_to_current` repositions `ax.get_legend()` to the `legend_loc` pref and would drop the timepoint key on top of the wells key. That buys the pinned corners and costs nothing else, because the style pass reaches them through `plot_style.legends_on` rather than through `ax.get_legend()`: the font size, the text colour, the font family and *Show legend* all apply, and only the position is withheld. |
 | `features/scatter/cell_viewer_view.py` + `data/cell_crop.py` | **The Scatter cell popup, on the shared image path.** A click on a per-cell point (`callbacks.on_scatter_click`) opens `ScatterCellViewer` as the inspector's Detail tab. It addresses the cell by the clicked row's well, `fov`, `timepoint` and `nucleus_id` (`address_from_row`, which refuses with a sentence when the row at that position no longer holds the plotted nucleus) and loads it with `data/cell_crop.load_cell` on a `run_off_thread` worker: every channel and the mask through `data/frame_load` (the Image Table's and Cell Browser's resolver, which refuses an ambiguous field rather than guessing a file), the padded box `bbox_for` (`CELL_PAD_PX`), the crops and the one-pixel `outline`. A load that completes after a later click is dropped by a request counter. Brightness is `cell_crop.display_window` — the shared `ImageViewState.lut_by_channel` window, else the crop's 1st–99th percentile — the rule the Cell Browser's `_norm01` also goes through; typed min/max write the shared window, as does letting go of the `RangeSlider` between them (a drag only previews: it redraws the crop and shares nothing until release), and *Auto* removes it, and a caption under the image names which rule drew it. A cell that cannot be found is `CellCrops.problem`, shown in the image area; a channel that cannot be cut is listed under the caption. The boundary ink is `theme.Colors.cell_outline`. Cell tiles are always the measured image: `load_cell(..., z_view=ZView.MEASURED)` passes the view explicitly to every `load_frame_array`, never the shared `ImageViewState.z_view`, because the outline and the measurement belong to the measured image; a future plane choice for cell tiles would enter as that argument. On a stack dataset the caption's first line is the chip sentence for the cell's field and the shown channel (`cell_viewer_view.measured_chips`, built on the loader's worker beside `load_cell`): `review/domain/z_view.chip_text(ZView.MEASURED, ...)` given the same arguments the Segmentation page's chip gets (the field's quality record, the channel's raw-member plane count as `depth`, the acquisition's numbering of a cut file as `numbers` and `source_total`, `phase`), so it reads `As measured · best-focus plane 4 of 11`, `As measured · max of 11 planes` or, for a stack from before the Z work, `As measured · plane 1 of 11`; a dataset of 2-D images has none. The Cell Browser's Centre plane tile does not use `cell_crop`'s cropping: `cell_browser/worker.compose_cell_rgb` reads frames itself and also passes `ZView.MEASURED` explicitly, and its count label gains a second line from `review/domain/z_view.tiles_note(z_block)` (empty for a 2-D dataset). |
 | `features/heatmap/{controller,models}.py` | Heat Map: layout + redraw. A canvas click selects the cell's wells; Shift adds and Ctrl toggles. `_event_modifiers` resolves those from the Qt `QMouseEvent` behind `event.guiEvent` — PySide6 hands back a `KeyboardModifier` flag object that `int()` rejects, so the bits are read through `.value` — and falls back to matplotlib's own `event.key` when no GUI event is attached. **Mouse motion over the grid drives the row/column label drag and nothing else.** Hovering a cell writes no well-and-value readout into the control band: the band is a row of persistent controls sized to hold them, so a per-cell string appearing in it after the Timepoint combo grew the row on hover and pushed the ON-threshold control out of reach — a readout that costs the user a control they were reaching for is worse than no readout, and the cell's number is already drawn on the cell. `features/heatmap/layout_view.py` holds the layout editor. **It is a panel in the plot's right dock, not part of the control band.** `build_heatmap_layout_editor` builds `_LayoutPanel` into the dock `make_plot_with_right_dock` gave the tab — the slide-out the Properties panel shares, so `mount_widget_in_plot_dock` shows one of the two at a time and both open at `Metrics.dock_w` — and returns a checkable **Layout** push button (theme variant `toggle`, `bandRole="action"`) that `tab_view` adds to the band slot as the first action, so the band stays the one row every tab has with Display / Save / Properties flush right. The toggle reads the panel rather than tracking its own clicks: `_ButtonFollowsPanel`, an event filter on the panel, re-syncs the checked state on every show and hide, because the panel is hidden by more than the toggle — its own ✕ hides the dock, Properties opening hides it as a dock sibling, and phone layout's sheet closes from its dimmed strip — and "open" is `isVisibleTo(window())` so it holds before the window is first shown. The panel is the Properties panel's chrome (a `Heading` title and ✕ over a scrolling body on the rail's ground, `QWidget#HeatmapLayoutPanel` in `ui/theme.py`): the **Grid** rows × columns spin boxes, a primary **Auto-populate from selection** with **Clear** beside it (`_on_clear_all`: every cell emptied, size and row / column names kept), the grid, and one muted line of instructions that leads with Auto-populate because it is the one way in that works by touch. **It opens with the page only while the grid is empty.** The tab's activation hook (`registry._activate_heatmap`) calls `open_layout_panel_if_empty`, which opens it when a dataset is loaded and the grid holds no well — the one state in which the page has nothing to draw — and leaves a filled grid's figure its full width. A dock open beside the figure takes `Metrics.dock_w` from it, and at that width the renderer's fixed right margin no longer held the colour bar's label, so `plot_style._apply_layout_engine` insets a divider-placed figure from whatever text overhangs it at the desk as well as on a phone (`margin_fit.inset_for_overhang`, unless the user chose tight or constrained layout), and again on every canvas resize (`_refit_margins_on_resize`), because opening or closing a dock resizes the canvas without a restyle (`tests/test_margin_fit.py`). It is the activation hook and not the builder because centre tabs are built by the background drain, often before a dataset is loaded. In phone layout nothing opens by itself (`heatmap/_phone.layout_opens_with_page`): the dock is presented as a full-width sheet there (`phone_panel_sheet.present`) and would cover the page just navigated to; the toggle sits in the Controls sheet's Actions grid and opens it as that sheet. `_fit_table` sizes every cell from the font the stylesheet gives the grid (the caption size, so it follows the UI scale) and the widest token in it, and shows up to a whole 8×12 plate, scrolling past that; `_LayoutTable._fit_to_width` then shares the width it is given among the shown columns — down to the least padding before it scrolls, up to `_ROOMY_CELL_FACTOR` times the comfortable width in a wide host (the sheet held sideways), where the table's maximum width stops it — and hands the pixels an even share leaves over one each to the first columns, since stretching the last section instead grew the header past the viewport and brought up a scroll bar that took the width back. `_TokenDelegate` draws an occupied cell as an accent-tinted tile (`Colors.accent_dim`, read at paint time) with its token centred across the whole cell, since Qt's default item painting keeps a focus margin that elided `A02` to `A…`. Its own layout keeps the name `Sidebar` (`SIDEBAR_LAYOUT_NAME`), which saved datasets carry in `persistence.json`. Its **Auto-populate from selection** plans cells through the pure `_autopopulate_cells`, which takes *what the selection is* from `data_loading.plot_group_well_lists` and decides only what shape to lay it out in. Going to the producer rather than reading the stores again is the whole of the rule: **replicate mode does not mean every well is in a group**, and the plate's active set there is the visible groups' wells *plus* the wells toggled on individually into `selection.active_solo_wells`. Reading the replicate sets alone answered a mixed plate with its grouped half — two replicate pairs and three solo wells auto-populated four cells out of seven, with nothing said and a full-looking grid to show for it, which is precisely the failure `plot_group_well_lists`' own docstring warns a second implementation of the rule produces. The *shape* of the plan then follows `heatmap.repset_avg`, which is what decides whether a cell means a set or a well: on, one cell per entry — a set becomes one cell holding all of its loaded wells and a solo well a one-well cell beside it, the same mixture the bar chart draws for that plate; off, one cell per member well in plate order. With no groups defined the producer answers with one entry per selected well, and `fallback_to_all=False` keeps "nothing selected" meaning an empty plan rather than the whole plate. A cell holding several wells renders as `A01+3` (members in the tooltip) with its well token in `_CELL_TOKEN_ROLE`, so the summary never reaches the model, and a drag moves the cell's whole well list rather than the single token the drag carried. **Cell numbers.** `_format_cell_value` picks a format from the metric and the magnitude — counts whole, fractions to two places, an events count whole when it is whole and to one place when a replicate mean is not, intensities scaled to their size — unless the Properties panel's **Value format** (`heatmap_value_format`, a printf-style string) overrides it; a format the value cannot satisfy falls back to the automatic choice rather than blanking the cell. Because the format changes annotation *text* rather than style, the Properties row triggers a real redraw instead of the auto-wired restyle. **A replicate-set cell is the mean of each replicate's mean, the same quantity Bar, Line and Stats show.** `_cell_stat` reduces the replicate list `group_replicate_stats` produces — the one canonical producer — through the shared `replicate_mean_and_spread`, so a heatmap cell and the bar beside it cannot describe different quantities, and the replicate unit follows the per-FOV toggle exactly as the plots do. `METRIC_EVENTS` (*Events above threshold*) is one of these averaging metrics — `_METRIC_FIELD` maps it to `ReplicateStat.n_above` — so a set's cell is the mean of its wells' counts above the ON cutoff with the cross-replicate spread, the number the Bar and Line Events panels draw, not the cross-well total `events_total` exports; it sits in `domain/heatmap_metrics.METRICS_NEEDING_CUTOFF` beside the mean and the fraction, so it greys out for a Property with no ON cutoff of its own. Because the per-FOV toggle moves an events cell by roughly its number of fields, `_compute_global_range` keys its Auto colour range on that toggle as well — the range is cached across redraws and cleared only on a rebuild, so a key without it kept the per-well range after the switch and drew every per-field cell at the floor. `METRIC_COUNT` is the exception and stays the set's pooled cell total, because it reports how many cells the set holds rather than an average over its wells. **`Display → Show ± error` prints the second half of that reduction under each cell's value**, in the interval the app-wide Properties → Statistics panel names — read through `core/plot_state.error_bar_settings`, so all four of its kinds govern the cell: `none` silences the annotation as it silences the whisker, `ci95` scales it by the same 1.96, and the kind is printed into the title as `(± SEM)` / `(± SD)` / `(± 95% CI)` because three intervals over one set of replicates look identical on a cell. Three cells never carry one and each for its own reason: a set of one replicate has an *undefined* spread rather than a zero one (`stats_compute._reduce_reps`), `METRIC_COUNT` is a total and has none at all, and a cell whose value could not be computed draws nothing to begin with. `_format_cell_error` is what prints it: the value's own format, except that a non-zero spread the format would flatten to `0` falls back to two significant figures — a cell with nothing to print already prints nothing, so a `± 0.00` on the grid is a claim that the replicates agreed. The same numbers ride to `export.service.export_heatmap_data` on `ctx.runtime.heatmap.spread` rather than being reduced a second time, and land in an `<value column>_sd` / `_sem` / `_ci95` column that is **blank**, not `0`, wherever the spread is undefined. **The row and column ticks read the sample map.** `_sample_map_axis_labels` rolls Home → Sample Map → **Variables** up over every well on a row or a column through `sample_variables.labels_for_axis_lines`, so the plate laid out with a dose per column and a cell line per row labels itself that way instead of drawing `A`–`H` and `1`–`12` over a fully annotated plate — this grid was the last surface in Review still ignoring the annotation, which everything else reaches through `selections_model.figure_names_map`. Three rungs, in order: **a name the user typed** for that tick, then the sample map's, then the grid's own label (plate-default or the 1-based index). The typed name is first because the sample-map rung ships **on**, so nobody opted into having their labels replaced, and a rename that redraws as something else is a control that does not work — which is why `HeatmapLayout` carries `row_labels_typed` / `col_labels_typed`: `row_labels` holds the plate default and a hand-typed name in one slot, and a user may type `A`. Those markers are positions, so `resize`, `transpose`, `reorder_rows` and `reorder_cols` all carry them, and a layout saved before they existed has none. The sample-map fallback is **per tick**, not per axis: one column whose wells disagree keeps its grid label while its neighbours carry their values. The whole rung is one checkbox — `Label ticks from sample map`, on by default, since a plate with no variables draws exactly what it drew before. Composed names are also wider than `A`–`H` ever was, so a column label past `_TICK_WIDE_CHARS` leans over at 30° (`ha="left"`, since these ticks sit above the grid) and drops a point, with the title lifting by `_TITLE_PAD_ROTATED` to clear it — chosen over eliding, because a truncated condition name states the wrong condition. **The colour scale reads its two limits independently.** `_resolve_color_scale` asks `_fixed_limit` about each end on its own: a finite number is a limit and an empty field (carried as `nan`, or `None` before one was ever set) means "take this end from the data", where the data end is `_auto_color_scale` — the range pooled across every timepoint so the colours hold still while the Timepoint combo is scrubbed, falling back to this timepoint's own finite values. Two consequences the rule exists for: **zero is a limit**, and **half a range is a whole instruction** — a `vmax` alone caps a plate whose brightest well flattens the rest, with the floor still automatic. Both were lost to a single `float(vmin or nan)`, which read a typed `0` as a blank field and then discarded the `vmax` beside it for failing a both-ends-finite test, so the grid drew its automatic range over the numbers the user had typed. The one pair that is refused is a `vmax` at or below the `vmin` it lands beside — `Normalize` raises on an inverted range and paints a flat one in a single colour — and the refusal goes to the status line, because a Fixed range that is ignored draws exactly the figure a Fixed range that was never entered draws. **Log scale** routes the values through a `LogNorm` (raw data reaches `imshow`, so the cell numbers stay in raw units) and masks non-positive entries; when the data carries no usable positive range it says so on the status line instead of quietly rendering linear, which was indistinguishable from the toggle doing nothing. |
 | `features/distribution/controller.py` | Distribution tab: histogram / KDE / violin. The KDE (`_gaussian_kde`) sums the grid against the values a block at a time (`_KDE_BLOCK_CELLS`, 2M grid×value cells, 16 MB per temporary) rather than building the whole `grid × values` matrix, which cost about 1.3 GB on the GUI thread for one curve at the 200,000-value sample cap; `tests/test_distribution_kde_is_bounded.py` holds the curve to the dense formula and its peak allocation under a fixed bound. Log-X/Log-Y is a **single per-figure axis pref** (`x_log` / `y_log`) that the on-plot checkboxes and the Properties-sidebar toggles both drive — they previously wrote two independent stores and the export pass clobbered the button. Log-Y histograms pass `log=log_y` straight into `ax.hist` rather than computing a density from 0 and log-scaling afterwards (which corrupted the bar heights). The tab mounts **no** Statistics row (`make_statistics_panel`): it draws each group's whole population and never reduces to a mean, so nothing here reads `PlotState.use_sem`. That setting is app-global — the row's spec writes it through `core/plot_toggles.toggle_sem`, which flips the flag every aggregate path reads — so on a tab with no consumer it retuned Bar / Line / Scatter-aggregate / Batch Export while the figure under it stayed identical. `tests/test_band_controls_have_a_consumer.py` holds the rule: a module mounting the row must sit in a package that reads `use_sem`. The Properties panel's *Statistics* → *Error bars* segment is built for every scope and still writes the same flag, so the setting stays reachable from this tab — it is a panel-wide control that says so, not a tab control implying a local band. **Pool replicates** (`DistributionState.pool_replicates`, the `_distribution_pool_cb` switch, persisted in the tab's view state) decides whether a replicate set is one series or one per well. It does not change *which* wells are plotted — that stays `data_loading.plot_group_well_lists`' decision — only how they are grouped: every collection path asks that one function with `pool=_pooled.pool_replicates(ctx)` (the whole-selection path through `iter_plot_groups`, the sampled path in `_pooled.collect_distribution`, the read-ahead in `_member_wells`), the nanowell path asks `observations.observation_groups` the same way, and `export.service.export_distribution_data` follows the same flag so *Save plot data…* writes the figure's grouping. Unpooled, each set's loaded wells become members of their own in set order, each well once, with no set attached so they are labelled and coloured as wells. The switch is greyed, saying so, while no non-solo set is active (`controls._pool_disabled`, re-read by the binder on each redraw). The page's controls — Timepoint on the band, Pool replicates on its Replicates page, Mode, Bins, Layout and the log axes on its Appearance page — are control specs (`features/distribution/controls.py`, §8 *The control specs*); Mode and Layout are `DistributionState` fields the renderer reads, and the timepoint drawn is `controller.shown_timepoint` (the loaded timepoint nearest the shared focus, the first when none is set), which the export asks for through the `distribution.shown_timepoint` service. Its saved-view block is the feature's (`features/distribution/view_state_io.py`, through the `view_state_io` hook), taken from and restored into that state; a view reset reaches it through `distribution.reset_view`. `tests/test_distribution_pool_replicates.py` drives the real builder and checkbox and reads the legend the figure drew. |
@@ -8344,6 +8476,18 @@ Nanowells page's control. The rules, held by
 
 `load_controller` therefore loads `sample_variables` before `export_groups` and
 `line_order`, and `features/agent/save_groups._reload` before `line_order`.
+
+**A renamed group is followed everywhere it is named, by one rule.** `member_names.after_a_group_rename` is the only
+statement of which settings name a group: the line order, the bar order, the fold-change control and the control map (keys
+and values), the Nanowells page's control and the members of the export groups. An agent's rename puts the saved blocks
+through it. A rename a person makes in the app (`selection_controller.sel_rename`) goes through
+`persistence/group_rename.follow`, which lays the settings the running app holds out as those blocks, puts them through the
+same function, takes them back and answers the domains to save; a Batch Export page that is built renames the members it
+shows (`base_panel.follow_group_rename`). When an agent renames groups in the open dataset, `save_groups._reload` follows in
+memory the same way. A name that is also a value of the variable the plots are grouped by is left alone in both. Response
+names its control by the id of its series and not by a group's name, so it has nothing to follow.
+`tests/test_a_group_rename_is_followed.py` compares the two paths on one set of settings, and
+`tests/test_a_group_rename_is_followed_app.py` renames in the real list.
 
 **Atomic writes.** Every save goes through
 `review/persistence/_io.atomic_write_json` (or `atomic_write_text` for
@@ -10956,7 +11100,7 @@ when the plan is runnable and the field has been still for 400 ms (a keystroke o
 (`aw-z-probe`), one in flight at a time and a newer request replacing a queued one, as the coverage scan does. The
 answer returns through a queued `Signal` to `_on_z_probe`, which drops it when the field no longer shows the folder
 it was started for, and otherwise stores the `ZProbe` as `self._z_probe` (read by the Z stack card) and appends
-the text `layout_readout(plan, probe)` builds (`z_probe_sentence` after the plan's message; the GUI composes nothing). An answer held for another folder is forgotten when the wanted folder changes, including when the field is cleared or names a pending job's output. The sentence is: `Z stacks: 11 planes, 0.5 µm apart`, or `Z stacks: max projection at import (11
+the text `layout_readout(plan, probe)` builds (`z_probe_sentence` after the plan's message, with `unfinished_dataset_note` between them for a dataset a Datasets tool has not finished; the GUI composes nothing). An answer held for another folder is forgotten when the wanted folder changes, including when the field is cleared or names a pending job's output. The sentence is: `Z stacks: 11 planes, 0.5 µm apart`, or `Z stacks: max projection at import (11
 planes)` when the acquisition record says the stacks were projected at conversion. The probe reads
 `in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens one image per channel
 of up to three well archives. A well's depth is the deepest of one image per channel
@@ -13599,7 +13743,8 @@ would read A01's images and write them under B01's name. That is a complete,
 correctly named, correctly counted archive of the wrong well, which is §7's
 cardinal failure. `explode_common.wells_to_convert` therefore returns indices,
 `worker_groups` accepts them in place of a count, and the mapping arithmetic
-above is untouched. `tests/test_convert_a_well_subset.py` asserts the
+above is untouched. All three plans call it (`plan_conversion`), so a selected well the mapping does not hold is refused on
+the page and not once the run has started. `tests/test_convert_a_well_subset.py` asserts the
 *pixels* of a subset run against a whole-plate run's rather than the archive
 names, because a shifted mapping produces exactly the right names.
 
@@ -17292,11 +17437,10 @@ and exclusions by reason, the notes it carries, the unit, test, control, column,
 that changes none of them — a theme flip, a resize — does not rerun the tests, and a change that moves only what
 the report says (the cohort ticked over nanowells that all have a value) is not answered from the cache. `statistics_compute.report_lines` writes
 the report as `(gid, text)` lines (`nw-stats-header`, `-omnibus`, `-sample`, `-pair`, `-note`). The header names
-the timepoint through `summary_compute.timepoint_phrase` — its label with its hours beside it (`at t_a · 5 h`,
-`StatisticsResult.timepoint_h` from `DistributionModel.timepoint_h`), the label alone when the time is unknown or
-the label is the hours (`names_its_hours`) — because the band's Timepoint control names a timepoint by its hours
-alone, and a report naming only the label read as a different timepoint from the one chosen. The Distribution
-panel's title and the Rare responders notes (`_rare_controller.timepoint_hours`) use the same phrase. The renderer wraps
+the timepoint by its hours alone (`summary_compute.timepoint_short`, `at 5 h`, from `StatisticsResult.timepoint_h`), as the
+band's Timepoint control and the Distribution panel's title do, and by its label when the time is unknown: the report is
+read in a saved picture, where a label such as `t_a` says nothing. The Rare responders notes
+(`_rare_controller.timepoint_hours`) give the label with its hours beside it (`timepoint_phrase`). The renderer wraps
 them to the figure's width, shrinks the type to at least `REPORT_MIN_PT` before leaving a line out (and counts any
 left out), and draws above them a box and dots per sample with its mean (with its 95% interval on groups), or each
 sample's cumulative curve on a Kolmogorov-Smirnov run, with a bracket and stars over each comparison whose quoted p
@@ -17470,15 +17614,23 @@ a tie hiding the treatment (`rare_design_compute.cutoff_on_tie`); `NOT_DETECTED`
 cutoff; `INSUFFICIENT` without two wells a side); Higher Criticism and
 the upper-tail shape test are supporting evidence that never changes it, so the verdict is not given two
 uncorrected chances. **Every sentence the figure says is built once, from the result's fields,** in
-`rare_export_compute`: `headline` (the verdict, then the counts past the cutoff in each condition and the wells
+`rare_export_compute`: `verdict` (the rule's words, except that a `NOT_DETECTED` from wells that could not have given a
+`DETECTED` however strong the effect is said as `TOO_FEW`, *too few wells to detect rare responders*, with why:
+`cannot_detect` asks `rare_reach_compute.reach` about the group alone, since a correction over more groups only raises
+its q; `Unit.interpretation` and the table's `interpretation` keep the rule's answer, and the exported table has a
+`verdict` column beside it), `headline` (that verdict, then the counts past the cutoff in each condition and the wells
 behind them), `deciding_line`, `supporting_line` (each p marked when it is its permutation floor, and what a
 supporting test finding what the deciding one did not usually means) and `caveats` — the permutation floor at or
 above the FDR, an exceedance regression with no control nanowell past the cutoff (ρ at its bound, so its p is
-effectively nanowell-level, with the floor of a whole-well test beside it), and nanowells beyond Higher
+effectively nanowell-level, with the floor of a whole-well test beside it), each treatment well with no Higher Criticism
+score and why (`unscored_wells`, one sentence a reason; the panel's title only names the wells, or counts more than
+three, because a title of several lines takes the curves' room), and nanowells beyond Higher
 Criticism's reach (HC+ drops p ≤ 1/n, which with a control pool larger than a well are the most extreme ones) —
 gathered by `unit_text`; `report_lines`, the Details report, uses the same test names (`NAME_A/B/C`).
 `_rare_render.render_rare_page` draws **one row per test**, so every plot on it belongs to exactly one test and
-says which. From the top: the groups tested, each with its wells, and the comparisons they make
+says which. The comparisons come in the order the page has the groups in (`RareParams.order`, which `compose` fills; a
+condition it does not name follows by name). The figure points to nothing on the page, because it is also read as a saved
+picture. From the top: the groups tested, each with its wells, and the comparisons they make
 (`rare_export_compute.groups_line`, gid `nw-rare-groups`); each comparison's name
 (`comparison_title`, *Comparison i of n: group vs control*, with *(Donor 2)* after it when split by donor; the
 groups line then lists each donor's control and groups, and `correction_line` says q is corrected within each donor)
@@ -19871,7 +20023,8 @@ draws a frame that has no label map rather than aborting: the image without outl
 Delete / Crop / Edit disabled with that reason (`review_image/renderer.set_cell_editing`). On a nanowell run the
 Nanowells feature's `segmentation.nanowell_overlay` service (`features/nanowell/overlay_compute.py`) adds each counted
 cell as a dot and each nanowell the tile owns as a one-pixel rim, placed by the grid record's tile placement over the
-pixel size; without the feature the line says the overlays are not in this build. Nothing draws a label map
+pixel size, and names the cell of each dot (`NanowellOverlay.cell_ids`), which the agent's field image needs to tell kept
+cells from excluded ones; without the feature the line says the overlays are not in this build. Nothing draws a label map
 synthesised from points — points look like points.
 
 **Removability.** Removing the Nanowells feature removes nanowell plotting with it: the services vanish with the
@@ -21311,6 +21464,12 @@ point is reached through `importlib` rather than through a `main()` of its
 own. The repair covers `sys.stdout` / `sys.stderr` only, so the bootstrap's
 log tee wraps that pair rather than the dunder pair, which stays None for the
 life of the process (`tests/test_bootstrap_frozen_dispatch.py`).
+
+`--run-agent-worker` and `--run-agent-job <folder>` are `allwell_agent.main` and
+`agent.job_process.main` (§6c), for an AI agent's client and for the worker. An
+exception that escapes one of them is printed and ends the process with 1
+(`_run_agent_side`): left to PyInstaller's windowed program it would open a
+message box, and the process would wait for a click nobody knows is wanted.
 
 ### 6.4 `services/`
 
@@ -23097,7 +23256,7 @@ deletable:
 | `datasets/core/well_block.py` | `block_shift_well_map` / `WellBlockError` — move a set of wells as one rigid block so its top-left corner lands on a given well, refusing a shift off the 96-well plate. Merge plates' "place dataset 2 starting at well" and the Job Queue's projection of a queued Merge both use it; `merge_plates_compute.block_shift_well_map` wraps it to raise `MergePlatesError`. |
 | `datasets/core/pending_inputs.py` | `apply_pending` / `any_pending` / `RUN_WAITS` — the page side of an input a queued job has still to write (see *Pending inputs* under the Job Queue). |
 | `datasets/core/concurrency.py` | `pick_workers(workers, n_units)` — the shared worker-thread-count heuristic (0 = auto, capped at 8 and at the CPU count) every tool below uses for its per-well `ThreadPoolExecutor`. It **re-exports** `pipeline.explode_common.pick_workers` rather than defining it: the exploders take it from there, and this module used to hold a second implementation of the same three lines under a comment saying it mirrored the first — which is a heuristic that will be tuned in one place and not the other. |
-| `datasets/core/convert_marker.py` | The resume marker the three **packed-file converters** share (Convert OME-TIFF, Convert CZI, Convert ND2) — `mapping_signature`, the marker read/write/clear trio, `converted_wells`, `ResumeState`, `resume_state` and `destination_problem`. It is a different question from `dataset_paths.make_dataset_api`'s, which the copy tools use: theirs is "did I leave leftovers here?", answerable from the presence of a file and cleared by rebuilding. This one is "may I carry on from what is here?", which is a question about **settings** — two different mappings of one source write *identical* filenames, so nothing on disk distinguishes an `A01.zip` made from scene 0 from one made from scene 7, and only a marker recording the mapping can tell a run that may finish another's work from one that must refuse. Each converter passes its own marker filename (a folder carrying *another* converter's leftovers is not a resume either) and its own list of mapping fields; the signature also carries the source's resolved path, size and mtime, so a file replaced at the same name — a re-export, a restore, the next plate saved over the last — is a different source. `workers` is deliberately not a mapping field: it changes how fast the conversion goes and nothing about what it writes, so refusing a resume over it would refuse one that was safe. A field in `OMITTED_AT` is left out of the signature at the values a marker without it meant (`timepoint_subset` at empty, `z_import` at `None` and `"max_projection"`, `z_plane_stride` at `1`, `z_plane_indices` at empty), so markers left before it existed still match a run that leaves it there (§6.2c). |
+| `datasets/core/convert_marker.py` | The resume marker the three **packed-file converters** share (Convert OME-TIFF, Convert CZI, Convert ND2), and whose reading and writing Zip Loose Folder uses with a signature of its own (`datasets/import_loose/resume.py`) — `mapping_signature`, the marker read/write/clear trio, `converted_wells`, `ResumeState`, `resume_state` and `destination_problem`. It is a different question from `dataset_paths.make_dataset_api`'s, which the copy tools use: theirs is "did I leave leftovers here?", answerable from the presence of a file and cleared by rebuilding. This one is "may I carry on from what is here?", which is a question about **settings** — two different mappings of one source write *identical* filenames, so nothing on disk distinguishes an `A01.zip` made from scene 0 from one made from scene 7, and only a marker recording the mapping can tell a run that may finish another's work from one that must refuse. Each converter passes its own marker filename (a folder carrying *another* converter's leftovers is not a resume either) and its own list of mapping fields; the signature also carries the source's resolved path, size and mtime, so a file replaced at the same name — a re-export, a restore, the next plate saved over the last — is a different source. `workers` is deliberately not a mapping field: it changes how fast the conversion goes and nothing about what it writes, so refusing a resume over it would refuse one that was safe. A field in `OMITTED_AT` is left out of the signature at the values a marker without it meant (`timepoint_subset` at empty, `z_import` at `None` and `"max_projection"`, `z_plane_stride` at `1`, `z_plane_indices` at empty), so markers left before it existed still match a run that leaves it there (§6.2c). |
 | `datasets/core/z_plane_picker.py` | `ZPlanePicker` — the converters' *Z-planes* picker: `TokenPicker` over 0-based plane indices labelled by plane number, with `show_while_offered` (§6.2c). |
 | `datasets/core/timepoint_picker.py` | `TokenPicker` (the shared picker) and `TimepointPicker` — the three converters' *Timepoints* picker: a `MultiSelectButton` of the source's own timepoint tokens whose `subset()` is `()` with everything ticked, `None` with nothing, and otherwise the ticked tokens; a restored token the source lacks stays listed as missing (§6.2c). |
 | `datasets/core/raw_dataset.py` | Qt-free reading of a *raw* dataset, shared by Concatenate and Subset (`in/` present, `out/` missing or holding only OS debris such as `.DS_Store`, judged by `datasets.core.member_names.is_os_junk_member`): `is_raw_dataset`, `raw_paths`, `unusable_reason` (each page's source-field hint, naming the asking tool in its closing sentence, and Concatenate `open_pair`'s first refusal: why a folder is neither an analysed nor a raw dataset — not there, loose images never converted, no `in/`, or an `out/` with files but no `pipeline_info.json` — each naming what to do), and Concatenate's `raw_info`, which infers the filename schema from the archives' member names (`util/schema_infer`) and returns a sidecar-shaped dict **only when the inference is confident and has a timepoint slot** — a guessed schema would shift the wrong filename field. `check_raw_compatible` compares separator and schema fields (`RAW_COMPAT_KEYS`) where analysed datasets compare the full sidecar. |
@@ -23894,7 +24053,8 @@ current out-zip mtime (silently dropped on load regardless — see
 Apart from the nanowell relabel below, it touches no measurement CSV. It read-modify-writes the already-loaded sidecar dict
 (replacing only `available_timepoints`/`available_fovs` with what's actually
 on disk), prunes stale `cell_overrides.json` entries, and sweeps leftover
-`__aw_tmp_*` staging files. `services.remote_fetch.refresh_pipeline_info_available_from_outputs`
+`__aw_tmp_*` staging files from `out/` and `in/` (`staging_files`; `raw_folder=False`, which an AI agent's repair passes,
+leaves those of `in/`). `services.remote_fetch.refresh_pipeline_info_available_from_outputs`
 is deliberately not reused here — it only ever *unions* into the existing
 availability lists, so a stale entry can never be dropped, which is the
 opposite of what a repair needs to do. Resolves `schema_fields` through
@@ -24997,8 +25157,9 @@ lookup and `canonical_well_label` — rather than calling
 scan banner, a per-5000-files progress line, a completion line) for the
 command line and would otherwise pollute this app's own captured output.
 `scan_folder` and the executor's `group_files_by_well` share one `_walk`
-helper, which lists the folder with `os.scandir` and asks each `DirEntry` about
-itself, and the preview asks it nothing: it reads names only, because
+helper, which leaves out the hidden twins macOS writes beside every image
+(`._x.tif`, by `util.image_exts.is_run_input_member`, as the zipper does), lists the folder with `os.scandir` and asks each
+`DirEntry` about itself, and the preview asks it nothing: it reads names only, because
 on a filesystem that reports no entry types `is_dir` / `is_file` is a `stat` per
 file, and a scan of ~10^5 loose TIFs on a network share was twenty minutes of
 them on the GUI thread (`tests/test_import_loose_scan_cost.py`). The executor
@@ -25007,6 +25168,16 @@ drops a dangling symlink, and the new-destination run logs how many it dropped. 
 gets grouped out of the loose TIFs can't disagree. Both walk loose files only; the well folders an in-place run
 also converts are counted separately, by `existing_well_folders` — see the
 in-place scope note below.
+
+**What would be packed and should perhaps not be is said before a run.** `ImportPreview.twice_note` names two files that by
+the schema are one image (`same_image_twice`: case and the padding of numbers aside, as in `f1` and `f01`); it reads names
+only, so the scan has it. `unreadable_images` names files that are empty, no TIFF, or shorter than their headers say. It
+opens every file, so it runs on a thread (`worker.ImageCheck`), started by the controller once the folder and the schema
+have been still for 400 ms, one at a time, with its answers kept by path, size and time. The readout says *Checking that
+the N image(s) can be read…* until it has ended. Neither holds the run back: the person may know better, and the
+confirmation of an in-place run repeats both. The run looks at the images itself before it writes, and names what it packed
+in its log and in its closing summary, which is where a queued run says it. An agent's plan refuses by the same functions.
+`tests/test_import_loose_says_what_it_packs.py`.
 
 Two conversion modes, one code path each, both in `apply.py`:
 
@@ -25129,20 +25300,32 @@ recognises it instead of marking the queued job `FAILED`.
 **New-destination mode refuses a destination that already has any content**
 (`apply._check_new_destination`, mirrored by a page-side `PathField`
 validator, `datasets/import_loose/view.py::_is_destination`). Unlike
-Concatenate/Subset/Merge Plates, this mode has no destination-state check of
-its own — it writes `<dest>/in/<WELL>.zip` directly via `atomic_zip`, which
-publishes onto that path unconditionally on success. Pointing it at an
-*existing analyzed dataset* silently overwrote that well's raw-input archive
+Concatenate/Subset/Merge Plates, this mode
+writes `<dest>/in/<WELL>.zip` directly via `atomic_zip`, which
+publishes onto that path unconditionally on success. Pointed at an
+*existing analyzed dataset* it would overwrite that well's raw-input archive
 with the loose folder's unrelated images while `out/` (its CSVs, QC zips,
-`pipeline_info.json`) was left untouched — a dataset whose measurements no
-longer correspond to its inputs, with the run still reporting success. The
-guard is deliberately simpler than the sibling tools' marker-based
-restart-detection (`destination_is_failed_run` / a resume confirmation) —
-it refuses *any* pre-existing content under `in`/`out`, full stop, rather
-than distinguishing a crash-interrupted attempt of its own from someone
-else's dataset; the `.aw_import_in_progress` marker this module's docstring
-in `datasets/core/dataset_paths.py` names is not written by anything, so
-there is no restart-resume feature here to preserve.
+`pipeline_info.json`) stayed as it was — a dataset whose measurements do not
+correspond to its inputs, with the run reporting success. The one content it accepts
+is its own interrupted run.
+
+**An interrupted run is marked, and finished by starting it again** (`datasets/import_loose/resume.py`). Every archive is
+published whole, so the folder a stopped run leaves looks like a plate that is merely smaller. The run writes
+`.aw_import_loose_in_progress` before its first archive and drops it after its last. A run started again with the same
+settings keeps the wells that are there, writes the others, and says how many it kept. The marker records the source
+folder, the schema, the separator and a digest of the place, size and modification time of every image that is packed,
+because a folder's own time does not change when an image in it is replaced. A run that differs in any of them is refused
+rather than left to mix two readings under one set of names; when only the images differ, the refusal says that. The page
+asks on the UI thread, where a `stat` per image is too much, so it compares all but the digest (`state_by_name`): it says
+*Resuming an interrupted run* in the readout, or gives the refusal under the destination, which is judged again whenever
+the source, the schema or the separator changes. A finished run leaves no marker, and its folder is refused like any other
+dataset. The in-place mode has no marker and needs none: the wells it has grouped are folders and archives in the source,
+and running it again finishes them. `tests/test_import_loose_resume.py`.
+
+**Analyze says when a dataset is unfinished.** `services.input_resolution_service.unfinished_dataset_note` looks for any
+`.aw_*_in_progress` file beside `in/`, which is what every tool in Datasets that writes a new dataset leaves while it runs.
+`layout_readout` puts the sentence after the plan's message, `agent_run` adds it to a plan's warnings, and `agent_inspect`
+lists it as an irregularity. It refuses nothing: the archives that are there are whole.
 
 **Merge Plates** (`datasets/merge_plates/`) is the well-axis sibling of
 Concatenate. Concatenate joins the same dataset imaged at different times (a
@@ -27473,12 +27656,12 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 
 ### The MCP server (`agent/mcp_server/`)
 
-`python -m agent.mcp_server --app-python <All-Well's python> --allow <folder> [--allow …] [--log-dir <folder>]`, run from
-the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
+`python -m agent.mcp_server [--app <installed All-Well> | --app-python <All-Well's python>] --allow <folder> [<folder> …]
+[--log-dir <folder>]`, run from the repository root or with it on `PYTHONPATH`. `--app-python` is for a copy of the source. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
-destructive; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
+destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
 three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
@@ -27487,6 +27670,20 @@ three asks for approval: a change of groups can be put back from its answer, and
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
   does not greet properly ends the server with exit code 1 and the reason on standard error. No usable `--allow` is exit
   code 2.
+- **The app (`installed.py`).** `look_at` accepts the program, its folder or `AllWell.app`, links resolved, and reads the
+  version and build profile from the files PyInstaller leaves beside it, without starting it. `has_worker` is whether
+  this package is among those files: an app from before it would open its window on `--run-agent-worker`, so it is refused
+  as too old. With no `--app`, `find` looks in `usual_places` (macOS: both Applications folders; Windows:
+  `%LOCALAPPDATA%\Programs`, both Program Files, the home folder; Linux: `/opt`, `~/.local/opt`, `~/Applications`, the
+  home folder), one unpacked zip deep, and prefers an app that can do this, then a full build, then the newest. Downloads
+  and Desktop are left out because looking there makes macOS ask the person for permission. What was found is said on
+  standard error; so are the places when nothing was. An option left empty in Claude Desktop arrives as the literal
+  `${user_config.app}`, which `_given` takes for absent.
+- **Versions.** `hello` carries the protocol's number, the app's version, its methods and `params`, the name of every
+  method and param the app knows (`protocol.param_names`, dotted into nested ones). A worker refuses a param it does not
+  know, so a server that knows a name the app does not would fail on some later request; `supervisor._read_hello` refuses
+  such an app at the start and says it is older and what to install. An app that knows more is used.
+  `PROTOCOL_VERSION` is raised only when something both know changes its meaning or shape.
 - **Allowed folders (`paths.py`).** The path a tool is given, a folder or a plate map file, is resolved, links included, and must lie in an allowed
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
   exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
@@ -27501,12 +27698,26 @@ three asks for approval: a change of groups can be put back from its answer, and
   what is asked of it) and, however many there are, every well under `RESULTS THAT WILL BE REPLACED`. A client that declares no form elicitation is refused before that, with what to do
   instead. The protocol's `approved` is offered by no tool, so an agent has no argument that claims
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
-  question, so the question holds nothing that changes by itself, such as free space. Characters that cannot be printed
+  question, so the question holds nothing that changes by itself, such as free space. A run's question can change while it
+  is open, because a conversion it waits for ends and its images then have notes of their own. When the facts asked about
+  are the same without the notes, the answer stands: `_RunsAsked` keeps what was asked, and the notes come with the
+  start's answer as `warnings`. When a fact differs, nothing starts and the next question begins with what is new and what
+  no longer holds (`changed_question`). A new call of the tool is always asked anew. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
   `export_report` asks by the same means (`ask_before_replacing`), and only when `replace` is set and a report is there.
 - **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
-  default, so `build_tools` puts `extra="forbid"` on each tool's argument model.
+  default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
+  never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
+- **Waiting (`_JobsTold.follow`).** `job_status` answers at once, or waits up to `wait_s`, at most `LONGEST_WAIT_S` (110 s). It asks
+  the worker every `LOOK_EVERY_S`, so other calls are answered in between, and tells the client the stage each time as a
+  progress notification, when the client gave a token for them. It answers earlier when the job ends or its state changes,
+  when there is something to act on that was not told before (a well that failed or came out short, a notice of the
+  server's), and then again only when there are twice as many, so that a run going wrong does not end every wait.
+  `answered_because` says which. A client that cancels ends it. The bound lies under the shortest documented limits of the
+  clients: Claude Desktop ends a tool call after 180 s unless set otherwise, whatever progress it is told, and Claude Code
+  moves one to the background after 120 s. Without an id, `job_status` lists every job whose folder is allowed, newest
+  first, which is how a later session finds a run that went on after the one that started it.
 - **Answers** are passed through as the worker gave them, as structured content and as the same JSON in text. The output
   models declare only `drawn` (for the tools with a picture) and `server_notices`, and allow anything else. `png` is
   taken out of a picture's answer and sent as an image; an answer missing it, or missing `drawn`, is an error.
@@ -27521,6 +27732,7 @@ three asks for approval: a change of groups can be put back from its answer, and
 | The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
 | A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
 | The worker is found gone between requests | A new one is started and the request is answered |
+| The worker stops within `_AT_ONCE_S` of being sent a request, so it was going before it read it | A request that changes nothing (the tool's `read_only_hint`) is sent once more, to a new worker; any other is reported, because it may have been carried out |
 | The caller cancels | The request keeps its turn until its reply is read and dropped, so the next caller waits and gets its own answer. A cancelled `open_dataset` still takes effect, and the next answer says so |
 | The server closes | An idle worker is asked to leave and given 1.5 s; one in a request is killed. On `SIGTERM`, `SIGINT` and `SIGHUP` it is killed from the handler, because unwinding would wait for the thread reading standard input |
 
@@ -27534,11 +27746,27 @@ The worker leads its own process group on POSIX, so what it started is killed wi
 with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done. A job is outside that
 group on purpose.
 
+### The extension (`agent/mcpb/`, `scripts/build_mcpb.py`)
+
+`python scripts/build_mcpb.py` writes `dist/AllWell-<version>.mcpb`, an [MCP Bundle](https://github.com/modelcontextprotocol/mcpb)
+of the `uv` type: `agent/protocol.py`, `agent/mcp_server/`, the user manual at its path in the repository, and
+`agent/mcpb/`'s `start.py`, `pyproject.toml` and `uv.lock` at the top. The client's uv installs the packages, so one file
+serves every system. The manifest is `build_mcpb.manifest()`, of manifest version 0.4, the first with the `uv` type; its
+`user_config` asks for the allowed folders and, optionally, the app. The same tree gives the same bytes. The file is
+neither signed nor committed. The packages are `requirements-agent.txt`'s, and `tests/test_agent_mcpb.py` holds the two together.
+Claude Code runs the same bundle, unpacked, with the one line in the manual.
+
+**Approval needs a client that shows forms.** A client that declares no form elicitation is refused by both starts, and
+there is no other way to approve. Claude's documentation describes forms for remote servers and for Claude Code; it says
+nothing about an extension in Claude Desktop, where users have reported that none is declared.
+
 ### Jobs (`agent/jobs.py`, `agent/job_process.py`)
 
 Work that takes minutes or hours is a **job**: a process in a session of its own, so that it survives the worker that
-began it. `jobs.start` writes `job.json` and launches `python -m agent.job_process <folder>`; `job_process.KINDS` maps the
-job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. `job_status`
+began it. `jobs.start` writes `job.json` and launches `jobs.job_command`: `python -m agent.job_process <folder>`, or in the packaged app
+`AllWell --run-agent-job <folder>`. `job_process.KINDS` maps the
+job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. Given a folder
+that holds no job, the process says so on standard error and exits with 1, and makes and writes nothing. `job_status`
 and `stop_job` serve every kind and know nothing about any of them.
 
 Everything known about a job is a file in `agent/jobs/<job id>/` of the app's state folder: `job.json` (what was asked),
@@ -27564,31 +27792,98 @@ folder will hold, so that a run can be planned before it does. `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
 ended jobs are kept.
 
-### Converting CZI files (`datasets/czi_import/agent_conversion.py`)
+### Converting files (`datasets/agent_conversion.py`)
 
-`plan_conversion` and `start_conversion` are the Convert CZI page's own planning and executor (`czi_import_compute`,
-`apply.convert_with_result`) without the page. The module is in that package because it is that tool's half of the agent,
-as `review/features/agent/` is Review's.
+One pair of requests, `plan_conversion` and `start_conversion`, converts CZI, ND2 and OME-TIFF files and folders of loose
+TIFF images, because a person says "convert this folder" and not which page does it. `datasets/agent_conversion.py` finds
+out what the source is and holds plan, start and the job. Each converter's own half is `<tool>/agent_conversion.py`: that
+page's planning and executor (`*_compute`, `apply.convert_with_result`, `apply.convert_to_new_destination`) without the
+page. What none of them may differ in is `datasets/core/agent_conversion.py`: `Conversion`, and `PackedConversion` for the
+three that read packed files.
 
-- **Asked, not guessed.** Where the page starts from a value a person can see and correct, the plan answers with
+- **What a source is** comes from the file names in it. A folder that holds two formats, one TIFF file that may be a whole
+  scan or one image, and several ND2 or OME-TIFF files are questions (`format`, `source`). A setting the format has no
+  use for is refused by name, so that it is not taken to be in force.
+- **Asked, not guessed.** Where a page starts from a value a person can see and correct, the plan answers with
   `needs_an_answer`: the settings that would answer it, and a question. It does so for wells the files do not name and
-  for how a grid was walked, for a Z stack nobody chose for, for one file with other CZI files beside it, and for files
+  for how a grid was walked, for a Z stack nobody chose for, for one CZI file with others beside it, and for CZI files
   that disagree. While anything is open there is no `plan_id`, and what would be written is not stated.
+- **Suggested, not applied.** Where the files support an answer without settling it, the question carries `suggested`,
+  settings to show the person: for an OME-TIFF the layout its stage coordinates describe (`suggest_layout`, turned by
+  `flip_x` and `flip_y`), for loose images the schema `infer_schema` reads in the names. An OME-TIFF's wells and the meaning
+  of loose images' names are always asked.
+- **Loose images are each accounted for.** The page counts the names that do not fit; the plan asks whether to go on
+  without them. A name with other than the schema's parts, an empty part, two names for one image (`f1` and `f01`), a
+  misspelt word in the schema, a file that is empty, cut short or no TIFF, and planes that make no stack are refused by
+  name. Every file's headers are read for this. After writing, the job checks every archive against its images
+  (`archive_falls_short`). A stopped conversion is carried on as one of a packed file is, by its own marker
+  (`datasets/import_loose/resume.py`).
+- **What is left out** is listed under `left_out`, on the approval form too: images of no well, other files in a source
+  folder, folders inside it, and files of the same kind beside a chosen one. What a page can do and an agent may not is
+  under `not_offered`: grouping loose images in place, which deletes the originals.
+- **The form says what the places rest on** (`server._as_told`): the grid, the order of the wells or the reading of the file
+  names, so that an answer an agent made up for the person is in front of them before they approve.
 - **The plan's id** is a digest of the resolved settings, the destination, every source file's path, size and
   modification time, and the converted wells that would be written over. `start_conversion` works all of it out again and
   refuses an id that differs, naming what changed from the record kept in `agent/plans/`. The job does so once more
   before it writes.
-- **Raw files are never written** (`_keep_off_the_raw_files`). A destination that is a source file, lies inside one, or is
+- **Raw files are never written** (`keep_off_the_raw_files`). A destination that is a source file, lies inside one, or is
   a folder holding any is refused by device and inode, so a link, a second mount or another spelling does not hide it.
-  Its `in` folder is judged the same way, and for one chosen file every CZI file beside it is protected. A new folder
-  beside the source files is allowed, as on the page. A folder that holds other archives is refused by the page's own
-  `destination_problem`.
-- **What is there already.** An interrupted conversion with the same settings is resumed, and its whole wells are listed
-  as kept. A finished one is topped up, and wells it holds that were asked for again are listed as replaced, in the answer
-  and in the question the person is asked.
+  Its `in` folder is judged the same way, and for one chosen file every file of its kind beside it is protected. For
+  packed files a new folder beside the source files is allowed, as on their pages; for loose images it is not. A folder
+  that holds other archives is refused by the converter's own rule.
+- **What is there already.** An interrupted conversion of packed files with the same settings is resumed, and its whole
+  wells are listed as kept. A finished CZI one is topped up, and wells it holds that were asked for again are listed as
+  replaced, in the answer and in the question the person is asked. Loose images take only a folder with an empty `in` and
+  `out`.
 - **The result** is the executor's summary, the folder to analyse, the channel tokens, and `shortfall`: `null` when the
-  dataset is whole, else what is missing, unreadable or short, wells converted earlier included.
-- **The size** counts the pixels as stored, uncompressed, with each channel's own kept planes.
+  dataset is whole, else what is missing, unreadable or short, wells converted earlier included. The ND2 and OME-TIFF
+  readers end at the first image they cannot read, so those are whole or not finished; the plan reads the file's last
+  image and warns when it cannot.
+- **The size** counts packed files' pixels as stored, uncompressed, with each channel's own kept planes, and loose images
+  as the files they are.
+
+`tests/test_agent_dataset_tools.py` holds the pane's `_FEATURES` against two rosters: the tools an agent is offered and
+those it is not, each with its reason. It also holds every field of the converters' `ConversionParams` and every control
+of their pages against `ConversionSettings`, and every control and saved job key of the other pages against their plan
+requests, so a tool or an option added later has to be decided on.
+
+### Work on datasets (`datasets/agent_change.py`)
+
+Concatenate, Subset / Split, Merge plates and Validate's repairs each have a plan request of their own (`plan_concatenate`,
+`plan_subset`, `plan_merge_plates`, `plan_repair`), because their settings have nothing in common: one request for all of
+them would offer a model a dozen arguments of which most are wrong for the tool it means. They share one start,
+`start_dataset_change`, which takes the plan's id and nothing else. The record behind the id keeps the request, so the
+start cannot differ from the plan by an argument left out. The rules of a conversion's plan hold here as well, by the same
+`agent/plans.py`.
+
+`datasets/core/agent_change.py` has what the tools have in common: `Change`, and `Copy` for the three that write a new
+dataset. Each tool's half (`concatenate/agent_concatenate.py`, `subset/agent_subset.py`, `merge_plates/agent_merge.py`,
+`validate/agent_repair.py`) calls that page's own planner and executor.
+
+- **What a plan says:** each source's wells, timepoints, channels, images and pixel size, and the `differences` between two;
+  every setting in force; the wells, timepoints, images and approximate size of the new dataset; what is left out; what is
+  at the destination and what an earlier attempt left there that would be cleared; and the page's own warnings.
+- **Asked, not guessed.** The gap of a Concatenate is taken from the acquisition records when both have one, and said to be;
+  otherwise it is a question, although the page starts from dataset 1's usual interval. Where dataset 2's wells go on a
+  merged plate is a question when both plates use a well of the same name, with every place that is free. What Subset is
+  told to keep and the source does not hold is refused by name, since the planner alone would keep the rest.
+- **Raw archives are never written.** In-place Concatenate and in-place Subset are refused by name: the first writes into
+  dataset 1's archives and the second deletes from them. The page's worker undoes an unfinished in-place addition before it
+  plans, which rewrites archives as well, so for an agent such a source is refused instead. A destination that is a source,
+  lies in one or holds one is refused, links resolved (`keep_apart`), and folders that a source's linked archives really lie
+  in count as the source.
+- **A copy that does not reach its end** is cleared: the tool's own marker, written first and removed last, says that what is
+  in `in` and `out` is its own. The answer says what is left. A process that was killed clears nothing and leaves the marker,
+  and `open_dataset`, `plan_run`, `start_run` and these plans refuse a folder that has one. Planning the same copy again
+  offers to clear it.
+- **Repairs.** `plan_repair` is Validate's scan with the repairs that apply, each with the files it writes. All are done
+  together, as on the page. They write `pipeline_info.json`, `cell_overrides.json`, and the nanowell and measurement tables
+  (originals kept). Leftover `__aw_tmp_*` files are removed from `out` and named, not removed, in `in`. The job scans
+  again, writes the completeness record as the page does, and answers with what the scan found. A repair cannot be stopped
+  once it has begun.
+- **Allowed folders.** An id says nothing of where, so each answer has `folders`, the real place of everything read and
+  written, and the server checks them on the plan and again before the person is asked.
 
 ### Running the analysis (`analyze/agent_run.py`)
 
@@ -27625,12 +27920,15 @@ and not guessed, an id that is a digest, everything worked out again at the star
   which ends the pipeline or, on a host, the process and its Slurm job, and waits for that. It is `done` only when the
   pipeline's own `run_check` block is new and calls every well complete; `partial` when the run reached its end and
   measured some; else `failed`. The result has `wells_measured`, `partial_wells`, `failed_wells`, `error_records` and
-  `shortfall`.
+  `shortfall`. A run that left no such block has `failed_wells` for the wells with no output and `wells_not_judged` for
+  those with some, and `shortfall` says that nothing judged them. While it goes on, `attention` names each well that
+  failed or came out short, and the stage says when the run waits in a cluster's queue.
 - **After a break.** A job outlives the worker and the server. If the job's own process is killed, a run on this computer
   winds down by itself (`pipeline.suspend.watch_parent`) and one on a host may go on. Starting the same run again finds
   that one through the run journal and continues it, as in the window; `what_next` says so, and that the host's own queue
   is the place to look if the run is not wanted.
-- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make, waits for it in
+- **After a conversion (`after_job`).** The run is planned from what the conversion states it will make (`makes`, which
+  carries the schema and separator of the names: loose images keep theirs), waits for it in
   its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
   and other wells than planned are refused.
 
@@ -27663,8 +27961,10 @@ what was left out. Text that comes from files, such as an exception's message, i
   each unevenness with its wells: a missing channel or timepoint, another number of fields, single images missing, names
   that do not fit, images of another well, archives that cannot be opened, stacks of different depth, a record that
   disagrees. `can_be_analysed` and `problem` are what `plan_run` would say of the folder itself, and `way_on` names the tool that takes it further:
-  `plan_conversion` for CZI files, none where the person must convert it in the window. Names do not show whether a plate
-  has nanowells, so that is `yes` only when results made as one are beside it.
+  `plan_conversion` for packed files and for loose images, with the folder they lie in as its source, and none for images
+  in folders of their own, which the person must zip in the window. Names do not show whether a plate
+  has nanowells, so that is `yes` only when results made as one are beside it. `problem` is worded for the agent where the
+  page's own words name a page (`_only_once_converted`).
 
 `server.py` withholds `inspect_input`'s answer when the images or the results it is about lie outside the allowed folders
 (`within_the_allowed`), as it does a run's plan.
@@ -27673,15 +27973,46 @@ what was left out. Text that comes from files, such as an exception's message, i
 `test_agent_validate.py` and `test_agent_inspect.py` are beside it in the fast lane. `test_agent_run.py` runs the real pipeline on this computer, `test_agent_run_remote.py` on the stand-in Slurm
 cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendered nanowell plate (nanowell lane).
 `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
-`test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
+`test_agent_supervisor.py`, `test_agent_server_config.py`, `test_agent_mcpb.py` and `test_agent_frozen.py` (the launcher as a
+program, with and without standard streams, and a job through it; `tests/_installed_app.py` stands in for the packaged app)
+run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
-and kill its process group in the middle of a conversion. `test_agent_mcp_server.py` (the tools
-through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment and in CI. It is
+and kill its process group in the middle of a conversion. It holds what is the same for every format, with CZI files;
+`test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_change.py` has the work
+on datasets, each tool once through the real worker and a real job, with the sources compared byte for byte. `test_agent_mcp_server.py` (the tools
+through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 
 ```
 <agent env>/bin/python -m pytest --noconftest -p no:cacheprovider tests/test_agent_mcp_server.py
 ```
+
+**The parts together.** Two files run in the suite's environment and start a real client, the real server and the real
+worker, each in a process of its own (`tests/_real_agent.py`; the client is `tests/_mcp_client_process.py`, in the
+server's environment, spoken to in JSON lines). `ALLWELL_AGENT_PYTHON` names that environment's Python. Without it they
+skip and say so; `ALLWELL_AGENT_REQUIRED=1` makes the skip a failure.
+
+```
+export ALLWELL_AGENT_PYTHON=<agent env>/bin/python
+scripts/test.sh tests/test_agent_workflow.py                      # nanowell end-to-end lane; needs rsync
+scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
+```
+
+- `test_agent_workflow.py` is one session from CZI files to the PDF: conversion, a run chained to it on the stand-in Slurm
+  cluster, both plate maps, groups, the exceedance test, beeswarms, both saved, the report. Its plate
+  (`tests/_nanowell_czi_plate.py`) is painted cell by cell, and every step is held to what was painted. Only Cellpose is
+  replaced, by a threshold, on the cluster's side.
+- `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
+  middle of one, and a person who says no or cannot be asked.
+
+The CI job `agent` runs all three files, and the bundle's in the server's environment, where `jsonschema` can hold the
+manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
+`scripts/agent_workflow_trial.py` prepares the same plate for a language model to work on from a person's request, and
+checks what it made; it is no test, and its docstring says how it is run.
+
+**A question can be asked twice.** The MCP SDK works a tool's question out again once it is answered, and asks again when
+its text has changed. `start_run` after a conversion is such a case: a conversion that ends while the form is open lets the
+plan read the real images, whose warnings are then in the question. Nothing starts until the text approved is the text in force.
 
 ## 7. The widget library (`widgets/`)
 
@@ -27923,7 +28254,7 @@ The **Upload rail** counts wells off `[remote] ↑ …<well>.zip` lines, which u
 | `RailNav` | The left-rail section navigator. |
 | `form_registry` (`widgets/form_registry.py`) | Which widgets have an alternate form, and of what kind: `declare(widget, kind)` from a constructor, `register(widget, apply)` for a view's own form, `declared(kind)` for the live ones, `add_listener` for whoever applies them (phone layout's shell). Kinds, not layouts — it imports nothing from the application. Held weakly; liveness is `shiboken6.isValid`, because a wrapper outlives its C++ widget. §2 *Phone layout*. |
 | `info_icon` (`widgets/info_icon.py`) | The `ⓘ` hover-for-more marker, styled by the `#InfoHint` QSS rule. A function rather than a class — it returns a configured `QLabel`. Shared by the Analyze form (`AnalyzeFormChromeMixin._info_icon` delegates to it) and the Playground's threshold rows, so the app has one "there is an explanation here" affordance rather than a copy per pane. Sets WhatsThis as well as the tooltip, which is the route that works for someone who cannot hold a hover. |
-| `SchemaPicker` (`widgets/schema_picker.py`) | The filename-schema builder: a separator box, one dropdown per filename position, and the colon-delimited schema string the two of them write. It has a phone form (`setStacked`, which `ui.phone_fit` gives a widget too wide for its room): every row of its own builds its label above its field, and the detect row drops its empty label column, so the block sets its labels one way rather than stacking only the rows that overflowed. The dropdowns and the string are two views of one value and sync both ways, each write blocking the other's signals so they cannot chase each other. Vocabulary and validity come from `util.schema` — the module the pipeline parses schemas with — so the picker offers exactly the fields the pipeline understands, reads a string the way `parse_schema` reads it (empty tokens collapse, rather than the dropdowns showing a layout the run will not use), and reports errors in `validate_schema`'s own wording. `schema()` returns the typed string in preference to the dropdowns, since the string can express more positions than there are dropdowns. `row_factory(parent, label) -> cell` is the layout seam: the Analyze form passes its own `_row` so the picker sits inside that form's label column, and the Datasets pane's Zip Loose Folder page takes the default plain row. Mounted by both, because both ask the user about the same filenames — Zip Loose Folder produces the archives Analyze then reads. **Detection is opt-in**: passing `detect_label` builds a *Detect from filenames* button as the picker's first row, in the field column, with the two-register readout beneath it and the rows it fills below that, and a host that will not answer `detectRequested` therefore never shows a button that does nothing. `setDetection(text, note=…, problem=…)` takes sentences the picker neither composes nor understands; the neutral half is muted body text and the note is a `QLabel#Notice` panel, so a result the reader must not skim past differs in outline and not only in hue. |
+| `SchemaPicker` (`widgets/schema_picker.py`) | The filename-schema builder: a separator box, one dropdown per filename position, and the colon-delimited schema string the two of them write. It has a phone form (`setStacked`, which `ui.phone_fit` gives a widget too wide for its room): every row of its own builds its label above its field, and the detect row drops its empty label column, so the block sets its labels one way rather than stacking only the rows that overflowed. The dropdowns and the string are two views of one value and sync both ways, each write blocking the other's signals so they cannot chase each other. Vocabulary and validity come from `util.schema` — the module the pipeline parses schemas with — so the picker offers exactly the fields the pipeline understands, reads a string the way `parse_schema` reads it (empty tokens collapse, rather than the dropdowns showing a layout the run will not use), and reports errors in `validate_schema`'s own wording. A word that names no field parses as `ignore`, so that a schema saved by a later version loads; `util.schema.unknown_words` lists such words and the picker names them under the string as it is typed (`unknownWordsText`), without holding anything back, because a misspelt `chanel` otherwise loses its part unseen. `schema()` returns the typed string in preference to the dropdowns, since the string can express more positions than there are dropdowns. `row_factory(parent, label) -> cell` is the layout seam: the Analyze form passes its own `_row` so the picker sits inside that form's label column, and the Datasets pane's Zip Loose Folder page takes the default plain row. Mounted by both, because both ask the user about the same filenames — Zip Loose Folder produces the archives Analyze then reads. **Detection is opt-in**: passing `detect_label` builds a *Detect from filenames* button as the picker's first row, in the field column, with the two-register readout beneath it and the rows it fills below that, and a host that will not answer `detectRequested` therefore never shows a button that does nothing. `setDetection(text, note=…, problem=…)` takes sentences the picker neither composes nor understands; the neutral half is muted body text and the note is a `QLabel#Notice` panel, so a result the reader must not skim past differs in outline and not only in hue. |
 | `RangeSlider` (`widgets/range_slider.py`) | A two-handled slider for a display range, in floats: `setExtent` is what the track spans (none disables it), `setValues` places the handles without a signal, `rangeChanged` fires while a handle moves and `rangeCommitted` once on release or per key press. A drag snaps to the largest power of ten at most a 200th of the extent, so it writes 250, not 246.479. Arrow keys move the focused handle, Page keys ten times as far, and Tab steps from the low handle to the high one. Painted like `StyledSlider`. Sites keep their number fields beside it for exact entry, as napari keeps numeric entry beside its contrast slider. |
 | `ViewTabs` (`widgets/view_tabs.py`) | The views of one page as a row of tabs: a `QTabBar` carrying the `ViewTabs` object name, which the application sheet styles with the nested page-tab bars, whose tabs carry values (`addView(label, data)`, `currentData`, `setCurrentData`) and bind like a segmented control (`bindingAdapter`, `bindingSetOptions`). The control for a spec of kind `TABS`; Sample Map's layers are one. |
 | `SegmentedControl`, `ChipGroup`, `Stepper`, `StyledSlider`, `ToggleSwitch`, `ValueCombo`, `TextCombo`, `SchemaPicker`, `MultiSelectButton` | Form controls; each exposes `bindingAdapter()` returning `(getter, setter, change_signal)`, which `ui.controls.build.adopt` and the Export Style sidebar's binding loop drive; `MultiSelectButton` also offers `bindingSetOptions`, `refreshFace` and a *plain* face. `StyledSlider` paints itself: the groove past the handle in `field_edge` (`groove_color`), the part before it in the accent, and the handle in `text_secondary` (`handle_color`) with a 2 px `rail` ring that parts it from the accent fill, so the handle and the track are at least 3 : 1 on the canvas and on a card in every palette (handle 7.4 : 1 on the canvas; groove 3.6 in blue and 4.4 in grey); disabled, the handle takes `text_disabled` and the groove the hairline. `tests/test_the_shared_slider_stands_off_the_canvas.py` measures the colours and samples the painted pixels. A `SegmentedControl` is one track with its chosen segment filled `Colors.selected`: its rules (`segmented_control.qss`, carried by `ui.component_qss.WIDGET_SHEETS`) select the class, so a host that names its control (`InspectorTabs`, `PlotCardThemeToggle`) keeps the look (`tests/test_segmented_control_is_styled.py`). |
@@ -29837,8 +30168,8 @@ alone, and the editor collects them under an unused section. A user who hides a
 group, or switches pooling off and back on, gets their pairing back instead of
 an emptied table. A **rename** is the one thing that rewrites them, and it has
 to rewrite all three places a group is named — the map's keys, the map's
-values, and `fc_control` — which is what `PlotState.rename_member` does, hooked
-into `core/selection_controller.sel_rename`. Rewriting only the keys leaves the
+values, and `fc_control` — which `persistence/group_rename.follow` does together with every other setting that names a
+group (§5.7), called from `core/selection_controller.sel_rename`. Rewriting only the keys leaves the
 map pointing at a control that no longer exists while the group sits on the
 plate under its new name. Because a legacy reference means "whatever this name
 resolves to right now", `sel_rename` resolves every reference to a concrete

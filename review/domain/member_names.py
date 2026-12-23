@@ -121,3 +121,10 @@ def renamed(vset: VariableSet, names, *, groups=(), grouping: str = "") -> list[
         for now in follows.get(name, ()):
             out.setdefault(now, name)
     return list(out.items())
+
+
+def renamed_keys(held: dict, renames: dict[str, str]) -> dict:
+    """*held* with every key that is an old name of *renames* under its new one, in its place. All at once, so two names
+    can swap. An entry already there under a new name gives way: it was kept for a member that is gone or drawn otherwise."""
+    arriving = {renames[key] for key in held if key in renames}
+    return {renames.get(key, key): value for key, value in held.items() if key in renames or key not in arriving}

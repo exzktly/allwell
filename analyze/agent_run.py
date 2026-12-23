@@ -1,7 +1,7 @@
 """An analysis run, asked for by an AI agent: what it would do, starting it, and the job that does it.
 
 The Analyze pane's own run behind three questions of the agent worker (``allwell_agent.py``), as
-``datasets/czi_import/agent_conversion.py`` is the converter's: the form's options (``analyze.agent_run_settings``), a
+``datasets/agent_conversion.py`` is the converters': the form's options (``analyze.agent_run_settings``), a
 ``services.run_spec.RunSpec`` of them, and ``services.pipeline_runner.PipelineRunner``, on this computer, on a host the
 person saved, or through its Slurm. No window is built. A run is planned, the person approves the plan in their own
 client, and what runs is what was approved: starting works everything out again and so does the job, and a plan's id is a
@@ -21,6 +21,7 @@ everything else in ``remotes.toml`` stay here, and a host that wants a password 
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import importlib.util
 import os
@@ -34,6 +35,7 @@ from pathlib import Path
 from agent import jobs, open_windows, plans
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, StartRun, need, read_params
+from agent.unfinished import refuse_unfinished_copy
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
 from analyze.agent_run_settings import SAID, Dataset, Settled, by_origin, settle
 from analyze.nanowell_hook import nanowell_modules
@@ -41,15 +43,14 @@ from analyze.run_spec import _earlier_run_still_alive
 from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
 from pipeline.well_skip import finished_output
-from services.input_resolution_service import probe_z_stacks, resolve_input_output
-from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress
+from services.input_resolution_service import probe_z_stacks, resolve_input_output, unfinished_dataset_note
+from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
 from services.remote_config import RemoteHost, launcher_time_seconds, load_remotes, render_slurm_time
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
 from util.acquisition_record import AcquisitionRecordError
-from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.well_token import canonical_well_label
 from util.zip_append import pending_refusal
 
@@ -94,7 +95,8 @@ class _Worked:
     def record(self) -> dict:
         """What the plan's id is a digest of."""
         return {"work": "run", "settings": self.spec.to_json()["opts"], "output": str(self.output),
-                "run_on": _target(self.host), "to_run": self.to_run, "kept": self.kept, "replaced": self.replaced,
+                "output_is_really": str(self.output.resolve()), "run_on": _target(self.host), "to_run": self.to_run,
+                "kept": self.kept, "replaced": self.replaced,
                 # The files of a dataset still being made are the conversion's to answer for: it has a plan of its own.
                 "files": {"after": self.after_job} if self.after_job else plans.identities(self.files)}
 
@@ -177,23 +179,29 @@ def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
     of the input that is a link counts as the folder it leads to, and each folder is read once, so a loop of links ends.
     The output folder may be a link to a bigger disk. It may not be a folder of the input, hold one or lie in one, and
     nothing in it may lead out of it or be a second name of an input file.
+
+    A conversion that is still running renames each archive once it is whole, so a file listed a moment ago may be gone.
+    It is no image to keep off, and the run looks again when the conversion has ended.
     """
-    files, folders, holders = [], set(), set()
+    raw, folders, holders = {}, set(), set()
     for at, dirs, names in os.walk(input_dir, followlinks=True):
         folder = Path(at)
         if plans.file_id(folder) in folders:
             dirs.clear()
             continue
         folders.add(plans.file_id(folder))
-        here = [folder / name for name in names if (folder / name).is_file()]
-        files += here
+        here = []
+        for path in (folder / name for name in names):
+            with contextlib.suppress(FileNotFoundError):
+                if path.is_file():
+                    raw[path] = plans.file_id(path)
+                    here.append(path)
         holders |= {plans.file_id(parent) for path in (folder, *here) for parent in path.resolve().parents}
     real = output_dir.resolve()
     there = next(place for place in (real, *real.parents) if place.exists())
     if plans.file_id(there) in folders or (there == real and plans.file_id(real) in holders):
         raise Refused(f"{output_dir} is, holds or lies in a folder of raw images. Raw images are never written over, so "
                       "the results folder must be a place of its own.")
-    raw = {plans.file_id(file) for file in files}
     for at, dirs, names in os.walk(real):
         for name in (*dirs, *names):
             here = Path(at) / name
@@ -201,10 +209,10 @@ def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
                 if not here.resolve().is_relative_to(real):
                     raise Refused(f"{here} is a link that leads out of the results folder, so writing results could change "
                                   "what it leads to. Remove the link, or choose another dataset folder.")
-            elif here.is_file() and here.stat().st_nlink > 1 and plans.file_id(here) in raw:
+            elif here.is_file() and here.stat().st_nlink > 1 and plans.file_id(here) in raw.values():
                 raise Refused(f"{here} is a second name of a raw image file. Raw images are never written over, so take it "
                               "out of the results folder.")
-    return sorted(files)
+    return sorted(raw)
 
 
 def _well_order(well: str) -> tuple:
@@ -248,14 +256,14 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall)
 
 
-def _followed(job_id: str) -> tuple[Path, dict | None]:
-    """The dataset the conversion *job_id* makes: its folder, and what it will hold while the conversion still runs."""
+def _followed(job_id: str) -> tuple[Path, dict, bool]:
+    """The dataset the conversion *job_id* makes: its folder, what it was to hold, and whether it is still being made."""
     begun = jobs.asked(job_id)
     if begun["kind"] != "conversion":
         raise Refused(f"Job {job_id} is not a conversion, so there is no dataset to wait for.")
     folder, state = Path(begun["writes"]), jobs.state(job_id)
     if state in jobs.LIVE:
-        return folder, begun["makes"]
+        return folder, begun["makes"], True
     ended = jobs.status(job_id)
     if state != jobs.DONE:
         raise Refused(f"The conversion {job_id} did not finish ({state}), so its dataset is not analysed. "
@@ -264,13 +272,13 @@ def _followed(job_id: str) -> tuple[Path, dict | None]:
         raise Refused(f"The conversion {job_id} ended short of some images, so its dataset is not analysed by itself. Show the "
                       "person what is missing (job_status); if they want it analysed as it is, plan the run with the "
                       f"folder's path, {folder}.")
-    return folder, None
+    return folder, begun["makes"], False
 
 
 def _promised(makes: dict) -> Dataset:
     # The converter writes the acquisition record; whether it places a nanowell plate's tiles is seen when it is there.
     return Dataset(
-        schema=DEFAULT_SCHEMA, separator=DEFAULT_SEP, channels=makes["channels"], wells=makes["wells"],
+        schema=makes["schema"], separator=makes["separator"], channels=makes["channels"], wells=makes["wells"],
         timepoints=makes["timepoints"], z_planes=makes["z_planes"], pixel_size_um=makes["pixel_size_um"],
         tiles_need_describing=makes["pixel_size_um"] is None)
 
@@ -282,10 +290,13 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
         raise Refused("Give either path, the folder of the dataset, or after_job, the conversion that is making it.")
     makes, schema = None, None
     if request.after_job is not None:
-        folder, makes = _followed(request.after_job)
-        schema = {"schema": DEFAULT_SCHEMA, "separator": DEFAULT_SEP}
+        folder, made, waiting = _followed(request.after_job)
+        # A packed file's images get All-Well's own names. Loose images keep theirs, read as the person said.
+        schema = {"schema": made["schema"], "separator": made["separator"]}
+        makes = made if waiting else None
     else:
         folder = plans.absolute(request.path, "path")
+        refuse_unfinished_copy(folder)
     if makes is not None:
         input_dir, output_dir, data = folder / "in", folder / "out", _promised(makes)
     else:
@@ -294,6 +305,9 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
     settled = settle(request.settings, data, str(folder))
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
                      after_job=request.after_job, waiting=makes is not None, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
+    unfinished = "" if worked.waiting else unfinished_dataset_note(input_dir)
+    if unfinished:
+        worked.warnings.append(unfinished)
     if input_dir.is_dir():
         worked.files = _keep_off_the_raw_images(input_dir, output_dir)
     alive = _earlier_run_still_alive(worked.spec) if not worked.waiting else None
@@ -359,6 +373,18 @@ def _pipeline_script() -> Path:
     return script
 
 
+_OF_ONE = re.compile(r"(?P<about>\w+: )(?P<one>[A-H]\d\d at \S+): (?P<what>.+)", re.DOTALL)
+
+
+def _said_once(warnings: list[str]) -> list[str]:
+    """*warnings* with the ones that say the same of several wells and timepoints made one: a person reads them in a form."""
+    said: dict[tuple, list[str]] = {}
+    for text in warnings:
+        found = _OF_ONE.fullmatch(text)
+        said.setdefault((found["about"], found["what"]) if found else (text, None), []).append(found["one"] if found else "")
+    return [first if what is None else f"{first}{', '.join(ones)}: {what}" for (first, what), ones in said.items()]
+
+
 def _preflight(worked: _Worked) -> None:
     """What the form checks of a run's input before it lets it start, and what this computer lacks for it."""
     opts, method = worked.settled.opts, worked.settled.opts["segmentation_method"]
@@ -366,7 +392,7 @@ def _preflight(worked: _Worked) -> None:
         problems, warnings = nanowell_modules()[1].nanowell_input_report(str(worked.folder), opts)
         if problems:
             raise Refused(" ".join(problems))
-        worked.warnings += warnings
+        worked.warnings += _said_once(warnings)
     if worked.waiting:
         worked.warnings.append("The dataset is still being converted. The run waits for that and starts only if it ends whole; "
                                "everything here is checked again against the real files then.")
@@ -412,9 +438,12 @@ def plan(request: PlanRun) -> dict:
     return _answer(worked)
 
 
+_PLACES = ("output", "output_is_really", "run_on")
+
+
 def _what_changed(was: dict, now: dict) -> str:
     said = plans.settings_changed(was["settings"], now["settings"])
-    said += plans.settings_changed({k: was[k] for k in ("output", "run_on")}, {k: now[k] for k in ("output", "run_on")})
+    said += plans.settings_changed({k: was[k] for k in _PLACES}, {k: now[k] for k in _PLACES})
     said += plans.files_changed(was["files"], now["files"])
     for key, what in (("to_run", "the wells it would run"), ("kept", "the wells it would leave alone"),
                       ("replaced", "the wells whose results it would replace")):
@@ -444,11 +473,13 @@ def start(request: StartRun) -> dict:
                " If this job's process was killed, the remote side may still be working: planning and starting the same run "
                "again finds it and carries on from there. If it is not wanted, the person should look at the host's own "
                "queue (squeue) for it.")
-    return jobs.start(
+    begun = jobs.start(
         "run", dataclasses.asdict(request), writes=worked.output, after=worked.after_job if worked.waiting else None,
         title=f"Analyse {n} well{'' if n == 1 else 's'} of {worked.folder.name}{where}",
         if_it_stops="Wells already measured are whole and are kept. Look at the result and at run_errors for what is missing, "
                     "then call plan_run with the same settings: it keeps the finished wells and runs the rest." + goes_on)
+    # They may be more than the person was shown: a conversion that has ended since has images to say something about.
+    return {**begun, "warnings": worked.warnings}
 
 
 # ── the job ─────────────────────────────────────────────────────────────────
@@ -491,9 +522,20 @@ def run(instructions: dict, job: Job) -> dict:
     return result
 
 
+def _live(line: str) -> str:
+    """A line meant for the window's status bar, in words. One well's transfer is written there for a gauge to read."""
+    transfer = parse_well_transfer(line)
+    if transfer is None:
+        return line.strip()
+    well, way, share = transfer
+    return f"{'Sending' if way == 'up' else 'Fetching'} {well}: {share:.0%}"
+
+
 def _follow(runner: PipelineRunner, job: Job) -> list[str]:
-    """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order."""
-    tracker, reasons, stopping = ProgressTracker(), [], False
+    """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order.
+
+    ``attention`` in the progress names each well that failed or came out short, as soon as the run says so."""
+    tracker, reasons, attention, stopping = ProgressTracker(), [], [], False
     while True:
         if job.stop_asked() and not stopping:
             stopping = True
@@ -512,12 +554,29 @@ def _follow(runner: PipelineRunner, job: Job) -> list[str]:
         if kind not in ("line", "error", "done"):
             continue
         if is_transient_progress(value):
-            job.progress(stage=value.strip())
+            job.progress(stage=_live(value))
             continue
         job.log(value)
         for event, what in tracker.parse(value):
             if event == "well_done":
                 job.progress(done=what[0])
+            elif event == "sched" and what[0] in _WAITS_FOR_SLURM:
+                job.progress(stage=_WAITS_FOR_SLURM[what[0]])
+            short = _came_short(event, what)
+            if short and short not in attention:
+                attention.append(short)
+                job.progress(attention=list(attention))
+
+
+#: The two ends of a wait in a cluster's queue, which can last hours in which nothing else is said.
+_WAITS_FOR_SLURM = {"waiting": "Waiting in the cluster's queue", "granted": "Running on the cluster"}
+
+
+def _came_short(event: str, what) -> str | None:
+    """A line of the run that a well failed or was measured only in part, in words."""
+    if event == "well_partial":
+        return f"{what[0]}: {what[1]}"
+    return f"{what[0]} failed" if event == "well_stage" and what[1] == "error" else None
 
 
 def _recorded(output: Path) -> dict | None:
@@ -534,10 +593,18 @@ def _measured(worked: _Worked, before: dict | None) -> dict:
     asked = [*worked.kept, *worked.to_run]
     whole = [w for w in asked if wells.get(w, {}).get("health") == "complete"]
     partial = [w for w in asked if w not in whole and wells.get(w, {}).get("covered_csv")]
-    failed = [w for w in asked if w not in whole and w not in partial] if own else []
+    # Without a record of this run, only what is not there at all is known. What is there may be from an earlier one.
+    there = {canonical_well_label(w) for w in wells_with_output(worked.output, worked.settled.opts["csv_prefix"])} \
+        if own is None else set()
+    unjudged = [w for w in asked if w in there]
+    failed = [w for w in asked if w not in whole and w not in partial and w not in unjudged]
     reached = own is not None and not own["ended_early"]
     if own is None:
-        short = "The pipeline left no record of how complete this run was, so it cannot be called complete."
+        short = " ".join([
+            "The pipeline left no record of how complete this run was, so it cannot be called complete.",
+            *([f"Not measured: {', '.join(failed)}."] if failed else []),
+            *([f"Results are there for {', '.join(unjudged)}, but nothing says that they are whole or that this run made "
+               "them."] if unjudged else [])])
     elif partial or failed:
         short = "; ".join([*([f"measured only in part: {', '.join(partial)}"] if partial else []),
                            *([f"not measured: {', '.join(failed)}"] if failed else [])])
@@ -548,5 +615,6 @@ def _measured(worked: _Worked, before: dict | None) -> dict:
         short = None
     return {
         "folder_to_open": str(worked.folder), "wells_measured": whole, "partial_wells": partial, "failed_wells": failed,
+        "wells_not_judged": unjudged,
         "wells_kept": worked.kept, "error_records": own["errors"]["files"] if own else None, "reached_its_end": reached,
         "shortfall": short}

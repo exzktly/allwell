@@ -154,7 +154,7 @@ def test_preflight_says_nothing_when_free_space_is_unknowable(tmp_path, monkeypa
 # ── Stopping a well once the storage is gone ────────────────────────────────
 
 
-def test_a_well_stops_attempting_groups_after_repeated_io_failures(monkeypatch):
+def test_a_well_stops_attempting_groups_after_repeated_io_failures(tmp_path, monkeypatch):
     """Without this a full volume is rediscovered once per FOV-group: every
     remaining group fails identically, each writing a traceback, while the run
     spends hours producing complete-looking output for a gutted well."""
@@ -169,7 +169,7 @@ def test_a_well_stops_attempting_groups_after_repeated_io_failures(monkeypatch):
     monkeypatch.setattr(pm, "process_image_group", _boom)
     groups = [(Path(f"exp_RFP_C02_f{i}_t0.tif"), []) for i in range(20)]
     records, failed, reason, skipped = pm._process_groups_in_worker(
-        groups, {"output_dir": Path("/nonexistent")}, "C02", errors_dir=None,
+        groups, {"output_dir": tmp_path}, "C02", errors_dir=None,
     )
     assert records == []
     assert len(attempted) == pm._MAX_CONSECUTIVE_IO_FAILURES, (
@@ -194,7 +194,7 @@ def test_a_well_stops_attempting_groups_after_repeated_io_failures(monkeypatch):
     assert "consecutive I/O failures" in reason, reason
 
 
-def test_a_lone_failure_does_not_stop_the_well(monkeypatch):
+def test_a_lone_failure_does_not_stop_the_well(tmp_path, monkeypatch):
     """One bad frame is not a failing disk — the rest of the well must run."""
     import process_microscopy as pm
 
@@ -210,13 +210,13 @@ def test_a_lone_failure_does_not_stop_the_well(monkeypatch):
     monkeypatch.setattr(pm, "process_image_group", _one_bad)
     groups = [(Path(f"exp_RFP_C02_f{i}_t0.tif"), []) for i in range(8)]
     records, failed, _reason, _skipped = pm._process_groups_in_worker(
-        groups, {"output_dir": Path("/nonexistent")}, "C02", errors_dir=None,
+        groups, {"output_dir": tmp_path}, "C02", errors_dir=None,
     )
     assert len(seen) == 8, "every group is still attempted"
     assert len(failed) == 1 and len(records) == 7
 
 
-def test_non_io_failures_do_not_trip_the_storage_abort(monkeypatch):
+def test_non_io_failures_do_not_trip_the_storage_abort(tmp_path, monkeypatch):
     """A segmentation bug that throws on every frame is not a storage problem;
     aborting the well would hide how widespread it is."""
     import process_microscopy as pm
@@ -230,7 +230,7 @@ def test_non_io_failures_do_not_trip_the_storage_abort(monkeypatch):
     monkeypatch.setattr(pm, "process_image_group", _value_error)
     groups = [(Path(f"exp_RFP_C02_f{i}_t0.tif"), []) for i in range(6)]
     _records, failed, _reason, _skipped = pm._process_groups_in_worker(
-        groups, {"output_dir": Path("/nonexistent")}, "C02", errors_dir=None,
+        groups, {"output_dir": tmp_path}, "C02", errors_dir=None,
     )
     assert len(attempted) == 6 and len(failed) == 6
 

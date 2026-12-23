@@ -9,11 +9,12 @@ import sys
 
 import pytest
 
-from agent.mcp_server import manual
+from agent.mcp_server import installed, manual
 from agent.mcp_server.__main__ import read_config
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import worker_command
 from agent.protocol import Refused
+from tests._installed_app import installed_app
 from tests._repo_scan import REPO_ROOT, parse_source
 
 SERVER = REPO_ROOT / "agent" / "mcp_server"
@@ -117,10 +118,92 @@ def test_the_flags_are_read(tmp_path):
     python.symlink_to(sys.executable)
     config = read_config(["--app-python", str(python), "--allow", str(tmp_path / "a"), "--allow", str(tmp_path / "b"),
                           "--log-dir", str(tmp_path / "new" / "logs")])
-    assert config.app_python == str(python)
     assert config.allowed.folders == [(tmp_path / "a").resolve(), (tmp_path / "b").resolve()]
     assert config.log_path == (tmp_path / "new" / "logs").resolve() / "worker.log" and config.log_path.is_file()
-    assert worker_command(config.app_python) == [str(python), str(REPO_ROOT / "allwell_agent.py")]
+    assert config.command == worker_command(str(python)) == [str(python), str(REPO_ROOT / "allwell_agent.py")]
+    assert read_config(["--app-python", str(python), "--app", "${user_config.app}", "--allow", str(tmp_path / "a"),
+                        str(tmp_path / "b")]).allowed.folders == config.allowed.folders, "one flag, several folders"
+
+
+# ── the installed app ───────────────────────────────────────────────────────
+
+def _refused(capsys, *flags) -> str:
+    with pytest.raises(SystemExit) as caught:
+        read_config([*flags])
+    out = capsys.readouterr()
+    assert caught.value.code == 2 and out.out == ""
+    return " ".join(out.err.split("error: ", 1)[1].split())
+
+
+def test_the_app_is_taken_as_a_person_would_point_at_it(tmp_path):
+    windows = installed_app(tmp_path / "AllWell-1.2.3", "1.2.3", program="AllWell.exe")
+    mac = installed_app(tmp_path / "AllWell.app", "1.2.4", contents="Contents/Resources", program="Contents/MacOS/AllWell")
+    linked = tmp_path / "allwell"
+    linked.symlink_to(mac)
+    for given, program in ((windows, windows), (windows.parent, windows), (tmp_path / "AllWell.app", mac), (mac, mac),
+                           (linked, mac)):
+        config = read_config(["--app", str(given), "--app-python", "", "--allow", str(tmp_path)])
+        assert config.command == [str(program), "--run-agent-worker"], given
+        assert config.hello_limit_s == installed.HELLO_LIMIT_S
+
+
+@pytest.mark.parametrize("given", ["nowhere", "folder", "folder/program"])
+def test_what_is_no_all_well_is_not_started(tmp_path, capsys, given):
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "folder" / "program").write_text("#!/bin/sh\n")
+    (tmp_path / "folder" / "program").chmod(0o755)
+    (tmp_path / "folder" / "version.py").write_text("version = 3\n")
+    said = _refused(capsys, "--app", str(tmp_path / given), "--allow", str(tmp_path))
+    assert said.startswith(f"{tmp_path / given} is not an installed All-Well. Choose AllWell.app on a Mac")
+
+
+def test_an_app_that_may_not_be_run_is_not_started(tmp_path, capsys):
+    installed_app(tmp_path / "AllWell-1.2.3").chmod(0o644)
+    assert "is not an installed All-Well" in _refused(capsys, "--app", str(tmp_path / "AllWell-1.2.3"), "--allow",
+                                                      str(tmp_path))
+
+
+def test_an_app_from_before_the_worker_is_not_started_because_it_would_open_its_window(tmp_path, capsys):
+    old = installed_app(tmp_path / "AllWell-1.0.0", "1.0.0", worker=False)
+    said = _refused(capsys, "--app", str(old), "--allow", str(tmp_path))
+    assert said.startswith(f"All-Well 1.0.0 at {old} is too old to work for an AI agent. Install the newest All-Well")
+
+
+def test_the_app_and_a_python_are_not_both_given(tmp_path, capsys):
+    assert "not both" in _refused(capsys, "--app", "/x", "--app-python", sys.executable, "--allow", str(tmp_path))
+
+
+def test_the_best_of_the_apps_found_is_used_and_named(tmp_path, monkeypatch, capsys):
+    """Every wrong rule picks another: the newest cannot work, the next is reduced, and 9 sorts after 10 as text."""
+    places = [tmp_path / "missing", tmp_path / "one", tmp_path / "two"]
+    installed_app(places[1] / "AllWell-12.0.0", "12.0.0", worker=False)
+    installed_app(places[1] / "AllWell-11.0.0-thin", "11.0.0", profile="thin")
+    installed_app(places[1] / "AllWell-9.0.0", "9.0.0")
+    best = installed_app(places[2] / "AllWell-10.0.0" / "AllWell-10.0.0", "10.0.0")       # as Windows unpacks a zip
+    installed_app(places[2] / "Other", "13.0.0")
+    (places[2] / "allwell-notes.txt").write_text("")
+    monkeypatch.setattr(installed, "usual_places", lambda: places)
+    for flags in ([], ["--app", ""], ["--app", "${user_config.app}"]):
+        assert read_config([*flags, "--allow", str(tmp_path)]).command[0] == str(best), flags
+        out = capsys.readouterr()
+        assert out.out == "" and f"found All-Well 10.0.0 at {best}. Also there: All-Well 9.0.0 at " in out.err
+        assert "All-Well 11.0.0 (thin) at" in out.err and "13.0.0" not in out.err
+
+
+def test_with_no_app_to_be_found_the_places_and_what_to_do_are_named(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(installed, "usual_places", lambda: [tmp_path / "Applications", tmp_path / "opt"])
+    said = _refused(capsys, "--allow", str(tmp_path))
+    assert f"no installed All-Well was found in {tmp_path}/Applications, {tmp_path}/opt." in said
+    assert "name it with --app" in said and "install it first" in said
+
+
+def test_the_usual_places_of_each_system(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert [str(p) for p in installed.usual_places("darwin", {})] == ["/Applications", f"{tmp_path}/Applications"]
+    windows = {"LOCALAPPDATA": "/L", "ProgramFiles": "/P", "ProgramFiles(x86)": "/P86"}
+    assert [str(p) for p in installed.usual_places("win32", windows)] == ["/L/Programs", "/P", "/P86", str(tmp_path)]
+    assert installed.usual_places("win32", {}) == [tmp_path]
+    assert str(installed.usual_places("linux", {})[0]) == "/opt"
 
 
 def test_a_python_that_cannot_be_run_is_refused(tmp_path, capsys):

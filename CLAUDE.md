@@ -49,6 +49,8 @@ scripts/test.sh --gl                           # the 3-D view on real OpenGL (Me
                                                # tests/requirements-gl.txt and Xvfb; skips without them, except
                                                # under ALLWELL_GL_REQUIRED=1, which CI sets
 python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
+ALLWELL_AGENT_PYTHON=<agent env>/bin/python scripts/test.sh tests/test_agent_workflow.py   # an agent's whole session,
+                                               # CZI files to PDF (about 2.5 min; skips without that Python, §6c)
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)

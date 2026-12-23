@@ -12,13 +12,14 @@ from collections.abc import Callable
 from datetime import datetime
 
 from review.core.lazy import lazy, lazy_names
+from review.core.observation_band import band_mode, effective_observations
 from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
 from review.persistence import view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
 from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
 from review.features.saved_plots._describe import derived_title
-from review.features.saved_plots.collect import build_summary, capture_params
+from review.features.saved_plots.collect import build_summary, _capture_gating_block, capture_params
 from review.features.saved_plots.state import (
     SavedPlot, SavedPlotsStore, get_store,
 )
@@ -259,11 +260,11 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     # report about groups when the caller adopted the record's: the figure is
     # then drawn from exactly what the record carried — except for wells this
     # dataset does not have, which no adoption can supply.
-    absent = absent_wells_sentence(ctx, rec)
+    unsaid = " ".join(filter(None, (absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec))))
     if not adopt_groups:
-        _report_group_drift(ctx, rec, also=absent)
-    elif absent:
-        ctx.notify.set_status(f"Restored “{rec.title}”. {absent}")
+        _report_group_drift(ctx, rec, also=unsaid)
+    elif unsaid:
+        ctx.notify.set_status(f"Restored “{rec.title}”. {unsaid}")
 
 
 def absent_wells(ctx, rec) -> list[str]:
@@ -295,6 +296,18 @@ def absent_wells_sentence(ctx, rec) -> str:
     return (f"It names {len(missing)} well(s) this dataset does not have "
             f"({_named(missing)}), so the figure shows only the wells that are "
             f"here.")
+
+
+def unrecorded_observations_sentence(ctx, rec) -> str:
+    """What a record saved before plots stated their observations cannot say, or ``""``.
+
+    It is drawn with the window's current choice, cells or nanowells, which need not be what it showed. Only where there
+    is a choice: a dataset with nanowells, on a plot that draws them.
+    """
+    if (rec.params or {}).get("observations") or band_mode(ctx, rec.tab) != "toggle":
+        return ""
+    return (f"It does not say whether it showed cells or nanowells, so it is drawn with what Observations is set to now "
+            f"({effective_observations(ctx, rec.tab)}). Save it again to keep the choice.")
 
 
 def _report_batch_export_origin(ctx, rec) -> None:
@@ -936,24 +949,20 @@ class _LiveState:
     def __init__(self, ctx) -> None:
         import copy
 
-        from review.domain.gating_state import build_gating_block
-
-        self.view = view_state.snapshot(ctx)
+        plot = ctx.state.plot
+        # With the choices a view leaves out and a record states (``collect.what_a_value_is``), as the window has them.
+        self.view = {**view_state.snapshot(ctx), "pool_replicates": bool(plot.bar_pool_replicates),
+                     "observations": plot.observations, "nanowell_metric": plot.nanowell_metric}
         selection = ctx.state.selection
         self.selections = copy.deepcopy(list(selection.selections or []))
         self.current_selection_id = selection.current_selection_id
         self.solo_wells = set(selection.active_solo_wells or ())
+        from review.domain.gating_state import build_gating_block
+
         gating = ctx.state.cell_gating
-        self.gating = build_gating_block(
-            dict(gating.fluor_gates), dict(gating.thresh_frac_on),
-            scatter_gates=list(gating.scatter_gates or []),
-            use_scatter_gates=bool(gating.use_scatter_gates),
-            use_scatter_thresh=bool(gating.use_scatter_thresh),
-            fov_selection=(None if gating.fov_selection is None
-                           else sorted(gating.fov_selection)),
-        )
-        if not gating.starting_cutoffs:
-            self.gating["starting_cutoffs"] = False
+        self.gating = {**_capture_gating_block(ctx), **build_gating_block(dict(gating.fluor_gates), {})}
+        # The block holds the drawn gates only while a layer uses them; the user's own stay drawn when none does.
+        self.drawn_gates = copy.deepcopy((gating.scatter_gates, gating.gating_choices, gating.thresh_choices))
         stats = ctx.state.feature_slice("stats")
         self.stats_groups = copy.deepcopy(getattr(stats, "groups", None)) \
             if stats is not None else None
@@ -971,6 +980,8 @@ class _LiveState:
             selection.active_solo_wells = set(self.solo_wells)
         with swallow("saved_plots: restore gating after regenerating"):
             _restore_thresholds(ctx, self.gating)
+            gating = ctx.state.cell_gating
+            gating.scatter_gates, gating.gating_choices, gating.thresh_choices = copy.deepcopy(self.drawn_gates)
         with swallow("saved_plots: restore stats after regenerating"):
             stats = ctx.state.feature_slice("stats")
             if stats is not None and self.stats_groups is not None:

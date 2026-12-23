@@ -1,4 +1,5 @@
-"""The process one job runs in: ``python -m agent.job_process <the job's folder>``, started by ``agent.jobs`` alone.
+"""The process one job runs in: ``python -m agent.job_process <the job's folder>``, started by ``agent.jobs`` alone. In the
+packaged app it is the app itself with ``agent.jobs.FROZEN_SENTINEL``, through ``all_well_launcher.py``.
 
 It says who it is, does what ``job.json`` asks, and leaves ``result.json``. A kind of job is a function here and a line in
 :data:`KINDS`. The function takes the job's instructions and a :class:`Job` to report through, returns its result, and
@@ -54,13 +55,16 @@ class Job:
         self._lock = threading.Lock()
         self._progress: dict = {}
         self._written = 0.0
+        self._unwritten = False
         self._looked = 0.0
         self._stop = False
 
     def log(self, line: str) -> None:
         print(line.rstrip("\n"), flush=True)
+        self._catch_up()
 
     def stop_asked(self) -> bool:
+        self._catch_up()
         if not self._stop and time.monotonic() - self._looked >= _EVERY_S:
             self._looked = time.monotonic()
             self._stop = (self._folder / "stop").exists()
@@ -69,11 +73,16 @@ class Job:
     def progress(self, **what) -> None:
         """Change what the status shows: ``done``, ``total`` and ``unit``, and whatever else tells of the work.
 
-        A change within half a second of the last written waits for the next one, and the last of all is written when the
-        job ends."""
+        A change within half a second of the last written is written by whatever the job does next after that: another
+        change, a line of its log, a look at whether it should stop, or its end."""
         with self._lock:
             self._progress.update(what)
-            if time.monotonic() - self._written >= _EVERY_S:
+            self._unwritten = True
+        self._catch_up()
+
+    def _catch_up(self) -> None:
+        with self._lock:
+            if self._unwritten and time.monotonic() - self._written >= _EVERY_S:
                 self._write()
 
     def flush(self) -> None:
@@ -82,14 +91,20 @@ class Job:
                 self._write()
 
     def _write(self) -> None:
-        self._written = time.monotonic()
+        self._written, self._unwritten = time.monotonic(), False
         # Work is not given up because its progress could not be noted.
         try_write_json_atomic(self._folder / "progress.json", {**self._progress, "at": jobs.now()}, what="job progress",
                               durable=False)
 
 
-def _convert_czi(instructions: dict, job: Job) -> dict:
-    from datasets.czi_import.agent_conversion import run
+def _convert(instructions: dict, job: Job) -> dict:
+    from datasets.agent_conversion import run
+
+    return run(instructions, job)
+
+
+def _change_dataset(instructions: dict, job: Job) -> dict:
+    from datasets.agent_change import run
 
     return run(instructions, job)
 
@@ -101,14 +116,22 @@ def _run_pipeline(instructions: dict, job: Job) -> dict:
 
 
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
-    "conversion": _convert_czi,
+    "conversion": _convert,
+    "dataset-change": _change_dataset,
     "run": _run_pipeline,
 }
 
 
-def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) -> None:
+def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) -> int:
+    """Do the job in *folder* and record how it ended there. The exit code: 0 once that is recorded, 1 without a job."""
+    try:
+        asked = jobs.read(folder / "job.json")
+    except (OSError, ValueError):       # a file where the folder should be, or one that is no JSON
+        asked = None
+    if not isinstance(asked, dict) or "kind" not in asked:      # before anything is written, which would make the folder
+        print(f"There is no job in {folder}. All-Well starts this for each job of its own.", file=sys.stderr)
+        return 1
     write_json_atomic(folder / "process.json", {"pid": os.getpid(), "started": process_started(os.getpid())})
-    asked = jobs.read(folder / "job.json")
     job = Job(folder)
     end: dict = {}
     try:
@@ -122,6 +145,7 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
         end = {"state": jobs.FAILED, "error": f"{type(exc).__name__}: {exc}"}
     job.flush()
     write_json_atomic(folder / "result.json", {**end, "ended_at": jobs.now()})
+    return 0
 
 
 if __name__ == "__main__":
@@ -129,4 +153,4 @@ if __name__ == "__main__":
     # ``agent.job_process``'s, which would be another class here and be taken for a defect.
     from agent import job_process
 
-    job_process.main(Path(sys.argv[1]))
+    sys.exit(job_process.main(Path(sys.argv[1])))

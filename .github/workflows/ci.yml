@@ -389,6 +389,59 @@ jobs:
           scripts/test.sh --public-data --junitxml=.pytest-report.xml || true
           python scripts/junit_gate.py .pytest-report.xml
 
+  agent:
+    # The AI agent's MCP server (ARCHITECTURE.md section 6c). It cannot share an environment with the app, so there are two:
+    # the suite's, and one made from requirements-agent.txt. Its files start the server, the worker and the pipeline as
+    # processes, which the import graph of scripts/lane_needed.py does not follow, so the gate here is a list of paths.
+    # ALLWELL_AGENT_REQUIRED turns a missing environment into a failure instead of a skip.
+    name: pytest (agent server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Does this change touch the agent server?
+        id: agent
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+            if grep -qE '^(agent/|allwell_agent\.py|analyze/agent_|review/features/agent/|review/features/[a-z_]+/_agent_|datasets/.*agent|requirements-agent\.txt|scripts/agent_|scripts/build_mcpb|all_well_launcher\.py|tests/fixtures/mcpb|tests/_installed_app|tests/.*agent|tests/_mcp_client|tests/_nanowell_czi|tests/_standin_remote|\.github/workflows/ci\.yml)' <<< "$changed"; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Install Qt system libraries
+        if: steps.agent.outputs.run == 'true'
+        run: scripts/install_qt_system_libs.sh
+      - name: Install both environments
+        if: steps.agent.outputs.run == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/requirements-dev.txt
+          python -m venv "$RUNNER_TEMP/agent"
+          "$RUNNER_TEMP/agent/bin/pip" install -r requirements-agent.txt pytest
+      - name: The server with a worker that pretends
+        if: steps.agent.outputs.run == 'true'
+        run: |
+          "$RUNNER_TEMP/agent/bin/python" -c "import mcp"
+          "$RUNNER_TEMP/agent/bin/python" -m pytest --noconftest -p no:cacheprovider -q tests/test_agent_mcp_server.py tests/test_agent_mcpb.py
+      - name: The server with the real worker, and the whole workflow
+        if: steps.agent.outputs.run == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ALLWELL_AGENT_REQUIRED: "1"
+        run: |
+          export ALLWELL_AGENT_PYTHON="$RUNNER_TEMP/agent/bin/python"
+          scripts/test.sh tests/test_agent_mcp_real_worker.py tests/test_agent_workflow.py -m "" --junitxml=.pytest-agent.xml || true
+          python scripts/junit_gate.py .pytest-agent.xml
+
   gl:
     # The 3-D view drawn with real OpenGL (tests/_lanes.py GL_FILES): Mesa's software renderer (llvmpipe) on an Xvfb
     # display each test starts for its own child process, because the suite's offscreen platform has no OpenGL

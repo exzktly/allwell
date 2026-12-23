@@ -51,6 +51,17 @@ _READ_BY = {
 }
 
 
+#: Files that read a facet's field for words beside a figure, not for the figure: ``(facet, path)`` and why. The control
+#: still changes nothing on the figure, so the package must not declare the facet for this.
+_READ_FOR_WORDS = {
+    ("time_axis", "nanowell/_agent_data.py"):
+        "What an agent is told of a nanowell figure gives both hours of each timepoint; the figure prints the filename's.",
+    ("time_axis", "nanowell/_agent_keep.py"):
+        "The description saved with an agent's figure states the corrected hour beside the filename's; the figure itself "
+        "prints the filename's hour, whatever Interval and Offset say.",
+}
+
+
 def _panel_figures() -> set[str]:
     tree = parse_source(_PANEL_MODULE)
     for fn in ast.walk(tree):
@@ -141,21 +152,26 @@ def test_every_section_names_a_facet_and_every_facet_gates_a_control():
     assert set(FACETS) - named == set(), f"facets that gate no control: {sorted(set(FACETS) - named)}"
 
 
-def _names_in_package(package: str) -> set[str]:
+def _names_in_package(package: str, facet: str = "") -> set[str]:
     names: set[str] = set()
     for path in (_FEATURES / package).rglob("*.py"):
-        # The declaration itself, and an agent's answers and captions, which are words beside the figure.
-        if path.name == "_style_facets.py" or path.name.startswith("_agent_"):
+        if path.name == "_style_facets.py" or (facet, path.relative_to(_FEATURES).as_posix()) in _READ_FOR_WORDS:
             continue
-        for node in ast.walk(parse_source(path)):
-            if isinstance(node, ast.Name):
-                names.add(node.id)
-            elif isinstance(node, ast.Attribute):
-                names.add(node.attr)
-            elif isinstance(node, ast.alias):
-                names.add(node.name.rsplit(".", 1)[-1])
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                names.add(node.value)
+        names |= _names_in(path)
+    return names
+
+
+def _names_in(path: Path) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(parse_source(path)):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.alias):
+            names.add(node.name.rsplit(".", 1)[-1])
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names.add(node.value)
     return names
 
 
@@ -163,13 +179,18 @@ def _names_in_package(package: str) -> set[str]:
 def test_a_plotstate_facet_is_declared_exactly_where_its_field_is_read(facet):
     readers, declarers = set(), set()
     for package, figures in _declaring_modules().items():
-        if _names_in_package(package) & _READ_BY[facet]:
+        if _names_in_package(package, facet) & _READ_BY[facet]:
             readers.add(package)
         if any(facet in f.has for f in figures.values()):
             declarers.add(package)
     assert declarers == readers, (
         f"{facet}: declared by {sorted(declarers)} but read by {sorted(readers)} — a control offered where nothing "
         f"reads it does nothing, and one withheld where something does is a working control taken away")
+
+
+def test_a_file_exempted_for_its_words_still_reads_the_field():
+    for (facet, path), _why in _READ_FOR_WORDS.items():
+        assert _names_in(_FEATURES / path) & _READ_BY[facet], f"{path} no longer reads {facet}: take it off the list"
 
 
 def test_the_reader_oracle_sees_the_packages():

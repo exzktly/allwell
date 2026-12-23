@@ -167,7 +167,8 @@ sibling_scripts = [
     # The headless report's entry point, run in the frozen app through the
     # launcher's --run-report dispatch.
     (str(_parent / "allwell_report.py"),        "."),
-    # The agent worker's entry point.
+    # The agent worker's entry point, run through the launcher's
+    # --run-agent-worker dispatch.
     (str(_parent / "allwell_agent.py"),         "."),
     (str(_parent / "version.py"),               "."),
     # Remote (SLURM/SSH) execution uploads the files in
@@ -329,6 +330,11 @@ hiddenimports = [
     # The central square's threshold calibration, reached through the
     # launcher's --run-square-calibration dispatch (a function-level import).
     "pipeline.nanowell_square_calibration",
+    # The worker an AI agent's MCP server starts, and the process of one of
+    # its jobs, reached through the launcher's --run-agent-worker and
+    # --run-agent-job dispatches (function-level imports).
+    "allwell_agent",
+    "agent.job_process",
     # Qt-free flat-field estimators shared by pipeline + viewer (imported lazily
     # inside the review-image controller, so static analysis can miss it).
     "pipeline.flatfield",

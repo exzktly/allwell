@@ -59,7 +59,7 @@ def test_the_worker_opens_describes_refuses_and_moves_on(tmp_path):
         (worker.state / "allwell-boot.log").write_text("the open window's log")
         assert {"open_dataset", "describe_dataset", "shutdown"} <= set(worker.hello["methods"])
         opened = worker.ask("open_dataset", path=str(first))["result"]
-        assert (opened["path"], opened["name"], opened["cells"]) == (str(first / "out"), "exp1", 144)
+        assert (opened["path"], opened["name"], opened["cells"]) == (str(first), "exp1", 144)
         assert opened["fields_per_well"]["B02"] == ["1", "2"]
         assert opened["gates"] == [{"kind": "fluorescence", "channel": "gfp", "keeps_above": 115.0}]
         assert [c["on_above"] for c in opened["cutoffs"]] == [None, 61.0, None]
@@ -84,7 +84,7 @@ def test_the_worker_opens_describes_refuses_and_moves_on(tmp_path):
         assert (plain["path"], plain["cells"], plain["replicate_unit"]) == (str(second), 72, "well")
         assert [plain[k] for k in ("gates", "groups", "variables", "saved_plots", "notices")] == [[]] * 5
         assert [c["on_above"] for c in plain["cutoffs"]] == [None, None, None]
-        assert worker.ask("open_dataset", path=str(first / "out"))["result"] == opened
+        assert worker.ask("open_dataset", path=str(first))["result"] == opened
         assert worker.ask("shutdown")["result"] == {}
         assert worker.proc.wait(60) == 0
     assert (_snapshot(first), _snapshot(second)) == before
@@ -140,7 +140,7 @@ def test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows(tmp_path):
         plate_map = tmp_path / "map.csv"
         plate_map.write_text("Well,Drug\nB2,X\nA1,X\nC5,Y\n")
         read = worker.ask("read_plate_map", path=str(plate_map))["result"]
-        assert read["dataset"] == {"path": str(first / "out"), "name": "exp1", "wells_only_in_map": ["C05"],
+        assert read["dataset"] == {"path": str(first), "name": "exp1", "wells_only_in_map": ["C05"],
                                    "wells_only_in_dataset": ["A02", "B01"]}
         assert [(g["name"], g["wells"], g["wells_in_dataset"]) for g in read["group_sizes"]] == [("X", 2, 2), ("Y", 1, 0)]
         assert worker.ask("describe_dataset")["result"] == described

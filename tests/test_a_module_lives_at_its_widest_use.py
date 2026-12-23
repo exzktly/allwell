@@ -62,11 +62,15 @@ ALLOWED: dict[str, str] = {
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
         "preflight and run spec.",
-    "datasets/czi_import/agent_conversion.py":
-        "The CZI converter's half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
-        "calls it to plan and start a conversion and `agent/job_process.py` to run one. It is made of the converter's "
-        "own planning, executor and markers, so in `agent/` it would reach into this pane for nine of its imports, "
-        "and removing the tool would leave it behind.",
+    "datasets/agent_change.py":
+        "The same half for the tools that work on datasets (Concatenate, Subset, Merge plates, Validate's repairs): "
+        "`allwell_agent.py` calls it to plan and start one and `agent/job_process.py` to run it. Its imports are those tools' "
+        "own planners and executors, by way of each tool's agent module, so in `agent/` it would reach into this pane for them.",
+    "datasets/agent_conversion.py":
+        "The converters' half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
+        "calls it to plan and start a conversion and `agent/job_process.py` to run one. It hands the work to each tool's "
+        "own `agent_conversion.py`, made of that tool's planning, executor and markers, so in `agent/` it would reach into "
+        "this pane for all of its imports.",
     "datasets/validate/agent_validate.py":
         "The Validate tool's half of the agent worker, as `agent_conversion.py` is the converter's: `allwell_agent.py` calls "
         "it, and it is that tool's own report with what to do about each kind of finding, so removing the tool must take it "
@@ -105,11 +109,12 @@ ALLOWED: dict[str, str] = {
         "The title bar reads `PLOT_CARD_ATTRS` to decide which menu entries to "
         "enable. Plotting is Review's subject outright, and the module reaches "
         "the plot orchestrator to do it.",
-    "review/core/ui_helpers.py":
-        "`allwell.py` calls `commit_focused_notes` to make the Review pane "
-        "flush an in-progress edit before a save. That is the shell asking a "
-        "pane to do something, not shared infrastructure the pane happens to "
-        "hold.",
+    "review/core/window_close.py":
+        "The window calls `save_before_close` as it closes, to make the Review "
+        "pane write what it holds unsaved: the shell asking a pane to do "
+        "something. The viewer in a window of its own calls it too. It folds "
+        "the pane's own half-typed edits into the pane's state and drains the "
+        "pane's saves, so it cannot travel.",
     "review/features/home/controller.py":
         "The title bar asks `current_help_subject` which help topic the open "
         "Home page maps to — a question only Home can answer about itself.",

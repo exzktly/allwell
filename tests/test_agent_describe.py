@@ -6,6 +6,7 @@ the app's, and ``tests/test_agent_worker_app.py`` goes through them.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from types import SimpleNamespace
 
@@ -34,7 +35,7 @@ def ctx(shell_ctx):
 
 def test_a_dataset_nobody_configured_says_it_has_none_of_each(ctx, mini_dataset):
     got = describe(ctx)
-    assert got["path"] == str(mini_dataset) and got["name"] == mini_dataset.name
+    assert got["path"] == got["results"] == str(mini_dataset) and got["name"] == mini_dataset.name
     assert got["wells"] == ["A01", "A02", "B01", "B02"] and got["cells"] == 72
     assert got["timepoints_h"] == [0.0, 24.0, 48.0]
     assert got["fields_per_well"] == {w: ["1"] for w in got["wells"]}
@@ -45,6 +46,17 @@ def test_a_dataset_nobody_configured_says_it_has_none_of_each(ctx, mini_dataset)
     assert got["cutoffs"] == [{"channel": "gfp", "on_above": None, "app_starts_at": 50.0},
                               {"channel": "mcherry", "on_above": None, "app_starts_at": 50.0},
                               {"channel": "dapi", "on_above": None, "app_starts_at": 0.0}]
+
+
+def test_the_path_is_the_folder_a_person_names_and_fields_are_in_order(ctx, mini_dataset, monkeypatch):
+    (mini_dataset / "in").mkdir()
+    (mini_dataset / "out").mkdir()
+    monkeypatch.setattr(ctx.state.dataset, "data_dir", mini_dataset / "out")
+    ctx.state.dataset.summaries["A01"] = dataclasses.replace(
+        ctx.state.dataset.summaries["A01"], fovs=("f0", "f10", "f2", "f1", "f3"))
+    got = describe(ctx)
+    assert (got["path"], got["results"]) == (str(mini_dataset), str(mini_dataset / "out"))
+    assert got["fields_per_well"]["A01"] == ["f0", "f1", "f2", "f3", "f10"]
 
 
 def test_a_window_with_the_dataset_open_is_told(ctx, mini_dataset, tmp_path):
@@ -73,6 +85,12 @@ def test_channels_carry_the_metrics_their_tables_hold(ctx):
     assert by_name["gfp"]["metrics"] == ["mean_intensity", "total_intensity"]
     assert by_name["mcherry"]["metrics"] == ["mean_intensity", "smfish_count"]
     assert (by_name["ratio:G/R"]["kind"], by_name["shape_area"]["kind"]) == ("ratio", "shape")
+
+
+def test_a_phase_channel_is_not_called_fluorescence(ctx):
+    ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "phase_token": "DAPI"}
+    kinds = {c["name"]: c["kind"] for c in describe(ctx)["channels"]}
+    assert kinds == {"gfp": "fluorescence", "mcherry": "fluorescence", "dapi": "phase"}
 
 
 def test_groups_and_variables_name_their_wells(ctx):

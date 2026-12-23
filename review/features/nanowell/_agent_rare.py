@@ -25,8 +25,9 @@ from . import rare_export_compute as rx
 from ._agent_keep import keep_figure
 from ._rare_render import needed_height
 from .distribution_compute import metric_column
-from .rare_data_compute import exclusion_counts
+from .rare_data_compute import ALL, exclusion_counts
 from .rare_reach_compute import reach_said
+from .renderer import site_name
 from .subset_compute import SITE_KEY
 
 #: The figure's width; its height is what the page asks for at that width.
@@ -34,6 +35,13 @@ _WIDTH_IN = 10.0
 #: The tallest a picture may be: a reader scales a taller one down until its type is lost.
 _PART_IN = 10.0
 NO_DONOR = "none"
+#: How many nanowells past the cutoff an answer names, over all its treatments, and the fewest it does for each.
+MAX_LISTED, MIN_LISTED = 60, 10
+#: What a verdict is about. It is of one direction, and nothing else in the answer says that the other was left out.
+DIRECTION_IS = {one: f"Only nanowells {one} than the control's cutoff were counted. Whether a treatment has more nanowells that are "
+                     f"{other} was not tested, and no verdict here is about that. It is a test of its own, with direction "
+                     f"\"{other}\"; if both are run, say so beside each result."
+                for one, other in (("higher", "lower"), ("lower", "higher"))}
 
 
 def rare_responders(ctx, params: NanowellTest) -> dict:
@@ -48,12 +56,13 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
     pictures, shows = _pictures(fig, params.dpi)
     drawn = {
         "kind": "Nanowells, Statistics, Rare responders", "deciding_test": "Exceedance test",
-        "verdicts": [{"treatment": unit.treatment, "verdict": unit.interpretation} for unit in result.units],
+        "verdicts": [{"treatment": unit.treatment, "verdict": rx.verdict(unit, result.prepared.params)} for unit in result.units],
         "metric": params.metric, "metric_is": result.prepared.value_label, "channel": channel,
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
-        "direction": result.prepared.params.direction, "control": result.prepared.params.control,
+        "direction": result.prepared.params.direction, "direction_is": DIRECTION_IS[result.prepared.params.direction],
+        "control": result.prepared.params.control,
         "replicate_unit": "well", "donor": donor_said,
-        "treatments": [_treatment(result, unit) for unit in result.units],
+        "treatments": [_treatment(plate, result, unit, timepoint) for unit in result.units],
         "nanowells_tested": _tested(plate, result),
         "warnings": list(result.warnings), "report": rx.report_lines(result), "pictures": shows,
         **nd.common(ctx, plate, params, column),
@@ -139,9 +148,14 @@ def _compare(plate, params: NanowellTest, timepoint, result, column: str) -> Non
             raise Refused(f"The app tested other {what} than asked: wanted {str(wanted)[:300]}, tested {str(got)[:300]}.")
 
 
+def _rows_at(plate, timepoint):
+    """The kept nanowells at *timepoint*, or each once, at its earliest, for a metric that is one value per nanowell."""
+    return plate.kept.drop_duplicates(SITE_KEY) if timepoint is None else plate.kept[plate.kept["timepoint"] == timepoint]
+
+
 def _values(plate, timepoint, column: str) -> dict:
     """Per well: the kept nanowells' values of the metric at *timepoint*, in order of size."""
-    rows = plate.kept.drop_duplicates(SITE_KEY) if timepoint is None else plate.kept[plate.kept["timepoint"] == timepoint]
+    rows = _rows_at(plate, timepoint)
     rows = rows[rows[column].notna()]
     return {str(w): sorted(map(float, mine[column])) for w, mine in rows.groupby("well")}
 
@@ -151,7 +165,7 @@ def _values_tested(prepared) -> dict:
 
 
 # ── the answer ───────────────────────────────────────────────────────────────
-def _treatment(result, unit) -> dict:
+def _treatment(plate, result, unit, timepoint) -> dict:
     params, primary = result.prepared.params, unit.primary
     past, total, control_past, control_total = rx.counts_of(unit)
     n_units = len(result.units)
@@ -159,7 +173,7 @@ def _treatment(result, unit) -> dict:
                 **dict.fromkeys((w.key for w in unit.controls), unit.control_name)}
     return {
         "name": unit.treatment, "against": unit.control_name, "donor": unit.family or None,
-        "verdict": unit.interpretation, "says": rx.unit_text(result, unit)["headline"],
+        "verdict": rx.verdict(unit, params), "says": rx.unit_text(result, unit)["headline"],
         "wells": {"treatment": len(unit.treated), "control": len(unit.controls)},
         "could_be_detected": _reach(result, unit),
         "cutoff": {"value": unit.sign * unit.thresholds["all"] if unit.thresholds else None,
@@ -168,7 +182,9 @@ def _treatment(result, unit) -> dict:
         "past_cutoff": {"treatment": {"past": past, "nanowells": total},
                         "control": {"past": control_past, "nanowells": control_total}},
         "by_well": [{"well": c.key.split(":", 1)[1], "group": group_of[c.key], "past": c.k, "nanowells": c.n,
+                     "cutoff": unit.sign * c.thresholds[ALL] if ALL in c.thresholds else None,
                      "p_against_control_wells": c.empirical_p if c.treated else None} for c in primary.counts],
+        "nanowells_past_cutoff": _past_cutoff(plate, result, unit, group_of, timepoint),
         "exceedance": {"p": primary.p, "q": unit.q.get("exceedance"), "says": rx.test_p(unit, "exceedance", params, n_units),
                        "odds_ratio": primary.odds_ratio, "odds_ratio_low": primary.ci[0], "odds_ratio_high": primary.ci[1],
                        "odds_ratio_is_unbounded": primary.odds_ratio == math.inf},
@@ -182,6 +198,29 @@ def _treatment(result, unit) -> dict:
                              "is": "Every nanowell is treated as independent, so this p is a description, not evidence."}},
         "caveats": rx.unit_text(result, unit)["caveats"],
     }
+
+
+def _past_cutoff(plate, result, unit, group_of: dict, timepoint) -> dict:
+    """The nanowells ``by_well`` counts as past the cutoff, by address: the treatment's first, the furthest past it first."""
+    table = result.prepared.kept
+    at = _rows_at(plate, timepoint)
+    known = {(r.well, int(r.nw_q), int(r.nw_r)): (r.n0, r.owner) for r in at.itertuples()}
+    found = []
+    for c in unit.primary.counts:
+        past = table[(table["well_key"] == c.key) & (table["value"] > table["stratum"].map(c.thresholds))]
+        if len(past) != c.k:
+            raise Refused(f"The app counted {c.k} nanowells of {c.key} past the cutoff and {len(past)} were found, so they are "
+                          "not named and the count is not to be relied on. This is a defect in All-Well.")
+        found += [(not c.treated, -row.value, c.key, row) for row in past.itertuples()]
+    listed = []
+    for _control, _by, key, row in sorted(found, key=lambda f: f[:3])[:max(MIN_LISTED, MAX_LISTED // len(result.units))]:
+        q, r = map(int, row.nanowell_id.split(","))
+        n0, tile = known[row.well_id, q, r]
+        listed.append({"well": row.well_id, "q": q, "r": r, "name": site_name((row.well_id, q, r)), "group": group_of[key],
+                       "value": row.fc, "starting_cells": n0, "tile": nd.tile_named(tile)})
+    earliest = "" if timepoint else "; it is the one at the well's earliest timepoint"
+    return {"is": "Each nanowell counted as past the cutoff, for nanowell_image. A tile is a field, for field_image" + earliest + ".",
+            "nanowells": len(found), "listed": listed, "not_listed": len(found) - len(listed)}
 
 
 def _relabeled(perm, q, says: str = "") -> dict:

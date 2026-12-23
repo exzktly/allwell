@@ -62,6 +62,7 @@ to add features, how to debug, and build / environment troubleshooting), see
      [Watch Folder](#watch-folder) ·
      [Automation](#automation): [Job Queue](#job-queue) · [Recipes](#recipes)
 7. [Using All-Well from a phone](#using-all-well-from-a-phone)
+7. [Using All-Well from Claude](#using-all-well-from-claude)
 7. [Statistics primer: Rare responders](#statistics-primer-rare-responders) — the reasoning behind the
    Nanowells Statistics view's Rare responders test
 7. [Filename schema](#filename-schema)
@@ -1282,7 +1283,8 @@ Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`, `z`
 - `channel` and `well` are **required** and must appear exactly once.
 - `fov` is optional — single-FOV acquisitions work fine without it.
 - `ignore` consumes a token without using it (e.g. an experiment-version
-  prefix).
+  prefix). A word that is none of these, such as a misspelt `chanel`, is read as `ignore`, and a line under
+  `Schema string` names it.
 - `z` marks a position that numbers the Z-planes of one image (`z00`, `z01`, ...). It may appear at most once,
   and it is **Z plane** in the Position dropdowns. A run refuses per-plane files: stack them first with
   Datasets → Zip loose folder. The picker offers five positions; a sixth position for `z` is typed into the
@@ -2135,6 +2137,7 @@ look for, in order of what they mean:
 | `produced no new defaults (every channel already has a stored value)` | nothing to do; the dataset already had thresholds |
 | `estimated … but saved nothing — there is no pipeline_info.json in … to save them into` | the values were computed and could not be kept: the output folder has no run record. The values are in the line, to type into Cell Gating by hand |
 | `[remote] WARN cell-gating thresholds not computed: this run's pipeline_info.json is not here …` | *(batched remote run)* the run's record could not be brought from the server before the pass, so there was nowhere to save thresholds; the rest of the run is unaffected |
+| `Auto-threshold: no cutoff is estimated for …, because a nanowell run keeps no segmentation image …` | expected on a nanowell run; the nanowells' own measurements use no "on" cut |
 | *(no `Auto-threshold` line at all)* | the run ended before the pass — check for an earlier failure |
 
 The last routine case is worth knowing: thresholds already stored for a channel
@@ -4859,7 +4862,8 @@ Give a **well** a human-readable name; it shows in every plot legend instead of
 the raw well token — or instead of the name the well's own variables would give
 it, since a label typed here is the one you asked for by hand and wins. A label pools nothing and changes no number — it is display
 only, and it names wells rather than groups: a group is renamed on the Replicates
-tab by typing over its name there. A label set here is what every legend names,
+tab by typing over its name there. Every setting that names the group follows the new name: the order of lines and bars,
+the fold-change controls, the Nanowells page's control and the groups of Batch Export. A label set here is what every legend names,
 [Line Graphs](#line-graphs)' included — where the on-screen legend stops after
 twelve traces and says how many it left out. **Add prefix** and **Add suffix**
 apply to the
@@ -6797,7 +6801,7 @@ cells it kept.
   `Timepoints: All 5 selected`) restricts the frames drawn.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
-  well), **Color by time** (one well → a single cloud's trajectory; several
+  well; kept with the dataset and in a saved plot), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-colored clouds don't
   overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
@@ -8151,8 +8155,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   latest by default), modelled on the Statistics tab. It compares exactly the dots the Distribution view draws
   *Along x: Wells*: the **Baseline**, **Subset**, **Fixed cohort**, **Moving average** and excluded wells all apply
   (the report states the cohort and the window when they are on), and every nanowell
-  left out is counted under its sample. The report's first line names the timepoint by its label and its hours
-  (*at t_a · 5 h*), so it can be matched to the Timepoint menu, which lists the hours. **Compare** chooses what one value is:
+  left out is counted under its sample. The report's first line names the timepoint by its hours
+  (*at 5 h*), as the Timepoint menu lists it. **Compare** chooses what one value is:
   - *Wells (nanowells as values)* — each well is a sample and its nanowells are the values. This says whether
     these wells' distributions differ. It says nothing about the conditions behind them, because the nanowells
     of one well share its medium and handling and are not independent replicates; the figure says so whenever
@@ -8248,7 +8252,11 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   top 1%), against 0 of 240 control nanowells (0.0%) · 3 drug vs 4 control wells.* With 16 wells or fewer the verdict
   also needs the relabeling of the wells to agree, and when it does not, the same line says why (for example
   *cannot be decided with these wells — with 3 + 2 wells … relabeling gives p = 0.1, the lowest 3 + 2 wells allow
-  (1 in 10) … These wells cannot say more: add control wells, or test fewer groups*).
+  (1 in 10) … These wells cannot say more: add control wells, or test fewer groups*). When nothing was found and these
+  wells could not have shown it however strong the effect, the line says that instead of *not detected*: *too few wells
+  to detect rare responders — with 3 control and 2 treated wells no effect, however strong, can be called detected:
+  relabeling the wells gives p no lower than 0.1, and it has to be below 0.05*. The comparisons come in the order of
+  your groups.
 
   Then **one block per test**, each framed and headed by the test's name, whether it decides the verdict, what it
   asks, and every comparison's p. The bar down a block's left edge gives its role: blue for the test that decides,
@@ -8264,8 +8272,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   2. **Higher Criticism — supporting.** Every well's highest excess score on one plot, then one plot per comparison
      of each well's excess score over its nanowells, most extreme first. A well whose most extreme nanowells are all
      past all but a few control values gets **no HC score** — Higher Criticism leaves those out by definition — and
-     is marked so on both plots rather than left out; so does a well of fewer than 10 nanowells, which is too small
-     for Higher Criticism, and its mark says that instead. The group's HC p is then computed from its other wells, and
+     is named on both plots rather than left out; so is a well of fewer than 10 nanowells, which is too small
+     for Higher Criticism. A line under the blocks says which of the two it is. The group's HC p is then computed from its other wells, and
      says so: *p = 0.25 — from D01, D03; D02 has no HC score*. That p is still valid, but it says nothing about the
      unscored well, which is usually the strongest; the exceedance test is the one that counts it.
   3. **Shape test — supporting.** Every well's upper-tail Anderson–Darling score against the control wells, on one
@@ -10428,6 +10436,11 @@ rather than a single panel.
     is no longer available, the status line says how many of the saved
     comparisons could not be re-run, rather than leaving you a figure with fewer
     brackets than you saved and no reason given.
+  - **Pooling, Observations and the nanowell metric come back too.** A plot remembers whether each group's wells were
+    pooled, and on a dataset with nanowells whether it showed cells or nanowells and which nanowell metric, so changing
+    those controls later does not change what the saved plot draws. A plot saved before this was recorded is drawn with
+    what the controls are set to now, and the status line and the report say so: *It does not say whether it showed
+    cells or nanowells, so it is drawn with what Observations is set to now (cells). Save it again to keep the choice.*
   - A plot saved before its tab began recording its own settings can only
     restore the settings shared across tabs — channel, metric, wells, gating.
     The status line says so by name when it happens, because a silent partial
@@ -10462,7 +10475,9 @@ rather than a single panel.
     the size it prints at. A plot whose picture is missing or blank keeps its page,
     which says why, and the status line counts them.
   - **PowerPoint deck (editable figures)** — a cover slide plus one slide per
-    plot, with each figure **redrawn as PowerPoint shapes**. Click a bar and you
+    plot (a figure far too tall for a slide, the Nanowells Rare responders test
+    for example, continues over several, cut between its sections and titled
+    *(2 of 4)*), with each figure **redrawn as PowerPoint shapes**. Click a bar and you
     select that bar; its fill, its outline and its size are PowerPoint's to
     change. Axis labels, tick labels and titles are real text boxes you can
     retype. The whole figure is grouped, so it moves and resizes as one piece
@@ -12691,6 +12706,13 @@ goes through first.
    the readout names a couple of the files that did not match — usually enough
    to spot a wrong separator at a glance.
 
+   The readout also names what would be packed and perhaps should not be. **Two files for one image**
+   (`GFP_A01_f1.tif` and `GFP_A01_f01.tif`, which are one field spelled twice) would both go into the archive and count as
+   two fields. **Damaged files** — empty, no TIFF, or cut short while they were copied — would be packed as they are and
+   fail in the analysis. Each image is opened for this, so for a large folder the readout says *Checking that the N
+   image(s) can be read…* for a while. Neither holds **Zip folder** back. If you start sooner, or from the queue, the
+   run checks for itself and names these files in its summary.
+
    **Per-plane files.** If a microscope wrote one file per Z-plane
    (`exp_GFP_A01_f0_t0_z01.tif`, `…_z02.tif`, …), put **Z plane** at the position
    that numbers them. The readout then adds `11 Z-planes per image, stacked into
@@ -12752,6 +12774,13 @@ goes through first.
    that same plate fills in as each well is zipped, the same graphical
    progress view Analyze itself uses. On success, **Open dataset in Analyze**
    sends the resulting folder there.
+
+**If a run into a new folder is interrupted, running it again finishes it.** Point the same source at the same
+destination with the same schema and separator, and the readout says *"Resuming an interrupted run: 12 well(s) are already
+converted and will be kept"*; only the missing wells are zipped. If the schema, the separator, the source or any of the
+images has changed since, the run is refused instead, because the wells already there would not match the rest: empty the
+folder or choose another. Until it is finished, Analyze says under its input field that the tool that was writing the
+dataset has not finished and that wells may be missing. It says so for every tool in Datasets that makes a new dataset.
 
 Files that don't match the schema are left alone and reported rather than
 guessed at; a broken symlink is skipped rather than crashing the conversion
@@ -13519,6 +13548,70 @@ position are never overwritten by the phone's.
 
 ---
 
+## Using All-Well from Claude
+
+You can ask Claude, in plain words, to open a dataset, check it, draw a plot or compare groups of wells. Claude does not
+work the numbers out itself: it asks the All-Well installed on your computer, which answers with the same numbers and
+figures its window would show. The part that connects the two is a small program called an *MCP server*. MCP is the
+standard way of giving an assistant such as Claude a tool on your computer.
+
+**Before you start**
+
+- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app.
+- Get All-Well's extension, one file named `AllWell-<version>.mcpb`, from wherever you got All-Well. It must be of your
+  app's version or older. From a copy of the source,
+  `python scripts/build_mcpb.py` makes it in the folder `dist`.
+- Decide which folders Claude may use. It can read everything in them and nothing outside them.
+- What Claude reads leaves your computer: the numbers, names, plots and pictures in an answer are sent to Claude, like
+  anything else in the conversation. The image files and tables themselves are not.
+
+**In Claude Desktop** (macOS and Windows)
+
+1. Open *Settings*, then *Extensions*, and drag the `.mcpb` file onto that page. Press *Install*. If your organization
+   manages Claude, it may have switched this off.
+2. Under *Folders Claude may work in*, choose the folder or folders that hold your datasets.
+3. Leave *All-Well app* empty if AllWell.app is in *Applications*, or on Windows if All-Well's folder is in *Program
+   Files*, in *AppData\Local\Programs* or directly in your user folder. Otherwise choose `AllWell.app` or `AllWell.exe`.
+4. Switch the extension on and start a new chat. Ask, for example, *"Open the dataset in
+   /Users/me/plates/plate 1 and tell me what is in it."* The first start downloads a few packages, so it needs the
+   internet and takes longer.
+
+**In Claude Code** (macOS, Windows and Linux)
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches the packages the extension needs.
+2. Unpack the `.mcpb` file into a folder you will keep, for example `AllWell-extension` in your home folder. It is an
+   ordinary zip archive: rename it to end in `.zip` if your computer does not offer to open it.
+3. Run this one line, with your own two folders in it:
+
+   ```
+   claude mcp add --scope user all-well -- uv run --frozen --directory ~/AllWell-extension start.py --allow ~/plates
+   ```
+
+   Name more folders after the first, separated by spaces. If All-Well is not where it is looked for, add
+   `--app` and its place at the end. On Windows, write the folders out in full instead of `~`.
+4. Run `uv sync --frozen --directory ~/AllWell-extension` once, so that the first start does not wait for a download.
+   Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
+   again.
+
+**Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
+and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
+shows such forms in an interactive session. Whether Claude Desktop shows them for an extension is not documented, and people have
+reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
+comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
+`mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of
+the line from `uv` on by itself, and it prints the reason.
+
+| It says | What to do |
+|---|---|
+| `no installed All-Well was found in …` | Install All-Well, or choose it under *All-Well app* (in Claude Code, add `--app`) |
+| `… is not an installed All-Well` | Choose `AllWell.app` or `AllWell.exe` itself |
+| `… is too old to work for an AI agent`, or `… is older than this server` | Install the newest All-Well |
+| `… is newer than this server` | Install the extension of the app's version |
+
+---
+
 ## Statistics primer: Rare responders
 
 This section explains the statistics behind the **Rare responders** test on the Nanowells page's
@@ -13934,7 +14027,9 @@ which a treatment can be called *rare responders detected*:
    wells on either side it says *too few wells to test the group*. Wells from every plate are pooled, with a plate
    term in the regression, so the counts may be spread over plates.
 2. **At least one nanowell past the cutoff** in some well of the comparison. With none, the verdict is *not
-   detected* — or *cannot be decided* when the cutoff sits on a tie the treatment piles onto.
+   detected* — or *too few wells to detect rare responders* when these wells could not have given a *detected* at all
+   (the rows marked *none* in the table below, or too few for the regression), or *cannot be decided* when the cutoff
+   sits on a tie the treatment piles onto.
 3. **q < 0.05 after Benjamini–Hochberg across the m treatments tested** (for the same donor), which is raw
    p < 0.05 × rank / m. The regression's p has no floor, so with more than 16 wells any number of treatments can be
    tested; each one added raises the effect a hit needs.
@@ -13986,6 +14081,7 @@ estimate of ρ.
 | q < 0.05, 16 wells or fewer, the relabeling p at its floor and its q ≥ 0.05 | **cannot be decided with these wells** — the wells cannot say more |
 | q < 0.05, 16 wells or fewer, the relabeling q ≥ 0.05 above its floor | **rare responders not detected** — the relabeling did not confirm it |
 | otherwise, or no nanowell in any well past the cutoff | **rare responders not detected** |
+| either of the last two, with wells that could not have given a *detected* however strong the effect | **too few wells to detect rare responders** — with why |
 | no group p (fewer than 3 control or 2 treatment wells for its regression) while nanowells are past the cutoff | **cannot be decided with these wells** — with the wells it needs |
 | no nanowell past a cutoff that sits on a tie the treatment piles onto (below) | **cannot be decided with these wells** — because the control cutoff sits on a tie |
 | Fewer than 2 wells on a side | **too few wells to test the group** |
@@ -14130,6 +14226,7 @@ not run on the Statistics view; the view's report covers the analysis itself.
 | **anti-conservative** | Report, Fisher line | Ignores well-to-well variation; p too small; shown, never used |
 | **uncalibrated; i.i.d. assumption** | Report, Scholz–Stephens line | Textbook test over pooled nanowells; description only |
 | **rare responders detected / not detected** | Headline | The verdict, decided by the exceedance test alone |
+| **too few wells to detect rare responders** | Headline | Nothing was found, and these wells could not have shown it; not a "no" |
 | **too few wells to test the group** | Headline | Fewer than 2 wells on a side; no group-level result |
 | **⚠** | Under the panels | A caveat that limits the verdict |
 | **Review flagged crops**, **Show: Flagged (N)** | Statistics band, crops pop-out | The nanowells past the control cutoff as rows of crops over time, for review by eye |

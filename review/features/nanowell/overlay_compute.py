@@ -15,6 +15,7 @@ same rule the page's crops use, ``image_compute``). Qt-free.
 
 from __future__ import annotations
 
+from domain.image_identity import normalize_fov
 from domain.tp_match import tp_close
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,11 @@ class NanowellOverlay:
     rims: list = field(default_factory=list)
     #: Why the overlay is empty, ``""`` when it is not.
     note: str = ""
+    #: The ``nucleus_id`` of each of :attr:`points`, for a reader that must know which cell a point is; ``None`` when the
+    #: table has no such column.
+    cell_ids: list | None = None
+    #: The address ``(q, r)`` of each of :attr:`rims`, ``None`` for one the run could not address.
+    addresses: list = field(default_factory=list)
 
 
 def _hours(label) -> float:
@@ -66,9 +72,11 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
         return None
     if data is None or well not in data.wells:
         return None
+    # One tile, three spellings: the grid record and the file name hold "001", the table and the page "1".
+    named = normalize_fov(fov)
     label = next((t for t in data.timepoints(well) if _same_timepoint(t, tp)), None)
     block = (data.grids.get(well) or {}).get(label) or {}
-    tile = next((t for t in block.get("tiles") or [] if str(t.get("tile")) == str(fov)), None)
+    tile = next((t for t in block.get("tiles") or [] if normalize_fov(t.get("tile")) == named), None)
     px = ((data.acquisition or {}).get(label) or {}).get("pixel_size_um") or {}
     um = px.get("x")
     if label is None or tile is None or not um:
@@ -76,18 +84,22 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
         return NanowellOverlay(np.empty((0, 2)), [], f"Nanowell overlay unavailable: {why}.")
     left, top = float(tile["left_um"]), float(tile["top_um"])
     cells = get_rows(ctx, well)
-    points = np.empty((0, 2))
+    points, ids = np.empty((0, 2)), None
     if cells is not None and {"well_x_um", "well_y_um", "timepoint", "fov"} <= set(cells.columns):
-        mine = cells[(cells["fov"].astype(str) == str(fov)) & cells["timepoint"].map(lambda t: _same_timepoint(t, tp))]
-        xy = mine[["well_x_um", "well_y_um"]].dropna().to_numpy(float)
+        mine = cells[(cells["fov"].map(normalize_fov) == named) & cells["timepoint"].map(lambda t: _same_timepoint(t, tp))]
+        placed = mine[["well_x_um", "well_y_um"]].dropna()
+        xy = placed.to_numpy(float)
+        ids = list(mine.loc[placed.index, "nucleus_id"]) if "nucleus_id" in mine.columns else None
         points = np.column_stack([(xy[:, 0] - left) / um, (xy[:, 1] - top) / um]) if len(xy) else points
     sites = data.sites
-    rims = []
+    rims, addresses = [], []
     if len(sites):
-        owned = sites[(sites["well"] == well) & (sites["timepoint"] == label) & (sites["owner"].astype(str) == str(fov))]
+        owned = sites[(sites["well"] == well) & (sites["timepoint"] == label) & (sites["owner"].map(normalize_fov) == named)]
         for _, row in owned.iterrows():
             if row.get("well_x_um") is None or row.get("radius_um") is None:
                 continue
             rims.append(((float(row["well_x_um"]) - left) / um, (float(row["well_y_um"]) - top) / um,
                          float(row["radius_um"]) / um, str(row.get("state") or "")))
-    return NanowellOverlay(points, rims)
+            q, r = row.get("nw_q"), row.get("nw_r")
+            addresses.append(None if q is None or r is None or q != q or r != r else (int(q), int(r)))      # NaN: unaddressed
+    return NanowellOverlay(points, rims, cell_ids=ids, addresses=addresses)

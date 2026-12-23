@@ -107,7 +107,8 @@ def test_the_rare_test_runs_from_the_band_and_reports_on_the_figure(page, qtbot)
     # Unstratified, the control pool is larger than a well, so the spikes fall where HC+ does not look: said so.
     assert "Higher Criticism cannot see the 8 most extreme drug nanowell(s)" in figure
     assert "⚠ Comparison 1 of 1 (drug): With 3 control and 2 drug wells, Higher Criticism and the shape test cannot go below p = 0.1" in figure
-    assert rc.DETAILS_POINTER in figure and "anti-conservative" not in figure
+    # Details is on the page, not in a saved picture of the figure, so the figure does not point to it.
+    assert "Details" not in figure and "anti-conservative" not in figure
     assert page.widgets.get("_nw_stats_flagged_btn").isEnabled()
     assert page.widgets.get("_nw_details_btn").isVisibleTo(page.window)
     assert page.widgets.get("_nw_details_summary").text().startswith("Rare responders: 1 treatment(s)")
@@ -327,7 +328,8 @@ def test_with_nothing_flagged_review_flagged_crops_is_greyed_out_and_says_why(qt
     button = page.widgets.get("_nw_stats_flagged_btn")
     qtbot.waitUntil(lambda: bool(_texts(page, "nw-rare-line")), timeout=30000)
     assert st.rare_flagged == []
-    assert _texts(page, "nw-rare-unit")[0].replace("\n", " ").startswith("drug: rare responders not detected. 0 of 120")
+    assert _texts(page, "nw-rare-unit")[0].replace("\n", " ").startswith(
+        "drug: too few wells to detect rare responders — with 3 control and 2 treated wells")
     assert not button.isEnabled() and button.toolTip() == sv.FLAGGED_NONE_TIP
     rc.open_flagged_popout(page)                  # what the button runs; the pop-out's source menu reaches it too
     assert st.popout_source == "responders"
@@ -421,7 +423,7 @@ def test_the_page_s_metric_and_direction_drive_the_test(page, qtbot):
     assert st.rare_direction == "lower"
     qtbot.waitUntil(lambda: "fell below the control cutoff (its bottom 1%)" in
                     " ".join(_texts(page, "nw-rare-unit")).replace("\n", " "), timeout=30000)
-    assert _texts(page, "nw-rare-unit")[0].replace("\n", " ").startswith("drug: rare responders not detected.")
+    assert _texts(page, "nw-rare-unit")[0].replace("\n", " ").startswith("drug: too few wells to detect rare responders — ")
     _choose(page, "_nw_stats_test_cb", "welch")
     assert not is_offered(page, direction)
 

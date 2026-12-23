@@ -240,18 +240,30 @@ def test_a_folder_of_czi_files_is_pointed_to_the_conversion(tmp_path):
     got = _ask(tmp_path / "czi")
     assert got["is"] == "Zeiss CZI files" and got["can_be_analysed"] is False and got["holds"]["files"] == {".czi": 2}
     assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path / "czi"))
+    assert got["problem"] == ("All-Well does not analyse Zeiss CZI files directly: plan_conversion makes a dataset from what is "
+                              "here first.")
     assert "wells" not in got and "results" not in got, "none are known, which is not none"
     one = _ask(tmp_path / "czi" / "one.czi")
     assert one["way_on"]["source"].endswith("one.czi") and one["holds"]["files"] == {".czi": 1}
 
 
-@pytest.mark.parametrize("name, kind, page", [("p.nd2", "a Nikon ND2 file", "Convert ND2"),
-                                              ("p.ome.tif", "a packed OME-TIFF file", "Convert OME-TIFF")])
-def test_other_packed_files_are_the_persons_to_convert(tmp_path, name, kind, page):
+@pytest.mark.parametrize("name, kind", [("p.nd2", "a Nikon ND2 file"), ("p.ome.tif", "a packed OME-TIFF file")])
+def test_other_packed_files_are_pointed_to_the_conversion_too(tmp_path, name, kind):
     (tmp_path / name).write_bytes(b"x")
     got = _ask(tmp_path)
-    assert got["is"] == kind and page in got["problem"] and got["way_on"]["tool"] is None
-    assert "must convert it" in got["way_on"]["says"]
+    assert got["is"] == kind and got["problem"].startswith(f"All-Well does not analyse {kind} directly: plan_conversion")
+    assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path))
+
+
+def test_loose_images_are_converted_from_the_folder_they_are_in(tmp_path):
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "exp_GFP_A01_f0_0h.tif").write_bytes(FRAME)
+    assert _ask(tmp_path)["way_on"]["source"] == str(tmp_path / "in")
+    wells = tmp_path / "wells"
+    (wells / "A01").mkdir(parents=True)
+    (wells / "A01" / "exp_GFP_A01_f0_0h.tif").write_bytes(FRAME)
+    got = _ask(wells)["way_on"]
+    assert got["tool"] is None and "does not look into" in got["says"]
 
 
 def test_loose_images_are_read_by_their_names_all_the_same(tmp_path):
@@ -260,7 +272,8 @@ def test_loose_images_are_read_by_their_names_all_the_same(tmp_path):
             (tmp_path / name).write_bytes(FRAME)
     (tmp_path / ".DS_Store").write_bytes(b"\0")
     got = _ask(tmp_path)
-    assert not got["can_be_analysed"] and "Zip loose folder" in got["problem"] and "must convert it" in got["way_on"]["says"]
+    assert not got["can_be_analysed"] and "Zip loose folder" in got["problem"]
+    assert (got["way_on"]["tool"], got["way_on"]["source"]) == ("plan_conversion", str(tmp_path))
     assert (got["images"], got["wells"]["names"], got["archives"]) == (28, list(WELLS), 0)
     assert _odd(got)["channels missing from some wells"]["wells"]["names"] == ["A02"]
     assert got["planes"]["z_planes"] is None and "Not looked at" in got["planes"]["says"]
@@ -326,7 +339,7 @@ def test_a_whole_volume_is_not_walked(tmp_path, monkeypatch):
 
 def test_what_is_no_folder_is_refused(tmp_path):
     (tmp_path / "a.txt").write_text("")
-    for path, says in ((tmp_path / "gone", "There is no folder"), (tmp_path / "a.txt", "not of a kind"),
+    for path, says in ((tmp_path / "gone", "There is no folder"), (tmp_path / "a.txt", "nothing here says that it is a whole scan"),
                        ("plate", "not an absolute path")):
         with pytest.raises(P.Refused, match=says):
             _ask(path)

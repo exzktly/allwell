@@ -15,11 +15,11 @@ from types import SimpleNamespace
 import pytest
 
 from agent import open_windows
-from agent.protocol import Group, PlateMapProposal, Refused, SavedDefinitions, SaveGroups, jsonable, read_params
+from agent.protocol import Group, PlateMapProposal, ReadPlateMap, Refused, SavedDefinitions, SaveGroups, jsonable, read_params
 from core.open_datasets import WindowRecord
 from review.core.app_state import AppState
 from review.features.agent.save_groups import save_groups
-from review.persistence import _io, sample_definitions, sample_variables
+from review.persistence import _io, line_order, sample_definitions, sample_variables, view_state
 from review.persistence.registry import PersistenceRegistry
 
 WELLS = ("A01", "A02", "B01", "B02", "C01", "C02")
@@ -56,7 +56,9 @@ def _ctx(folder):
     ctx = SimpleNamespace(state=state, notify=SimpleNamespace(set_status=lambda _text: None),
                           widgets=SimpleNamespace(get_or_none=lambda _key: None))
     ctx.persistence = PersistenceRegistry(ctx)
-    ctx.runtime = SimpleNamespace(fov=SimpleNamespace(observers=[], btns=[]), review=SimpleNamespace(override_version=0))
+    ctx.runtime = SimpleNamespace(fov=SimpleNamespace(observers=[], btns=[]), review=SimpleNamespace(override_version=0),
+                                  view_state=SimpleNamespace(pending={}),
+                                  batch_export=SimpleNamespace(export_groups_doc=None, inline_state={}))
     sample_definitions.load_from_pipeline_info(ctx)
     sample_variables.load_from_data_dir(ctx)
     return ctx
@@ -257,8 +259,101 @@ def test_a_name_that_other_settings_still_use_is_told(plate):
     ctx = _ctx(plate)
     answer = _ask(ctx, remove=["Mine"], rename=[{"name": "Ctrl", "new_name": "C"}])
     # The saved plot has its own copy of its groups, so it is not one of them.
-    assert answer["still_named_elsewhere"] == [{"group": "Ctrl", "in": ["line_order"]},
-                                               {"group": "Mine", "in": ["line_order", "view_state"]}]
+    # The renamed one took its settings with it; the removed one has nothing to give them to.
+    assert answer["still_named_elsewhere"] == [{"group": "Mine", "in": ["line_order", "view_state"]}]
+    assert answer["renamed_in_settings"] == ["line_order"]
+
+
+def _set(name):
+    return {"kind": "set", "name": name}
+
+
+#: The settings of ``persistence.json`` that name a group, in the shapes the app writes them, with one of every kind that
+#: does not name this group: a well called what the group is called, and a well's own entry.
+SETTINGS = {
+    "line_order": {"version": 1, "rsets": ["Mine", "gone", "Ctrl"], "wells": ["B01"], "unit_on_numbers_only": True},
+    "view_state": {
+        "unit_on_numbers_only": True, "group_by_variable": "", "line_order_rsets": ["Mine", "Ctrl"],
+        "fold_change": {"vs_control_on": True, "control": _set("Ctrl"), "control_label": "Ctrl", "control_mode": "per_member",
+                        "control_map": {"Mine": _set("Ctrl"), "Ctrl": {"kind": "well", "name": "Ctrl"}}},
+        "tabs": {"Bar Plots": {"bar_order": ["Mine", "Ctrl"], "x": 1}, "Response Curves": {"control": "Ctrl"}}},
+    "nanowell": {"control": "Ctrl", "unit_on_numbers_only": True},
+    "export_groups": {"bar": [{"name": "Ctrl", "members": ["Ctrl", "Mine"], "unit_on_numbers_only": True}]},
+    "saved_plots": [{"id": "s", "params": {"line_order_rsets": ["Ctrl"], "selections": [{"name": "Ctrl"}]}}],
+}
+
+
+def _settings(folder, **changes):
+    (folder / "persistence.json").write_text(json.dumps({"schema_version": 1, **SETTINGS, **changes}, indent=2))
+    return json.loads((folder / "persistence.json").read_text())
+
+
+def test_a_renamed_group_keeps_its_place_and_its_part_in_every_saved_setting(plate):
+    was = _settings(plate)
+    ctx = _ctx(plate)
+    # As the load of a dataset does; the rest of a view needs the window.
+    view_state._apply_fold_change(ctx, was["view_state"]["fold_change"])
+    answer = _ask(ctx, rename=[{"name": "Ctrl", "new_name": "Vehicle"}])
+    now = json.loads((plate / "persistence.json").read_text())
+    assert now["line_order"]["rsets"] == ["Mine", "gone", "Vehicle"] and now["line_order"]["wells"] == ["B01"]
+    assert now["view_state"] == {
+        **was["view_state"], "line_order_rsets": ["Mine", "Vehicle"],
+        "fold_change": {**was["view_state"]["fold_change"], "control": _set("Vehicle"), "control_label": "Vehicle",
+                        "control_map": {"Mine": _set("Vehicle"), "Vehicle": {"kind": "well", "name": "Ctrl"}}},
+        "tabs": {"Bar Plots": {"bar_order": ["Mine", "Vehicle"], "x": 1}, "Response Curves": {"control": "Vehicle"}}}
+    assert now["nanowell"]["control"] == "Vehicle"
+    # What a person called an export group is not the name of the group in it.
+    assert now["export_groups"]["bar"] == [{"name": "Ctrl", "members": ["Vehicle", "Mine"], "unit_on_numbers_only": True}]
+    assert now["saved_plots"] == was["saved_plots"]
+    assert answer["renamed_in_settings"] == ["export_groups", "line_order", "nanowell", "view_state"]
+    # The next figure of this process is drawn with them too: the groups in the saved order, the control by its new name.
+    assert [g["name"] for g in ctx.state.selection.selections] == ["Mine", "Vehicle"]
+    assert ctx.state.plot.fc_control.name == "Vehicle" and set(ctx.state.plot.fc_control_map) == {"Mine", "Vehicle"}
+    # And a window that opens the dataset reads the same.
+    again = _ctx(plate)
+    line_order.load_from_data_dir(again)
+    assert again.state.plot.line_order_rsets == ["Mine", "gone", "Vehicle"]
+    # Undone, the settings say what they said.
+    _ask(ctx, restore=answer["before"])
+    assert json.loads((plate / "persistence.json").read_text()) == was
+
+
+def test_two_groups_that_swap_names_swap_their_places(plate):
+    _settings(plate)
+    answer = _ask(_ctx(plate), rename=[{"name": "Ctrl", "new_name": "Mine"}, {"name": "Mine", "new_name": "Ctrl"}])
+    now = json.loads((plate / "persistence.json").read_text())
+    assert now["line_order"]["rsets"] == ["Ctrl", "gone", "Mine"]
+    assert now["view_state"]["fold_change"]["control_map"] == {"Ctrl": _set("Mine"), "Mine": {"kind": "well", "name": "Ctrl"}}
+    assert answer["still_named_elsewhere"] == []
+
+
+def test_a_name_that_is_a_variables_value_is_not_the_group_s(plate):
+    """A view that pools by dose names doses. One is called what a group was called, and it is still that dose."""
+    pooled = copy.deepcopy(SAVED)
+    pooled["sample_definitions"]["selections"][1]["name"] = "10 uM"
+    (plate / "pipeline_info.json").write_text(json.dumps(pooled))
+    view = {**SETTINGS["view_state"], "group_by_variable": "v1", "line_order_rsets": ["10 uM"]}
+    was = _settings(plate, view_state=view)
+    answer = _ask(_ctx(plate), rename=[{"name": "10 uM", "new_name": "Treated"}])
+    assert json.loads((plate / "persistence.json").read_text())["view_state"] == was["view_state"]
+    assert answer["still_named_elsewhere"] == [{"group": "10 uM", "in": ["view_state"]}]
+
+
+def test_settings_that_cannot_be_written_leave_the_groups_saved_and_are_told(plate, monkeypatch):
+    from review.features.agent import save_groups as module
+    was, write = _settings(plate), module.replace_blocks
+
+    def refuse(ctx, path, *args, **kwargs):
+        if path.name == "persistence.json":
+            raise OSError("disk full")
+        write(ctx, path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "replace_blocks", refuse)
+    answer = _ask(_ctx(plate), rename=[{"name": "Ctrl", "new_name": "Vehicle"}])
+    assert _names(plate)[1][0] == "Vehicle" and json.loads((plate / "persistence.json").read_text()) == was
+    assert answer["renamed_in_settings"] == []
+    assert [(row["group"], sorted(row["in"])) for row in answer["still_named_elsewhere"]] == [
+        ("Ctrl", ["export_groups", "line_order", "nanowell", "view_state"])]
 
 
 @pytest.mark.parametrize("words, params", [
@@ -444,7 +539,7 @@ def test_the_proposal_a_map_gives_is_the_one_that_is_taken(plate, tmp_path):
     path = tmp_path / "map.csv"
     path.write_text("Well;Drug;Dose (uM)\nC2;X;0,5\nC1;X;DMSO\nA1;Y;10\n")
     ctx = _ctx(plate)
-    asked = SimpleNamespace(path=str(path), sheet=None, leave_out=[], decimal_mark=",")
+    asked = ReadPlateMap(path=str(path), decimal_mark=",")
     proposal = jsonable(read_plate_map(ctx, asked)["proposal"])
     assert isinstance(read_params(PlateMapProposal, proposal), PlateMapProposal)
     _ask(ctx, plate_map=proposal, remove_variables=["Dose"])

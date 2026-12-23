@@ -35,6 +35,13 @@ def note(journal: Path, text: str) -> int:
     return sum(line.startswith("start ") for line in journal.read_text(encoding="utf-8").splitlines())
 
 
+def greeting(version: str, params: list | None) -> str:
+    """A hello of this protocol's version from an app that knows *params*."""
+    hello = json.loads(protocol.hello(version, METHODS))
+    hello["hello"]["params"] = params
+    return json.dumps(hello) + "\n"
+
+
 def greet(how: str) -> None:
     if how == "silent":
         time.sleep(60)
@@ -44,6 +51,14 @@ def greet(how: str) -> None:
         say("Traceback (most recent call last):\n")
     elif how == "other-protocol":
         say(json.dumps({"hello": {"protocol": PROTOCOL_VERSION + 6, "app_version": "0", "methods": []}}) + "\n")
+    elif how == "older-protocol":
+        say(json.dumps({"hello": {"protocol": PROTOCOL_VERSION - 1, "app_version": "0", "methods": []}}) + "\n")
+    elif how == "knows-less":
+        say(greeting("1.0.0", [n for n in protocol.param_names() if n not in ("start_run", "draw_plot.groups.wells")]))
+    elif how == "knows-more":
+        say(greeting("20.0.0", [*protocol.param_names(), "draw_plot.colour", "zoom"]))
+    elif how == "says-no-params":
+        say(greeting("0.9.0", None))
     elif how == "no-hello":
         say(json.dumps({"id": 1, "ok": True, "result": {}}) + "\n")
     elif how == "few":
@@ -72,6 +87,9 @@ def main() -> None:
                 fate = "refuse"
             if fate == "opens-once-then-kills" and starts > 1:
                 fate = "die"
+        if fate in ("die-once", "die-once-late") and starts == 1:
+            time.sleep(1.3 if fate == "die-once-late" else 0)
+            sys.exit(3)
         if fate == "hang":
             time.sleep(60)
         elif fate == "slow":
@@ -109,6 +127,17 @@ def main() -> None:
         if request.method == "start_conversion" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_plan.json").read_text(encoding="utf-8"))
             result["source"]["path"], result["destination"]["path"] = request.params.source, request.params.destination
+        if request.method in ("plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair") or (
+                request.method == "start_dataset_change" and not request.params.approved):
+            # A plan's id is a folder it writes in, or "repair", so that a test can place it.
+            wanted = request.params
+            plans = json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))
+            planned = getattr(wanted, "plan_id", "")
+            result = plans["repair" if planned == "repair" or request.method == "plan_repair" else "copy"]
+            reads = [getattr(wanted, name, None) for name in ("dataset1", "dataset2", "source", "path")]
+            writes = getattr(wanted, "destination", None) or (planned if "/" in planned else None)
+            result["folders"] = {"reads": [os.path.realpath(f"{r}/in") for r in reads if r],
+                                 "writes": [os.path.realpath(f"{writes}/in")] if writes else []}
         if request.method == "export_report" and request.params.replace and not request.params.approved:
             there = {"path": request.params.destination, "bytes": 1_200_000, "written_at": "2026-05-01 10:00:00"}
             result = {"would_replace": there if "earlier" in request.params.destination else None,
@@ -119,13 +148,21 @@ def main() -> None:
             result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),
                                  "output_is_really": str((folder / "out").resolve())}
             result["after_job"] = request.params.after_job
+            if (folder / "plan").is_file():             # what is different now, which the test may write as it goes
+                result |= json.loads((folder / "plan").read_text(encoding="utf-8"))
         if request.method == "inspect_input" and (Path(request.params.path) / "in").is_dir():
             folder = Path(request.params.path)
             result["dataset"] = {"input": str(folder / "in"), "output": str(folder / "out")}
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id
-        if request.method in ("draw_plot", "field_image", "draw_nanowells", "test_nanowells") and fate != "no-picture":
+            if request.params.job_id is None:
+                result = {"jobs": json.loads(Path(journal.with_name("jobs.json")).read_text(encoding="utf-8"))}
+            else:
+                # ... and what is said of it is the file "status" there, which the test may change as it goes.
+                said = Path(request.params.job_id) / "status"
+                result |= {"state": "running", **(json.loads(said.read_text(encoding="utf-8")) if said.is_file() else {})}
+        if request.method in ("draw_plot", "field_image", "draw_nanowells", "test_nanowells", "nanowell_image") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
             if request.method == "test_nanowells":
                 result["more_png"] = ["iVBORzE=", "iVBORzI="]

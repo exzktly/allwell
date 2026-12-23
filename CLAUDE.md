@@ -1256,6 +1256,10 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    no file arguments, which selects when nothing in the harness changed), and the whole lane runs once, on the
    integration branch, before the pull request. If the arithmetic says a row will spend more time testing than
    building, say so in the plan.
+   **On a shared container, run one heavy lane at a time with several workers, not several lanes with one each.**
+   The same fast lane takes about four minutes with four workers on a quiet container (§2's timing table) and took
+   60 to 100 minutes tonight, each with one worker beside two or three other lanes. Several lanes at once do not
+   finish sooner than the same lanes one after another, and each one waits longer for its result. Queue them.
 4. **Find out whether the data is fit before building around it.** The worm-embryo sample was downloaded, converted,
    given a preset and wired to the page by three rows before a measurement showed it has no nuclei to count. The best
    settings found the polar body. The replacement then took a research row and a build row of its own. For anything

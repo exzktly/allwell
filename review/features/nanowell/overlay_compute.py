@@ -36,6 +36,8 @@ class NanowellOverlay:
     #: The ``nucleus_id`` of each of :attr:`points`, for a reader that must know which cell a point is; ``None`` when the
     #: table has no such column.
     cell_ids: list | None = None
+    #: The address ``(q, r)`` of each of :attr:`rims`, ``None`` for one the run could not address.
+    addresses: list = field(default_factory=list)
 
 
 def _hours(label) -> float:
@@ -90,7 +92,7 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
         ids = list(mine.loc[placed.index, "nucleus_id"]) if "nucleus_id" in mine.columns else None
         points = np.column_stack([(xy[:, 0] - left) / um, (xy[:, 1] - top) / um]) if len(xy) else points
     sites = data.sites
-    rims = []
+    rims, addresses = [], []
     if len(sites):
         owned = sites[(sites["well"] == well) & (sites["timepoint"] == label) & (sites["owner"].map(normalize_fov) == named)]
         for _, row in owned.iterrows():
@@ -98,4 +100,6 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
                 continue
             rims.append(((float(row["well_x_um"]) - left) / um, (float(row["well_y_um"]) - top) / um,
                          float(row["radius_um"]) / um, str(row.get("state") or "")))
-    return NanowellOverlay(points, rims, cell_ids=ids)
+            q, r = row.get("nw_q"), row.get("nw_r")
+            addresses.append(None if q is None or r is None or q != q or r != r else (int(q), int(r)))      # NaN: unaddressed
+    return NanowellOverlay(points, rims, cell_ids=ids, addresses=addresses)

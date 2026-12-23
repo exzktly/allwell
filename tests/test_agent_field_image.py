@@ -559,6 +559,33 @@ def test_a_nanowell_tile_has_points_and_rings_and_says_so(qtbot, nanowells):
     assert ask(ctx, **{**asked, "channel": "phase"})[1]["outlines"]["drawn"]["cells"] == 14
 
 
+@pytest.mark.parametrize("outlines", [True, False])
+def test_a_nanowell_tile_says_which_nanowells_it_shows_and_where(qtbot, tmp_path, outlines):
+    from tests.fixtures import nanowell_address_dataset as painted
+
+    ctx = opened(qtbot, painted.build(tmp_path))
+    asked = {"well": "A01", "timepoint_h": 0, "channel": "gfp", "outlines": outlines, "max_px": 160}
+    for tile, sites in (("F1", [painted.OTHER_TILE, painted.FAR]), ("F0", [painted.INSIDE, painted.SEAM, painted.CORNER])):
+        shown = ask(ctx, **asked, fov=tile)[1]["nanowells_shown"]
+        found = {(n["q"], n["r"]): (n["x"], n["y"]) for n in shown["listed"]}
+        # A nanowell on both tiles is listed on the one it was measured on. A picture pixel is half an image pixel, 1 µm.
+        assert {k: v for k, v in found.items() if not 3 <= k[0] <= 11} == {
+            (s.q, s.r): (pytest.approx(s.x - painted.TILES[tile], abs=1), pytest.approx(s.y, abs=1)) for s in sites}
+        assert (shown["nanowells"], shown["without_an_address"], shown["not_listed"]) == (len(found), 0, 0)
+    late = ask(ctx, **{**asked, "timepoint_h": 48}, fov="F1")[1]["nanowells_shown"]
+    assert (late["nanowells"], late["without_an_address"], late["listed"]) == (2, 2, [])
+
+
+def test_a_long_list_of_nanowells_is_cut_and_says_so(qtbot, nanowells, monkeypatch):
+    monkeypatch.setattr(F, "MAX_NANOWELLS_LISTED", 2)
+    shown = ask(opened(qtbot, nanowells), well="A01", fov="F0", timepoint_h=24, channel="gfp")[1]["nanowells_shown"]
+    assert [(n["q"], n["r"]) for n in shown["listed"]] == [(0, 0), (1, 0)] and (shown["nanowells"], shown["not_listed"]) == (5, 3)
+
+
+def test_a_field_of_no_nanowell_plate_has_none(ctx):
+    assert ask(ctx, **PLAIN)[1]["nanowells_shown"] is None
+
+
 def test_a_nanowell_tile_named_with_leading_zeros_has_its_cells(qtbot, tmp_path):
     from tests.fixtures.nanowell_dataset import build_nanowell_dataset
 
@@ -578,7 +605,9 @@ def test_a_nanowell_tile_whose_place_is_not_recorded_is_refused(qtbot, tmp_path)
     ctx, asked = opened(qtbot, root), {"well": "A01", "fov": "F0", "timepoint_h": 24, "channel": "gfp"}
     said = str(refusal(ctx, **asked))
     assert "the grid record does not place this tile" in said and "outlines=false" in said
-    assert ask(ctx, **asked, outlines=False)[1]["outlines"] is None
+    drawn = ask(ctx, **asked, outlines=False)[1]
+    assert drawn["outlines"] is None and drawn["nanowells_shown"]["nanowells"] is None
+    assert "does not place this tile" in drawn["nanowells_shown"]["is"]
 
 
 def test_a_build_without_the_segmentation_page_says_so(ctx, monkeypatch):

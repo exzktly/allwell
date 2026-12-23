@@ -163,10 +163,26 @@ def _test_for_responders(agent, plate, counts: dict, groups: list[dict], hours: 
     for well in painted.WELLS:
         past = [(q, r) for (w, q, r), n in counts.items() if w == well and n["0h"] > 5 and n["24h"] > found["cutoff"]["value"]]
         assert sorted(past) == plate.responders(well)
+    named = found["nanowells_past_cutoff"]
+    assert named["not_listed"] == 0 and {w: sorted((n["q"], n["r"]) for n in named["listed"] if n["well"] == w)
+                                         for w in painted.WELLS} == {w: plate.responders(w) for w in painted.WELLS}
+    _look_at_them(agent, plate, named["listed"])
     assert found["past_cutoff"] == {"treatment": {"past": 12, "nanowells": 102}, "control": {"past": 0, "nanowells": 136}}
     assert found["relabeling"]["p"] == pytest.approx(1 / 35)
     assert found["exceedance"]["p"] < 0.05
     return answer.data
+
+
+def _look_at_them(agent, plate, flagged: list[dict]) -> None:
+    """The first of them by the address the answer gave: both timepoints, each holding the cells painted there."""
+    first = flagged[0]
+    answer = agent.call("nanowell_image", nanowells=[{k: first[k] for k in ("well", "q", "r")}], channel="phase")
+    assert not answer.is_error, answer.text
+    (shown,) = answer.data["drawn"]["nanowells"]
+    assert len(answer.pictures) == 1 and shown["name"] == first["name"] and shown["rules"]["passes_every_rule"] is True
+    assert [t["cells_counted"] for t in shown["timepoints"]] == plate.cells[first["well"], first["q"], first["r"]]
+    assert all(t["picture"]["cells_in_the_picture"]["outlined"] == t["cells_counted"] for t in shown["timepoints"])
+    assert (shown["starting_cells"], shown["timepoints"][1]["tile"]) == (first["starting_cells"], first["tile"])
 
 
 def _draw_the_beeswarms(agent, plate, groups: list[dict], hours: float) -> dict:

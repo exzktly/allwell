@@ -131,6 +131,16 @@ class NanowellCondition(BaseModel):
     at_timepoint_h: float | None = Field(default=None, description='A timepoint in hours, instead of "at".')
 
 
+class NanowellAddress(BaseModel):
+    """One nanowell."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    well: str = Field(description="Its well.")
+    q: int = Field(description='The first number of its address: "A01 · nanowell 2,-4" has q 2.')
+    r: int = Field(description='The second number: "A01 · nanowell 2,-4" has r -4.')
+
+
 class NanowellRules(BaseModel):
     """Which nanowells are used, beyond the base rules. Conditions here can only leave more out."""
 
@@ -587,8 +597,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         Use it to see whether cells were found correctly, or what an unusual value looks like. Cells the analysis counts
         are outlined in red, cells the dataset's own gates and filters leave out in turquoise (each listed with why), and
         an outline that has no row in the table in yellow. "drawn" states the source file, the brightness window, the
-        scale and the cell counts; its notes say when another window would show more. The brightness is set for display,
-        so compare intensities with draw_plot or compare_groups, not by eye. Needs an open dataset.
+        scale and the cell counts; its notes say when another window would show more. On a nanowell plate
+        "nanowells_shown" names the nanowells in the field. The brightness is set for display, so compare intensities with
+        draw_plot or compare_groups, not by eye. Needs an open dataset.
         """
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px, stage=stage, window_low=window_low, window_high=window_high,
@@ -647,11 +658,41 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         "cannot be decided with these wells" is neither a yes nor a no: there are too few wells, whatever the p-value.
         "treatments" holds the counts past the cutoff per well, p, q, the p from relabeling the wells with the lowest it
         could be, the supporting tests and the caveats. The figure comes as several pictures, and save_plot
-        keeps them as one figure by its "figure_id". Needs an open nanowell dataset.
+        keeps them as one figure by its "figure_id". "nanowells_past_cutoff" names each nanowell counted past the cutoff:
+        look at the furthest with nanowell_image before you call them responders. Needs an open nanowell dataset.
         """
         return await picture("test_nanowells", groups=[g.model_dump() for g in groups], control=control, metric=metric,
                              channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
                              direction=direction, donor=donor, rules=rules.model_dump(), dpi=dpi)
+
+    @tool
+    async def nanowell_image(
+        nanowells: Annotated[list[NanowellAddress], Field(description="Up to 8 nanowells, as test_nanowells or field_image "
+                                                                      "lists them.")],
+        channel: Annotated[str, Field(description='"phase", or a fluorescence channel as open_dataset lists it.')],
+        timepoints_h: Annotated[list[float], Field(
+            description="Timepoints in hours, in the order to show them. Empty: every timepoint, in one strip a nanowell.")] = [],
+        marks: Annotated[bool, Field(description="Mark the rim and the nanowell's own cells.")] = True,
+        panel_px: Annotated[int, Field(description="The widest a panel may be, in pixels, from 120 to 600.")] = 240,
+        window_low: Annotated[float | None, Field(
+            description="The value drawn black, in the image's units. Left out: the 1st percentile of all panels.")] = None,
+        window_high: Annotated[float | None, Field(
+            description="The value drawn white. Left out: the 99th percentile of all panels.")] = None,
+        first_timepoint_h: First = None,
+        rules: Rules = NanowellRules(),
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show single nanowells by address, at one timepoint or through time, with the cells that were counted.
+
+        Use it to check what a number stands for: whether a nanowell past the cutoff holds that many cells, or debris, a
+        blurred rim or a neighbor's cells. Counted cells are red, cells the dataset's own gates and filters leave out
+        turquoise, the rim blue. "drawn" gives each nanowell's starting cells and whether it passes the rules (it is shown
+        either way), and at each timepoint its count, its tile (the fov field_image takes), whether it lies on a seam
+        between tiles, whether its rim was in focus, and the scale. All panels share one brightness window, so they can be
+        compared with each other. Needs an open nanowell dataset. For a whole field use field_image.
+        """
+        return await picture("nanowell_image", nanowells=[n.model_dump() for n in nanowells], channel=channel,
+                             timepoints_h=timepoints_h, marks=marks, panel_px=panel_px, window_low=window_low,
+                             window_high=window_high, first_timepoint_h=first_timepoint_h, rules=rules.model_dump())
 
     @tool
     async def nanowell_test_design(

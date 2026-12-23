@@ -47,8 +47,7 @@ beside any value or p-value. A null value was not measured or cannot be computed
 conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
 restarted or the open dataset changed: read them before you use the rest.
 
-"time_correction" in an answer means the file names do not say when the images were taken. Ask for the hours in
-timepoints_h as ever, and give the person corrected_h.
+"time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
 
 On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
 draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
@@ -56,10 +55,9 @@ nanowells at ring 21 or less with more than 5 starting cells; tell the person so
 it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
 the control, and whether a response is "higher" or "lower" than it, if the person has not said.
 
-Each plot has many more settings than draw_plot's own arguments: what is measured, normalization, cutoffs, order, error
-bars, axes, colors, fonts. When the person's words need one, look it up with list_settings and give it in draw_plot's
-settings; never answer that a figure cannot be drawn another way without looking. A setting is for that one figure.
-"settings_in_force" in the answer says what was not the default and who set it: name those the person did not ask for.
+Each plot has more settings than draw_plot's arguments: normalization, cutoffs, error bars, axes, colors, fonts. When the
+person's words need one, look it up with list_settings; never say a figure cannot be drawn another way without looking.
+"settings_in_force" says what was not the default: name what the person did not ask for.
 
 To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
 needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id.

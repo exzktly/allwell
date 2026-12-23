@@ -188,7 +188,7 @@ def drawn(monkeypatch):
                 heatmap=types.SimpleNamespace(
                     tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=False,
-                    label_from_sample_map=from_sample_map),
+                    label_from_sample_map=from_sample_map, restored_layout=None),
             ),
             runtime=types.SimpleNamespace(heatmap=types.SimpleNamespace(
                 layouts=[layout], global_range_cache=None, label_drag=None,

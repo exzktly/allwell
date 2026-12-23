@@ -133,6 +133,36 @@ def test_the_fraction_and_the_count_follow_the_order_too():
         assert out[1][left_alone] == points[1][left_alone]
 
 
+def test_a_panel_without_a_control_series_is_taken_against_its_baseline_alone():
+    points = [(0.0, 10.0, 1.0, 0.2, 4, 20), (24.0, 30.0, 3.0, 0.5, 9, 20)]
+    out = normalize_pts(points, control_stats={0.0: (5.0, 0.1), 24.0: (8.0, 0.1)}, normalize_frac_n=True, use_t0=True,
+                        baseline_tp=0.0, op_ctrl=LESS, op_t0=RATIO, order="t0_first")
+    assert [out[1][i] for i in (1, 3, 4)] == pytest.approx([30 / 10 - 8 / 5, 0.5 / 0.2, 9 / 4])
+
+
+def test_batch_export_s_lines_are_in_the_order_the_page_has(qtbot, tmp_path):
+    from review.domain.batch_models import BarGroup
+    from review.domain.fold_change import fold_change_state
+    from review.domain.selections_model import active_replicate_sets
+    from review.features.batch_export._line_series_runner import collect_line_series_for_group
+
+    ctx = _page(qtbot, tmp_path, "Line Graphs")
+    plot, seen = ctx.state.plot, {}
+    plot.fc_vs_control_on, plot.fc_control = True, ControlRef.for_replicate_set("ctl")
+    plot.fc_vs_t0_on, plot.fc_baseline_tp, plot.fc_op_ctrl, plot.fc_op_t0 = True, "0", LESS, RATIO
+    group = BarGroup("G", members=list(active_replicate_sets(
+        ctx.state.selection.selections, ctx.state.dataset.well_paths)))
+    for plot.fc_order in ("ctrl_first", "t0_first"):
+        on_page = _values(ctx, "Line Graphs")
+        series = collect_line_series_for_group(ctx, group, threshold=0.0, use_sem=False, val_col=ctx.state.channel.active_val_col,
+                                               fluor_gates=None, fc_state=fold_change_state(ctx))
+        seen[plot.fc_order] = {(s.key, p.t): p.mean for s in series for p in s.points}
+        assert len(seen[plot.fc_order]) == 9
+        for key, mean in seen[plot.fc_order].items():
+            assert mean == pytest.approx(on_page[key][0]), (plot.fc_order, key)
+    assert seen["ctrl_first"]["high", 48.0] != pytest.approx(seen["t0_first"]["high", 48.0])
+
+
 def test_a_control_not_measured_at_the_baseline_leaves_the_point_undefined_and_is_reported():
     points = [(0.0, 10.0, 1.0, 0.2, 4, 20), (24.0, 30.0, 3.0, 0.5, 9, 20), (48.0, 40.0, 3.0, 0.5, 9, 20)]
     missed: set[float] = set()

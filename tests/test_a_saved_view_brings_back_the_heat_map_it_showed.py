@@ -216,5 +216,13 @@ def test_a_grid_of_wells_the_dataset_does_not_have_is_said_and_described(heat):
     assert f"Each square: {METRIC_COUNT}" in said.lines and "95" in said.band
     record.params["tabs"][TAB]["layout"]["cells"][0]["wells"] = ["H12"]
     assert absent_wells(ctx, record) == ["H12"]
+    # The view's own word on the bars comes before the Bar page's block, which only an older record needs.
+    bars = record.params["tabs"].setdefault("Bar Plots", {})
+    bars["bar_err_kind"] = "none"
+    assert "95" in read(record.tab, record.params).band
+    del record.params["err_kind"]
+    assert read(record.tab, record.params).band == ""
+    bars["bar_err_kind"] = "ci95"
+    assert "95" in read(record.tab, record.params).band
     record.params["show_mode"] = "mean"
     assert read(record.tab, record.params).band == ""

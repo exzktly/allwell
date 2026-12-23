@@ -131,5 +131,8 @@ def test_batch_export_says_the_same_over_several_timepoints(ctx, tmp_path, monke
     assert [cells.count(said[24]), cells.count(said[48])] == [2, 2]
     assert [cells.count(f"{said[24]}: 100.0%"), cells.count(f"{said[48]}: 0.0%")] == [2, 2]
     assert {f"{w} ({said[t]})" for w in ("A01", "B02") for t in (24, 48)} <= set(points)
+    assert panel._run_scatter_agg_job(group, 48.0, None, tmp_path / "c", "png", axes) is None
+    (one,) = [texts for title, texts in figures.items() if title.startswith("G — Scatter Aggregate (") and "all" not in title]
+    assert {f"A01 ({said[48]})", f"B02 ({said[48]})"} <= set(one)
     # The file beside it keeps the hours of the file names, which its timepoint column is in.
     assert "A01 (24 h)" in csv.read_text() and "98 h" not in csv.read_text()

@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from domain.selections_format import make_selection
+from review.core.plot_orchestrator import redraw_app
 from review.domain.viewer_state import parse_rc
 from review.features.agent._draw_values import READERS
 from review.features.barplot._drag_reorder import bar_reset_order
@@ -70,3 +71,26 @@ def test_the_list_follows_a_dragged_bar_and_reset_order(qtbot, tmp_path, grouped
     assert _rows(order) == ordered_bar_keys(ctx) == [*start[1:], start[0]]
     bar_reset_order(ctx)
     assert _rows(order) == _drawn(ctx) == start
+
+
+@pytest.mark.parametrize("tab", ["Bar Plots", "Line Graphs"])
+def test_an_order_not_applied_is_dropped_once_its_rows_are_gone(qtbot, tmp_path, tab):
+    """Left in the list, its Apply would order bars that are no longer there and leave out what is."""
+    if tab == "Bar Plots":
+        ctx, order = _panel(qtbot, tmp_path, True)
+        draw = redraw_bars
+    else:
+        ctx, window, *_ = build_page(qtbot, tab, build_mini_dataset(tmp_path / "plate"))
+        ctx.state.selection.selected_wells = set(WELLS)
+        ctx.state.selection.selections = [make_selection(name=n, wells=w) for n, w in GROUPS.items()]
+        window._rep_sets_active, window._parse_rc = lambda: rep_sets_active(ctx), parse_rc
+        draw = redraw_app
+        draw(ctx)
+        order = style_sidebar(window, "line")._line_order_lists["rsets"]
+    order.list.setCurrentRow(0)
+    order.move(+1)
+    draw(ctx)
+    assert _rows(order) == ["beta", "alpha", "gamma"]           # a plain redraw leaves it
+    ctx.state.selection.selections = [s for s in ctx.state.selection.selections if s["name"] != "beta"]
+    draw(ctx)
+    assert _rows(order) == ["alpha", "gamma"]

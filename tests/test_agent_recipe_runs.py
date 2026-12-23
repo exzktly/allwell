@@ -112,6 +112,7 @@ def test_raw_files_are_converted_cut_in_place_and_measured_by_the_real_worker(wo
     assert _images(dataset) == whole and len(worker("job_status")["jobs"]) == 2, "asked, and nothing done"
     done = worker("continue_recipe", run_id=run_id, plan_id=asked["plan_id"], approved=True)
     assert done["not_started"] is None
+    assert "may be called otherwise" not in json.dumps(done["started"]), "the timepoints have their names by now"
     ended = _all_ended(worker, [j["job_id"] for j in done["started"]])
     assert [e["state"] for e in ended] == ["done", "done"], [e["error"] for e in ended]
 
@@ -147,6 +148,8 @@ def test_timepoints_that_were_only_counted_on_the_first_form_hold_nothing_back(t
     begun = _yes(run_id)
     assert begun["not_started"] is None and "may be called otherwise" not in json.dumps(begun)
     assert _all_done(run_id)["state"] == "done"
+    with pytest.raises(P.Refused, match="started before, as recipe-"):      # and not that its folders are taken
+        recipes.start(P.StartRecipe(recipe_runs._find(run_id)["run_id"].removeprefix("recipe-"), approved=True))
     kept = {name: data for name, data in whole.items() if "_B02_" in name and "GFP" in name}
     assert len(kept) == 2 and kept == _images(dataset) == _images(tmp_path / "run8_one") == _images(tmp_path / "run8_two")
 
@@ -343,19 +346,53 @@ def test_a_later_step_that_would_differ_holds_the_edit_back(tmp_path):
     (tmp_path / "run8_last").mkdir()
     (tmp_path / "run8_last" / "mine.txt").touch()
     _refused(run_id, "step 3 of 3, which is to follow, would not be what the person approved: .*is not empty.*give the recipe up")
-    assert _bytes(tmp_path / "run8_copy") == before
-    (tmp_path / "run8_last" / "mine.txt").unlink()
-    (tmp_path / "run8_last").rmdir()
-    # A well that has gone changes what the cut leaves, and so what is copied of it.
-    (tmp_path / "run8_copy" / "in" / "A01.zip").unlink()
-    _refused(run_id, "step 3 of 3|does not hold|Step 2 of 3 cannot be done")
-    assert len(jobs.every()) == 1
+    assert _bytes(tmp_path / "run8_copy") == before and len(jobs.every()) == 1
 
 
 def test_a_follower_whose_fields_would_be_others_is_refused(tmp_path):
+    """Another well was put into the dataset. The cut can be made, and asked about; the copy after it would be of three wells
+    where the person approved two."""
+    plain = {**ONE, "pixel": None}          # without an acquisition record, which would refuse the well by itself
+    _raw(tmp_path / "run8", **plain)
     run_id = _started(tmp_path, COPY, CUT, kind_spec(LAST, wells=None))
-    (tmp_path / "run8_copy" / "in" / "B02.zip").unlink()
-    _refused(run_id, "would not be what the person approved|cannot be done as things are")
+    before = _bytes(tmp_path / "run8_copy")
+    another = tmp_path / "run8_copy" / "in" / "D04.zip"
+    another.write_bytes(next((_raw(tmp_path / "other", **{**plain, "wells": ("D04",)}) / "in").glob("*.zip")).read_bytes())
+    said = _refused(run_id, "step 3 of 3, which is to follow, would not be what the person approved: What would be done is not what")
+    assert "D04" in str(said)
+    another.unlink()
+    assert _bytes(tmp_path / "run8_copy") == before
+    _yes(run_id)
+    assert _all_done(run_id)["state"] == "done"
+
+
+def test_an_edit_that_now_needs_an_answer_is_not_asked_about(tmp_path, monkeypatch):
+    run_id = _started(tmp_path)
+    open_ = {"plan_id": None, "needs_an_answer": [{"settings": ["filename_schema"], "question": "Which part is the well?"}]}
+    monkeypatch.setattr(A, "plan_the_edit", lambda *_a: (open_, None))
+    _refused(run_id, "needs an answer now that a recipe cannot be given: Which part is the well")
+
+
+def test_a_run_of_which_a_step_was_begun_stays_on_record(tmp_path, monkeypatch):
+    """The second of two steps ahead of the edit could not be started. The first has run, so the same plan cannot begin anew."""
+    from agent import steps
+
+    planned = _planned(tmp_path, COPY, kind_spec(COPY, destination="S_more"), CUT)
+    real, asked = steps._start_one, P.StartRecipe(planned["plan_id"], approved=True)
+
+    def one(step, **how):
+        if step.job_id == planned["steps"][1]["job_id"]:
+            raise P.Refused("No.")
+        return real(step, **how)
+
+    monkeypatch.setattr(steps, "_start_one", one)
+    with pytest.raises(P.Refused, match="Step 2 of 2 could not be started: No"):
+        recipes.start(asked)
+    monkeypatch.setattr(steps, "_start_one", real)
+    _ended(planned["steps"][0]["job_id"])
+    assert recipe_runs.status(recipe_runs.run_id_of(planned["plan_id"]))["state"] in ("stopped", "failed")
+    with pytest.raises(P.Refused, match="started before, as recipe-"):
+        recipes.start(asked)
 
 
 # ── when a step does not end whole ──────────────────────────────────────────
@@ -400,6 +437,11 @@ def test_the_edit_goes_on_when_what_follows_it_could_not_be_started(tmp_path, mo
     done = _yes(run_id)
     assert "Step 2 is started and goes on. Step 4 of 4 could not be started: No." in done["not_started"]
     assert stopped == [ids[2]], "the edit itself is never stopped for it"
+    # Nor does it say that nothing was started when the first of those that follow is refused.
+    with pytest.raises(P.Refused) as said, monkeypatch.context() as m:
+        m.setattr(steps, "_start_one", lambda *_a, **_k: (_ for _ in ()).throw(P.Refused("No.")))
+        steps.start([steps.Planned("x", None, {})], after=2, of=4)
+    assert str(said.value) == "Step 3 of 4 could not be started: No."
     assert _ended(ids[1])["state"] == "done" and _images(tmp_path / "run8_copy") == _kept(_images(tmp_path / "run8"))
     monkeypatch.setattr(jobs, "stop", None)
     _ended(ids[2])

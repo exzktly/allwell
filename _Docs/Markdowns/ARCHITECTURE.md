@@ -5268,7 +5268,7 @@ outside `held_view`. Three things tell a request's rule from the dataset's:
 `share_of_cells_on` and `n_cells_on` in a figure's `values` are whole counts over all the row's cells, where `fraction_on` and
 `cells_on` are means over its replicates. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
 each group): the renderers note the counts on the bars they draw (`domain/column_histogram.note_counts`), and `counts_drawn` reads them
-back off the figure.
+back off the figure. A group with too few cells for bars is named (`no_bars_for`), and past 2,000 bars none are listed.
 
 **The quality filters** (`_quality_page.py`) are a `Settings` page like a plot's: the specs of `qc.controls`, and specs of this module's
 own for what the panel builds by hand (the nanowell focus rule, the size classes, the population). `QualityStore` writes them on

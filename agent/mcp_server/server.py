@@ -1366,6 +1366,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
                        [*answer["folders"]["reads"], *answer["folders"]["writes"]])
             refuse_outside(folders)
         return plan
+
     @tool
     async def plan_recipe(
         name: RecipeName,
@@ -1457,6 +1458,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
     start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(ask_about_the_watch)]
     tool(start_watch, STARTS_WRITING)
+
 
 def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callable) -> None:
     """The tools that read a plate map, and those that write a report or change what the open dataset has saved."""

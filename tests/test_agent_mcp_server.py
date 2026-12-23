@@ -852,17 +852,21 @@ def test_the_list_leaves_out_what_is_elsewhere_and_says_how_much(tmp_path):
     ("move_job", {"job_id": "SECRET"}), ("move_job", {"job_id": "OK", "before": "SECRET"}), ("save_recipe", {"name": "n", "job_id": "SECRET"}),
     ("plan_subset", {"source": "OK", "destination": "OK/new", "after_jobs": ["SECRET"]}), ("read_recipe", {"name": "SECRET"}),
     ("plan_recipe", {"name": "n", "source": "SECRET"}), ("plan_recipe", {"name": "n", "source": "LINKED"}), ("start_recipe", {"plan_id": "SECRET"}),
-    ("start_recipe", {"plan_id": "LINKED"}), ("plan_watch", {"folder": "SECRET", "recipe": "n"}), ("plan_watch", {"folder": "LINKED", "recipe": "n"}),
+    ("start_recipe", {"plan_id": "LINKED"}), ("start_recipe", {"plan_id": "PART"}), ("start_recipe", {"plan_id": "OUT"}),
+    ("plan_watch", {"folder": "SECRET", "recipe": "n"}), ("plan_watch", {"folder": "LINKED", "recipe": "n"}),
     ("plan_watch", {"folder": "OK", "destination": "SECRET"}), ("start_watch", {"plan_id": "SECRET"}), ("start_watch", {"plan_id": "LINKED"})])
 def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, call):
-    """LINKED is inside, and what one of its steps writes beside it is a link that leads out."""
+    """What the steps of the last three write beside them is a link that leads out: all of it, a cut's part, the run's results."""
     data, secret, seen = tmp_path / "data", tmp_path / "secret", []
     for folder in (data / "plate", data / "linked", secret):
         folder.mkdir(parents=True)
     (data / "linked_part").symlink_to(secret)
     (data / "linked_made").symlink_to(secret)
+    (data / "cut_part").symlink_to(secret)
+    (data / "ran_made").mkdir()
+    (data / "ran_made" / "out").symlink_to(secret)
     tool, arguments = call
-    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked")}
+    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked"), "PART": str(data / "cut"), "OUT": str(data / "ran")}
 
     def placed(value):
         if isinstance(value, list):
@@ -875,6 +879,8 @@ def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, ca
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
     assert seen == [] and not {(r["method"], True) for r in asked(tmp_path) if (r["params"] or {}).get("approved")}
+    if tool == "plan_watch" and "SECRET" in arguments.values():
+        assert not [r for r in asked(tmp_path) if r["method"] == tool], "All-Well was asked about a folder outside"
 
 
 def test_a_dataset_that_a_job_still_makes_need_not_be_there(tmp_path):

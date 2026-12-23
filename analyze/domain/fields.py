@@ -272,16 +272,6 @@ def _float_field_errors(opts: dict) -> list[str]:
     return errors
 
 
-def _classical_errors(opts: dict) -> list[str]:
-    """The classical segmenter's nucleus diameter, which only a classical run reads: a length above zero, or blank for the default."""
-    if str(opts.get("segmentation_method", "") or "") != "classical_threshold":
-        return []
-    raw = _raw(opts, "expected_nucleus_um")
-    if raw and positive_number(raw) is None:
-        return [f"Nucleus diameter must be a number of micrometres above zero (got {raw!r}). Leave it blank for the default."]
-    return []
-
-
 def _threshold_errors(opts: dict) -> list[str]:
     """Errors for the two StarDist detection thresholds.
 
@@ -353,5 +343,4 @@ def _numeric_option_errors(opts: dict) -> list[str]:
             + _mesh_errors(opts)
             + _float_field_errors(opts)
             + _threshold_errors(opts)
-            + _classical_errors(opts)
             + _nanowell_option_errors(opts))

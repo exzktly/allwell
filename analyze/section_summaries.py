@@ -4,7 +4,7 @@ A folded section used to show its title and nothing else, so a folded *Run
 scope* holding "Redo it" — or a folded *Advanced* with a changed tile size —
 looked exactly like an untouched one. A folded section's header now carries a
 short muted line (``AnalyzeFormChromeMixin._section(summary=…)``): sections
-with one or two decisions say what they are ("None · Robust local mesh", "Fill in
+with one or two decisions say what they are ("None · Rolling disk", "Fill in
 what's missing · only B02"), and the rest say how many of their settings differ
 from what a fresh form holds ("2 changed").
 

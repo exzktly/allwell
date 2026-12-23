@@ -1016,7 +1016,7 @@ in the card it belongs to.
 
 Data, Channels, Segmentation and Image correction are open when the form opens;
 the rest are folded, and a folded section's header says what it holds —
-"None · Robust local mesh", "Fill in what's missing · only B02", or "2 changed" when
+"None · Rolling disk", "Fill in what's missing · only B02", or "2 changed" when
 some of its settings differ from a new form's. Click a header to open or fold it.
 
 The card pinned under the form holds **Run on** (where the run goes, with
@@ -1390,28 +1390,12 @@ cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** 
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
 
-**smFISH counts in a whole-volume dataset.** *Apply global threshold* on the smFISH page counts each 3-D cell over all of its planes
-and writes two columns beside each other, because a spot seen on several planes can be counted two ways. `<channel>_smfish_count`
-is the number of **voxels** above the threshold inside the cell, so a spot that shows on three planes adds three. The Property
-list shows it as *smFISH Count (voxels)* (so do the Property lists of the other pages, Batch Export's among them).
-`<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
-voxels of a cell into connected spots (voxels that touch by a face, an edge or a corner are one spot) and counts each spot once;
-a spot that crosses from one cell into the next is cut at the boundary and counts in each cell. Neither number compares with a 2-D
-run's count, which is of pixels on one image, and a plot of either says so in its *Measured on* line. A cell whose image and
-label stacks differ in size is left blank in both columns and counted in the run's closing message, which names that
-reason apart from a missing or unreadable image. *smFISH Spots (3-D)* appears in a Property list only in a whole-volume
-dataset, and greyed for a channel whose files do not yet carry the column; a 2-D dataset's lists do not show it. The smFISH
-page itself still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and
-beside them the frame's two whole-cell totals as the columns will hold them (counted once per threshold, so a redraw that
-changes neither does not count again). A frame that cannot be counted says so in the title, with the reason.
-
 **What a whole-volume run writes as images.** The same `<well>_out.zip` as any run. Its `_labels` image and its
 corrected (`_tophat`) images are **stacks**: one page per plane the run measured, each file recording which plane of the
 input each page is (so a run over a range of planes, or every second plane, says so) and the spacing between its planes in
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
 red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
-the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). A whole-volume run with smFISH channels also writes each
-channel's filtered stack as `_smfish` (one page per plane, the filter chosen by `--smfish_filter_z`), which the smFISH page counts on. The end-of-run default for *Fraction on* is
+the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is
 estimated for a whole-volume run from its stacks read whole: each sampled cell is a 3-D cell's mean over its voxels, the
 number its CSV holds, and the log line says the cells are counted per 3-D cell. Cell Gating's *Auto-threshold* button reads
 such a dataset the same way, so the two give the same default.
@@ -1533,29 +1517,7 @@ Scrolling the mouse wheel over a dropdown or number box scrolls the page, not th
   watershed** (`stardist_seeded_watershed_cell`, nuclei plus a cytoplasm
   mask), **Cellpose** (`cellpose`), **Label-free** (`cellpose_labelfree`,
   Cellpose-SAM on the Phase channel) and **Classical threshold**
-  (`classical_threshold`, a threshold plus watershed, no model). Classical
-  threshold finds the foreground with the **Foreground** method you choose
-  (shown under the method while Classical threshold is selected; `--classical_foreground`
-  on the command line): **Li, Otsu on sparse fields** (`li_otsu_switch`, the
-  default), **Li (minimum cross-entropy)** (`li`) or **Otsu** (`otsu`). Li's
-  method (which CellProfiler uses by default) keeps dim and fading nuclei that
-  Otsu's loses, but its mask can also include dim, diffuse signal around a
-  nucleus, and on a sparse field (a few nuclei in a mostly empty frame) its cut
-  lies in the background noise and calls most of the frame foreground, cutting
-  it into dozens of objects (one nucleus gave 89 to 138 objects). The default
-  therefore uses Li's cut unless Li's foreground would cover more than a fifth of
-  the field, and then Otsu's; the run log says each time it took Otsu's. Over 153
-  synthetic fields of known nuclei the default counted 127 right, Li alone 90 and
-  Otsu alone 124; on the public CHO stacks and on stacks of fading nuclei it cuts
-  exactly as Li does. Because the switch judges how much of the field Li's cut would cover, a field crowded with nuclei (about a third of it) is also cut with Otsu's threshold, which loses dim nuclei Li keeps; choose Li for crowded fields. Choose Li or Otsu alone to force one. **Split touching nuclei** (`--classical_seeds`) chooses how touching nuclei are told apart: **By depth of the dip** (the default) gives a nucleus its own seed wherever the waist between it and a neighbour is at least a fifth of the nucleus diameter narrower than the nuclei, so touching nuclei are split (nuclei much smaller than that diameter may stay joined) (in tests, two touching 6 µm nuclei are two objects, where the spacing rule gives one); **By minimum spacing (8 µm)** (`spacing`) allows one seed per 8 µm and merges touching nuclei closer than that. The depth follows the **Nucleus diameter (µm)** box (`--expected_nucleus_um`, 10 by default), the diameter of the smallest nuclei you need told apart: set it smaller for small nuclei (touching 5 µm nuclei: 16 of 18 pairs split at 5, 6 of 18 at 10). The split by depth of the dip needs the dataset's pixel size; a run without one splits by minimum spacing instead, and the run log and `pipeline_info.json` (`seeds_reason`) say so. It smooths the image by 0.6 µm
-  first, and (under the spacing rule) seeds at 8 µm; both are converted to pixels with the dataset's pixel size (the
-  acquisition record's, or `--pixel_size_um` when one is given), so a
-  nucleus is one object at any magnification. A dataset with no recorded pixel
-  size is split at 5 pixels with no smoothing, as before. `pipeline_info.json`
-  records which was used (`classical_seeding`, with the foreground method as
-  `threshold` and the seed rule as `seeds`, with `nucleus_um` and `h_um` for the split by depth of the dip). Wells measured with another foreground method or seed rule, or by an earlier
-  version that always used Otsu and the spacing rule, are not added to by Fill in what's missing: it
-  stops and names the threshold method as the difference, and Force re-runs them.
+  (`classical_threshold`, Otsu plus watershed, no model).
 - **Cytoplasm channel** (StarDist + watershed only).
 - **Min nucleus area** in pixels (StarDist + watershed only; rejects garbage
   detections).
@@ -1673,7 +1635,7 @@ choices as left.
 Two independent corrections that run **per channel at quantification time**,
 so they change the pixel values that get measured and can only be changed by
 re-running the pipeline. **They start at the command line's own defaults** — no
-flat-field, and a **Robust local mesh** background — so a run from this form and one
+flat-field, and a **Rolling disk** background — so a run from this form and one
 from `process_microscopy.py` with no flags correct the same way, and neither
 needs a blank well. Folded, the section's header names both choices. The dropdowns show a plain name for each mode; the pipeline's own name
 is in the first column of the tables below, and it is what `pipeline_info.json`
@@ -1708,9 +1670,9 @@ special combined case described below.
 | Method (shown as) | Operation | Notes |
 |--------|-----------|-------|
 | **`none`** (None) | Image unchanged. | — |
-| **`robust_mesh`** (Robust local mesh) | `img − B`, `B` a sigma-clipped background on a coarse grid of tiles, each level placed at its tile's centre and joined by a smooth (cubic) surface that is carried on at its own slope to the frame's edges, so an illumination gradient is followed right to the border. | **The default** (the command line's too), because it flattens a brightness ramp the other methods leave in: on synthetic fields with a ramp across them the classical segmenter counted the right number of cells in 16 of 18 fields after it, against 6 of 18 after Rolling disk and 2 of 18 on the raw field, and it takes about a seventh of the time (0.34 s against 2.6 s on a 1024² field). SExtractor/Background2D style: each tile's background is estimated with bright object pixels clipped away, so it is robust to bright or confluent objects on an uneven background, where the morphological methods struggle. The radius sets the scale; **Mesh tile ratio** (tile = radius ÷ ratio) and **Mesh sigma-clip** tune it. |
+| **`robust_mesh`** (Robust local mesh) | `img − B`, `B` a sigma-clipped background on a coarse grid of tiles, each level placed at its tile's centre and joined by a smooth (cubic) surface that is carried on at its own slope to the frame's edges, so an illumination gradient is followed right to the border. | **Recommended when background needs removing.** SExtractor/Background2D style: each tile's background is estimated with bright object pixels clipped away, so it is robust to bright or confluent objects on an uneven background, where the morphological methods struggle. The radius sets the scale; **Mesh tile ratio** (tile = radius ÷ ratio) and **Mesh sigma-clip** tune it. |
 | **`top_hat`** (Top-hat) | `img − grey_opening(img, square)`, square footprint of side `2·radius+1`. | Fast (separable 1-D passes) but the square footprint leaves anisotropic, *terraced* residuals — square halos/hotspots next to bright objects. Legacy method. |
-| **`sliding_disk`** (Rolling disk) | Isotropic-disk white top-hat at full resolution: `img − opening(img, disk)`. | A disk of the given radius flattens regions wider than ~2·radius (treated as background) and preserves narrower ones (kept as signal), isotropically — no square terracing. Built from a decomposed disk so it stays fast (~2 s on a 1024² frame). |
+| **`sliding_disk`** (Rolling disk) | Isotropic-disk white top-hat at full resolution: `img − opening(img, disk)`. | **The default** (the command line's too). A disk of the given radius flattens regions wider than ~2·radius (treated as background) and preserves narrower ones (kept as signal), isotropically — no square terracing. Built from a decomposed disk so it stays fast (~2 s on a 1024² frame). |
 | **`fov_median`** (Field median) | `img − median(img)`. | Subtracts a **single scalar**, the median intensity of the whole field of view. Most pixels in a field are background, so the median is a robust flat-background estimate (insensitive to bright cells/debris). Removes a **uniform offset only** — it does *not* flatten spatial gradients (use a morphological method or `empty_well` for that). No radius and no reference well needed; the cheapest correction. |
 | **`empty_well`** (From blank well(s)) | `img − B`. | Subtracts a *measured* per-channel additive background `B` — the **per-pixel median** of the empty/background well's images, Gaussian-smoothed and kept at its measured level (not normalized). Before it is subtracted, `B` is fitted to each frame's own background (a scale and an offset), which absorbs an exposure difference or a pedestal between the blank and the plate; the fit is made on the frame's background pixels only, so it needs at least a fifth of the field to be free of cells. No-op if no field is available for the channel. Requires a Background well. |
 | **`fft_bandpass`** (FFT band-pass) | 2-D FFT Butterworth high-pass. | Removes low-frequency background (illumination, gradients, large blobs) whatever the object size. The radius is the large-structure cutoff; **Segmentation small px** / **Other small px** are an optional high-frequency cutoff for a true band-pass (`0` = high-pass only). The filtered frame is re-referenced to its background level before it is floored at zero — the level of its dimmest fifth, widened to every pixel within the background's own noise — so the background sits at zero as long as at least a fifth of the field is background (up to about 80% cover); use a radius several times the cell size, because structure wider than the radius is removed from the cells too. |
@@ -1718,28 +1680,7 @@ special combined case described below.
 The **Segmentation-channel radius** / **Other channels' radius** entries set the
 background length scale (in px) for the methods that take one (`robust_mesh`,
 `sliding_disk`, `top_hat`, `fft_bandpass`); these controls are hidden for `none` /
-`fov_median` / `empty_well`, which take no radius. Left blank the radius is 100 px,
-except for `robust_mesh` when the pixel size is known (the input's acquisition
-record, or **Pixel size** for a whole-volume run): then it is **60 µm converted to
-pixels**, and the box shows it (for example `60 µm (297 px)`). A fixed pixel count
-is a different scale at every magnification: at 0.202 µm per pixel 100 px is 20 µm,
-a 6.7 µm mesh tile smaller than a CHO cell, and cost two of ten cells matched on the
-public CHO stack; 60 µm restored them (9 and 6 of ten, in 2-D and in 3-D). That is what
-the measurement shows, not that 60 µm is the best radius: on the CHO 3-D stack it finds
-15 objects where 120 µm finds 13 (ten cells are there), and 120 µm was equal or better on
-every row measured. 60 µm is the default chosen, and a radius you type, or a saved job
-stored, is used as typed. A command-line run with `--background robust_mesh` and no
-radius now takes the same scaled radius when a pixel size is recorded (it used 100 px
-before), so such a run's settings key changes from what an earlier build recorded. In the
-Image Browser's Playground the Radius box opens on the radius the dataset's run used when it was run with the chosen method, else on the same default, and follows the
-method and the dataset until you type one. The radius a run used, and whether it was scaled, is recorded in
-`pipeline_info.json` (`background_radius`), and an incremental run over wells
-measured with another scaled radius is refused naming "the background radius (it
-follows the pixel size)"; a radius you typed is named by its flag,
-`--tophat_radius_nir` / `--tophat_radius_fluor`. Loading a run's settings leaves a
-radius it scaled blank (so it scales again) and fills one it was given, and Home's
-Run parameters card shows a scaled radius as `297 px (60 µm, from the pixel size)`. The mesh tile is the radius divided by **Mesh tile ratio**
-(3): at 0.202 µm per pixel the 60 µm default is 297 px, a tile of about 99 px; with no pixel size recorded, 100 px gives about 33 px.
+`fov_median` / `empty_well`, which take no radius.
 Each channel has a **Disable** checkbox to skip background subtraction for that
 channel.
 
@@ -2069,10 +2010,7 @@ skip what is done".
     process in full; complete wells are left untouched. A well measured with
     other settings than this run's is refused, never added to: the run stops before
     it writes anything, says what differs when the folder records it, and points at **Force these wells**
-    (to measure that well again in full) or **Redo it**. A well named under
-    **Force these wells** is measured again in full even in this run, and its rows,
-    images and records are replaced by the new ones — nothing of its earlier output
-    is kept — while every other well is left as it was. The same holds on a remote
+    (to measure that well again in full) or **Redo it**. The same holds on a remote
     host, including a run the app made incremental itself by downloading wells an
     earlier attempt finished there. Datasets → *Validate &
     Repair* → **Complete this run in Analyze** chooses this for you.
@@ -2114,7 +2052,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
-    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection).
+    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the
@@ -2890,16 +2828,13 @@ their project shows as "—".
 Trackastra on volumes over time (M6), the cost of one nanowell well as volumes (M8), and Cellpose on label-free
 phase crops as volumes (M10). Press **Run**. All-Well sends one small script to the server and starts it the way
 it starts a run, through the server's scheduler command and in the Cellpose environment, so it lands on the kind
-of node a run gets. If the server has a granted node (**Request a node** under the server list), the measurements
-run on that node instead of asking the scheduler for another: they wait their turn if a run is using it, keep it
-from being released while they run, and the status line says "(granted node)". The log shows what the server
-prints, and when it ends each case has one line: whether it ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
+of node a run gets. The log shows what the server prints, and when it ends each case has one line: whether it
+ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
 library refuses is listed with what the library said; that is a result, not a fault. **Copy results** and
 **Save results…** give the whole record as JSON. The first run downloads a public test stack (104 MB) to the
 server's staging folder; where the server cannot download it, rendered stacks are used and each line says so.
 Tick **Quick check** first to see in a minute or two that the launch, the environment and the GPU work; its times
-are not a plate's. Closing the window while it runs cancels the measurements and gives back a node the scheduler
-gave them; a granted node stays yours.
+are not a plate's. Closing the window while it runs cancels the job and gives the node back.
 
 **It only ever deletes All-Well's own run and dataset folders, and only yours.**
 Every deletion is checked twice, once in All-Well and again on the server at the
@@ -4300,14 +4235,6 @@ choice applies once, when the menu closes.
   a real measurement and not missing data. Raise it to N to plot "the fraction
   of cells with more than N spots"; the mean, the fraction-on panel and the
   events panel all follow it.
-
-  A **whole-volume** dataset adds a third column, `ON > (ThreshSpots3DOn, 3-D spot count)`, for the channels whose files
-  carry the 3-D spot count (see *smFISH counts in a whole-volume dataset*), and its count column is headed *voxel count*.
-  The voxels of a cell and the spots they form are different tallies, so each count is cut by **its own** number: the
-  voxel count by ThreshCountOn, the 3-D spot count by ThreshSpots3DOn, whichever the other is set to. ThreshSpots3DOn also
-  starts at **-1**. The Plotting band's *ON threshold* box edits the one that belongs to the selected Property (captioned
-  *ON voxels* for the voxel count of a whole-volume dataset, *ON spots* for the 3-D spot count), and a
-  2-D dataset shows no such column.
 
 Each question has **its own table** directly under it, with a row per
 fluorescence channel and ratio metric. They are kept apart on purpose: the
@@ -8653,7 +8580,7 @@ flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads 
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane. Tracking is not offered on a whole-volume run, so there is no cell to re-measure there.
+plane.
 
 #### The tracking files
 
@@ -9640,13 +9567,6 @@ actually looks like at the single-cell level.
   best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
   its crop from the same measured image and states it on the first line under the picture, in the same words as
   an image's corner chip, for example "As measured · best-focus plane 4 of 11".
-  On a dataset measured as a whole volume there is no single measured image, so each cell is shown on its own centre plane (the plane its
-  middle sits on, the same plane its focus was measured on): the count line says "Tiles show each cell's centre plane.", a
-  tile's tooltip ends with the plane as `Z:center 6/11`, and the Scatter cell popup's first line reads, for example, "Centre plane 7 of 11 ·
-  measured as a whole volume". The outline is the cell's slice on that plane, and saved mask corrections are followed. A cell
-  with a gap in Z can be centred on a plane it has no pixels on (it occupies planes 3 and 7, so its middle is plane 5). Its tile
-  is still cut where the cell is, from its footprint over all planes, but there is no slice to outline, so no outline is drawn,
-  and the tile's tooltip and the Scatter cell popup both say "This cell has no pixels on its centre plane; outline not drawn."
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

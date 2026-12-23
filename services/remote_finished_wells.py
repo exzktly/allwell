@@ -421,11 +421,9 @@ def drop_finished(zipped, finished: Iterable[str]):
 
 def _flags(pipeline_argv: Sequence[str]) -> list[str]:
     """*pipeline_argv* from its first flag (the interpreter and script, or a bundle's sentinel, dropped), with the
-    two path flags the parser requires supplied when absent, so an argv that names them elsewhere still parses rather than
-    quietly sending every well again. Neither path is in the settings key (``util.settings_digest.NOT_KEYED_ON``), but the key is
-    derived from what ``--input_dir`` holds (its acquisition record, and for a volume run its first archive), so a placeholder
-    would read the working directory: every argv this module is given names ``--input_dir``, and the placeholder is a fallback
-    for parsing only."""
+    two path flags the parser requires supplied when absent. Neither is in the settings key
+    (``util.settings_digest.NOT_KEYED_ON``), so a placeholder changes no answer; without it an argv that names them
+    elsewhere would parse to nothing and every well would quietly be sent again."""
     flags: list[str] = []
     for n, arg in enumerate(pipeline_argv):
         if str(arg).startswith("--") and str(arg) != "--run-pipeline":

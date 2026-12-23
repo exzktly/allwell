@@ -432,11 +432,10 @@ def collect_scatter_agg_data(
         ``"smfish"`` | ``"ratio"`` and ``intensity_metric`` is one of the
         ``metric_labels.INTENSITY_METRIC_KEYS`` values (defaults to
         ``"mean_intensity"`` when the stat string doesn't carry a
-        property suffix). For ``smfish`` it is instead the key of the
-        count's own column (``smfish_count`` or ``smfish_spots3d``, from
-        ``metric_labels.COLUMN_METRIC_STAT_PREFIX``); it is ignored for ``ratio``.
+        property suffix). ``intensity_metric`` is ignored for the
+        ``smfish`` / ``ratio`` paths.
         """
-        from review.data.metric_labels import COLUMN_METRIC_STAT_PREFIX, METRIC_LABEL_TO_KEY
+        from review.data.metric_labels import METRIC_LABEL_TO_KEY
         suffix_metric = "mean_intensity"
         body = stat_str
         if body.endswith(")") and " (" in body:
@@ -461,11 +460,11 @@ def collect_scatter_agg_data(
         elif body.startswith("Events On"):
             channel = body.replace("Events On ", "").lower()
             return channel, "events", suffix_metric
-        for column_metric, prefix in COLUMN_METRIC_STAT_PREFIX.items():
-            if body.startswith(prefix + " "):
-                # The third value names the column's metric, so the column below is ``<channel>_<that>``.
-                return body[len(prefix) + 1:].lower(), "smfish", column_metric
-        return "gfp", "mean", suffix_metric
+        elif body.startswith("smFISH Count"):
+            channel = body.replace("smFISH Count ", "").lower()
+            return channel, "smfish", suffix_metric
+        else:
+            return "gfp", "mean", suffix_metric
 
     from review.core.channel_state_controller import (
         get_all_fluor_gates, on_cutoff_for_column,
@@ -527,7 +526,9 @@ def collect_scatter_agg_data(
     # supplies ``intensity_x`` / ``intensity_y`` (which CSV column) and
     # ``metric_x`` / ``metric_y`` (how to aggregate: mean / fraction-on /
     # smfish / ratio).
-    if metric_x == "ratio":
+    if metric_x == "smfish":
+        val_col_x = f"{ch_x}_smfish_count"
+    elif metric_x == "ratio":
         val_col_x = label_to_key.get(ch_x, "")
     elif metric_x in ("frac", "events"):
         # Fraction-on and events-above always use MFI as the underlying gate
@@ -537,7 +538,9 @@ def collect_scatter_agg_data(
     else:
         val_col_x = f"{ch_x}_{intensity_x}"
 
-    if metric_y == "ratio":
+    if metric_y == "smfish":
+        val_col_y = f"{ch_y}_smfish_count"
+    elif metric_y == "ratio":
         val_col_y = label_to_key.get(ch_y, "")
     elif metric_y in ("frac", "events"):
         val_col_y = f"{ch_y}_mean_intensity"

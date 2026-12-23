@@ -17,7 +17,6 @@ from __future__ import annotations
 from tests._remotes import add_remote
 
 import copy
-from pathlib import Path
 import json
 
 import pytest
@@ -99,9 +98,6 @@ _OPTS = {
     "cellpose_flow_threshold": "0.6",
     "cellpose_cellprob_threshold": "0.1",
     "cellpose_nuclei_channel": "1",
-    "classical_foreground": "otsu",              # not the default (li_otsu_switch), so the round trip proves it is restored
-    "classical_seeds": "spacing",                # not the default (blank: the depth of the dip), the same
-    "expected_nucleus_um": "7.5",                # not the form's 10, the same
     # Nanowell mode on, with every field away from the form's blank, so the round trip proves each is restored.
     "nanowell_format": "custom",
     "nanowell_diameter_um": "60",
@@ -408,26 +404,3 @@ def test_a_missing_remote_is_reported_rather_than_silently_swapped(tab):
 def test_a_remote_that_still_exists_reports_nothing(tab):
     assert tab.hydrate_job(_REMOTE_SPEC) == []
     assert tab.collect_spec()["remote_name"] == "bench-box"
-
-
-def test_a_saved_job_that_names_no_background_method_is_edited_as_the_one_it_ran_as(tab):
-    """Before the default moved to ``robust_mesh`` a job written with no background method ran as ``sliding_disk``
-    (``services.pipeline_service``), and still does. Editing it must show that, not the form's own default: a key the
-    options do not carry leaves the field as it is, and saving would then change what the job runs."""
-    from services.pipeline_service import build_pipeline_args
-
-    spec = copy.deepcopy(tab.collect_spec())
-    del spec["opts"]["background"]
-    tab.hydrate_job(spec)
-    assert tab._background_cb.value() == "sliding_disk"
-    saved = tab.collect_spec()["opts"]
-    assert saved["background"] == "sliding_disk"
-    argv = build_pipeline_args(Path("/x/process_microscopy.py"), Path("/in"), Path("/out"), spec["opts"])
-    assert argv[argv.index("--background") + 1] == "sliding_disk"
-
-
-def test_a_saved_job_that_names_a_background_method_keeps_it(tab):
-    spec = copy.deepcopy(tab.collect_spec())
-    spec["opts"]["background"] = "top_hat"
-    tab.hydrate_job(spec)
-    assert tab.collect_spec()["opts"]["background"] == "top_hat"

@@ -39,8 +39,8 @@ def test_every_box_of_the_two_sections_is_rendered_from_its_spec(tab):
 
 def test_a_fresh_form_collects_the_command_lines_corrections_from_the_state(tab):
     opts = tab._collect_run_spec().opts
-    assert (opts["flatfield"], opts["background"]) == ("none", "robust_mesh")
-    assert (opts["tophat_radius_nir"], opts["tophat_radius_fluor"]) == ("", "")      # blank: the run settles them
+    assert (opts["flatfield"], opts["background"]) == ("none", "sliding_disk")
+    assert (opts["tophat_radius_nir"], opts["tophat_radius_fluor"]) == ("100", "100")
     assert (opts["fft_small_nir"], opts["mesh_ratio"], opts["mesh_sigma"]) == ("0", "3.0", "3.0")
     assert (opts["qc_remove_debris"], opts["qc_min_area"], opts["qc_min_solidity"]) == (False, "0", "0")
     assert (opts["measure_focus"], opts["focus_min"]) == (True, "")

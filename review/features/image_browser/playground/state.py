@@ -37,11 +37,7 @@ class PlaygroundState:
     # correction method selection (same values as the Analyze tab / pipeline)
     flatfield_mode: str = "none"        # FLATFIELD_MODES
     background_method: str = "none"     # BACKGROUND_METHODS
-    # The background radius in pixels. Until the user types one it is what a run with a blank radius uses
-    # (``controller.settle_default_radius``): 60 micrometres in pixels for Robust local mesh when the dataset records a pixel
-    # size, else 100 px (``pipeline.background.DEFAULT_BACKGROUND_RADIUS_PX``; this module imports only the standard library).
-    radius: int = 100
-    radius_typed: bool = False          # True once the Radius box has been written: a typed radius is kept as typed
+    radius: int = 50
     fft_small: float = 0.0
     mesh_ratio: float = 3.0
     mesh_sigma: float = 3.0

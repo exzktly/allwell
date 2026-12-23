@@ -68,40 +68,6 @@ def _st(ctx):
     return ctx.state.playground
 
 
-def _dataset_pixel_size_um(ctx) -> float | None:
-    """The open dataset's XY pixel size in micrometres, in the order a run states it (``pipeline.zstack_volume.stated_scale``):
-    the one the run was given (the sidecar's ``z`` block, when a whole-volume run was entered one), else the acquisition
-    record's, else ``None``."""
-    from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_pixel_size_um
-
-    dataset = ctx.state.dataset
-    stated = ((getattr(dataset, "pipeline_info", None) or {}).get("z") or {}).get("pixel_size_um")
-    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
-        return float(stated)
-    data_dir = getattr(dataset, "data_dir", None)
-    return dataset_pixel_size_um(read_acquisition_record(data_dir)[0] if data_dir is not None else None)["x"]
-
-
-def settle_default_radius(ctx) -> None:
-    """Give the Radius box the radius a run with a blank one would use, until the user types one, so the preview matches a
-    default run. When the dataset was run with the method the dock is on, that is the radius the run used (the sidecar's
-    ``background_radius`` block, the segmentation channel's); otherwise the rule a run applies
-    (``pipeline.background.default_background_radius``) with the dataset's pixel size. Called when the dock is built, when a
-    dataset is loaded and when the method changes."""
-    from pipeline.background import default_background_radius
-
-    st = _st(ctx)
-    if st.radius_typed:
-        return
-    block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("background_radius")
-    used = (block.get("nir") or {}).get("radius_px") if isinstance(block, dict) and block.get("method") == st.background_method else None
-    if isinstance(used, int) and not isinstance(used, bool) and used > 0:
-        st.radius = used
-    else:
-        st.radius = default_background_radius(st.background_method, _dataset_pixel_size_um(ctx))[0]
-
-
 def _is_real_channel(label: str) -> bool:
     """Exclude the virtual NUC+SEG overlay and ratio channels — the Playground
     corrects real single-channel frames only."""

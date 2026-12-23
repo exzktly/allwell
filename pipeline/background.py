@@ -42,11 +42,9 @@ def apply_tophat(image: np.ndarray, radius: int) -> np.ndarray:
     return img - background                    # always ≥ 0 (opening is anti-extensive)
 
 
-# Background-subtraction methods, the defaults and the default radius: util.background_defaults (no numpy), re-exported here.
-from util.background_defaults import (  # noqa: F401
-    BACKGROUND_METHODS, DEFAULT_BACKGROUND_METHOD, DEFAULT_BACKGROUND_RADIUS_PX, DEFAULT_MESH_RADIUS_UM,
-    LEGACY_BACKGROUND_METHOD, default_background_radius,
-)
+# Background-subtraction methods selectable via ``--background``.
+BACKGROUND_METHODS = ("none", "top_hat", "sliding_disk", "fov_median", "empty_well",
+                      "robust_mesh", "fft_bandpass")
 
 #: Which settings each background method actually consults, read straight off
 #: :func:`subtract_background`'s dispatch below.
@@ -464,7 +462,7 @@ def _upsample_tile_mesh(mesh: np.ndarray, centre_y: np.ndarray, centre_x: np.nda
     return spline(np.arange(h), np.arange(w)).astype(np.float32)
 
 
-def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_METHOD,
+def subtract_background(image, radius: int, method: str = "sliding_disk",
                         bg_field: np.ndarray | None = None,
                         fft_small: float = 0.0,
                         mesh_ratio: float = 3.0,
@@ -473,7 +471,7 @@ def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_MET
 
     - ``top_hat`` — ``img - grey_opening(square)``: fast (separable 1-D passes)
       but the flat square footprint leaves anisotropic, *terraced* residuals,
-      i.e. halos / hotspots next to bright objects.
+      i.e. halos / hotspots next to bright objects. Current default.
     - ``sliding_disk`` — isotropic disk white-top-hat (``img - opening(disk)``),
       computed at FULL resolution via :func:`_isotropic_disk_tophat`. The smooth,
       isotropic baseline for uneven / structured background: a disk of the given

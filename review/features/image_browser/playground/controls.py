@@ -144,8 +144,6 @@ class PlaygroundStore:
         elif name in _NUMBER_FIELDS:
             if value is None:
                 return
-            if name == "radius":
-                st.radius_typed = st.radius_typed or int(value) != st.radius     # an unchanged box is not a typed radius
             setattr(st, name, int(value) if name == "radius" else float(value))
         elif name == "background_well":
             st.background_well = str(value or "").strip() or None
@@ -163,7 +161,6 @@ class PlaygroundStore:
             st.threshold = float(value)
         elif name in ("flatfield_mode", "background_method"):
             setattr(st, name, str(value))
-            ctl.settle_default_radius(self.ctx)       # the default radius follows the method (60 µm is Robust local mesh's)
         elif name in ("seg_live", "binary_mask", "binary_label_colors", "show_overlay"):
             setattr(st, name, bool(value))
         else:

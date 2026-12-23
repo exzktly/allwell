@@ -50,7 +50,6 @@ counterpart here fails it.
 from __future__ import annotations
 
 from core.safe import swallowed
-from pipeline.background import LEGACY_BACKGROUND_METHOD
 
 
 def _opts_as_pinfo_keys(opts: dict) -> dict:
@@ -123,14 +122,6 @@ class AnalyzeJobEditMixin:
         opts = spec.get("opts") or {}
         if opts:
             self.hydrate_options(opts)
-            if "background" not in opts:
-                # A key the options do not carry leaves the field as it is, which would now be the robust-mesh
-                # default. A job saved without one was written when the default was rolling disk, and
-                # ``services.pipeline_service`` runs it as that (LEGACY_BACKGROUND_METHOD): show it as that too,
-                # so editing and saving it does not change what it runs.
-                combo = getattr(self, "_background_cb", None)
-                if combo is not None:
-                    combo.setValue(LEGACY_BACKGROUND_METHOD)
         return self._hydrate_run_spec_fields(spec)
 
     def hydrate_options(self, opts: dict, *, set_input_path: bool = True) -> None:

@@ -40,10 +40,7 @@ from review.features.scatter.gating import (
 )
 
 from review.core.plot_annotations import value_label_settings
-from review.domain.metric_registry import COLUMN_METRIC_CHANNELS
-from review.data.metric_labels import (
-    COLUMN_METRIC_STAT_PREFIX, EVENTS_LABEL, FRACTION_LABEL, METRIC_LABEL_TO_KEY, SYNTHETIC_METRIC_LABEL_TO_KEY,
-)
+from review.data.metric_labels import EVENTS_LABEL, FRACTION_LABEL, SYNTHETIC_METRIC_LABEL_TO_KEY
 from review.features.scatter._annotations import (
     annotate_agg_points,
     draw_scatter_agg_legends,
@@ -614,7 +611,7 @@ def col_for_scatter_entry(ctx, entry: str) -> str:
         return f"{ch.lower()}_smfish_count"
     else:
         metric = ctx.state.channel.active_metric or "mean_intensity"
-        if metric in COLUMN_METRIC_CHANNELS:
+        if metric == "smfish_count":
             # The scatter dropdown uses the " (spots)" suffix for smfish;
             # fall back to mean intensity for the plain channel entry.
             metric = "mean_intensity"
@@ -637,11 +634,8 @@ def compose_scatter_agg_stat(ctx, channel_entry: str, metric_label: str) -> str:
         return f"Fraction On {ch_upper}"
     if metric_label == EVENTS_LABEL:
         return f"Events On {ch_upper}"
-    # A metric with a column of its own composes its own prefix (parenthesis-free: see ``COLUMN_METRIC_STAT_PREFIX``), which
-    # ``parse_statistic`` reads back to the same column.
-    prefix = COLUMN_METRIC_STAT_PREFIX.get(METRIC_LABEL_TO_KEY.get(metric_label, ""))
-    if prefix:
-        return f"{prefix} {ch_upper}"
+    if metric_label == "smFISH Count":
+        return f"smFISH Count {ch_upper}"
     # All intensity flavours map to the per-cell mean of values above
     # threshold via _aggregate_group; surface a metric-aware suffix so
     # axes/titles reflect the selected property.

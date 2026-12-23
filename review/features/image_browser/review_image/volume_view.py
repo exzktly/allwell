@@ -6,10 +6,14 @@ Qt-free. Reads go through ``review.data.volume_mask`` (the label stack) and ``Im
 
 from __future__ import annotations
 
+from collections import OrderedDict
+
 import numpy as np
 
+from review.core import idle_memory
+from review.data.image_discovery import source_stamp
 from review.data.mask_source import edit_frame_mask, mask_signature
-from review.data.volume_mask import cell_plane_span, clear_edited, edited_stack, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
+from review.data.volume_mask import cell_plane_span, footprints, is_volume, look_only, plane_slice, shown_plane, stack_of  # noqa: F401
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
 from review.domain.z_view import ZView, delete_notice, edit_notice, volume_default_plane
 
@@ -32,7 +36,7 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
         try:
             arr = plane_slice(mask_ref, shown_plane(zf.read), kept)
         except ZReadError as exc:
-            return None, None, exc.sentence
+            return None, None, str(exc)
         return (arr, None, "") if arr is not None else (None, None, why_undecodable(ctx, mask_ref, None))
     found = footprints(mask_ref, kept)
     if found is None:
@@ -43,20 +47,52 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
 #: Why *As measured* is not a choice of *Show* for a whole volume (§6.14 rule 1): its entry is left out and its tooltip says so.
 NO_MEASURED_IMAGE = "A whole-volume run has no single measured image; choose a plane or a projection."
 
+_EDITED: OrderedDict[tuple, tuple[np.ndarray, tuple[int, ...]]] = OrderedDict()
+_EDITED_MAX = 4
+
+
+def clear_edited() -> int:
+    """Drop the kept edited stacks (the frame cache's invalidation calls it: a new dataset or a re-scan may have rewritten them,
+    and the idle-memory release registers :func:`release_edited`); return the bytes they held."""
+    held = sum(int(stack.nbytes) for stack, _planes in _EDITED.values())
+    _EDITED.clear()
+    return held
+
+
+def release_edited(_ctx) -> int:
+    """The idle-memory release's hook (``review/core/idle_memory.py``): empty the kept stacks, return their bytes."""
+    return clear_edited()
+
+
+idle_memory.register_releaser("image browser: edited label stacks", release_edited)
+
+
 def edit_mask(ctx, mask_ref, well, fov, tp, labels: np.ndarray, plane: int | None) -> np.ndarray:
     """*labels*, the shown frame's decoded label image, as the saved mask corrections leave it.
 
-    A plane of a whole volume is the page of the **edited whole stack** (:func:`review.data.volume_mask.edited_stack`), kept per
-    field so stepping the Z bar does not apply the corrections again. Anything else (a projection, a dataset of 2-D images, a
-    well with no corrections file, a stack that does not decode, a plane the stack does not hold) goes through the seam as it
-    is, or is returned as it is when nothing could change it."""
+    A plane of a whole volume is the page of the **edited whole stack**: the corrections are applied to every plane
+    (``edit_frame_mask`` with the stack and each page's acquisition plane), because whether a redraw may grow a cell onto a plane
+    or an erase would split a cell depends on the cell's other planes, and the page alone cannot say. The edited stack is kept
+    per field, per state of the label file (its modification time and size) and per corrections file state, so stepping the Z bar does not apply the corrections again. Anything else (a
+    projection, a dataset of 2-D images, a stack that does not decode, a plane the stack does not hold) goes through the seam
+    as it is."""
     if plane is None or mask_ref is None:
         return edit_frame_mask(ctx, well, fov, tp, labels)
-    if mask_signature(ctx, well) is None:
+    from review.data.dataset_dims import source_planes
+
+    signature = mask_signature(ctx, well)
+    if signature is None:
         return labels                                  # no corrections file for the well: nothing to apply, nothing to keep
-    found = edited_stack(ctx, mask_ref, well, fov, tp)
+    key = (getattr(mask_ref, "full_path_str", id(mask_ref)), source_stamp(mask_ref), str(well), str(fov), str(tp), signature)
+    found = _EDITED.get(key)
     if found is None:
-        return edit_frame_mask(ctx, well, fov, tp, labels)
+        stack = stack_of(mask_ref, source_planes(ctx)[0])
+        if stack is None:
+            return edit_frame_mask(ctx, well, fov, tp, labels)
+        found = (np.asarray(edit_frame_mask(ctx, well, fov, tp, stack[0], plane_indices=stack[1])), stack[1])
+        _EDITED[key] = found
+        while len(_EDITED) > _EDITED_MAX:
+            _EDITED.popitem(last=False)
     edited, planes = found
     return edited[planes.index(int(plane))] if int(plane) in planes else labels
 

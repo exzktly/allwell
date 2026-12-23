@@ -23,9 +23,8 @@ from domain.image_identity import (
 from review.persistence._io import atomic_write_text
 from util.csv_gz import glob_csvs
 from review.features.preview.controller import read_member_bytes
-from review.data.smfish_frames import spot_counts, spot_counts_3d
+from review.data.smfish_frames import spot_counts
 from review.features.smfish.controller import (
-    read_volume_frame,
     scan_well_zip,
 )
 
@@ -41,61 +40,37 @@ def _process_well(
     threshold: float,
     classifier,
     fov_tp_extractor,
-    volume: bool = False,
-    spots3d: dict[tuple[str, str, str, str], int] | None = None,
-    mismatched: list[str] | None = None,
 ) -> dict[tuple[str, str, str, str], int]:
     """Compute per-cell smFISH spot counts for one well: an entry for **every** nucleus label of every frame that
     was counted, ``0`` for a nucleus with no pixel above *threshold*.
 
     A cell with no entry was never counted — its frame has no smFISH or no mask member in the archive, or one of
     them could not be read — and :func:`_write_counts_to_csvs` leaves it blank rather than writing ``0``, so a
-    measured zero and a measurement that was never made cannot be confused in the CSV.
-
-    In a whole-volume dataset (*volume*) a frame's two members are stacks and a cell is a 3-D object, so both are read whole
-    (``pipeline.zstack.read_stack``: the count is defined over the whole cell, which page 0 cannot give). The returned
-    counts are then the **voxels** above *threshold* in each cell (:func:`review.data.smfish_frames.spot_counts` over the
-    stacks, a spot counted once per plane it appears on), and the connected spots of each cell
-    (:func:`review.data.smfish_frames.spot_counts_3d`, each spot once) are stored into *spots3d* under the same keys. A pair
-    whose two stacks differ in shape is not counted at all (neither dict gets an entry for its cells, so both columns are
-    left blank and the writer tallies the cells), since a count over mismatched grids would be a number that was never
-    measured; the member name of each such pair is appended to *mismatched* so the run's closing message can name that
-    reason rather than the "no image or unreadable" one."""
+    measured zero and a measurement that was never made cannot be confused in the CSV."""
     smfish, mask = scan_well_zip(
         zip_path=zip_path,
         channel=channel,
         classifier=classifier,
         fov_tp_extractor=fov_tp_extractor,
     )
+    from pipeline.zstack import read_plane
+
     counts: dict[tuple[str, str, str, str], int] = {}
     for key in sorted(set(smfish).intersection(mask)):
         sm_ref = smfish[key]
         mk_ref = mask[key]
-        if volume:
-            frame = read_volume_frame(sm_ref, mk_ref)
-            if frame.image is None:
-                logger.warning("smFISH apply-global: %s not counted (%s), so its cells are left blank.",
-                               sm_ref.zip_member, frame.problem)
-                if mismatched is not None and frame.shape_mismatch:
-                    mismatched.append(sm_ref.zip_member)
-                continue
-            log_img, labels = frame.image, frame.labels
-        else:
-            sm_raw = read_member_bytes(zip_path=sm_ref.zip_path, member=sm_ref.zip_member, logger=logger)
-            mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
-            if sm_raw is None or mk_raw is None:
-                continue
-            from pipeline.zstack import read_plane
-
-            log_img = read_plane(sm_raw, 0).astype(np.float32)
-            # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask``: these counts are written into the
-            # run's own per-well CSV by ``_write_counts_to_csvs``, and an edit is an overlay that must leave the run's files
-            # untouched (tracker D5: deleting the corrections file returns the original). An edited cell's count is made
-            # elsewhere, in its edited outline, and held beside the corrections: the Tracking feature's mask-edit projector
-            # counts with the same ``spot_counts`` and the same threshold this run saves (tracker row M9).
-            labels = read_plane(mk_raw, 0)
+        sm_raw = read_member_bytes(zip_path=sm_ref.zip_path, member=sm_ref.zip_member, logger=logger)
+        mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
+        if sm_raw is None or mk_raw is None:
+            continue
+        log_img = read_plane(sm_raw, 0).astype(np.float32)
+        # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask``: these counts are written into the
+        # run's own per-well CSV by ``_write_counts_to_csvs``, and an edit is an overlay that must leave the run's files
+        # untouched (tracker D5: deleting the corrections file returns the original). An edited cell's count is made
+        # elsewhere, in its edited outline, and held beside the corrections: the Tracking feature's mask-edit projector
+        # counts with the same ``spot_counts`` and the same threshold this run saves (tracker row M9).
+        labels = read_plane(mk_raw, 0)
         by_label = spot_counts(log_img, labels, threshold)
-        by_spots = spot_counts_3d(log_img, labels, threshold) if volume and spots3d is not None else {}
         if by_label:
             # Build the counts dict's keys via CellKey so the producer
             # side matches the consumer side (CSV lookup) byte-for-byte:
@@ -114,8 +89,6 @@ def _process_well(
                     nid=normalize_nucleus_id(nid),
                 )
                 counts[k.as_tuple()] = n_spots
-                if nid in by_spots:
-                    spots3d[k.as_tuple()] = by_spots[nid]
     return counts
 
 
@@ -173,7 +146,6 @@ def _write_counts_to_csvs(
     progress_cb: Callable[[int, int], None] | None = None,
     failed_wells: set[str] | None = None,
     tally: dict | None = None,
-    also: dict[str, dict[tuple[str, str, str, str], int]] | None = None,
 ) -> int:
     """Write the counts column into each well's CSV.
 
@@ -193,9 +165,6 @@ def _write_counts_to_csvs(
     A row whose cell has no entry in ``counts`` was never counted (:func:`_process_well` gives every counted
     nucleus an entry, ``0`` included) and is written **blank**, not ``0``. *tally*, when given, gains
     ``"uncounted"``: the rows written blank, for the run's closing message.
-
-    *also* maps further column names to their own counts (a whole-volume run's ``<channel>_smfish_spots3d``), written in the
-    same pass and the same way, a cell without an entry blank; only *column*'s blanks are tallied (the cells are the same).
 
     ``progress_cb`` receives ``(wells_visited, total_wells)`` after each
     iteration so the caller can drive a determinate progress bar. It counts
@@ -231,8 +200,6 @@ def _write_counts_to_csvs(
             if csv_path is None:
                 continue
             df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
-            for extra in (also or {}):
-                df = _drop_case_equivalent_columns(df, extra)
             df = _drop_case_equivalent_columns(df, column)
 
             # Build lookup keys via the single source of truth — CellKey applies
@@ -243,8 +210,6 @@ def _write_counts_to_csvs(
             keys = [ck.as_tuple() for ck in cell_keys]
             values = [counts.get(k) for k in keys]
             df[column] = ["" if v is None else str(v) for v in values]
-            for extra, extra_counts in (also or {}).items():
-                df[extra] = ["" if (v := extra_counts.get(k)) is None else str(v) for k in keys]
             uncounted = sum(1 for v in values if v is None)
             if uncounted:
                 logger.warning(
@@ -302,19 +267,6 @@ def _write_counts_to_csvs(
     return written
 
 
-def _uncounted_sentence(uncounted: int, mismatched_fields: int) -> str:
-    """The closing message's sentence for cells that were never counted, naming each reason that applies: no image for their
-    field or one that could not be read, and (a whole-volume run only) *mismatched_fields* fields whose smFISH and mask
-    stacks differ in shape. ``""`` when every cell was counted."""
-    if not uncounted:
-        return ""
-    reason = "no smFISH or mask image for their field, or one that could not be read"
-    if mismatched_fields:
-        reason += (f"; {mismatched_fields:,} field(s) had an smFISH stack and a mask stack of different shapes, "
-                   "which cannot be counted together")
-    return f" {uncounted:,} cell(s) were never counted ({reason}) and are left blank, not 0 — see the log for which wells."
-
-
 def apply_global_threshold_async(
     *,
     out_dir: Path,
@@ -330,7 +282,6 @@ def apply_global_threshold_async(
     cancel_event: threading.Event | None = None,
     expected_data_dir: Path | None = None,
     well_to_csv: dict[str, Path] | None = None,
-    volume: bool = False,
 ) -> threading.Thread:
     """Launch the apply-to-all worker on a daemon thread.
 
@@ -349,14 +300,9 @@ def apply_global_threshold_async(
     against. If, by the time the writer reaches the CSV phase, the
     caller has swapped to a different dataset, we refuse to write —
     the wrong dataset's CSVs would otherwise receive these counts.
-
-    ``volume`` is whether the dataset is a whole-volume run (its ``z`` block says so). Each well's stacks are then counted
-    whole and two columns are written: ``<channel>_smfish_count`` (voxels above the threshold) and
-    ``<channel>_smfish_spots3d`` (connected spots, each counted once). A 2-D dataset writes the first only, as it always did.
     """
 
     column = f"{channel}_smfish_count"
-    spots_column = f"{channel}_smfish_spots3d"
     out_dir = Path(out_dir)
     expected = Path(expected_data_dir) if expected_data_dir is not None else out_dir
 
@@ -372,8 +318,6 @@ def apply_global_threshold_async(
             done_cb("Select channel and ensure one well is selected.")
             return
         counts: dict[tuple[str, str, str, str], int] = {}
-        spots: dict[tuple[str, str, str, str], int] = {}
-        mismatched: list[str] = []
         failed_wells: set[str] = set()
         wells = sorted(well_to_zip.items())
         if wells:
@@ -402,9 +346,6 @@ def apply_global_threshold_async(
                         threshold=threshold,
                         classifier=classifier,
                         fov_tp_extractor=fov_tp_extractor,
-                        volume=volume,
-                        spots3d=spots if volume else None,
-                        mismatched=mismatched,
                     ): well
                     for well, zip_path in wells
                 }
@@ -461,10 +402,11 @@ def apply_global_threshold_async(
             progress_cb=progress_cb,
             failed_wells=failed_wells,
             tally=tally,
-            also={spots_column: spots} if volume else None,
         )
         uncounted = tally.get("uncounted", 0)
-        blank = _uncounted_sentence(uncounted, len(mismatched))
+        blank = (f" {uncounted:,} cell(s) were never counted (no smFISH or mask image for their field, or one "
+                 "that could not be read) and are left blank, not 0 — see the log for which wells."
+                 if uncounted else "")
         # Reported on the *count*, not on whether the abort predicate is still
         # true. ``written`` counts wells actually written, and the loop has two
         # ways to fall short: it breaks on an abort, and it skips a well whose

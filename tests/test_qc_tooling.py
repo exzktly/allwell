@@ -290,9 +290,8 @@ def test_subtract_background_method_dispatch_and_default():
     img = (np.random.default_rng(1).random((48, 48)) * 100).astype(np.float32)
     # explicit top_hat is still byte-for-byte the legacy square top-hat
     assert np.allclose(subtract_background(img, 8, "top_hat"), apply_tophat(img, 8))
-    # the DEFAULT is the robust local mesh (DEFAULT_BACKGROUND_METHOD), neither the disk nor the square top-hat
-    assert np.allclose(subtract_background(img, 8), subtract_background(img, 8, "robust_mesh"))
-    assert not np.allclose(subtract_background(img, 8), _isotropic_disk_tophat(img, 8))
+    # the DEFAULT is now the isotropic sliding_disk, NOT the square top_hat
+    assert np.allclose(subtract_background(img, 8), _isotropic_disk_tophat(img, 8))
     assert not np.allclose(subtract_background(img, 8), apply_tophat(img, 8))
 
 
@@ -402,8 +401,7 @@ def test_estimate_background_field_keeps_measured_level():
 def test_build_pipeline_args_background_mapping():
     P = Path("/x/process_microscopy.py")
     # the method is now ALWAYS passed explicitly (no silent CLI-default fallback);
-    # an options mapping that names none is a job written when the default was
-    # sliding_disk, and keeps running as it (LEGACY_BACKGROUND_METHOD).
+    # the unspecified default is the isotropic sliding_disk.
     a = build_pipeline_args(P, Path("/in"), Path("/out"), _base_opts())
     assert a[a.index("--background") + 1] == "sliding_disk"
     # top_hat is still selectable and passed through verbatim
@@ -567,7 +565,7 @@ def test_analyze_qc_section_present_and_gated():
 def test_analyze_default_corrections_match_the_cli_end_to_end(qapp):
     """A fresh form corrects as the command line does, all the way to the args.
 
-    No flat-field and a robust-local-mesh background — ``pipeline/cli_args.py``'s
+    No flat-field and a rolling-disk background — ``pipeline/cli_args.py``'s
     defaults — so a run from the form and one from ``process_microscopy.py``
     with no flags agree. The background is passed explicitly, as every method
     is. The old default (flat-field from a blank well) could not run until a
@@ -576,12 +574,12 @@ def test_analyze_default_corrections_match_the_cli_end_to_end(qapp):
     from services.pipeline_service import build_pipeline_args
     tab = AnalyzeTab()
     assert tab._flatfield_cb.value() == "none"
-    assert tab._background_cb.value() == "robust_mesh"
+    assert tab._background_cb.value() == "sliding_disk"
     opts = tab._collect_run_options()
-    assert (opts.get("flatfield"), opts.get("background")) == ("none", "robust_mesh")
+    assert (opts.get("flatfield"), opts.get("background")) == ("none", "sliding_disk")
     a = build_pipeline_args(Path("/x/process_microscopy.py"),
                             Path("/in"), Path("/out"), opts)
-    assert a[a.index("--background") + 1] == "robust_mesh"
+    assert a[a.index("--background") + 1] == "sliding_disk"
     assert "--flatfield" not in a
     assert tab._background_well_validation_error(check_input=False) is None
 

@@ -21,7 +21,6 @@ from pipeline.cli_args import apply_labelfree_preset, build_parser, nanowell_opt
 from pipeline.settings_record import (
     MIXED_INCREMENTAL_REFUSAL, SETTINGS_DIRNAME, mixed_incremental_refusal, mixed_incremental_wells,
     record_well_settings)
-from pipeline.zstack_volume import resolve_background_radius
 from tests.test_only_wells_run import _first_run, _plate, _run_main, stubbed_segmenter  # noqa: F401
 from tests.test_reuse_is_keyed_on_the_settings import BASE, OTHER
 from util.settings_digest import KEYED_ON, settings_difference, settings_digest
@@ -192,7 +191,6 @@ def _key_of(monkeypatch, *extra):
     args = build_parser().parse_args(_argv(Path("/p"), *extra)[1:])
     apply_labelfree_preset(args)
     nanowell_options_from_args(args, lambda m: pytest.fail(m))
-    resolve_background_radius(args, "/p")               # blank radii are settled before the key is taken
     return settings_key_for(vars(args))
 
 
@@ -283,22 +281,3 @@ def test_the_recovered_sentence_says_the_run_is_finishing_one_that_stopped():
     assert text.startswith("This run is finishing one that stopped, and adds to the plate rather than replacing it; "
                            "A01, B02 here were measured with other settings")
     assert "Fill in what's missing cannot add" not in text
-
-
-def test_an_incremental_run_over_rolling_disk_output_is_refused_under_the_robust_mesh_default(
-        tmp_path, monkeypatch, stubbed_segmenter, capsys):  # noqa: F811
-    """A plate run before the default moved to ``robust_mesh`` was measured with ``sliding_disk`` (the run's own record names
-    the method that ran, so ``--background sliding_disk`` here is exactly that run). Filling in what it missed with no flag
-    would put rows measured with the new default beside it: refused, naming ``--background``, and nothing written."""
-    plate = _plate(tmp_path, wells=("B02", "C01"))
-    _run_main(monkeypatch, plate, "--background", "sliding_disk", failing=FAILING)
-    before = _snapshot(plate / "out")
-    capsys.readouterr()
-    ran: list[str] = []
-    with pytest.raises(SystemExit) as exc:
-        _run_main(monkeypatch, plate, "--incremental", ran=ran, check=False)
-    assert exc.value.code == 2
-    assert _snapshot(plate / "out") == before
-    assert ran == []
-    err = " ".join(capsys.readouterr().err.split())
-    assert "What differs: --background." in err

@@ -106,7 +106,7 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
         return
     import json
 
-    from pipeline.cli_args import run_options_from_argv
+    from pipeline.cli_args import apply_labelfree_preset, build_parser, nanowell_options_from_args
     from pipeline.input_layout import find_well_zips
     from pipeline.settings_record import (
         input_holds_no_stack, mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
@@ -118,8 +118,14 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
     key = settings_key_either_way([*flags, *(str(e) for e in extras)])
     if not key:
         return
-    args = run_options_from_argv([*flags, *(str(e) for e in extras)])      # the options the key is over, seeding included
-    if args is None:
+    def _refuse(message: str) -> None:
+        raise ValueError(message)
+
+    try:
+        args = build_parser().parse_known_args([*flags, *(str(e) for e in extras)])[0]
+        apply_labelfree_preset(args)
+        nanowell_options_from_args(args, _refuse)
+    except (SystemExit, ValueError):
         return
     wells = [w for w, _p in find_well_zips(Path(input_dir))]
     wells = [w for w, _p in select_only_wells([(w, None) for w in wells], args.only_wells)[0]]
@@ -199,20 +205,6 @@ class _RemoteRun:
     #: (``remote_final_pass.adopt_earlier_holds``). In none of this run's batches and often never fetched by it,
     #: they are still this run's to release and pull again once its final pass re-anchors them.
     nanowell_adopted_holds: set[str] = field(default_factory=set)
-
-    def replaces_local(self, well: str) -> bool:
-        """Whether this run's output for *well* is the whole well, to be placed over the local copy.
-
-        A forced well (``--force``, or the well named under ``--force_wells``) is uploaded in full
-        (``remote_staging``) and measured again from scratch on the host, so what comes back is every row of the
-        well, measured under this run's settings: merging it into the local CSV would keep the old rows and drop
-        the new ones that share their ``(well, fov, timepoint, nucleus_id)`` key.
-        """
-        return self.force or well in self.force_wells
-
-    def merges_into_local(self, well: str) -> bool:
-        """Whether *well*'s fetched output is partial — the new fields only — and is merged into the local copy."""
-        return self.incremental and not self.replaces_local(well)
 
     def __post_init__(self) -> None:
         # A remote incremental run uploads only the new fields and analyses them alone, without the earlier

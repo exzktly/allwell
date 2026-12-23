@@ -66,13 +66,13 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     # (``_plotting_metric_cb``). This hidden per-tab combo stays as a
     # back-compat shim for code that still reads ``_metric_var`` /
     # ``_metric_cb``; the global combo wins when present.
-    from review.data.metric_labels import listable_metric_labels
+    from review.data.metric_labels import METRIC_ORDER as _METRIC_ORDER
     metric_frame = reg.register("_metric_selector_frame", QWidget(line_ctrl))
     mfl = QHBoxLayout(metric_frame)
     mfl.setContentsMargins(0, 0, 0, 0)
     mfl.addWidget(QLabel("Property", metric_frame))
     metric_cb = reg.register("_metric_cb", QComboBox(metric_frame))
-    metric_cb.addItems(listable_metric_labels(volume=False))   # before a dataset is open nothing is volume; the load repopulates
+    metric_cb.addItems(_METRIC_ORDER)
     metric_cb.currentIndexChanged.connect(lambda _i: on_metric_selected(ctx))
     mfl.addWidget(metric_cb)
     _plotting_metric_cb = ctx.widgets.get_or_none("_plotting_metric_cb")

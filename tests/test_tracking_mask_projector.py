@@ -103,7 +103,6 @@ def _build(tmp_path: Path) -> World:
     from review.viewer_context import ViewerContext
 
     from pipeline.cli_args import build_parser
-    from pipeline.zstack_volume import resolve_background_radius
 
     ds = build_tracked_dataset(tmp_path / "ds", wells=(WELL,), fovs=("001",), n_timepoints=4, gap_fov=None,
                                with_images=True)
@@ -111,7 +110,6 @@ def _build(tmp_path: Path) -> World:
     args = build_parser().parse_args([
         "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
         "--no_tophat_nir", "--no_tophat_fluor", "--background", "none", "--no_focus_metric"])
-    resolve_background_radius(args, args.input_dir)   # a real sidecar states the radii the run settled, never a blank
     info_path = ds.out_dir / "pipeline_info.json"
     info = json.loads(info_path.read_text())
     info["fluor_tokens"] = ["GFP"]

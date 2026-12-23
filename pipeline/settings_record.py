@@ -18,7 +18,7 @@ from pathlib import Path
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
 from util.settings_digest import (
-    difference_phrases, primary_settings_key, settings_difference, settings_key_aliases, settings_key_for, settings_match,
+    primary_settings_key, settings_difference, settings_key_aliases, settings_key_for, settings_match,
 )
 
 #: Beside `.aw_run_report/` and `.aw_journal/`, dot-prefixed for the same
@@ -163,7 +163,7 @@ def mixed_incremental_refusal(wells: list[str], *, prior_opts: dict | None, curr
         if recorded and recorded <= accepted:
             differs = settings_difference(prior_opts, current_opts)
             if differs:
-                what = "What differs: " + ", ".join(difference_phrases(differs, prior_opts, current_opts)) + "."
+                what = "What differs: " + ", ".join(f"--{k}" for k in differs) + "."
     plural = len(wells) > 1
     return (MIXED_RECOVERED_REFUSAL if recovered else MIXED_INCREMENTAL_REFUSAL).format(
         wells=_wells_phrase(wells), it_they="they were" if plural else "it was", was_were="were" if plural else "was",

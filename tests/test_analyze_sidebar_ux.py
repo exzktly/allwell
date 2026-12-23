@@ -51,9 +51,9 @@ def _settle(qtbot) -> None:
 
 def test_a_fresh_form_corrects_as_the_command_line_does_and_needs_no_blank_well(tab):
     # The command line's own defaults (pipeline/cli_args.py): no flat-field, a
-    # robust-local-mesh background — neither reads a blank well.
+    # rolling-disk background — neither reads a blank well.
     assert tab._flatfield_cb.value() == "none"
-    assert tab._background_cb.value() == "robust_mesh"
+    assert tab._background_cb.value() == "sliding_disk"
     # The old default (flat-field from a blank well) returned "Empty-well
     # flat-field correction requires a Background well." here.
     assert tab._background_well_validation_error(check_input=False) is None
@@ -304,7 +304,7 @@ def test_a_folded_section_says_what_it_holds(tab, qtbot):
     tab._tf_threads_edit.setText("8")
     tab._cpu_only_cb.setChecked(True)
     assert tab._changed_summary("Advanced") == "2 changed"
-    assert tab._image_correction_summary() == "None · Robust local mesh"
+    assert tab._image_correction_summary() == "None · Rolling disk"
 
 
 def test_auto_threshold_is_switched_from_its_folded_header(tab):

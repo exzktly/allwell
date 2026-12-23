@@ -807,23 +807,20 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         ``Calculated Val`` entry; a real channel shows the full ``METRIC_ORDER`` set (and, where the row offers them,
         the fraction entries), with ``smFISH Count`` not offered unless the channel is an smFISH one."""
         from review.data.metric_labels import (
-            CALCULATED_VAL_LABEL, SYNTHETIC_METRIC_LABEL_TO_KEY, listable_metric_labels,
+            CALCULATED_VAL_LABEL, METRIC_ORDER, SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        from review.data.dataset_dims import dataset_is_volume
-        from review.data.metric_labels import METRIC_LABEL_TO_KEY
-        from review.domain.metric_registry import channel_supports_metric
+        from review.domain.metric_registry import channel_supports_smfish
         from review.domain.ratio_models import is_ratio_key as _is_ratio_key
 
         pick = self._picks[attr]
         ratio_key = self._ctx.state.channel.label_to_channel_key.get(pick.channel)
         if ratio_key and _is_ratio_key(ratio_key):
             return [(CALCULATED_VAL_LABEL, True)]
-        items = listable_metric_labels(volume=dataset_is_volume(self._ctx))
+        items = list(METRIC_ORDER)
         if pick.include_fraction:
             items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
-        state = self._ctx.state.channel
-        return [(label, channel_supports_metric(METRIC_LABEL_TO_KEY.get(label, ""), pick.channel, state))
-                for label in items]
+        smfish = channel_supports_smfish(pick.channel, self._ctx.state.channel.smfish_channels)
+        return [(label, smfish or label != "smFISH Count") for label in items]
 
     def _reconcile_metric(self, attr: str) -> None:
         """Keep the pair's Property inside what its channel offers: the one it had if still listed, else the

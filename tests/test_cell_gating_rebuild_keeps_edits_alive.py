@@ -33,8 +33,7 @@ def _ctx(channels, smfish=()):
                 seg_channel_token=NUCLEAR,
             ),
             cell_gating=SimpleNamespace(
-                thresh_frac_on={}, fluor_gates={}, thresh_count_on={}, thresh_spots3d_on={}),
-            dataset=SimpleNamespace(pipeline_info={}),
+                thresh_frac_on={}, fluor_gates={}, thresh_count_on={}),
         ),
     )
 
@@ -64,7 +63,7 @@ def test_a_channel_that_leaves_the_table_takes_no_dead_edit_with_it():
         ctx = _ctx([READOUT, DROPPED, NUCLEAR], smfish=[DROPPED])
         ctx.runtime = SimpleNamespace(cell_gating=SimpleNamespace(
             inner=inner, thresh_inner=thresh_inner,
-            fluor_gate_edits={}, thresh_frac_edits={}, thresh_count_edits={}, thresh_spots3d_edits={},
+            fluor_gate_edits={}, thresh_frac_edits={}, thresh_count_edits={},
         ))
         _cell_gating_build_channel_controls(ctx)
         rt = ctx.runtime.cell_gating
@@ -102,43 +101,6 @@ def test_a_channel_that_leaves_the_table_takes_no_dead_edit_with_it():
         _cell_gating_build_channel_controls(ctx)
         _flush_deletes()
         assert rt.thresh_frac_edits[DROPPED].text() == "12.5"
-        assert all(shiboken6.isValid(e) for e in rt.thresh_frac_edits.values())
-    finally:
-        inner.deleteLater()
-        thresh_inner.deleteLater()
-        _flush_deletes()
-
-
-def test_a_volume_channel_that_leaves_the_table_takes_no_dead_spot_edit_with_it():
-    """The 3-D spot cutoff's edits are a bank of their own (a whole-volume dataset's channel that carries
-    ``_smfish_spots3d``), and the rebuild forgets the ones the new table has no row for exactly as it does the others."""
-    pytest.importorskip("PySide6")
-    import shiboken6
-    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
-
-    from review.features.home.cell_gating.controller import _cell_gating_build_channel_controls
-
-    _qapp = QApplication.instance() or QApplication([])
-    inner, thresh_inner = QWidget(), QWidget()
-    QVBoxLayout(inner)
-    QVBoxLayout(thresh_inner)
-    try:
-        ctx = _ctx([READOUT, DROPPED, NUCLEAR], smfish=[DROPPED])
-        ctx.state.channel.smfish_spots3d_channels = {DROPPED}
-        ctx.state.dataset.pipeline_info = {"z": {"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]}}
-        ctx.runtime = SimpleNamespace(cell_gating=SimpleNamespace(
-            inner=inner, thresh_inner=thresh_inner,
-            fluor_gate_edits={}, thresh_frac_edits={}, thresh_count_edits={}, thresh_spots3d_edits={},
-        ))
-        _cell_gating_build_channel_controls(ctx)
-        rt = ctx.runtime.cell_gating
-        assert set(rt.thresh_spots3d_edits) == {DROPPED}, "the fixture must give the channel a 3-D spot box to lose"
-
-        ctx.state.channel.fluor_channels = [READOUT, NUCLEAR]
-        _cell_gating_build_channel_controls(ctx)
-        _flush_deletes()
-
-        assert rt.thresh_spots3d_edits == {}, "the channel's row is gone, so its spot edit is forgotten too"
         assert all(shiboken6.isValid(e) for e in rt.thresh_frac_edits.values())
     finally:
         inner.deleteLater()

@@ -11,9 +11,7 @@ Two ssh sessions, in order:
    nothing else, so the script's own directory cannot shadow a library it imports (run from ``pipeline/``,
    ``import cellpose`` finds ``pipeline/cellpose.py``).
 2. **It is launched as a run is**: :func:`services.remote_commands._compose_remote_cmd` with the host's scheduler
-   command -- or, when the host has a granted node (Manage Remotes' Request a node), as a step of that node, after
-   the claim a run makes on it (``services.remote_hold.GrantedRun``, so the node's idle rule cannot release it
-   mid-measurement; the claim is given back when the measurements end or are cancelled) -- so it lands on the kind of node a run lands on, in the environment a Cellpose run uses
+   command, so it lands on the kind of node a run lands on, in the environment a Cellpose run uses
    (:func:`services.remote_conda.cellpose_env_selector`), over the host's own ``ssh -tt`` argv. Closing the session
    hangs up the scheduler's job, as it does for the scheduler test.
 
@@ -28,7 +26,6 @@ from __future__ import annotations
 import json
 import secrets
 import subprocess
-import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -36,9 +33,7 @@ from pipeline import zstack_measure as script
 from services.remote_commands import _compose_remote_cmd, pack_for_login_shell
 from services.remote_conda import _conda_env_selector, _conda_run_prefix_for, cellpose_env_selector
 from services.remote_config import RemoteHost
-from services.remote_hold import GrantedRun, HoldError
 from services.remote_manifest import repo_root
-from services.remote_runner import RemoteRunner
 from services.remote_transport import _remote_quote
 from services.subprocess_kill import own_process_group_kwargs, signal_subprocess
 from services.subprocess_text import TEXT_UTF8
@@ -185,10 +180,7 @@ class MeasureRun:
     any thread."""
 
     def __init__(self, host: RemoteHost, which: Iterable[str], *, quick: bool = False, synthetic: bool = False,
-                 launcher: str | None = None, granted_node: bool = False) -> None:
-        """*granted_node*: :meth:`run` first claims the host's granted node, as a remote run does
-        (``services.remote_hold.GrantedRun``), and launches as a step of it; a host with none is launched on as
-        before. *launcher* names the scheduler command outright and is not combined with it."""
+                 launcher: str | None = None) -> None:
         self.host = host
         self.which = script.parse_which(",".join(which))
         if not self.which:
@@ -196,27 +188,20 @@ class MeasureRun:
         folder = remote_dir(host)
         self.remote_script = f"{folder}/zstack_measure.py"
         base, self.env_warning = _conda_env_selector(host.remote_python)
-        self._selector = cellpose_env_selector(base, _AS_A_CELLPOSE_RUN)
-        self._inner = [*_conda_run_prefix_for(self._selector), "python", self.remote_script, "--which",
-                       ",".join(self.which), "--out", folder, "--data", f"{folder}/data"]
-        self._inner += ["--quick"] if quick else []
-        self._inner += ["--synthetic"] if synthetic else []
+        selector = cellpose_env_selector(base, _AS_A_CELLPOSE_RUN)
+        argv = [*_conda_run_prefix_for(selector), "python", self.remote_script, "--which", ",".join(self.which),
+                "--out", folder, "--data", f"{folder}/data"]
+        argv += ["--quick"] if quick else []
+        argv += ["--synthetic"] if synthetic else []
+        pidfile = f"/tmp/allwell-zstack-measure-{secrets.token_hex(4)}.pid"
         # Raises ValueError for a scheduler command a run would refuse, as the scheduler test does.
-        self.argv = self._launch_argv(host.launch_command if launcher is None else launcher)
+        launch = _compose_remote_cmd(host.launch_command if launcher is None else launcher, pidfile, argv,
+                                     cache_hit=False, env_selector=selector, scratch_dir=host.remote_scratch_dir)
         self.copy_argv = host.ssh_argv(allocate_tty=False) + [pack_for_login_shell(
             f"mkdir -p {_remote_quote(folder)} && cat > {_remote_quote(self.remote_script)}")]
-        self._claim_node = granted_node and launcher is None
-        #: True once :meth:`run` has launched as a step of the host's granted node (the dialog says so).
-        self.on_granted_node = False
+        self.argv = host.ssh_argv(allocate_tty=True) + [pack_for_login_shell(launch)]
         self._proc: subprocess.Popen | None = None
         self._cancelled = False
-        self._stop = threading.Event()
-
-    def _launch_argv(self, launcher: str) -> list[str]:
-        pidfile = f"/tmp/allwell-zstack-measure-{secrets.token_hex(4)}.pid"
-        launch = _compose_remote_cmd(launcher, pidfile, self._inner, cache_hit=False, env_selector=self._selector,
-                                     scratch_dir=self.host.remote_scratch_dir)
-        return self.host.ssh_argv(allocate_tty=True) + [pack_for_login_shell(launch)]
 
     def _send_script(self) -> str:
         """Put the script on the host; the reason it could not be, or ``""``."""
@@ -233,26 +218,6 @@ class MeasureRun:
         return ""
 
     def run(self, on_line: Callable[[str], None]) -> MeasureResult:
-        """Claim the granted node when asked to (and give the claim back however this ends), send the script, launch."""
-        granted: GrantedRun | None = None
-        try:
-            if self._claim_node:
-                runner = RemoteRunner(self.host)
-                granted = GrantedRun(runner, batch_size=0, nanowell=False, stop_event=self._stop,
-                                     log_fn=lambda m: on_line(m))
-                granted.claim()
-                runner.await_granted_node()
-                if granted.active:
-                    self.argv = self._launch_argv(runner.launcher())
-                    self.on_granted_node = True
-            return self._send_and_launch(on_line)
-        except HoldError as exc:
-            return MeasureResult(error=f"The granted node could not be used: {exc}")
-        finally:
-            if granted is not None:
-                granted.release()
-
-    def _send_and_launch(self, on_line: Callable[[str], None]) -> MeasureResult:
         on_line(f"Sending the measurement script to {self.remote_script}…\n")
         error = self._send_script()
         if error or self._cancelled:
@@ -271,5 +236,4 @@ class MeasureRun:
     def cancel(self) -> None:
         """End the ssh session. Its terminal closing hangs up the scheduler's job, which hands the node back."""
         self._cancelled = True
-        self._stop.set()                # a wait for the granted node ends at once
         signal_subprocess(self._proc)

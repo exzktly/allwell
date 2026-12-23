@@ -455,7 +455,6 @@ def test_two_spellings_of_the_empty_reference_well_are_one_settings_key(spelled)
     and the remote runner derive it with; and a well an earlier build recorded under the spelling as typed is still
     this run's, so the fix itself re-runs nothing."""
     from pipeline.cli_args import settings_key_from_argv
-    from pipeline.zstack_volume import resolve_background_radius
     from util.settings_digest import KEYED_ON, _digest, primary_settings_key, settings_match
 
     base = ["--input_dir", "/x", "--output_dir", "/y", "--nanowell_format", "100um", "--phase_token", "PHASE"]
@@ -468,7 +467,6 @@ def test_two_spellings_of_the_empty_reference_well_are_one_settings_key(spelled)
     args = build_parser().parse_known_args([*base, "--nanowell_empty_well", spelled])[0]
     apply_labelfree_preset(args)                        # the normalisation settings_key_from_argv applies
     nanowell_options_from_args(args, pytest.fail)
-    resolve_background_radius(args, args.input_dir)     # and the radii the run settles (blank on the command line)
     opts = vars(args)
     recorded_as_typed = _digest(opts, KEYED_ON, skip_nanowell_outside_mode=True, skip_cellpose_outside_method=True,
                                 as_spelled=True)

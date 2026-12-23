@@ -274,8 +274,6 @@ class AnalyzePreflightMixin:
         400 ms in every test that types a path is dead time, and calling this is
         the same code the timer calls rather than a way around it.
         """
-        with swallow("reading the input's pixel size for the background radius hint"):
-            self._read_input_pixel_size()
         banner = getattr(self, "_preflight_banner", None)
         if banner is None:
             return

@@ -1,11 +1,10 @@
 """The window Manage remote servers' **Z-stack measurements…** button opens.
 
 Ticks choose which of the four measurements of ``pipeline/zstack_measure.py`` to run on the selected server; **Run**
-sends the script and launches it the way a run is launched (:class:`services.zstack_measure.MeasureRun`: as a step
-of the host's granted node when it has one, else through the scheduler), on a worker thread, and the log streams
-what it prints. When it ends the window lists, case by case, whether it ran, how long it took and what it held, and **Copy results** / **Save results…** hand over the whole record as JSON. Closing
-the window while a run is going ends the ssh session, which hands the scheduler's node back (a granted node is
-kept, and only the run's claim on it is given up).
+sends the script and launches it the way a run is launched (:class:`services.zstack_measure.MeasureRun`), on a
+worker thread, and the log streams what it prints. When it ends the window lists, case by case, whether it ran, how
+long it took and what it held, and **Copy results** / **Save results…** hand over the whole record as JSON. Closing
+the window while a run is going ends the ssh session, which hands the scheduler's node back.
 
 Not modal: the cases take minutes, and a node that has to start takes longer.
 """
@@ -101,7 +100,7 @@ class ZStackMeasureDialog(QDialog):
     def _on_run(self) -> None:
         self._which = self.chosen()
         try:
-            self._run = MeasureRun(self._host, self._which, quick=self._state.quick, granted_node=True)
+            self._run = MeasureRun(self._host, self._which, quick=self._state.quick)
         except ValueError as exc:               # a scheduler command a run would refuse, said as the run says it
             self._status_lbl.setText("Could not start")
             self._summary_lbl.setText(str(exc))
@@ -128,8 +127,7 @@ class ZStackMeasureDialog(QDialog):
     # ── GUI thread ────────────────────────────────────────────────────────
     def _tick(self) -> None:
         secs = int(time.monotonic() - self._started)
-        node = " (granted node)" if self._run is not None and self._run.on_granted_node else ""
-        self._status_lbl.setText(f"Running on {self._host_name}{node}… {secs // 60}:{secs % 60:02d}")
+        self._status_lbl.setText(f"Running on {self._host_name}… {secs // 60}:{secs % 60:02d}")
 
     def _on_line(self, line: str) -> None:
         self._log.appendPlainText(line.rstrip("\n"))

@@ -114,11 +114,9 @@ def _record_as(out: Path, argv: list[str]) -> None:
 def _refused_locally(argv: list[str], inp: Path, out: Path) -> bool:
     from pipeline.cli_args import apply_labelfree_preset, build_parser
     from pipeline.settings_record import refuse_mixed_incremental
-    from pipeline.zstack_volume import resolve_background_radius
 
     args = build_parser().parse_args(argv[2:])
     apply_labelfree_preset(args)
-    resolve_background_radius(args, inp)                # the radii a run settles before its key is taken
 
     def error(message: str) -> None:
         raise ValueError(message)

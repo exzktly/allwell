@@ -139,32 +139,21 @@ def test_the_3d_filter_takes_sigma_z_on_the_z_axis_and_the_lateral_sigma_on_y_an
     assert not np.allclose(got, -gaussian_laplace(impulse, sigma=(1.37, 1.37, 1.37 * 0.5)), atol=1e-7)
 
 
-def test_a_volume_run_filters_smfish_as_its_plan_chose_and_writes_the_stack(tmp_path, monkeypatch):
-    """Row V9: a volume run with smFISH tokens runs the filter its plan chose, once per field group and by that kernel only,
-    and writes the filtered stack as the well's ``_smfish`` member (one page per measured plane), because Review counts spots
-    on it."""
-    import io
-    import zipfile
-
-    import tifffile
-
+def test_a_volume_run_does_not_filter_smfish_until_row_v9(tmp_path, monkeypatch):
+    # Nothing reads the filtered stack before V9 counts spots, so process_volume_group runs neither kernel. V9 is the row
+    # that flips this: it passes the tokens through and consumes correct_volume's fifth result, and replaces this test.
     import pipeline.zstack_volume as zv
 
-    real_vol, real_2d = zv.filter_volume, zv.apply_smfish_log
-    for kind, other in (("3d", "per_plane"), ("per_plane", "3d")):
-        calls: list[str] = []
-        monkeypatch.setattr(zv, "filter_volume", lambda *a, **k: calls.append("3d") or real_vol(*a, **k))
-        monkeypatch.setattr(zv, "apply_smfish_log", lambda *a, **k: calls.append("per_plane") or real_2d(*a, **k))
+    calls: list[str] = []
+    real_vol, real_2d, real_pm = zv.filter_volume, zv.apply_smfish_log, apply_smfish_log
+    monkeypatch.setattr(zv, "filter_volume", lambda *a, **k: calls.append("3d") or real_vol(*a, **k))
+    monkeypatch.setattr(zv, "apply_smfish_log", lambda *a, **k: calls.append("per_plane") or real_2d(*a, **k))
+    monkeypatch.setattr(pm, "apply_smfish_log", lambda *a, **k: calls.append("2d") or real_pm(*a, **k))
+    for kind in ("3d", "per_plane"):
         plate = _plate(tmp_path / kind, _record(step=0.65, pixel=0.65, planes=5))
         assert _run_real(monkeypatch, plate, "--smfish_tokens", "GFP", "--smfish_filter_z", kind) == 0
-        assert _z_block(plate)["smfish_filter_z"] == kind
-        assert set(calls) == {kind} and other not in calls, f"asked for {kind}, the run called {calls}"
-        with zipfile.ZipFile(plate / "out" / "C01_out.zip") as zf:
-            names = [n for n in zf.namelist() if n.endswith("_smfish.tif")]
-            assert names == ["exp_GFP_C01_F001_0h_smfish.tif"], f"the well's archive holds {zf.namelist()}"
-            written = tifffile.imread(io.BytesIO(zf.read(names[0])))
-        assert written.shape[0] == 5 and written.dtype == np.float32, "a float32 stack, one page per measured plane"
-        assert float(written.max()) > 0.0, "the filtered image, not an empty one"
+        assert _z_block(plate)["smfish_filter_z"] == kind, "the setting is still recorded"
+    assert calls == [], f"a volume run filtered smFISH before V9: {calls}"
 
 
 def test_smfish_filter_flag_needs_volume_and_smfish_tokens():

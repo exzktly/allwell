@@ -104,14 +104,15 @@ def test_the_form_sends_the_input_it_shows_and_a_sidecar_restores_it(tab):  # no
 def test_an_earlier_nanowell_run_on_the_rim_divided_image_keeps_its_digest():
     """The option is new, so its parser default joins every nanowell run's digest; a run on ``rim`` (with cyto3) is
     the configuration every earlier run recorded, and is recognised as it. ``raw`` is not."""
-    from tests.test_a_half_finished_well_resumes_across_builds import _ARGV_9125, _DIGEST_9145, _opts
+    from pipeline.cli_args import build_parser
+    from tests.test_a_half_finished_well_resumes_across_builds import _ARGV_9125, _DIGEST_9145
     from util.settings_digest import settings_key_aliases, settings_key_for
 
     nanowell = [*_ARGV_9125, "--nanowell_format", "100um", "--phase_token", "PHASE", "--nanowell_cellpose_model",
                 "cyto3"]
 
     def aliases(*extra):
-        return settings_key_aliases(settings_key_for(_opts([*nanowell, *extra])))
+        return settings_key_aliases(settings_key_for(vars(build_parser().parse_known_args([*nanowell, *extra])[0])))
 
     assert _DIGEST_9145["nanowell"] in aliases("--nanowell_segment_on", "rim", "--nanowell_segment_scope", "tile",
                                                    "--nanowell_segment_scale", "tile")

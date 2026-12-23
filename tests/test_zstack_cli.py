@@ -9,9 +9,7 @@ import pytest
 from pipeline.cli_args import (
     Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING, build_parser, settings_key_from_argv, z_options_from_args)
 
-#: ``--background sliding_disk`` is named because the keys below were recorded when that was the flag-less default; a run
-#: with no flag is robust_mesh now, which is another configuration (``tests/test_background_default_is_one_value.py``).
-BASE = ["--input_dir", "a", "--output_dir", "b", "--background", "sliding_disk"]
+BASE = ["--input_dir", "a", "--output_dir", "b"]
 
 #: The keys of these argvs, computed once on the tree before the four flags existed (commit 4e083edab, the base of
 #: row P1) by ``settings_key_from_argv``. A digest that moved here would make every plate measured so far look as if

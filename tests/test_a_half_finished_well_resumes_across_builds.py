@@ -34,18 +34,12 @@ from util.settings_digest import legacy_settings_digests, settings_digest, setti
 #: What 9.12.5's own ``settings_digest`` returns for ``_ARGV_9125`` (computed against a worktree of that release).
 _ARGV_9125 = ["--input_dir", "/in", "--output_dir", "/out", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
               "--csv_prefix", "measurements", "--filename_schema", "experiment:well:fov:timepoint:channel",
-              "--filename_sep", "_", "--workers", "6",
-              # what every one of those builds ran with when no flag named a method; a flag-less run is robust_mesh now
-              "--background", "sliding_disk"]
+              "--filename_sep", "_", "--workers", "6"]
 _DIGEST_9125 = "9672fd59f699c9c7"
 
 
 def _opts(argv):
-    from pipeline.zstack_volume import resolve_background_radius
-
-    args = build_parser().parse_known_args(argv)[0]
-    resolve_background_radius(args, args.input_dir)     # the radii a run settles before its key is taken
-    return vars(args)
+    return vars(build_parser().parse_known_args(argv)[0])
 
 
 def test_the_legacy_digest_is_the_one_9_12_5_recorded():

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from review.domain.metric_registry import channel_supports_metric
 from review.domain.ratio_models import (
     RatioMetric,
     build_ratio_index,
@@ -36,8 +35,6 @@ class ChannelState:
     fluor_channels: list[str] = field(default_factory=list)
     review_image_channels: list[str] = field(default_factory=list)
     smfish_channels: set[str] = field(default_factory=set)
-    # Channels whose CSVs carry ``<channel>_smfish_spots3d``: written for a whole-volume run only.
-    smfish_spots3d_channels: set[str] = field(default_factory=set)
     # Segmentation channel token detected at load (e.g. "seg"/"mask"); read by
     # the image-table grid layout to skip the seg channel in pickers.
     seg_channel_token: str = ""
@@ -78,9 +75,10 @@ class ChannelState:
             self.active_val_col = self.derive_val_col()
 
     def normalize_metric(self) -> None:
-        """Drop a stale smFISH count metric (``smfish_count``, ``smfish_spots3d``) when the active channel carries
-        no such column, so the metric never names a column that cannot exist."""
-        if not channel_supports_metric(self.active_metric, self.active_channel, self):
+        """Drop a stale ``smfish_count`` metric when the active channel carries
+        no smFISH data, so the metric never names a column that cannot exist."""
+        if (self.active_metric == "smfish_count"
+                and self.active_channel not in self.smfish_channels):
             self.active_metric = "mean_intensity"
 
     # ── channel switching ────────────────────────────────────────────────────
@@ -96,8 +94,7 @@ class ChannelState:
         if channel == self.active_channel and not was_ratio:
             return False
         self.active_channel = channel
-        if was_ratio or channel not in self.smfish_channels or not channel_supports_metric(
-                self.active_metric, channel, self):
+        if was_ratio or channel not in self.smfish_channels:
             self.active_metric = "mean_intensity"
         self.active_val_col = self.derive_val_col()
         return True

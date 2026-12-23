@@ -353,7 +353,7 @@ def test_e2e_cellpose_labelfree(analyze_tab, qapp, tmp_path):
 
 
 def test_e2e_classical_threshold(analyze_tab, qapp, tmp_path):
-    """Li threshold + watershed — the dependency-free method, always exercised."""
+    """Otsu + watershed — the dependency-free method, always exercised."""
     out_dir = _drive(
         analyze_tab, qapp, tmp_path,
         channels={"DAPI": "nuclear", "GFP": "fluor"},

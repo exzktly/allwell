@@ -118,7 +118,7 @@ def test_the_bar_sits_under_the_canvas(qapp, monkeypatch):
 
     monkeypatch.setattr(T, "playground_repopulate_dropdowns", lambda *_a: None)
     monkeypatch.setattr(T, "render_playground_display", lambda *_a: None)
-    win = types.SimpleNamespace(_app_state=types.SimpleNamespace(playground=PlaygroundState(), dataset=DatasetState(), image_view=ImageViewState()))
+    win = types.SimpleNamespace(_app_state=types.SimpleNamespace(playground=PlaygroundState(), image_view=ImageViewState()))
     ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(), state=win._app_state)
     win._ctx = ctx
     frame = QWidget()

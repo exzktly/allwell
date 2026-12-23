@@ -85,12 +85,8 @@ def test_adding_a_metric_flows_everywhere(monkeypatch):
             return False
         def clear(self):
             self.items = []
-        def addItem(self, t, data=None):
+        def addItem(self, t):
             self.items.append(t)
-        def currentData(self):
-            return None
-        def findData(self, _d):
-            return -1
         def addItems(self, ts):
             self.items.extend(ts)
         def setEnabled(self, _b):
@@ -109,16 +105,14 @@ def test_adding_a_metric_flows_everywhere(monkeypatch):
         smfish_channels: list[str] = []
         label_to_channel_key: dict[str, str] = {}   # X5: typed on ChannelState
 
-    from types import SimpleNamespace
-
     class _State:
         channel = _Chan()
-        dataset = SimpleNamespace(pipeline_info={})  # a 2-D dataset: no ``z`` block
 
     class _App:
         _app_state = _State()
 
     cb = _FakeCombo()
+    from types import SimpleNamespace
     _a = _App()
     # populate_metric_combo reads the channel slice off ctx.state (A8).
     _a._ctx = SimpleNamespace(app=_a, state=_a._app_state)

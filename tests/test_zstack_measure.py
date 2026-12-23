@@ -57,16 +57,6 @@ def test_rendered_volumes_carry_the_cells_they_were_drawn_from():
     assert images[labels > 0].mean() > images[labels == 0].mean() + 100
 
 
-def test_a_rendered_cell_s_visible_edge_is_where_its_label_ends():
-    """The scorer's truth must be the boundary a segmenter can see: the voxels brighter than half a cell's peak above the
-    field (100 + 300) are the labelled voxels, near enough that a mask outlining them overlaps its label well above 0.5.
-    A cell drawn as a Gaussian whose label runs out to an eighth of its peak gives an overlap near 0.2 here."""
-    images, labels = script.render_cells(1, 11, 256, 20, seed=3)
-    bright, inside = images > 400.0, labels > 0
-    overlap = np.count_nonzero(bright & inside) / np.count_nonzero(bright | inside)
-    assert overlap > 0.8, f"the visible cells and their labels overlap at {overlap:.2f}"
-
-
 def test_a_case_that_raises_is_recorded_with_its_exception_and_the_next_case_still_runs(monkeypatch, capsys):
     monkeypatch.setattr(script, "RECORDS", [])
 
@@ -264,11 +254,8 @@ class _Run:
 
     made: list["_Run"] = []
 
-    on_granted_node = False
-
-    def __init__(self, host, which, *, quick=False, granted_node=False):
+    def __init__(self, host, which, *, quick=False):
         self.host, self.which, self.quick, self.cancelled = host, list(which), quick, False
-        self.granted_node = granted_node
         type(self).made.append(self)
 
     def run(self, on_line):

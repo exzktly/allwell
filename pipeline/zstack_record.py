@@ -285,7 +285,7 @@ def has_user_gating(cell_gating: dict | None) -> bool:
     """Whether a ``cell_gating`` block holds a value the user set: a gate, a count cut, a drawn gate, or an ON threshold
     that is not still the automatic pass's own."""
     cg = cell_gating if isinstance(cell_gating, dict) else {}
-    if cg.get("fluor_gates") or cg.get("thresh_count_on") or cg.get("thresh_spots3d_on") or cg.get("scatter_gates"):
+    if cg.get("fluor_gates") or cg.get("thresh_count_on") or cg.get("scatter_gates"):
         return True
     records = cg.get(AUTO_THRESHOLD_KEY) if isinstance(cg.get(AUTO_THRESHOLD_KEY), dict) else {}
     return any(not is_auto_value(v, records.get(ch)) for ch, v in (cg.get("thresh_frac_on") or {}).items())

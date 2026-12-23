@@ -51,12 +51,10 @@ def write_recoverable_settings(out_dir) -> None:
     metric), as the pipeline does, so that the re-measurer can recover the settings and the editor's mask tools are enabled
     (decision D11). The fixture's own sidecar has no ``execution_options``, which is the refused case."""
     from pipeline.cli_args import build_parser
-    from pipeline.zstack_volume import resolve_background_radius
 
     args = build_parser().parse_args([
         "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
         "--no_tophat_nir", "--no_tophat_fluor", "--background", "none", "--no_focus_metric"])
-    resolve_background_radius(args, args.input_dir)   # a real sidecar states the radii the run settled, never a blank
     path = Path(out_dir) / "pipeline_info.json"
     info = json.loads(path.read_text())
     info["fluor_tokens"] = ["GFP"]

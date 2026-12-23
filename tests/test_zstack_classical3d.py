@@ -39,9 +39,7 @@ def test_two_touching_spheres_are_two_cells():
         ball = _balls(volume.shape, [centre], 5, z_um=1) > 0               # the core of each ball, clear of the neck
         assert len(set(np.unique(labels[ball]).tolist())) == 1, "a ball's voxels carry one id"
     assert labels[12, 20, 19] != labels[12, 20, 33]
-    from scipy import ndimage as ndi
-    inside = volume > 0                    # the smoothing moves the foreground edge by under a voxel, never further
-    assert (labels[~ndi.binary_dilation(inside)] == 0).all() and (labels[ndi.binary_erosion(inside)] > 0).all()
+    assert (labels[volume == 0] == 0).all() and (labels[volume > 0] > 0).all()
 
 
 def test_anisotropy_changes_the_split():
@@ -65,31 +63,23 @@ def test_a_single_blob_without_peaks_falls_back_to_connected_components(monkeypa
     volume = _balls((14, 30, 40), [(7, 15, 10), (7, 15, 30)], 5, z_um=1)           # two separate blobs
     labels = segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))
     assert _ids(labels) == {1, 2} and labels.dtype == np.int32
-    assert labels[7, 15, 10] != labels[7, 15, 30]
-    # Li's threshold on the smoothed volume (10.2 of 100) lies low on the blobs' blurred edge: every voxel of a blob is labelled
-    # and the labels extend a voxel or so beyond it (1,598 voxels for 1,030; Otsu's 33 labelled exactly the 1,030).
-    assert ((volume > 0) <= (labels > 0)).all() and (labels > 0).sum() == 1598
+    assert labels[7, 15, 10] != labels[7, 15, 30] and (labels > 0).sum() == (volume > 0).sum()
 
 
 def test_one_threshold_judges_a_dim_cell_against_the_whole_volume():
-    # Li's threshold over the smoothed volume is 12.9 when two balls at 100 sit beside one at 10: that ball is background, though
-    # alone it would be a cell (Otsu's 33 also lost a ball at 30, which Li, at 9.3, keeps).
+    # Otsu over this volume falls at 45.1: the ball at 45 is background beside two at 100, though alone it would be a cell.
     shape = (14, 40, 40)
-    bright = _balls(shape, [(7, 10, 10), (7, 10, 26)], 5, z_um=1)
-    dim = _balls(shape, [(7, 30, 30)], 5, z_um=1)
-    labels = segment_classical_3d(bright + dim * 0.10, VolumeScale(1.0, 1.0, 1.0))
+    volume = _balls(shape, [(7, 10, 10), (7, 10, 26)], 5, z_um=1) + _balls(shape, [(7, 30, 30)], 5, z_um=1) * 0.45
+    labels = segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))
     assert _ids(labels) == {1, 2} and labels[7, 30, 30] == 0
-    assert _ids(segment_classical_3d((bright + dim * 0.10)[:, 20:, 20:], VolumeScale(1.0, 1.0, 1.0))) == {1}, "alone it is a cell"
-    kept = segment_classical_3d(bright + dim * 0.30, VolumeScale(1.0, 1.0, 1.0))
-    assert _ids(kept) == {1, 2, 3} and kept[7, 30, 30] > 0, "a ball at 30 % is a cell beside two at 100"
+    assert _ids(segment_classical_3d(volume[:, 20:, 20:], VolumeScale(1.0, 1.0, 1.0))) == {1}, "alone it is a cell"
 
 
-def test_the_footprint_reaches_eight_micrometres_in_plane_and_in_z():
-    assert peak_footprint(VolumeScale(1.0, 1.0, 1.0)).shape == (17, 17, 17)
-    assert peak_footprint(VolumeScale(2.5, 1.0, 1.0)).shape == (7, 17, 17)         # round(8 / 2.5) = 3 planes each way
-    assert peak_footprint(VolumeScale(0.5, 1.0, 1.0)).shape == (33, 17, 17)        # a finer Z reaches more planes
-    assert peak_footprint(VolumeScale(50.0, 1.0, 1.0)).shape == (3, 17, 17)        # never under one plane
-    assert peak_footprint(VolumeScale(1.0, 0.202, 0.202)).shape == (17, 81, 81)    # a fine pixel reaches more of them: 40 px
+def test_the_footprint_reaches_five_pixels_in_plane_and_the_same_distance_in_z():
+    assert peak_footprint(VolumeScale(1.0, 1.0, 1.0)).shape == (11, 11, 11)
+    assert peak_footprint(VolumeScale(2.5, 1.0, 1.0)).shape == (5, 11, 11)         # round(5 / 2.5) = 2 planes each way
+    assert peak_footprint(VolumeScale(0.5, 1.0, 1.0)).shape == (21, 11, 11)        # a finer Z reaches more planes
+    assert peak_footprint(VolumeScale(50.0, 1.0, 1.0)).shape == (3, 11, 11)        # never under one plane
 
 
 def test_a_scale_with_an_unknown_length_is_refused():
@@ -146,16 +136,12 @@ def test_the_resolved_method_is_in_the_digest(tmp_path, monkeypatch):
 
 
 def test_each_method_has_a_peak_factor_and_the_run_is_held_to_its_own():
-    assert set(VOLUME_PEAK_FACTOR) >= {"linked", "classical_3d_spacing", "classical_3d_h_maxima"}
-    assert (VOLUME_PEAK_FACTOR["classical_3d_spacing"], VOLUME_PEAK_FACTOR["classical_3d_h_maxima"]) == (24.0, 40.0)
+    assert set(VOLUME_PEAK_FACTOR) >= {"linked", "classical_3d"}
     three_d = plan_volume(_args(), _record(), depth=11)
     linked = plan_volume(_args(z_volume_method="linked"), _record(), depth=11)
-    assert peak_key(three_d, "classical_threshold") == "classical_3d_h_maxima" == peak_key(three_d, "classical_threshold", "h_maxima")
-    assert peak_key(three_d, "classical_threshold", "spacing") == "classical_3d_spacing", "the worker planner reads the seed rule"
+    assert peak_key(three_d, "classical_threshold") == "classical_3d"
     assert peak_key(linked, "classical_threshold") == "linked" and peak_key(linked, "stardist_nuclei") == "linked"
-    assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_h_maxima")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
-    assert (zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_spacing")[0]
-            > zstack_volume.fit_workers(8, 100, 10_000, "classical_3d_h_maxima")[0]), "a spacing run fits more wells than an h_maxima one"
+    assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
 
 
 def test_a_cylinder_through_every_plane_is_one_cell():
@@ -165,16 +151,12 @@ def test_a_cylinder_through_every_plane_is_one_cell():
     volume = np.zeros((11, 64, 64), np.float32)
     volume[:, (yy - 32) ** 2 + (xx - 32) ** 2 <= 100] = 100
     labels = segment_classical_3d(volume, VolumeScale(0.5, 0.65, 0.65))
-    assert _ids(labels) == {1} and ((volume > 0) <= (labels > 0)).all() and (labels > 0).sum() == 4147, "the 3,487 voxels and a rim"
+    assert _ids(labels) == {1} and (labels > 0).sum() == (volume > 0).sum()
     # The same cylinder with its brightness varying 10 % voxel to voxel (the mask is the same; a wrong seed rule that read the
-    # image and not the distance would split it) and with a speckle of dropped voxels on its rim: 20 % of them, which moves Li's
-    # mask by 20 voxels of 4,147 and leaves one cell. A larger speckle can split it: `_seeds` has a fragility of its own, tied
-    # distance maxima that are not joined, which depends on the seed and on how much of the rim is dropped, and it is the same
-    # under Otsu (measured over seeds 0-5 and a dropped fraction of 0.10 to 0.40: Otsu splits 6 of 36 and Li 7 of 36; at 20 % Otsu
-    # splits this test's own seed into two). The fixture uses a value at which this seed does not split under Li.
+    # image and not the distance would split it) and with a speckle of dropped voxels on its rim.
     rng = np.random.default_rng(1)
     noisy = volume * (1 + 0.1 * rng.random(volume.shape)).astype(np.float32)
-    rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.2)
+    rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.3)
     noisy[rim] = 0
     assert _ids(segment_classical_3d(noisy, VolumeScale(0.5, 0.65, 0.65))) == {1}
 
@@ -211,48 +193,41 @@ def test_a_nucleus_cut_by_the_first_plane_keeps_its_seed():
     assert (labels[volume > 0] > 0).all(), "every foreground voxel is in some cell"
 
 
-def _dumbbell():
-    """A ball of 18 um across and one of 12 um, their centres 14 um apart along Z (planes 2 um apart, pixels 1 um), joined by a
-    4 um neck: the small ball's distance peak (6) is the largest within 8 um of it, and the large ball's (9) is 14 um away."""
-    zz, yy, xx = np.indices((36, 48, 48)).astype(float)
-    volume = np.zeros(zz.shape, np.float32)
-    for cz, radius in ((10, 9), (17, 6)):
-        volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
-    volume[10:18][:, (yy[0] - 24) ** 2 + (xx[0] - 24) ** 2 <= 4] = 100
-    return volume
-
-
 def test_the_segmenter_uses_the_anisotropic_footprint():
-    # (the footprint is the ``spacing`` seed rule's, so that rule is asked for)
-    # Planes 2 um apart: the footprint reaches 4 planes (8 um) in Z, so the small ball's peak, 14 um from the large one's, stands
-    # alone: two cells. A footprint of the same XY radius that reaches 8 planes (16 um, the isotropic one) contains the large
-    # ball's higher peak and removes the small one: one cell.
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0), seeds="spacing"))) == 2
-    assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (9, 17, 17)
+    # A radius-10 ball and a radius-6 ball 14 um apart along Z, planes 2 um apart. The ellipsoidal footprint reaches 2 planes
+    # in Z, so the small ball's distance peak stands alone: two cells. A footprint of the same XY radius that reaches 5 planes
+    # (the isotropic one) contains the large ball's higher peak and removes the small one: one cell.
+    zz, yy, xx = np.indices((40, 48, 48)).astype(float)
+    volume = np.zeros(zz.shape, np.float32)
+    for cz, radius in ((12, 10), (19, 6)):
+        volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
+    assert len(_ids(segment_classical_3d(volume, VolumeScale(2.0, 1.0, 1.0)))) == 2
+    assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (5, 11, 11)
 
 
 def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
     """The partner of the test above, so that it cannot pass for the wrong reason: the same volume with the footprint swapped
     for the isotropic one is one cell."""
+    zz, yy, xx = np.indices((40, 48, 48)).astype(float)
+    volume = np.zeros(zz.shape, np.float32)
+    for cz, radius in ((12, 10), (19, 6)):
+        volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
     real = classical_segment.peak_footprint
     monkeypatch.setattr(classical_segment, "peak_footprint", lambda scale: real(VolumeScale(1.0, 1.0, 1.0)))
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0), seeds="spacing"))) == 1
-    # The default rule needs no footprint: it splits the dumbbell at its neck whichever footprint is in force.
-    assert len(_ids(segment_classical_3d(_dumbbell(), VolumeScale(2.0, 1.0, 1.0)))) == 2
+    assert len(_ids(segment_classical_3d(volume, VolumeScale(2.0, 1.0, 1.0)))) == 1
 
 
 def _the_base_segment_classical(image):
-    """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle; its threshold is
-    Li's, which the segmenter moved to from Otsu (tracker row P22), so that what it pins is still the extraction and nothing else."""
+    """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle."""
     from scipy import ndimage as ndi
     from skimage.feature import peak_local_max
-    from skimage.filters import threshold_li
+    from skimage.filters import threshold_otsu
     from skimage.measure import label as _label
     from skimage.segmentation import watershed
 
     img = np.asarray(image, dtype=np.float32)
     try:
-        thresh = threshold_li(img)
+        thresh = threshold_otsu(img)
     except ValueError:
         thresh = float(np.mean(img))
     mask = img > thresh
@@ -284,9 +259,9 @@ def test_the_two_d_segmenter_is_byte_identical_to_the_base():
     edge[1:5, 30:34] = 5                           # two blobs within 5 px of the edge: no seed, so connected components
     assert _ids(_the_base_segment_classical(edge)) == {1, 2}
     for case in (image, single, edge, np.zeros((20, 20), np.float32), np.full((20, 20), 3, np.float32)):
-        got, want = segment_classical(case, None, seeds="spacing"), _the_base_segment_classical(case)
+        got, want = segment_classical(case), _the_base_segment_classical(case)
         assert got.dtype == want.dtype == np.int32 and np.array_equal(got, want)
-    assert len(_ids(segment_classical(image, None, seeds="spacing"))) >= 5, "the fixture splits, so the watershed path is the one compared"
+    assert len(_ids(segment_classical(image))) >= 5, "the fixture splits, so the watershed path is the one compared"
 
 
 def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
@@ -300,24 +275,3 @@ def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
 def test_every_engine_with_a_3d_path_has_a_measured_peak_factor():
     assert set(PEAK_KEY_3D) == set(BUILT_3D)
     assert all(key in VOLUME_PEAK_FACTOR for key in PEAK_KEY_3D.values())
-
-
-@pytest.mark.parametrize("rule", ["spacing", "h_maxima"])
-@pytest.mark.parametrize("depth, z_um", [(4, 3.0), (7, 1.5)])
-def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um, rule):
-    """Two 6 x 6 columns through every plane, pixels 0.5 um, one touching the left edge, brighter with depth (800 + 20 per plane:
-    the smoothed mask is then a little wider at the last plane, and without the ramp the old footprint happened to hold).
-    The volume's border makes the distance higher there, so the edge column has a higher voxel at the last plane (x = 0) and a
-    plateau of lower, level distance along the rest of its depth. Depth 4 at 3 um (``--z_step_every 2`` over 1.5 um planes,
-    a reach of 3 planes) and depth 7 at 1.5 um (reach 5 planes): the far end of the plateau lay outside the ellipsoidal
-    footprint of the high voxel, was the largest within its own, and became a second seed, so the one column became two
-    overlapping cells: 3 labels for 2 columns. The wrong answer here is 3, never 2 by luck."""
-    volume = np.zeros((depth, 40, 40), np.float32)
-    rising = (800 + 20 * np.arange(depth, dtype=np.float32))[:, None, None]     # a nucleus brighter with depth, as the pipeline's fixture
-    volume[:, 10:16, 0:6] = 1.0                                             # touches the left edge
-    volume[:, 24:30, 20:26] = 1.0
-    volume *= rising
-    labels = segment_classical_3d(volume, VolumeScale(z_um, 0.5, 0.5), seeds=rule)       # the h_maxima rule too: one seed, never two
-    assert _ids(labels) == {1, 2}
-    for sl in ((slice(None), slice(10, 16), slice(0, 6)), (slice(None), slice(24, 30), slice(20, 26))):
-        assert len(set(np.unique(labels[sl]).tolist()) - {0}) == 1, "one column, one id, through every plane"

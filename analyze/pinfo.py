@@ -236,33 +236,6 @@ class AnalyzePipelineInfoMixin:
         with self.z_restore_sets_input():
             self._input_edit.setText(str(in_dir))
 
-    def _restore_classical_picks(self, d: dict) -> None:
-        """The classical page's two pop-ups from a recorded run's options, by value through the controls themselves (the form's
-        state follows them). A run recorded with the default seed rule has no value (``""`` or ``None``), which the generic combo
-        restore skips as blank, so a recorded key is always applied here: the default is a choice, and the picker may stand on
-        another. An unrecorded foreground leaves the picker where it is."""
-        for attr, key in (("_classical_foreground_cb", "classical_foreground"), ("_classical_seeds_cb", "classical_seeds")):
-            combo = getattr(self, attr, None)
-            if combo is None or key not in d or (key == "classical_foreground" and not d[key]):
-                continue
-            idx = combo.findData(str(d[key] or ""))
-            if idx >= 0:
-                combo.setCurrentIndex(idx)
-
-    def _apply_background_radii(self, info: dict, d: dict) -> None:
-        """Fill the two radius boxes from a sidecar. A radius the run scaled from the pixel size was never typed: its box stays
-        blank so that this form scales it again (from its own input's pixel size) rather than pinning the old run's pixels as a
-        number somebody chose."""
-        from util.settings_digest import radius_was_scaled
-
-        block = info.get("background_radius") or d.get("background_radius")
-        for channel, key, attr in (("nir", "tophat_radius_nir", "_tophat_radius_nir_edit"),
-                                   ("fluor", "tophat_radius_fluor", "_tophat_radius_fluor_edit")):
-            edit = getattr(self, attr, None)
-            value = "" if radius_was_scaled(block, channel) else d.get(key)
-            if edit is not None and value is not None:
-                edit.setText(str(value))
-
     def _apply_pipeline_info(self, info: dict, *, source: Path | None = None,
                              set_input_path: bool = True) -> None:
         """Apply a sidecar's settings to the form.
@@ -319,8 +292,6 @@ class AnalyzePipelineInfoMixin:
 
         # Cellpose / watershed params.
         combo("_cellpose_model_cb", d.get("cellpose_model"))
-        self._restore_classical_picks(d)
-        s("_expected_nucleus_um_edit", d.get("expected_nucleus_um"))
         s("_cellpose_diameter_edit", d.get("cellpose_diameter"))
         s("_cellpose_flow_thr_edit", d.get("cellpose_flow_threshold"))
         s("_cellpose_cellprob_thr_edit", d.get("cellpose_cellprob_threshold"))
@@ -382,7 +353,8 @@ class AnalyzePipelineInfoMixin:
         self._apply_nanowell_settings(d)
         self._apply_tracking_settings(d)
         self._apply_z_settings(d)
-        self._apply_background_radii(info, d)
+        s("_tophat_radius_nir_edit", d.get("tophat_radius_nir"))
+        s("_tophat_radius_fluor_edit", d.get("tophat_radius_fluor"))
         chk("_no_tophat_nir_cb", d.get("no_tophat_nir"))
         chk("_no_tophat_fluor_cb", d.get("no_tophat_fluor"))
         s("_fft_small_nir_edit", d.get("fft_small_nir"))

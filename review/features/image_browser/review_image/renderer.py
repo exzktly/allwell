@@ -563,7 +563,7 @@ def apply_threshold_look_only(ctx) -> None:
     recomputed as ``refresh_thresh_frac_quick_edit`` writes it (the count tip or the intensity tip, which follow the
     selected Property) rather than restored from a copy taken earlier, so an ordinary refresh under *As measured* leaves
     whatever the quick-edit last wrote."""
-    from review.core.channel_state_controller import quick_edit_cutoff_tip
+    from review.core.channel_state_controller import ON_COUNT_TIP, ON_INTENSITY_TIP, quick_edit_cutoff_is_count
 
     stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
     if stepper is None:
@@ -577,7 +577,7 @@ def apply_threshold_look_only(ctx) -> None:
     elif greyed:
         stepper.setProperty("lookOnlyGreyed", False)
         stepper.setEnabled(True)
-        stepper.setToolTip(quick_edit_cutoff_tip(ctx))
+        stepper.setToolTip(ON_COUNT_TIP if quick_edit_cutoff_is_count(ctx) else ON_INTENSITY_TIP)
 
 
 def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
@@ -811,7 +811,7 @@ def _why_undecodable(ctx, ref, z) -> str:
         # A Z read makes the door say a missing codec instead of answering ``None``: ask for page 0 that way, uncached.
         ImageRepository.array(ref, greyscale=True, z=z or ZRead("plane", 0), cache=False)
     except (ZReadError, MissingCodecError) as exc:
-        return getattr(exc, "sentence", str(exc))     # a ZReadError's sentence, not its log repr tail
+        return str(exc)
     except Exception as exc:                       # reported on the frame, not swallowed
         return f"{name} could not be read: {exc}"
     return f"{name} could not be decoded: the file may be corrupt or truncated"
@@ -828,7 +828,7 @@ def _decode_frame(ctx, ref, z) -> tuple:
         # ``z`` is ``None`` for the measured frame, which the door reads as page 0 (its default).
         arr = ctx.state.images.array(ref, greyscale=True, z=z)
     except (ZReadError, MissingCodecError) as exc:
-        return None, getattr(exc, "sentence", str(exc))
+        return None, str(exc)
     if arr is None:
         return None, _why_undecodable(ctx, ref, z)
     return arr, ""

@@ -50,14 +50,11 @@ from review.features.smfish.controller import (
     read_image_arrays,
     read_input_view,
     read_labels,
-    VolumeFrame,
-    read_volume_frame,
     scan_well_zip,
     z_field,
 )
 from review.features.smfish.worker import apply_global_threshold_async
-from review.data.dataset_dims import dataset_is_volume
-from review.data.smfish_frames import fov_tp_extractor, whole_cell_totals
+from review.data.smfish_frames import fov_tp_extractor
 from review.domain.viewer_state import extract_well_token, parse_rc
 from review.core.channel_state_controller import recalculate_threshold
 from review.data.data_loading import load_and_project
@@ -182,7 +179,6 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     ctx.runtime.smfish.current_log_img = None
     ctx.runtime.smfish.current_labels = None
     ctx.runtime.smfish.current_sorted_vals = None
-    _set_current_volume(ctx, None)
     ctx.runtime.smfish.hover_annot = None
     ctx.runtime.smfish.pan_anchor = None
     ctx.runtime.smfish.cdf_popup = None
@@ -693,7 +689,6 @@ def _smfish_show_no_smfish_state(ctx, message: str = _NO_SMFISH_MESSAGE) -> None
     ctx.runtime.smfish.current_log_img = None
     ctx.runtime.smfish.current_labels = None
     ctx.runtime.smfish.current_sorted_vals = None
-    _set_current_volume(ctx, None)
     _smfish_paint_empty(ctx, message)
 
 
@@ -777,9 +772,6 @@ def _smfish_load_selected_images(ctx, *, refit: bool = True) -> None:
         return
     (ctx.runtime.smfish.current_log_img, ctx.runtime.smfish.current_labels,
      ctx.runtime.smfish.current_sorted_vals) = result
-    # A whole-volume dataset's counts are of the whole 3-D cell, so the page also holds the frame's whole stacks (read once
-    # per frame, counted at each threshold) beside the one plane it draws.
-    _set_current_volume(ctx, read_volume_frame(sm_ref, mk_ref) if dataset_is_volume(ctx) else None)
     _smfish_set_status(ctx, _smfish_loaded_text(ctx, well, fov_raw, tp_raw, view, z))
     ctx.state.smfish.fit_on_next_redraw = refit
     _smfish_redraw(ctx)
@@ -833,7 +825,6 @@ def _smfish_load_input_view(ctx, mk_ref, well: str, fov_raw: str, tp_raw: str, v
     notes: dict = {}
     sm = ctx.runtime.smfish
     sm.current_log_img = sm.current_labels = sm.current_sorted_vals = None
-    _set_current_volume(ctx, None)
     if z.depth == 0:
         reason = NEEDS_IN_FOLDER
     elif view.kind == "plane" and view.plane_index >= z.depth:
@@ -889,39 +880,6 @@ def _smfish_get_threshold(ctx) -> float:
     return value
 
 
-def _set_current_volume(ctx, frame: VolumeFrame | None) -> None:
-    """Hold the whole-volume frame the page counts (``None`` for a 2-D dataset or no frame) and forget the totals counted
-    for the one before it: they are of a frame, so a new frame must not read them."""
-    ctx.runtime.smfish.current_volume = frame
-    ctx.runtime.smfish.volume_totals = {}
-
-
-def _whole_cell_totals_cached(ctx, frame: VolumeFrame, threshold: float) -> tuple[int, int]:
-    """The frame's ``(voxels, spots)`` at *threshold*, counted once per (frame, threshold). Counting is a 3-D connected-component
-    labelling of the whole stack (seconds for a real frame), and the page redraws on every LUT drag release and overlay toggle,
-    none of which changes either number, so the redraw must not pay for it again (CLAUDE.md §5: never block the UI thread)."""
-    cache = ctx.runtime.smfish.volume_totals
-    if threshold not in cache:
-        cache[threshold] = whole_cell_totals(frame.image, frame.labels, threshold)
-    return cache[threshold]
-
-
-def _spots_title(ctx, on_plane: int, threshold: float) -> str:
-    """The title over the image: the spots above *threshold* on the drawn image, and, for a whole-volume dataset, the frame's
-    two whole-cell totals as the CSV columns count them (voxels above the threshold, and connected spots each counted once),
-    with the sentence that the overlay marks the shown plane only. A frame that could not be counted says so instead, with
-    the reason, so a volume dataset is never drawn as though it were 2-D."""
-    frame = getattr(ctx.runtime.smfish, "current_volume", None)
-    if frame is None or not dataset_is_volume(ctx):
-        return f"Spots above threshold: {on_plane}"
-    if frame.image is None:
-        return (f"Spots above threshold on this plane: {on_plane}\n"
-                f"Whole cells, in 3-D: not counted, {frame.problem}")
-    voxels, spots = _whole_cell_totals_cached(ctx, frame, threshold)
-    return (f"Spots above threshold on this plane: {on_plane}\n"
-            f"Whole cells, in 3-D: {voxels} voxels, {spots} spots (the outlines and circles mark this plane only)")
-
-
 def _smfish_redraw(ctx) -> None:
     if ctx.runtime.smfish.current_log_img is None or ctx.runtime.smfish.current_labels is None:
         return
@@ -968,7 +926,7 @@ def _smfish_redraw(ctx) -> None:
                 xs, ys, s=20, facecolors="none", edgecolors="cyan", linewidths=0.6
             )
     ctx.runtime.smfish.ax_img.set_title(
-        controls.SPOTS_OFF if looking else _spots_title(ctx, int(xs.size), thr),
+        controls.SPOTS_OFF if looking else f"Spots above threshold: {int(xs.size)}",
         color=txt_pri, fontsize=theme.PlotType.emph,
     )
     ctx.runtime.smfish.ax_img.set_xticks([])
@@ -1192,7 +1150,6 @@ def _smfish_apply_to_all(ctx) -> None:
         cancel_event=ctx.runtime.smfish.cancel_event,
         expected_data_dir=ctx.runtime.smfish.out_dir,
         well_to_csv=dict(ctx.state.dataset.well_paths),
-        volume=dataset_is_volume(ctx),
     )
 
 

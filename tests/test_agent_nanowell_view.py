@@ -341,12 +341,10 @@ def test_an_array_whose_images_are_gone_is_refused(qtbot, plate, tmp_path):
 
     copy = shutil.copytree(plate, tmp_path / "copy")
     ctx = opened(qtbot, copy)
-    for image in [*(copy / "in").glob("*"), *(copy / "out").rglob("*montage*")]:
-        image.unlink()
-    for archive in (copy / "out" / "nanowells").glob("*.zip"):
+    for archive in [*(copy / "in").glob("*.zip"), *(copy / "out").glob("*_out.zip")]:
         archive.unlink()
     for source in ("montage", "tiles"):
-        assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": source})
+        assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": source}), source
     assert view(ctx, "array", settings={"array_image": "off"})["drawn"]["window"] is None
 
 
@@ -457,7 +455,8 @@ def test_size_classes_color_the_cells_by_the_datasets_rule(ctx):
     assert has(got["neither"], colors["counted, in neither size class"]) and not has(got["neither"], colors["Small"])
     assert not has(crops(ctx, NINE), colors["Small"]), "not asked for"
     # The third nanowell is out of focus, so its cells are not counted, whatever class they would be in.
-    ctx.state.qc.params = QCParams(size_classes=SizeClassRule.of(("Small", None, 60), ("Large", 61, None)))
+    ctx.state.qc.params = QCParams(size_classes=SizeClassRule.of(("Small", None, 60), ("Large", 61, None)),
+                                   exclude_soft_nanowells=True)
     blurred = crops(ctx, (2, 0), size_classes=True)
     held = blurred["drawn"]["nanowells"][0]["timepoints"][0]["picture"]["cells_in_the_picture"]
     assert held["by_size_class"] == {"Small": 0, "Large": 0, "neither": 0} and held["excluded"] > 0

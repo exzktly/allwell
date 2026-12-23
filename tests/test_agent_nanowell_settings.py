@@ -303,7 +303,9 @@ def test_another_test_than_the_one_asked_for_is_refused(ctx, monkeypatch, wrong)
     ({"excluded_wells": ["H12"]}, {}, "Unknown choice of excluded_wells 'H12'"),
     ({"layer_cells": True}, {}, 'a setting of nanowell_view with view "array"'),
     ({"popout_layout": "hex"}, {}, 'nanowell_view with view "gallery"'),
-    ({"moving_kind": True, "moving": 4}, {"timepoint_h": 10}, "needs an odd number of timepoints"),
+    ({"moving_kind": True, "moving": 4}, {"timepoint_h": 10}, "moving was asked to be 4 and reads 3 once moving_kind is set too"),
+    ({"moving_kind": True, "moving": 3, "baseline_moving": 4}, {"metric": "count_fc", "timepoint_h": 10, "first_timepoint_h": 3},
+     "the baseline average is now over 3 timepoints"),
     ({"goto": "nanowell 2,0"}, {}, "nanowell_image shows nanowells by their addresses"),
     ({"decor_colour_by": "Dose"}, {}, "this dataset has no sample variables"),
 ])

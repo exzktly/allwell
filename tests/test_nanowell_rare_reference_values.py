@@ -182,5 +182,5 @@ def test_with_no_control_nanowell_past_the_cutoff_the_p_says_so_and_gives_the_lo
 def test_a_group_with_nothing_past_the_cutoff_and_one_the_regression_did_not_test_get_no_such_words():
     assert "independent" not in _p_of(_unit_of([0, 0, 0, 0], [0, 0, 0]))
     tested = _unit_of([0, 0, 0, 0], [6, 7, 8])
-    other = replace(tested, primary=replace(tested.primary, method="another test"))
+    other = replace(tested, exceedance={key: replace(result, method="another test") for key, result in tested.exceedance.items()})
     assert rx.independence_note(tested) and math.isfinite(other.primary.p) and rx.independence_note(other) == ""

@@ -77,10 +77,10 @@ class VolumeMeasure:
     indices: tuple[int, ...]
 
 
-def volume_measure(info: dict, record: dict | None, depth: int | None, indices) -> VolumeMeasure:
+def volume_measure(info: dict, record: dict | None, depth: int, indices) -> VolumeMeasure:
     """The run's :class:`VolumeMeasure`, derived as the run derived it: ``plan_volume`` over the sidecar's recorded
     ``execution_options`` (the run's whole ``vars(args)``, with the Z step and pixel size the run used already filled in) and
-    the input's acquisition *record*, at the plate's *depth* (``None``: the record's own held depth, as ``plan_volume`` falls back to)."""
+    the input's acquisition *record*, at the *depth* the stacks hold."""
     options = info.get("execution_options") if isinstance(info.get("execution_options"), dict) else {}
     return VolumeMeasure(plan_volume(SimpleNamespace(**options), record, depth=depth), tuple(int(i) for i in indices))
 

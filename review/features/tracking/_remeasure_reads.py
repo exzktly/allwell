@@ -108,13 +108,11 @@ def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint:
     return spec, focus
 
 
-def _plate_depth(info: dict) -> int | None:
+def _plate_depth(info: dict, field_depth: int) -> int:
     """The depth the run planned its volume at: the plate's, which its ``z`` block records as ``planes_total`` (a mixed-depth
-    plate has fields of another depth, which the run did not plan at). ``None`` when the block records none: the run then
-    planned at the acquisition record's own held depth (``plan_volume(depth=None)``), and so does the re-measurement, which
-    must not substitute the field's own depth for it."""
+    plate has fields of another depth, which the run did not plan at); the field's own when the block has none."""
     total = info["z"].get("planes_total") if isinstance(info.get("z"), dict) else None
-    return int(total) if isinstance(total, int) and not isinstance(total, bool) and total > 0 else None
+    return int(total) if isinstance(total, int) and not isinstance(total, bool) and total > 0 else int(field_depth)
 
 
 def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, timepoint: str):
@@ -150,7 +148,7 @@ def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, t
                 nir_stack, fluor_stacks, acquisition, _ceilings = load_volume(
                     nuc, fluor, list(settings.fluor_tokens), members.open, z_spec)
                 volume = rc.volume_measure(info, read_input_record(in_dir) if in_dir is not None else None,
-                                           _plate_depth(info), acquisition[Z_INDICES])
+                                           _plate_depth(info, acquisition["z_planes"]), acquisition[Z_INDICES])
                 nir_corr, fluor_tophat = rc.correct_volume_frames(nir_stack, fluor_stacks, settings, nuc, volume.plan)
                 return replace(settings, volume=volume), nuc, nir_corr, fluor_tophat
             # A label-free run's nuclear channel is its phase channel, which takes its own best plane (as GroupLoader.load).

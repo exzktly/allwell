@@ -1430,8 +1430,6 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
         again with the answers. Ask them how long the pauses between timepoints are. Tell them what must_stay_running says.
         Otherwise plan_id is what start_watch takes. A watch works once.
         """
-        if destination is not None:
-            refuse_outside([destination, f"{destination}/in"])
         refuse_outside([folder])
         return said(await ask_of_watch(
             "plan_watch", folder=folder, recipe=recipe, convert=convert.model_dump(), run_on=run_on,

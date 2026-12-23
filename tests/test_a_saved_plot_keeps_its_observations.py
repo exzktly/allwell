@@ -182,7 +182,7 @@ def test_a_scatter_of_stacked_panels_comes_back_stacked(scatter_ctx):
     assert layout.currentText() == "Separate axes"
     overlaid.params["tabs"]["Scatter Plot"]["layout"] = "Spiral"
     restore_saved_plot(ctx, overlaid.id)
-    assert layout.currentText() == "Separate axes"
+    assert (ctx.state.feature_slice("scatter").layout, layout.currentText()) == ("Separate axes", "Separate axes")
 
 
 def test_the_caption_names_the_nanowell_metric_and_not_the_cells_channel(qtbot, tmp_path):

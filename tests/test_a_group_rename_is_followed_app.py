@@ -13,6 +13,7 @@ def test_a_rename_in_the_groups_list_reaches_the_file_and_the_next_opening(loade
     from review.core.selection_controller import sel_add
     from review.domain.control_ref import ControlRef
     from review.features.home.groups.selections_view import rep_panel_refresh
+    from review.persistence.view_state import apply_pending_tab_state
 
     app, ctx = loaded_app, loaded_app._ctx
     wells = sorted(ctx.state.dataset.well_paths)
@@ -36,6 +37,7 @@ def test_a_rename_in_the_groups_list_reaches_the_file_and_the_next_opening(loade
 
     app._load_path(mini_dataset)
     assert [s["name"] for s in ctx.state.selection.selections] == ["Mine", "Vehicle"]
+    apply_pending_tab_state(ctx, "Bar Plots")       # what bringing the page forward does
     assert ctx.state.plot.bar_order == ["Vehicle", "Mine"]
     assert ctx.state.plot.fc_control == ControlRef.for_replicate_set("Vehicle")
     assert ctx.state.feature_slice("nanowell").control == "Vehicle"

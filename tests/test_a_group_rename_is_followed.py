@@ -38,6 +38,13 @@ def ctx(qtbot):
     return ctx
 
 
+def _shown(panel):
+    from PySide6.QtWidgets import QLabel
+
+    card = panel._grp_inner_layout.itemAt(0).widget()       # the cards of before are still there, waiting to be deleted
+    return [w.text() for w in card.findChildren(QLabel)]
+
+
 def _rename(ctx, old, new):
     sel_rename(ctx, next(s["id"] for s in ctx.state.selection.selections if s["name"] == old), new)
 
@@ -100,6 +107,24 @@ def test_an_export_group_keeps_the_group_in_it(ctx, qtbot):
     assert ctx.runtime.batch_export.export_groups_doc[panel._persist_key][0]["members"] == ["Vehicle", "Mine"]
     # Read back against the groups as they are, nothing is missing from it.
     assert [m.wells for m in panel._groups_from_persistence()[0].members] == [["B01", "B02"], ["A01", "A02"]]
+
+
+def test_an_export_group_that_was_named_after_its_groups_is_named_anew(ctx, qtbot):
+    panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
+    qtbot.addWidget(panel)
+    ctx.runtime.batch_export.inline_state = {"panels": {"bar": panel}}
+    mine, ctrl = panel._groups_from_rep_sets()
+    group = BarGroup("Ctrl, Mine", members=[ctrl.members[0], mine.members[0]])
+    for member in group.members:
+        member.name_is_verbatim = True
+    panel._groups = [group]
+    panel._auto_named_group_ids = {id(group)}
+    panel._refresh_group_list()
+    _rename(ctx, "Ctrl", "Vehicle")
+    assert group.name == "Vehicle, Mine"
+    assert "Vehicle, Mine" in _shown(panel)
+    # A typed name is read as the Groups page reads one; the member that was not renamed keeps how it was named.
+    assert [m.name_is_verbatim for m in group.members] == [False, True]
 
 
 def test_a_value_of_the_variable_the_plots_pool_by_is_not_the_group(ctx):

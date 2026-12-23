@@ -216,3 +216,38 @@ def test_a_check_that_ends_during_a_run_does_not_arm_the_buttons(controller, tmp
     monkeypatch.setattr(controller, "is_busy", lambda: True)
     controller._on_images_checked(controller._images, [("GFP_A01_f1.tif", "it is empty")])
     assert not page._run_btn.isEnabled() and not page._queue_btn.isEnabled()
+
+
+def test_a_folder_picked_while_another_is_looked_at_is_looked_at_next(controller, tmp_path, monkeypatch):
+    """One check at a time: the one that is stopped says nothing of the new folder, and starts the check of it."""
+    import threading
+
+    from datasets.import_loose import import_loose_compute as compute
+
+    first, second = _loose(tmp_path / "one", "GFP_A01_f1.tif"), _loose(tmp_path / "two", "GFP_B02_f1.tif")
+    (second / "GFP_B02_f1.tif").write_bytes(b"")
+    began, go_on, read = threading.Event(), threading.Event(), compute.read_header
+
+    def slow(path):
+        if path.parent == first:
+            began.set()
+            assert go_on.wait(20)
+        return read(path)
+
+    monkeypatch.setattr(compute, "read_header", slow)
+    try:
+        page = _pick(controller, first, tmp_path / "d")
+        _until(page, lambda _text: began.is_set())
+        page._src_field.set_path(str(second))
+        page._on_source_changed()
+        _until(page, lambda _text: controller._check_due)       # the new folder waits for the check that is going
+    finally:
+        go_on.set()
+    assert "1 image(s) cannot be read and would be packed as they are: GFP_B02_f1.tif (it is empty)." in _settled(page)
+
+
+def test_what_was_found_of_another_folder_is_not_said_of_this_one(controller, tmp_path):
+    page = _pick(controller, _loose(tmp_path / "loose", "GFP_A01_f1.tif"), tmp_path / "d")
+    text = _settled(page)
+    controller._on_images_checked((tmp_path / "gone.tif",), [("gone.tif", "it is empty")])
+    assert page._readout.text() == text

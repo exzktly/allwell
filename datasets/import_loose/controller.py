@@ -84,7 +84,7 @@ class ImportLooseController(DatasetToolController):
         check.start()
 
     def _on_images_checked(self, files: tuple, bad: list) -> None:
-        if files is self._images and not self.is_busy():     # drawing the readout would arm the buttons a run has locked
+        if not self.is_busy():     # drawing the readout would arm the buttons a run has locked
             self.page.show_image_note(files, unreadable_sentence(bad, self.page.filename_schema().split(":")))
 
     def _on_check_finished(self) -> None:

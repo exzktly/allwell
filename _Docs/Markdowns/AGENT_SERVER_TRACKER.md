@@ -7,12 +7,25 @@ an analysed dataset, check it, draw plots, compare groups, look at fields and, w
 The pull request that closes the last row deletes this file and says so in its body. Counts are derived from the rows;
 no total is typed anywhere. File references drift: find the named function first.
 
+## Scope
+
+- Smallest: about 15 h for the target workflow of section 6, from CZI files to the PDF (AG20 and the rows it depends on).
+- Full: about 40 h for every row below: also every setting of the app and every Datasets tool.
+- Choice: Full. The user asked for the target workflow first, then for every parameter of the app (R8), every Datasets tool
+  (R9) and the two in-place modes (R10).
+
+Estimate: 40 h in all, most of it spent by test runs waiting for one another; the rows not done are about 12 to 19 h of it.
+
+Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG18 -> AG20 -> AG34 -> AG41.
+
+Of the rows not done, AG25 holds up the most: the other settings rows follow it, and the manual comes last.
+
 ## 1. Rows
 
 States: `todo`, `doing`, `done` (with the evidence named), `declined` (with the reason). A row moves in the same commit
 as its code. Section 4 specifies each row under the same id.
 
-| Row | Item | Needs | State | Evidence / notes |
+| Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
 | AG0 | The wire contract, the `agent/` package and the `Agent` feature the rows build on | – | done | `tests/test_agent_protocol.py`: unknown, missing and mistyped params are refused by name, undefined numbers are null, the module imports with no installed package |
 | AG1 | The worker: `allwell_agent.py`, open and describe a dataset | AG0 | done | `tests/test_agent_worker.py`, `test_agent_describe.py`, `test_agent_worker_app.py` (slow); 65 mutations red |
@@ -33,7 +46,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG16 | done | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | done | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | none for the report's own defects and the export; AG11, AG14 to join them | done | target workflow, step 6; `saved_plots.report_pdf` |
-| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16 to AG19 | doing | `tests/test_agent_workflow.py`: one session from CZI files to the PDF on the stand-in Slurm cluster, held to the painted plate at every step. Left: once with real Cellpose, once on a real cluster. A language model did it whole from a plain request with `scripts/agent_workflow_trial.py`: 57 calls, and 23 after AG34, every check as painted both times |
+| AG20 | The target workflow end to end, tested directly from CZI files to the PDF | AG10, AG14, AG16, AG17, AG18, AG19 | doing | `tests/test_agent_workflow.py`: one session from CZI files to the PDF on the stand-in Slurm cluster, held to the painted plate at every step. Left: once with real Cellpose, once on a real cluster. A language model did it whole from a plain request with `scripts/agent_workflow_trial.py`: 57 calls, and 23 after AG34, every check as painted both times |
 | AG21 | Defects of the app's own figures that an agent's report would carry | none | done | the first is fixed in AG11's branch, the second goes with AG19: a saved per-cell Scatter Plot replays as a blank picture and reports success (reproduced on the base by AG4, in the headless report); a Bar Plots title says "(above threshold)" when no cutoff applies |
 | AG22 | Saved plot settings that name a member by its old label | AG18 | done | AG18 took the unit off labels that are not numbers ("DMSO µM" became "DMSO"), so a dataset saved before it loses that member's bar order, line order and per-sample fold-change control, the last silently as "unmapped"; found by AG11 reading the code, to be reproduced |
 | AG23 | Defects of the Rare responders figure | AG19 | done | the groups are tested and shown in the order given, not by name; "not detected" is said only by wells that could have given a "detected", otherwise "too few wells to detect rare responders" with why (the rule and every number unchanged, `Unit.interpretation` too); wells with no Higher Criticism score are named in the title and explained under the rows; nothing in the figure points to Details; the page's saved beeswarm has its heading and medians in dark ink; both beeswarms are headed "At 10 h". `tests/test_nanowell_rare_says_what_these_wells_can_show.py`, `test_a_saved_beeswarm_is_read_on_white.py` |
@@ -42,8 +55,8 @@ as its code. Section 4 specifies each row under the same id.
 | AG26 | Every setting of the Nanowells page | AG25, AG14 | todo | ruling R8; Moving average (with centered), baseline window, Fixed cohort, violin smoothing, histogram bins, excluded wells and the Statistics view's other tests are the ones known to be missing. Of its image view: the plane or projection of the Z bar, several channels together, the values written on a crop (Metrics), cells in their size class's colors, the hexagonal composite with its layout, color, sort and corner, the largest and smallest (Extremes), the number of columns, the page's saved Display range as the default window, and the Array view's stitched image with its layers |
 | AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
-| AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | done | `tests/test_agent_conversion_formats.py`, `tests/test_agent_dataset_tools.py` (holds the pane's registry against what an agent is offered); one pair of tools for every format; real microscope files not tried |
-| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | done | `tests/test_agent_change.py` (each tool through the real worker and a real job, the sources compared byte for byte), `test_agent_mcp_server.py` (the form, the allowed folders) and `test_agent_dataset_tools.py` (every control and saved key of the four pages). Not offered, waiting for the user's answer: adding to dataset 1 in place, undoing such an addition, and cutting a dataset in place, which change raw archives; and removing leftover staging files from `in`. Not built: a run that waits for one of these jobs (`after_job`) |
+| AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16 | done | `tests/test_agent_conversion_formats.py`, `tests/test_agent_dataset_tools.py` (holds the pane's registry against what an agent is offered); one pair of tools for every format; real microscope files not tried |
+| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16 | done | `tests/test_agent_change.py` (each tool through the real worker and a real job, the sources compared byte for byte), `test_agent_mcp_server.py` (the form, the allowed folders) and `test_agent_dataset_tools.py` (every control and saved key of the four pages). Not offered, waiting for the user's answer: adding to dataset 1 in place, undoing such an addition, and cutting a dataset in place, which change raw archives; and removing leftover staging files from `in`. Not built: a run that waits for one of these jobs (`after_job`) |
 | AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | doing | ruling R9; also a run, or another tool, that waits for a job of AG30 |
 | AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
 | AG33 | Two things AG7 found by reading and did not reproduce: the standalone viewer (`review/runtime_app.py::main`) flushes no pending save when it closes; a test in `test_agent_worker.py` leaves `ALLWELL_REMOTES` set for the tests after it | AG7 | done | both reproduced. The viewer lost an edit made just before closing and left its window record behind; its window now saves as the app's does (`review/core/window_close.py`, `tests/test_the_standalone_viewer_saves_on_close.py`). The variable is set through `monkeypatch`, and `test_agent_worker.py` checks that it leaves the environment as it found it |

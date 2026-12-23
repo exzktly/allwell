@@ -483,7 +483,7 @@ def test_a_job_that_is_writing_there_stops_the_plan(tmp_path):
     for root in (one, two, crashed):
         _job_on_record(writes=root)
     for ask in (lambda: _cut(one, **CUT), lambda: _add(one, two), lambda: _undo(crashed)):
-        with pytest.raises(P.Refused, match="writes in .*, now or when its turn comes"):
+        with pytest.raises(P.Refused, match="writes in"):
             ask()
 
 

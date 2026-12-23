@@ -29,15 +29,15 @@ import base64, io, sys
 import allwell_agent as A
 def looked_at(worker, params):
     from PIL import Image
-    from review.features.image_browser.review_image.renderer import update_preview_ctx
+    from review.features.image_browser.review_image.renderer import refresh_review_image_ctx, update_preview_ctx
     ctx = worker.app._ctx
     view = ctx.state.image_view
     before = [dict(view.lut_by_channel), view.z_view.kind, ctx.state.preview.selected_well]
-    if not ctx.widgets.has("_review_image_fov_menu"):
-        ctx.runtime.centre.build_pending("Segmentation")
+    ctx.runtime.centre.build_pending("Image Browser")
     ctx.state.channel.active_image_channel = "gfp"
     ctx.state.preview.selected_well = "A01"
     update_preview_ctx(ctx, "A01")
+    refresh_review_image_ctx(ctx)
     held = io.BytesIO()
     Image.fromarray(ctx.runtime.review_image.base_rgb).save(held, format="PNG")
     menus = [ctx.widgets.get(n).currentText() for n in ("_review_image_fov_menu", "_review_image_tp_menu")]

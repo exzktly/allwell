@@ -74,6 +74,10 @@ def test_the_persons_decimal_mark_settles_what_could_be_either(text, mark, numbe
     assert read_amount(text, mark).number == number
 
 
+def test_a_point_that_groups_thousands_is_not_reported_as_a_decimal_comma():
+    assert read_amount("1.000", ",") == Amount(1000, "") and read_amount("1,000", ",") == Amount(1, "", True)
+
+
 def test_a_point_excel_stored_is_a_decimal_point_whatever_the_person_writes():
     assert read_amount("1.125", ",").number == 1125 and read_amount("1.125", ",", exact=True).number == 1.125
 
@@ -92,6 +96,7 @@ def test_words_for_a_control():
         assert names_a_control(word), word
     for word in ("Taxol", "uncontrolled", "nonesuch", "vehement", "0"):
         assert not names_a_control(word), word
+    assert not names_a_control("hammock")
 
 
 def test_a_number_is_written_as_a_person_would():

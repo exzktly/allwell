@@ -195,18 +195,17 @@ def _starts_grid(sheet: Sheet, row: int, column: int) -> bool:
     first, second, corner = sheet.text(row, column + 1), sheet.text(row, column + 2), sheet.text(row, column)
     return bool(_COLUMN_NUMBER.fullmatch(first) and _COLUMN_NUMBER.fullmatch(second) and int(second) > int(first)
                 and _ROW_LETTER.fullmatch(sheet.text(row + 1, column))
-                # Not a letter or a number of the grid's own, over values that are themselves letters.
-                and not _ROW_LETTER.fullmatch(corner) and not _COLUMN_NUMBER.fullmatch(corner))
+                and not _ROW_LETTER.fullmatch(corner))
 
 
 def _find_grids(sheet: Sheet) -> list[_Grid]:
     out: list[_Grid] = []
     for row, left in sorted((r - 1, c) for r, c in sheet.cells):
+        # A grid's own numbers stand over its values, which may be letters too.
         if any((row, left) in g.covers() for g in out) or not _starts_grid(sheet, row, left):
             continue
         columns = [left + 1]
-        while (_COLUMN_NUMBER.fullmatch(sheet.text(row, columns[-1] + 1))
-               and int(sheet.text(row, columns[-1] + 1)) > int(sheet.text(row, columns[-1]))):
+        while _COLUMN_NUMBER.fullmatch(sheet.text(row, columns[-1] + 1)):
             columns.append(columns[-1] + 1)
         rows = [row + 1]
         while (_ROW_LETTER.fullmatch(sheet.text(rows[-1] + 1, left))
@@ -221,14 +220,21 @@ def _find_grids(sheet: Sheet) -> list[_Grid]:
 def _refuse_odd_grid(sheet: Sheet, grid: _Grid) -> None:
     where = _range(sheet, grid)
     last = sheet.text(grid.rows[-1], grid.left).upper()
-    if canonical_well_label(f"{last}{sheet.text(grid.top, grid.columns[-1])}") is None:
-        raise PlateMapError(f"The grid at {where} runs to {last}{sheet.text(grid.top, grid.columns[-1])}, so it is a larger "
+    farthest = f"{last}{max(int(sheet.text(grid.top, c)) for c in grid.columns)}"
+    if canonical_well_label(farthest) is None:
+        raise PlateMapError(f"The grid at {where} runs to {farthest}, so it is a larger "
                             "plate than 96 wells (A1 to H12), the only size All-Well reads.")
     below = grid.rows[-1] + 1
     end = max(r for r, _c in sheet.cells)
-    while below <= end and not _starts_grid(sheet, below, grid.left):
+    numbers = [sheet.text(grid.top, c) for c in grid.columns]
+    while below <= end:
+        if _starts_grid(sheet, below, grid.left) and (
+                sheet.text(below + 1, grid.left).upper() <= last
+                or [sheet.text(below, c) for c in grid.columns] == numbers):
+            return                              # a grid of its own; one that goes on from this letter repeats the numbers
         letter = sheet.text(below, grid.left)
-        if _ROW_LETTER.fullmatch(letter) and letter.upper() >= last:
+        # An earlier letter further down is a legend's, or anything else that is not this grid.
+        if _ROW_LETTER.fullmatch(letter) and (letter.upper() > last or letter.upper() == last and below == grid.rows[-1] + 1):
             raise PlateMapError(f"The grid at {where} is followed by another line for row {letter.upper()} at "
                                 f"{sheet.at(below, grid.left)}. A grid needs one line per plate row with none between them; "
                                 "give each variable a grid of its own.")
@@ -438,7 +444,10 @@ def _add_variable(vset: sv.VariableSet, name: str, entries: list[_Entry], decima
     if clashes:
         raise PlateMapError(f"The map gives two values of {name!r} to one well: {_some(clashes)}. Ask the person which is "
                             "right. If the file covers several plates, give it one plate at a time or name one sheet.")
-    distinct = list({key(v): v for v in reversed(values)}.values())[::-1]
+    firsts: dict = {}
+    for value in values:
+        firsts.setdefault(key(value), value)
+    distinct = list(firsts.values())
     if numeric:
         distinct.sort(key=lambda v: (v.number is not None, v.number or 0.0))
     vset, variable = sv.new_variable(vset, name, kind=sv.NUMBER if numeric else sv.TEXT, unit=unit)
@@ -457,7 +466,7 @@ def _likely_controls(vset: sv.VariableSet, groups: Iterable[MapGroup]) -> Iterat
         for variable in vset.variables:
             value = variable.value_by_id(vset.value_id_for(variable.id, group.wells[0]) or "")
             # A value every well holds, such as the solvent, tells no group from another.
-            if value and len(variable.values) > 1 and (value.number == 0 or value.label == "0" or names_a_control(value.label)):
+            if value and len(variable.values) > 1 and (value.label == "0" or names_a_control(value.label)):
                 reasons.append(f"its {variable.name} is {variable.display_label(value.id)!r}")
         if reasons:
             yield group.name, " and ".join(reasons)

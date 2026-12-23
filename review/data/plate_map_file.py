@@ -171,7 +171,9 @@ def _cell(stored, written) -> Cell | None:
         return Cell(str(value), problem=ERROR_REASON)
     if isinstance(value, (datetime.date, datetime.time, datetime.timedelta)):
         return Cell(str(value).removesuffix(" 00:00:00"), problem=DATE_REASON)
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if isinstance(value, bool):
+        return Cell(str(value).upper())
+    if isinstance(value, (int, float)):
         return _number(value, stored.number_format)
     text = " ".join(str(value).split())
     return Cell(text) if text else None

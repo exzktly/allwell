@@ -33,7 +33,7 @@ def read_wells(text: str) -> tuple[list[str], str]:
         found = [one] if one else expand_well_range(part.replace("-", ":"))
         if not found:
             return [], f"{part!r} is not a well of a 96-well plate (A1 to H12), the only size All-Well reads"
-        if dash and not (first[0].upper() == last[0].upper() or len({w[1:] for w in found}) == 1):
+        if dash and len({w[1:] for w in found}) > 1:
             along = expand_well_range("A01:H12")
             low, high = sorted((along.index(found[0]), along.index(found[-1])))
             if along[low:high + 1] != found:
@@ -132,8 +132,8 @@ def read_amount(text: str, decimal_mark: str | None = None, *, exact: bool = Fal
             mark = decimal_mark if decimal_mark in marks else ""
         else:
             mark = "".join(marks)
-        whole, _, rest = written.partition(mark) if mark else (written, "", "")
-        if re.search("[.,]", whole) and not re.fullmatch(_THREES % "[.,]", whole) or re.search("[.,]", rest):
+        whole, _, rest = written.rpartition(mark) if mark else (written, "", "")
+        if re.search("[.,]", whole) and not re.fullmatch(_THREES % "[.,]", whole):
             return None
         written = re.sub("[.,]", "", whole) + ("." + rest if mark else "")
         comma = mark == ","

@@ -78,13 +78,15 @@ def test_grids_side_by_side_and_below_each_other_keep_their_own_titles(tmp_path)
     def fill(ws):
         grid(ws, 1, "Drug", {"B": ["X", "Y"], "C": ["X", "Y"]}, columns=[2, 3])        # the inner wells only
         put(ws, {"F2": "Dose nM", "G2": 2, "H2": 3, "F3": "b", "G3": 5, "H3": 7, "F4": "c", "G4": 5, "H4": 7})
-        grid(ws, 6, "Clone", {"B": ["A", "B"], "C": ["C", "A"]}, columns=[2, 3])       # values that are letters
+        grid(ws, 6, "Clone", {"B": ["A", "B", "C"], "C": ["C", "A", "B"]}, columns=[2, 3, 4])   # values that are letters
+        put(ws, {"A11": "A", "B11": "HeLa", "A12": "B", "B12": "U2OS"})                # a legend, not more rows
 
     got = read(workbook(tmp_path / "map.xlsx", Sheet1=fill))
     assert values(got) == {"Drug": {"X": "B02 C02", "Y": "B03 C03"}, "Dose": {"5 nM": "B02 C02", "7 nM": "B03 C03"},
-                           "Clone": {"A": "B02 C03", "B": "B03", "C": "C02"}}
+                           "Clone": {"A": "B02 C03", "B": "B03 C04", "C": "B04 C02"}}
     assert [s.named_by for s in got.sources] == ["the title above it, Sheet1!A1", "the grid's corner, Sheet1!F2",
                                                  "the title above it, Sheet1!A6"]
+    assert [u.text for u in got.not_used] == ["A", "HeLa", "B", "U2OS"]
 
 
 def test_a_grid_nobody_named_is_said_to_be_nameless(tmp_path):
@@ -103,6 +105,38 @@ def test_a_grid_nobody_named_is_said_to_be_nameless(tmp_path):
     assert list(values(read(two))) == ["Variable", "Variable 2"]
 
 
+def test_a_plate_drawn_as_two_grids_with_the_same_numbers_is_one(tmp_path):
+    got = read(workbook(tmp_path / "map.xlsx", Dose=lambda ws: (
+        grid(ws, 1, "Dose", {"A": [1, 2], "B": [2, 1]}), grid(ws, 6, "Dose", {"C": [3, 1]}))))
+    assert values(got) == {"Dose": {"1": "A01 B02 C02", "2": "A02 B01", "3": "C01"}}
+
+
+def named(tmp_path, *lines, name="Plate 1") -> str:
+    """The variable's name for *lines* over a grid whose own two lines are the last."""
+    def fill(ws):
+        for line in lines:
+            ws.append(line)
+
+    return ", ".join(values(read(workbook(tmp_path / "map.xlsx", **{name: fill}))))
+
+
+def test_where_a_grids_name_is_looked_for(tmp_path):
+    header, row = [None, 1, 2], ["A", "x", "y"]
+    assert named(tmp_path, ["Drug"], ["Row/Col", 1, 2], row) == "Drug"
+    assert named(tmp_path, ["Drug"], [], header, row) == "Drug"
+    assert named(tmp_path, ["Drug"], [], [], header, row) == "Variable"
+    assert named(tmp_path, ["Plate 2"], header, row, name="Clone") == "Clone"
+    assert named(tmp_path, header, row, name="Clone") == "Clone"
+    assert named(tmp_path, header, row) == "Variable"
+    # The nearest line with anything in it decides, and this one says two things.
+    assert named(tmp_path, ["JD"], ["Plate", "7 May"], header, row) == "Variable"
+    # The last line of the grid above, all one value, is not the title of a grid that stands one column in.
+    assert named(tmp_path, ["Drug"], [None, 1, 2, 3], ["A", "x", "x", "x"], [None, None, 1, 2], [None, "B", 5, 6]) == \
+        "Drug, Variable"
+    path = text(tmp_path, ",1,2\nA,x,y\n", "dose.csv")
+    assert list(values(read(path))) == ["Variable"], "a text file's name is not a sheet's"
+
+
 def test_a_larger_plate_is_refused_not_read_as_its_corner(tmp_path):
     big = workbook(tmp_path / "384.xlsx",
                    Dose=lambda ws: grid(ws, 1, "Dose", {r: list(range(24)) for r in "ABCDEFGHIJKLMNOP"}))
@@ -116,8 +150,9 @@ def test_a_grid_with_several_lines_per_row_is_refused(tmp_path, letters):
     def fill(ws):
         grid(ws, 1, "Dose", {"A": [1, 2]})
         put(ws, {f"A{3 + i}": letter for i, letter in enumerate(letters)})
-        put(ws, {"B4": 5, "B5": 6})
+        put(ws, {"B4": 5, "C4": 6, "B5": 6})
 
+    # Between A and B, 5 and 6 could pass for the column numbers of another grid.
     says = refusal(workbook(tmp_path / "map.xlsx", Dose=fill))
     assert "is followed by another line for row" in says and "one line per plate row" in says
 
@@ -135,17 +170,19 @@ def test_two_values_for_one_well_are_refused_naming_both(tmp_path):
 def test_a_list_with_a_well_column_that_is_not_the_first(tmp_path):
     path = workbook(tmp_path / "map.xlsx", Sheet1={
         "A1": "Plate map of 3 May", "A3": "Compound", "B3": "Well", "C3": "Dose [µM]", "E3": "Notes",
-        "A4": "Taxol", "B4": "B1", "C4": 10, "D4": "stray",
+        "A4": "Taxol", "B4": "B1", "C4": 10, "D4": 7,
         "A5": "DMSO", "B5": "A1, a02",
         "A6": "taxol", "B6": "B02", "C6": "10 uM",
         "A7": "Taxol", "B7": "A13", "C7": 1,
         "A8": "Taxol", "C8": 2,
-        "A9": "Taxol", "B9": "C1-C2", "C9": "n/a"})
+        "A9": "TAXOL", "B9": "C1-C2", "C9": "n/a"})
     got = read(path)
     assert got.layout == "list"
+    assert [v.label for v in got.variables.variables[0].values] == ["Taxol", "DMSO"], "first spelling, first come"
     assert values(got) == {"Compound": {"Taxol": "B01 B02 C01 C02", "DMSO": "A01 A02"}, "Dose": {"10 µM": "B01 B02"}}
     assert groups(got) == {"Taxol · 10 µM": "B01 B02", "Taxol (C01/C02)": "C01 C02", "DMSO (A01/A02)": "A01 A02"}
     assert got.likely_controls == (("DMSO (A01/A02)", "its Compound is 'DMSO'"),)
+    assert len(got.not_used) == 6, "a cell that covers two wells is reported once"
     assert {(u.where, u.reason.split(",")[0]) for u in got.not_used} == {
         ("Sheet1!A7", "'A13' is not a well of a 96-well plate (A1 to H12)"), ("Sheet1!A8", "this line names no well"),
         ("Sheet1!A1", "has no heading above it"), ("Sheet1!D4", "has no heading above it"),
@@ -166,6 +203,11 @@ def test_the_column_headed_well_wins_over_values_that_look_like_wells(tmp_path):
     rows = "Source,Well,Drug\nH1,A1,X\nH2,B1,Y\n"
     assert values(read(text(tmp_path, rows))) == {"Source": {"H1": "A01", "H2": "B01"}, "Drug": {"X": "A01", "Y": "B01"}}
     assert "more than one column of wells (A, B)" in refusal(text(tmp_path, rows.replace("Well", "Target")))
+    # One value in three that looks like a well does not make a column of wells.
+    lot = read(text(tmp_path, "Spot,Lot\nA2,C3\nB1,new\nB2,old\n"))
+    assert values(lot) == {"Lot": {"C3": "A02", "new": "B01", "old": "B02"}}
+    # The headings are the line that says Well, not the line above the first well that can be read.
+    assert values(read(text(tmp_path, "Well,Drug\nA13,Z\nA1,X\n"))) == {"Drug": {"X": "A01"}}
     assert values(read(text(tmp_path, "Spot,Drug\nA2,X\nB1,Y\n"))) == {"Drug": {"X": "A02", "Y": "B01"}}
 
 
@@ -194,7 +236,7 @@ def doses(tmp_path, *cells, heading="Dose", **options):
 
 
 def test_a_dose_series_with_a_vehicle_stays_a_number(tmp_path):
-    got = doses(tmp_path, "10 uM", "DMSO", "0.5", "0 nM", "10")
+    got = doses(tmp_path, "10 uM", "0 nM", "0.5", "DMSO", "10")
     dose, = got.variables.variables
     assert (dose.kind, dose.unit) == ("number", "µM")
     assert [(v.label, v.number) for v in dose.values] == [("DMSO", None), ("0", 0), ("0.5", 0.5), ("10", 10)]
@@ -213,6 +255,10 @@ def test_mixed_units_are_never_one_scale(tmp_path, heading, cells, labels):
     dose, = got.variables.variables
     assert (dose.kind, dose.unit, [(v.label, v.number) for v in dose.values]) == ("text", "", [(x, None) for x in labels])
     assert "more than one unit (nM, µM), so it was read as text and has no number scale" in got.notes[0]
+
+
+def test_a_zero_keeps_the_unit_it_has_when_nothing_else_has_one(tmp_path):
+    assert list(groups(doses(tmp_path, "0 uM", "DMSO"))) == ["DMSO", "0 µM"]
 
 
 def test_a_heading_whose_unit_the_values_contradict_is_said(tmp_path):
@@ -266,11 +312,11 @@ def test_merged_cells_hold_their_value_for_every_well_they_cover(tmp_path):
     assert got.not_used == ()
 
     listed = workbook(tmp_path / "list.xlsx", Sheet1=lambda ws: put(
-        ws, {"A1": "Well", "B1": "Drug", "A2": "A2", "A3": "B1", "A4": "A1", "B2": "X", "B4": "Y", "D1": "made by JD"},
-        merge=["B2:B3", "D1:F1"]))
+        ws, {"A1": "Well", "B1": "Drug", "A2": "A2", "A3": "B1", "A4": "A1", "B2": "X", "B4": "Y", "D1": "made by JD", "H4": "x"},
+        merge=["B2:B3", "D1:F1", "H8:I9"]))
     got = read(listed)
     assert values(got) == {"Drug": {"X": "A02 B01", "Y": "A01"}}
-    assert [u.where for u in got.not_used] == ["Sheet1!D1"], "a merged cell is reported once"
+    assert [u.where for u in got.not_used] == ["Sheet1!D1", "Sheet1!H4"], "a merged cell is reported once"
 
 
 def test_a_formula_gives_its_stored_value_and_says_when_there_is_none(tmp_path):
@@ -286,22 +332,28 @@ def test_a_formula_gives_its_stored_value_and_says_when_there_is_none(tmp_path):
 def test_dates_and_errors_are_no_values_and_keep_their_wells_out_of_the_groups(tmp_path):
     def fill(ws):
         grid(ws, 1, "Dose", {"A": [10, datetime.datetime(2024, 10, 1), "#N/A"], "B": [10, datetime.time(1, 10), 5]})
+        ws["E3"], ws["E3"].data_type = "#FIELD!", "e"           # newer than the list of errors a text file is read by
+        ws["E2"] = 4
         grid(ws, 6, "Line", {"A": ["HeLa"] * 3, "B": ["HeLa"] * 3})
 
     got = read(workbook(tmp_path / "map.xlsx", Sheet1=fill))
     # The three would otherwise be pooled as one group of HeLa that were given no dose.
     assert groups(got) == {"5 · HeLa": "B03", "10 · HeLa": "A01 B01"}
-    assert set(got.unreadable) == {"A02", "A03", "B02"} and set(got.wells) >= set(got.unreadable)
+    assert set(got.unreadable) == {"A02", "A03", "A04", "B02"} and set(got.wells) >= set(got.unreadable)
     assert got.not_used == (Unused("Sheet1!C3", "2024-10-01", DATE_REASON), Unused("Sheet1!D3", "#N/A", ERROR_REASON),
+                            Unused("Sheet1!E3", "#FIELD!", ERROR_REASON),
                             Unused("Sheet1!C4", "01:10:00", DATE_REASON))
 
 
 def test_a_number_is_read_as_its_format_shows_it(tmp_path):
     path = workbook(tmp_path / "map.xlsx", Dose=lambda ws: put(
-        ws, {"A1": "Well", "B1": "Serum", "C1": "Dose", "A2": "B1", "B2": 0.1, "C2": 1.125, "A3": "A1", "B3": 0.025, "C3": 10},
-        formats={"B2": "0%", "B3": "0.0%", "C2": '0.0" µM"', "C3": '0.0" µM"'}))
-    assert values(read(path, decimal_mark=",")) == {"Serum": {"2.5 %": "A01", "10 %": "B01"},
-                                                    "Dose": {"1.125 µM": "B01", "10 µM": "A01"}}
+        ws, {"A1": "Well", "B1": "Serum", "C1": "Dose", "D1": "Solvent", "E1": "Fixed", "A2": "B1", "B2": 0.01125, "C2": 1.125,
+             "D2": 5, "E2": True, "A3": "A1", "B3": 0.025, "C3": 10, "D3": 7, "E3": False},
+        formats={"D2": '0"% v/v"', "D3": '0"% v/v"', "B2": "0%", "B3": "0.0%", "C2": '0.0" µM"', "C3": '0.0" µM"'}))
+    assert values(read(path, decimal_mark=",")) == {"Serum": {"1.125 %": "B01", "2.5 %": "A01"},
+                                                    "Dose": {"1.125 µM": "B01", "10 µM": "A01"},
+                                                    "Solvent": {"5 % v/v": "B01", "7 % v/v": "A01"},
+                                                    "Fixed": {"TRUE": "B01", "FALSE": "A01"}}
 
 
 def test_hidden_sheets_and_sheets_without_a_map_are_named(tmp_path):
@@ -329,8 +381,12 @@ def test_a_format_on_the_sheets_last_cell_does_not_make_it_endless(tmp_path):
         grid(ws, 1, "Drug", {"A": ["X", "Y"]})
         ws["XFD1048576"].number_format = "0.00"
         ws.merge_cells("A1:XFD1")
+        ws["A9"] = "spare"
+        ws.merge_cells("A9:A9000")
 
-    assert values(read(workbook(tmp_path / "map.xlsx", Sheet1=fill))) == {"Drug": {"X": "A01", "Y": "A02"}}
+    path = workbook(tmp_path / "map.xlsx", Sheet1=fill)
+    assert len(read_file(path).sheets[0].cells) < 20
+    assert values(read(path)) == {"Drug": {"X": "A01", "Y": "A02"}}
 
 
 # ── the file itself ──────────────────────────────────────────────────────────
@@ -365,7 +421,7 @@ def test_what_is_no_plate_map_file_says_what_to_do(tmp_path, monkeypatch):
 
     assert "old Excel workbook (.xls) or one with a password" in refusal(binary(b"\xd0\xcf\x11\xe0\xa1\xb1"))
     assert "could not be read as an Excel workbook (BadZipFile" in refusal(binary(b"PK\x03\x04 torn"))
-    assert "neither an Excel workbook nor a text file" in refusal(binary(b"%PDF-1.7\0\0\x81"))
+    assert "neither an Excel workbook nor a text file" in refusal(binary(b"%PDF-1.7\0\0\xff"))
     assert "is not a file" in refusal(tmp_path)
     assert "has no sheets" in refusal(text(tmp_path, "Well,Dose\nA1,1\n"), "Sheet1")
     assert "gives no well a value: B2 ('#N/A') is an Excel error" in refusal(text(tmp_path, "Well,Dose\nA1,#N/A\n"))
@@ -408,6 +464,10 @@ def test_a_variable_that_labels_wells_can_be_left_out(tmp_path):
     with pytest.raises(PlateMapError, match="no variable 'Dose' to leave out") as caught:
         read(path, leave_out=["Dose"])
     assert caught.value.available == ["Drug", "Replicate"]
+
+
+def test_one_well_is_not_told_that_no_two_agree(tmp_path):
+    assert read(text(tmp_path, "Well,Drug\nA1,X\n")).notes == ()
 
 
 def test_a_value_every_well_has_suggests_no_control(tmp_path):

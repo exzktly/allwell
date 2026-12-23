@@ -609,12 +609,3 @@ class AnalyzeSegParamsMixin:
             except (TypeError, ValueError):
                 continue
             widget.setText("" if value < 0 else f"{value:g}")
-
-    def _stardist_threshold_values(self) -> tuple[str, str]:
-        """The two threshold fields as raw text (blank = model default).
-
-        Returned as text rather than floats so ``build_pipeline_args`` applies
-        the one blank/auto/out-of-range rule for every caller, instead of this
-        form inventing a second one.
-        """
-        return (self._form_state.stardist_prob_thresh.strip(), self._form_state.stardist_nms_thresh.strip())

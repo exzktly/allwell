@@ -31,6 +31,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -46,6 +47,8 @@ JOBS_SUBDIR = "jobs"
 
 STARTING, RUNNING, STOPPING = "starting", "running", "stopping"
 DONE, FAILED, STOPPED, DIED = "done", "failed", "stopped", "died"
+#: It went to its end and what it made is short of what it was asked for. Never said as done.
+PARTIAL = "partial"
 LIVE = frozenset({STARTING, RUNNING, STOPPING})
 
 #: How long a job may take to write its first file before its silence means it never ran.
@@ -56,6 +59,8 @@ LOG_LINES = 20
 #: Ended jobs kept; the oldest go when another starts.
 KEEP = 50
 _POLL_S = 0.05
+#: How often a job that waits for another looks at it.
+_WAIT_S = 1.0
 #: The end of a log is read, not all of it.
 _LOG_TAIL_BYTES = 16_384
 
@@ -100,11 +105,14 @@ def _find(job_id: str) -> Path:
 
 # ── starting ────────────────────────────────────────────────────────────────
 
-def start(kind: str, instructions: dict, *, title: str, writes: Path, if_it_stops: str) -> dict:
+def start(kind: str, instructions: dict, *, title: str, writes: Path, if_it_stops: str, after: str | None = None,
+          makes: dict | None = None) -> dict:
     """Begin a job and answer its :func:`status`, once its process is known to be there.
 
     *writes* is the folder it changes: one job at a time may write in a folder, above it or below it. *if_it_stops* is
-    what the caller can do about one that ends early, said in its status when it has.
+    what the caller can do about one that ends early, said in its status when it has. *after* is a job this one waits
+    for by itself (:func:`wait_for`), so the two may name one folder. *makes* is what the work will leave there, for one
+    planned to follow it (:func:`asked`).
     """
     _forget_old()
     job_id = f"{re.sub('[^a-z0-9]+', '-', kind.lower())}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
@@ -112,9 +120,10 @@ def start(kind: str, instructions: dict, *, title: str, writes: Path, if_it_stop
     folder.mkdir(parents=True)
     write_json_atomic(folder / "job.json", {
         "kind": kind, "title": title, "writes": str(writes), "if_it_stops": if_it_stops, "created": time.time(),
-        "started_at": now(), "instructions": instructions})
+        "started_at": now(), "instructions": instructions,
+        "makes": makes})
     # Looked for after this one is on record, not before: of two workers starting at once, each then sees the other.
-    other = _writing_near(writes, besides=job_id)
+    other = _writing_near(writes, besides={job_id, after})
     if other:
         safe_rmtree(folder, inside=jobs_dir())
         raise Refused(f"Job {other} is already writing to that folder. Follow it with job_status, or stop it with "
@@ -141,15 +150,27 @@ def _launch(folder: Path) -> subprocess.Popen:
     return process
 
 
-def _writing_near(folder: Path, besides: str) -> str | None:
+def asked(job_id: str) -> dict:
+    """What a job was begun with: ``job.json``."""
+    return read(_find(job_id) / "job.json")
+
+
+def wait_for(job_id: str, stop_asked: Callable[[], bool]) -> str:
+    """The state *job_id* ended in, or the one it is in when *stop_asked* first says so."""
+    while state(job_id) in LIVE and not stop_asked():
+        time.sleep(_WAIT_S)
+    return state(job_id)
+
+
+def _writing_near(folder: Path, besides: set) -> str | None:
     """A live job that writes in *folder*, above it or below it."""
     for job_id in _all():
-        if job_id == besides:
+        if job_id in besides:
             continue
-        asked = read(jobs_dir() / job_id / "job.json")
-        if asked is None:
+        other = read(jobs_dir() / job_id / "job.json")
+        if other is None:
             continue        # another worker's, taken back just now for the reason this one is looking
-        theirs = Path(asked["writes"])
+        theirs = Path(other["writes"])
         if (theirs == folder or theirs in folder.parents or folder in theirs.parents) and state(job_id) in LIVE:
             return job_id
     return None
@@ -190,20 +211,21 @@ def state(job_id: str) -> str:
 
 
 def status(job_id: str) -> dict:
-    """Everything a caller can be told about a job. ``result`` is there once it is done and ``error`` once it failed."""
+    """Everything a caller can be told about a job. ``result`` is there once it is done, and for a run
+    also when it ended early, with what there is; ``error`` says why it did not do all of it."""
     folder = _find(job_id)
     found = state(job_id)
-    asked, ended = read(folder / "job.json"), read(folder / "result.json") or {}
+    begun, ended = read(folder / "job.json"), read(folder / "result.json") or {}
     answer = {
-        "job_id": job_id, "kind": asked["kind"], "title": asked["title"], "state": found, "folder": asked["writes"],
-        "started_at": asked["started_at"], "ended_at": ended.get("ended_at"),
+        "job_id": job_id, "kind": begun["kind"], "title": begun["title"], "state": found, "folder": begun["writes"],
+        "started_at": begun["started_at"], "ended_at": ended.get("ended_at"),
         "progress": read(folder / "progress.json"), "log": _last_lines(folder / "log.txt"),
         "log_file": str(folder / "log.txt"), "result": ended.get("result"), "error": ended.get("error")}
     if found == DIED:
         answer["error"] = ("Its process is gone and left no result: it was killed, it crashed, or the computer was "
                            "restarted. Nothing says that the work was finished.")
-    if found in (FAILED, STOPPED, DIED):
-        answer["what_next"] = asked["if_it_stops"]
+    if found in (PARTIAL, FAILED, STOPPED, DIED):
+        answer["what_next"] = begun["if_it_stops"]
     return answer
 
 

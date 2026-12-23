@@ -36,7 +36,9 @@ def deaf(i, job):
     child = subprocess.Popen(["sleep", "60"]); print("child", child.pid, flush=True); time.sleep(60)
 def refuses(i, job): raise Refused("No room left.")
 def breaks(i, job): raise KeyError("gfp")
-J.main(Path(sys.argv[1]), {k: globals()[k] for k in ("quick", "polite", "deaf", "refuses", "breaks")})
+def short(i, job): raise J.Short("2 of 3 wells.", {"wells": 2})
+def failed(i, job): raise J.Failed("The disk is full.", {"wells": 1})
+J.main(Path(sys.argv[1]), {k: globals()[k] for k in ("quick", "polite", "deaf", "refuses", "breaks", "short", "failed")})
 """
 
 
@@ -104,6 +106,33 @@ def test_a_job_that_fails_says_why_and_what_to_do(tmp_path, kind, error):
     got = _until_ended(_start(kind, tmp_path / "out")["job_id"])
     assert (got["state"], got["error"], got["result"], got["what_next"]) == ("failed", error, None, "Start it again.")
     assert any("Traceback" in line for line in got["log"]) is (kind == "breaks")
+
+
+@pytest.mark.parametrize("kind, state, error, wells", [
+    ("short", "partial", "2 of 3 wells.", 2), ("failed", "failed", "The disk is full.", 1)])
+def test_work_that_is_not_all_there_says_what_is(tmp_path, kind, state, error, wells):
+    got = _until_ended(_start(kind, tmp_path / "out")["job_id"])
+    assert (got["state"], got["error"], got["result"]) == (state, error, {"wells": wells})
+    assert got["what_next"] == "Start it again." and not any("Traceback" in line for line in got["log"])
+
+
+def test_a_job_may_write_where_the_job_it_waits_for_writes(tmp_path):
+    first = _start("polite", tmp_path / "plate")["job_id"]
+    with pytest.raises(Refused, match="already writing to that folder"):
+        _start("quick", tmp_path / "plate" / "out", n=1)
+    second = jobs.start("quick", {"n": 1}, title="t", writes=tmp_path / "plate" / "out", if_it_stops=".", after=first,
+                        makes={"wells": {"A01": 2}})
+    assert _until_ended(second["job_id"])["state"] == "done"
+    assert jobs.asked(second["job_id"])["makes"] == {"wells": {"A01": 2}} and jobs.asked(first)["makes"] is None
+
+
+def test_waiting_for_a_job_ends_with_it_or_with_a_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "_WAIT_S", 0.02)
+    first = _start("polite", tmp_path / "out")["job_id"]
+    looks = iter([False, False, True])
+    assert jobs.wait_for(first, lambda: next(looks)) == jobs.RUNNING and next(looks, "all read") == "all read"
+    (jobs.jobs_dir() / first / "stop").touch()
+    assert jobs.wait_for(first, lambda: False) == jobs.STOPPED
 
 
 def test_a_job_that_is_asked_to_stop_stops(tmp_path):
@@ -232,3 +261,31 @@ def test_the_real_launch_leaves_the_workers_group_and_pipes(tmp_path, monkeypatc
     process.wait(30)
     got = jobs.status("conversion-1")
     assert got["state"] == "failed" and "colour" in got["error"]
+
+
+def test_the_real_launch_knows_a_stop_for_one(tmp_path, monkeypatch):
+    """Run with ``-m`` the module is ``__main__``, and a kind of job raises the ``Stopped`` of ``agent.job_process``."""
+    from util.process_identity import process_started
+
+    monkeypatch.undo()
+    monkeypatch.setenv("ALLWELL_STATE_DIR", str(tmp_path / "state"))
+    awaited = subprocess.Popen(["sleep", "60"])
+    try:
+        _record(tmp_path, process={"pid": awaited.pid, "started": process_started(awaited.pid)})
+        folder = _record(tmp_path, "run-1")
+        begun = json.loads((folder / "job.json").read_text())
+        begun |= {"kind": "run", "instructions": {"plan_id": "x", "after_job": "conversion-1", "approved": True,
+                                                  "path": None, "settings": {}, "run_on": None, "replace": False}}
+        (folder / "job.json").write_text(json.dumps(begun))
+        process = jobs._launch(folder)
+        deadline = time.monotonic() + 40
+        while not (folder / "progress.json").exists():
+            assert time.monotonic() < deadline and process.poll() is None
+            time.sleep(0.05)
+        (folder / "stop").touch()
+        process.wait(30)
+        got = jobs.status("run-1")
+        assert (got["state"], got["error"]) == ("stopped", "It was stopped before the analysis began."), got
+    finally:
+        awaited.kill()
+        awaited.wait()

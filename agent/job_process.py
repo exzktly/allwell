@@ -2,7 +2,7 @@
 
 It says who it is, does what ``job.json`` asks, and leaves ``result.json``. A kind of job is a function here and a line in
 :data:`KINDS`. The function takes the job's instructions and a :class:`Job` to report through, returns its result, and
-raises :class:`Stopped` when it ended because it was asked to.
+raises :class:`Stopped` when it ended because it was asked to, or one of its kinds when it did less than its work.
 """
 
 from __future__ import annotations
@@ -25,7 +25,25 @@ _EVERY_S = 0.5
 
 
 class Stopped(Exception):
-    """The job ended because somebody asked it to."""
+    """The job ended because somebody asked it to. *result* is what there is of its work, when that is worth stating."""
+
+    state = jobs.STOPPED
+
+    def __init__(self, message: str = "", result: dict | None = None) -> None:
+        super().__init__(message)
+        self.result = result
+
+
+class Short(Stopped):
+    """The job went to its end and made less than it was asked for: the message says of what, *result* what there is."""
+
+    state = jobs.PARTIAL
+
+
+class Failed(Stopped):
+    """The job could not do its work, for a reason that is no defect, and *result* says what there is all the same."""
+
+    state = jobs.FAILED
 
 
 class Job:
@@ -76,8 +94,15 @@ def _convert_czi(instructions: dict, job: Job) -> dict:
     return run(instructions, job)
 
 
+def _run_pipeline(instructions: dict, job: Job) -> dict:
+    from analyze.agent_run import run
+
+    return run(instructions, job)
+
+
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert_czi,
+    "run": _run_pipeline,
 }
 
 
@@ -88,8 +113,8 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
     end: dict = {}
     try:
         end = {"state": jobs.DONE, "result": kinds[asked["kind"]](asked["instructions"], job)}
-    except Stopped:
-        end = {"state": jobs.STOPPED}
+    except Stopped as exc:
+        end = {"state": exc.state, "result": exc.result, "error": str(exc) or None}
     except Refused as exc:
         end = {"state": jobs.FAILED, "error": str(exc)}
     except Exception as exc:
@@ -100,4 +125,8 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    # Through the module's own name: run with -m this file is ``__main__``, and the Stopped a kind of job raises is
+    # ``agent.job_process``'s, which would be another class here and be taken for a defect.
+    from agent import job_process
+
+    job_process.main(Path(sys.argv[1]))

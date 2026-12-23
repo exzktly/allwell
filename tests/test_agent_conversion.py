@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent import jobs
+from agent import jobs, plans
 from agent import protocol as P
 from agent.job_process import Job, Stopped
 from agent.mcp_server.supervisor import Supervisor, worker_command
@@ -454,13 +454,13 @@ def test_the_job_checks_once_more_before_it_writes(tmp_path):
 
 
 def test_old_plans_are_forgotten(tmp_path, monkeypatch):
-    monkeypatch.setattr(C, "KEEP_PLANS", 2)
+    monkeypatch.setattr(plans, "KEEP_PLANS", 2)
     source = _source(tmp_path)
     ids = []
     for n in (1, 2, 3):
         ids.append(_plan(source, tmp_path / "o", timepoint_stride=n)["plan_id"])
-        os.utime(C._plans_dir() / f"{ids[-1]}.json", ns=(n * 10**18 // 10**9, n * 10**9))
-    assert {p.stem for p in C._plans_dir().glob("*.json")} == set(ids[1:])
+        os.utime(plans.plans_dir() / f"{ids[-1]}.json", ns=(n * 10**18 // 10**9, n * 10**9))
+    assert {p.stem for p in plans.plans_dir().glob("*.json")} == set(ids[1:])
 
 
 # ── what is there already ───────────────────────────────────────────────────

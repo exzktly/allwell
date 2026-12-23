@@ -31,7 +31,8 @@ from agent.protocol import METHODS, PlotKind, Refused, ReplicateUnit, Statistic
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. start_conversion
-writes files, and only after the person has approved it in their own client. No tool writes over raw image files.
+and start_run write files, and only after the person has approved it in their own client. No tool writes over raw image
+files.
 
 To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
 elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
@@ -42,7 +43,12 @@ conclusion from a plate, check whether every well was measured. If an answer car
 restarted or the open dataset changed: read them before you use the rest.
 
 To make a dataset from CZI files, call plan_conversion, put its needs_an_answer questions to the person, then call
-start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status."""
+start_conversion with the plan_id. It answers at once with a job_id; follow that with job_status.
+
+To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
+plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
+can be planned while the conversion that makes its dataset is still going (after_job). A run that ends as "partial" did
+not measure everything: say what is missing before anything is concluded from it."""
 
 
 class Group(BaseModel):
@@ -84,10 +90,58 @@ class ConversionSettings(BaseModel):
         default=None, description="When the source is one file: convert every CZI file beside it too, as one plate.")
 
 
+class RunSettings(BaseModel):
+    """What the person said about how to analyse the plate. Leave out the rest: it is read from the dataset, asked, or
+    All-Well's default, and the plan says which."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plate: Literal["ordinary", "nanowell"] | None = Field(
+        default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
+    nanowell_format: Literal["100um", "50um"] | None = Field(
+        default=None, description="Nanowell plates only: the size of the nanowells.")
+    segmentation_channel: str | None = Field(
+        default=None, description="The channel in which cells are found: usually a nuclear stain, or the phase image for a "
+                                  "nanowell plate.")
+    channels: list[str] | None = Field(
+        default=None, description="The channels to measure. Left out: every channel but the segmentation channel.")
+    segmentation_method: Literal["stardist_nuclei", "stardist_seeded_watershed_cell", "cellpose", "cellpose_labelfree",
+                                 "classical_threshold"] | None = Field(
+        default=None, description="How cells are found. A nanowell plate always uses its own.")
+    cytoplasm_channel: str | None = Field(
+        default=None, description="stardist_seeded_watershed_cell only: the channel that shows the whole cell.")
+    min_nucleus_area_px: int | None = Field(
+        default=None, description="stardist_seeded_watershed_cell only: smaller nuclei are ignored, in pixels.")
+    nucleus_diameter_um: float | None = Field(
+        default=None, description="classical_threshold only: the usual nucleus diameter in micrometres.")
+    cell_diameter_px: float | None = Field(
+        default=None, description="The Cellpose methods on an ordinary plate: the cell diameter in pixels.")
+    cell_diameter_um: float | None = Field(
+        default=None, description="Nanowell plates only: the cell diameter in micrometres.")
+    wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
+    z_handling: Literal["max", "mean", "best_focus"] | None = Field(
+        default=None, description="Z stacks only: measure the brightest value, the mean, or the sharpest plane.")
+    tile_grid: str | None = Field(
+        default=None, description="Asked for when a nanowell plate's acquisition record does not place its images: rows by "
+                                  'columns of images in a well, for example "5x5".')
+    scan_order: str | None = Field(
+        default=None, description='With tile_grid: the order they were taken in, for example "top-left-row-serpentine".')
+    tile_overlap_percent: float | None = Field(
+        default=None, description="With tile_grid: how much neighbouring images overlap.")
+    pixel_size_um: float | None = Field(
+        default=None, description="With tile_grid: the width of a pixel in micrometres.")
+
+
 class Approval(BaseModel):
     """What the person fills in when asked."""
 
     convert: bool = Field(description="Yes, convert these files.")
+
+
+class RunApproval(BaseModel):
+    """What the person fills in when asked about a run."""
+
+    run: bool = Field(description="Yes, run this analysis.")
 
 
 class Answer(BaseModel):
@@ -113,6 +167,16 @@ Source = Annotated[str, Field(description="The absolute path of a folder of CZI 
 Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
                                                "cannot be a folder that holds the source files.")]
 Settings = Annotated[ConversionSettings, Field(description="How to convert. Leave out what the person has not said.")]
+Analyse = Annotated[RunSettings, Field(description="What the person said about the analysis. Leave out the rest.")]
+DatasetFolder = Annotated[str | None, Field(
+    description="The absolute path of the dataset folder: the one that holds the folder in. Leave out with after_job.")]
+AfterJob = Annotated[str | None, Field(
+    description="In place of path: the job_id of a conversion. The run waits for it and starts only if it ends whole.")]
+RunOn = Annotated[str | None, Field(
+    description='Where to run: "this computer", or a name list_run_targets gives. The person decides.')]
+Replace = Annotated[bool, Field(
+    description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
+                "asked for that.")]
 JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
@@ -151,12 +215,16 @@ def _some(names: list[str], total: int | None = None) -> str:
     return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
 
 
+def _form(lines: list[str]) -> str:
+    """The lines a person reads. A name can hold a line break or worse, and none may start a line of its own."""
+    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+
+
 def approval_question(plan: dict) -> str:
     """What the person reads before a conversion starts, from the plan All-Well made and not from what an agent says.
 
     The same plan must give the same words: a newer client's answer is matched to its question, and one that had changed
-    would be asked again. So it carries nothing that moves by itself, such as the free space. A name can hold a line
-    break, and the agent chose the destination's, so none may start a line of its own.
+    would be asked again. So it carries nothing that moves by itself, such as the free space.
     """
     source, dest, would = plan["source"], plan["destination"], plan["would_write"]
     lines = ["An AI agent asks to convert CZI files into an All-Well dataset.", "",
@@ -176,7 +244,46 @@ def approval_question(plan: dict) -> str:
         lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
     lines += [f"Note: {text}" for text in plan["warnings"]]
     lines += ["", "The CZI files themselves are not changed."]
-    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+    return _form(lines)
+
+
+def _place(run_on: dict) -> str:
+    if run_on["kind"] == "this computer":
+        return "this computer"
+    if run_on["kind"] == "ssh":
+        return f"{run_on['name']} (over ssh, host {run_on['host']})"
+    asks = [f"host {run_on['host']}", f"partition {run_on['partition'] or 'the cluster default'}"]
+    asks += [f"{run_on[key]} {word}" for key, word in (("gpus", "GPU(s)"), ("cpus", "CPUs")) if run_on[key]]
+    asks += [f"time limit {run_on['time_limit']}"] if run_on["time_limit"] else []
+    return f"{run_on['name']} (through Slurm: {', '.join(asks)})"
+
+
+def run_question(plan: dict) -> str:
+    """What the person reads before a run starts, under the same rules as :func:`approval_question`.
+
+    Wells whose results are lost are all named, however many there are."""
+    data, found, would = plan["dataset"], plan["found"], plan["would_do"]
+    settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **plan["settings"]["said"]}
+    nanowell, segment = settings.get("nanowell_format"), settings["nuclear_token"]
+    lines = ["An AI agent asks to run All-Well's analysis on a plate.", "",
+             f"Images: {data['input']}", f"Results go to: {data['output']}"]
+    if data["output_is_really"] != data["output"]:
+        lines.append(f"... which is really {data['output_is_really']}")
+    lines += [f"Runs on: {_place(plan['run_on'])}",
+              f"Plate: {f'nanowell array, {nanowell}' if nanowell else 'ordinary'}",
+              f"Cells are found in {segment}, by {settings['segmentation_method']}",
+              f"Channels measured: {', '.join(settings['fluor_tokens'])}",
+              f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
+    if plan["after_job"]:
+        lines.append(f"Starts when the conversion {plan['after_job']} has ended whole, and not otherwise")
+    if would["keeps_wells"]:
+        lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
+    replaced = would["replaces_wells"]
+    lines.append(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): {', '.join(replaced)}" if replaced else
+                 "Results that will be replaced: none")
+    lines += [f"Note: {text}" for text in plan["warnings"]]
+    lines += ["", "The raw images are only read."]
+    return _form(lines)
 
 
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
@@ -185,7 +292,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def ask(method: str, **params) -> dict:
         try:
             for name in {"path", "source"} & params.keys():
-                params[name] = allowed.check(params[name])
+                if params[name] is not None:
+                    params[name] = allowed.check(params[name])
             if "destination" in params:
                 params["destination"] = allowed.check_new(params["destination"])
                 # The images go into this folder of it, which may be there already and be a link.
@@ -358,13 +466,21 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("plan_conversion", source=source, destination=destination,
                               settings=settings.model_dump()))
 
-    async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
-                             settings: ConversionSettings) -> Elicit[Approval]:
+    def must_be_able_to_ask(ctx: Context, by_hand: str) -> None:
         if not can_ask(ctx):
             raise ToolError(
-                "Nothing was started. Converting files needs the person's approval, and this client has no way to ask "
-                "them (it does not support MCP elicitation). Use a client that does, or ask the person to convert the "
-                "files in All-Well themselves: Datasets, Convert CZI. Telling this tool that they agreed does not help.")
+                "Nothing was started. This needs the person's approval, and this client has no way to ask them (it does "
+                f"not support MCP elicitation). Use a client that does, or ask the person to {by_hand}. Telling this tool "
+                "that they agreed does not help.")
+
+    def must_be_approved(approval: ElicitationResult, answer: str, what: str) -> None:
+        if not (isinstance(approval, AcceptedElicitation) and getattr(approval.data, answer)):
+            raise ToolError(f"Nothing was started: the person did not approve this {what}. Ask them what they want "
+                            "changed before you try again.")
+
+    async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
+                             settings: ConversionSettings) -> Elicit[Approval]:
+        must_be_able_to_ask(ctx, "convert the files in All-Well themselves: Datasets, Convert CZI")
         plan = await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
                          settings=settings.model_dump(), approved=False)
         return Elicit(approval_question(plan), Approval)
@@ -382,9 +498,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         itself and continues if this connection ends: the answer carries a job_id for job_status. CZI files are never
         changed.
         """
-        if not (isinstance(approval, AcceptedElicitation) and approval.data.convert):
-            raise ToolError("Nothing was started: the person did not approve this conversion. Ask them what they want "
-                            "changed before you try again.")
+        must_be_approved(approval, "convert", "conversion")
         return said(await ask("start_conversion", source=source, destination=destination, plan_id=plan_id,
                               settings=settings.model_dump(), approved=True))
 
@@ -402,12 +516,78 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             raise ToolError(f"Job {job_id} is not one this server may use. {exc}") from exc
         return status
 
+    async def ask_of_run(method: str, **params) -> dict:
+        """A question about a run, once every folder it touches is one this server may use."""
+        if params["after_job"] is not None:
+            await job(params["after_job"])
+        plan = await ask(method, **params)
+        try:
+            # Both folders lie in the one that was named, and either can be a link.
+            allowed.check_new(plan["dataset"]["input"])
+            allowed.check_new(plan["dataset"]["output"])
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
+        return plan
+
+    @tool
+    async def list_run_targets() -> Annotated[CallToolResult, Answer]:
+        """List where an analysis can run: this computer, and each connection the person has saved in All-Well.
+
+        Each has its name, what it is (ssh, or slurm with its partition and what is asked of it) and its host. Connections
+        are made by the person in All-Well. Never ask for a password or a key.
+        """
+        return said(await ask("list_run_targets"))
+
+    @tool
+    async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
+                       run_on: RunOn = None, replace: Replace = False) -> Annotated[CallToolResult, Answer]:
+        """Work out what analysing a plate would do. Writes nothing in the dataset.
+
+        The answer lists the wells, timepoints and channels found; every setting in force under "said",
+        "read_from_the_dataset" or "app_defaults", with those that are blank left to All-Well; where it would run; which
+        wells it would run, leave alone, and whose results it would replace; and every warning. If needs_an_answer is not
+        empty, put each question to the person and call this again with the settings it names; do not answer for them,
+        because a wrong answer measures the wrong thing without an error. Otherwise plan_id is what start_run takes. A run
+        always covers every timepoint.
+        """
+        return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
+                                     run_on=run_on, replace=replace))
+
+    async def ask_about_the_run(ctx: Context, plan_id: str, path: str | None, after_job: str | None,
+                                settings: RunSettings, run_on: str | None, replace: bool) -> Elicit[RunApproval]:
+        must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
+        plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
+                                settings=settings.model_dump(), replace=replace, approved=False)
+        return Elicit(run_question(plan), RunApproval)
+
+    async def start_run(
+        plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
+        path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
+        replace: Replace = False, *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Analyse a plate, as plan_run planned it. Writes results beside the images.
+
+        The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
+        wells and every well whose results would be replaced. Only that answer counts: telling this tool that they agreed
+        is not approval. It is refused if anything is no longer what was planned, and if a saved connection needs the
+        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status.
+        Raw images are only read.
+        """
+        must_be_approved(approval, "run", "run")
+        return said(await ask("start_run", plan_id=plan_id, path=path, after_job=after_job, settings=settings.model_dump(),
+                              run_on=run_on, replace=replace, approved=True))
+
+    start_run.__annotations__["approval"] = Annotated[ElicitationResult[RunApproval], Resolve(ask_about_the_run)]
+    tool(start_run, STARTS_WRITING)
+
     @tool
     async def job_status(job_id: JobId) -> Annotated[CallToolResult, Answer]:
         """Say how a job is going: its state, how much is done, and the last lines of its log.
 
         "done" comes with the result, which names the folder to use next and states under "shortfall" anything that is
-        missing; tell the person about a shortfall. "failed" comes with the error. "died" means the job's process ended
+        missing; tell the person about a shortfall. "partial" is an analysis that measured less than it was asked to:
+        its result names partial_wells and failed_wells and counts the error records, which run_errors explains. "failed"
+        comes with the error. "died" means the job's process ended
         without saying how it went. For any of those that did not finish, what_next says how to go on. A long job takes
         minutes to hours, so wait between calls.
         """

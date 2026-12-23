@@ -100,7 +100,6 @@ def test_a_disabled_tool_s_key_letter_dims_with_it(qtbot, tmp_path, qapp):
     letter is drawn in ``border_strong``, quieter than its own disabled name, while an enabled tool's is ``text_disabled``."""
     from review.features.tracking import editor_toolbar_view as tv
 
-    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     try:
         page = Page(qtbot, tmp_path)
@@ -125,7 +124,7 @@ def test_a_disabled_tool_s_key_letter_dims_with_it(qtbot, tmp_path, qapp):
                 (name, far.name(), want.name())
         assert tv.key_ink(False) == theme.Colors.border_strong and tv.key_ink(True) == theme.Colors.text_disabled
     finally:
-        qapp.setStyleSheet(before)
+        qapp.setStyleSheet("")
 
 
 # ── U66: the band's chip and rows, and the inspector's foot ─────────────────────────────────────────────────────────────

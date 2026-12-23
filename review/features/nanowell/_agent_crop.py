@@ -44,9 +44,10 @@ _gates, _notices, _quality_filters = lazy_names("review.features.agent.describe"
 
 #: The most nanowells and panels one picture holds, and the widths a panel can have.
 MAX_NANOWELLS, MAX_PANELS, PANEL_PX_RANGE = 8, 48, (120, 600)
-#: The widest a picture may be before a nanowell's timepoints go on in the next row, and the space around a panel.
-_WIDTH_PX, _GAP_PX, _FONT_PX = 1500, 8, 13
-_CAPTION_PX = 2 * (_FONT_PX + 4)
+#: In pixels of the finished picture, which no widget holds: the widest it may be before a nanowell's timepoints go on in
+#: the next row, the space around a panel, and the size of its text.
+_WIDEST, _GAP, _TEXT_SIZE = 1500, 8, 13
+_CAPTION = 2 * (_TEXT_SIZE + 4)
 PHASE = "phase"
 
 SEAM = ("No single tile holds the whole nanowell with room around it: it lies at the edge of a tile or where tiles overlap, so "
@@ -254,12 +255,12 @@ def _drawn(ctx, plate, panels: list[_Panel], scale, params: NanowellImage) -> tu
             sides[p.crop.um_per_px] = max(sides.get(p.crop.um_per_px, 0), sq.width, sq.height)
     # An image is enlarged a whole number of times, so a panel can be smaller than asked. A caption needs its own width.
     widest = max(_fitted((side, side), params.panel_px)[0][1] for side in sides.values())
-    font = ImageFont.truetype(str(fonts_dir() / "Inter-SemiBold.ttf"), _FONT_PX)
+    font = ImageFont.truetype(str(fonts_dir() / "Inter-SemiBold.ttf"), _TEXT_SIZE)
     captions = ["\n".join(_caption(plate, p)) for p in panels]
     step = max(widest, *(math.ceil(ImageDraw.Draw(Image.new("L", (1, 1))).multiline_textbbox((0, 0), said, font=font)[2])
-                         for said in captions)) + _GAP_PX
-    pitch = widest + _CAPTION_PX + _GAP_PX
-    columns = max(1, (_WIDTH_PX - _GAP_PX) // step)
+                         for said in captions)) + _GAP
+    pitch = widest + _CAPTION + _GAP
+    columns = max(1, (_WIDEST - _GAP) // step)
     cells, row, column = [], 0, 0
     one_each = len({p.timepoint for p in panels}) == 1
     for k, p in enumerate(panels):
@@ -267,16 +268,16 @@ def _drawn(ctx, plate, panels: list[_Panel], scale, params: NanowellImage) -> tu
             row, column = row + 1, 0
         cells.append((row, column))
         column += 1
-    height = (row + 1) * pitch + _GAP_PX
-    width = max(1, max(c for _r, c in cells) + 1) * step + _GAP_PX
+    height = (row + 1) * pitch + _GAP
+    width = max(1, max(c for _r, c in cells) + 1) * step + _GAP
     canvas = np.full((height, width, 3), _rgb(theme.CPub.bg), dtype=np.uint8)
-    corners = [(_GAP_PX + c * step, _GAP_PX + r * pitch) for r, c in cells]
+    corners = [(_GAP + c * step, _GAP + r * pitch) for r, c in cells]
     placed = []
     for p, sq, (r, c), (x, y) in zip(panels, squares, cells, corners):
-        at = {"row": r + 1, "column": c + 1, "x": x, "y": y + _CAPTION_PX, "scale": None, "cut_off": [], "outlined": 0}
+        at = {"row": r + 1, "column": c + 1, "x": x, "y": y + _CAPTION, "scale": None, "cut_off": [], "outlined": 0}
         if sq is not None:
             rgb, at["scale"], at["outlined"] = _painted(ctx, p, sq, sides[p.crop.um_per_px], scale, params)
-            canvas[y + _CAPTION_PX:y + _CAPTION_PX + rgb.shape[0], x:x + rgb.shape[1]] = rgb
+            canvas[y + _CAPTION:y + _CAPTION + rgb.shape[0], x:x + rgb.shape[1]] = rgb
             at["cut_off"] = sq.cut_off
         placed.append((p, at))
     image = Image.fromarray(canvas)

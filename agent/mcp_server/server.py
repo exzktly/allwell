@@ -31,7 +31,7 @@ All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is o
 per-cell measurements All-Well made from them. These tools read an analysed dataset and change none of its files.
 
 Call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only those names work
-elsewhere. One dataset is open at a time.
+elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a

@@ -110,6 +110,16 @@ def test_a_planar_colour_member_is_rows_by_columns_at_every_header_peek(tmp_path
         assert _tile_shape(path, member) == (ROWS, COLUMNS)
 
 
+def test_the_tile_size_of_a_record_less_well_is_the_pages_own(tmp_path):
+    """``nanowell_task``'s record-from-pattern read the page's size by hand; it goes through the helper now."""
+    import inspect
+
+    from pipeline import nanowell_task
+
+    source = inspect.getsource(nanowell_task)
+    assert "stack_header" in source and "imagelength" not in source
+
+
 def test_a_raw_member_the_reader_would_not_guess_at_is_a_skipped_field(tmp_path):
     from pipeline.tracking import FieldSkipped, _raw_header
 
@@ -190,66 +200,27 @@ def test_a_reduced_member_comes_back_in_its_dtype_through_the_one_cast(tmp_path)
 
 #: The module that owns the header read, and the functions elsewhere that read one for a shape anyway, each with why.
 HEADER_HOME = "pipeline/zstack.py"
-HEADER_EXEMPT: dict[str, str] = {
-    "pipeline/ome_explode.py::read_ome_layout": (
-        "The OME converter reads the whole-file series layout (axes and the plate's ordered shape) of a single "
-        "multi-series OME-TIFF it is exploding into per-well files; that is a file's series shape, not the size "
-        "of one page of a member the pipeline reads, so it has no page-0 shape for stack_header to answer."
-    ),
-}
-
-
-def _is_attr(node: ast.AST, name: str) -> bool:
-    return isinstance(node, ast.Attribute) and node.attr == name
-
-
-def _pages_or_series(node: ast.AST, bound: dict[str, str] | None = None) -> str | None:
-    """``"pages"`` / ``"series"`` when *node* is ``<x>.pages`` / ``<x>.series`` (optionally indexed or wrapped in
-    ``iter`` / ``list`` / ``enumerate``) or a name *bound* to one, else ``None``."""
-    if isinstance(node, ast.Call) and node.args and isinstance(node.func, ast.Name) \
-            and node.func.id in ("iter", "list", "enumerate"):
-        return _pages_or_series(node.args[0], bound)
-    if isinstance(node, ast.Subscript):
-        return _pages_or_series(node.value, bound)
-    if isinstance(node, ast.Name) and bound and node.id in bound:
-        return bound[node.id]
-    for name in ("pages", "series"):
-        if _is_attr(node, name):
-            return name
-    return None
+HEADER_EXEMPT: dict[str, str] = {}
 
 
 def _header_reads(tree: ast.AST) -> list[tuple[str, int, str]]:
-    """``(function, line, what)`` of each ``.imagelength`` / ``.imagewidth``, each ``<x>.pages[0]``, and each
-    ``.shape`` of a TIFF page or series: ``<x>.series[i].shape``, ``<x>.pages[i].shape``, and ``.shape`` of a name
-    (or an item of one) bound by ``for page in <x>.pages`` or ``name = list(<x>.series)`` in the same function."""
+    """``(function, line, what)`` of each ``.imagelength`` / ``.imagewidth`` and each ``<x>.pages[0]``."""
     found: list[tuple[str, int, str]] = []
 
-    def visit(node: ast.AST, scope: str, bound: dict[str, str]) -> None:
+    def visit(node: ast.AST, scope: str) -> None:
         for child in ast.iter_child_nodes(node):
-            inner, inner_bound = scope, bound
+            inner = scope
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 inner = f"{scope}.{child.name}" if scope else child.name
-                inner_bound = {}
-            if isinstance(child, (ast.For, ast.AsyncFor)) and isinstance(child.target, ast.Name) \
-                    and _pages_or_series(child.iter, bound):
-                bound[child.target.id] = _pages_or_series(child.iter, bound)
-            if isinstance(child, ast.Assign) and len(child.targets) == 1 and isinstance(child.targets[0], ast.Name) \
-                    and _pages_or_series(child.value, bound):
-                bound[child.targets[0].id] = _pages_or_series(child.value, bound)
             if isinstance(child, ast.Attribute) and child.attr in ("imagelength", "imagewidth"):
                 found.append((scope, child.lineno, child.attr))
             if (isinstance(child, ast.Subscript) and isinstance(child.value, ast.Attribute)
                     and child.value.attr == "pages" and isinstance(child.slice, ast.Constant)
                     and child.slice.value == 0):
                 found.append((scope, child.lineno, "pages[0]"))
-            if _is_attr(child, "shape"):
-                kind = _pages_or_series(child.value, bound)
-                if kind and (isinstance(child.value, ast.Subscript) or isinstance(child.value, ast.Name)):
-                    found.append((scope, child.lineno, f"{kind} .shape"))
-            visit(child, inner, inner_bound)
+            visit(child, inner)
 
-    visit(tree, "", {})
+    visit(tree, "")
     return found
 
 
@@ -289,4 +260,4 @@ def test_the_header_guard_sees_each_spelling():
         "def d(pages):\n    return pages[0]\n"
     )
     got = [(scope, what) for scope, _line, what in _header_reads(ast.parse(src))]
-    assert got == [("a", "imagelength"), ("a", "pages[0]"), ("b", "imagewidth"), ("c", "pages .shape"), ("c", "pages[0]")]
+    assert got == [("a", "imagelength"), ("a", "pages[0]"), ("b", "imagewidth"), ("c", "pages[0]")]

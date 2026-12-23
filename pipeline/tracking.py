@@ -512,10 +512,7 @@ def _header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.
     """A TIFF member's ``(rows, columns)`` and dtype from its header; no pixel is decoded."""
     from pipeline.zstack import stack_header
 
-    try:
-        rows, columns, dtype, _depth = stack_header(archive.read(member))
-    except ValueError as exc:        # a label member the reader would not guess at (axes it cannot read): say which
-        raise FieldSkipped(f"{member}: {exc}") from exc
+    rows, columns, dtype, _depth = stack_header(archive.read(member))
     return (rows, columns), dtype
 
 
@@ -653,10 +650,14 @@ def read_field_stacks(
     limit = stack_limit_bytes() if max_bytes is None else max_bytes
     with _open_archive(out_zip) as labels_zip, _open_archive(in_zip) as raw_zip:
         shape, _ = _header(labels_zip, members[0].member)
+        if len(shape) != 2:
+            raise FieldSkipped(f"{members[0].member} is not a 2-D image")
         itemsize = 0
         depth = 1
         for member in raw_members:
             raw_shape, raw_dtype, raw_depth = _raw_header(raw_zip, member)
+            if len(raw_shape) != 2:
+                raise FieldSkipped(f"{member} is not a 2-D image")
             if raw_shape != shape:
                 raise FieldSkipped(f"{member} is {raw_shape}, the field's other frames are {shape}")
             itemsize = max(itemsize, raw_dtype.itemsize)

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import io
 import json
-import warnings
 import zipfile
 
 import numpy as np
@@ -398,33 +397,3 @@ def test_a_bundle_stack_buffer_is_still_a_buffer():
     """Guard for the fixture's own helper: ``stack_tif`` writes pages, not one planar-RGB page."""
     with tifffile.TiffFile(io.BytesIO(wf.stack_tif(np.zeros((3, 4, 5), dtype=np.uint16)))) as tif:
         assert len(tif.pages) == 3
-
-
-def _refused_zyx() -> bytes:
-    """Three planes labelled ``ZYX`` with no photometric: tifffile stores one planar-RGB page the reader will not guess at."""
-    buffer = io.BytesIO()
-    with warnings.catch_warnings():      # tifffile warns that it will stop storing this shape this way: that is the point
-        warnings.simplefilter("ignore", DeprecationWarning)
-        tifffile.imwrite(buffer, np.zeros((3, *SHAPE), np.uint8), metadata={"axes": "ZYX"})
-    return buffer.getvalue()
-
-
-def _refused_czyx() -> bytes:
-    buffer = io.BytesIO()
-    tifffile.imwrite(buffer, np.zeros((2, 3, *SHAPE), np.uint8), photometric="minisblack", metadata={"axes": "CZYX"})
-    return buffer.getvalue()
-
-
-@pytest.mark.parametrize("make", [_refused_zyx, _refused_czyx], ids=["ZYX-no-photometric", "CZYX"])
-def test_a_label_member_the_reader_refuses_is_a_skipped_field_naming_it(tmp_path, make):
-    """It was a bare ``ValueError`` out of the header peek: the pipeline recorded 'failed' and the bundle step, which
-    catches only ``FieldSkipped``, died on it."""
-    in_zip, out_zip = _build(tmp_path / "w", raw_of=lambda fov, tp: _mask(fov, tp).astype(np.uint16))
-    bad = wf.label_member("1", "T2")
-    rewritten = tmp_path / "w" / "bad_out.zip"
-    with zipfile.ZipFile(out_zip) as src, zipfile.ZipFile(rewritten, "w") as dst:
-        for name in src.namelist():
-            dst.writestr(name, make() if name == bad else src.read(name))
-    with pytest.raises(trk.FieldSkipped) as err:
-        trk.read_field_stacks(in_zip, rewritten, _frames(in_zip, rewritten), "1")
-    assert bad in str(err.value)

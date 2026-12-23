@@ -122,9 +122,8 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
     if not size.get("x") or not size.get("y"):
         # A plate placed from a scan pattern has no record to state a tile size; the run read it from the image.
         shape = _tile_shape(archive, tiles[0].member)
-        if isinstance(shape, str):
-            return None, (f"The tile size of {well} at {timepoint} is not recorded and {tiles[0].member} "
-                          f"cannot be read: {shape}")
+        if shape is None:
+            return None, f"The tile size of {well} at {timepoint} is not recorded and {tiles[0].member} cannot be read."
         size = {"x": shape[1], "y": shape[0]}
     note = (f" {len(unfound)} tile(s) have no image in {archive.name} and are not drawn: {', '.join(unfound)}."
             if unfound else "")
@@ -133,8 +132,8 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
                          str(block.get("reason") or "") + note, block.get("origin_method"), channel), ""
 
 
-def _tile_shape(archive: Path, member: str) -> tuple[int, int] | str:
-    """``(rows, columns)`` of one tile image, from its TIFF header; the reader's reason (a ``str``) when it cannot be read."""
+def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
+    """``(rows, columns)`` of one tile image, from its TIFF header."""
     import tifffile
 
     from pipeline.zstack import stack_header
@@ -142,8 +141,8 @@ def _tile_shape(archive: Path, member: str) -> tuple[int, int] | str:
     try:
         with zipfile.ZipFile(archive) as zf:
             rows, columns, _dtype, _depth = stack_header(zf.read(member))
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError) as exc:
-        return str(exc) or type(exc).__name__
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
+        return None
     return rows, columns
 
 

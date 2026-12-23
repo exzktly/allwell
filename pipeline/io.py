@@ -265,7 +265,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
                     z_spec.planes(1)
                 except ValueError as exc:
                     raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-            plane0 = read_page0_2d(st, label)
+            plane0 = first_2d_plane(st.plane(0), label, axes="YXS")
             return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None,
                                 0 if handling == "plane" else None, 1)
         depth = st.depth

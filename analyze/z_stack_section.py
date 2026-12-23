@@ -18,7 +18,6 @@ dataset's timepoints keep different planes no number means one plane, and a plan
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from types import SimpleNamespace
 
 from PySide6.QtCore import QSignalBlocker
@@ -120,8 +119,7 @@ class ZStackSection:
         #: What a restore had to change, in words, and the settings it was said of: shown while they still read so.
         self._z_notes: list[str] = []
         #: The last restore, kept until the scan of the input it came with answers (``_z_reapply_restore``).
-        self._z_restored: tuple | None = None     # (settings, Z settings as left, notes said)
-        self._z_restore_sets_input = False        # True while the restore's own hand-off writes the input path
+        self._z_restored: tuple | None = None
         self._z_notes_of: tuple | None = None
         #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
@@ -164,7 +162,6 @@ class ZStackSection:
         """Take the input scan's answer: the depth the card offers, the range and plane it holds, the card's visibility."""
         state = self._form_state
         before_bounds = self._z_bounds() if state.z_stacks is not None else None
-        settings_before = self._z_settings_now()      # the scan's own clamping of a range or plane is not the person's change
         depth = int(probe.planes) if probe.has_stacks else 1
         subset = depth > 1 and probe.planes_subset
         kept = (tuple(plane_number(i) for i in probe.planes_kept)
@@ -197,7 +194,7 @@ class ZStackSection:
         self._form_binder.write_many(writes)
         if notes:
             self._z_say(notes)
-        self._z_reapply_restore(settings_before)
+        self._z_reapply_restore()
         self._form_binder.refresh()
 
     def _z_restore_awaits_scan(self, scan_follows: bool) -> None:
@@ -206,39 +203,15 @@ class ZStackSection:
         if not scan_follows or self._z_probe is not None:
             self._z_restored = None
 
-    def forget_z_restore(self) -> None:
-        """End a pending restore: the folder was chosen by some route other than the restore, so the scan that answers
-        is that folder's and not the restore's."""
-        self._z_restored = None
-
-    @contextmanager
-    def z_restore_sets_input(self):
-        """Mark the input path writes that belong to a restore (the sidecar's own recorded folder, and the hand-off's
-        spelling of the dataset folder that follows it); every other change of the input path ends the restore
-        (:meth:`_on_input_path_changed`)."""
-        before, self._z_restore_sets_input = self._z_restore_sets_input, True
-        try:
-            yield
-        finally:
-            self._z_restore_sets_input = before
-
-    def _on_input_path_changed(self) -> None:
-        """A change of the input path that is not the restore's own ends the restore, whichever route made it: Browse, a
-        job selected or edited in the Job Queue, the queued-output menu, Import loose's Open in Analyze."""
-        if not self._z_restore_sets_input:
-            self.forget_z_restore()
-
-    def _z_reapply_restore(self, settings_before: tuple) -> None:
+    def _z_reapply_restore(self) -> None:
         """When the scan of a restored input answers, put the restored scale back against that input's record and say again
-        what the restore could not keep. It stands only while the whole of the Z settings is as the restore left them
-        (*settings_before*, taken before the scan's own clamping): a setting the person changed since is theirs. The input
-        path is not compared, because the hand-off that follows a restore sets its own spelling of the folder (the dataset
-        folder, not the recorded one); any other change of the input path ends the restore in :meth:`_on_input_path_changed`."""
+        what the restore could not keep. A box the person has touched since is left alone."""
         restored, self._z_restored = self._z_restored, None
         if restored is None:
             return
-        d, left, said = restored
-        if settings_before != left:
+        d, step_box, pixel_box, said = restored
+        state = self._form_state
+        if (state.z_step_um, state.pixel_size_um) != (step_box, pixel_box):
             return
         self._z_volume_restored(d)
         kept = [n for n in self._z_notes if n not in said]
@@ -519,9 +492,7 @@ class ZStackSection:
         (the run was given none: its stacks, if any, were read at their first plane, and a form collected on an input with
         no stacks carries none) puts the card back to a fresh form's. Whatever cannot be restored as recorded is said on
         the card: a plane or a range beyond the stack is clamped, a value that cannot be read or a handling this card does
-        not offer is replaced by the default. A restore still waiting on its scan ends here: whatever this call restores is
-        the one that waits now."""
-        self.forget_z_restore()
+        not offer is replaced by the default."""
         if "z_handling" not in d:
             return
         handling = d.get("z_handling")
@@ -561,7 +532,7 @@ class ZStackSection:
         self._z_say(notes)
         # The input the settings came with is set after them, so the scan that decides what the record says has not answered
         # yet: what was just compared against the previous input's record is compared again when it does.
-        self._z_restored = (d, self._z_settings_now(), restore_note)
+        self._z_restored = (d, writes["analyze.z_step_um"], writes["analyze.pixel_size_um"], restore_note)
         self._form_binder.refresh()
 
     def _z_volume_restored(self, d: dict) -> dict[str, object]:

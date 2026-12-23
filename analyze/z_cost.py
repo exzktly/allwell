@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, fit_workers, measured_pages, peak_key
+from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, fit_workers, peak_key
 
 
 def _plan(method: str) -> VolumePlan:
@@ -35,20 +35,19 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     may use (``None`` where it cannot be read) and *cpu_workers* the wells in parallel the run would start with. Both are this
     computer's figures, so with ``this_computer=False`` (the run is on a remote host) the worker and memory sentence is left out
     rather than stated of the wrong machine; the planes held and the output size do not depend on the host.
-    Nothing is reported for a plate whose stacks are not known to be deep, nor for a range the run would refuse (a plane
-    the stack does not hold, a first plane after the last).
+    Nothing is reported for a plate whose stacks are not known to be deep.
     """
     from pipeline.capacity import estimate_well_output_bytes
+    from pipeline.zstack import ZSpec
+
     problems: list[str] = []
     warnings: list[str] = []
     depth = int(probe.planes) if probe is not None and probe.planes else 0
     if depth < 2:
         return problems, warnings
-    args = SimpleNamespace(z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"))
-    pages = measured_pages(args, getattr(probe, "record", None), depth)   # the run's own: the kept planes, ``None`` on a range it refuses
-    if not pages:
-        return problems, warnings       # the range typed so far is not one the run accepts; the card's own checks say why
-    held = len(pages)
+    spec = ZSpec.from_args(SimpleNamespace(z_handling="volume", z_range_index=opts.get("z_range_index"),
+                                           z_step_every=opts.get("z_step_every")))
+    held = len(spec.planes(depth))
     planes = f"{held} plane" + ("" if held == 1 else "s")
     warnings.append(f"Whole volume holds {planes} per image in memory.")
     member = getattr(probe, "member_bytes", None)

@@ -172,22 +172,27 @@ def _check_sign_in(host: RemoteHost) -> None:
 def _keep_off_the_raw_images(input_dir: Path, output_dir: Path) -> list[Path]:
     """Every file of the input, or a refusal when writing results in *output_dir* could reach one of them.
 
-    By the identity the disk gives each folder and file, because a link and a second mount give one two names. The
-    output folder may be a link to a bigger disk. It may not be the input folder, hold it or lie in it, and nothing in it
-    may lead out of it or be a second name of an input file.
+    By the identity the disk gives each folder and file, because a link and a second mount give one two names. A folder
+    of the input that is a link counts as the folder it leads to, and each folder is read once, so a loop of links ends.
+    The output folder may be a link to a bigger disk. It may not be a folder of the input, hold one or lie in one, and
+    nothing in it may lead out of it or be a second name of an input file.
     """
-    files, folders = [], {plans.file_id(input_dir)}
-    for at, _dirs, names in os.walk(input_dir):
-        folders.add(plans.file_id(Path(at)))
-        files += [Path(at) / name for name in names if (Path(at) / name).is_file()]
-    if not output_dir.exists():
-        return sorted(files)
-    raw = {plans.file_id(file) for file in files}
-    holders = {plans.file_id(folder) for file in [input_dir, *files] for folder in file.resolve().parents}
+    files, folders, holders = [], set(), set()
+    for at, dirs, names in os.walk(input_dir, followlinks=True):
+        folder = Path(at)
+        if plans.file_id(folder) in folders:
+            dirs.clear()
+            continue
+        folders.add(plans.file_id(folder))
+        here = [folder / name for name in names if (folder / name).is_file()]
+        files += here
+        holders |= {plans.file_id(parent) for path in (folder, *here) for parent in path.resolve().parents}
     real = output_dir.resolve()
-    if plans.file_id(real) in folders | holders:
-        raise Refused(f"{output_dir} is, holds or lies in the folder of raw images. Raw images are never written over, so "
+    there = next(place for place in (real, *real.parents) if place.exists())
+    if plans.file_id(there) in folders or (there == real and plans.file_id(real) in holders):
+        raise Refused(f"{output_dir} is, holds or lies in a folder of raw images. Raw images are never written over, so "
                       "the results folder must be a place of its own.")
+    raw = {plans.file_id(file) for file in files}
     for at, dirs, names in os.walk(real):
         for name in (*dirs, *names):
             here = Path(at) / name

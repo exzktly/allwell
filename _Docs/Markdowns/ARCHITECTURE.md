@@ -27233,9 +27233,10 @@ and not guessed, an id that is a digest, everything worked out again at the star
   finished under these settings (for a remote run the second, with the host's own arguments). Every other well that has
   output is named as *replaced* and, on this computer, forced, so that what is named is what is done. `replace` forces all.
   `--incremental`, which changes results no plan named, is never used. A plan with nothing to run is refused.
-- **Raw images are never written** (`_keep_off_the_raw_images`). `out` is refused, by device and inode, when it is the
-  input folder, holds it or lies in it, and so is a results folder holding a link that leads out of it or a second name of
-  an input file. An `out` that is itself a link to another disk is allowed, and the plan says where it leads. An archive
+- **Raw images are never written** (`_keep_off_the_raw_images`). `out` is refused, by device and inode, when it is a
+  folder of the input, holds one or lies in one, and so is a results folder holding a link that leads out of it or a second
+  name of an input file. A linked folder inside `in` counts as the folder it leads to, and its files are part of the plan;
+  each folder is read once, so a loop of links ends. An `out` that is itself a link to another disk is allowed, and the plan says where it leads. An archive
   with an unfinished in-place addition (`util.zip_append`) is refused, because undoing it writes in `in`.
 - **Connections** are named, with ssh or Slurm, the host, and what the launch command asks for; the key's path and the
   command stay in the worker. The worker keeps a state folder of its own, so it passes the window's `remotes.toml` on in

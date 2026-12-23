@@ -231,6 +231,76 @@ def test_images_that_are_links_protect_the_folder_that_holds_the_links_too(plate
         (plate / "out").unlink()
 
 
+def _with_a_linked_well_folder(plate, store) -> Path:
+    """``in/more`` is a link to a folder of raw images kept elsewhere."""
+    linked = store / "raw" / "more"
+    (linked / "deep").mkdir(parents=True)
+    shutil.copy(plate / "in" / "A01.zip", linked / "kept.zip")
+    (plate / "in" / "more").symlink_to(linked)
+    return linked
+
+
+@pytest.mark.parametrize("where, says", [
+    ("raw/more", "is, holds or lies in"), ("raw", "is, holds or lies in"), ("raw/more/deep", "is, holds or lies in"),
+    ("raw/more/deep/new", "is, holds or lies in"), ("a second name", "second name of a raw image")])
+def test_a_linked_folder_of_images_is_protected_where_it_really_is(plate, tmp_path, where, says):
+    plan_id = _plan(plate)["plan_id"]
+    linked = _with_a_linked_well_folder(plate, tmp_path)
+    raw = _hashes(tmp_path / "raw")
+    if where == "a second name":
+        os.link(linked / "kept.zip", plate / "out" / "Z01_out.zip")
+    else:
+        shutil.rmtree(plate / "out")
+        (plate / "out").symlink_to(tmp_path / where)
+    for attempt in (lambda: _plan(plate), lambda: R.run(dataclasses.asdict(_request(plate, plan_id)), Job(tmp_path))):
+        with pytest.raises(P.Refused, match=says):
+            attempt()
+    assert _hashes(tmp_path / "raw") == raw
+
+
+def test_a_folder_holding_an_empty_linked_folder_is_not_a_place_for_results(plate, tmp_path):
+    """It holds no image yet; the folder is part of the input all the same."""
+    (tmp_path / "raw" / "more").mkdir(parents=True)
+    (plate / "in" / "more").symlink_to(tmp_path / "raw" / "more")
+    assert _plan(plate)["plan_id"]
+    shutil.rmtree(plate / "out")
+    (plate / "out").symlink_to(tmp_path / "raw")
+    with pytest.raises(P.Refused, match="is, holds or lies in"):
+        _plan(plate)
+
+
+def test_an_ordinary_linked_folder_of_images_is_planned_and_watched_for_changes(plate, tmp_path):
+    linked = _with_a_linked_well_folder(plate, tmp_path)
+    planned = _plan(plate)
+    assert planned["would_do"]["keeps_wells"] == ["A01", "A02"]
+    (linked / "kept.zip").write_bytes(b"another image")
+    with pytest.raises(P.Refused, match="kept.zip was changed"):
+        R.start(_request(plate, planned["plan_id"]))
+
+
+def test_a_link_loop_among_the_images_ends(plate, monkeypatch):
+    """Each folder is read once, so an image has one name however many ways lead to it, and two loops do not multiply."""
+    (plate / "in" / "sub").mkdir()
+    (plate / "in" / "sub" / "round").symlink_to(plate / "in")
+    assert _plan(plate)["plan_id"]
+    listed, scandir = [], os.scandir
+    monkeypatch.setattr(os, "scandir", lambda at: listed.append(str(at)) or scandir(at))
+    files = R._keep_off_the_raw_images(plate / "in", plate / "out")
+    assert files == sorted(p for p in (plate / "in").iterdir() if p.is_file())
+    # The input, the folder in it, and the link back to the input, which is listed once to be recognised.
+    assert len([at for at in listed if Path(at).is_relative_to(plate / "in")]) == 3
+
+
+@pytest.mark.parametrize("there_yet", [True, False])
+def test_a_link_among_the_images_to_the_dataset_itself_is_refused(plate, there_yet):
+    """The results would lie among the images, whether or not the results folder exists yet."""
+    (plate / "in" / "round").symlink_to(plate)
+    if not there_yet:
+        shutil.rmtree(plate / "out")
+    with pytest.raises(P.Refused, match="is, holds or lies in"):
+        _plan(plate)
+
+
 def test_a_results_folder_on_another_disk_is_allowed_and_said(plate, tmp_path):
     shutil.move(plate / "out", tmp_path / "big")
     (plate / "out").symlink_to(tmp_path / "big")

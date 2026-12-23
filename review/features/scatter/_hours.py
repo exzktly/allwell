@@ -9,13 +9,13 @@ With no correction every function here gives the plain ``24 h``.
 
 from __future__ import annotations
 
-from review.domain.time_rescale import describe, format_scaled, is_active
+from review.domain.time_rescale import describe, is_active, scaled
 from util.timepoint import hours_label
 
 
 def hours(timepoint_h: float, rescale) -> str:
     """*timepoint_h* as the figure prints it: ``24 h``, or its corrected hour."""
-    return f"{format_scaled(timepoint_h, rescale)} h" if is_active(rescale) else hours_label(timepoint_h)
+    return hours_label(scaled(timepoint_h, rescale))
 
 
 def note(rescale, lead: str = "; ") -> str:

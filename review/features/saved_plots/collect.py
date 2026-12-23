@@ -94,8 +94,10 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
 def keep_the_grid(ctx, params: dict, tab: str) -> None:
     """Put the Heat Map's grid in its own block of *params* when it is the plot saved. A view's snapshot names the layout
     alone, and the user goes on editing the one they have, so the plot would come back drawn on another grid."""
+    if tab != "Heat Map":
+        return
     drawn = ctx.features.service("heatmap.drawn_grid")
-    if tab == "Heat Map" and drawn is not None:
+    if drawn is not None:
         params.setdefault("tabs", {}).setdefault(tab, {})["layout"] = drawn(ctx)
 
 

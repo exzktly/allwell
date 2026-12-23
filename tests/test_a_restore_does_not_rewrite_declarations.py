@@ -389,7 +389,7 @@ def test_wells_the_dataset_lacks_are_named_with_the_drift(tmp_path):
 
     ctx, statuses, _calls = _ctx(tmp_path)
     loaded = set(ctx.state.dataset.well_paths)
-    rec = SimpleNamespace(title="Fig 1", params={
+    rec = SimpleNamespace(title="Fig 1", tab="Bar Plots", params={
         "selected_wells": ["A01", "H12"], "active_solo_wells": ["G11"],
         "selections": [make_selection(name="Mine", wells=["A01", "A02", "H12"])]})
     assert absent_wells(ctx, rec) == sorted({"G11", "H12"} - loaded) == ["G11", "H12"]
@@ -407,7 +407,7 @@ def test_absent_wells_alone_are_still_said(tmp_path):
     )
 
     ctx, statuses, _calls = _ctx(tmp_path)
-    rec = SimpleNamespace(title="Fig 1", params={
+    rec = SimpleNamespace(title="Fig 1", tab="Bar Plots", params={
         "selected_wells": ["H12"],
         "selections": [make_selection(name="Mine", wells=["A01", "A02"])]})
     _report_group_drift(ctx, rec, also=absent_wells_sentence(ctx, rec))
@@ -419,5 +419,5 @@ def test_nothing_is_said_when_every_named_well_is_here(tmp_path):
     from review.features.saved_plots.controller import absent_wells_sentence
 
     ctx, _statuses, _calls = _ctx(tmp_path)
-    rec = SimpleNamespace(title="Fig 1", params={"selected_wells": ["A01"]})
+    rec = SimpleNamespace(title="Fig 1", tab="Bar Plots", params={"selected_wells": ["A01"]})
     assert absent_wells_sentence(ctx, rec) == ""

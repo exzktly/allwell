@@ -53,7 +53,7 @@ import numpy as np
 import pandas as pd
 
 from review.features.nanowell import size_class_compute
-from review.features.nanowell.collect import CELL_VOLUME, FIELD_EXCLUDED, VOLUME_METRIC, volume_column_of
+from review.features.nanowell.collect import CELL_VOLUME, FIELD_EXCLUDED, VOLUME_COLUMN, VOLUME_METRIC
 
 SITE_KEY = ["well", "timepoint", "nw_q", "nw_r"]
 #: The well-frame position columns a left-out cell is matched on (:func:`hidden_cells`).
@@ -125,9 +125,8 @@ def well_left_out(well: str, cells: pd.DataFrame, included) -> tuple[pd.DataFram
     if not out:
         return _empty_sites(), total, 0
     intensity = [c for c in cells.columns if str(c).endswith(MEAN_SUFFIX)]
-    volume_column = volume_column_of(cells.columns)
-    if volume_column:                                         # a whole-volume run's cell volume: gated like brightness
-        intensity.append(volume_column)
+    if VOLUME_COLUMN in cells.columns:                        # a whole-volume run's cell volume: gated like brightness
+        intensity.append(VOLUME_COLUMN)
     sub = cells.loc[rows, intensity].apply(pd.to_numeric, errors="coerce")
     sub = sub.where(pd.DataFrame({c: kept[rows] for c in intensity}, index=sub.index))     # kept cells' values only
     key = _keyed(cells.loc[rows].assign(well=str(well)))
@@ -136,7 +135,7 @@ def well_left_out(well: str, cells: pd.DataFrame, included) -> tuple[pd.DataFram
     grouped = sub.groupby(SITE_KEY, sort=False)
     sites = grouped["excluded"].sum().to_frame()
     for column in intensity:
-        kept_name = CELL_VOLUME if column == volume_column else column[: -len(MEAN_SUFFIX)].lower()
+        kept_name = CELL_VOLUME if column == VOLUME_COLUMN else column[: -len(MEAN_SUFFIX)].lower()
         sites[KEPT_PREFIX + kept_name] = grouped[column].mean()
     sites = sites[sites["excluded"] > 0].reset_index()
     return sites, total, out

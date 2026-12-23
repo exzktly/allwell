@@ -140,7 +140,7 @@ _RECORDED = (MEASURED, EMPTY, OCCLUDED, CLIPPED)
 #: The fields whose values are whole numbers: their bounds are typed without decimals.
 INTEGER_FIELDS = frozenset({START, "n", "ring", "nw_q", "nw_r"})
 #: Fold changes are measured from the baseline, so a condition on one depends on the Baseline control.
-_FOLD_CHANGES = ("count_fc", "log2_count_fc", "confluence_fc", "brightness_fc", "signal_fc", "volume_fc")
+_FOLD_CHANGES = ("count_fc", "log2_count_fc", "confluence_fc", "brightness_fc", "signal_fc")
 
 #: How a numeric field is compared, and how the imaging field is: op -> what the editor and the figure write.
 NUMERIC_OPS = {"ge": "≥", "le": "≤", "eq": "=", "between": "between", "outside": "not between"}

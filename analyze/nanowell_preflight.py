@@ -8,6 +8,7 @@ the nanowells on the seams: they are counted from a crop blended from the tiles 
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from analyze.domain.nanowell_fields import PLATE_FORMAT_CHOICES
@@ -24,21 +25,45 @@ def wells_directory(raw: str) -> Path:
 
 def _pitch_and_diameter(plate_format: str, opts: dict | None = None) -> tuple[float, float]:
     """The format's nominal (pitch, diameter); a custom format's from the form's fields (*opts*)."""
-    from pipeline.nanowell_run import plate_pitch_diameter
+    from pipeline.nanowell_run import CUSTOM_FORMAT, PLATE_FORMATS
 
-    opts = opts or {}
-    return plate_pitch_diameter(plate_format, opts.get("nanowell_pitch_um"), opts.get("nanowell_diameter_um"))
+    if plate_format == CUSTOM_FORMAT:
+        return float(str(opts["nanowell_pitch_um"])), float(str(opts["nanowell_diameter_um"]))
+    return PLATE_FORMATS[plate_format]
 
 
 def seam_site_estimate(plan, plate_format: str, margin_um: float | None, *, phases: int = 8,
                        opts: dict | None = None) -> tuple[int, int]:
-    """``(sites on the seams, sites in all)``, expected, for the format's lattice laid over the tiles of *plan*
-    (:func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's own ownership code); *margin_um* ``None`` is a tenth
-    of the diameter."""
-    from pipeline.tile_grid import seam_site_estimate as estimate
+    """``(sites on the seams, sites in all)``, expected, for a hexagonal lattice laid over the tiles of *plan*.
+
+    Which sites a run fuses depends on where the array sits, which only detection knows, and one placement
+    of the lattice can land entirely between the seams' bands (a band is a fraction of a pitch wide). So the
+    lattice of the format's pitch is laid over the union of the tiles at *phases* different offsets, each
+    asked of ``ownership_report`` (the code the run itself uses), and the mean count is returned, rounded.
+    """
+    import numpy as np
+
+    from pipeline.tile_grid import ownership_report
 
     pitch, diameter = _pitch_and_diameter(plate_format, opts)
-    return estimate(plan, pitch, diameter, diameter / 10 if margin_um is None else margin_um, phases=phases)
+    margin = diameter / 10 if margin_um is None else margin_um
+    rects = [p.rectangle() for p in plan.placements]
+    left, top = min(r.left for r in rects), min(r.top for r in rects)
+    right, bottom = max(r.right for r in rects), max(r.bottom for r in rects)
+    step_y = pitch * math.sqrt(3) / 2
+    fused, totals = [], []
+    for k in range(phases):
+        shift_x, shift_y = pitch * k / phases, step_y * ((k * 3) % phases) / phases
+        points = []
+        for j, y in enumerate(np.arange(top + diameter + shift_y, bottom - diameter, step_y)):
+            offset = pitch / 2 if j % 2 else 0.0
+            points += [(x, y) for x in np.arange(left + diameter + offset + shift_x, right - diameter, pitch)]
+        if points:
+            fused.append(len(ownership_report(plan, np.array(points), diameter, margin).fused_indices))
+            totals.append(len(points))
+    if not totals:
+        return 0, 0
+    return int(round(float(np.mean(fused)))), int(round(float(np.mean(totals))))
 
 
 def record_pixel_size_um(raw: str) -> float | None:
@@ -128,24 +153,8 @@ def _stack_warnings(record: dict, opts: dict) -> list[str]:
     planes = max(depths, default=1)
     if planes <= 1:
         return []
-    out = [f"Each tile is a stack of {planes} planes: every tile is read whole to take its sharpest phase plane, so "
-           f"a well reads about {planes}\u00d7 the data of a 2-D run."]
-    if opts.get("z_handling") == "volume":
-        out += _volume_warnings(record, opts, planes)
-    return out
-
-
-def _volume_warnings(record: dict, opts: dict, depth: int) -> list[str]:
-    """What segmenting in *Whole volume* costs: the time and GPU memory of the record's nanowells
-    (:func:`pipeline.nanowell_parallel.nanowell_volume_cost`) over the planes the card keeps of the files' *depth*
-    (:func:`pipeline.zstack_volume.measured_pages`). Nothing when the record says too little to work them out."""
-    from analyze.z_cost import nanowell_volume_sentence
-    from pipeline.nanowell_parallel import nanowell_volume_cost
-    from pipeline.zstack_volume import measured_pages, volume_args
-
-    planes = len(measured_pages(volume_args(opts), record, depth) or ())
-    cost = nanowell_volume_cost(record, opts, planes=planes) if planes else None
-    return [] if cost is None else [nanowell_volume_sentence(cost)]
+    return [f"Each tile is a stack of {planes} planes: every tile is read whole to take its sharpest phase plane, so "
+            f"a well reads about {planes}\u00d7 the data of a 2-D run."]
 
 
 def _pattern_report(zips, opts: dict, *, lead: str = "There is no acquisition record") -> tuple[list[str], list[str]]:

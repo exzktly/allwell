@@ -29,7 +29,7 @@ import numpy as np
 from review.features.nanowell._array_key import (KEY_COLUMNS, draw_key, key_entries, no_value_marks, reason_tag,
                                                   state_word)
 from review.features.nanowell.array_compute import padded
-from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION
+from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION, FOOTPRINT_DASHES
 from review.features.nanowell._caption_room import caption_fraction
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell.background_compute import short_clause
@@ -45,7 +45,6 @@ from review.features.nanowell.identity_compute import marks_legend
 from review.features.nanowell.series_compute import baseline_text
 from review.features.nanowell.summary_compute import names_its_hours, well_statistic, well_value
 from ui import theme
-from ui.dash_mask import LOOK_ONLY_LINESTYLE
 from util.timepoint import hours_label
 
 #: A dot's diameter, in points.
@@ -1146,7 +1145,7 @@ def _draw_crop_cells(ax, crop, tally: dict, size: float | None = None) -> None:
         if lines:
             # A footprint (a whole-volume run's outline: the cell over all its planes) is dashed, the rim as well, so
             # it never reads as the cell's own shape on the plane in view; the caption says so.
-            dashes = {"linestyles": LOOK_ONLY_LINESTYLE} if getattr(crop, "footprint", False) else {}
+            dashes = {"linestyles": FOOTPRINT_DASHES} if getattr(crop, "footprint", False) else {}
             if dashes:
                 tally["footprint"] = True
             # The rim colour under the fill colour, so an outline reads on a bright cell and a dark floor alike.

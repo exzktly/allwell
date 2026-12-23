@@ -457,10 +457,6 @@ On a Z stack, **Test detection…** finds the wells where the run will: it uses 
 sharpest phase plane (among the planes you chose to consider) and counts cells on the plane or projection the run would measure on.
 The first note under the montage says which planes it used, for example "Located on each tile's sharpest phase plane (planes 2 to 4
 of 11); cells counted on plane 6". If a stack has no plane 6, it says which file and does not run.
-With *Whole volume* it counts the cells in 3-D as the run does (using the Z step and pixel size on the form, or the acquisition
-record's when they are blank, and the same fallback and reason the run gives when there is no Z step), shows each crop on the plane the wells
-were located on, as stored, and outlines each cell's footprint with a dashed line. The notes say "Cells segmented in 3-D over planes 2 to 9;
-outlines are each cell's footprint" and that the empty-nanowell template is not divided out.
 
 The same run from the command line:
 
@@ -511,16 +507,12 @@ In `nanowells/`, per well:
   cell count, confluence, and fluorescence over the nanowell floor's background). A nanowell no tile could see, or
   that was hidden, has a row with its state and **no number**, never a zero.
 - `<well>_grid.json`: the registration, lattice and status of every timepoint.
-- Under *Whole volume*, `<well>.csv` and the cell table measure each cell as one 3-D
+- Under *Whole volume*, once a nanowell run can be asked for it, `<well>.csv` and the cell table measure each cell as one 3-D
   object: a cell is counted once whatever planes it spans, in the nanowell its centre lies in, and its row gains its volume,
   its Z position, the number of planes it spans and whether it touches the first or last plane. Confluence and the count's
   agreement check are read on the plane the wells were located on, the cell outline is the cell seen from above, and
   fluorescence is summed over every plane less each plane's own floor. The rim is not divided out of a volume, and the run log
-  and Details say so. Before Run the log says what the volume costs: the time to segment up to the number of nanowells the plate's tiles hold
-  (those on a seam are not measured in a volume), the tiles and planes behind it, and the GPU memory held at a time (the time is
-  as measured on one NVIDIA L4, and the number of nanowells is an upper bound because the array is taken to fill the tiles).
-  With *Segment scope* set to the whole tile it counts tiles instead. A nanowell run takes *Whole volume* from the card and from the
-  command line, with every segmenter control as in a plane run.
+  and Details say so.
 - `<well>_identity.json`: whether each timepoint's addresses stayed on the same physical nanowells. It is
   missing when the check could not run; **Run identity check** on the Nanowells page's Identity or QC view runs it
   again.
@@ -1384,7 +1376,8 @@ on:
   not this computer's. With a Cellpose method the card adds what it takes, from the measurement above (for example `Cellpose in 3-D
   takes about 38 minutes to 1.7 hours for each field on an NVIDIA L4, and holds about 22.1 GB of memory and 4.5 GB of GPU memory at a
   time.`), and the run keeps the wells in parallel to what the host's memory and each GPU's free memory hold. A whole
-  volume in nanowell mode is allowed and says its own cost (see *Nanowell arrays*). The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
+  volume with tracking (`Whole volume is not yet available with tracking.`) or in nanowell mode (`Whole volume is not yet
+  available in nanowell mode.`) is refused with its own sentence. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
   Restoring a run's settings puts back only what a person had typed: a Z step or pixel size equal to the dataset's own record is
   read from the record again, not copied into the box.
 
@@ -1392,7 +1385,8 @@ A **Phase** channel measured on a projection or on the best-focus plane uses its
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
 contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
 is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
-segmenter, StarDist, Cellpose and the seeded watershed (below); the command line accepts it with a nanowell run too, and refuses each plane separately outright (`Each plane separately is not
+segmenter, StarDist, Cellpose and the seeded watershed (below); the command line refuses it for a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
+(`Whole volume is not yet available with tracking.`), and refuses each plane separately outright (`Each plane separately is not
 available yet.`).
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
@@ -2519,14 +2513,6 @@ so. **Linking** chooses *Greedy* (links each cell to its best match and allows d
 hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
 Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output (the run log says
 how many wells that applies to before uploading).
-A **Whole volume** run (from the Z stack card) is tracked in 3-D. General 2D links 2-D images only, so a tracked whole volume is
-linked with the Cell Tracking Challenge model whichever **Model** is chosen, and the section says which under **Model**
-(`The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the Cell Tracking Challenge model.`, or
-`A whole volume is linked in 3-D with the Cell Tracking Challenge model.` when that model is already chosen); the run log repeats it
-for each tracked well, and **Model** itself is left as chosen. The volume is linked in voxel coordinates, with no scaling by the Z step,
-because Trackastra takes none. A remote host set up before this was possible needs **Bootstrap** once
-more before it can track a whole volume (its self-test then also links a 3-D case; until it has, the run says `the tracking self-test
-has no 3-D case; run Bootstrap` and measures the wells without tracking them).
 
 The host must have been bootstrapped for tracking; a host whose tracking environment is not ready leaves each well measured
 and marked skipped. See *Cell tracking* under Review mode for what is written and how to read it, and *Tracking cells over
@@ -7541,13 +7527,12 @@ use them.
   empty*.
 
 **On a Whole volume run** the Metric menu gains **Cell volume**, the mean volume of the cells counted in each nanowell
-(in µm³ when the voxel's size is known, in voxels when it is not, and the label says which; a nanowell whose cells have no volume at all
-is marked *no volume* in the footer), **Cell volume fold change**, that volume over its value at the Baseline, and three
+(in µm³ when the voxel's size is known; a run without it has no volume, and the footer says *no volume*), and three
 labels say where each measure comes from: *Cell fluorescence (mean per cell, over its volume)* is the mean over
 each cell's voxels, *Nanowell fluorescence (total over the volume)* is summed over every plane, and *Confluence (on
-the locating plane)* is read on the plane the wells were located on. Cell volume and its fold change follow the Moving average, the Baseline,
-the Fixed cohort, the Subset, Cell Gating and the statistics tests as the other metrics do, and each well's value of Cell volume
-is the mean over its nanowells. Batch Export's Nanowells mode lists the same metrics, in the same words. A dataset that is not a Whole volume run has none of this and its labels are unchanged. A
+the locating plane)* is read on the plane the wells were located on. Cell volume follows the Moving average, the Baseline,
+the Fixed cohort, Cell Gating and the statistics tests as the other metrics do, and each well's value of it is the
+mean over its nanowells. A dataset that is not a Whole volume run has none of this and its labels are unchanged. A
 size class's bounds on a Whole volume run are volumes (the Cell Gating panel names the unit), so the crops colour each
 cell by its volume.
 

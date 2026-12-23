@@ -43,7 +43,6 @@ from pathlib import Path
 from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
 from util.aw_safe import swallow, swallowed
-from util.track_models import model_for_volume
 
 __all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
@@ -354,9 +353,8 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
 def tracking_block(*, mode: str, model: str, drift_correction: bool, frame_interval_min: float | None) -> dict:
     """What a run asked of tracking, under the key names of a record's ``provenance``.
 
-    It states the request, with one exception the caller decides: a whole-volume run names the model that links it, not the
-    one asked for (:func:`tracking_block_from_options`). What became of each well is that well's record, which can differ (a
-    well can be skipped or failed).
+    It states the request. What became of each well is that well's record, which can differ (a well can be skipped
+    or failed).
     """
     return {"format_version": TRACKING_BLOCK_FORMAT_VERSION, "mode": mode, "model": model,
             "drift_correction": drift_correction, "frame_interval_min": frame_interval_min}
@@ -366,10 +364,7 @@ def tracking_block_from_options(options: dict | None) -> dict | None:
     """The block for the options ``pipeline.cli_args.tracking_options_from_args`` returned; ``None`` when off."""
     if options is None:
         return None
-    model = options["model"]
-    if (options.get("z") or {}).get("handling") == "volume":
-        model = model_for_volume(model)          # the step links a volume with this model, whatever was asked
-    return tracking_block(mode=options["mode"], model=model, drift_correction=bool(options["drift"]),
+    return tracking_block(mode=options["mode"], model=options["model"], drift_correction=bool(options["drift"]),
                           frame_interval_min=options["interval_min"])
 
 

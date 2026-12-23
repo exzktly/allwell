@@ -28,7 +28,7 @@ from review.features.nanowell import window_compute as wc
 from review.features.nanowell._composite_render import corner_text, render_composite
 from review.features.nanowell._window_render import DRAG_GID, draw_drag, draw_window
 from review.features.nanowell.distribution_compute import (
-    METRICS, PER_NANOWELL, available_metrics, is_volume, metric_column, metric_name, volume_of,
+    METRICS, PER_NANOWELL, available_metrics, is_volume, metric_column, metric_name,
 )
 from review.features.nanowell.crop_grid_compute import shown_timepoints
 from review.features.nanowell.distribution_style_compute import density_above
@@ -474,7 +474,7 @@ BY_RANK = ""
 def composite_sort_choices(data=None) -> list:
     """``(label, key)`` for **Sort**: the window's rank, then every metric the page's Metric menu offers for *data*
     (``distribution_compute.available_metrics``)."""
-    return [("Window rank", BY_RANK)] + [(metric_name(key, volume_of(data)), key) for key in available_metrics(data)]
+    return [("Window rank", BY_RANK)] + [(metric_name(key, is_volume(data)), key) for key in available_metrics(data)]
 
 
 def set_composite_sort(ctx, key) -> None:
@@ -551,7 +551,7 @@ NO_LABEL = ""
 def composite_label_choices(data=None) -> list:
     """``(label, key)`` for **Corner**: none, then every metric the page's Metric menu offers for *data*
     (``distribution_compute.available_metrics``)."""
-    return [("No label", NO_LABEL)] + [(metric_name(key, volume_of(data)), key) for key in available_metrics(data)]
+    return [("No label", NO_LABEL)] + [(metric_name(key, is_volume(data)), key) for key in available_metrics(data)]
 
 
 def set_composite_label(ctx, key) -> None:

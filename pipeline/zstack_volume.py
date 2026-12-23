@@ -108,7 +108,7 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: but of the volume Cellpose resamples it to. ``cellpose_stitched`` has no such term measured: M2 recorded no host peak for it
 #: (it ran after the 3-D case in the same process, so the ceiling is the 3-D case's), so it is held to plane linking's 20.
 VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0,
-                                        "cellpose_3d": 20.0, "cellpose_stitched": 20.0, "cellpose_3d_crops": 20.0}
+                                        "cellpose_3d": 20.0, "cellpose_stitched": 20.0}
 
 #: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by the Z-stack measurement M2 (tracker §4;
 #: an NVIDIA L4, 2026-12-14): 18.7 GB of peak resident memory on an 11-plane, 2048 x 2048 stack at anisotropy 3, whose resampled
@@ -136,28 +136,7 @@ MEASURED_ON_GPU = "an NVIDIA L4"
 #: read 1.5 GB). The caching allocator reserves more than it has allocated, so each is rounded up by 1.3 (4.5 GB and 2.0 GB).
 #: A field larger than 2048 x 2048 is not covered. :func:`pipeline.parallelism.volume_worker_cap` caps the wells in
 #: parallel by the free memory of the GPUs against it.
-VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000,
-                                         "cellpose_3d_crops": 2_000_000_000}
-#: The key of a nanowell run that segments crops (``--nanowell_segment_scope nanowells``) in native 3-D: a crop is far smaller than a
-#: field, and the GPU holds one crop at a time (``segment_many`` loops over them). M8 (NVIDIA L4) read 1.5 GB of peak allocated
-#: memory for 32 crops of 160 x 160 x 11, which with the caching allocator's ×1.3 (as for the other keys) is 1.95 GB, rounded up
-#: to 2.0 GB as the field figures are. A tile scope
-#: segments whole tiles and keeps ``cellpose_3d``'s field figure.
-NANOWELL_CROPS_KEY = "cellpose_3d_crops"
-
-
-def nanowell_crops_key(key: str, nanowell_spec: dict | None) -> str:
-    """*key* for a run: ``NANOWELL_CROPS_KEY`` in place of ``cellpose_3d`` when the run is a nanowell run that segments crops
-    (*nanowell_spec* is the run's ``_nanowell`` options, ``None`` outside nanowell mode). The one choice the worker cap
-    (:func:`fit_volume_workers`) and the form's preflight (``nanowell_parallel.nanowell_volume_cost``) both make."""
-    if key != "cellpose_3d" or not nanowell_spec:
-        return key
-    # The run's options leave segment_scope out for the default whole-tile scope (``nanowell_options_from_args``), so an
-    # absent key is the tile scope, as ``nanowell_run.LEGACY_SEGMENT_SCOPE`` says; only a crop scope takes the crop figure.
-    from pipeline.nanowell_run import LEGACY_SEGMENT_SCOPE
-    if (nanowell_spec.get("segment_scope") or LEGACY_SEGMENT_SCOPE) == "tile":
-        return key
-    return NANOWELL_CROPS_KEY
+VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000}
 
 #: The key of ``load_volume``'s acquisition mapping that holds the stored page of each measured plane. It is not a field
 #: quality metric: ``process_volume_group`` takes it out before the mapping becomes the group's record.
@@ -309,19 +288,6 @@ def measured_pages(args, record, depth: int | None) -> list[int] | None:
         return ZSpec.from_args(args).with_kept(z["kept"]).pages(int(depth))
     except ValueError:
         return None
-
-
-def volume_args(opts: dict, *, segmentation_method: str | None = None, z_volume_method: str | None = None):
-    """The arguments :func:`plan_volume` and :func:`measured_pages` read, taken from a form's run options (*opts*): the Z range and
-    stride, the engine and the volume method, the Z step and the pixel size. The one place the Analyze preflights build them
-    (``analyze.z_cost``, ``nanowell_parallel.nanowell_volume_cost``); *segmentation_method* and *z_volume_method* override *opts*'."""
-    from types import SimpleNamespace
-
-    return SimpleNamespace(
-        z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"),
-        segmentation_method=str(segmentation_method or opts.get("segmentation_method") or "cellpose"),
-        z_volume_method=(z_volume_method or opts.get("z_volume_method")) or None, z_step_um=opts.get("z_step_um"),
-        pixel_size_um=opts.get("pixel_size_um"))
 
 
 def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
@@ -502,32 +468,8 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
     record and each fallback.
     """
-    plan, sentences = resolve_volume_plan_with_notes(args, input_dir)
-    for sentence in sentences:
-        log_.info("%s", sentence)
-    return plan
-
-
-def fallback_sentence(fallback: dict, engine) -> str:
-    """The sentence a run's log (and Test detection's notes) says for one of a plan's ``fallbacks``, whatever the engine.
-
-    The 3-D method that needed the Z step and did not have it is told in the words of what the engine then does: a Cellpose
-    engine segments each plane and stitches the planes into 3-D cells, any other links the planes' cells. Every other
-    fallback keeps the plain ``option: asked, used (reason)`` form. The machine-readable record (``fallbacks`` itself) is
-    unchanged."""
-    if fallback["option"] == "volume_method" and fallback["reason"] == NO_Z_STEP:
-        if "cellpose" in str(engine or ""):
-            return "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."
-        return "The 3-D watershed needs the Z step, so each plane was segmented and the planes linked into 3-D cells."
-    return f"{fallback['option']}: {fallback['asked']} asked, {fallback['used']} used ({fallback['reason']})."
-
-
-def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, list[str]]:
-    """``(plan, sentences)``: :func:`resolve_volume_plan` without the logging, for a caller that shows the sentences itself
-    (Test detection puts them in its notes). The sentences are the entered Z step set against the record's and each
-    fallback with its reason, in the order the run logs them; empty for any other handling."""
     if getattr(args, "z_handling", None) != "volume":
-        return None, []
+        return None
     from pipeline.input_layout import find_well_zips
     from pipeline.zstack_record import plate_depth, read_input_record
 
@@ -536,9 +478,11 @@ def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, 
     plan = plan_volume(args, record, depth=plate_depth(find_well_zips(Path(input_dir))))
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
     args.smfish_filter_z = plan.smfish_filter_z
-    sentences = [stated.entered_note,
-                 *(fallback_sentence(f, getattr(args, "segmentation_method", None)) for f in plan.fallbacks)]
-    return plan, [sentence for sentence in sentences if sentence]
+    for sentence in (stated.entered_note,
+                     *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks)):
+        if sentence:
+            log_.info("%s", sentence)
+    return plan
 
 
 def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,
@@ -633,7 +577,7 @@ def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, 
         return workers
     shared_kwargs["volume_plan"] = plan
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
-    key = nanowell_crops_key(peak_key(plan, segmentation_method, classical_seeds), shared_kwargs.get("_nanowell"))
+    key = peak_key(plan, segmentation_method, classical_seeds)
     gpu_free = None
     extra = 0
     if key in VOLUME_GPU_PEAK_BYTES:

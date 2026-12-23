@@ -67,9 +67,8 @@ from util.zip_write import atomic_zip
 WEIGHTS_DIR = "~/.allwell-models/trackastra"
 #: The variable that moves the weights root, for a host whose home folder is not where the weights should sit.
 WEIGHTS_ENV = "ALLWELL_TRACK_WEIGHTS"
-from util.track_models import (  # noqa: F401  (re-exported: the models' names are this module's too)
-    MODEL_LABELS, MODELS, VOLUME_MODEL, VOLUME_MODELS, model_for_volume, volume_model_note,
-)
+#: The pretrained models the bootstrap fetches; ``general_2d`` is the one the self-test and a run use.
+MODELS: tuple[str, ...] = ("general_2d", "ctc")
 
 
 class TrackingUnavailable(RuntimeError):
@@ -103,7 +102,8 @@ class FieldStacks:
     The reading half, the drift half (:func:`correct_stacks`, and :func:`track_field` up to the linking) and the
     centroids know the volume shape (a volume's ``plane_indices`` are all ``None``, so
     :func:`_plane_index_by_timepoint` reads ``None`` from it); :func:`_link_runs` cuts volume-shaped crops (every
-    plane of the tile's window) and :func:`link_stack` links them with a model of :data:`VOLUME_MODELS`.
+    plane of the tile's window) but hands them to a linker that takes 2-D frames only, so it refuses a volume through
+    :func:`_require_2d`.
 
     ``plane_indices`` has one entry per frame: the 0-based plane of the raw member the frame *is* (page 0 of a stack
     read with no Z handling, or the plane ``plane``, ``best_focus`` or a phase channel's own best plane took), and
@@ -125,6 +125,12 @@ class FieldStacks:
     def is_volume(self) -> bool:
         """Whether the arrays carry a Z axis, ``(T, Z, Y, X)``."""
         return self.labels.ndim == 4
+
+
+def _require_2d(stacks: FieldStacks, who: str) -> None:
+    """Refuse a volume field where the code below it reads ``(T, Y, X)``: it would misread an axis, not fail."""
+    if stacks.is_volume:
+        raise ValueError(f"{who} takes a (T, Y, X) stack; volume tracking is rows K2-K4")
 
 
 def _schema_fields(schema: str | Sequence[str]) -> list[str]:
@@ -501,9 +507,7 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
 
     A whole-volume field holds ``depth`` planes of every frame in both stacks, raw and corrected, and Trackastra's two
     copies, so each of those terms is multiplied by ``depth`` (the voxel count); the single-member transient above is
-    a 2-D reduction's and is not. **Host memory for 4-D input has not been measured**: tracker M6 recorded GPU memory only
-    (0.7 GB for the CHO volumes), so the figure is derived from the allocations Trackastra 0.5.3 makes, scaled by the voxel
-    count, and is the formula's and not a measurement."""
+    a 2-D reduction's and is not."""
     rows, cols = shape_px
     need = depth * n_frames * rows * cols * (2 * (4 + image_itemsize) + 4 + 4)
     if stack_planes > 1:
@@ -1329,10 +1333,8 @@ def graph_to_edges(graph) -> pd.DataFrame:
 
 
 def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str, device: str = "auto") -> pd.DataFrame:
-    """Link a ``(T, Y, X)`` or ``(T, Z, Y, X)`` stack with Trackastra and return its edge table (frame indices are
-    positions in the stack given, label values are the ``nucleus_id``). A 4-D stack needs a model of
-    :data:`VOLUME_MODELS`; any other raises :class:`pipeline.track_tables.TrackingRefused` naming it, before the
-    weights are read.
+    """Link a ``(T, Y, X)`` stack with Trackastra and return its edge table (frame indices are positions in the
+    stack given, label values are the ``nucleus_id``).
 
     The only function that imports Trackastra and Torch to link (the other import of Trackastra is
     :func:`fetch_weights`, the only one that downloads): :func:`weights_path` is asked first, so a host with no
@@ -1344,9 +1346,6 @@ def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str,
         raise ValueError(f"unknown tracking mode {mode!r}; the modes are {', '.join(MODES)}")
     if device not in DEVICES:
         raise ValueError(f"unknown tracking device {device!r}; the devices are {', '.join(DEVICES)}")
-    if np.ndim(labels) == 4 and model not in VOLUME_MODELS:
-        raise tt.TrackingRefused(f"The {MODEL_LABELS.get(model, model)} model links 2-D images only and cannot link a "
-                                 "whole volume.")
     weights_path(model)
     try:
         import torch
@@ -1449,13 +1448,10 @@ _SELFTEST_CENTRES = ((20, 20), (20, 64), (20, 108), (64, 30), (64, 98), (108, 64
 _SELFTEST_MOVES = ((3, 0), (0, 4), (-2, 2), (5, 0), (0, -5), (-3, -3))
 _SELFTEST_LABELS_1 = (4, 6, 1, 5, 2, 3)
 _SELFTEST_RADIUS = 6
-#: The modes the self-test must pass on 2-D frames, linked with ``general_2d``. ``greedy_nodiv`` is left out because it runs
-#: the same ``track_greedy`` with ``allow_divisions=False``, so ``greedy`` already exercises its code. ``ctc`` is self-tested
-#: on the 3-D case only (:data:`SELFTEST_VOLUME_MODE`); a 2-D run asked for ``ctc`` is not self-tested with it.
+#: The modes the self-test must pass. ``greedy_nodiv`` is left out because it runs the same ``track_greedy`` with
+#: ``allow_divisions=False``, so ``greedy`` already exercises its code; and only ``general_2d`` is self-tested,
+#: although ``ctc`` is offered.
 SELFTEST_MODES: tuple[str, ...] = ("greedy", "ilp")
-#: The self-test's key for the 3-D case, which links :func:`selftest_frames_3d` with :data:`VOLUME_MODEL`; the marker holds
-#: it beside :data:`SELFTEST_MODES`, and ``services.remote_conda.TRACK_VOLUME_SELFTEST_MODE`` must equal it.
-SELFTEST_VOLUME_MODE = "volume"
 #: The marker's file name, in the env's prefix; ``services.remote_conda.TRACK_SELFTEST_MARKER`` must equal it
 #: (``tests/test_track_env_readiness.py`` holds the pair).
 SELFTEST_MARKER_NAME = ".allwell_track_selftest"
@@ -1480,21 +1476,6 @@ def selftest_frames() -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
     return images, labels, expected
 
 
-def selftest_frames_3d() -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
-    """``(images, labels, expected)``: two ``(5, 128, 128)`` frames, stacked as ``(2, 5, 128, 128)``, of six balls that
-    each span planes 1 to 3, the second frame moved and relabelled as :func:`selftest_frames` does (a permutation, so
-    pairing by label is wrong for every ball and pairing by position right).
-
-    ``labels`` is ``int32`` and ``images`` ``float32`` (1000 inside a ball, 100 outside). ``expected`` maps each
-    frame-1 label to its frame-0 label, and is not the identity for any label.
-    """
-    flat_images, flat_labels, expected = selftest_frames()
-    labels = np.zeros((2, 5, 128, 128), dtype=np.int32)
-    labels[:, 1:4] = flat_labels[:, None]
-    images = np.where(labels > 0, 1000.0, 100.0).astype(np.float32)
-    return images, labels, expected
-
-
 def _failure_text(err: BaseException) -> str:
     """``"<Type>: <message>"``: what a failing mode's result says."""
     return "{}: {}".format(type(err).__name__, err)
@@ -1506,25 +1487,20 @@ def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> 
     Never raises for a failing mode: the reason is the value, so a caller can say why.
     """
     images, labels, expected = selftest_frames()
-    images_3d, labels_3d, _ = selftest_frames_3d()
+    wanted = sorted((0, prev, 1, nxt) for nxt, prev in expected.items())
     results: dict[str, str] = {}
     for mode in modes:
-        if mode == SELFTEST_VOLUME_MODE:
-            results[mode] = _selftest_pairing(images_3d, labels_3d, expected, mode="greedy", model=VOLUME_MODEL, device=device)
-        else:
-            results[mode] = _selftest_pairing(images, labels, expected, mode=mode, model="general_2d", device=device)
+        try:
+            edges = linked(images, labels, mode=mode, model="general_2d", device=device)
+        except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
+            results[mode] = _failure_text(err)
+            continue
+        found = sorted(tuple(int(v) for v in row) for row in edges[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
+        results[mode] = (
+            "ok" if found == wanted
+            else f"wrong pairing: {found} (t_prev, id_prev, t_next, id_next), wanted {wanted}"
+        )
     return results
-
-
-def _selftest_pairing(images: np.ndarray, labels: np.ndarray, expected: Mapping[int, int], **link) -> str:
-    """``"ok"`` when linking the stack pairs every frame-1 cell with its frame-0 cell, else the reason it did not."""
-    wanted = sorted((0, prev, 1, nxt) for nxt, prev in expected.items())
-    try:
-        edges = linked(images, labels, **link)
-    except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
-        return _failure_text(err)
-    found = sorted(tuple(int(v) for v in row) for row in edges[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
-    return "ok" if found == wanted else f"wrong pairing: {found} (t_prev, id_prev, t_next, id_next), wanted {wanted}"
 
 
 def linker_versions() -> dict[str, str]:
@@ -1617,6 +1593,7 @@ def _link_runs(
     Each run of consecutive well timepoints is linked on its own, whole or one window at a time and stitched,
     so no edge joins two runs.
     """
+    _require_2d(stacks, "_link_runs")
     position = {token: k for k, token in enumerate(stacks.timepoints)}
     parts: list[pd.DataFrame] = []
     conflicts = 0
@@ -1687,7 +1664,7 @@ def track_field(
     The entry is a ``tracked`` one without ``labels_digest``, which the caller knows and adds. Drift is estimated on
     the whole stack and removed before tiling and linking; the recorded positions are the **uncorrected**
     centroids plus the drift. For a volume field the drift is estimated on the projected masks and applied to
-    every plane (XY only, :func:`_drift_masks`), and the volume is linked whole or tile by tile (:func:`link_stack`). :class:`FieldSkipped` (no cell at all, or too dense to tile) and
+    every plane (XY only, :func:`_drift_masks`); linking a volume is not yet written (:func:`_link_runs` refuses). :class:`FieldSkipped` (no cell at all, or too dense to tile) and
     :class:`pipeline.track_tables.TrackingRefused` (a nucleus id that does not fit a node id) propagate.
     """
     n_frames = stacks.labels.shape[0]
@@ -1887,19 +1864,12 @@ def track_well(
 
     *z_spec* is the run's Z request (:class:`pipeline.zstack.ZSpec`, or ``None`` for a run with no handling) and
     *phase_token* its phase channel: the raw nuclear frame is read as the run reduced it (:func:`read_field_stacks`),
-    and the handling joins the reuse key and the record (:func:`z_provenance`). A ``volume`` handling links with
-    :func:`model_for_volume` of *model* whatever the caller asked for, says so on standard error
-    (:func:`volume_model_note`), and records the model that linked.
+    and the handling joins the reuse key and the record (:func:`z_provenance`).
     """
     from pipeline.output_images import is_phase_token
 
     phase = is_phase_token(nuclear_token, phase_token)
     z = z_provenance(z_spec, phase)
-    if z["handling"] == "volume":
-        # A volume is linked with a model that takes one (:data:`VOLUME_MODELS`); the record, the reuse key and the
-        # weights below are those of the model used, and the run log says which and why.
-        print(volume_model_note(model), file=sys.stderr, flush=True)
-        model = model_for_volume(model)
     in_zip, out_zip, tracks_dir = Path(in_zip), Path(out_zip), Path(tracks_dir)
     frames = list_well_frames(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
@@ -2195,7 +2165,7 @@ def _run_self_test() -> int:
     """``--self_test``: the marker goes first, so a test that is killed leaves none; then every mode is linked."""
     marker = Path(sys.prefix) / SELFTEST_MARKER_NAME
     marker.unlink(missing_ok=True)
-    results = self_test((*SELFTEST_MODES, SELFTEST_VOLUME_MODE), device="cpu")
+    results = self_test(device="cpu")
     for mode, result in results.items():
         print(f"self-test {mode}: {result}")
     return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1

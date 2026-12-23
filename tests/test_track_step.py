@@ -1179,7 +1179,7 @@ def test_the_self_test_flag_runs_the_self_test_and_no_longer_says_it_is_not_buil
     monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
     assert trk.main(["--self_test"]) == 0
     captured = capsys.readouterr()
-    assert captured.out.splitlines() == ["self-test greedy: ok", "self-test ilp: ok", "self-test volume: ok"]
+    assert captured.out.splitlines() == ["self-test greedy: ok", "self-test ilp: ok"]
     assert "not built yet" not in captured.err
     import json
 
@@ -2597,8 +2597,7 @@ def test_the_self_test_command_exits_1_and_leaves_no_marker(monkeypatch, tmp_pat
     assert trk.main(["--self_test"]) == 1
     assert not marker.exists()
     assert capsys.readouterr().out.splitlines() == ["self-test greedy: RuntimeError: boom",
-                                                    "self-test ilp: RuntimeError: boom",
-                                                    "self-test volume: RuntimeError: boom"]
+                                                    "self-test ilp: RuntimeError: boom"]
 
 
 def test_the_self_test_command_removes_the_marker_before_linking(monkeypatch, tmp_path):
@@ -2614,7 +2613,7 @@ def test_the_self_test_command_removes_the_marker_before_linking(monkeypatch, tm
     monkeypatch.setattr(trk, "link_stack", killed_here)
     monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "", "motile": "", "torch": ""})
     assert trk.main(["--self_test"]) == 0
-    assert gone_at_link == [True, True, True]      # greedy, ilp and the 3-D case
+    assert gone_at_link == [True, True]
     assert marker.exists()  # and the passing run wrote a new one
 
 

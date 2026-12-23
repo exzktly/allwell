@@ -145,8 +145,6 @@ class Linker:
     calls: list[tuple[int, int, str, tuple[int, ...]]] = field(default_factory=list)
     #: The image stack each call was given, in the same order as ``calls``.
     images: list[np.ndarray] = field(default_factory=list)
-    #: The model each call was given, in the same order as ``calls``.
-    models: list[str] = field(default_factory=list)
     raises: dict[int, Exception] = field(default_factory=dict)
 
     def __call__(self, images, labels, *, mode, model, device="auto"):
@@ -157,7 +155,6 @@ class Linker:
         key = int(round(float(first["row"].min()))) if len(first) else -1
         self.calls.append((key, int(labels.shape[0]), mode, tuple(images.shape)))
         self.images.append(np.array(images))
-        self.models.append(model)
         if key in self.raises:
             raise self.raises[key]
         rows = []

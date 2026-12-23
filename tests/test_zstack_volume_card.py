@@ -314,42 +314,18 @@ def test_a_scale_that_is_not_a_length_is_a_run_problem_and_is_not_sent(tab, qtbo
     assert flag not in _argv(tab)
 
 
-def test_whole_volume_with_tracking_is_not_a_run_problem(tab, qtbot, tmp_path):
+def test_whole_volume_with_tracking_or_nanowell_is_a_run_problem(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     _choose(tab, "volume")
     tab._form_binder.write("analyze.track_on", True)
-    assert _problems(tab) == []                       # tracking links a volume with the model that takes one
+    assert _problems(tab) == ["Whole volume is not yet available with tracking."]
     tab._form_binder.write("analyze.track_on", False)
+    tab._form_binder.write("analyze.nanowell_on", True)
+    assert _problems(tab)[0].splitlines()[-1] == "Whole volume is not yet available in nanowell mode."
+    tab._form_binder.write("analyze.nanowell_on", False)
     _choose(tab, "mean")                                                       # a projection is not refused
     assert _problems(tab) == []
-
-
-def _remote_tracking(tab) -> None:
-    tab._form_binder.write("analyze.remote_name", "cluster")
-    tab._form_binder.write("analyze.track_on", True)
-
-
-def test_the_form_says_which_model_a_whole_volume_is_linked_with(tab, qtbot, tmp_path):
-    """The note under *Model* is shown only while a tracked run would measure a Whole volume, names the model that links
-    it, and leaves the person's own *Model* choice alone."""
-    _land(tab, qtbot, tmp_path)
-    _method(tab, "classical_threshold")
-    _remote_tracking(tab)
-    note = tab._track_volume_note
-    assert not note.isVisibleTo(tab) and note.text() == ""                    # a projection: nothing to say
-    _choose(tab, "volume")
-    assert note.isVisibleTo(tab)
-    assert note.text() == ("The General 2D model links 2-D images only, so a whole volume is linked in 3-D with the "
-                           "Cell Tracking Challenge model.")
-    assert tab._track_model_combo.currentData() == "general_2d"             # never switched for the person
-    tab._track_model_combo.setCurrentIndex(tab._track_model_combo.findData("ctc"))
-    assert note.text() == "A whole volume is linked in 3-D with the Cell Tracking Challenge model."
-    _choose(tab, "mean")
-    assert not note.isVisibleTo(tab)
-    _choose(tab, "volume")
-    tab._form_binder.write("analyze.track_on", False)
-    assert not note.isVisibleTo(tab)                                         # no tracking, nothing linked
 
 
 # ── the cost ─────────────────────────────────────────────────────────────────

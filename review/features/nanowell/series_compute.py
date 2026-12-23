@@ -68,12 +68,12 @@ from pipeline.nanowell_identity import CONTRADICTED, NOT_CHECKED
 from review.domain import nanowell_rim_focus
 from review.features.nanowell import background_compute, cell_gate_compute, size_class_compute
 from review.features.nanowell.collect import (
-    CELL_VOLUME, IDENTITY_CONTRADICTED, MEASURABLE, NOT_LOCATED, UNADDRESSED, VOLUME_METRIC, NanowellData, is_volume,
+    CELL_VOLUME, IDENTITY_CONTRADICTED, MEASURABLE, NOT_LOCATED, UNADDRESSED, VOLUME_METRIC, NanowellData,
 )
 
-#: A whole-volume run's mean cell volume per nanowell (µm³, or voxels where the voxel's size is unknown), its fold change
-#: over the Baseline, and why it is missing where a nanowell has cells but no volume: its cells carry no volume value at
-#: all, or its well was recorded in the other unit than the dataset's (``collect.NanowellData.volume_column``).
+#: A whole-volume run's mean cell volume per nanowell (µm³), its fold change over the Baseline, and why it is missing
+#: where a nanowell has cells but the run measured no volume for them (a run whose voxel size is unknown writes
+#: ``volume_vox`` instead of ``volume_um3``).
 VOLUME, VOLUME_FC, NO_VOLUME = VOLUME_METRIC, f"{VOLUME_METRIC}_fc", "no volume"
 
 ABSENT = "absent"
@@ -271,7 +271,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     """
     if not is_baseline(baseline):
         raise ValueError(f"baseline must be one of {BASELINES} or a timepoint, not {baseline!r}")
-    volume = is_volume(data)
+    is_volume = bool(getattr(data, "is_volume", False))
     frame = _addressed_grid(data)
     # The state the run (and the join) gave each row, before Cell Gating or the rim-focus rule overwrite it: the
     # subset's per-row properties (``subset_compute.ROW_FLAGS``) read each property from its own column, so a
@@ -285,7 +285,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     for ch in data.channels:
         frame[f"brightness_{ch}"] = frame[f"brightness_{ch}"].where(measurable)
         frame[f"signal_{ch}"] = frame[f"{ch}_integrated"].where(measurable)
-    if volume:                                     # the mean volume of the nanowell's cells (µm³, or voxels), like brightness
+    if is_volume:                                     # the mean volume of the nanowell's cells (µm³), like brightness
         frame[VOLUME] = (frame[CELL_VOLUME] if CELL_VOLUME in frame else pd.Series(np.nan, index=frame.index)
                          ).where(measurable)
     cell_gate_compute.apply(frame, gate, data.channels)
@@ -306,7 +306,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
             frame[f"brightness_{ch}"] = frame[f"brightness_{ch}"] - level
     base = {}
     for value in (["n", "c"] + [f"{kind}_{ch}" for ch in data.channels for kind in ("brightness", "signal")]
-                  + ([VOLUME] if volume else []) + list(size_class_compute.FC_OF.values())):
+                  + ([VOLUME] if is_volume else []) + list(size_class_compute.FC_OF.values())):
         mask = _baseline_rows(frame, baseline, value)
         frame[f"_base_tp_{value}"] = _at_baseline(frame, mask, "timepoint")
         frame[f"_base_state_{value}"] = _at_baseline(frame, mask, "state")
@@ -330,7 +330,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     for ch in data.channels:
         frame[f"brightness_fc_{ch}"] = _ratio(frame[f"brightness_{ch}"], base[f"brightness_{ch}"]).where(ok)
         frame[f"signal_fc_{ch}"] = _ratio(frame[f"signal_{ch}"], base[f"signal_{ch}"]).where(ok)
-    if volume:
+    if is_volume:
         frame[VOLUME_FC] = _ratio(frame[VOLUME], base[VOLUME]).where(ok)
     # Each size class's count, and their ratio, over the same Baseline as the count's fold change: "T cells grew
     # threefold" as one number per nanowell. Undefined where either timepoint's value is, or the baseline is zero

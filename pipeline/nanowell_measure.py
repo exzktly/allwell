@@ -1188,13 +1188,6 @@ def crop_window(g, pixel_size_um: float, shape, reach: float = CROP_REACH) -> tu
     return (slice(y0, y1), slice(x0, x1)) if x1 > x0 and y1 > y0 else None
 
 
-def crop_side_px(radius_um: float, pixel_size_um: float, reach: float = CROP_REACH) -> int:
-    """The most pixels a side of the window :func:`crop_window` takes round a site of *radius_um* can span (the window is
-    ``2 * reach * radius / pixel`` wide, rounded out on each side, plus the pixel the end is inclusive of): what the cost of
-    segmenting those crops is sized on. Clipped to a tile's edge a crop is smaller, never larger."""
-    return math.ceil(2 * reach * radius_um / pixel_size_um) + 2
-
-
 def _agree_dimensions(image, segmenter) -> None:
     """Refuse a segmenter and an image of different dimensions: a volume segmenter (``is_volume``) takes a ``(Z, Y, X)``
     image and a plane segmenter a ``(Y, X)`` one. Each handed the other's would label something other than what was

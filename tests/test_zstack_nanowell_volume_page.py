@@ -28,10 +28,11 @@ pytest.importorskip("PySide6")
 from matplotlib.figure import Figure  # noqa: E402
 
 from review.domain.size_classes import SizeClassRule, classify_rows  # noqa: E402
+from review.features.nanowell import cell_outline_compute as coc  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
 from review.features.nanowell import distribution_compute as dc  # noqa: E402
 from review.features.nanowell import image_compute as ic  # noqa: E402
-from review.features.nanowell.collect import is_volume, load_nanowell_data  # noqa: E402
+from review.features.nanowell.collect import load_nanowell_data  # noqa: E402
 from review.features.nanowell.series_compute import long_format, site_metrics  # noqa: E402
 from tests.test_nanowell_page import _click_dot, _loaded, _page  # noqa: E402
 from tests.test_nanowell_review_data import _dataset, _row  # noqa: E402
@@ -47,11 +48,11 @@ MONTAGE_UM_PER_PX = 2.0
 OUTLINE_UM_PER_PX = 0.5
 
 
-def _cell_rows(volume: bool, volumes_by_site: dict | None = None) -> list[dict]:
+def _cell_rows(volume: bool) -> list[dict]:
     """The per-cell table: every cell of ``VOLUMES``, the volume column only in a volume run. Nanowell 0's cell is at the
     nanowell (so its outline lands in the crop); the others are far off, in nanowells of their own."""
     rows = []
-    for (tp, q), volumes in (volumes_by_site or VOLUMES).items():
+    for (tp, q), volumes in VOLUMES.items():
         for k, v in enumerate(volumes):
             row = {"well": "A01", "timepoint": tp, "fov": "F0", "nucleus_id": 1 + 10 * q + k, "nw_q": q, "nw_r": 0,
                    "well_x_um": 100.0 if q == 0 else 300.0, "well_y_um": 100.0 if q == 0 else 300.0,
@@ -62,7 +63,7 @@ def _cell_rows(volume: bool, volumes_by_site: dict | None = None) -> list[dict]:
     return rows
 
 
-def _write(tmp_path, *, volume: bool, volumes_by_site: dict | None = None):
+def _write(tmp_path, *, volume: bool):
     """One well, three nanowells, four timepoints; *volume* makes it a whole-volume run's tables."""
     import io
     import zipfile
@@ -72,14 +73,14 @@ def _write(tmp_path, *, volume: bool, volumes_by_site: dict | None = None):
     from pipeline.nanowell_outlines import outlines_path, save_outlines
 
     rows = []
-    for (tp, q), volumes in (volumes_by_site or VOLUMES).items():
+    for (tp, q), volumes in VOLUMES.items():
         n = len(volumes)
         rows.append(_row(tp, q, 0, n=n, c=0.1 * n, gfp=100.0 * n))
     grids = {"A01": {tp: {"status": "ok", "montage_origin_um": [0.0, 0.0], "montage_um_per_px": MONTAGE_UM_PER_PX,
                           "tiles": [{"tile": "F0", "left_um": 0.0, "top_um": 0.0, "source": "lattice"}]}
                      for tp in TPS}}
     out = _dataset(tmp_path, {"A01": rows}, starts=STARTS, grids=grids)
-    pd.DataFrame(_cell_rows(volume, volumes_by_site)).to_csv(out / "measurements_A01.csv", index=False)
+    pd.DataFrame(_cell_rows(volume)).to_csv(out / "measurements_A01.csv", index=False)
     info = json.loads((out / "pipeline_info.json").read_text())
     if volume:
         info["z"] = {"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]}
@@ -121,8 +122,7 @@ def _combo(ctx, name="_nw_metric_cb"):
 # ── the metric is offered on a volume dataset only ────────────────────────────
 def test_cell_volume_is_offered_only_on_a_volume_dataset(qtbot, tmp_path_factory, volume_data, twin_data):
     assert "volume" in dc.available_metrics(volume_data) and "volume" not in dc.available_metrics(twin_data)
-    assert dc.available_metrics(twin_data) == tuple(k for k in dc.METRICS if k not in dc.VOLUME_ONLY)
-    assert {"volume", "volume_fc"} <= set(dc.available_metrics(volume_data)) and {"volume", "volume_fc"} == dc.VOLUME_ONLY
+    assert dc.available_metrics(twin_data) == tuple(k for k in dc.METRICS if k != "volume")
     # The page's own Metric list, read from the real combo.
     ctx, _st = _page_of(qtbot, tmp_path_factory.mktemp("vol"), volume=True)
     assert "volume" in _combo(ctx)
@@ -145,9 +145,6 @@ def test_a_volume_choice_kept_from_a_volume_dataset_draws_cell_count_on_one_that
     assert (metric, channel) == ("n", None)
     assert note == "Cell volume (mean per cell) is measured only in a whole-volume run, so Cell count is shown."
     assert nwc.resolve_metric("distribution", "volume", None, [], True) == ("volume", None, "")
-    # A caller that does not say defaults to a dataset that is not a volume run, so a volume choice is never drawn on one
-    # by omission (Batch Export once did): the default draws Cell count.
-    assert nwc.resolve_metric("distribution", "volume_fc", None, [])[:2] == ("n", None)
 
 
 # ── the value ─────────────────────────────────────────────────────────────────
@@ -212,34 +209,10 @@ def test_volume_follows_cell_gating_like_brightness(volume_data, monkeypatch):
     assert frame.set_index(["timepoint", "nw_q"])["volume"][("t0", 2)] == 300.0
 
 
-def _rewrite_volume(out, *, column: str | None):
-    """The cell table with its volume column renamed to *column* (``None``: dropped), as a run that knew no voxel size writes."""
-    cells = pd.read_csv(out / "measurements_A01.csv")
-    cells = cells.rename(columns={"volume_um3": column}) if column else cells.drop(columns="volume_um3")
-    cells.to_csv(out / "measurements_A01.csv", index=False)
-
-
-def test_a_run_with_no_voxel_size_reads_its_volume_in_voxels_and_says_so(tmp_path):
-    from review.domain.qc_params import SIZE_UNITS
-
+def test_a_nanowell_with_cells_and_no_volume_says_so(tmp_path):
     out = _write(tmp_path, volume=True)
-    _rewrite_volume(out, column="volume_vox")
-    data = load_nanowell_data(out)
-    metrics = site_metrics(data)
-    assert data.volume_column == "volume_vox"
-    at_t0 = metrics[metrics["timepoint"] == "t0"].set_index("nw_q")["volume"]
-    assert at_t0.tolist() == [100.0, 200.0, 300.0]                      # the same means, read from the voxel column
-    assert dc.metric_name("volume", dc.volume_of(data)) == f"Cell volume (mean per cell, {SIZE_UNITS['volume_vox']})"
-    assert nwc._label("volume", None, data) == "Cell volume (mean per cell, voxels)"
-    # and the plot picker's header-only read agrees
-    from review.features.nanowell.collect import site_volume_column
-
-    assert site_volume_column(out) == "volume_vox"
-
-
-def test_a_volume_run_with_cells_and_no_volume_column_says_so(tmp_path):
-    out = _write(tmp_path, volume=True)
-    _rewrite_volume(out, column=None)
+    cells = pd.read_csv(out / "measurements_A01.csv").drop(columns="volume_um3").assign(volume_vox=10.0)
+    cells.to_csv(out / "measurements_A01.csv", index=False)          # a run whose voxel size is unknown writes voxels
     data = load_nanowell_data(out)
     metrics = site_metrics(data)
     from review.features.nanowell.series_compute import NO_VOLUME, exclusion_reason
@@ -310,15 +283,6 @@ def _drawn_strip(qtbot, ctx, st):
     return _strip_artists(ctx)
 
 
-def _look_only_pattern(linewidth: float):
-    """The ``(offset, dashes)`` matplotlib gives ``ui.dash_mask.LOOK_ONLY_LINESTYLE`` at *linewidth*."""
-    from matplotlib.collections import LineCollection
-
-    from ui.dash_mask import LOOK_ONLY_LINESTYLE
-
-    return LineCollection([[(0, 0), (1, 1)]], linestyles=LOOK_ONLY_LINESTYLE, linewidths=linewidth).get_linestyle()[0]
-
-
 def test_footprints_are_drawn_dashed_with_the_caption(qtbot, tmp_path_factory):
     ctx, st = _page_of(qtbot, tmp_path_factory.mktemp("vol"), volume=True)
     gids, caption = _drawn_strip(qtbot, ctx, st)
@@ -326,7 +290,8 @@ def test_footprints_are_drawn_dashed_with_the_caption(qtbot, tmp_path_factory):
         for collection in gids[gid]:
             offset, dashes = collection.get_linestyle()[0]
             assert dashes is not None and len(dashes) == 2            # dashed...
-            assert collection.get_linestyle()[0] == _look_only_pattern(collection.get_linewidth()[0])   # ...in the shared pattern
+            on, off = dashes
+            assert on / off == pytest.approx(coc.FOOTPRINT_DASHES[1][0] / coc.FOOTPRINT_DASHES[1][1])   # ...in the footprint's pattern
     assert "outlines are each cell's footprint over its planes" in caption
     # The twin's outline is the solid line it always was, and its caption does not say footprint.
     twin_ctx, twin_st = _page_of(qtbot, tmp_path_factory.mktemp("twin"), volume=False)
@@ -337,7 +302,7 @@ def test_footprints_are_drawn_dashed_with_the_caption(qtbot, tmp_path_factory):
 
 
 def test_a_crop_of_a_volume_run_carries_that_its_outlines_are_footprints(volume_data, twin_data):
-    assert is_volume(volume_data) and not is_volume(twin_data)
+    assert coc.is_footprint(volume_data) and not coc.is_footprint(twin_data)
     for data, expected in ((volume_data, True), (twin_data, False)):
         metrics = site_metrics(data)
         crop = ic.site_crops(data, metrics, ("A01", 0, 0))["t0"]

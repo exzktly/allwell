@@ -59,8 +59,6 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "util/acquisition_record.py",
     # The words of a plane count, a plane list and a stride, which the converters' run logs and the record's sentences share.
     "util/z_words.py",
-    # The tracking models' names and which of them link a whole volume, read by the step and by the run's own info block.
-    "util/track_models.py",
     # Nanowell addressing and geometry are Qt-free; the manifest mirrors
     # these packages even while their only callers are synthetic tests.
     "util/nanowell_address.py",

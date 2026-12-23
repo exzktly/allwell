@@ -30,7 +30,7 @@ from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_
 from review.features.nanowell import views_compute as vc
 from review.features.nanowell.distribution_compute import (
     METRICS, PER_NANOWELL, TIME, VOLUME_ONLY, WELLS, distribution_model, is_volume, match_channel, metric_column,
-    metric_label, volume_of,
+    metric_label,
 )
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import z_bar_compute as zbc
@@ -826,7 +826,7 @@ _CHANNEL_METRICS = ("brightness", "signal", "brightness_fc", "signal_fc")
 
 
 def resolve_metric(view: str, metric: str, active_channel, channels,
-                   volume: bool = False) -> tuple[str, str | None, str]:
+                   volume: bool = True) -> tuple[str, str | None, str]:
     """The metric drawn, the shared channel spelled as the data spells it, and a note when the chosen metric
     cannot be drawn: a channel metric with no site intensities for the shared channel, a metric with one
     value per nanowell on Trajectories, which draws values over time, or a metric only a whole-volume run measures
@@ -1185,7 +1185,7 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                                baseline=baseline, cohort=cohort, responding_above=responding_above,
                                moving=moving, baseline_moving=baseline_moving, moving_centred=moving_centred,
                                decoration=decoration,
-                               sizes=sizes, volume=volume_of(data))
+                               sizes=sizes, volume=is_volume(data))
     model.starting = subset.start_bounds()
     z_note = z_sentence(data, channel)
     if z_note:
@@ -1233,7 +1233,7 @@ def _compose_statistics(fig, metrics, data, *, groups: dict, metric: str, channe
                                channel=channel, axis=WELLS, groups=groups, timepoint=timepoint,
                                time_source=data.time_source, baseline=baseline, cohort=cohort, moving=moving,
                                baseline_moving=baseline_moving, moving_centred=moving_centred, sizes=sizes,
-                               volume=volume_of(data))
+                               volume=is_volume(data))
     if model.empty:            # the window left nothing to compare: say why, as Distribution does, not "n = 0"
         render_message(fig, model.empty, gid="nw-moving-empty")
         return None
@@ -1335,7 +1335,7 @@ def _label(metric: str, channel: str | None, data=None, sizes=None) -> str:
     """*metric*'s axis label, naming what the shown wells' fluorescence was measured above (``background_compute``)
     and the size classes by the user's labels (*sizes*, a ``SizeClassRule``)."""
     return metric_label(metric, channel, list(getattr(data, "fluor_backgrounds", {}).values()), sizes,
-                        volume_of(data))
+                        is_volume(data))
 
 
 def page_wells(ctx) -> list[str]:

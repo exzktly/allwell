@@ -183,6 +183,24 @@ def test_a_2d_run_still_refuses_a_stack_of_labels(tmp_path):
         _read(well, ZSpec("max"))
 
 
+def test_track_field_refuses_a_volume_at_the_linking_until_it_is_built(tmp_path):
+    stacks = _read(wf.build_well(tmp_path, stack_planes=5, label_planes=5, label_extent=(1, 3)))
+    with pytest.raises(ValueError, match=r"_link_runs takes a \(T, Y, X\) stack; volume tracking is rows K2-K4"):
+        trk.track_field(stacks, wf.WELL_TIMEPOINTS, mode="greedy", model="general_2d", drift_correction=False)
+
+
+def test_the_step_records_a_volume_field_as_failed_with_that_sentence(tmp_path, monkeypatch):
+    import json
+
+    wf.install_stubs(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well", stack_planes=5, label_planes=5, label_extent=(1, 3))
+    code = trk.main(wf.argv(in_zip, out_zip, tmp_path / "tracks", "--z_handling", "volume"))
+    record = json.loads(next((tmp_path / "tracks").rglob("*record*.json")).read_text())
+    assert code == 0
+    assert {e["status"] for e in record["fields"].values()} == {"failed"}
+    assert all("volume tracking is rows K2-K4" in e["reason"] for e in record["fields"].values())
+
+
 # --- K2: centroids in three dimensions, drift in XY on the projected masks, Z never corrected -------------------------
 
 def _cube_and_cap() -> np.ndarray:
@@ -355,7 +373,7 @@ def test_the_record_says_drift_is_xy_only(tmp_path, monkeypatch):
     flat, _ = parameters(tmp_path / "flat")
     volume, fields = parameters(tmp_path / "volume", "--z_handling", "volume", stack_planes=5, label_planes=5)
     assert flat == ["y", "x"] and volume == ["y", "x"]
-    assert {e["status"] for e in fields.values()} == {"tracked"}      # the volume run is linked and recorded
+    assert {e["status"] for e in fields.values()} == {"failed"}       # the volume run is recorded (linking is a later row)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -428,6 +446,7 @@ def test_link_runs_crops_images_and_labels_to_the_same_window(monkeypatch):
         return trk._empty_edges()
 
     monkeypatch.setattr(trk, "linked", stub)
+    monkeypatch.setattr(trk, "_require_2d", lambda *a, **k: None)   # the refusal stays until the linker takes 4-D (K4)
     trk._link_runs(stacks, labels, images, [["T1", "T2"]], plan, trk.cell_centroids(labels), mode="greedy", model="m", device="cpu")
     assert len(seen) == 2
     assert np.array_equal(seen[0][0], images[..., 0:40]) and np.array_equal(seen[1][0], images[..., 24:64])

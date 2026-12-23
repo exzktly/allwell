@@ -72,15 +72,6 @@ def test_the_job_carries_the_forms_z_values(qtbot, monkeypatch):
     assert none["z"]["handling"] is None
     assert job_mod.z_spec_of(ranged) == ZSpec("best_focus", None, (2, 8), 2)
     json.dumps(ranged["z"])                                              # JSON-plain
-    volume = _job_of(qtbot, monkeypatch, {"z_handling": "volume", "z_plane_index": None, "z_range_index": None,
-                                          "z_step_every": None, "z_step_um": 2.0, "pixel_size_um": 0.65,
-                                          "z_volume_method": "linked"})
-    assert volume["z"] == {"handling": "volume", "plane_index": None, "range_index": None, "step_every": 1,
-                           "z_step_um": 2.0, "pixel_size_um": 0.65, "z_volume_method": "linked"}   # the plan's three inputs
-    blank = _job_of(qtbot, monkeypatch, {"z_handling": "volume", "z_plane_index": None, "z_range_index": None,
-                                         "z_step_every": None})
-    assert blank["z"]["z_step_um"] is None and blank["z"]["pixel_size_um"] is None     # blank: from the record
-    json.dumps(volume["z"])
 
 
 def _compute_recording(monkeypatch, job) -> list:
@@ -102,48 +93,6 @@ def test_compute_passes_a_zspec_and_an_old_job_runs(monkeypatch):
     (off,) = _compute_recording(monkeypatch, {"z": {"handling": None, "plane_index": None, "range_index": None,
                                                     "step_every": 1}})
     assert off["z_spec"] is None
-
-
-def _volume_job(tmp_path, **z) -> dict:
-    from pipeline.nanowell_run import NanowellSettings
-    from tests._nanowell_stack import write_stack_archive
-
-    write_stack_archive(tmp_path / "A01.zip", {"F0": np.zeros((5, 8, 8), dtype=np.float32)}, timepoint="0h", scratch=tmp_path)
-    z = {"handling": "volume", "plane_index": None, "range_index": None, "step_every": 1, "z_step_um": None,
-         "pixel_size_um": None, "z_volume_method": None, **z}
-    return {"zip": tmp_path / "A01.zip", "settings": NanowellSettings("100um"), "z": z}
-
-
-def test_compute_resolves_the_runs_volume_plan_from_the_forms_z_step(monkeypatch, tmp_path):
-    """The plan is the run's (``resolve_volume_plan``), from the card's entries; a blank Z step takes the run's fallback and
-    says the run's sentence."""
-    import pipeline.nanowell_preview as preview
-
-    seen: list = []
-    monkeypatch.setattr(preview, "preview_timepoint", lambda *a, **k: seen.append((a[3], k)) or "result")
-    base = {"well": "A01", "timepoint": "0h", "schema": "experiment_channel_well_fov_timepoint", "sep": "_",
-            "phase_token": "PHASE"}
-    job_mod.compute({**base, **_volume_job(tmp_path, z_step_um=2.0, pixel_size_um=0.5)})
-    settings, kwargs = seen[-1]
-    assert settings.volume_plan.volume_method == "3d"
-    assert (settings.volume_plan.scale.z_um, settings.volume_plan.scale.x_um) == (2.0, 0.5)
-    assert kwargs["plan_notes"] == []
-    job_mod.compute({**base, **_volume_job(tmp_path)})                       # nothing typed, no record: no Z step
-    settings, kwargs = seen[-1]
-    assert settings.volume_plan.volume_method == "linked"                    # the run's fallback
-    assert kwargs["plan_notes"] == ["Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."]
-    from pipeline import zstack_volume
-    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
-
-    engines: list = []
-    real = zstack_volume.resolve_volume_plan_with_notes
-    monkeypatch.setattr(zstack_volume, "resolve_volume_plan_with_notes",
-                        lambda args, folder: engines.append((args.segmentation_method, args.z_range_index)) or real(args, folder))
-    job_mod.compute({**base, **_volume_job(tmp_path, range_index=[1, 3])})
-    assert engines == [(NANOWELL_SEGMENTATION_METHOD, (1, 3))]               # the run's engine; the range as the spec holds it
-    job_mod.compute({**base, **_volume_job(tmp_path, handling="max")})       # any other handling has no plan
-    settings, kwargs = seen[-1]
-    assert settings.volume_plan is None and kwargs["plan_notes"] == []
 
 
 def test_the_preview_hands_locate_timepoint_only_two_d_images_equal_to_the_geometry_images(monkeypatch, tmp_path):
@@ -269,28 +218,3 @@ def test_the_controller_passes_the_datasets_own_handling_or_its_page_zero(tmp_pa
     from review.features.image_browser.playground import nanowell_compute as nc
 
     assert recorded[1] is nc.DATASET_READ_PAGE_0 and recorded[2] is None
-
-
-def test_a_footprint_outline_is_drawn_dashed_and_a_two_d_outline_whole(qtbot):
-    from analyze.nanowell_preview import render_crop
-
-    ring = np.zeros((20, 20), dtype=bool)
-    ring[4:16, 4:16] = True
-    ring[5:15, 5:15] = False
-    labels = np.zeros((20, 20), dtype=int)
-    labels[5:15, 5:15] = 1
-
-    def red(crop) -> np.ndarray:
-        image = render_crop(crop, size=20).toImage()                        # 20 px: one crop pixel to one drawn pixel
-        return np.array([[image.pixelColor(x, y).red() > 200 and image.pixelColor(x, y).green() < 60
-                          for x in range(20)] for y in range(20)])
-
-    base = {"rim": np.zeros((20, 20)), "labels": labels, "scale": (0.0, 1.0)}
-    dashed = red({**base, "outlines": ring})
-    from ui.dash_mask import look_only_dash_mask
-
-    keep = ring & look_only_dash_mask(*ring.shape)                          # the pixels the shared look-only rule selects
-    assert (ring & ~keep).any() and keep.any()                              # the fixture has dashes and gaps
-    assert np.array_equal(dashed, keep)                                     # exactly those, not merely some of the ring
-    whole = red(base)                                                       # no footprints: the labels' own edge, solid
-    assert whole.sum() > dashed.sum()

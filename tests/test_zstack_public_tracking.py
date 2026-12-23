@@ -1,7 +1,7 @@
 """Tracking on the public Fluo-N3DH-CHO sequence at the default Z handling, scored against the challenge's tracks (public-data lane, tracker row E6).
 
 ``Fluo-N3DH-CHO/01`` becomes the one field ``f0`` of well ``A01`` (its first timepoints), is run through the real
-``process_microscopy.py`` with ``--z_handling max --track greedy`` (the Trackastra ``general_2d`` model, the default; the volume case below asks for it too and is linked with ``ctc``),
+``process_microscopy.py`` with ``--z_handling max --track greedy`` (the Trackastra ``general_2d`` model, the default),
 and the links the run wrote (``tracks/A01_links.csv.gz``) are scored against ``01_GT/TRA`` by ``tests/_ctc_score.py``,
 which knows nothing of the app. Detection follows the challenge's TRA rule (a marker is matched to the run object covering more
 than half of its pixels); the centroid rule's recall is printed beside it, labelled as the looser rule. **The score is a measurement, not a pass mark**: the test prints detection recall, link
@@ -10,10 +10,11 @@ to count. Where a number goes is the tracker's (E6 row and section 4a).
 
 **The volume case** (tracker row K11) is the same run at ``--z_handling volume``, scored against the same truth in three
 dimensions: a marker is matched by the run object covering more than half of its *voxels*
-(``ctc.volume_detection_matches``) and the links are scored by the same ``ctc.link_scores``. It runs: a whole-volume run with tracking is linked with the ``ctc`` model whichever model is asked for (tracker
-row K4, ruling Q135; ``general_2d`` is 2-D only), so the test asks for ``general_2d`` as the 2-D case does, requires the ``ctc``
-weights, and asserts that the record names ``ctc`` as the model that linked and prints it. No pass mark exists for it: M6
-measured none, so the case prints its numbers and asserts only that the scorer ran. The centroid rule is a 2-D rule and is not reported for a volume.
+(``ctc.volume_detection_matches``) and the links are scored by the same ``ctc.link_scores``. It needs the linker on
+4-D input, which is row K4 and waits on measurement M6 (does Trackastra accept ``(T, Z, Y, X)``, with which model); until K4
+is built the command line refuses ``--z_handling volume`` with a tracking mode, and the case **skips with that refusal's
+sentence and names K4**. No pass mark exists for it either: M6 has not measured one, so the case prints its numbers and asserts only that the
+scorer ran. The centroid rule is a 2-D rule and is not reported for a volume.
 
 Tracking needs Trackastra, Torch and the model's weights, which the segmenting interpreter need not have (the step runs
 in its own interpreter, ``--track_python``, exactly as a remote host's bootstrapped tracking environment is passed to
@@ -40,6 +41,7 @@ import pytest
 import tifffile
 
 from pipeline import tracking as trk
+from pipeline.cli_args import Z_VOLUME_WITH_TRACKING, build_parser, z_options_from_args
 from tests import _ctc_score as ctc
 from tests._public_data import require
 from tests.test_zstack_public_cho import _Plate
@@ -67,9 +69,9 @@ def _tracking_python() -> str:
     raise AssertionError("unreachable")
 
 
-def _require_weights(model: str = MODEL) -> None:
+def _require_weights() -> None:
     try:
-        trk.weights_path(model)
+        trk.weights_path(MODEL)
     except trk.TrackingUnavailable as err:
         pytest.skip(str(err))
 
@@ -98,18 +100,39 @@ def _run_links(out: Path) -> tuple[set[tuple[tuple[int, int], tuple[int, int]]],
     return links, len(frame)
 
 
+class _Refused(Exception):
+    """What ``parser.error`` is replaced with here: the refusal's sentence."""
+
+
+def _refuse(message: str) -> None:
+    raise _Refused(message)
+
+
+def _require_volume_tracking() -> None:
+    """Skip, naming row K4, while the command line refuses a whole-volume run with tracking by exactly
+    ``pipeline.cli_args.Z_VOLUME_WITH_TRACKING``; any other refusal (a flag this test mistyped, a new rule) is re-raised."""
+    args = build_parser().parse_args(["--input_dir", "a", "--output_dir", "b", "--background", "sliding_disk",
+                                      "--z_handling", "volume", "--track", MODE])
+    try:
+        z_options_from_args(args, _refuse)
+    except _Refused as refusal:
+        if str(refusal) != Z_VOLUME_WITH_TRACKING:
+            raise
+        pytest.skip(f"row K4 (the linker on 4-D input, gated on measurement M6) is not built: {refusal}")
+
+
 def _measure(n: int, handling: str = HANDLING) -> dict:
     volume = handling == "volume"
+    if volume:
+        _require_volume_tracking()
     python = _tracking_python()
-    _require_weights(trk.model_for_volume(MODEL) if volume else MODEL)
+    _require_weights()
     plate = _Plate(tuple(range(n)), fields=("f0",))
     out = plate.run(plate.form("multipage"), "--z_handling", handling, "--track", MODE, "--track_model", MODEL,
                     "--track_python", python)
     record = json.loads((out / "tracks" / "A01_record.json").read_text())
     entry = record["fields"]["f0"]
     assert entry["status"] == "tracked", f"the run did not track: {entry['status']}: {entry['reason']}"
-    linked_with = record["provenance"]["model"]
-    assert linked_with == ("ctc" if volume else MODEL), f"the run linked with {linked_with}"    # a volume is linked with ctc (Q135)
     tracks, markers = _truth(n)
     labels = _run_labels(out, n)
     match = ctc.volume_detection_matches if volume else ctc.detection_matches
@@ -121,7 +144,7 @@ def _measure(n: int, handling: str = HANDLING) -> dict:
     matched = sum(len(m) for m in matches.values())
     centroid_matched = None if volume else sum(len(m) for m in centroid.values())
     result = {
-        "timepoints": n, "segmentation": SEGMENTATION, "handling": handling, "mode": MODE, "model": linked_with,
+        "timepoints": n, "segmentation": SEGMENTATION, "handling": handling, "mode": MODE, "model": MODEL,
         "trackastra_version": record["provenance"]["trackastra_version"], "weights_hash": record["provenance"]["weights_hash"],
         "run_cells": n_run_cells, "run_cells_per_frame_median": float(np.median([len(np.unique(labels[t])) - 1 for t in range(n)])),
         "truth_markers": truth_cells, "markers_matched": matched, "detection_recall": matched / truth_cells,
@@ -129,7 +152,7 @@ def _measure(n: int, handling: str = HANDLING) -> dict:
         "detection_recall_centroid_rule": None if volume else centroid_matched / truth_cells,
         **scores, "scored_timepoints": sorted(matches),
     }
-    print(f"\nE6 CHO 01 tracking, first {n} timepoints ({SEGMENTATION}, --z_handling {handling}, --track {MODE}, {linked_with}, "
+    print(f"\nE6 CHO 01 tracking, first {n} timepoints ({SEGMENTATION}, --z_handling {handling}, --track {MODE}, {MODEL}, "
           f"Trackastra {result['trackastra_version']}; link precision is measured only between uniquely matched cells):")
     unit = "voxels" if volume else "pixels"
     print(f"  detection recall, challenge TRA rule (> half of the marker's {unit}): {matched}/{truth_cells} = {result['detection_recall']:.3f}")

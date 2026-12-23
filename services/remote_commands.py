@@ -363,7 +363,7 @@ def _compose_driver_cmd(
     env_selector: EnvSelector = DEFAULT_ENV_SELECTOR,
     scratch_dir: str = "",
     queue_wait_s: int = 0,
-    track: bool | str = False,
+    track: bool = False,
 ) -> str:
     """The login-shell command that puts :func:`_batch_driver_snippet` on a node.
 
@@ -422,7 +422,7 @@ def _compose_remote_cmd(
     upload_heartbeat: str = "",
     scratch_dir: str = "",
     queue_wait_s: int = 0,
-    track: bool | str = False,
+    track: bool = False,
 ) -> str:
     """Build the bash command string ssh runs on the remote login node.
 
@@ -539,7 +539,7 @@ def _compose_reservation_cmd(
     return _launch(launcher.strip(), inner, remote_pidfile, queue_wait_s=queue_wait_s)
 
 
-def _handover_prefix(env_selector: EnvSelector, scratch_dir: str, track: bool | str = False) -> str:
+def _handover_prefix(env_selector: EnvSelector, scratch_dir: str, track: bool = False) -> str:
     """What every command file starts with: conda, the environment check, the scratch export."""
     return (f"{_CONDA_ACTIVATE_SNIPPET}; "
             f"{_conda_env_guard(env_selector, track=track)}; "
@@ -553,7 +553,7 @@ def _handover_job_body(
     upload_sentinel: str = "",
     upload_heartbeat: str = "",
     scratch_dir: str = "",
-    track: bool | str = False,
+    track: bool = False,
 ) -> str:
     """A single-shot run's command file: the tail of :func:`_compose_remote_cmd`'s scheduled shape.
 
@@ -574,7 +574,7 @@ def _handover_driver_body(
     *,
     env_selector: EnvSelector = DEFAULT_ENV_SELECTOR,
     scratch_dir: str = "",
-    track: bool | str = False,
+    track: bool = False,
 ) -> str:
     """A batched run's command file: :func:`_batch_driver_snippet` behind the same prefix."""
     return (f"{_handover_prefix(env_selector, scratch_dir, track)}"

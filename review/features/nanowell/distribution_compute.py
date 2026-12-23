@@ -26,9 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from review.domain.qc_params import SIZE_UNITS
 from review.features.nanowell import background_compute, moving_compute, size_class_compute
-from review.features.nanowell.collect import VOLUME_COLUMN, is_volume, volume_of  # noqa: F401  (the page's one predicate)
 from review.features.nanowell.decorate_compute import Decoration, band_spans, order_groups, sub_band_spans
 from review.features.nanowell.series_compute import NO_BASELINE_TIMEPOINT, NO_VOLUME, exclusion_reason
 from review.features.nanowell.summary_compute import (LOG_METRICS, group_summary, names_its_hours, timepoint_phrase,
@@ -55,24 +53,26 @@ METRICS = {
     # The mean volume of a nanowell's cells: measured only by a whole-volume run, so it is offered only on one
     # (:func:`available_metrics`).
     "volume": ("Cell volume (mean per cell)", False),
-    "volume_fc": ("Cell volume fold change", False),
 }
 #: The metrics only a whole-volume run measures: left out of the Metric list of every other dataset.
-VOLUME_ONLY = frozenset({"volume", "volume_fc"})
+VOLUME_ONLY = frozenset({"volume"})
 #: What a whole-volume run's measures are of, which the 2-D wording does not say: the cell fluorescence is a mean over a
 #: cell's voxels, the nanowell fluorescence a total over the volume, the confluence is read on the locating plane
-#: (``pipeline.nanowell_measure``), and the volume is in µm³ (voxels where the voxel's size is unknown: ``{unit}`` is filled from
-#: ``qc_params.SIZE_UNITS`` by :func:`metric_name`). Written once, here.
+#: (``pipeline.nanowell_measure``), and the volume is in µm³. Written once, here.
 VOLUME_LABELS = {
     "brightness": "Cell fluorescence (mean per cell, over its volume)",
     "signal": "Nanowell fluorescence (total over the volume)",
     "c": "Confluence (on the locating plane)",
-    "volume": "Cell volume (mean per cell, {unit})",
-    "volume_fc": "Cell volume fold change",
+    "volume": "Cell volume (mean per cell, µm³)",
 }
 
 
-def offered_metrics(volume: bool | str) -> tuple[str, ...]:
+def is_volume(data) -> bool:
+    """Whether *data* (``collect.NanowellData``, or ``None`` before a dataset is loaded) is a whole-volume run's."""
+    return bool(getattr(data, "is_volume", False))
+
+
+def offered_metrics(volume: bool) -> tuple[str, ...]:
     """The keys of :data:`METRICS` a dataset offers, in the page's order: every one but those only a whole-volume run
     measures (:data:`VOLUME_ONLY`), unless *volume*."""
     return tuple(key for key in METRICS if volume or key not in VOLUME_ONLY)
@@ -84,17 +84,13 @@ def available_metrics(data) -> tuple[str, ...]:
     return offered_metrics(is_volume(data))
 
 
-def metric_name(metric: str, volume: bool | str = False) -> str:
+def metric_name(metric: str, volume: bool = False) -> str:
     """*metric*'s label with no channel or background: :data:`VOLUME_LABELS`' wording on a whole-volume dataset where it
-    has one, else :data:`METRICS`'. *volume* is ``False`` for a dataset that is not a whole-volume run's, and for one
-    that is ``True`` or the column its cells' volume is read from (``collect.volume_of``), whose unit the volume label
-    names (``qc_params.SIZE_UNITS``; µm³ for ``True``)."""
-    if not (volume and metric in VOLUME_LABELS):
-        return METRICS[metric][0]
-    return VOLUME_LABELS[metric].format(unit=SIZE_UNITS[volume if isinstance(volume, str) else VOLUME_COLUMN])
+    has one, else :data:`METRICS`'."""
+    return VOLUME_LABELS[metric] if volume and metric in VOLUME_LABELS else METRICS[metric][0]
 
 
-def metric_label(metric: str, channel: str | None = None, modes=(), sizes=None, volume: bool | str = False) -> str:
+def metric_label(metric: str, channel: str | None = None, modes=(), sizes=None, volume: bool = False) -> str:
     """*metric*'s axis label for wells whose fluorescence was measured under *modes* (``background_compute``, one per
     well): a fluorescence metric names what its background was — "Cell fluorescence (mean per cell, empty-well
     background subtracted) · GFP" — and a channel metric names its channel. *sizes* (Cell Gating's
@@ -110,7 +106,7 @@ def metric_label(metric: str, channel: str | None = None, modes=(), sizes=None, 
     return label + (f" · {channel}" if needs and channel else "")
 
 
-def metric_labels(sizes=None, volume: bool | str = False) -> dict:
+def metric_labels(sizes=None, volume: bool = False) -> dict:
     """``metric -> label``, in the page's order — for a caller outside this feature (Batch Export) that reaches
     it through a lazy proxy, which can only call. *sizes* names the size classes (:func:`metric_label`); *volume* is
     a whole-volume dataset's, whose list holds the volume metric and the wording of :data:`VOLUME_LABELS`."""
@@ -122,7 +118,7 @@ def metric_labels(sizes=None, volume: bool | str = False) -> dict:
 PER_NANOWELL = frozenset({"growth_rate", "occupancy_class"})
 #: Metrics that depend on the baseline (the Baseline control is greyed for the others).
 BASELINE_METRICS = frozenset({"count_fc", "log2_count_fc", "confluence_fc", "brightness_fc", "signal_fc",
-                              "volume_fc", "occupancy_class", *size_class_compute.FC_COLUMNS})
+                              "occupancy_class", *size_class_compute.FC_COLUMNS})
 _OCCUPANCY_VALUE = {"0": 0.0, "1": 1.0, "2": 2.0, "3+": 3.0}
 #: Metrics whose values are whole numbers by definition, packed into bands (U1). Decided by the metric, not by
 #: the values: a fold change on one timepoint is all 1.0 and is still a continuous quantity.
@@ -387,7 +383,7 @@ def distribution_model(metrics: pd.DataFrame, metric: str, *, channels=(), chann
                        cohort: bool = False, responding_above: float | None = None,
                        moving: int = 0, baseline_moving: int = 0, moving_centred: bool = False,
                        backgrounds: dict | None = None,
-                       decoration: Decoration | None = None, sizes=None, volume: bool | str = False) -> DistributionModel:
+                       decoration: Decoration | None = None, sizes=None, volume: bool = False) -> DistributionModel:
     """The Distribution view for *groups* (``name -> wells``, as ``controller.replicate_groups`` gives).
 
     A group of one well is that well; a group of several is a replicate set. Only the wells named in

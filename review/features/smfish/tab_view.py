@@ -37,7 +37,6 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
-from ui.dash_mask import LOOK_ONLY_LINESTYLE
 from review.features.smfish import controls
 from review.features.smfish.controls import selected as _selected
 from review.data.image_resolver import resolve_ref_by_fov_tp
@@ -958,7 +957,7 @@ def _smfish_redraw(ctx) -> None:
         # Look-only (§6.4 rule 3): the outlines belong to the measured image, so they are drawn dashed (a pattern, not a
         # colour) whatever the overlay switch says, and no spot is drawn.
         ctx.runtime.smfish.ax_img.contour(
-            bnd.astype(np.uint8), levels=[0.5], colors="red", linewidths=0.5, linestyles=LOOK_ONLY_LINESTYLE
+            bnd.astype(np.uint8), levels=[0.5], colors="red", linewidths=0.5, linestyles="dashed"
         )
     elif ctx.state.smfish.show_overlays:
         ctx.runtime.smfish.ax_img.contour(

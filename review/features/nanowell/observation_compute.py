@@ -24,11 +24,11 @@ import pandas as pd
 
 from review.domain.observation import NANOWELLS, ObservationMetric, ObservationTable
 from review.features.nanowell.collect import (
-    NanowellSchemeError, load_nanowell_data, site_backgrounds, site_channels, site_volume_column,
+    NanowellSchemeError, load_nanowell_data, site_backgrounds, site_channels, site_is_volume,
 )
 from review.features.nanowell import subset_compute as ss
 from review.features.nanowell.controller import gate_tally, gate_version, page_subset, size_rule, sync_focus_rule
-from review.features.nanowell.distribution_compute import METRICS, metric_label, offered_metrics, volume_of
+from review.features.nanowell.distribution_compute import METRICS, is_volume, metric_label, offered_metrics
 from review.features.nanowell import size_class_compute
 from review.features.nanowell.series_compute import baseline_text, exclusion_reason, metric_kinds, site_metrics
 from review.features.nanowell.summary_compute import well_statistic
@@ -98,7 +98,7 @@ def nanowell_metric_specs(ctx, wells) -> tuple[ObservationMetric, ...] | None:
     channels = site_channels(Path(data_dir), wells)
     return None if channels is None else _metric_specs(channels,
                                                         list(site_backgrounds(Path(data_dir), wells).values()),
-                                                        size_rule(ctx), site_volume_column(data_dir))
+                                                        size_rule(ctx), site_is_volume(data_dir))
 
 
 def _page_scope_key(ctx, st) -> tuple:
@@ -182,7 +182,7 @@ def nanowell_observations(ctx, wells, baseline: str | None = None, *,
     if not len(data.sites):
         table = ObservationTable(NANOWELLS, pd.DataFrame(columns=["well", "timepoint", "nw_q", "nw_r", "state"]),
                                  _metric_specs(data.channels, list(data.fluor_backgrounds.values()), size_rule(ctx),
-                                              volume_of(data)))
+                                              is_volume(data)))
     else:
         sizes = size_rule(ctx)
         metrics = site_metrics(data, baseline, gate_tally(ctx, data, scatter_gates=scatter_gates, sizes=sizes), focus)
@@ -203,7 +203,7 @@ def nanowell_observations(ctx, wells, baseline: str | None = None, *,
         from review.domain.nanowell_rim_focus import note as focus_note
 
         table = ObservationTable(NANOWELLS, frame,
-                                 _metric_specs(channels, list(data.fluor_backgrounds.values()), sizes, volume_of(data)),
+                                 _metric_specs(channels, list(data.fluor_backgrounds.values()), sizes, is_volume(data)),
                                  why_missing,
                                  notes=tuple(filter(None, [focus_note(metrics, focus), *scope_notes])),
                                  fixed_cohort=bool(page_scope and st.cohort),

@@ -349,7 +349,7 @@ def test_a_run_that_does_not_track_sends_no_interpreter_and_no_note(remote_home,
     assert "track_python" not in r.stdout and "note: tracking" not in r.stdout
 
 
-@pytest.mark.parametrize("tracked", [True, "volume", False])
+@pytest.mark.parametrize("tracked", [True, False])
 def test_the_batched_driver_is_composed_for_a_tracked_run_by_the_real_runner(
         tracked, tmp_path, monkeypatch, stop_fetchers):
     """`_start_driver` with the real `RemoteRunner._build_remote_argv`: nothing here sets `track_requested`
@@ -364,19 +364,15 @@ def test_the_batched_driver_is_composed_for_a_tracked_run_by_the_real_runner(
     runner._cache, runner._run = stub._cache, stub._run
     runner._claim_run_dirs = lambda *a, **k: ""
     p._runner = runner
-    p._pipeline_argv = [*_BASE, *(["--z_handling", "volume"] if tracked == "volume" else []),
-                        *(["--track", "greedy"] if tracked else [])]
+    p._pipeline_argv = [*_BASE, *(["--track", "greedy"] if tracked else [])]
     written: list[str] = []
     monkeypatch.setattr("services.remote_process.write_launch_script",
                         lambda host, pidfile, script: written.append(script) or "/r/run-test/launch.sh")
     monkeypatch.setattr("subprocess.Popen", lambda argv, **kw: proc)
     assert runner.track_requested is False
     p._start_driver(1)
-    assert runner.track_requested == tracked and type(runner.track_requested) is type(tracked)
+    assert runner.track_requested is tracked
     [script] = written
-    assert ("export AW_TRACK_PY" in script) is bool(tracked)
-    assert (AW_TRACK_PY_ARG in script) is bool(tracked)
-    assert ("track_python" in script) is bool(tracked)
-    # a whole-volume run asks the host for the self-test's 3-D case; any other tracked run does not
-    assert ('aw_track_env_ready "$_aw_tp" volume;' in script) is (tracked == "volume")
-    assert ('aw_track_env_ready "$_aw_tp" "";' in script) is (tracked is True)
+    assert ("export AW_TRACK_PY" in script) is tracked
+    assert (AW_TRACK_PY_ARG in script) is tracked
+    assert ("track_python" in script) is tracked

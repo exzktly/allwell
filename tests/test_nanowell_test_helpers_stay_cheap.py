@@ -13,11 +13,6 @@ The reference painter below is the whole-tile one, kept as the oracle.
 The timing bounds are far from the measured figures in both directions (painting: 0.03 s measured, 1 s allowed,
 ~6.6 s before; a remembered render: ~2 ms measured, 0.3 s allowed, ~1.2 s before), so a loaded runner does not flake
 them and a regression cannot slip under them.
-
-The stack renderer (``tests/_nanowell_stack.py``, tracker row M11) is held the same way: its cost is one Gaussian
-filter per plane per tile (a 2 x 2 well of five planes under M11's model: ~0.25 s measured, 2.5 s allowed), and its
-focus plane is the rendered tile itself, byte for byte, so a stack test's "the focus plane" is the image the plate
-was rendered as.
 """
 
 from __future__ import annotations
@@ -29,10 +24,6 @@ import numpy as np
 
 from tests import _nanowell_synth as synth
 from tests._nanowell_run_fixture import PX, build_well, paint_cell
-from tests._nanowell_stack import stack_tiles
-
-#: Tracker row M11's stack model at its stated values (``stack_tiles``' spec), noise off unless a test turns it on.
-M11_MODEL = dict(sigma_px_per_plane=1.5, contrast_per_plane=0.15, invert_beyond=3)
 
 
 def _paint_by_whole_tile(rendered, site_um, *, dx_um=0.0, dy_um=0.0, radius_px=4.0, amount=0.35):
@@ -121,33 +112,3 @@ def test_an_argument_the_cache_cannot_key_on_is_rendered_not_remembered():
     assert synth._plain([1, 2.5, "hex", None, (0.0, 1.0), [(1, 2)]])
     assert not synth._plain([np.zeros(3)])
     assert not synth._plain([(np.float64(1.0), np.zeros(2))])
-
-
-def test_stack_tiles_is_cheap():
-    rendered, _ = build_well(seed=5)
-    started = time.perf_counter()
-    stacks = stack_tiles(rendered, planes=5, focus_plane=2, noise=0.01, **M11_MODEL)
-    took = time.perf_counter() - started
-    assert {name: stack.shape for name, stack in stacks.items()} == {
-        name: (5, *image.shape) for name, image in rendered.images.items()}
-    assert took < 2.5, (f"stacking {len(stacks)} tiles of 5 planes took {took:.2f} s against ~0.25 s measured: "
-                        "stack_tiles is doing more than one Gaussian filter per plane per tile")
-
-
-def test_stack_tiles_focus_plane_is_the_rendered_tile():
-    """Plane *focus* of every tile is its rendered image exactly when noise is 0, each tile on its own plane; every
-    other plane differs from it, so a test that reads "the focus plane" cannot be handed a neighbour."""
-    rendered, _ = build_well(seed=5)
-    focus = {name: n % 5 for n, name in enumerate(rendered.images)}
-    for options in ({}, M11_MODEL, {**M11_MODEL, "drift_px_per_plane": (0.3, 0.0)}):
-        stacks = stack_tiles(rendered, planes=5, focus_plane=focus, **options)
-        for name, image in rendered.images.items():
-            assert np.array_equal(stacks[name][focus[name]], image), (name, options)
-            others = [z for z in range(5) if z != focus[name]]
-            assert all(not np.allclose(stacks[name][z], image, atol=1e-3) for z in others), (name, options)
-    # Noise is on every plane, the focus plane included, and seeded: the same seed gives the same stacks.
-    noisy = stack_tiles(rendered, planes=5, focus_plane=focus, noise=0.01, seed=3, **M11_MODEL)
-    again = stack_tiles(rendered, planes=5, focus_plane=focus, noise=0.01, seed=3, **M11_MODEL)
-    name = next(iter(rendered.images))
-    assert not np.array_equal(noisy[name][focus[name]], rendered.images[name])
-    assert all(np.array_equal(noisy[n], again[n]) for n in noisy)

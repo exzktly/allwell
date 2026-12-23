@@ -19,7 +19,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import options, row_check, row_choice, row_text
-from util.track_models import MODEL_LABELS, MODELS
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
@@ -31,7 +30,10 @@ TRACK_MODES = (
     ("ilp", "Optimised (ILP)"),
 )
 #: The models, as ``(value of --track_model, label)``: the first is the default.
-TRACK_MODELS = tuple((model, MODEL_LABELS[model]) for model in MODELS)
+TRACK_MODELS = (
+    ("general_2d", "General 2D"),
+    ("ctc", "Cell Tracking Challenge"),
+)
 
 NO_REMOTE = "Tracking runs on a remote host"
 NANOWELL = "Nanowell runs are not tracked"

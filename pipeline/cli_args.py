@@ -770,6 +770,10 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+#: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
+#: Analyze card (the rows that build those paths delete them).
+Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
+Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
 
 #: The flags only a whole-volume run reads.
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
@@ -848,8 +852,13 @@ def _refuse_volume_flags(args, error) -> None:
 
 
 def _check_volume(args, error) -> None:
-    """The refusals of ``--z_handling volume``: a method the engine lacks, a scale that is not a length."""
+    """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
+    that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
+    if args.nanowell_format is not None:
+        error(Z_VOLUME_WITH_NANOWELL)
+    if args.track is not None:
+        error(Z_VOLUME_WITH_TRACKING)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")
@@ -940,9 +949,7 @@ def nanowell_options_from_args(args, error) -> dict | None:
     if not (-45.0 <= args.nanowell_square_edge_deg <= 45.0):
         error("--nanowell_square_edge_deg must be within -45 and 45 degrees (a square repeats every 90).")
     args.nuclear_token = str(args.phase_token).strip()
-    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
-
-    args.segmentation_method = NANOWELL_SEGMENTATION_METHOD
+    args.segmentation_method = "cellpose_labelfree"      # no StarDist model is built for a run that never calls it
     options = {"plate_format": args.nanowell_format, "cell_diameter_um": float(args.nanowell_cell_diameter_um),
                "margin_um": None if args.nanowell_margin_um is None else float(args.nanowell_margin_um),
                "square_edge_deg": float(args.nanowell_square_edge_deg),

@@ -1777,7 +1777,6 @@ def test_required_files_list_is_what_we_promised():
         "util/acquisition_record.py",
         # The words of a plane count, a plane list and a stride (the converters' logs and the record share them).
         "util/z_words.py",
-        "util/track_models.py",
         "util/nanowell_address.py",
         "util/nanowell_anchors.py",
         # One os.scandir in place of a stat per directory entry; client-side

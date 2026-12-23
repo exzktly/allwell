@@ -15,7 +15,7 @@ draws those cells as dots and says why (``renderer._cells_clause``).
 **In a whole-volume run an outline is a footprint.** A cell there is a 3-D object, and the run keeps one outline of it:
 the pixels any of its planes covers (``pipeline.nanowell_outlines.encode_footprint_outlines``), not its slice on each
 plane. So the page draws that outline, dashed and with a caption saying so (:data:`FOOTPRINT_CAPTION`), on every plane it
-shows — a solid outline would claim the cell is that shape on the plane in view (``collect.is_volume``: ``image_compute.Crop.footprint`` carries it to the renderers, which draw ``ui.dash_mask.LOOK_ONLY_LINESTYLE``). Qt-free.
+shows — a solid outline would claim the cell is that shape on the plane in view (:func:`is_footprint`). Qt-free.
 """
 
 from __future__ import annotations
@@ -34,8 +34,17 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("review")
 
-#: What a set of crops' caption says of its outlines when they are footprints (``collect.is_volume``).
+#: What a set of crops' caption says of its outlines when they are footprints (:func:`is_footprint`).
 FOOTPRINT_CAPTION = "outlines are each cell's footprint over its planes"
+#: The dash pattern a footprint is drawn in, as a matplotlib ``linestyle`` (offset, on-off lengths in line widths).
+FOOTPRINT_DASHES = (0, (3.0, 2.0))
+
+
+def is_footprint(data) -> bool:
+    """Whether the outlines of *data*'s cells (``collect.NanowellData``) are footprints: true of a whole-volume run, whose
+    one stored outline per cell is the projection of the 3-D cell over its planes (``NanowellData.is_volume``). The crops
+    carry it (``image_compute.Crop.footprint``) so the renderers draw the outline dashed on every plane."""
+    return bool(getattr(data, "is_volume", False))
 
 
 def well_outlines(data, well: str) -> Outlines | None:

@@ -69,9 +69,8 @@ METRIC_KEYS = ("n", "c", "brightness", "signal", "count_fc", "log2_count_fc", "c
                "size_1", "size_2", "size_unclassified", "size_ratio", "size_1_share",
                # and their fold changes over the Baseline (``size_class_compute.FC_COLUMNS``).
                "size_1_fc", "size_2_fc", "size_ratio_fc",
-               # and a whole-volume run's mean cell volume and its fold change over the Baseline
-               # (``distribution_compute.available_metrics`` offers them there only).
-               "volume", "volume_fc")
+               # and a whole-volume run's mean cell volume (``distribution_compute.available_metrics`` offers it there only).
+               "volume")
 
 #: How many nanowells each of the Extremes view's blocks shows by default, and the most it can show: a figure of two
 #: dozen rows of crops is already small on a laptop screen.

@@ -131,35 +131,17 @@ def runs_tracking(argv) -> bool:
     return any(str(a) == "--track" or str(a).startswith("--track=") for a in argv)
 
 
-#: What a run's ``track`` says besides ``True``: it tracks a whole volume, so its host needs the self-test's 3-D case too.
-TRACK_VOLUME = "volume"
-
-
-def tracking_need(argv) -> bool | str:
-    """``False`` for a run that does not track, :data:`TRACK_VOLUME` for one that tracks a ``--z_handling volume`` run, ``True``
-    for any other tracked run: the value the launch guard's ``track`` takes."""
-    if not runs_tracking(argv):
-        return False
-    return TRACK_VOLUME if _flag_value(argv, "--z_handling") == "volume" else True
-
-
-def _flag_value(argv, flag: str) -> str | None:
-    """The value of ``--flag value`` or ``--flag=value`` in *argv* (the first one), or ``None`` when absent or valueless."""
-    words = [str(a) for a in argv]
-    for i, word in enumerate(words):
-        if word == flag:
-            return words[i + 1] if i + 1 < len(words) else None
-        if word.startswith(flag + "="):
-            return word.split("=", 1)[1]
-    return None
-
-
 def runs_cellpose(argv) -> bool:
     """Whether a pipeline argv segments with Cellpose: a nanowell run (its count is Cellpose's), or a Cellpose method."""
-    words = [str(a) for a in argv]
-    if "--nanowell_format" in words or any(a.startswith("--nanowell_format=") for a in words):
+    argv = [str(a) for a in argv]
+    if "--nanowell_format" in argv or any(a.startswith("--nanowell_format=") for a in argv):
         return True
-    return _flag_value(words, "--segmentation_method") in _CELLPOSE_METHODS
+    for i, arg in enumerate(argv):
+        if arg == "--segmentation_method" and i + 1 < len(argv):
+            return argv[i + 1] in _CELLPOSE_METHODS
+        if arg.startswith("--segmentation_method="):
+            return arg.split("=", 1)[1] in _CELLPOSE_METHODS
+    return False
 
 
 def describe_env(selector: EnvSelector) -> str:
@@ -202,8 +184,6 @@ TRACKING_IMPORTS: tuple[str, ...] = ("trackastra", "motile", "geff")
 TRACK_SELFTEST_MARKER = ".allwell_track_selftest"
 #: The distributions whose installed versions the marker must name, and match, for the env to be ready.
 TRACK_MARKER_DISTS: tuple[str, ...] = ("trackastra", "motile", "torch")
-#: The self-test's 3-D case (``pipeline.tracking.SELFTEST_VOLUME_MODE``), which a host must have passed to track a whole volume.
-TRACK_VOLUME_SELFTEST_MODE = "volume"
 
 #: Imports each module named on its command line, in order, and on the first
 #: that fails prints ``module: ExceptionType: message`` and exits 1. Importing,
@@ -305,11 +285,7 @@ _TRACK_MARKER_PY = (
     "except BaseException:\n"
     "    print('no self-test marker')\n"
     "    sys.exit(1)\n"
-    "for w in [a[1:] for a in sys.argv[3:] if a.startswith('=')]:\n"
-    "    if rec.get(w) != 'ok':\n"
-    "        print('the tracking self-test has no 3-D case; run Bootstrap')\n"
-    "        sys.exit(1)\n"
-    "for d in [a for a in sys.argv[3:] if not a.startswith('=')]:\n"
+    "for d in sys.argv[3:]:\n"
     "    try:\n"
     "        v = m.version(d)\n"
     "    except m.PackageNotFoundError:\n"
@@ -327,8 +303,7 @@ _TRACK_MARKER_PY = (
 TRACK_ENV_SHELL_HELPERS = r"""
 aw_track_env_ready() {
     # Ready for cell tracking: ready for a Cellpose run, no live or failed tracking install (the pip_tracking markers)
-    # and its imports present, and a self-test that passed on the versions that are installed now. A second argument
-    # "volume" (a run that tracks a whole volume) also needs the self-test's 3-D case in the marker.
+    # and its imports present, and a self-test that passed on the versions that are installed now.
     aw_cellpose_env_ready "$1" || return 1
     aw_env_ready "$1" pip_tracking __TRACKING_IMPORTS__ || return 1
     _aw_why="$("$1/bin/python" -c "__TRACK_MARKER_PY__" \
@@ -337,25 +312,15 @@ aw_track_env_ready() {
         AW_NOT_READY="the tracking self-test has not passed for what is installed (${_aw_why:-no answer})"
         return 1
     fi
-    if [ "$2" = "__TRACK_VOLUME__" ]; then
-        _aw_why="$("$1/bin/python" -c "__TRACK_MARKER_PY__" \
-            "$1/__TRACK_MARKER__" modes =__TRACK_VOLUME_MODE__ 2>/dev/null)"
-        if [ $? -ne 0 ]; then
-            AW_NOT_READY="${_aw_why:-the tracking self-test has no 3-D case; run Bootstrap}"
-            return 1
-        fi
-    fi
     return 0
 }
 """.replace("__TRACKING_IMPORTS__", " ".join(TRACKING_IMPORTS)) \
     .replace("__TRACK_MARKER_PY__", _TRACK_MARKER_PY) \
     .replace("__TRACK_MARKER_DISTS__", " ".join(TRACK_MARKER_DISTS)) \
-    .replace("__TRACK_VOLUME_MODE__", TRACK_VOLUME_SELFTEST_MODE) \
-    .replace("__TRACK_VOLUME__", TRACK_VOLUME) \
     .replace("__TRACK_MARKER__", TRACK_SELFTEST_MARKER)
 
 
-def _conda_env_guard(selector: EnvSelector, *, track: bool | str = False) -> str:
+def _conda_env_guard(selector: EnvSelector, *, track: bool = False) -> str:
     """Bash that aborts with an actionable message if *selector* has no usable env.
 
     Without this the run reaches ``conda run`` and dies on conda's own
@@ -382,8 +347,7 @@ def _conda_env_guard(selector: EnvSelector, *, track: bool | str = False) -> str
     node is where the env has to exist, and it is not always the login node's
     filesystem.
 
-    With *track* (``True``, or :data:`TRACK_VOLUME` for a run that tracks a whole volume, whose host must also have
-    passed the self-test's 3-D case) the guard ends by resolving the interpreter the tracking step runs under (:func:`_track_resolve`),
+    With *track* the guard ends by resolving the interpreter the tracking step runs under (:data:`_TRACK_RESOLVE`),
     for every kind of selector: ``AW_TRACK_PY`` is the Cellpose environment's python when that environment is ready
     for tracking, and empty when it is not, with a note. It never sets the guard's own failure and never exits: an
     environment that cannot track leaves the well measured, and the launcher marks it not tracked.
@@ -485,27 +449,22 @@ def _conda_env_guard(selector: EnvSelector, *, track: bool | str = False) -> str
         f'echo "[remote] ERROR: {what} on $(hostname) is not ready to run the pipeline: $AW_NOT_READY." >&2; '
         f'echo "[remote] {ready_fix}" >&2; '
         f'exit 127; '
-        f'fi' + (f'\n{TRACK_ENV_SHELL_HELPERS}{_track_resolve(track)}' if track else '')
+        f'fi' + (f'\n{TRACK_ENV_SHELL_HELPERS}{_TRACK_RESOLVE}' if track else '')
     )
 
 
 #: What a run that tracks adds to the end of the launch guard (``track=True``): the interpreter the tracking step runs
 #: under, or none. It uses double quotes freely: every caller either runs the guard as it is or hands the whole script
 #: to ``shlex.quote`` or ``pack_for_login_shell``, so no quote in it is ever read by an enclosing string.
-_TRACK_RESOLVE_TEMPLATE = (
+_TRACK_RESOLVE = (
     'AW_TRACK_PY=""\n'
     '_aw_tp="$(aw_env_prefix __CELLPOSE_ENV__)"\n'
-    'if aw_track_env_ready "$_aw_tp" __TRACK_NEED__; then AW_TRACK_PY="$_aw_tp/bin/python"\n'
+    'if aw_track_env_ready "$_aw_tp"; then AW_TRACK_PY="$_aw_tp/bin/python"\n'
     'else echo "[remote] note: tracking is not available on $(hostname): wells will be measured and not tracked '
     '($AW_NOT_READY). Run Analyze, Remotes, Bootstrap."\n'
     'fi\n'
     'export AW_TRACK_PY'
 ).replace("__CELLPOSE_ENV__", CELLPOSE_CONDA_ENV)
-
-
-def _track_resolve(track: bool | str) -> str:
-    """:data:`_TRACK_RESOLVE_TEMPLATE` for *track*: a whole-volume run's readiness check also asks for the 3-D case."""
-    return _TRACK_RESOLVE_TEMPLATE.replace("__TRACK_NEED__", TRACK_VOLUME if track == TRACK_VOLUME else '""')
 
 
 def _bootstrap_ready_fix(env: str) -> str:

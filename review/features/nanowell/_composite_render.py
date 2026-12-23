@@ -19,10 +19,9 @@ import numpy as np
 from matplotlib.patches import Rectangle, RegularPolygon
 
 from review.core.figure_fit import mark_cell_value
-from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION
+from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION, FOOTPRINT_DASHES
 from review.features.nanowell.renderer import CELL_DOT_PT2, _ink, _inks, crop_scale
 from ui import theme
-from ui.dash_mask import LOOK_ONLY_LINESTYLE
 
 #: Half of a tile's side, in pitch units: tiles are 0.92 across, so a gap shows between neighbours.
 TILE = 0.46
@@ -154,7 +153,7 @@ def _draw_panel(ax, comp, crops: dict, timepoint: str, scale, missing: Counter, 
                                    facecolor=colour, gid="nw-composite-well"))
     if outlines:
         # The rim colour under the fill colour, so an outline reads on a bright cell and a dark floor alike.
-        dashes = {"linestyles": LOOK_ONLY_LINESTYLE} if cells is not None and cells["footprint"] else {}
+        dashes = {"linestyles": FOOTPRINT_DASHES} if cells is not None and cells["footprint"] else {}
         ax.add_collection(LineCollection(outlines, colors=CELL_EDGE_COLOUR, linewidths=1.2, zorder=5,
                                          gid="nw-composite-outlines-rim", **dashes))
         ax.add_collection(LineCollection(outlines, colors=CELL_COLOUR, linewidths=0.6, zorder=5,

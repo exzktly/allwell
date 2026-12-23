@@ -296,6 +296,10 @@ class RunSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    sample_settings: bool = Field(
+        default=False, description="Only for a dataset start_sample made or list_samples names: use the settings All-Well suggests "
+                                   "for that sample. They are complete, so give nothing else but wells with it.")
+
     plate: Literal["ordinary", "nanowell"] | None = Field(
         default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
     nanowell_format: Literal["100um", "50um"] | None = Field(
@@ -437,6 +441,8 @@ STOPS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idemp
 #: Changes what the person saved, which can be put back.
 CHANGES_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 ADDS_TO_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
+#: Fetches a file from a public host and writes a new folder.
+DOWNLOADS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
@@ -678,6 +684,11 @@ def _place(run_on: dict) -> str:
     return f"{run_on['name']} (through Slurm: {', '.join(asks)})"
 
 
+def _in_words(settings: dict) -> str:
+    return ", ".join(f"{name.replace('_', ' ')} {', '.join(map(str, value)) if isinstance(value, list) else value}"
+                     for name, value in settings.items())
+
+
 def run_question(plan: dict) -> str:
     """What the person reads before a run starts, under the same rules as :func:`approval_question`."""
     return _form(run_lines(plan))
@@ -686,7 +697,8 @@ def run_question(plan: dict) -> str:
 def run_lines(plan: dict) -> list:
     """The lines of :func:`run_question`. Wells whose results are lost are all named, however many there are."""
     data, found, would = plan["dataset"], plan["found"], plan["would_do"]
-    settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **plan["settings"]["said"]}
+    suggested = plan["settings"].get("from_the_sample", {})
+    settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **suggested, **plan["settings"]["said"]}
     nanowell, segment = settings.get("nanowell_format"), settings["nuclear_token"]
     lines = ["An AI agent asks to run All-Well's analysis on a plate.", "",
              f"Images: {data['input']}", f"Results go to: {data['output']}"]
@@ -695,7 +707,9 @@ def run_lines(plan: dict) -> list:
     lines += [f"Runs on: {_place(plan['run_on'])}",
               f"Plate: {f'nanowell array, {nanowell}' if nanowell else 'ordinary'}",
               *_told([f"Cells are found in {segment}, by {settings['segmentation_method']}",
-                      f"Channels measured: {', '.join(settings['fluor_tokens'])}"], "line(s) on the settings", 1),
+                      f"Channels measured: {', '.join(settings['fluor_tokens'])}",
+                      *([f"The settings are those All-Well suggests for this sample: {_in_words(suggested)}"] if suggested else [])],
+                     "line(s) on the settings", 1),
               f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
     if plan["after_job"]:
         lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
@@ -776,6 +790,37 @@ def change_lines(plan: dict) -> list:
                                ", all in its folders in and out"))
         last = "The datasets it is made from are only read."
     return _quoting([*lines, *_notes(plan), "", last], plan)
+
+
+def sample_question(plan: dict) -> str:
+    """What the person reads before a sample dataset is downloaded and made. The licence is there whole, in its own words."""
+    download, makes, disk = plan["download"], plan["makes"], plan["disk_needed"]
+    if download is None:
+        lines = ["An AI agent asks to make one of All-Well's sample datasets.", "", f"Sample: {plan['title']}",
+                 "Download: none. It is drawn on this computer"]
+    else:
+        here = download["bytes_already_here"]
+        rest = download["bytes"] - here
+        lines = ["An AI agent asks to download one of All-Well's sample datasets.", "", f"Sample: {plan['title']}",
+                 f"Download: {_size(rest)} from {download['host']} ({download['from']}), the file {download['address']}" if rest else
+                 f"Download: none. The file, {_size(here)} from {download['host']} ({download['from']}), is on this computer already"]
+        if rest and here:
+            lines.append(f"Another {_size(here)} of it is on this computer already")
+        lines += [f"The file is kept in {download['kept_in']}, All-Well's own folder for its samples",
+                  "What is sent: a plain request for that file, with nothing about you or your data in it"] if rest else [
+                  f"The file is in {download['kept_in']}, All-Well's own folder for its samples"]
+    lines.append(f"The dataset is made in: {plan['destination']}")
+    if makes is not None:
+        lines.append(f"What it makes: {len(makes['wells'])} well(s), {makes['fields']} field(s), channel(s) {_some(makes['channels'])}, "
+                     f"{makes['timepoints']} timepoint(s), {makes['z_planes']} Z plane(s), about {_size(disk['dataset_bytes'])}")
+    if plan["unpacks_beside_it"]:
+        lines.append("While it works, the images it takes from the file are in a new folder beside the dataset's. It removes that at "
+                     "the end, and any such folder there that an earlier one was killed over")
+    if plan["terms"]:
+        lines.append(" ".join(plan["terms"].split("\n")))
+    if plan["credit"]:
+        lines.append(plan["credit"])
+    return _form(_quoting([*lines, "", "None of your own files is read or changed."], plan))
 
 
 def recipe_question(plan: dict) -> str:
@@ -1252,6 +1297,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
     _add_the_queue_recipes_and_watches(tool, ask, said, within, within_the_allowed, allowed, job)
+    _add_sample_data(tool, ask, said, within, allowed)
     _add_plate_map_and_what_is_saved(tool, ask, said)
     return tools
 
@@ -1751,6 +1797,70 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
     start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(ask_about_the_watch)]
     tool(start_watch, STARTS_WRITING)
+
+
+def _add_sample_data(tool: Callable, ask: Callable, said: Callable, within: Callable, allowed: Allowed) -> None:
+    """The tools of the Sample Data page: what there is, and download and make one."""
+
+    async def ask_of_sample(method: str, **params) -> dict:
+        """A question about making a sample, once every folder the dataset is made in is one this server may use. The download goes
+        where the page keeps its own, which the answer and the form name."""
+        answer = await ask(method, **params)
+        try:
+            for folder in answer["folders"]["writes"]:
+                allowed.check_new(folder)
+        except Refused as exc:
+            raise ToolError(f"{explain(exc)} A downloaded sample is unpacked beside its dataset, so choose a new folder inside an "
+                            "allowed one.") from exc
+        return answer
+
+    @tool
+    async def list_samples() -> Annotated[CallToolResult, Answer]:
+        """List All-Well's sample datasets: public or drawn images to try it on, or to check an installation with.
+
+        Each has its id (sample), what it shows, the licence's own words (terms) and credit, what is downloaded and from
+        where, the disk it needs in bytes, and the folders on this computer where it already is, to use as it is.
+        "elsewhere" counts the places this server may not use. Tell the person the terms before they choose one. plan_sample
+        makes one.
+        """
+        answer = await ask("list_samples")
+        return said({**answer, "samples": [
+            {**sample, "on_this_computer": [p for p in sample["on_this_computer"] if within(p)],
+             "elsewhere": len([p for p in sample["on_this_computer"] if not within(p)])} for sample in answer["samples"]]})
+
+    @tool
+    async def plan_sample(
+        sample: Annotated[str, Field(description="The id list_samples gives.")],
+        destination: Annotated[str, Field(description=(
+            "The absolute path of the dataset folder to make. It must be new or empty, and inside a folder this server may use."))],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Work out what downloading a sample and making its dataset would do. Downloads and writes nothing.
+
+        The answer says what is downloaded, from which host, how large it is and how much of it is here already, where the
+        dataset is made and what it will hold, and the terms. Its plan_id is what start_sample takes.
+        """
+        return said(await ask_of_sample("plan_sample", sample=sample, destination=destination))
+
+    async def ask_about_the_sample(ctx: Context, plan_id: str) -> Elicit[ChangeApproval]:
+        must_be_able_to_ask(ctx, "get the sample in All-Well themselves, on the Sample Data page")
+        return Elicit(sample_question(await ask_of_sample("start_sample", plan_id=plan_id, approved=False)), ChangeApproval)
+
+    async def start_sample(
+        plan_id: Annotated[str, Field(description="The plan_id plan_sample answered with.")], *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Download a sample, check the file and make its dataset, as plan_sample planned it.
+
+        The person is asked to approve it in their own client, and sees the host, the size, the folders and the terms. Only
+        that answer counts: telling this tool that they agreed is not approval. The answer carries a job_id for job_status;
+        stop_job stops it, and what was downloaded is kept for the next time. To analyse the sample with the settings
+        All-Well suggests for it, call plan_run with settings {"sample_settings": true}, and with after_job while it is
+        still being made.
+        """
+        must_be_approved(approval, "agree", "sample")
+        return said(await ask("start_sample", plan_id=plan_id, approved=True))
+
+    start_sample.__annotations__["approval"] = Annotated[ElicitationResult[ChangeApproval], Resolve(ask_about_the_sample)]
+    tool(start_sample, DOWNLOADS)
 
 
 def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callable) -> None:

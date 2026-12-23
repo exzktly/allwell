@@ -85,6 +85,21 @@ def tracking_options(state) -> dict:
     return option_values(state)
 
 
+def tracking_python() -> str:
+    """The interpreter that tracks on this computer, for an agent's run, which has no form; ``""`` in a build without the
+    feature, as the stand-in section answers."""
+    if not tracking_in_build():
+        return ""
+    try:
+        from analyze.tracking_local import saved_python
+    except ModuleNotFoundError as exc:
+        if exc.name != "analyze.tracking_local":
+            raise
+        log.info("Local tracking is not in this build (%s)", exc)
+        return ""
+    return saved_python()
+
+
 def tracking_section_mixin() -> type:
     """The section mixin the form is built with: the real one, or :class:`NoTrackingSection`."""
     if not tracking_in_build():

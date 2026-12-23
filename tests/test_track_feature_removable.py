@@ -95,6 +95,10 @@ ALLOWED_REACHES = {
         "exactly its own absence as 'no options'",
     ("analyze/tracking_hook.py", "tracking_options", "string"):
         "the name that try compares a ``ModuleNotFoundError`` against",
+    ("analyze/tracking_hook.py", "tracking_python", "import"):
+        "the same seam for the interpreter an agent's run tracks with on this computer, with its absence read as 'not set up'",
+    ("analyze/tracking_hook.py", "tracking_python", "string"):
+        "the name that try compares a ``ModuleNotFoundError`` against",
     ("analyze/tracking_hook.py", "<module>", "string"):
         "``SECTION_MODULE``, the name the hook compares a ``ModuleNotFoundError`` against",
 }
@@ -401,6 +405,9 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
+    "tests/test_agent_samples.py": "the tests of the tracked CHO sample's settings reach ``analyze.tracking_section`` through "
+                                   "``pytest.importorskip``, which skips them when the feature is absent; the hook's test takes "
+                                   "``analyze.tracking_local`` out of ``sys.modules``, which holds just the same without it",
     "tests/test_demo_handoff.py": "reaches ``analyze.tracking_section`` in its one tracking test through "
                                   "``pytest.importorskip``, which skips that test when the feature is absent",
     "tests/test_demo_public.py": "the tracked CHO sample's test reaches ``analyze.tracking_section`` through "

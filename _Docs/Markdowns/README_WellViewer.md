@@ -13757,6 +13757,10 @@ addition is cut short by a crash, Claude can ask you to undo it, which gives the
 short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a recipe
 or of a watched folder.
 
+**No images of your own yet?** Ask Claude for one of the sample datasets of *Datasets ▸ Sample Data*. It lists them with their
+terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which
+keeps its own copies. Claude can then analyse it with the settings that page suggests.
+
 **If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
 `mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of
 the line from `uv` on by itself, and it prints the reason.

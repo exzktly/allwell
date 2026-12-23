@@ -119,3 +119,23 @@ def run_options(state, *, background_map: str, nanowell: dict, tracking: dict, z
         **tracking,
         **z,
     )
+
+
+def _plain(value):
+    """A run option in one form, whether the form reads it back as text or a sample's settings state it typed: unset
+    (``None``, ``""``, an unticked flag) is ``""`` and a number is a number, so ``"10.0"`` and ``10.0`` are one."""
+    if value is None or value is False or value == "":
+        return ""
+    if value is True:
+        return True
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def same_setting(a, b) -> bool:
+    """Whether two run-option values are the same setting."""
+    return _plain(a) == _plain(b)

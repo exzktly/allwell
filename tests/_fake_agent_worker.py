@@ -193,6 +193,16 @@ def main() -> None:
                                 {"does": "Analyse", "settings": ["plate: ordinary"], "on": f"{folder}_made", "writes": f"{folder}_made/out",
                                  "runs_on": {"name": "this computer", "kind": "this computer"}}],
                       "must_stay_running": "This computer has to stay on.", "warnings": ["It does not exist yet."]}
+        if request.method == "plan_sample" or request.method == "start_sample" and not request.params.approved:
+            wanted = getattr(request.params, "destination", None) or request.params.plan_id
+            result = {"plan_id": "a3", "sample": "cho", "title": "Nuclei", "destination": wanted, "terms": "Free.", "credit": None,
+                      "download": {"host": "h.org", "address": "http://h.org/a.zip", "from": "H", "bytes": 5_000_000,
+                                   "bytes_already_here": 0, "kept_in": "/app/downloads"},
+                      "makes": None, "disk_needed": {}, "unpacks_beside_it": True,
+                      "folders": {"reads": [], "writes": [wanted, os.path.dirname(wanted)]}}
+        if request.method == "list_samples":
+            result = {"samples": [{"sample": "cho", "on_this_computer": [str(journal.parent / "data" / "one"), str(journal.parent / "secret")]},
+                                  {"sample": "b", "on_this_computer": []}]}
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id

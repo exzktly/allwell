@@ -502,6 +502,9 @@ class RunSettings:
     only the person knows it, and is All-Well's own default otherwise. The answer says which of the three each setting is.
     """
 
+    #: The settings the Sample Data page suggests for the dataset, which is one it made. They are whole: only *wells* goes
+    #: with them.
+    sample_settings: bool = False
     #: ``nanowell``: every well holds an array of nanowells, whose cells are counted on the phase image.
     plate: Literal["ordinary", "nanowell"] | None = None
     nanowell_format: Literal["100um", "50um"] | None = None
@@ -656,6 +659,27 @@ class StartWatch:
 
 
 @dataclass(frozen=True)
+class ListSamples:
+    """The Sample Data page's catalogue, and which of it is on this computer."""
+
+
+@dataclass(frozen=True)
+class PlanSample:
+    """What making the dataset of *sample* (its id in the catalogue) in *destination* would download and write. Does neither."""
+
+    sample: str
+    destination: str
+
+
+@dataclass(frozen=True)
+class StartSample:
+    """Download and make it, as :class:`PlanSample` planned it. ``approved`` is as in :class:`StartConversion`."""
+
+    plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
 class RenameGroup:
     """Also for a sample variable."""
 
@@ -804,6 +828,9 @@ METHODS: dict[str, type] = {
     "start_recipe": StartRecipe,
     "plan_watch": PlanWatch,
     "start_watch": StartWatch,
+    "list_samples": ListSamples,
+    "plan_sample": PlanSample,
+    "start_sample": StartSample,
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
     "save_groups": SaveGroups,

@@ -101,6 +101,9 @@ def _chain_of(job_id: str) -> list[JobSpec]:
     for spec in specs:
         links = []
         for source in begun[spec.id]["after"]:
+            if begun[spec.id]["app_job"] is None:       # no recipe can hold it, which is said below if it belongs to this chain
+                links.append(ChainLink(source, "", CHAIN_KIND))
+                continue
             made = begun[source]["makes"]["folder"] if source in begun else None
             keys = app_jobs.READS.get(spec.kind, ())
             # Which of its inputs that is: an analysis has one, and a tool names two datasets.
@@ -112,7 +115,7 @@ def _chain_of(job_id: str) -> list[JobSpec]:
     for name in store.connected(specs, job_id):
         if begun[name]["app_job"] is None:
             raise Refused(f"Job {name} ({begun[name]['title']}) is no step a recipe can hold. A recipe is made of conversions, "
-                          "Concatenate, Subset, Merge plates and analyses.")
+                          "Concatenate, Subset, Merge plates and analyses, and not of a sample dataset or its own settings.")
     return specs
 
 

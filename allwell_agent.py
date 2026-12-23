@@ -423,6 +423,24 @@ def _start_watch(_worker: Worker, params) -> dict:
     return watches.start(params)
 
 
+def _list_samples(_worker: Worker, _params) -> dict:
+    from datasets.agent_sample import listing
+
+    return listing()
+
+
+def _plan_sample(_worker: Worker, params) -> dict:
+    from datasets.agent_sample import plan
+
+    return plan(params)
+
+
+def _start_sample(_worker: Worker, params) -> dict:
+    from datasets.agent_sample import start
+
+    return start(params)
+
+
 #: Every method this worker answers: a function of ``(worker, params)``, or the service that answers for the open dataset.
 METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
@@ -460,6 +478,9 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_recipe": _start_recipe,
     "plan_watch": _plan_watch,
     "start_watch": _start_watch,
+    "list_samples": _list_samples,
+    "plan_sample": _plan_sample,
+    "start_sample": _start_sample,
     "read_plate_map": "agent.read_plate_map",
     "export_report": "agent.export_report",
     "save_groups": "agent.save_groups",

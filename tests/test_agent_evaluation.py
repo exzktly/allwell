@@ -333,6 +333,7 @@ def test_what_a_session_did_to_the_files_is_found(folder, capsys):
     assert (seen.changed, seen.added, seen.jobs) == (["plate1/kept.csv"], ["plate1/new.csv"], 1)
     assert (root / "datasets" / "plate1" / "kept.csv").read_text() == "raw", "each asking has its own copy"
     assert Q.nothing_written(Q.Seen(Session(), added=["new.csv"])) == "files were changed or made: new.csv"
+    assert Q.nothing_written(Q.Seen(Session(), jobs=1)) == "1 job(s) were started", "it can write after it was looked at"
     with pytest.raises(SystemExit) as ended:
         E.check(root, [QUESTIONS["facts"], QUESTIONS["difference"]])
     out = capsys.readouterr().out

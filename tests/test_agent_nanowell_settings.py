@@ -182,7 +182,7 @@ def test_the_exceedance_test_takes_each_setting_as_the_page_does(qtbot, ctx, pag
     assert {r["well"]: r["nanowells"] for r in drug["by_well"]} == kept.groupby("well_id").size().to_dict()
     # Beside the nanowells past it, the answer names a control well's own, which the other control wells' cutoff decides.
     assert [r["value"] for r in drug["nanowells_past_cutoff"]["listed"] if r["group"] == "Drug"] == pytest.approx(
-        sorted(kept[(kept["group"] == "Drug") & (kept["fc"] > unit.thresholds["all"])]["fc"], reverse=True))
+        sorted(kept[(kept["condition"] == "Drug") & (kept["fc"] > unit.thresholds["all"])]["fc"], reverse=True))
     plain = rare(ctx, **asked)
     assert (drug["cutoff"], drug["by_well"]) != (plain["treatments"][0]["cutoff"], plain["treatments"][0]["by_well"])
     assert not any(r.get("changed_nothing") for r in got["settings_in_force"])
@@ -204,7 +204,10 @@ def test_another_test_is_the_pages_own(qtbot, ctx, page, name):
     asked, settings = OTHERS[name]
     for well in settings.get("excluded_wells", ()):
         nwc.set_well_excluded(page, well, True)
-    st = put(qtbot, page, view="statistics", timepoint="t_24", stats_test=asked["test"],
+    from review.features.nanowell.tab_view import VIEWS
+
+    page.widgets.get("_nw_view_bar").setCurrentIndex([k for k, _l in VIEWS].index("statistics"))
+    st = put(qtbot, page, timepoint="t_24", stats_test=asked["test"],
              stats_unit={"groups": "wells", "wells": "nanowells"}[asked["compare"]],
              **{k: v for k, v in settings.items() if k != "excluded_wells"})
     nwc.set_control(page, asked.get("control", ""))
@@ -223,7 +226,10 @@ def test_an_overall_test_and_its_effect_sizes_are_stated(ctx):
     three = [{"name": "Drug", "wells": DRUG}, {"name": "Two", "wells": ["A03", "A01"]}, {"name": "More", "wells": ["A02", "A04"]}]
     got = answer(ctx, "test_nanowells", groups=three, metric="n", timepoint_h=24, test="welch", compare="groups")["drawn"]
     assert got["omnibus"]["test"] and got["omnibus"]["df_between"] == 2 and got["omnibus"]["p"] is not None
-    assert len(got["comparisons"]) == 3 and all(c["p_adjusted"] >= c["p"] for c in got["comparisons"])
+    computed, last = got["comparisons"][:2], got["comparisons"][2]
+    assert all(c["p_adjusted"] >= c["p"] for c in computed) and computed[0]["p_adjusted"] > computed[0]["p"]
+    # Two and More have two equal values each, so a t-test of them has no result, and says so in place of a p.
+    assert last == {"a": "Two", "b": "More", "not_computed": "the test returned no finite result"}
     first = got["comparisons"][0]
     mean = {s["name"]: s["mean"] for s in got["samples"]}
     assert first["difference_of_means"] == pytest.approx(mean[first["a"]] - mean[first["b"]])
@@ -231,7 +237,7 @@ def test_an_overall_test_and_its_effect_sizes_are_stated(ctx):
     assert got["report"][0].startswith("t-test (Welch") and "compares the conditions behind the groups" in got["values_are"]
 
 
-def tested(ctx, **asked):
+def other_test(ctx, **asked):
     return answer(ctx, "test_nanowells", **{"groups": GROUPS, "metric": "n", "timepoint_h": 24, **asked})["drawn"]
 
 
@@ -248,7 +254,7 @@ def tested(ctx, **asked):
     ({"test": "dunnett", "compare": "groups"}, "compares each sample against a control"),
 ])
 def test_a_test_asked_for_wrongly_says_what_it_needs(ctx, asked, words):
-    assert words in refused(tested, ctx, **asked)
+    assert words in refused(other_test, ctx, **asked)
 
 
 @pytest.mark.parametrize("wrong", ["test", "control", "unit", "timepoint", "values", "well values"])
@@ -264,10 +270,11 @@ def test_another_test_than_the_one_asked_for_is_refused(ctx, monkeypatch, wrong)
             kw.update({"test": {"stats_test": "student"}, "control": {"control": "Drug"}, "timepoint": {"timepoint": "t_10"}}[wrong])
         return real(fig, view, metrics, data, **kw)
 
-    asked = {"test": "welch", "compare": "wells" if wrong == "well values" else "groups"}
-    tested(ctx, **asked)
+    asked = {"test": "welch", "compare": "wells" if wrong == "well values" else "groups",
+             "groups": [{"name": "Drug", "wells": DRUG[1:]}, {"name": "Untreated", "wells": CONTROL[1:3]}]}
+    other_test(ctx, **asked)
     monkeypatch.setattr(nwc, "draw_view", other)
-    assert "The app tested other" in refused(tested, ctx, **asked)
+    assert "The app tested other" in refused(other_test, ctx, **asked)
 
 
 # ── what is refused, and what is said ────────────────────────────────────────
@@ -294,21 +301,21 @@ def test_a_setting_with_no_effect_there_is_refused_in_the_apps_words(ctx, settin
 
 def test_a_setting_that_happens_to_change_nothing_says_so(ctx):
     """Every nanowell of A04 kept has a value at every timepoint, once those that lack one are left out by a rule."""
-    whole = {"conditions": [{"field": "measured", "op": "is", "at": "every"}]}
+    whole = {"conditions": [{"field": "n", "op": "ge", "a": 0, "at": "every"}]}
     rows = {r["name"]: r for r in draw(ctx, {"cohort": True, "moving": 3}, rules=whole)["settings_in_force"]}
     assert rows["cohort"].get("changed_nothing") is True and "changed_nothing" not in rows["moving"]
 
 
 def test_the_rare_test_says_which_setting_changed_nothing(ctx):
     asked = {"metric": "count_fc", "first_timepoint_h": None, "settings": {"baseline": "First measurable"}}
-    every = {"conditions": [{"field": "measured", "op": "is", "at": "every"}]}
+    every = {"conditions": [{"field": "n", "op": "ge", "a": 0, "at": "every"}]}
     (row,) = [r for r in rare(ctx, **asked, rules=every)["settings_in_force"] if r["name"] == "baseline"]
     assert row["changed_nothing"] is True
 
 
 def test_what_was_excluded_is_said_and_not_counted(ctx):
     got = draw(ctx, {"excluded_wells": ["B01", "A04"]})
-    assert "Excluded, as asked: B01, A04." in got["notes"]
+    assert "Excluded, as asked: A04, B01." in got["notes"]
     assert [[w["well"] for w in g["wells"]] for g in got["nanowells"]] == [["B03", "B02"], ["A03", "A01", "A02"]]
 
 
@@ -331,16 +338,77 @@ def test_a_centered_window_that_cannot_be_even_says_what_the_page_would_make_of_
 
 # ── appearance ───────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("style, name, value", [("violin", "dist_smooth", 40), ("histogram", "dist_bins", 9)])
-def test_the_appearance_of_the_marks_changes_the_picture_and_no_number(ctx, monkeypatch, style, name, value):
-    given = {}
-    real = nwc.draw_view
-    monkeypatch.setattr(nwc, "draw_view", lambda *a, **kw: (given.update(kw), real(*a, **kw))[1])
+def test_the_appearance_of_the_marks_changes_the_picture_and_no_number(ctx, style, name, value):
     plain = figure(ctx, style=style)
     got = figure(ctx, {name: value}, style=style)
-    assert given[{"dist_smooth": "violin_smooth", "dist_bins": "hist_bins"}[name]] != value or got["png"] != plain["png"]
     assert got["png"] != plain["png"] and got["drawn"]["values"] == plain["drawn"]["values"]
     (row,) = [r for r in got["drawn"]["settings_in_force"] if r["name"] == name]
     assert row["value"] == value and "changed_nothing" not in row
+
+
+@pytest.fixture
+def with_variables(ctx):
+    """Two sample variables that cut across both the groups and the order of the wells."""
+    from review.domain import sample_variables as sv
+
+    line = sv.Variable(id="v1", name="Cell line", kind=sv.TEXT, unit="",
+                       values=(sv.VariableValue("h", "HeLa", None), sv.VariableValue("u", "U2OS", None)))
+    dose = sv.Variable(id="v2", name="Dose", kind=sv.TEXT, unit="",
+                       values=(sv.VariableValue("lo", "low", None), sv.VariableValue("hi", "high", None)))
+    wells = sorted(CONTROL + DRUG)
+    ctx.state.selection.variables = sv.VariableSet(variables=(line, dose), assignments={
+        "v1": {w: "u" if i % 2 else "h" for i, w in enumerate(wells)}, "v2": {w: "hi" if i % 3 else "lo" for i, w in enumerate(wells)}})
+    return ctx
+
+
+def test_color_by_and_split_by_are_the_request_s_and_move_no_number(with_variables, monkeypatch):
+    from review.core.decoration_specs import FIELDS
+
+    ctx = with_variables
+    given, real = [], nwc.draw_view
+    monkeypatch.setattr(nwc, "draw_view", lambda *a, **kw: (given.append(kw["decoration"]), real(*a, **kw))[1])
+    ctx.state.plot.colour_by_variable = "v2"                    # a person's own, which no request takes
+    plain = figure(ctx)
+    assert "Color by" in plain["drawn"]["saved_page_settings_not_applied"]
+    names = [row["name"] for g in answer(ctx, "list_settings", kind="Nanowells")["groups"] if g["group"] == "Color & split"
+             for row in g["settings"]]
+    color, split, then = names
+    assert not given[0].inks and not given[0].bands
+    got = figure(ctx, {split: "Dose", color: "Cell line", then: "Cell line"})
+    asked_for = given[1]
+    assert asked_for.colour_name == "Cell line" and set(asked_for.bands.values()) == {"low", "high"}
+    assert set(asked_for.sub_bands.values()) == {"HeLa", "U2OS"}
+    assert got["png"] != plain["png"]
+    order = lambda drawn: sorted((r["group"], r["well"], r["nanowells"], r["median"]) for r in drawn["values"])  # noqa: E731
+    assert order(got["drawn"]) == order(plain["drawn"])
+    assert {r["name"] for r in got["drawn"]["settings_in_force"]} == {color, split, then}
+    assert "Choose a Split by variable first" in refused(figure, ctx, {then: "Dose"})
+    assert [getattr(ctx.state.plot, name) for name in FIELDS] == ["v2", "", ""]
+
+
+def test_without_sample_variables_there_is_nothing_to_color_by(ctx):
+    assert "this dataset has no sample variables" in refused(figure, ctx, {"decor_colour_by": "Dose"})
+
+
+# ── the subsets saved on the page ────────────────────────────────────────────
+def test_a_saved_subset_narrows_what_the_request_keeps(ctx):
+    from review.features.nanowell import subset_compute as ss
+
+    st = page_state(ctx)
+    st.saved_subsets = {"Near": ss.Subset((ss.Condition("ring", "le", 9.0), ss.Condition("ring", "ge", 22.0)), "any"),
+                        "Many": ss.Subset((ss.Condition("n", "ge", 11.0, at="tp:t_24"),), "all")}
+    kept = lambda drawn: {w["well"]: w["kept"] for g in drawn["nanowells"] for w in g["wells"]}  # noqa: E731
+    unasked, near = kept(draw(ctx)), kept(draw(ctx, rules={"saved": ["Near"]}))
+    got = draw(ctx, rules={"saved": ["Near", "Many"], "conditions": [{"field": "ring", "op": "ge", "a": 2}]})
+    both = kept(got)
+    assert all(both[w] < near[w] < unasked[w] for w in both), (both, near, unasked)
+    # Ring 0 to 9 without the nanowell that has no starting count; then from ring 2 only.
+    assert near["A01"] == 9 and kept(draw(ctx, rules={"saved": ["Near"], "conditions": [{"field": "ring", "op": "ge", "a": 2}]}))["A01"] == 7
+    assert [(r["name"], r["match"]) for r in got["rules"]["saved"]] == [("Near", "any"), ("Many", "all")]
+    assert any("(the saved subset 'Near')" in note for note in got["notes"])
+    assert rare(ctx, rules={"saved": ["Near"]})["rules"]["saved"][0]["name"] == "Near"
+    assert "names 'Near' twice" in refused(draw, ctx, rules={"saved": ["Near", "Near"]})
+    assert "Unknown saved subset in rules.saved 'Far'. Available: Many, Near." in refused(draw, ctx, rules={"saved": ["Far"]})
 
 
 # ── what can be set ──────────────────────────────────────────────────────────
@@ -349,7 +417,7 @@ def test_the_appearance_of_the_marks_changes_the_picture_and_no_number(ctx, monk
     ("Nanowell test", {"moving", "cohort", "excluded_wells"}, {"dist_smooth", "layer_cells"}),
     ("Nanowell array", {"layer_cells", "array_image"}, {"moving", "excluded_wells", "popout_layout"}),
     ("Nanowell extremes", {"extremes_n", "crop_cells"}, {"moving", "layer_cells"}),
-    ("Nanowell gallery", {"popout_layout", "composite_colour", "moving", "crop_cells"}, {"layer_cells", "extremes_n"}),
+    ("Nanowell gallery", {"popout_layout", "popout_colour", "moving", "crop_cells"}, {"layer_cells", "extremes_n"}),
 ])
 def test_each_picture_lists_its_own_settings(ctx, kind, has, has_not):
     got = answer(ctx, "list_settings", kind=kind)
@@ -363,3 +431,12 @@ def test_a_group_of_settings_gives_ranges_and_reasons(ctx):
     rows = {row["name"]: row for row in got["settings"]}
     assert rows["moving"]["minimum"] == 1 and rows["moving"]["default"] in (0, 1)
     assert "channel" in refused(answer, ctx, "list_settings", kind="Nanowells", channel="GFP")
+
+
+def test_what_the_page_has_saved_is_not_listed_as_what_a_request_starts_from(ctx):
+    page_state(ctx).moving = 5
+    (row,) = [r for r in answer(ctx, "list_settings", kind="Nanowells", group="Smoothing")["settings"] if r["name"] == "moving"]
+    assert row["value"] == row["default"] != 5
+    (row,) = [r for r in answer(ctx, "list_settings", kind="Nanowells", group="Smoothing", settings={"moving": 3})["settings"]
+              if r["name"] == "moving"]
+    assert row["value"] == 3

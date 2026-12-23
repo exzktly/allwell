@@ -153,6 +153,19 @@ def test_a_long_list_of_choices_is_cut_and_counted_and_every_one_is_taken():
     assert page.held["style"] == f"s{MAX_CHOICES + 6}"
 
 
+def test_a_range_takes_two_rising_numbers_or_none_for_automatic():
+    page, settings = _page([ControlSpec(id="lut", kind=k.RANGE, label="Brightness", place=k.appearance("Pictures"), bind="lut")])
+    page.held["lut"] = (None, None)
+    assert settings.values() == {"lut": []}
+    settings.apply({"lut": [5, 900]})
+    assert page.held["lut"] == (5.0, 900.0) and settings.values() == {"lut": [5.0, 900.0]}
+    assert settings.in_group("Pictures", {"lut": []})[0]["value"] == [5.0, 900.0]
+    for wrong in ([9, 9], [900, 5], [1], [1, 2, 3], ["1", "2"], [False, True], [1, float("inf")], 5, "1-2", None):
+        assert "two rising numbers, [low, high], or [] for automatic" in _refusal(settings, {"lut": wrong}), wrong
+    settings.apply({"lut": []})
+    assert page.held["lut"] == (None, None)
+
+
 # ── order ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("order", list(permutations(("bins", "method", "mode"))))

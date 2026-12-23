@@ -13599,6 +13599,14 @@ the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for
 own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
 settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
 
+**Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
+array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),
+or single nanowells by their addresses. It can set what those views' controls set: *"with a centered moving average over 3
+timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written on"*. Nanowells beyond ring 21, or that started
+with 5 cells or fewer, are left out unless you ask for them, and every answer says how many nanowells were used. The Trajectories,
+Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
+changed, and can put it back. It cannot do that while the dataset is open in a window.
+
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
 

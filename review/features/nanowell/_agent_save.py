@@ -81,7 +81,8 @@ def _changed(ctx, params: SaveNanowellSettings, was: dict | None) -> tuple[dict,
     after, block_after = settings.values(), page.st.to_config()
     # A dataset with nothing saved opens on the page's defaults, its default Subset among them, and one with a block that
     # names no Subset shows every nanowell. So the first block written is a whole one.
-    base = held if was else {**block_before, "view": NanowellState().view}
+    page_opens_on = NanowellState()
+    base = held if was else {**block_before, "view": page_opens_on.view, "popout_source": page_opens_on.popout_source}
     new = {**base, **{key: value for key, value in block_after.items() if value != block_before[key]}, member_names.MARK: True}
     offered = settings.offered()
     changes = [{"name": name, "label": offered[name].label(), "was": before.get(name), "is": value}
@@ -100,7 +101,8 @@ def _page(ctx, kind: str, held: dict) -> ap.AskedPage:
     grouped = {w for wells in groups.values() for w in wells}
     st = NanowellState()
     st.apply_config(held)
-    st.view = ap.fresh_state(data, groups, about).view
+    shown = ap.fresh_state(data, groups, about)
+    st.view, st.popout_source = shown.view, shown.popout_source         # what can be set depends on what is shown
     st.data = data
     st.given_groups = groups | {w: [w] for w in data.wells if w not in grouped}
     return ap.AskedPage(ctx, st, about)

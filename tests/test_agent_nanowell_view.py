@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ pytest.importorskip("PySide6")
 
 from review.features.nanowell import _window_controller as wnc  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
+from review.features.nanowell import subset_compute as ss  # noqa: E402
 from review.features.nanowell import controls  # noqa: E402
 from review.features.nanowell import window_compute as wc  # noqa: E402
 from tests.fixtures import nanowell_address_dataset as painted  # noqa: E402
@@ -52,7 +54,11 @@ def page(qtbot, plate, monkeypatch):
     return ctx
 
 
-def put(qtbot, page, **values):
+def put(qtbot, page, view: str = "", **values):
+    from review.features.nanowell.tab_view import VIEWS
+
+    if view:
+        page.widgets.get("_nw_view_bar").setCurrentIndex([k for k, _l in VIEWS].index(view))
     store = controls.NanowellStore(page)
     paths = {s.id: s.bind for s in controls.SPECS}
     for name, value in values.items():
@@ -90,7 +96,7 @@ def spy(monkeypatch, module, name: str) -> list:
 
 # ── the array ────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("settings", [{}, {"layer_cells": True, "layer_addresses": False, "layer_values": False},
-                                      {"array_positions": "lattice"}, {"array_image": "tiles", "layer_colour": "plain"}])
+                                      {"array_image": "off", "array_notes": False}, {"array_image": "tiles", "layer_colour": "state"}])
 def test_the_array_is_drawn_with_the_layers_the_page_would_draw(qtbot, ctx, page, monkeypatch, settings):
     drawn = spy(monkeypatch, nwc, "draw_view")
     view(ctx, "array", settings=settings)
@@ -110,6 +116,10 @@ def test_the_array_is_drawn_with_the_layers_the_page_would_draw(qtbot, ctx, page
     for what in ("layers", "metric", "well", "well_timepoint", "baseline", "subset"):
         assert got[what] == want[what], what
     assert (got["image"] is None) == (want["image"] is None)
+
+
+def test_ideal_positions_without_a_pitch_are_refused_in_the_pages_words(ctx):
+    assert "no measured pitch to place them on" in refused(view, ctx, "array", settings={"array_positions": "lattice"})
 
 
 def test_the_array_says_what_it_holds_and_on_which_brightness(ctx):
@@ -133,11 +143,10 @@ def test_the_raw_tiles_take_a_channel_and_a_window(ctx):
 def test_a_closer_look_is_of_the_nanowell_asked_for(ctx, monkeypatch):
     drawn = spy(monkeypatch, nwc, "draw_view")
     got = view(ctx, "array", center_on={"q": 1, "r": 0}, settings={"array_image": "tiles"})
-    region = drawn[-1][1]["region"]
-    seam = painted.SEAM
-    assert region is not None, region
+    x, y, width, height = drawn[-1][1]["region"]
     assert got["drawn"]["center_on"] == "A01 · nanowell 1,0"
-    print(region, seam)
+    seam = painted.SEAM
+    assert (x < seam.x < x + width, y < seam.y < y + height) == (True, True) and (width, height) == (160.0, 80.0)
     assert not np.array_equal(picture(got), picture(view(ctx, "array", settings={"array_image": "tiles"})))
 
 
@@ -361,10 +370,13 @@ def test_the_measurements_are_written_and_stated(ctx):
 
 
 def test_the_columns_are_those_asked_for(ctx):
+    from review.features.nanowell._agent_crop import MAX_PANELS
+
     got = crops(ctx, NINE, EIGHT, (2, 0), columns=2)["drawn"]
     assert [(p["panel"]["row"], p["panel"]["column"]) for n in got["nanowells"] for p in n["timepoints"]] == [(1, 1), (1, 2), (2, 1)]
     assert "columns must be from 1 to" in refused(crops, ctx, NINE, columns=0)
-    assert "50 columns do not fit" in refused(crops, ctx, NINE, columns=50) or "columns must be" in refused(crops, ctx, NINE, columns=50)
+    assert "columns must be from 1 to" in refused(crops, ctx, NINE, columns=MAX_PANELS + 1)
+    assert f"{MAX_PANELS} columns do not fit: at this panel_px" in refused(crops, ctx, NINE, columns=MAX_PANELS, panel_px=600)
 
 
 def test_size_classes_color_the_cells_by_the_datasets_rule(ctx):
@@ -381,7 +393,8 @@ def test_size_classes_color_the_cells_by_the_datasets_rule(ctx):
         got[name] = crops(ctx, NINE, size_classes=True)
     counts = {name: one["drawn"]["nanowells"][0]["timepoints"][0]["picture"]["cells_in_the_picture"]["by_size_class"]
               for name, one in got.items()}
-    print(counts)
+    assert counts == {"first": {"Small": 9, "Large": 0, "neither": 0}, "second": {"Tiny": 0, "Usual": 9, "neither": 0},
+                      "neither": {"Tiny": 0, "Huge": 0, "neither": 9}}
     colors = got["first"]["drawn"]["marks"]["colors"]
     assert set(colors) == {"Small", "Large", "counted, in neither size class", "excluded", "nanowell"}
     assert has(got["first"], colors["Small"]) and not has(got["first"], colors["Large"])
@@ -411,3 +424,59 @@ def test_the_rim_focus_filter_can_be_left_out_of_one_figure(ctx):
     ctx.state.qc.params = ctx.state.qc.params.with_updates(exclude_soft_nanowells=False)
     dataset, same = counted()
     assert same == after and dataset["settings_in_force"][0]["from"] == "the dataset"
+
+
+# ── the planes of a Z stack ──────────────────────────────────────────────────
+#: How much brighter each plane of the stacks is than the painted image.
+PLANES = (0, 1500, 6000)
+
+
+@pytest.fixture(scope="module")
+def stacks(tmp_path_factory):
+    """The painted plate with three planes to a tile, measured on their maximum."""
+    import zipfile
+
+    import tifffile
+
+    root = painted.build(tmp_path_factory.mktemp("stacks"))
+    for well in painted.WELLS:
+        with zipfile.ZipFile(root / "in" / f"{well}.zip", "w") as archive:
+            for name, image in painted.images(well).items():
+                buffer = io.BytesIO()
+                tifffile.imwrite(buffer, np.stack([image + more for more in PLANES]).astype(np.uint16), photometric="minisblack")
+                archive.writestr(name, buffer.getvalue())
+    info = root / "out" / "pipeline_info.json"
+    info.write_text(json.dumps({**json.loads(info.read_text()),
+                                "z": {"handling": "max", "planes_total": 3, "plane_indices": [0, 1, 2], "plane_index": None}}))
+    return root
+
+
+@pytest.mark.parametrize("kind", ["array", "extremes", "gallery", "crops"])
+def test_a_plane_and_a_projection_are_the_ones_asked_for(qtbot, stacks, kind):
+    ctx = opened(qtbot, stacks)
+
+    def brightness(**asked) -> float:
+        asked = {"window_low": 0, "window_high": 12000, **asked}
+        if kind == "crops":
+            return picture(crops(ctx, NINE, marks=False, **asked)).mean()
+        return picture(view(ctx, kind, **({"settings": {"array_image": "tiles", "layer_nanowells": False, "layer_addresses": False}}
+                                          if kind == "array" else {}), **asked)).mean()
+
+    first, second, third = (brightness(plane=n) for n in (1, 2, 3))
+    assert first < second < third
+    assert second < brightness(projection="mean") < third
+    assert brightness(projection="max") == pytest.approx(third, abs=0.01)
+    ask = (lambda **a: crops(ctx, NINE, **a)) if kind == "crops" else (
+        lambda **a: view(ctx, kind, **({"settings": {"array_image": "tiles"}} if kind == "array" else {}), **a))
+    assert "Unknown plane 4. Available: 1, 2, 3." in refused(ask, plane=4)
+    assert "not both" in refused(ask, plane=1, projection="max")
+    assert "2" in str(ask(plane=2)["drawn"].get("z") or ask(plane=2)["drawn"].get("image"))
+
+
+# ── the subsets saved on the page, on a crop ─────────────────────────────────
+def test_a_crop_says_what_a_saved_subset_makes_of_its_nanowell(ctx):
+    page_state(ctx).saved_subsets = {"Crowded": ss.Subset((ss.Condition("n", "ge", 9.0, at="tp:24h"),), "all")}
+    nine, eight = (n["rules"] for n in crops(ctx, NINE, EIGHT, rules={"saved": ["Crowded"]})["drawn"]["nanowells"])
+    assert (nine["saved"]["Crowded"]["passes"], eight["saved"]["Crowded"]["passes"]) == (True, False)
+    assert len(eight["saved"]["Crowded"]["fails"]) == 1 and eight["base"]["passes"] is True
+    assert "saved" not in crops(ctx, NINE)["drawn"]["nanowells"][0]["rules"]

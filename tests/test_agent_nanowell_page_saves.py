@@ -113,7 +113,28 @@ def test_the_settings_of_each_picture_are_saved_by_its_kind(opens, folder):
     st = page_state(opens())
     assert (st.layers.cells, st.layers.image, st.popout_layout, st.composite_sort) == (True, "tiles", "hex", "n")
     assert (st.extremes_n, st.image_channel, st.stats_test, st.stats_unit, st.excluded_wells) == (2, "GFP", "ks", "wells", ["A02"])
-    assert st.view == "distribution", "saving a setting of a view does not turn the page to it"
+    assert (st.view, st.popout_source) == ("distribution", "selected"), "saving a setting of a view does not turn the page to it"
+
+
+def test_the_first_setting_saved_of_the_gallery_leaves_the_rest_of_the_page_as_it_opens(opens, folder):
+    save(opens(), {"popout_layout": "hex"}, kind="Nanowell gallery")
+    from review.features.nanowell.state import NanowellState
+
+    now = {k: v for k, v in held(folder)["nanowell"].items() if v != NanowellState().to_config().get(k)}
+    assert {k: v for k, v in now.items() if k in NanowellState().to_config()} == {"popout_layout": "hex"}
+
+
+def test_a_display_range_is_saved_and_is_then_the_saved_window(opens):
+    ctx = opens()
+    got = save(ctx, {"image_channel": "GFP", "display_range_value": [100, 9000]}, kind="Nanowell extremes")
+    assert {"name": "display_range_value", "label": "Display range", "was": [], "is": [100.0, 9000.0]} in got["changes"]
+    crop = {"nanowells": [{"well": "A01", "q": 0, "r": 0}], "timepoints_h": [24], "saved_window": True}
+    fresh = opens()
+    window = answer(fresh, "nanowell_image", channel="GFP", **crop)["drawn"]["window"]
+    assert (window["low"], window["high"]) == (100.0, 9000.0)
+    assert "No Display range is saved" in refused(answer, fresh, "nanowell_image", channel="phase", **crop)
+    save(fresh, {"image_channel": "GFP", "display_range_value": []}, kind="Nanowell extremes")
+    assert not page_state(opens()).display_ranges
 
 
 def test_a_figure_takes_nothing_from_what_was_saved(opens):

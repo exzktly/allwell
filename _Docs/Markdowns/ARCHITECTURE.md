@@ -2800,8 +2800,9 @@ review/
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
-│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py ← an AI agent's
-│   │                 nanowell figure and Rare responders test
+│   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py, _agent_page.py,
+│   │                 _agent_look.py, _agent_view.py, _agent_stats.py, _agent_settings.py, _agent_save.py ← an AI agent's
+│   │                 nanowell figures, tests and pictures, and the page's settings for each
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
 │   │                 Rare responders test that runs it; z_bar_compute.py and
@@ -5149,7 +5150,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
   load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
   (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
-  `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below).
+  `save_plot`, `remove_saved_plot` and `save_nanowell_settings` pass it for one file each (*What an agent saves*, below).
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
   metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
@@ -5349,6 +5350,8 @@ What the guard cannot see, because nothing in the source says that it is a setti
 widget the app paints itself, and one that a menu's action writes. Give such a control a spec, or describe it in
 `_settings_extra.py`.
 
+**The Nanowells page** is offered by its own requests (*The page's settings, for an agent*, below), with the same `Settings`.
+
 **To offer another page**: build a `Settings` from one `Source` per store the page has. A `Source` wants the specs (a function, since
 they may follow the state), the store its binder has, and `why_hidden` in words where a spec has a `visible`. `FIELDS` maps a spec to the
 field of the request that sets it, and `WITHHELD` gives the reason for one that cannot be offered. Hold the state, `apply`, draw or
@@ -5483,9 +5486,11 @@ times and channels all differ; `test_agent_field_image_app.py` (slow lane) goes 
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
+Four requests: `draw_nanowells`, `test_nanowells`, `nanowell_view` and `nanowell_image`.
 `agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
 group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
-NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. The test counts nanowells
+NanowellTest)` runs a test of its Statistics view, by default Rare responders, whose Exceedance test decides the verdict (the
+others are under *The Statistics view's other tests*). That test counts nanowells
 past the cutoff in one direction, which the request must name: there is no default, `direction_is` in the answer states
 which was tested and that the other was not, and `nanowell_test_design` lists the direction under `needs_an_answer`.
 `nanowell_test_design` answers from
@@ -5494,26 +5499,59 @@ the numbers of wells alone whether that verdict could be "detected" (`rare_reach
 Nanowells package, whose internals they use throughout, and their services are on its descriptor, so a build without the page
 does not offer them.
 
-**Nothing of the page is touched.** `_agent_data.read_plate` reads the request's wells with the page's own calls
+**Nothing of a person's page is touched.** `_agent_data.read_plate` reads the request's wells with the page's own calls
 (`load_nanowell_data`, `gate_tally`, `site_metrics`) on the calling thread, and `controller.draw_view` draws on a figure made
-for the request, with every setting an argument. The page's setters are never called: they accept values the page does not
-offer. Its worker thread and its store of rare-responder results are not used either: the test gets a store of its own and a
+for the request, with every setting an argument, taken from a page state made for the request (below). Its worker thread and its store of rare-responder results are not used either: the test gets a store of its own and a
 `request` that computes at once, so no answer can be an earlier request's. Everything the request names is checked against
 the page's own lists first (`available_metrics`, `field_choices`, `ops_for`, the dataset's timepoints), because the page
 replaces what it does not have by something it has.
 
-**Which nanowells.** Three sets of rules are judged one by one (`subset_compute.decisions`, 1 in, 0 out, NaN no value) and
+**Which nanowells.** The sets of rules are judged one by one (`subset_compute.decisions`, 1 in, 0 out, NaN no value) and
 joined with "all" (`combined`): the base rules (`subset_compute.DEFAULT`), the dataset's active subset when it is another one,
-and the request's. Joined as one list, an "any" subset would let ring 30 in. The rows that pass the added rules go to
+each subset saved on the page that the request names (`rules.saved`), and the request's own conditions. Joined as one list, an "any" subset would let ring 30 in. The rows that pass the added rules go to
 `draw_view`, which applies the base rules itself, so the figure carries its own sentence about them. Only
 `rules.lift_base_rules` lifts the base rules; the answer's first note, the test's first warning and the figure then say so.
 A page set to *All nanowells* lifts nothing. Every answer has, per group and well, how many nanowells were kept, left out and
 without a value for a rule.
 
-**The page's other controls.** Metric, Channel, Timepoint, Baseline (`first_timepoint_h`), Responding above, Show (`style`),
-control, direction and Donor are fields of the requests. Moving average, Baseline window and Fixed cohort are off, and wells
-excluded on the page are used when the request names them; `page_settings` says so, and `saved_page_settings_not_applied`
-lists what the page has saved that would have made another figure.
+**The page's settings, for an agent (`_agent_page.py`).** `AskedPage` stands in for `ctx` over a fresh `NanowellState`, a copy of the
+plot state's coloring and a copy of the quality filters' parameters. The page's own store and setters
+(`controls.NanowellStore`, `controller.set_*`) write a request's `settings` on it, with their limits, couplings and reasons; it has no
+widget, saves nothing, and refuses a call that would act on the app. `sources_of` gives `agent/settings.Settings` the page's specs, so a
+control added to `controls.SPECS` is offered with no edit here, once its section is one of `SECTIONS`, which says for each picture or test
+the sections of the page that act on it. `FIELDS` names those a field of the request sets, `WITHHELD` those an agent is not given.
+Wells excluded are a button on the page and one setting here (`EXCLUDED`). `given_groups` on the state are the request's groups:
+`controller.page_groups` answers with them, and `_reader` and `_want_crops` then read images at once instead of on a worker.
+
+- Moving average (trailing or centered), the baseline's window, *First measurable*, Fixed cohort, excluded wells and the rim focus filter
+  reach the figure and every test through `averaging`, `judged` and `draw_arguments`. Rare responders refuses the Fixed cohort with the
+  page's sentence (`_rare_controller.NOT_APPLIED`), and takes the others as the page does.
+- `settings_in_force` lists each setting that is not at its default and where it came from. A request with settings is made again
+  without each of them in turn (`InForce.find_idle`); one without which the result is the same has `changed_nothing`.
+- `saved_page_settings_not_applied` lists what the page has saved that would have made another figure. A request takes nothing from
+  there; `rim_focus`, a filter of the dataset's, is the exception, and is listed as `the dataset`'s when it is not at its default.
+- `list_settings` with `kind` "Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes" or "Nanowell gallery" lists them
+  (`_agent_settings.py`).
+
+**The Statistics view's other tests (`_agent_stats.py`).** `test` names one of `statistics_compute`'s, and `compare` is then required: "groups"
+compares groups by one value a well, "wells" compares wells by their nanowells. The page keeps that choice from its last use; the two say
+different things, so a request states it. The samples of the result are held against the request's own summary of its nanowells.
+
+**The page's pictures (`_agent_view.py`).** `agent.nanowell_view(ctx, NanowellView)` draws one of three. `array` is the Array view of a well at a
+timepoint, on the montage or the raw tiles, with the page's layers, whole or centered on a nanowell. `extremes` is the Extremes view
+(`controller.compose_extremes`). `gallery` is the pop-out of a Distribution window: the nanowells whose value lies in a range, as rows of crops
+or as the hexagonal composite, a page at a time. A picture is made of at most `MAX_CROPS` crops. A field that the view has no use for is
+refused, and so is an image channel, plane or window for an array drawn on the montage, which is a phase picture of fixed brightness.
+`_agent_look.py` has what these share with `nanowell_image`: the image channel, the plane or projection of a Z stack, and the brightness
+window. The saved Display range is used when the request says `saved_window`, and named in the answer when it was not.
+
+**Saving the page's settings (`_agent_save.py`).** `agent.save_nanowell_settings` sets them on a copy of the page as the dataset has it saved, through
+the same `Settings`, and writes the `nanowell` block of `persistence.json` with `checked_update.replace_blocks`: only the keys that changed, or a
+whole block where there was none, since a block without a Subset opens on every nanowell. `before` passed back as `restore` puts the block back.
+The Subset, the rim focus filter and what the page remembers of a click are not set there (`KEPT_ELSEWHERE`).
+
+`tests/test_agent_nanowell_settings.py` and `test_agent_nanowell_view.py` build a real page, set its own controls and hold each answer against
+what that page draws or tests; `test_agent_nanowell_page_saves.py` opens the folder again after each save.
 
 **What is read back.** The figure's model must have the metric, axis, timepoint, first timepoint, groups, wells and number of
 values per well that were asked for. The test's result carries no metric or timepoint, so the values it tested are compared
@@ -5538,7 +5576,7 @@ groups and wells, how many nanowells were used, the rules, and hours with the ti
 #### One nanowell's image for an agent (`features/nanowell/_agent_crop.py`)
 
 `agent.nanowell_image(ctx, NanowellImage)` answers with one picture of up to 8 nanowells, asked for by well, `q` and `r`,
-in the phase image or one fluorescence channel, at named timepoints or at all of them, and with `drawn`. It is a method of
+in the phase image or a fluorescence channel, or several with a row each (`more_channels`), at named timepoints or at all of them, and with `drawn`. It is a method of
 its own rather than an address given to `field_image`: whoever has an address does not know the field, half of
 `field_image`'s arguments (stage, plane, outlines of a label map) mean nothing for a crop, and what is stated here
 belongs to a nanowell through time.
@@ -5549,7 +5587,10 @@ belongs to a nanowell through time.
   site table's `fused`: the count was then made on joined tiles, and the picture shows the one that holds most of it.
 - **One window.** `renderer.crop_scale`, the page's rule: the 1st to the 99th percentile of all panels together, or
   `window_low` and `window_high`. Phase crops cut from the run's 8-bit montage, where the input image is missing, keep a
-  window of their own, and the answer says that they do not compare.
+  window of their own, and the answer says that they do not compare. Each channel has its own window, so a window cannot be
+  asked for beside several channels.
+- **Options.** `values` writes the page's *Metrics* lines under each panel and states them; `size_classes` marks counted cells in the colors
+  of the dataset's size classes and counts them; `plane` or `projection` chooses the image of a Z stack; `columns` sets the panels in a row.
 - **Marks.** The rim, and the nanowell's own cells: outlined where the run kept outlines, else dots, in `field_image`'s
   colors. The page drops the dots of cells that Cell Gating leaves out; here they are drawn as excluded, with why. At a
   timepoint where the nanowell has no count (a rim out of focus, for one) none of its cells is counted, so all are excluded.
@@ -27661,9 +27702,9 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
-destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
+destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups`, `save_nanowell_settings` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
-three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
+four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is

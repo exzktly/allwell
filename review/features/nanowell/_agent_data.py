@@ -420,12 +420,12 @@ def _joined(plate: Plate, subset) -> str:
 
 def _all_rules_text(plate: Plate) -> str:
     said = [f"Base rules: {_joined(plate, plate.base)}." if plate.base.is_active() else LIFTED]
-    said += [f"Rules of {_whose(rule)}: {_joined(plate, rule.subset)}." for rule in plate.rules]
+    said += [f"By {_whose(rule)}: {_joined(plate, rule.subset)}." for rule in plate.rules]
     return " ".join(said)
 
 
 def _whose(rule: RuleSet) -> str:
-    return f"the saved subset {rule.name!r}" if rule.source == "saved" else f"the {rule.source}"
+    return f"the saved subset {rule.name!r}" if rule.source == "saved" else f"the {rule.source}'s rule"
 
 
 def _rules_note(plate: Plate) -> str:
@@ -433,7 +433,7 @@ def _rules_note(plate: Plate) -> str:
     said = [] if plate.base.is_active() else [LIFTED]
     if plate.rules:
         total, kept = len(plate.verdicts), int((plate.verdicts["verdict"] == 1).sum())
-        also = "; ".join(f"{_joined(plate, r.subset)} ({_whose(r)}'s rule)" for r in plate.rules)
+        also = "; ".join(f"{_joined(plate, r.subset)} ({_whose(r)})" for r in plate.rules)
         said.append(f"Kept only if also: {also}. In all, {kept:,} of {total:,} nanowells are used.")
     return " ".join(said)
 

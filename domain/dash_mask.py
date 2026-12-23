@@ -2,9 +2,8 @@
 
 Review's Segmentation page, the Image Table's and the Playground's look-only overlays, and Analyze's Test detection crops
 (a Whole volume's footprints) all draw an outline dashed when it is not the measured image's own. They share this one
-rule so the dash is the same wherever a person sees it. It lives in ``ui/`` because it is screen chrome that
-more than one pane uses and none owns (§3 rules 1 and 4): nothing writes it to disk, so it is not one of ``domain/``'s nouns,
-and ``util/`` is sent to the remote worker in full (``services/remote_manifest``), where a drawing rule has no business.
+rule so the dash is the same wherever a person sees it. It lives in ``domain/`` because more than one pane uses it (§3 rule 1), it is Qt-free, and ``util/`` is the folder the remote worker is sent
+in full (``services/remote_manifest``), which a drawing rule has no business in.
 """
 from __future__ import annotations
 

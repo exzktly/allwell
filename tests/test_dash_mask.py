@@ -1,11 +1,11 @@
-"""The dashed-outline rule is one function (``ui.dash_mask.look_only_dash_mask``) and it selects what Review's look-only
+"""The dashed-outline rule is one function (``domain.dash_mask.look_only_dash_mask``) and it selects what Review's look-only
 overlays always selected: the pixels on every other diagonal band, the band's width derived from the image size."""
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from ui.dash_mask import look_only_dash_mask
+from domain.dash_mask import look_only_dash_mask
 
 
 def _the_review_renderers_original(h: int, w: int):

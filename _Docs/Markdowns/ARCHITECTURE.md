@@ -1235,7 +1235,7 @@ caches) and `pinned_plane_token` / `pinned_z_view` read the snapshot once one ex
 hover's frame cache is keyed on it. A restore that clamped a saved plane also leaves
 `ImageTableState.plane_clamp`, which Generate's status line repeats
 (`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
-boundary overlay is dashed with `ui.dash_mask.look_only_dash_mask`, the hover's
+boundary overlay is dashed with `domain.dash_mask.look_only_dash_mask`, the hover's
 MFI is prefixed `measured:`, and `cell_z_token` defaults to the pinned view, so
 `cell_identity_label` (the burned-in label, the PNG title and the pptx frame name) ends
 with the `Z:` token of what was drawn. The grid's cells share the page's width
@@ -2252,7 +2252,6 @@ allwell/
 │   │                              NOT_SET, how an unset value reads (§8)
 │   ├── palette_setting.py      ← the palette the user chose (stored, offered in the rail head's
 │   │                              Palette menu) and the start-up order that applies it (§8)
-│   ├── dash_mask.py            ← Qt-free: where a look-only outline is painted dashed (Review's views, Test detection)
 │   ├── help_topics.py          ← Qt-free: which manual heading documents which page (help drawer)
 │   ├── nanowell_sites.py       ← how a nanowell is drawn over a montage: the state palette, the
 │   │                              fused colour, the outline and its address, the greyscale image.
@@ -25064,7 +25063,7 @@ projection the user chose reads the same on every channel. An overlay tile that 
 frame itself is not decoded.
 
 On the Segmentation renderer (`review_image/renderer.py`): `draw_review_image` paints every outline (kept, excluded, focused)
-only on every other diagonal band while the shared view is look-only (`ui.dash_mask.look_only_dash_mask`, shared with the Image Table, the Playground and Test detection; its dash derived from the image
+only on every other diagonal band while the shared view is look-only (`domain.dash_mask.look_only_dash_mask`, shared with the Image Table, the Playground and Test detection; its dash derived from the image
 size as the crop rectangle's is); `binary_wanted(ctx)` is the one test for the binary render and is false under a look-only
 view whatever the switch holds; `apply_look_only` greys Delete cell, Crop cells, Edit and the ON-threshold stepper with their
 reasons, the no-label-map reason winning when both hold (`set_cell_editing(ctx, enabled, why)`). The stepper half,

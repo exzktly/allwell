@@ -5,7 +5,7 @@ keep a plane or a projection the run did not measure out of those: the user's ru
 live correction and the live segmentation run on the shown frame, and the status says so** (``Tuning on plane 6 of 11; the run
 measured on max projection.``), so a user does not carry parameters tuned on one plane into a run that measured another
 without knowing. The pipeline mask the live segmentation is compared against belongs to the measured frame, so under any other
-view its outlines are drawn dashed (the Segmentation page's own rule, ``ui.dash_mask.look_only_dash_mask``).
+view its outlines are drawn dashed (the Segmentation page's own rule, ``domain.dash_mask.look_only_dash_mask``).
 
 The bar is the app's (:class:`review.core.z_bar_view.ZBar`, the one view the single-frame viewers share); this module builds it
 under the canvas, resolves what a frame rests on along Z (:class:`PlaygroundZ`, kept on ``PlaygroundState.z_frame`` by
@@ -33,7 +33,7 @@ from review.core.z_bar_view import (
 from review.domain.z_view import (
     ZRead, ZView, is_look_only, loose_chip_text, loose_tuning_text, tuning_text,
 )
-from ui.dash_mask import look_only_dash_mask
+from domain.dash_mask import look_only_dash_mask
 from review.features.image_browser.review_image.worker import request_decode
 from pipeline.zstack_record import handling_phrase
 from ui import theme

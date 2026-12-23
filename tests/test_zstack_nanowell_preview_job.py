@@ -287,7 +287,7 @@ def test_a_footprint_outline_is_drawn_dashed_and_a_two_d_outline_whole(qtbot):
 
     base = {"rim": np.zeros((20, 20)), "labels": labels, "scale": (0.0, 1.0)}
     dashed = red({**base, "outlines": ring})
-    from ui.dash_mask import look_only_dash_mask
+    from domain.dash_mask import look_only_dash_mask
 
     keep = ring & look_only_dash_mask(*ring.shape)                          # the pixels the shared look-only rule selects
     assert (ring & ~keep).any() and keep.any()                              # the fixture has dashes and gaps

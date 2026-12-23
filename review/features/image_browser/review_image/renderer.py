@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 
 from ui import theme
-from ui.dash_mask import look_only_dash_mask
+from domain.dash_mask import look_only_dash_mask
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap

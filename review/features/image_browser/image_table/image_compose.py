@@ -54,7 +54,7 @@ from review.features.image_browser.review_image.controller import (
     review_build_threshold_map,
     review_norm_fov,
 )
-from ui.dash_mask import look_only_dash_mask
+from domain.dash_mask import look_only_dash_mask
 
 logger = logging.getLogger(__name__)
 

@@ -118,7 +118,7 @@ def render_crop(crop: dict, size: int = 160) -> QPixmap:
     import numpy as np
     from scipy import ndimage
 
-    from ui.dash_mask import look_only_dash_mask
+    from domain.dash_mask import look_only_dash_mask
 
     rim = np.asarray(crop["rim"], dtype=float)
     scale = crop.get("scale")

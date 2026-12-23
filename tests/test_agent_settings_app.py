@@ -80,7 +80,7 @@ GIVEN: dict = {
     "hm_label_col_1": ("Words", {"grid_rows": 2, "grid_cols": 3}),
 }
 #: Settings with no control to move, each with a test of its own below.
-NO_CONTROL = ("group_by", "bar_order", "fc_control_of:", "hm_layout", "hm_wells_row_", "compare")
+NO_CONTROL = ("group_by", "bar_order", "panel_keys", "fc_control_of:", "hm_layout", "hm_wells_row_", "compare")
 #: One text field a row and a column of the grid, all one spec: the first of each and the second column stand for them.
 REST_OF_A_LINE = {f"hm_label_{line}_{i}" for line in ("row", "col") for i in range(2 if line == "col" else 1, 12)}
 #: A setting no figure of the fixture can show, for the reason given. It must still leave what its control leaves.

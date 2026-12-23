@@ -264,6 +264,17 @@ def sync_legend_handles(ax) -> None:
                 swallowed("plot_style: a legend swatch refused a trace property")
 
 
+#: Set on a legend whose own panel keeps it off (a Line Graphs panel's, by a right-click): *Show legend* decides for a
+#: whole figure, and turning it on does not bring this one back.
+KEY_OFF_HERE = "_aw_key_off_here"
+
+
+def show_panel_key(leg, on: bool) -> None:
+    """Show or hide *leg* for its panel alone, in a way the style pass that ends every draw keeps."""
+    setattr(leg, KEY_OFF_HERE, not on)
+    leg.set_visible(bool(on))
+
+
 def legends_on(ax) -> list:
     """Every legend drawn on *ax*, in the order matplotlib holds them.
 
@@ -2071,7 +2082,7 @@ def _apply_legend_prefs(ax, prefs: dict, title_fg: str) -> None:
     legends = legends_on(ax)
     show_leg = bool(prefs.get("legend_show", True))
     for leg in legends:
-        leg.set_visible(show_leg)
+        leg.set_visible(show_leg and not getattr(leg, KEY_OFF_HERE, False))
     # **Position is the primary legend's alone.** The standalone keys pin
     # their own corners precisely so this pass cannot move them: relocating
     # both to ``legend_loc`` would drop one on top of the other, which is

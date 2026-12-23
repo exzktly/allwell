@@ -1830,6 +1830,7 @@ allwell/
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
 │   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
+│   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
@@ -1932,6 +1933,8 @@ allwell/
 │   │                              Qt-free compute/apply beneath their feature views (§6b)
 │   ├── agent_conversion.py     ← the converters planned and started by an AI agent (§6c): which one a
 │   │                              source is for; each tool's half is its own agent_conversion.py
+│   ├── agent_change.py         ← Concatenate, Subset, Merge plates and Repair planned and started by an AI
+│   │                              agent (§6c); each tool's half is <tool>/agent_<word>.py
 │   ├── tab.py                  ← the pane itself — DatasetsTab, and the _FEATURES roster
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
@@ -1942,8 +1945,9 @@ allwell/
 │   │                              raw_dataset (an in-only dataset, for Concatenate and Subset),
 │   │                              pending_inputs (an input a queued job has still to write),
 │   │                              watched_source (which file a converter handed a watched
-│   │                              folder reads), agent_conversion (what every conversion an
-│   │                              AI agent asks for has in common)
+│   │                              folder reads), agent_conversion and agent_change (what
+│   │                              every conversion, and every other work on datasets, that
+│   │                              an AI agent asks for has in common)
 │   ├── concatenate/            ← Concatenate datasets (compute/apply/in_place/worker/view/controller/dashboard)
 │   ├── merge_plates/           ← Merge two plates into one, remapping wells
 │   ├── subset/                 ← Subset / Split a dataset by well, FOV or timepoint (and, for an
@@ -5132,7 +5136,8 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
 - **Nothing is written but what a request asks to save.** The suspension over `allwell_report.suspended_roots` is entered before the load and left when
   another dataset has opened; during an open both are held, because the load saves the outgoing dataset's view. Pending
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
-  load would undo the addition and so rewrite its image archives. The `.aw_parquet` cache is still added. `save_groups`,
+  load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
+  (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
   `save_plot` and `remove_saved_plot` pass it for one file each (*What an agent saves*, below).
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
@@ -5342,9 +5347,10 @@ spelling and the root against its `out/` are one dataset; where one of them is n
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
 that means or what could not be seen. `save_groups`, `save_plot` and `remove_saved_plot` are refused, right before the
-write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion` and
-`start_conversion` add a warning, which the approval shows as a note, and go on, as the app lets a person run on the
-dataset they have open. It is no part of a plan's id, so closing the window does not void a plan.
+write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
+`start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
+app lets a person run on the dataset they have open. A repair is the exception: it is planned with the warning and refused
+at its start and in its job, because the window saves its own copy of the files a repair writes. It is no part of a plan's id, so closing the window does not void a plan.
 
 **Not seen:** a window on another computer or of another user, one whose record failed, and one started with another
 `ALLWELL_STATE_DIR` than the server. A home folder shared by several computers brings their records together, but a process
@@ -23903,7 +23909,8 @@ current out-zip mtime (silently dropped on load regardless — see
 Apart from the nanowell relabel below, it touches no measurement CSV. It read-modify-writes the already-loaded sidecar dict
 (replacing only `available_timepoints`/`available_fovs` with what's actually
 on disk), prunes stale `cell_overrides.json` entries, and sweeps leftover
-`__aw_tmp_*` staging files. `services.remote_fetch.refresh_pipeline_info_available_from_outputs`
+`__aw_tmp_*` staging files from `out/` and `in/` (`staging_files`; `raw_folder=False`, which an AI agent's repair passes,
+leaves those of `in/`). `services.remote_fetch.refresh_pipeline_info_available_from_outputs`
 is deliberately not reused here — it only ever *unions* into the existing
 availability lists, so a stale entry can never be dropped, which is the
 opposite of what a repair needs to do. Resolves `schema_fields` through
@@ -27488,7 +27495,7 @@ the repository root or with it on `PYTHONPATH`. It imports the standard library,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
-destructive; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
+destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
 three asks for approval: a change of groups can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
@@ -27627,7 +27634,45 @@ three that read packed files.
 
 `tests/test_agent_dataset_tools.py` holds the pane's `_FEATURES` against two rosters: the tools an agent is offered and
 those it is not, each with its reason. It also holds every field of the converters' `ConversionParams` and every control
-of their pages against `ConversionSettings`, so a tool or an option added later has to be decided on.
+of their pages against `ConversionSettings`, and every control and saved job key of the other pages against their plan
+requests, so a tool or an option added later has to be decided on.
+
+### Work on datasets (`datasets/agent_change.py`)
+
+Concatenate, Subset / Split, Merge plates and Validate's repairs each have a plan request of their own (`plan_concatenate`,
+`plan_subset`, `plan_merge_plates`, `plan_repair`), because their settings have nothing in common: one request for all of
+them would offer a model a dozen arguments of which most are wrong for the tool it means. They share one start,
+`start_dataset_change`, which takes the plan's id and nothing else. The record behind the id keeps the request, so the
+start cannot differ from the plan by an argument left out. The rules of a conversion's plan hold here as well, by the same
+`agent/plans.py`.
+
+`datasets/core/agent_change.py` has what the tools have in common: `Change`, and `Copy` for the three that write a new
+dataset. Each tool's half (`concatenate/agent_concatenate.py`, `subset/agent_subset.py`, `merge_plates/agent_merge.py`,
+`validate/agent_repair.py`) calls that page's own planner and executor.
+
+- **What a plan says:** each source's wells, timepoints, channels, images and pixel size, and the `differences` between two;
+  every setting in force; the wells, timepoints, images and approximate size of the new dataset; what is left out; what is
+  at the destination and what an earlier attempt left there that would be cleared; and the page's own warnings.
+- **Asked, not guessed.** The gap of a Concatenate is taken from the acquisition records when both have one, and said to be;
+  otherwise it is a question, although the page starts from dataset 1's usual interval. Where dataset 2's wells go on a
+  merged plate is a question when both plates use a well of the same name, with every place that is free. What Subset is
+  told to keep and the source does not hold is refused by name, since the planner alone would keep the rest.
+- **Raw archives are never written.** In-place Concatenate and in-place Subset are refused by name: the first writes into
+  dataset 1's archives and the second deletes from them. The page's worker undoes an unfinished in-place addition before it
+  plans, which rewrites archives as well, so for an agent such a source is refused instead. A destination that is a source,
+  lies in one or holds one is refused, links resolved (`keep_apart`), and folders that a source's linked archives really lie
+  in count as the source.
+- **A copy that does not reach its end** is cleared: the tool's own marker, written first and removed last, says that what is
+  in `in` and `out` is its own. The answer says what is left. A process that was killed clears nothing and leaves the marker,
+  and `open_dataset`, `plan_run`, `start_run` and these plans refuse a folder that has one. Planning the same copy again
+  offers to clear it.
+- **Repairs.** `plan_repair` is Validate's scan with the repairs that apply, each with the files it writes. All are done
+  together, as on the page. They write `pipeline_info.json`, `cell_overrides.json`, and the nanowell and measurement tables
+  (originals kept). Leftover `__aw_tmp_*` files are removed from `out` and named, not removed, in `in`. The job scans
+  again, writes the completeness record as the page does, and answers with what the scan found. A repair cannot be stopped
+  once it has begun.
+- **Allowed folders.** An id says nothing of where, so each answer has `folders`, the real place of everything read and
+  written, and the server checks them on the plan and again before the person is asked.
 
 ### Running the analysis (`analyze/agent_run.py`)
 
@@ -27717,7 +27762,8 @@ cluster (remote lane; needs `rsync`), and `test_agent_run_nanowell.py` a rendere
 `test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
 processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
 and kill its process group in the middle of a conversion. It holds what is the same for every format, with CZI files;
-`test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_mcp_server.py` (the tools
+`test_agent_conversion_formats.py` has the other three, each once through the real worker. `test_agent_change.py` has the work
+on datasets, each tool once through the real worker and a real job, with the sources compared byte for byte. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 

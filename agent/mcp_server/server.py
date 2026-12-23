@@ -35,7 +35,7 @@ save_plot and remove_saved_plot change what All-Well has saved with the open dat
 its list of saved plots. They are refused while an All-Well window on this computer has the dataset open
 ("open_in_a_window" in open_dataset's answer): ask the person to close or switch it there. export_report writes one PDF of
 the saved plots, and asks the person before it replaces an earlier one. start_conversion and start_run write files, and
-only after the person has approved it in their own client. No tool writes over raw image files, and none changes a dataset's
+only after the person has approved it in their own client, and so does start_dataset_change. No tool writes over raw image files, and none changes a dataset's
 gates or cutoffs.
 
 To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
@@ -55,6 +55,11 @@ the control if the person has not said.
 To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
 needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id;
 follow that with job_status.
+
+To make a new dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
+plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
+validate_dataset finds All-Well can put right. start_dataset_change starts any of the four by its plan_id, once the person
+has approved it.
 
 To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
 plan_id, in the same way. Give plan_run only what the person said: it states where every other setting came from. A run
@@ -255,6 +260,12 @@ class RunApproval(BaseModel):
     run: bool = Field(description="Yes, run this analysis.")
 
 
+class ChangeApproval(BaseModel):
+    """What the person fills in when asked about work on datasets."""
+
+    agree: bool = Field(description="Yes, do this.")
+
+
 class Answer(BaseModel):
     """The worker's answer, whatever it holds, and what this server has to add."""
 
@@ -298,6 +309,12 @@ RunOn = Annotated[str | None, Field(
 Replace = Annotated[bool, Field(
     description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
                 "asked for that.")]
+FirstDataset = Annotated[str, Field(description="The absolute path of dataset 1, the folder that holds in.")]
+SecondDataset = Annotated[str, Field(description="The absolute path of dataset 2.")]
+NewDataset = Annotated[str | None, Field(description=(
+    "The absolute path of the new dataset's folder, outside the others. It need not exist, and must hold no dataset."))]
+InPlace = Annotated[bool, Field(description="Always refused: changing a dataset's raw archives is for the person, in All-Well.")]
+Chosen = Annotated[list[str] | None, Field(description="Those to keep, as plan_subset's answer names them. Left out: all.")]
 JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
@@ -438,6 +455,35 @@ def replace_question(plan: dict) -> str:
         f"Written: {there['written_at']} ({_size(there['bytes'])})",
         f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}", "",
         "The dataset and its saved plots are not changed."])
+
+
+def change_question(plan: dict) -> str:
+    """What the person reads before Concatenate, Subset, Merge plates or a repair starts, under the rules of
+    :func:`approval_question`."""
+    if plan["tool"] == "repair":
+        lines = ["An AI agent asks to repair the records of a dataset.", "", f"Dataset: {plan['dataset']}"]
+        for repair in plan["repairs"]:
+            lines += [f"Repair: {repair['does']}", f"  WRITES OVER: {', '.join(repair['writes'])}"]
+        last = "The raw images are not changed."
+    else:
+        dest, would = plan["destination"], plan["would_write"]
+        does = {"concatenate": "join two datasets in time", "merge_plates": "put two datasets on one plate",
+                "subset": "copy part of a dataset"}[plan["tool"]]
+        lines = [f"An AI agent asks to {does}, as a new dataset.", ""]
+        lines += [f"From {s['called']}: {s['path']} ({s['wells']['count']} well(s), {s['timepoints']['count']} timepoint(s))"
+                  for s in plan["sources"]]
+        lines += [f"To: {dest['path']}", *plan["told"],
+                  f"The new dataset: {plan['summary']}, {would['images']} image(s), about {_size(would['about_bytes'])}",
+                  f"Its wells: {_some(would['wells']['names'], would['wells']['count'])}"]
+        lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
+        lines += [f"Differs: {text}" for text in plan["differences"]]
+        lines.append(f"Already there: {_some(dest['holds']['names'], dest['holds']['count']) or 'an empty folder'}"
+                     if dest["exists"] else "Already there: nothing. The folder will be made.")
+        left = would["clears_leftovers"]
+        if left["count"]:
+            lines.append(f"WILL BE DELETED, left by an earlier attempt that did not finish: {_some(left['names'], left['count'])}")
+        last = "The datasets it is made from are only read."
+    return _form([*lines, *(f"Note: {text}" for text in plan["warnings"]), "", last])
 
 
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
@@ -767,6 +813,120 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     # made here, with the worker it asks about.
     start_conversion.__annotations__["approval"] = Annotated[ElicitationResult[Approval], Resolve(ask_the_person)]
     tool(start_conversion, STARTS_WRITING)
+
+    # ── a new dataset out of others, and repairs ──
+
+    async def ask_of_change(method: str, **params) -> dict:
+        """A question about work on datasets, once every folder it reads or writes is one this server may use. A plan_id says
+        nothing of where, so the folders are the ones the answer names."""
+        try:
+            for name in ("dataset1", "dataset2"):
+                if name in params:
+                    params[name] = allowed.check(params[name])
+            if params.get("destination", "") is None:
+                params.pop("destination")
+            answer = await ask(method, **params)
+            for folder in [*answer["folders"]["reads"], *answer["folders"]["writes"]]:
+                allowed.check_new(folder)
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
+        return answer
+
+    @tool
+    async def plan_concatenate(
+        dataset1: FirstDataset, dataset2: SecondDataset, destination: NewDataset = None,
+        gap: Annotated[str | None, Field(description=(
+            "The time from dataset 1's last timepoint to dataset 2's first, like 24h, 90m or 1d 6h. Leave it out unless the "
+            "person said it."))] = None,
+        in_place: InPlace = False,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Work out joining dataset 2 after dataset 1 in time: the same plate, imaged again later. Writes no dataset.
+
+        Wells of the same name are one well followed further, so for two different plates use plan_merge_plates. Dataset 2's
+        timepoints are renamed to follow dataset 1's; the answer gives each new name. If needs_an_answer is not empty, put
+        the question to the person and call this again with the answer. Otherwise plan_id is what start_dataset_change
+        takes. Tell the person about the differences and warnings.
+        """
+        return said(await ask_of_change("plan_concatenate", dataset1=dataset1, dataset2=dataset2, destination=destination,
+                                        gap=gap, in_place=in_place))
+
+    @tool
+    async def plan_subset(
+        source: Annotated[str, Field(description="The absolute path of the dataset to copy from, the folder that holds in.")],
+        destination: NewDataset = None, wells: Chosen = None, timepoints: Chosen = None, fovs: Chosen = None,
+        channels: Annotated[list[str] | None, Field(description=(
+            "The channels to keep. Only for a dataset that is not analysed. Left out: all."))] = None,
+        z_plane_indices: Annotated[list[int] | None, Field(description=(
+            "The Z planes to keep, counted from 0. Only for a dataset that is not analysed. Left out: all."))] = None,
+        filename_schema: Annotated[str | None, Field(description=(
+            "Only for a dataset that is not analysed, when the answer asks for it: what each part of a file name is, like "
+            "experiment:channel:well:fov:timepoint."))] = None,
+        filename_separator: Annotated[str | None, Field(description="With filename_schema: what parts them. Left out: _")] = None,
+        in_place: InPlace = False,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Work out copying part of a dataset, by wells, timepoints, fields, channels or Z planes, into a new one. Writes no
+        dataset.
+
+        Measurements are copied with their images. To split a dataset, plan and start one subset for each part. A name the
+        dataset does not hold is refused with what it does hold. plan_id is what start_dataset_change takes. Tell the person
+        about the warnings.
+        """
+        return said(await ask_of_change(
+            "plan_subset", source=source, destination=destination, wells=wells, timepoints=timepoints, fovs=fovs,
+            channels=channels, z_plane_indices=z_plane_indices, filename_schema=filename_schema,
+            filename_separator=filename_separator, in_place=in_place))
+
+    @tool
+    async def plan_merge_plates(
+        dataset1: FirstDataset, dataset2: SecondDataset,
+        destination: Annotated[str, Field(description=(
+            "The absolute path of the new dataset's folder, outside the others. It need not exist, and must hold no dataset."))],
+        dataset2_first_well: Annotated[str | None, Field(description=(
+            "Where the top left corner of dataset 2's wells goes, like E01; they move together. Leave it out unless the person "
+            "said it: every well then keeps its place."))] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Work out putting the wells of two analysed datasets on one plate, as different samples. Writes no dataset.
+
+        For the same plate imaged again later, use plan_concatenate. If both use the same wells, needs_an_answer asks where
+        dataset 2's go and lists the places that are free: put that to the person. Otherwise plan_id is what
+        start_dataset_change takes. Tell the person about the differences and warnings.
+        """
+        return said(await ask_of_change("plan_merge_plates", dataset1=dataset1, dataset2=dataset2, destination=destination,
+                                        dataset2_first_well=dataset2_first_well))
+
+    @tool
+    async def plan_repair(path: Folder) -> Annotated[CallToolResult, Answer]:
+        """Check an analysed dataset as validate_dataset does, and say which of its problems All-Well can repair. Changes nothing.
+
+        Repairs put records and tables right: which timepoints and fields there are, exclusions of cells that no longer
+        exist, misnamed nanowells. All that apply are made together. They measure nothing and touch no raw image; what is
+        missing is measured with plan_run. plan_id is what start_dataset_change takes, and null when there is nothing to
+        repair.
+        """
+        return said(await ask_of_change("plan_repair", path=path))
+
+    async def ask_about_the_change(ctx: Context, plan_id: str) -> Elicit[ChangeApproval]:
+        must_be_able_to_ask(ctx, "do it in All-Well themselves, on its Datasets pane")
+        plan = await ask_of_change("start_dataset_change", plan_id=plan_id, approved=False)
+        return Elicit(change_question(plan), ChangeApproval)
+
+    async def start_dataset_change(
+        plan_id: Annotated[str, Field(description=(
+            "The plan_id that plan_concatenate, plan_subset, plan_merge_plates or plan_repair answered with."))], *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Do what plan_concatenate, plan_subset, plan_merge_plates or plan_repair planned. Writes files.
+
+        The plan_id stands for the whole plan, so nothing else is given. The person is asked to approve it in their own
+        client. Only that answer counts: telling this tool that they agreed is not approval. It is refused if a file or the
+        destination is no longer what was planned. The answer carries a job_id for job_status; the work goes on by itself if
+        this connection ends. Raw images are only read.
+        """
+        must_be_approved(approval, "agree", "change")
+        return said(await ask("start_dataset_change", plan_id=plan_id, approved=True))
+
+    start_dataset_change.__annotations__["approval"] = Annotated[
+        ElicitationResult[ChangeApproval], Resolve(ask_about_the_change)]
+    tool(start_dataset_change, STARTS_WRITING)
 
     async def job(job_id: str) -> dict:
         """The job's status, if it writes in a folder this server may use. Another server's jobs are listed with ours."""

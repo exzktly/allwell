@@ -109,6 +109,17 @@ def main() -> None:
         if request.method == "start_conversion" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_plan.json").read_text(encoding="utf-8"))
             result["source"]["path"], result["destination"]["path"] = request.params.source, request.params.destination
+        if request.method in ("plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair") or (
+                request.method == "start_dataset_change" and not request.params.approved):
+            # A plan's id is a folder it writes in, or "repair", so that a test can place it.
+            wanted = request.params
+            plans = json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))
+            planned = getattr(wanted, "plan_id", "")
+            result = plans["repair" if planned == "repair" or request.method == "plan_repair" else "copy"]
+            reads = [getattr(wanted, name, None) for name in ("dataset1", "dataset2", "source", "path")]
+            writes = getattr(wanted, "destination", None) or (planned if "/" in planned else None)
+            result["folders"] = {"reads": [os.path.realpath(f"{r}/in") for r in reads if r],
+                                 "writes": [os.path.realpath(f"{writes}/in")] if writes else []}
         if request.method == "export_report" and request.params.replace and not request.params.approved:
             there = {"path": request.params.destination, "bytes": 1_200_000, "written_at": "2026-05-01 10:00:00"}
             result = {"would_replace": there if "earlier" in request.params.destination else None,

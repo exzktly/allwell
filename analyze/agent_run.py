@@ -35,6 +35,7 @@ from pathlib import Path
 from agent import jobs, open_windows, plans
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import PlanRun, Refused, StartRun, need, read_params
+from agent.unfinished import refuse_unfinished_copy
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
 from analyze.agent_run_settings import SAID, Dataset, Settled, by_origin, settle
 from analyze.nanowell_hook import nanowell_modules
@@ -294,6 +295,7 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
         makes = made if waiting else None
     else:
         folder = plans.absolute(request.path, "path")
+        refuse_unfinished_copy(folder)
     if makes is not None:
         input_dir, output_dir, data = folder / "in", folder / "out", _promised(makes)
     else:

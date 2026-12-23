@@ -45,11 +45,12 @@ REPO = Path(__file__).resolve().parents[1]
 FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
-CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "stop_job": (False, True),
+CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
-NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved")}
+NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
+               ("start_dataset_change", "approved")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True,
@@ -180,6 +181,15 @@ def test_every_argument_reaches_the_worker(tmp_path):
                             "settings": SETTINGS},
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                              "plan_id": "b0bc", "settings": SETTINGS},
+        "plan_concatenate": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
+                             "destination": str(tmp_path / "data" / "new"), "gap": "6h", "in_place": True},
+        "plan_subset": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
+                        "wells": ["A01"], "timepoints": ["6h"], "fovs": ["f2"], "channels": ["GFP"], "z_plane_indices": [3],
+                        "filename_schema": "well:fov", "filename_separator": "-", "in_place": True},
+        "plan_merge_plates": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
+                              "destination": str(tmp_path / "data" / "new"), "dataset2_first_well": "E05"},
+        "plan_repair": {"path": str(tmp_path / "data" / "plate")},
+        "start_dataset_change": {"plan_id": "9f3c"},
         "list_run_targets": {},
         "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
                      "replace": True},
@@ -202,7 +212,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
         "remove_saved_plot": {"plot_id": "p7"},
     }
-    (tmp_path / "data").mkdir(exist_ok=True)
+    (tmp_path / "data" / "later").mkdir(parents=True, exist_ok=True)
     (tmp_path / "data" / "map.xlsx").write_bytes(b"PK")
     assert list(calls) == OFFERED
 
@@ -214,7 +224,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for method in ("start_conversion", "start_run", "export_report"):
+    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
@@ -607,6 +617,88 @@ def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_p
     assert [r["method"] for r in asked(tmp_path)] == ["job_status", "shutdown"]
 
 
+# ── work on datasets, and the person's approval of it ───────────────────────
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize("kind", ["copy", "repair"])
+def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
+    seen = []
+    plan_id = "repair" if kind == "repair" else str(tmp_path / "data" / "new")
+
+    async def scenario(client):
+        result = await client.call_tool("start_dataset_change", {"plan_id": plan_id})
+        assert not result.is_error, words(result)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    lines = {"copy": [
+        "An AI agent asks to join two datasets in time, as a new dataset.", "",
+        "From dataset 1: /data/p1 (2 well(s), 2 timepoint(s))", "From dataset 2: /data/later (2 well(s), 1 timepoint(s))",
+        "To: /data/all", "Dataset 2 begins 6h after dataset 1's last timepoint (24h), as given",
+        "Dataset 2's timepoints become: 0h -> 30h", "Wells in both, joined in time (1): A01",
+        "The new dataset: 3 well(s) at 3 timepoint(s), 16 image(s), about 3.4 GB", "Its wells: A01, B02, D03",
+        "Left out, wells: B02", "Left out, timepoints: 24h", "Differs: Wells only in dataset 1: B02.",
+        "Differs: Wells only in dataset 2: D03.", "Differs: Channels only in dataset 1: nir.",
+        "Differs: Channels only in dataset 2: dapi.",
+        "Differs: Pixel size: not recorded, or not one size, in dataset 1 and dataset 2, so it was not compared.",
+        "Already there: nothing. The folder will be made.",
+        "WILL BE DELETED, left by an earlier attempt that did not finish: in/A01.zip",
+        "Note: The gap is a guess?To: /elsewhere", "", "The datasets it is made from are only read."], "repair": [
+        "An AI agent asks to repair the records of a dataset.", "", "Dataset: /data/rep",
+        "Repair: Sets the dataset's list of timepoints to what its images hold: takes out 72h and adds 24h.",
+        "  WRITES OVER: out/pipeline_info.json",
+        "Repair: Drops 1 saved inclusion or exclusion(s) of cells that were made on an earlier segmentation. All-Well no longer "
+        "applies them. This cannot be undone.", "  WRITES OVER: out/cell_overrides.json",
+        "Repair: Removes 1 unfinished file(s) that a killed process left in out: __aw_tmp_A01_out.zip.pid1.",
+        "  WRITES OVER: out/__aw_tmp_A01_out.zip.pid1", "", "The raw images are not changed."]}[kind]
+    assert [p.message.splitlines() for p in seen] == [lines]
+    assert list(seen[0].requested_schema["properties"]) == ["agree"]
+    starts = _starts(tmp_path, "start_dataset_change")
+    assert starts[-1] is True and True not in starts[:-1]
+
+
+@pytest.mark.parametrize("options, says", [
+    ({"elicitation_callback": _person("decline")}, "Nothing was started: the person did not approve"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, "Nothing was started: the person did not approve"),
+    ({}, "this client has no way to ask")])
+def test_anything_but_a_yes_changes_no_dataset(tmp_path, options, says):
+    async def scenario(client):
+        result = await client.call_tool("start_dataset_change", {"plan_id": "9f3c"})
+        assert result.is_error and says in words(result)
+        for claim in ({"approved": True}, {"approval": {"action": "accept", "data": {"agree": True}}}):
+            result = await client.call_tool("start_dataset_change", {"plan_id": "9f3c", **claim})
+            assert result.is_error and next(iter(claim)) in words(result)
+
+    talk(tmp_path, scenario, client_options=options)
+    assert True not in _starts(tmp_path, "start_dataset_change")
+
+
+def test_work_on_datasets_stays_inside_the_allowed_folders(tmp_path):
+    data, secret, seen = tmp_path / "data", tmp_path / "secret", []
+    for folder in (data / "plate", data / "linked", secret):
+        folder.mkdir(parents=True)
+    (data / "linked" / "in").symlink_to(secret)
+    ok, out, linked, new = (str(p) for p in (data / "plate", secret, data / "linked", data / "new"))
+
+    async def scenario(client):
+        for tool, arguments in [
+                ("plan_concatenate", {"dataset1": out, "dataset2": ok, "destination": new}),
+                ("plan_concatenate", {"dataset1": ok, "dataset2": out, "destination": new}),
+                ("plan_merge_plates", {"dataset1": ok, "dataset2": ok, "destination": f"{out}/new"}),
+                ("plan_subset", {"source": out, "destination": new}), ("plan_repair", {"path": out}),
+                ("plan_subset", {"source": ok, "destination": linked}),
+                # Seen only in the answer, which is then withheld.
+                ("plan_merge_plates", {"dataset1": ok, "dataset2": linked, "destination": new}),
+                ("plan_subset", {"source": linked, "destination": new}), ("plan_repair", {"path": linked}),
+                ("start_dataset_change", {"plan_id": out}), ("start_dataset_change", {"plan_id": linked})]:
+            result = await client.call_tool(tool, arguments)
+            assert result.is_error and "is outside the folders" in words(result), (tool, arguments, words(result))
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert seen == [] and True not in _starts(tmp_path, "start_dataset_change")
+    assert not any(out in (p.get("dataset1"), p.get("dataset2"), p.get("source"), p.get("path"))
+                   for p in (r["params"] or {} for r in asked(tmp_path)))
+
+
 # ── the report, and the person's approval to replace one ────────────────────
 
 def _exports(tmp_path) -> list[tuple]:
@@ -691,6 +783,7 @@ def test_a_report_stays_inside_the_allowed_folders(tmp_path, replace):
 def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert "start_conversion and start_run write files, and only after the person has approved it" in said
+    assert "in their own client, and so does start_dataset_change." in said
     assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
     assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS

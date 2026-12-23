@@ -43,7 +43,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG27 | Every setting of Statistics, Cell Gating and the quality filters, saved ones included | AG25, AG11 | todo | ruling R8 |
 | AG28 | Every setting of the Analyze form and the CZI converter | AG10, AG16, AG17 | todo | ruling R8; known missing: tracking, timepoint subsets, Force re-run and most of Advanced |
 | AG29 | The other converters: ND2, OME-TIFF and a loose folder of images | AG16, AG25 | doing | ruling R9 |
-| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | todo | ruling R9 |
+| AG30 | Concatenate, Subset / Split, Merge plates, and the repairs of Validate & Repair | AG2, AG16, AG25 | done | `tests/test_agent_change.py` (each tool through the real worker and a real job, the sources compared byte for byte), `test_agent_mcp_server.py` (the form, the allowed folders) and `test_agent_dataset_tools.py` (every control and saved key of the four pages). Not offered, waiting for the user's answer: adding to dataset 1 in place, undoing such an addition, and cutting a dataset in place, which change raw archives; and removing leftover staging files from `in`. Not built: a run that waits for one of these jobs (`after_job`) |
 | AG31 | Job queue, recipes and Watch folder | AG10, AG29, AG30 | todo | ruling R9 |
 | AG32 | Three defects of the app that AG2 found: a well archive named `.ZIP` in capitals is left out of a planned run without a word, though the pipeline reads it (`services.remote_staging.input_well_containers`); an unreadable TIFF is reported as `IndexError: list index out of range` (`pipeline/zstack.py`); the run journal's `message` is never filled (`pipeline_runner._close_journal`), so a run that fails before any well says why only in its log | AG2 | done | found by AG2, the first reproduced there |
 | AG33 | Two things AG7 found by reading and did not reproduce: the standalone viewer (`review/runtime_app.py::main`) flushes no pending save when it closes; a test in `test_agent_worker.py` leaves `ALLWELL_REMOTES` set for the tests after it | AG7 | todo | reproduce each first |
@@ -315,12 +315,15 @@ Each tool gets the two steps of AG16: a plan that writes nothing, says what woul
 what only the person knows and gives a `plan_id`; and a start the person approves on a form, which refuses when anything
 planned has changed. The work is a job (`agent/jobs.py`), done by the tool's own Qt-free `*_compute.py` and `apply.py`,
 with nothing copied from them. One pair of requests taking the tool's name and its settings (AG25's mechanism) is
-preferred to a pair per tool, so that a tool added to the app needs a line and not a new pair.
+preferred to a pair per tool, so that a tool added to the app needs a line and not a new pair. AG30 has a plan request per
+tool and one start for all: the four tools share no setting, so a model that saw all of them on one tool would have to know
+which are wrong for the one it means.
 
 - The guard: every tool of the Datasets pane, taken from the pane's own registry, is offered or exempt with a reason.
 - Sources are hashed before and after in a test for each tool, and a destination that is, holds or lies inside a source is
   refused.
-- A result links onward as a conversion does: a run, or another of these tools, can wait for it.
+- A result links onward as a conversion does: a run, or another of these tools, can wait for it. Not built for AG30: a run
+  can be planned only once the copy has ended.
 - Recipes and Watch folder start work later, with nobody there. The approval is given when one is set up, names all it
   may do and where it may write, and work outside that is refused and reported.
 

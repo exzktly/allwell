@@ -61,19 +61,24 @@ def _fov_sort_key(value: str):
     return (hours is None, hours or 0.0, value)
 
 
-def _sweep_staging_files(paths) -> int:
-    """Remove leftover ``__aw_tmp_*`` staging files under ``in``/``out`` — a
+def staging_files(paths) -> tuple[list[Path], list[Path]]:
+    """The leftover ``__aw_tmp_*`` staging files directly in ``in`` and in ``out``: a
     kill mid-write leaves these behind (``util.zip_write.atomic_zip``)."""
+    raw, results = (sorted(folder.glob("__aw_tmp_*")) if folder.is_dir() else []
+                    for folder in (paths.in_dir, paths.out_dir))
+    return raw, results
+
+
+def _sweep_staging_files(paths, *, raw_folder: bool) -> int:
+    """Remove leftover staging files from ``out``, and from ``in`` when *raw_folder*."""
     removed = 0
-    for folder in (paths.in_dir, paths.out_dir):
-        if not folder.is_dir():
+    raw, results = staging_files(paths)
+    for entry in [*(raw if raw_folder else []), *results]:
+        try:
+            entry.unlink()
+            removed += 1
+        except OSError:
             continue
-        for entry in folder.glob("__aw_tmp_*"):
-            try:
-                entry.unlink()
-                removed += 1
-            except OSError:
-                continue
     return removed
 
 
@@ -113,14 +118,16 @@ def _prune_stale_overrides(paths) -> int:
 
 
 def apply_repairs(root: Path | str, report: DatasetReport,
-                  progress: Callable[[str], None] | None = None) -> RepairResult:
+                  progress: Callable[[str], None] | None = None, *, raw_folder: bool = True) -> RepairResult:
     """Apply the repairs *report* flagged as available.
 
     Idempotent: re-running on an already-repaired dataset is a no-op that
     reports nothing changed. *progress*, when given, is told each step as it
     starts and ends (the Validate log): relabelling a plate of nanowell wells
     rewrites tables of millions of rows, and a log that says only "Applying
-    repairs…" for minutes cannot be told from a hung one.
+    repairs…" for minutes cannot be told from a hung one. Without *raw_folder*
+    nothing in ``in/`` is touched, leftover staging files included: an AI agent's
+    repair changes nothing in the folder of raw images.
     """
     say = progress or (lambda _text: None)
     paths = resolve_dataset(root, label="dataset")
@@ -159,7 +166,7 @@ def apply_repairs(root: Path | str, report: DatasetReport,
     pruned = _prune_stale_overrides(paths)
     if pruned:
         say(f"Pruned {pruned} stale cell override(s).")
-    swept = _sweep_staging_files(paths)
+    swept = _sweep_staging_files(paths, raw_folder=raw_folder)
     if swept:
         say(f"Swept {swept} leftover staging file(s).")
     relabelled: list[str] = []

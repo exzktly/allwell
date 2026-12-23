@@ -72,12 +72,13 @@ def test_rules_of_one_request(viewer_app, tmp_path):
     _assert_same(ctx, before)
 
     # A histogram answers its bins, and the cells in them are the cells that count.
-    got = ask("Distribution", {"show": "histogram", "bins": 7}, inclusion_floors={"gfp": 180.0})["drawn"]
-    (bins,) = got["histograms"]
-    assert len(bins["bin_edges"]) == 8 and bins["timepoint_h"] == 24.0 and "counted_in_a_sample" not in bins
-    for name, wells in WELLS_OF.items():
-        assert bins["cells_in_bin"][name] == _in_bins(bins["bin_edges"], [m for w in wells for _g, m in _cells(w, 24.0, floor=180.0)])
-    assert "histograms" not in ask("Distribution", {"show": "violin"})["drawn"]
+    for kind, settings in (("Distribution", {}), ("Distribution", {"mode": "Histogram (per group)"}), ("Bar Plots", {"show": "histogram"})):
+        got = ask(kind, {"bins": 7, **settings}, inclusion_floors={"gfp": 180.0}, on_cutoffs={"mcherry": None})["drawn"]
+        (bins,) = got["histograms"]
+        assert len(bins["bin_edges"]) == 8 and bins["timepoint_h"] == 24.0 and "counted_in_a_sample" not in bins
+        for name, wells in WELLS_OF.items():
+            assert bins["cells_in_bin"][name] == _in_bins(bins["bin_edges"], [m for w in wells for _g, m in _cells(w, 24.0, floor=180.0)])
+    assert "histograms" not in ask("Distribution", {"mode": "KDE only"})["drawn"]
 
     # Quality filters and fields.
     fields = ask(fields=["2"])["drawn"]["values"]

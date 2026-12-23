@@ -29,10 +29,13 @@ from mcp import Client, StdioServerParameters  # noqa: E402
 from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
 from agent.mcp_server.paths import Allowed  # noqa: E402
-from agent.mcp_server.server import INSTRUCTIONS, ConversionSettings, build_server, build_tools  # noqa: E402
+from agent.mcp_server.server import (  # noqa: E402
+    INSTRUCTIONS, ConversionSettings, NanowellCondition, NanowellRules, build_server, build_tools)
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import ConversionSettings as ProtocolSettings  # noqa: E402
+from agent.protocol import NanowellCondition as ProtocolCondition  # noqa: E402
+from agent.protocol import NanowellRules as ProtocolRules  # noqa: E402
 from tests._agent_processes import gone  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -46,6 +49,8 @@ SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B0
             "fovs_per_well": 4, "timepoint_stride": 5, "timepoint_subset": ["6h"], "z_import": "kept", "z_plane_stride": 6,
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
+RULES = {"conditions": [{"field": "gate", "op": "in", "a": 1.5, "b": 2.5, "values": ["Mid"], "at": "every",
+                         "at_timepoint_h": 6.5}], "match": "any", "lift_base_rules": True}
 
 
 def journal(tmp_path) -> list[str]:
@@ -140,6 +145,13 @@ def test_every_argument_reaches_the_worker(tmp_path):
                            "replicate_unit": "field", "statistic": "fraction_on"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333},
+        "draw_nanowells": {"groups": GROUPS, "metric": "signal", "channel": "rfp", "timepoint_h": 48.0,
+                           "first_timepoint_h": 6.5, "axis": "time", "style": "violin", "responding_above": 2.5,
+                           "rules": RULES, "dpi": 120},
+        "test_nanowells": {"groups": GROUPS, "control": GROUPS[1]["name"], "metric": "signal", "channel": "rfp",
+                           "timepoint_h": 48.0, "first_timepoint_h": 6.5, "direction": "lower", "donor": "Patient",
+                           "rules": RULES, "dpi": 120},
+        "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                             "settings": SETTINGS},
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
@@ -190,6 +202,23 @@ def test_a_picture_comes_with_its_values(tmp_path):
             assert len(image.data) == (320_000 if name == "draw_plot" else 16)
 
     talk(tmp_path, scenario)
+
+
+def test_a_test_in_several_pictures_brings_them_all_in_order(tmp_path):
+    async def scenario(client):
+        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
+        text, *images = result.content
+        assert "more_png" not in result.structured_content and "png" not in text.text
+        assert [base64.b64decode(image.data)[-1:] for image in images] == [b"\n", b"1", b"2"]
+
+    talk(tmp_path, scenario)
+
+
+def test_the_nanowell_rules_are_the_protocols():
+    for ours, theirs in ((NanowellRules, ProtocolRules), (NanowellCondition, ProtocolCondition)):
+        assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
+    condition = {"field": "ring", "op": "le"}
+    assert NanowellCondition(**condition).model_dump() == dataclasses.asdict(ProtocolCondition(**condition))
 
 
 def test_an_answer_without_its_picture_is_an_error(tmp_path):

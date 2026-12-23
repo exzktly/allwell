@@ -2617,6 +2617,8 @@ review/
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 _draw_params.py, _draw_state.py, _draw_filters.py, _draw_values.py
+│   │                 nanowell_draw.py, nanowell_rare.py   ← ``agent.draw_nanowells``, ``agent.test_nanowells``
+│   │                 _nanowell_data.py   ← the nanowells both are of: read, filtered, counted
 │   ├── barplot/      controller.py, controls.py, renderer.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← per-cell columns, sampled above their cap
 │   │                 _per_cell_mode.py   ← Bars / Beeswarm / Violin / Histogram: one reader, one writer
@@ -2769,7 +2771,7 @@ review/
 │   │                 rare_exceedance_compute.py, rare_hc_compute.py,
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
-│   │                 rare_design_compute.py, rare_donor_compute.py,
+│   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
 │   │                 Rare responders test that runs it; z_bar_compute.py and
@@ -2911,7 +2913,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`), each a service with no tab, state or controller behind it.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `nanowell_draw.py`, `nanowell_rare.py`), each a service with no tab, state or controller behind it.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5195,6 +5197,43 @@ number apart, as `app_starts_at`.
 **The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
 filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. Scatter Plot's picture is
 taken from `_scatter_card`: `cards_by_tab` holds one card per tab, and that tab's is the per-group one.
+
+#### Nanowells for an agent (`features/agent/nanowell_draw.py`, `nanowell_rare.py`)
+
+`agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
+group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
+NanowellTest)` runs its Rare responders test, whose Exceedance test decides the verdict. `nanowell_test_design` answers from
+the numbers of wells alone whether that verdict could be "detected" (`rare_reach_compute`); it needs no dataset, so
+`allwell_agent.METHODS_HERE` holds it as a function.
+
+**Nothing of the page is touched.** `_nanowell_data.read_plate` reads the request's wells with the page's own calls
+(`load_nanowell_data`, `gate_tally`, `site_metrics`) on the calling thread, and `controller.draw_view` draws on a figure made
+for the request, with every setting an argument. The page's setters are never called: they accept values the page does not
+offer. Its worker thread and its store of rare-responder results are not used either: the test gets a store of its own and a
+`request` that computes at once, so no answer can be an earlier request's. Everything the request names is checked against
+the page's own lists first (`available_metrics`, `field_choices`, `ops_for`, the dataset's timepoints), because the page
+replaces what it does not have by something it has.
+
+**Which nanowells.** Three sets of rules are judged one by one (`subset_compute.decisions`, 1 in, 0 out, NaN no value) and
+joined with "all" (`combined`): the base rules (`subset_compute.DEFAULT`), the dataset's active subset when it is another one,
+and the request's. Joined as one list, an "any" subset would let ring 30 in. The rows that pass the added rules go to
+`draw_view`, which applies the base rules itself, so the figure carries its own sentence about them. Only
+`rules.lift_base_rules` lifts the base rules; the answer's first note, the test's first warning and the figure then say so.
+A page set to *All nanowells* lifts nothing. Every answer has, per group and well, how many nanowells were kept, left out and
+without a value for a rule.
+
+**The page's other controls.** Metric, Channel, Timepoint, Baseline (`first_timepoint_h`), Responding above, Show (`style`),
+control, direction and Donor are fields of the requests. Moving average, Baseline window and Fixed cohort are off, and wells
+excluded on the page are used when the request names them; `page_settings` says so, and `saved_page_settings_not_applied`
+lists what the page has saved that would have made another figure.
+
+**What is read back.** The figure's model must have the metric, axis, timepoint, first timepoint, groups, wells and number of
+values per well that were asked for. The test's result carries no metric or timepoint, so the values it tested are compared
+with the kept nanowells' own. A group with nothing to show is refused; a well with nothing is named in `notes`.
+
+**The test's figure is taller than a page**, so the answer has it in pictures of at most 10 inches (`png`, then `more_png`,
+which the MCP server sends as further images), cut only between tests and above a row of comparisons (`_segments`, from the
+gids `_rare_render` gives its blocks and captions). `drawn["pictures"]` says what each shows.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 
@@ -17036,6 +17075,10 @@ nanowells treated as independent. The modules, in the order the analysis runs th
   Criticism and the shape test are computed independently (`_run_hc`, `_run_ad`, each with its own `_permute`), so
   an HC undefined for every labeling leaves the shape test's p standing, and `rare_export_compute.caveats` reads
   each test's own permutation floor rather than HC's for both.
+* `rare_reach_compute` — whether "detected" is possible at all with given numbers of wells, before a test is run: it
+  hands `_bh_by_family` and `interpret` the best result the design allows (a vanishing regression p, relabeling at its
+  floor), once with every treatment responding and once with only one. The rule for how many wells allow a group test and
+  the regression is `rare_report_compute.design_allows`, which `_run_unit` reads too.
 * `rare_donor_compute` — which donor each group belongs to and which control each donor's groups are tested
   against (`plan`): the donor is a sample variable (`resolve`: the band's choice, else `default_donor`, the variable
   named *Donor*), each group takes the one value its wells share (`sample_variables.roll_up`), the chosen control
@@ -27146,7 +27189,7 @@ own environment. Every tool that reads a dataset is read-only: no file of it is 
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model.
 - **Answers** are passed through as the worker gave them, as structured content and as the same JSON in text. The output
-  models declare only `drawn` (for the two tools with a picture) and `server_notices`, and allow anything else. `png` is
+  models declare only `drawn` (for the tools with a picture) and `server_notices`, and allow anything else. `png` is
   taken out of a picture's answer and sent as an image; an answer missing it, or missing `drawn`, is an error.
 - **The manual** is over a megabyte, so `allwell://manual` lists its headings and `allwell://manual/{section}` is the
   text under one.

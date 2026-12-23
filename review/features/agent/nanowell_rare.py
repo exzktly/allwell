@@ -22,7 +22,7 @@ from . import _nanowell_data as nd
 
 #: The figure's width; its height is what the page asks for at that width.
 _WIDTH_IN = 10.0
-#: The tallest picture several blocks are put on together. A reader scales a taller one down until its type is lost.
+#: The tallest a picture may be: a reader scales a taller one down until its type is lost.
 _PART_IN = 10.0
 NO_DONOR = "none"
 
@@ -36,9 +36,9 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
     channel, timepoint = nd.check_metric(plate, params)
     donor, donor_said = _donor(ctx, params, plate)
     fig, result = _run(ctx, plate, params, channel, timepoint, donor)
-    _compare(plate, params, timepoint, result)
-    pictures, shows = _pictures(fig, params.dpi)
     column = metric_column(params.metric, channel)
+    _compare(plate, params, timepoint, result, column)
+    pictures, shows = _pictures(fig, params.dpi)
     drawn = {
         "kind": "Nanowells, Statistics, Rare responders", "deciding_test": "Exceedance test",
         "verdicts": [{"treatment": unit.treatment, "verdict": unit.interpretation} for unit in result.units],
@@ -114,10 +114,9 @@ def _wells_of(units) -> list[str]:
     return [w.key.split(":", 1)[1] for w in units]
 
 
-def _compare(plate, params: NanowellTest, timepoint, result) -> None:
-    """Refuse a result of other groups, wells, control, timepoint or nanowells than those asked for."""
-    from review.features.nanowell._rare_controller import drawn_timepoint
-
+def _compare(plate, params: NanowellTest, timepoint, result, column: str) -> None:
+    """Refuse a result of other groups, wells, control or values than those asked for. The result does not carry its
+    timepoint, first timepoint or metric, so its values are held against the kept nanowells' own."""
     tested = {}
     for unit in result.units:
         tested[unit.treatment] = sorted(_wells_of(unit.treated))
@@ -131,25 +130,23 @@ def _compare(plate, params: NanowellTest, timepoint, result) -> None:
     prepared = result.prepared
     pairs = [("groups", asked, tested), ("control", params.control, prepared.params.control),
              ("direction", params.direction, prepared.params.direction),
-             ("nanowells", _per_well(plate.kept, "well", timepoint, plate), _tested_counts(prepared))]
-    if timepoint is not None:
-        pairs.append(("timepoint", timepoint, drawn_timepoint(plate.kept, plate.groups, timepoint)))
+             ("nanowell values", _values(plate, timepoint, column), _values_tested(prepared))]
     for what, wanted, got in pairs:
         if wanted != got:
-            raise Refused(f"The app tested other {what} than asked: wanted {wanted!r}, tested {got!r}.")
+            raise Refused(f"The app tested other {what} than asked: wanted {str(wanted)[:300]}, tested {str(got)[:300]}.")
 
 
-def _per_well(kept, column: str, timepoint, plate) -> dict:
-    """Nanowells per well the rules kept that have a row to test."""
+def _values(plate, timepoint, column: str) -> dict:
+    """Per well: the kept nanowells' values of the metric at *timepoint*, in order of size."""
     from review.features.nanowell.subset_compute import SITE_KEY
 
-    rows = kept.drop_duplicates(SITE_KEY) if timepoint is None else kept[kept["timepoint"] == timepoint]
-    counts = rows[column].value_counts()
-    return {w: int(counts[w]) for w in sorted(plate.wells) if w in counts}
+    rows = plate.kept.drop_duplicates(SITE_KEY) if timepoint is None else plate.kept[plate.kept["timepoint"] == timepoint]
+    rows = rows[rows[column].notna()]
+    return {str(w): sorted(map(float, mine[column])) for w, mine in rows.groupby("well")}
 
 
-def _tested_counts(prepared) -> dict:
-    return {str(r.well_id): int(r.n_recorded) for r in prepared.wells.sort_values("well_id").itertuples()}
+def _values_tested(prepared) -> dict:
+    return {str(w): sorted(map(float, mine["fc"])) for w, mine in prepared.kept.groupby("well_id")}
 
 
 # ── the answer ───────────────────────────────────────────────────────────────
@@ -222,33 +219,53 @@ def _report(result) -> list[str]:
 
 # ── the pictures ─────────────────────────────────────────────────────────────
 def _pictures(fig, dpi: int) -> tuple[list[str], list[dict]]:
-    """The page cut between its tests' blocks, each part readable at *dpi*: the verdict with the deciding test first."""
+    """The page as pictures short enough to be read, cut only between its parts: the verdicts with the test that decides
+    them first, and the supporting tests after."""
     from matplotlib.transforms import Bbox
 
     width, height = fig.get_size_inches()
-    blocks = sorted(((p.get_gid().split(":", 1)[1], *_down(p, height)) for p in fig.patches
-                     if str(p.get_gid() or "").startswith("nw-rare-block:")), key=lambda b: b[1])
-    parts: list[list] = []           # [names, top, bottom], inches from the top
-    for i, (name, _top, bottom) in enumerate(blocks):
-        end = height if i == len(blocks) - 1 else (bottom + blocks[i + 1][1]) / 2
-        if i <= 1 or end - parts[-1][1] > _PART_IN:
-            parts.append([[name], parts[-1][2] if parts else 0.0, end])
-        else:
-            parts[-1][0].append(name)
-            parts[-1][2] = end
+    parts: list[list] = []           # [what it shows, top, bottom], inches from the page's top
+    before = ""
+    for name, top, bottom in _segments(fig, height):
+        ends = before == _BLOCKS["exceedance"] != name
+        if not parts or ends or bottom - parts[-1][1] > _PART_IN:
+            parts.append([[], top, bottom])
+        parts[-1][0].append(name)
+        parts[-1][2] = bottom
+        before = name
     pictures, shows = [], []
     for i, (names, top, bottom) in enumerate(parts):
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=dpi, facecolor=fig.get_facecolor(),
                     bbox_inches=Bbox([[0, height - bottom], [width, height - top]]), pad_inches=0)
         pictures.append(base64.b64encode(buf.getvalue()).decode("ascii"))
-        shows.append({"picture": i + 1, "shows": [*(["verdict"] if i == 0 else []), *(_BLOCKS[n] for n in names),
-                                                  *(["caveats"] if i == len(parts) - 1 else [])]})
+        shows.append({"picture": i + 1, "shows": list(dict.fromkeys(names))})
     return pictures, shows
 
 
 _BLOCKS = {"exceedance": "exceedance test", "hc": "Higher Criticism", "shape": "upper-tail shape test",
            "pooled": "pooled shape test"}
+#: Room left above a comparison's caption where the page is cut over it.
+_ABOVE_IN = 0.08
+
+
+def _segments(fig, height: float) -> list[tuple[str, float, float]]:
+    """What must stay whole, from the top: ``(what it is, top, bottom)``. A test's block is cut above each row of its
+    comparisons, which start at their captions."""
+    blocks = sorted(((p.get_gid().split(":")[1], *_down(p, height)) for p in fig.patches
+                     if str(p.get_gid() or "").startswith("nw-rare-block:")), key=lambda b: b[1])
+    captions = [(t.get_gid().split(":")[1], (1 - t.get_position()[1]) * height - _ABOVE_IN) for t in fig.texts
+                if str(t.get_gid() or "").startswith("nw-rare-comparison:")]
+    # A test with no panel of all comparisons keeps its first row with its heading, which would stand alone.
+    shared = {str(ax.get_gid()).split(":")[1] for ax in fig.axes if str(ax.get_gid() or "").startswith("nw-rare-shared:")}
+    starts = [("verdict", 0.0)]
+    above = 0.0
+    for i, (key, top, bottom) in enumerate(blocks):
+        starts.append((_BLOCKS[key], (above + top) / 2 if i else top - _ABOVE_IN))
+        starts += [(_BLOCKS[key], y) for y in sorted({y for of, y in captions if of == key})[key not in shared:]]
+        above = bottom
+    starts.append(("caveats", above + _ABOVE_IN))
+    return [(name, top, end) for (name, top), end in zip(starts, [*(y for _n, y in starts[1:]), height])]
 
 
 def _down(patch, height: float) -> tuple[float, float]:

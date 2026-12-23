@@ -152,7 +152,7 @@ def _tables(ctx, wells: list[str]):
         raise Refused(f"No nanowell table was made for {', '.join(without)}. Leave them out of the groups. Wells with one: "
                       f"{', '.join(data.available) or 'none'}.", list(data.available))
     if data.problems:
-        raise Refused(f"A nanowell table could not be read, so nothing is shown: {' '.join(data.problems)}")
+        raise Refused(f"Not every nanowell table asked for can be used. {' '.join(data.problems)}")
     return data
 
 

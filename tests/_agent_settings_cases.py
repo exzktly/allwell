@@ -19,6 +19,7 @@ import gc
 import pytest
 
 from agent.protocol import DrawPlot, Group, Refused
+from domain.selections_format import make_selection
 from tests.test_agent_draw_plot_app import GROUPS, WELLS, _dataset
 
 REQUESTS = {
@@ -205,6 +206,8 @@ def every_setting_does_what_its_control_does(plate, kind: str) -> None:
     from review.features.agent.draw import drawing
 
     ctx, _folder = plate
+    if kind == "Heat Map":      # it takes no groups from a request, so what Rep-set avg averages over is the dataset's own
+        ctx.state.selection.selections = [make_selection(name="joined", wells=["B01", "A02"])]
     wrong, right, idle, lost = [], [], [], []
     pictures: dict = {}
     with drawing(ctx, request(kind)) as d:

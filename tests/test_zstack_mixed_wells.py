@@ -185,7 +185,9 @@ RERUN = "Measured on: max projection (11 planes)"
 
 def _figure_ctx(selected):
     ctx = _ctx(selected=selected)
-    ctx.state.plot = types.SimpleNamespace(group_by_variable=None, observations="cells")
+    from review.core.plot_state import PlotState
+
+    ctx.state.plot = PlotState()
     ctx.state.replicate_sets = []
     return ctx
 

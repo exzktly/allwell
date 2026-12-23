@@ -14,7 +14,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent import open_windows
 from agent.protocol import Group, PlateMapProposal, Refused, SavedDefinitions, SaveGroups, jsonable, read_params
+from core.open_datasets import WindowRecord
 from review.core.app_state import AppState
 from review.features.agent.save_groups import save_groups
 from review.persistence import _io, sample_definitions, sample_variables
@@ -331,6 +333,27 @@ def test_a_change_made_by_another_program_is_not_written_over(plate, block):
     assert _files(plate) == files
 
 
+def test_nothing_is_saved_while_a_window_has_the_dataset_open(plate, tmp_path):
+    ctx, window, files = _ctx(plate), WindowRecord(), _files(plate)
+    assert open_windows.seen(plate) == {"open": False, "note": open_windows.NOT_OPEN}
+    # Opened since the dataset was described, by another name.
+    (tmp_path / "link").symlink_to(plate)
+    window.holds(tmp_path / "link")
+    assert open_windows.seen(plate) == {"open": True, "note": open_windows.OPEN}
+    for params in ({"remove": ["Mine"]}, {"restore": {
+            "dataset": str(plate), "groups": None, "current_group_id": None, "variables": None}}):
+        with pytest.raises(Refused) as refused:
+            _ask(ctx, **params)
+        assert str(refused.value) == open_windows.REFUSED and _files(plate) == files
+    # Another window's own dataset is no reason, and neither is one that was closed.
+    window.holds(tmp_path)
+    assert _ask(ctx, remove=["Mine"])["note"] == open_windows.SAVED
+    window.holds(plate)
+    window.close()
+    _ask(ctx, remove=["Ctrl"])
+    assert _names(plate) == []
+
+
 def test_another_block_written_by_another_program_is_kept(plate):
     ctx, theirs = _ctx(plate), _info(plate)
     theirs["cell_gating"] = {"fluor_gates": {"gfp": 7.0}}
@@ -429,3 +452,18 @@ def test_the_proposal_a_map_gives_is_the_one_that_is_taken(plate, tmp_path):
     assert [(v.label, v.number) for v in now["Dose"].values if v.number is not None] == [("0.5", 0.5), ("10", 10.0)]
     assert [(g["name"], g["wells"]) for g in proposal["groups"]] == _names(plate)[2:]
     assert Group(**proposal["groups"][0]).wells
+
+
+def test_the_saved_order_is_read_against_the_variables_just_put_back(plate):
+    """The order was saved when a unit was written on every value, and the variable it names comes back in this request."""
+    dose = {"id": "v1", "name": "Dose", "kind": "number", "unit": "uM", "values": [
+        {"id": "d0", "label": "DMSO", "number": None}, {"id": "d1", "label": "10", "number": 10.0}]}
+    (plate / "pipeline_info.json").write_text(json.dumps({**SAVED, "variables": {
+        "schema_version": 1, "variables": [dose], "assignments": {"v1": {"A01": "d0", "B01": "d1"}}}}))
+    (plate / "persistence.json").write_text(json.dumps({**PERSISTED, "line_order": {
+        "version": 1, "rsets": ["10 uM", "DMSO uM"], "wells": []}}))
+    ctx = _ctx(plate)
+    removed = _ask(ctx, remove_variables=["Dose"])
+    assert ctx.state.plot.line_order_rsets == ["10 uM", "DMSO uM"]
+    _ask(ctx, restore=removed["before"])
+    assert ctx.state.plot.line_order_rsets == ["10 uM", "DMSO"]

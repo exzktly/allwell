@@ -1,0 +1,77 @@
+"""Hand a nanowell figure drawn for an agent over to be saved (``agent.save_plot``), whole and with its description.
+
+The figure is kept at 300 dpi and as a vector, in one piece however tall it is: the PDF report cuts it between its own
+sections (``saved_plots/_pages.py``), where the answer's pictures are cut for a reader's screen. It is saved as its picture.
+The page's saved record holds one subset, and no other groups than the plate's, so the page could not draw it again.
+
+The description is written from what the answer says was drawn, never from the request. Its timepoints are written as every
+figure title writes them, with the time correction beside them while one is in force.
+"""
+
+from __future__ import annotations
+
+import io
+
+from review.core.lazy import lazy
+from review.domain.time_rescale import figure_timepoint_label, rescale_for
+from widgets.rc_lock import rc_overrides
+
+#: The Agent feature is removable, so it is reached when called.
+_keep = lazy("review.features.agent._figures", "keep")
+_figure = lazy("review.features.agent.state", "DrawnFigure")
+
+_DPI = 300
+
+
+def keep_figure(ctx, fig, drawn: dict) -> str:
+    """Keep *fig*, whose answer is *drawn*; the id it can be saved by."""
+    png, svg = io.BytesIO(), io.BytesIO()
+    with rc_overrides({"svg.fonttype": "none"}):      # text stays text, so the report can read its size
+        fig.savefig(png, format="png", dpi=_DPI, facecolor=fig.get_facecolor())
+        fig.savefig(svg, format="svg", facecolor=fig.get_facecolor())
+    return _keep(ctx, _figure(tab="Nanowells", png=png.getvalue(), svg=svg.getvalue(),
+                              caption=caption(drawn, rescale_for(ctx.state.plot))), drawn)
+
+
+def caption(drawn: dict, rescale=None) -> str:
+    """What the figure shows, a line a fact."""
+    channel = f" of {drawn['channel']}" if drawn["channel"] else ""
+    measured = drawn["metric_is"] + channel + (f" at {_hours(drawn['timepoint'], rescale)}" if drawn["timepoint"] else "")
+    if "verdicts" in drawn:
+        lines = [f"{drawn['kind']}: {measured}, {drawn['direction']} than {drawn['control']}"]
+        lines += [f"{v['treatment']}: {v['verdict']}" for v in drawn["verdicts"]]
+        lines.append(f"Donor: {drawn['donor']['is']}" if drawn["donor"]["variable"] else "")
+    else:
+        over = " over time" if drawn["axis"] == "time" else ""
+        lines = [f"{drawn['kind']}: {measured}{over}, {drawn['style']}, each {drawn['observation']} on its own"]
+        lines.append(f"Responding above: {drawn['responding_above']:g}" if drawn["responding_above"] is not None else "")
+    counted = drawn["nanowells"]
+    lines.append(f"Groups ({len(counted)}): " + "; ".join(f"{g['group']} ({', '.join(w['well'] for w in g['wells'])})" for g in counted))
+    lines.append("Nanowells used: " + "; ".join(f"{g['group']} {g['kept']:,} of {g['nanowells']:,}" for g in counted))
+    lines += _rules(drawn["rules"], rescale)
+    lines += [f"Cell gate: {_gate(g)}" for g in drawn["gates"]] + drawn["quality_filters"]
+    return "\n".join(line for line in lines if line)
+
+
+def _hours(timepoint: dict, rescale) -> str:
+    """A timepoint of the answer (``timepoint_said``): its hours, or its own name when it states none."""
+    return timepoint["name"] if timepoint["h"] is None else figure_timepoint_label(timepoint["h"], rescale)
+
+
+def _rules(rules: dict, rescale) -> list[str]:
+    base = rules["base"]
+    lines = [f"Base rules: {'; '.join(base['conditions'])}{'' if base['applied'] else ' (LIFTED: not applied)'}"]
+    for source in ("dataset", "request"):
+        if rule := rules[source]:
+            joined = f"{'; '.join(rule['conditions'])}{' (any of these)' if rule['match'] == 'any' else ''}"
+            lines.append(f"Also only (the {source}'s rule): {joined}")
+    first = rules["first_timepoint"]
+    return [*lines, f"First timepoint: {first['is']}{f' ({_hours(first, rescale)})' if first['name'] else ''}"]
+
+
+def _gate(gate: dict) -> str:
+    if gate["kind"] == "fluorescence":
+        return f"{gate['channel']} above {gate['keeps_above']:g}"
+    if gate["kind"] == "scatter":
+        return f"inside {gate['name']} ({gate['x']} against {gate['y']})"
+    return f"fields {', '.join(map(str, gate['keeps_fields']))} only"

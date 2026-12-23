@@ -235,6 +235,39 @@ def test_what_is_filed_says_what_it_shows_and_what_cannot_be_is_refused(viewer_a
         _ask(ctx, "save_plot", SavePlot(last, "t"))
 
 
+def test_a_window_that_opens_the_dataset_during_the_check_stops_the_save(viewer_app, tmp_path, monkeypatch):
+    """Redrawing the figure takes seconds, and its pictures are written before the list that names them."""
+    from agent import open_windows
+    from core.open_datasets import WindowRecord
+    from review.features.agent import save_plot
+    from review.features.saved_plots.state import get_store
+
+    folder, ctx, window = _dataset(tmp_path / "plate", gated=False), viewer_app._ctx, WindowRecord()
+    with ctx.persistence.writes_suspended(folder):
+        viewer_app._load_path(folder)
+        figure = _ask(ctx, "draw_plot", DrawPlot(kind="Bar Plots", **BOTH))["figure_id"]
+        kept = _ask(ctx, "save_plot", SavePlot(figure, "kept"))["plot_id"]
+        files, checked = _files(folder), []
+
+        def meanwhile(_ctx, _figure):
+            checked.append(True)
+            window.holds(folder)
+            return ""
+
+        monkeypatch.setattr(save_plot, "_why_not_redrawn", meanwhile)
+        # Seen in the middle of it, and the second time before anything is drawn.
+        for _ in range(2):
+            with pytest.raises(Refused) as refused:
+                _ask(ctx, "save_plot", SavePlot(figure, "t"))
+            assert str(refused.value) == open_windows.REFUSED and _files(folder) == files
+        assert checked == [True] and [r.id for r in get_store(ctx).records] == [kept]
+        with pytest.raises(Refused) as refused:
+            _ask(ctx, "remove_saved_plot", RemoveSavedPlot(kept))
+        assert str(refused.value) == open_windows.REFUSED and _files(folder) == files
+        window.close()
+        assert _ask(ctx, "remove_saved_plot", RemoveSavedPlot(kept))["note"] == open_windows.SAVED
+
+
 def test_the_first_plot_of_a_dataset_makes_the_file(viewer_app, tmp_path):
     folder, ctx = _dataset(tmp_path / "plate", gated=False), viewer_app._ctx
     with ctx.persistence.writes_suspended(folder):

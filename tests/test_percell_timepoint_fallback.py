@@ -25,6 +25,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
 from review.features.barplot import renderer  # noqa: E402
 
 _VAL = "Nuclear_Mean"
@@ -36,6 +37,7 @@ def _ctx():
             ratio_index={}, active_val_col=_VAL,
             active_metric="mean_intensity", active_channel="gfp"),
         plot=types.SimpleNamespace(show_threshold_line=False, time_scale=1.0),
+        cell_gating=CellGatingState(), dataset=types.SimpleNamespace(pipeline_info={}),
     ))
 
 

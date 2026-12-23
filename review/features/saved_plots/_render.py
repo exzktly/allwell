@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 from review.core import plot_hold
 
+from ._pages import unreadable
 from .controller import (
     absent_wells_sentence, render_service_for,
     _card_for_tab, _gating_recompute_now, _reapply_target_tab,
@@ -62,6 +63,8 @@ def render_with_service(ctx, rec, service) -> RenderedPlot:
         return RenderedPlot(reason=f"drawing it failed: {exc}")
     if reason or not png:
         return RenderedPlot(reason=reason or "the figure rendered no image")
+    if bad := unreadable(png):
+        return RenderedPlot(reason=bad)
     return RenderedPlot(png=png, svg=svg or b"")
 
 
@@ -101,4 +104,6 @@ def render_saved_plot(ctx, rec) -> RenderedPlot:
     png = buf.getvalue()
     if not png:
         return RenderedPlot(reason="the figure rendered no image")
+    if bad := unreadable(png):
+        return RenderedPlot(reason=bad)
     return RenderedPlot(png=png, svg=svg or b"", note=absent_wells_sentence(ctx, rec))

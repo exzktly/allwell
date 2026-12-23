@@ -242,14 +242,17 @@ def test_the_batch_export_title_reads_the_same_correction():
     that method reads for the correction, so this fails for a panel that forgot
     to read it — the mutation that went unnoticed on the tab side.
     """
+    from review.core.cell_gating_state import CellGatingState
     from review.features.batch_export.response_panel import ResponseBatchExportPanel
 
     panel = ResponseBatchExportPanel.__new__(ResponseBatchExportPanel)
     panel._ctx = SimpleNamespace(
-        state=SimpleNamespace(plot=SimpleNamespace(time_scale=4.0, time_offset=0.0)))
+        state=SimpleNamespace(plot=SimpleNamespace(time_scale=4.0, time_offset=0.0), cell_gating=CellGatingState(),
+                              dataset=SimpleNamespace(pipeline_info={})))
+    panel._export_val_col_for = lambda _combo: "gfp_mean_intensity"
     title = ResponseBatchExportPanel._figure_title(
         panel, SimpleNamespace(name="Drug A"), SimpleNamespace(),
-        channel="gfp", metric_key="mean_intensity",
+        channel="gfp",
         metric_label="Mean Intensity", draws_fraction=False, use_sem=True,
         variable_name="Dose", timepoints=[6.0, 12.0])
     assert "24 h, 48 h;" in title, title

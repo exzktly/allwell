@@ -16,6 +16,7 @@ from agent.protocol import DrawNanowells, Refused, jsonable
 
 from . import _agent_data as nd
 from . import controller as nwc
+from ._agent_keep import keep_figure
 from .distribution_compute import PER_NANOWELL_LABEL, metric_column, wells_summary
 from .summary_compute import group_summary, well_statistic
 
@@ -28,7 +29,7 @@ _MARKS = {"nw-dots": "beeswarm", "nw-density": "violin", "nw-histogram": "histog
 
 
 def draw_nanowells(ctx, params: DrawNanowells) -> dict:
-    """The figure *params* asks for as ``png`` (base64) and ``drawn``, or :class:`Refused`."""
+    """The figure *params* asks for as ``png`` (base64), ``drawn`` and ``figure_id``, or :class:`Refused`."""
     plate = nd.read_plate(ctx, params)
     channel, timepoint = nd.check_metric(plate, params)
     fig = nd.page_figure(*_SIZE_IN)
@@ -58,7 +59,8 @@ def draw_nanowells(ctx, params: DrawNanowells) -> dict:
     drawn["page_settings"] |= {"control": "none", "violin_smoothing": "default", "histogram_bins": "default"}
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=params.dpi, facecolor=fig.get_facecolor())
-    return jsonable({"png": base64.b64encode(buf.getvalue()).decode("ascii"), "drawn": drawn})
+    return jsonable({"png": base64.b64encode(buf.getvalue()).decode("ascii"), "drawn": drawn,
+                     "figure_id": keep_figure(ctx, fig, drawn)})
 
 
 def _summary(plate, params, channel, timepoint):

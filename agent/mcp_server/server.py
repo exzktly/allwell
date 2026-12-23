@@ -32,8 +32,11 @@ INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
 save_plot and remove_saved_plot change what All-Well has saved with the open dataset: its groups and sample variables, and
-its list of saved plots. start_conversion and start_run write files, and only after the person has approved it in their own
-client. No tool writes over raw image files, and none changes a dataset's gates or cutoffs.
+its list of saved plots. They are refused while an All-Well window on this computer has the dataset open
+("open_in_a_window" in open_dataset's answer): ask the person to close or switch it there. export_report writes one PDF of
+the saved plots, and asks the person before it replaces an earlier one. start_conversion and start_run write files, and
+only after the person has approved it in their own client. No tool writes over raw image files, and none changes a dataset's
+gates or cutoffs.
 
 To read a dataset, call open_dataset first. It answers with the wells, channels, timepoints and groups that exist, and only
 those names work elsewhere. One dataset is open at a time. A plate map file can be read before any dataset is open.
@@ -217,6 +220,12 @@ class Approval(BaseModel):
     convert: bool = Field(description="Yes, convert these files.")
 
 
+class ReplaceReport(BaseModel):
+    """What the person fills in when asked."""
+
+    replace: bool = Field(description="Yes, write over this report.")
+
+
 class RunApproval(BaseModel):
     """What the person fills in when asked about a run."""
 
@@ -377,6 +386,16 @@ def run_question(plan: dict) -> str:
     return _form(lines)
 
 
+def replace_question(plan: dict) -> str:
+    """What the person reads before an earlier report is written over. Like the others, it says only what cannot move."""
+    there, plots = plan["would_replace"], plan["plots"]
+    return _form([
+        "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
+        f"Written: {there['written_at']} ({_size(there['bytes'])})",
+        f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}", "",
+        "The dataset and its saved plots are not changed."])
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
@@ -449,7 +468,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     @tool
     async def describe_dataset() -> Annotated[CallToolResult, Answer]:
-        """List again what the open dataset contains: the same answer open_dataset gave.
+        """List again what the open dataset contains, as open_dataset did, and whether a window has it open now.
 
         Use it to look up a well, channel, timepoint or group name. Needs an open dataset.
         """
@@ -583,6 +602,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
         "drawn" gives each well's n, median, quartiles, minimum and maximum, each group's value over its wells, the rules
         that chose the nanowells, and how many each well kept and left out. Take numbers from it, not from the picture.
+        "figure_id" is what save_plot takes.
         Needs an open dataset that was measured as a nanowell plate.
         """
         return await picture("draw_nanowells", groups=[g.model_dump() for g in groups], metric=metric, channel=channel,
@@ -612,8 +632,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         The wells are the replicates. "verdicts" gives each treatment's verdict in All-Well's words; report it as it is.
         "cannot be decided with these wells" is neither a yes nor a no: there are too few wells, whatever the p-value.
         "treatments" holds the counts past the cutoff per well, p, q, the p from relabeling the wells with the lowest it
-        could be, the supporting tests and the caveats. The figure comes as several pictures. Needs an open nanowell
-        dataset.
+        could be, the supporting tests and the caveats. The figure comes as several pictures, and save_plot
+        keeps them as one figure by its "figure_id". Needs an open nanowell dataset.
         """
         return await picture("test_nanowells", groups=[g.model_dump() for g in groups], control=control, metric=metric,
                              channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
@@ -805,6 +825,44 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         question: ask the person rather than choose.
         """
         return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark))
+
+    async def ask_before_replacing(ctx: Context, destination: str, plots: list[str], title: str,
+                                   replace: bool) -> Elicit[ReplaceReport] | None:
+        if not replace:
+            return None
+        if not can_ask(ctx):
+            raise ToolError("Nothing was written. Replacing an earlier report needs the person's approval, and this client "
+                            "has no way to ask them (it does not support MCP elicitation). Write the report under a new "
+                            "name instead.")
+        plan = await ask("export_report", destination=destination, plots=plots, title=title, replace=True)
+        return Elicit(replace_question(plan), ReplaceReport) if plan["would_replace"] else None
+
+    async def export_report(
+        destination: Annotated[str, Field(description="The absolute path of the PDF file to write, ending in .pdf, in a "
+                                                      "folder that exists and holds no raw images.")],
+        plots: Annotated[list[str], Field(description="Ids from saved_plots in open_dataset's answer, in the order they "
+                                                      "should appear. Empty means all of them.")] = [],
+        title: Annotated[str, Field(description="The report's heading. Empty gives \"Saved Plots Report\".")] = "",
+        replace: Annotated[bool, Field(description="Write over an earlier All-Well report at this path. The person is "
+                                                   "asked first. No other file is ever written over.")] = False,
+        *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Write the open dataset's saved plots to one PDF: a cover, then each plot with its title and settings.
+
+        The plots are those saved in All-Well, as they looked when they were saved. The answer gives each plot's pages,
+        title and caption. If all_drawn is false, tell the person which plots not_drawn names and why; each has a page
+        saying so. The dataset and its saved plots are not changed. Needs an open dataset.
+        """
+        # Without a question there is nothing the person agreed to lose, so whatever is there by now stays.
+        agreed = isinstance(approval, AcceptedElicitation) and approval.data is not None
+        if not isinstance(approval, AcceptedElicitation) or agreed and not approval.data.replace:
+            raise ToolError("Nothing was written: the person did not approve replacing the earlier report. Ask them what "
+                            "they want before you try again.")
+        return said(await ask("export_report", destination=destination, plots=plots, title=title, replace=agreed,
+                              approved=agreed))
+
+    export_report.__annotations__["approval"] = Annotated[ElicitationResult[ReplaceReport], Resolve(ask_before_replacing)]
+    tool(export_report, STARTS_WRITING)
 
     async def save_groups(
         add: Annotated[list[Group], Field(description="Groups to add. A well is in one group, so none of their wells may be "

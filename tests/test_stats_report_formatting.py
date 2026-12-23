@@ -53,7 +53,7 @@ def test_group_summary_single_value_sd_zero():
 
 
 def test_header_lines_ks_variant():
-    lines = _build_header_lines(
+    lines = _build_header_lines(cut=True,
         test="KS test", channel_lbl="GFP", stat_lbl="mean", threshold=1.5,
         tp_str="24", is_ks=True, use_fov=False,
     )
@@ -64,7 +64,7 @@ def test_header_lines_ks_variant():
 
 
 def test_header_lines_fov_note_inserted():
-    lines = _build_header_lines(
+    lines = _build_header_lines(cut=True,
         test="Mann-Whitney U", channel_lbl="GFP", stat_lbl="mean", threshold=1.0,
         tp_str="24", is_ks=False, use_fov=True,
     )
@@ -75,7 +75,7 @@ def test_header_lines_fov_note_inserted():
 
 
 def test_header_lines_no_fov_note_when_off():
-    lines = _build_header_lines(
+    lines = _build_header_lines(cut=True,
         test="Mann-Whitney U", channel_lbl="GFP", stat_lbl="mean", threshold=1.0,
         tp_str="24", is_ks=False, use_fov=False,
     )

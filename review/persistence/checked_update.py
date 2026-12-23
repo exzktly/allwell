@@ -9,8 +9,9 @@ caller read.
 It is also the one write that passes a suspension held over the dataset (``_io.writes_allowed``), and passes it for the
 one file. The app's own writer does the rest: atomic replace, the comparison just before it, and the provenance log.
 
-What this cannot see is another process that has read the block and not written it yet. A window with the dataset open
-writes its own copy of a block over this one the next time the person changes something in it.
+What this cannot see is another process that has read the block and not written it yet, as a window with the dataset open
+has: it would write its own copy of a block over this one. The callers therefore ask first whether a window on this
+computer has the dataset open, and refuse (``agent/open_windows.py``).
 """
 
 from __future__ import annotations

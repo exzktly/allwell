@@ -1467,6 +1467,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
+            "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
             "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
             "agent.save_plot": lambda: _import_attr("review.features.agent.save_plot", "save_plot"),
@@ -1485,6 +1486,10 @@ def _features() -> list[FeatureDescriptor]:
                       "saved_plots.render": _svc_saved_plots_render,
                       "saved_plots.save_figure": _svc_saved_plots_save_figure,
                       "saved_plots.report_pdf": _svc_saved_plots_report_pdf,
+                      "saved_plots.stored_report": lambda: _import_attr(
+                          "review.features.saved_plots.controller", "write_stored_report"),
+                      "saved_plots.is_a_report": lambda: _import_attr(
+                          "review.features.saved_plots._report", "is_a_saved_plots_report"),
                       "saved_plots.report_cover": _svc_saved_plots_report_cover},
         ),
         FeatureDescriptor(

@@ -13,6 +13,7 @@ Qt-free.
 
 from __future__ import annotations
 
+from agent import open_windows
 from pipeline import completeness
 from pipeline.shape_features import BORDER_COLUMN
 from review.core.channel_state_controller import (
@@ -36,6 +37,7 @@ def describe(ctx, _params=None) -> dict:
     return {
         "path": str(dataset.data_dir),
         "name": dataset_display_name(dataset.data_dir),
+        "open_in_a_window": open_windows.seen(dataset.data_dir),
         "wells": wells,
         "cells": sum(s.n_rows for s in dataset.summaries.values()),
         "channels": _channels(ctx),

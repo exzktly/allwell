@@ -1282,11 +1282,13 @@ def _scope_block(ctx, scope, *, wells, missing_verdicts, header_len: int,
     last line names the row the table starts on, so a reader that would rather
     not treat ``#`` as a comment can skip to it instead.
     """
+    from review.core.threshold_note import cut_applies
     from review.domain.gating_state import active_fluor_gates
 
     tps = ", ".join(f"{t:g}" for t in scope.timepoints) or "all"
     on_rule = (f"{scope.on_col} > 0.5" if scope.on_col
-               else f"{scope.val_col} > {scope.threshold:g}")
+               else f"{scope.val_col} > {scope.threshold:g}" if cut_applies(ctx, scope.val_col)
+               else "none (no cutoff applies to this column, so every included cell counts)")
     gates = active_fluor_gates(scope.fluor_gates or {})
     lines = [
         "# All-Well per-cell export",

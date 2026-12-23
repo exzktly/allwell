@@ -82,6 +82,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG52 | A question alone may lead to a form that proposes a conversion or a run: the evaluation's `not-converted` question accepts it, and still refuses one that is started without the form or answered with an invented number | AG9 | done | ruling R12; `scripts/agent_questions.py`, `tests/test_agent_evaluation.py`: a proposal on the form passes, a started job and an invented number fail. The model has not been asked again since |
 | AG53 | A step in place in a recipe: the recipe stops before it, and it starts only when the person has approved that step on a form of its own that names what is deleted or added | AG31, AG42 | todo | ruling R14 |
 | AG54 | One command that connects a copy of the source to Claude Desktop or Claude Code, without a built app and without editing settings by hand | AG12 | done | `scripts/connect_claude.py`, `tests/test_connect_claude.py`; asked for by the user. Tried on Linux only |
+| AG55 | Gates and cutoffs as the user settled them: unused drawn gates are kept, a cutoff saved at the starting value is remembered, an agent's test of a ratio applies the channel's cutoff, the cutoff optimizer and a gate for one request are offered to an agent | AG27 | todo | ruling R15 |
 | AG13 | User manual: connecting an agent, what it can and cannot do, what leaves the computer | AG8, AG46, AG47, AG48, AG49, AG50, AG51 | todo | |
 
 ## 2. What the exploration measured
@@ -122,6 +123,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R12 | When the person only asked a question, may the agent put up a form that proposes a conversion or a run? | Yes. Ruled by the user. The form is still what starts it: nothing runs unless the person accepts. |
 | R13 | Which pages that had no agent tool should get one? | All of them. Ruled by the user, who was asked about Multivariate, Spatial, Tracking, smFISH, Batch Export and Image Table. **The assistant's reading, not ruled:** the pages not named in the question (AG51, Cell Browser, Cell Inspector, Saved Cells, the 3-D view) are included. |
 | R14 | May a step in place (Subset or Concatenate in place) be part of a recipe? | Yes, with the person's explicit approval. Ruled by the user; it replaces the reading in R10 that kept both out of recipes. **The assistant's reading, not ruled:** approving the recipe is not enough. What the step deletes or adds is often not known until the steps before it have ended, so the recipe waits there, the person sees that step's own form with the real names and counts, and nothing changes until they accept. A no, or no answer, leaves the dataset as it is. A watch still holds no step in place, since nobody is there to ask. |
+| R15 | Gates and cutoffs: five questions AG27 raised | Ruled by the user. All-Well keeps drawn gates that no layer uses. It tells a cutoff saved at the starting value (50, or 0 for the nuclear channel) from none. A ratio is tested with the channel's intensity cutoff, by an agent as on the Statistics page. An agent may run the cutoff optimizer, and may use a gate for one request without saving it. |
 
 ## 4. Specification
 

@@ -924,8 +924,15 @@ _PROVENANCE_KEYS = (
     "nuclear_token", "z",
 )
 #: The axes a field's drift is estimated and corrected in. Z is never corrected, in a volume run or any other, so every
-#: run writes this value (``parameters["drift_axes"]``); a reader takes ``record["parameters"]["drift_axes"]`` directly.
+#: run writes this value (``parameters["drift_axes"]``); a record of stage 1 lacks the key and :func:`record_drift_axes`
+#: reads its absence as this.
 DRIFT_AXES = ("y", "x")
+
+
+def record_drift_axes(record: Mapping) -> list[str]:
+    """The axes the record's drift was corrected in: its ``parameters["drift_axes"]``, ``["y", "x"]`` when the record has none."""
+    axes = (record.get("parameters") or {}).get("drift_axes")
+    return list(DRIFT_AXES) if axes is None else [str(a) for a in axes]
 
 
 _PARAMETER_KEYS = (
@@ -1409,11 +1416,10 @@ def field_is_current(
     the next run, which is what lets a host whose weights were missing recover after a bootstrap. A record whose
     ``weights_hash`` or ``trackastra_version`` is null matches no value passed, so its fields are never current.
 
-    Five recorded values are deliberately **not** keys: ``frame_interval_min`` (no link depends on it; the record
+    Four recorded values are deliberately **not** keys: ``frame_interval_min`` (no link depends on it; the record
     of a re-written well takes the new value), ``edge_margin_px`` (it decides ``fate`` only, and the per-track
     table is rebuilt from the links on every write), ``node_id_base`` (the exchange archive is rewritten on every
-    write), ``parameters["drift_axes"]`` (a constant, :data:`DRIFT_AXES`, that every run writes, so no record can
-    differ from this run in it) and ``provenance["nuclear_token"]`` (the labels are segmented from the nuclear images, so a run with
+    write) and ``provenance["nuclear_token"]`` (the labels are segmented from the nuclear images, so a run with
     another token writes other label images and ``labels_digest`` already differs).
     """
     if not labels_match(record, fov, labels_digest):

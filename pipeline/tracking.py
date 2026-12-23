@@ -906,7 +906,7 @@ def _centroid_frame(t, ids, rows, cols, area) -> pd.DataFrame:
     )
 
 
-def cell_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = None) -> pd.DataFrame:
+def cell_centroids(labels: np.ndarray) -> pd.DataFrame:
     """One row per label per frame of a ``(T, Y, X)`` or ``(T, Z, Y, X)`` stack: ``t``, ``nucleus_id``, ``row``,
     ``col``, ``area``, and for a volume ``z`` and ``volume_vox``.
 
@@ -916,18 +916,14 @@ def cell_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = N
     A ``(T, Y, X)`` frame: ``row`` and ``col`` are the mean row and column of the mask's pixels, ``area`` its pixel
     count, each frame counted with ``np.bincount``, never cell by cell.
 
-    A ``(T, Z, Y, X)`` frame: ``row``, ``col`` and ``z`` are the means over the object's voxels (``z`` on the axis
-    the paragraph on *z_plane_indices* below names), ``volume_vox`` is its voxel count and ``area`` is its **XY
+    A ``(T, Z, Y, X)`` frame: ``row``, ``col`` and ``z`` are the means over the object's voxels and ``z`` is in
+    label-stack coordinates (the position on the stack's own Z axis, as :func:`pipeline.zstack_cells.cell_centroids_3d`
+    gives it, the one place a 3-D centroid is computed), ``volume_vox`` is its voxel count and ``area`` is its **XY
     footprint**: the number of ``(y, x)`` positions at which any plane holds it
     (:func:`pipeline.zstack_cells.cell_footprints`), which is what :func:`overlap_px` and the tiling are in. The
     footprint is counted per id. The maximum of the ids down Z (``labels.max(axis=0)``) is not one: where two
     objects overlap in XY at different depths it keeps only the higher id, so the lower object loses the pixels
     the other hides.
-
-    *z_plane_indices* (a volume only) is the acquisition index of each stack plane
-    (``FieldStacks.z_plane_indices``): when given, ``z`` is the voxel mean of those indices
-    (:func:`pipeline.zstack_cells.acquisition_position`), the number the per-cell CSV's ``centroid_z_index`` holds
-    for the same cell; when ``None`` it is the position on the label stack's own axis.
     """
     labels = np.asarray(labels)
     if labels.ndim not in (3, 4):
@@ -935,7 +931,7 @@ def cell_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = N
             f"cell_centroids takes a (T, Y, X) or (T, Z, Y, X) stack, not an array of shape {labels.shape}"
         )
     if labels.ndim == 4:
-        return _volume_centroids(labels, z_plane_indices)
+        return _volume_centroids(labels)
     height, width = labels.shape[1:]
     rows_of = np.repeat(np.arange(height, dtype=np.float64), width)
     cols_of = np.tile(np.arange(width, dtype=np.float64), height)
@@ -959,14 +955,12 @@ def cell_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = N
     return pd.concat(parts, ignore_index=True)
 
 
-def _volume_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None = None) -> pd.DataFrame:
+def _volume_centroids(labels: np.ndarray) -> pd.DataFrame:
     """:func:`cell_centroids` of a ``(T, Z, Y, X)`` stack, every geometric fact from :mod:`pipeline.zstack_cells`.
-
-    ``z`` is on the acquisition axis when *z_plane_indices* is given (see :func:`cell_centroids`).
 
     Each frame is given its **own full id list** (every label but 0), so the centroid helper is never asked about a
     subset of the ids it was handed labels for."""
-    from pipeline.zstack_cells import acquisition_position, cell_centroids_3d, cell_footprints
+    from pipeline.zstack_cells import cell_centroids_3d, cell_footprints
 
     columns = ["t", "nucleus_id", "row", "col", "area", "z", "volume_vox"]
     parts: list[pd.DataFrame] = []
@@ -982,7 +976,7 @@ def _volume_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None 
         part = _centroid_frame(
             np.full(ids.size, t), ids, zyx[:, 1], zyx[:, 2], [int(footprints[int(i)][2].sum()) for i in ids]
         )
-        part["z"] = zyx[:, 0] if z_plane_indices is None else acquisition_position(frame, ids, z_plane_indices)
+        part["z"] = zyx[:, 0]
         part["volume_vox"] = voxels.astype(np.int64)
         parts.append(part)
     if not parts:
@@ -1629,13 +1623,11 @@ def _plane_index_by_timepoint(stacks: FieldStacks) -> dict[str, int] | None:
 
 def _drift_masks(labels: np.ndarray) -> np.ndarray:
     """What :func:`estimate_drift` is given: *labels* itself for ``(T, Y, X)``, and for ``(T, Z, Y, X)`` the XY masks
-    (:func:`pipeline.zstack_cells.footprint_union` of each frame), a ``(T, Y, X)`` boolean stack. Drift is estimated and corrected in XY only: the
+    ``(labels > 0).any(axis=1)``, a ``(T, Y, X)`` boolean stack. Drift is estimated and corrected in XY only: the
     projection is of the masks, whichever plane a cell is on, so a cell that moves between planes is still the
     same footprint, and Z is never registered (the record says so: ``parameters["drift_axes"]``)."""
-    from pipeline.zstack_cells import footprint_union
-
     labels = np.asarray(labels)
-    return np.stack([footprint_union(frame) for frame in labels]) if labels.ndim == 4 else labels
+    return (labels > 0).any(axis=1) if labels.ndim == 4 else labels
 
 
 def track_field(
@@ -1667,9 +1659,8 @@ def track_field(
     else:
         drift, not_estimated = np.zeros((n_frames, 2)), []
         corrected_labels, corrected_images, shifted_out = stacks.labels, stacks.images, 0
-    raw_centroids = cell_centroids(stacks.labels, stacks.z_plane_indices)
-    # a volume's also carries ``z`` (acquisition axis, as the per-cell CSV's centroid_z_index), which K5 will store
-    corrected_centroids = cell_centroids(corrected_labels, stacks.z_plane_indices)
+    raw_centroids = cell_centroids(stacks.labels)
+    corrected_centroids = cell_centroids(corrected_labels)  # a volume's also carries ``z``, which K5 will store
     runs = split_at_gaps(stacks.timepoints, well_timepoints)
     plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells)
     edges, conflicts = _link_runs(

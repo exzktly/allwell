@@ -1488,3 +1488,12 @@ def test_the_manual_s_column_tables_are_what_describe_columns_says():
                 for c, e in described[part].items()]
     assert rows == expected
     assert len(rows) == len(tt.LINK_COLUMNS) + len(tt.TRACK_COLUMNS)
+
+
+def test_a_record_without_drift_axes_is_read_as_xy_only():
+    record = make_record(_FILE_FIELDS)
+    assert tt.record_drift_axes(record) == ["y", "x"] == record["parameters"]["drift_axes"]
+    del record["parameters"]["drift_axes"]                       # a record of stage 1
+    assert tt.record_drift_axes(record) == ["y", "x"]
+    record["parameters"]["drift_axes"] = ["z", "y", "x"]
+    assert tt.record_drift_axes(record) == ["z", "y", "x"]

@@ -9,9 +9,7 @@ the raw frames, and neither belongs on the GUI thread. Both are memoised, so the
 already carried it onto that row. Between a save and the landing the cache still holds the old values, so the plan's own
 record is laid over the row of each reshaped or created cell, and a cell the plan could not measure has its measurements
 blanked (a value from before the edit is never shown for a cell the edit changed). Applying the plan to a row the projector
-already wrote changes nothing, so for a saved edit the read is right on either side of the landing. A **withdrawn** edit is
-not: no plan is left to lay over the row, and until the landing the held row still carries what the withdrawn edit projected
-onto it. The caller does not read then (``InspectorFeed`` waits on ``controller.mask_landing_pending``).
+already wrote changes nothing, so the read is right on either side of the landing.
 
 **Not measured is not zero.** A cell the plan could not measure carries ``NaN`` in every measurement and the projector's reason
 in ``FrameRows.reasons``; a column the re-measurement could not produce at all (``MaskPlan.shortfalls``) is ``NaN`` with its

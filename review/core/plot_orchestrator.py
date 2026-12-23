@@ -265,7 +265,6 @@ def refresh_order_lists(ctx, fig) -> None:
                 sidebar._refresh_line_order_lists()
 
 
-
 def redraw_every_scope(ctx) -> None:
     """Repaint every plot: the shared scopes, then the rest through the coalescer.
 

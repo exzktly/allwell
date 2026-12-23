@@ -7,6 +7,8 @@ card held, which is usually nothing.
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pytest
 
@@ -24,6 +26,11 @@ def _blank(card) -> None:
     for ax in card.figure.axes:
         ax.clear()
     assert _points(card) == 0
+
+
+def _dots(svg) -> list[bytes]:
+    """Where everything drawn by reference is, dots and ticks, whatever the ids are called."""
+    return re.findall(rb'<use [^>]*?(x="[^"]+" y="[^"]+")', svg.read_bytes())
 
 
 @pytest.mark.parametrize("mode, key", [("cells", "_scatter_card"), ("aggregate", "_scatter_agg_card")])
@@ -48,6 +55,11 @@ def test_a_saved_scatter_plot_is_redrawn_on_its_own_card(viewer_app, tmp_path, m
     _blank(card)
     drawn = ctx.features.query("saved_plots.render", ctx, record)
     assert not drawn.reason and _points(card) == shown
+    # The picture is of that card, and the other one holds something else.
+    assert drawn.png == get_store(ctx).image_path(ctx, record).read_bytes()
+    kept = _dots(get_store(ctx).vector_path(ctx, record))
+    assert kept
     record.svg_filename = ""
     _blank(card)
     assert regenerate_missing_vectors(ctx, get_store(ctx), [record]) and _points(card) == shown
+    assert _dots(get_store(ctx).vector_path(ctx, record)) == kept

@@ -249,7 +249,7 @@ def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(vie
     """Restore on an agent's plot shows what the agent drew, uncut; the next dataset, and the person's own plots, are cut
     as the app cuts them."""
     from review.core.channel_state_controller import get_thresh_frac_on
-    from review.features.saved_plots.controller import restore_saved_plot
+    from review.features.saved_plots.controller import regenerate_missing_vectors, restore_saved_plot
     from review.features.saved_plots.state import get_store
 
     folder, ctx = _dataset(tmp_path / "plate", gated=False), viewer_app._ctx
@@ -263,6 +263,10 @@ def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(vie
     plot = _ask(ctx, "save_plot", SavePlot(answer["figure_id"], "t"))["plot_id"]
 
     restore_saved_plot(ctx, plot)
+    assert get_thresh_frac_on(ctx, "mcherry") == float("-inf")
+    # The person's plot is redrawn with the cut it had, for an export, and what is on screen is put back after it.
+    person.svg_filename = ""
+    assert regenerate_missing_vectors(ctx, get_store(ctx), [person])
     assert get_thresh_frac_on(ctx, "mcherry") == float("-inf")
     # A figure saved from what is on screen now is of uncut cells too, and says so.
     ctx.runtime.saved_plots.cards_by_tab["Bar Plots"].saveFigureToGallery()

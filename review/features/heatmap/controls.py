@@ -172,7 +172,7 @@ class HeatmapStore:
                 setattr(st, field, float(drawn))
 
     def own_grid(self) -> None:
-        hc.drop_restored_layout(self.ctx)
+        lv.drop_restored_layout(self.ctx)
 
     def transpose(self) -> None:
         hc.transpose_layout(self.ctx)

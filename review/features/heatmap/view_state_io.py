@@ -22,6 +22,9 @@ from __future__ import annotations
 import logging
 
 from review.domain.heatmap_metrics import METRIC_MEAN, METRIC_OPTIONS
+from review.features.heatmap.controller import active_layout
+from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
+from review.features.heatmap.models import HeatmapLayout
 
 _logger = logging.getLogger("review")
 
@@ -50,8 +53,6 @@ def snapshot_heatmap(ctx) -> dict:
 
 def drawn_grid(ctx) -> dict:
     """The grid the page draws now, as a saved plot's block carries it."""
-    from review.features.heatmap.controller import active_layout
-
     return active_layout(ctx).to_dict()
 
 
@@ -63,9 +64,6 @@ def _apply_grid(ctx, hm, state: dict) -> None:
     """Draw the block's grid. It becomes the restored one unless it is what the user's own grid, or the layout it names,
     already holds; the user's own layouts are never written to. A block without a grid names a layout, which is made the
     active one."""
-    from review.features.heatmap.controller import active_layout
-    from review.features.heatmap.models import HeatmapLayout
-
     hm.restored_layout = None
     name, grid = str(state.get("active_layout_name") or ""), state.get("layout")
     if not isinstance(grid, dict):
@@ -99,7 +97,6 @@ def apply_heatmap(ctx, state: dict) -> None:
     try:
         from review.persistence.heatmap_layouts import apply_persisted_settings
         apply_persisted_settings(ctx)
-        from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
         refresh_heatmap_layout_panel(ctx)
     except Exception:
         _logger.debug("view_state: heatmap apply failed", exc_info=True)

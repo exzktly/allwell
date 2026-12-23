@@ -51,7 +51,7 @@ class HeatmapState:
     # ``_heatmap_`` runtime prefix, so it lives here as typed state (A8).
     active_layout_name: str | None = None
     # The grid a restored view was drawn on, when it is not the user's own (a ``models.HeatmapLayout``). While it is set
-    # the page draws and edits this one, and the user's own grid keeps what it held (``controller.drop_restored_layout``
+    # the page draws and edits this one, and the user's own grid keeps what it held (``layout_view.drop_restored_layout``
     # goes back to it). Part of the view, not of the dataset's saved layouts.
     restored_layout: Any | None = None
     # Fixed-scale colour limits + the selected colormap name. These were the

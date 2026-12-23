@@ -651,6 +651,13 @@ def _ensure_sidebar_layout(ctx) -> HeatmapLayout:
     return lay
 
 
+def drop_restored_layout(ctx) -> None:
+    """Draw the user's own grid again, after a restored view brought the one it was drawn on."""
+    ctx.state.heatmap.restored_layout = None
+    _persist_and_redraw(ctx)
+    refresh_heatmap_layout_panel(ctx)
+
+
 def _find_cell_for_token(layout: HeatmapLayout, token: str) -> tuple[int, int] | None:
     for (r, c), wells in layout.cells.items():
         if token in wells:

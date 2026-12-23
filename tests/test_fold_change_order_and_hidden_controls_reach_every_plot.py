@@ -159,7 +159,8 @@ def test_batch_export_s_lines_are_in_the_order_the_page_has(qtbot, tmp_path):
         seen[plot.fc_order] = {(s.key, p.t): p.mean for s in series for p in s.points}
         assert len(seen[plot.fc_order]) == 9
         for key, mean in seen[plot.fc_order].items():
-            assert mean == pytest.approx(on_page[key][0]), (plot.fc_order, key)
+            assert (None if math.isnan(mean) else mean) == pytest.approx(on_page[key][0]), (plot.fc_order, key)
+        assert on_page["high", 48.0][0] is not None
     assert seen["ctrl_first"]["high", 48.0] != pytest.approx(seen["t0_first"]["high", 48.0])
 
 

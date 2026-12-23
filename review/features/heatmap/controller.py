@@ -193,15 +193,6 @@ def active_layout(ctx) -> HeatmapLayout:
     return make_plate_layout((ctx.state.dataset.well_paths or {}).keys())
 
 
-def drop_restored_layout(ctx) -> None:
-    """Draw the user's own grid again, after a restored view brought the one it was drawn on."""
-    from review.features.heatmap.layout_view import _persist_and_redraw, refresh_heatmap_layout_panel
-
-    ctx.state.heatmap.restored_layout = None
-    _persist_and_redraw(ctx)
-    refresh_heatmap_layout_panel(ctx)
-
-
 def heatmap_empty_reason(ctx) -> EmptyReason | None:
     """The Heat Map tab's ``wrap_with_empty_state`` reason: an empty layout.
 

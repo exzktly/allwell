@@ -67,11 +67,8 @@ def metric_display_label(metric_key: str, *, volume: bool = False) -> str:
     """The words a Property list shows for *metric_key*; ``""`` for a key that is not a metric. In a whole-volume dataset
     ``smFISH Count`` reads ``smFISH Count (voxels)``, since its cells are 3-D and it counts voxels there. The metric's own
     label (:data:`METRIC_KEY_TO_LABEL`, what saved selections and :data:`METRIC_LABEL_TO_KEY` hold) is never changed."""
-    from review.domain.gating_state import COUNT_CUTOFF_BANKS, bank_counts_voxels
-
     label = METRIC_KEY_TO_LABEL.get(metric_key, "")
-    bank = next((b for b in COUNT_CUTOFF_BANKS if b.metric_key == metric_key), None)
-    return f"{label} (voxels)" if bank is not None and bank_counts_voxels(bank, volume) else label
+    return f"{label} (voxels)" if volume and metric_key == "smfish_count" else label
 
 
 def volume_metric_note(metric_key: str, *, volume: bool) -> str:

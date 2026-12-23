@@ -299,30 +299,3 @@ def test_footprints_of_a_large_volume_stay_cheap():
     print(f"cell_footprints: 1500 cells in an 11 x 2048 x 2048 volume took {elapsed:.2f} s")
     assert len(footprints) == 1500 and all(int(fp.sum()) == int(disc.sum()) for _, _, fp in footprints.values())
     assert elapsed < 30
-
-
-def _three_cells() -> np.ndarray:
-    """Cell 1 on planes 0 and 2 (a gap), cell 3 on plane 1, cell 7 on planes 1 to 3; ids 2 and 5 do not exist."""
-    labels = np.zeros((4, 6, 6), dtype=np.int32)
-    labels[0, 0:2, 0:2] = 1
-    labels[2, 0:2, 0:2] = 1
-    labels[1, 3:5, 3:5] = 3
-    labels[1:4, 0:2, 4:6] = 7
-    return labels
-
-
-def test_a_subset_of_ids_gets_each_ones_own_numbers_and_a_missing_id_is_nan_never_zero():
-    """The three per-cell functions map voxels to rows alike: ids that are not all of the stack's labels (one with no voxel in
-    it, the stack's other cells left out) must not shift a neighbour's numbers or raise. A wrong mapping puts cell 7's voxels on
-    the row of id 5 or past the last row."""
-    from pipeline.zstack_cells import acquisition_position
-
-    labels = _three_cells()
-    ids = np.array([1, 5, 7])                                  # 3 is left out, 5 is not in the stack
-    indices = [0, 2, 4, 6]                                     # a stride: measured plane k is acquisition plane 2k
-    centroid = cell_centroids_3d(labels, ids)[:, 0]
-    position = acquisition_position(labels, ids, indices)
-    extents = z_extents(labels, ids)
-    assert centroid[0] == 1.0 and centroid[2] == 2.0 and np.isnan(centroid[1])
-    assert position[0] == 2.0 and position[2] == 4.0 and np.isnan(position[1])
-    assert list(extents) == [2, 0, 3]

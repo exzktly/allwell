@@ -40,7 +40,7 @@ from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 
 from core import debug_flags as _debug_flags
 from review.core.channel_state_controller import (
-    count_cutoff_tip,
+    ON_VOXELS_TIP,
     get_all_fluor_gates,
     ratio_label_for,
     refresh_thresh_frac_quick_edit,
@@ -54,7 +54,7 @@ from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import get_rows, held_wells_note, resolve_value_series
 from review.data.plate_scan import per_well
 from review.domain.gating_state import (
-    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, cutoff_bank, default_thresh_frac_on,
+    COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, default_thresh_frac_on,
     fluor_gate_for, resolve_gate_key,
 )
 from review.data.dataset_dims import dataset_is_volume
@@ -73,7 +73,6 @@ from review.features.home.cell_gating.gating_compute import (
     _valid_values_for_channel,
     apply_fluor_gating,
     format_inclusion_counts,
-    gate_table_banks,
     gate_table_headers,
     format_inclusion_funnel,
     format_optimizer_result as _format_opt_result,
@@ -1119,11 +1118,13 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
         return
     from review.core import progress_jobs
 
-    service = cutoff_bank(kind).changed_service
+    handler = {"frac": cell_gating_on_threshold_frac_on_change,
+               "count": cell_gating_on_threshold_count_on_change,
+               "spots3d": cell_gating_on_threshold_spots3d_on_change}[kind]
     progress_jobs.run_in_background(
         ctx, title="Applying the ON cutoff",
         text="Redrawing the plots with the new cutoff…",
-        work=lambda _report: None, on_done=lambda _result: ctx.features.call(service, ctx),
+        work=lambda _report: None, on_done=lambda _result: handler(ctx),
         key=f"cell_gating.cutoff.{kind}",
     )
 
@@ -1892,7 +1893,8 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             # exists in a whole-volume dataset only.
             # The grid column of each is its place among the headers (``gate_table_headers`` walks the same banks), so a
             # further bank gets its column by being a row.
-            for column, bank in enumerate(gate_table_banks(kind, volume=volume), start=2):
+            present = [b for b in COUNT_CUTOFF_BANKS if metric_column_exists_here(b.metric_key, volume)]
+            for column, bank in enumerate(present, start=2):
                 _add_count_cutoff_cell(ctx, table, grid, r, column, channel, bank, gate_state)
 
     inner_layout.addWidget(table)
@@ -1916,7 +1918,7 @@ def _add_count_cutoff_cell(ctx, table, grid, row: int, column: int, channel: str
     if bank_counts_voxels(bank, dataset_is_volume(ctx)):
         # In a whole-volume dataset ThreshCountOn cuts a cell's voxels, which the Plotting band's quick-edit says in this
         # tooltip; a box naming "spot count" beside it would call one cutoff by two names.
-        tip = count_cutoff_tip(bank, True)
+        tip = ON_VOXELS_TIP
     edits = getattr(ctx.runtime.cell_gating, bank.edits_attr)
     if channel_supports_metric(bank.metric_key, channel, ctx.state.channel):
         if channel not in edits:

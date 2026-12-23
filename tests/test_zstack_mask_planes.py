@@ -686,8 +686,8 @@ def test_a_label_file_rewritten_at_the_same_path_is_drawn_anew_with_a_real_page(
 
 
 def test_invalidating_the_frame_cache_drops_the_kept_edited_stacks(world):
-    from review.data import volume_mask
+    from review.features.image_browser.review_image import volume_view
 
-    volume_mask._EDITED[("k",)] = (np.zeros((1, 2, 2), np.int32), (0,))
+    volume_view._EDITED[("k",)] = (np.zeros((1, 2, 2), np.int32), (0,))
     world.R.invalidate_review_image_frame_cache(world.ctx)
-    assert not volume_mask._EDITED
+    assert not volume_view._EDITED

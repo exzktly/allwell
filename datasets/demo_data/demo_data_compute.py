@@ -1,20 +1,17 @@
 """Turn a downloaded, verified public archive (``util/public_data.py``) into an All-Well dataset folder.  Qt-free.
 
 The converters are passed in by the caller, because a Datasets tool imports no other tool (ARCHITECTURE §6b): Zip
-Loose Folder's ``convert_to_new_destination`` for CHO, Convert OME-TIFF's ``convert`` with its ``ConversionParams``
-for tubhiswt.  Only the first :data:`TIMEPOINTS` timepoints are converted.
+Loose Folder's ``convert_to_new_destination`` for CHO and the mouse embryos.  Only CHO's first :data:`TIMEPOINTS`
+timepoints are converted; the mouse embryos' eleven are all converted.
 
 A destination that already holds anything is refused.  A failure or a cancel removes what the call wrote, so a
 half-converted dataset never stands as a sample.  The extracted source files are removed either way; they sit in a
 ``.sample-source-*`` folder beside *dest* that names its owning process (``core.process``), and a later prepare into
 the same parent removes any such folder whose owner is no longer running (a prepare that was killed).
 
-Convert OME-TIFF's ``.aw_converted`` marker names the file it read, which here is the extracted copy that is then
-removed, so its ``source`` is rewritten to the archive the copy came from.
-
-CHO's TIFFs carry their pixel size only in a TIFF tag and Zip Loose writes none into the acquisition record, so
-:func:`stamp_scale` writes it, with the Z step, into ``in/acquisition.json`` (:data:`CHO_UM_PER_PX`,
-:data:`CHO_UM_PER_PLANE`, the dataset page's figures).  tubhiswt states neither, and its record says so.
+Neither sample's TIFFs hand Zip Loose a scale (CHO's carry the pixel size only in a TIFF tag, BBBC050's carry none),
+so :func:`stamp_scale` writes it, with the Z step, into ``in/acquisition.json``.  The figures are each dataset page's
+own (:data:`CHO_UM_PER_PX`, :data:`CHO_UM_PER_PLANE`, :data:`BBBC050_UM_PER_PX`, :data:`BBBC050_UM_PER_PLANE`).
 """
 from __future__ import annotations
 
@@ -27,7 +24,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from core.process import OWNER_FILE, owner_alive, write_owner
-from datasets.core.convert_marker import read_done_marker, write_done_marker
 from datasets.demo_data.catalogue import entry
 from datasets.demo_data.check_compute import write_answer_key
 from pipeline.zstack import stack_header
@@ -45,12 +41,12 @@ CHO_UM_PER_PX, CHO_UM_PER_PLANE = 0.202, 1.0
 #: The two CHO sequences become the two fields of well A01.
 CHO_FIELDS = (("01", "f0"), ("02", "f1"))
 
-TUBHISWT_FOLDER = "tubhiswt-4D"
-TUBHISWT_FIRST = "tubhiswt_C0_TP0.ome.tif"
-TUBHISWT_MEMBERS = tuple(f"{TUBHISWT_FOLDER}/tubhiswt_C{c}_TP{t}.ome.tif" for c in (0, 1) for t in range(43))
-#: How the file is read so that its T axis is time: one well, one field, every plane kept.
-TUBHISWT_SETTINGS = dict(grid_rows=1, grid_cols=1, fovs_per_well=1, frame_order="time_in_pos", experiment="E",
-                         z_import="kept", timepoint_subset=tuple(f"t{t}" for t in range(TIMEPOINTS)))
+#: The test set's figures; the train set's Z step is 1.75 um, which is why only the test set is converted.
+BBBC050_UM_PER_PX, BBBC050_UM_PER_PLANE = 0.8, 2.0
+#: The four test embryos become wells A01-A04, each one field.
+BBBC050_EMBRYOS = tuple((n, f"A0{n}") for n in (1, 2, 3, 4))
+#: The frame numbers in the test set's file names: every 50th of a 10-minute series, all kept as the timepoints.
+BBBC050_FRAMES = tuple(range(1, 502, 50))
 
 _NO_START = "The sample's files state no acquisition time"
 #: The scratch folders this module makes beside a destination (``tempfile.mkdtemp``'s eight-character suffix).
@@ -82,21 +78,22 @@ def prepare_cho(archive: str | Path, dest: str | Path, convert_loose: Callable, 
     return dest
 
 
-def prepare_tubhiswt(archive: str | Path, dest: str | Path, convert_ome: Callable, params_type: Callable, *,
-                     log: Callable[[str], None] | None = None,
-                     cancelled: Callable[[], bool] | None = None) -> Path:
-    """The first ten timepoints of the two-channel tubhiswt stacks as well A01 of a plate in *dest*.
+def prepare_bbbc050(archive: str | Path, dest: str | Path, convert_loose: Callable, *,
+                    log: Callable[[str], None] | None = None,
+                    cancelled: Callable[[], bool] | None = None) -> Path:
+    """The four test embryos of BBBC050, all eleven timepoints, as wells A01-A04 (field f0) in *dest*, with their scale.
 
-    *params_type* is Convert OME-TIFF's ``ConversionParams``, called with :data:`TUBHISWT_SETTINGS`.  All 86 files
-    are extracted: the first one's metadata names the others.
+    The file names keep the source's frame numbers (``t001``, ``t051`` ... ``t501``), which are 500 minutes apart.
     """
     dest, asked = Path(dest), cancelled or (lambda: False)
-    members = {name: name.rsplit("/", 1)[1] for name in TUBHISWT_MEMBERS}
+    members = {f"Images/test/Images/Emb{n}_t{t:03d}.tif": f"bbbc_nuc_{well}_f0_t{t:03d}.tif"
+               for n, well in BBBC050_EMBRYOS for t in BBBC050_FRAMES}
     with _new_dataset(dest, asked) as source:
         _extract(Path(archive), members, source, asked)
-        convert_ome(source / TUBHISWT_FIRST, dest, params_type(**TUBHISWT_SETTINGS), log=log, is_cancelled=asked)
-        _name_the_archive(dest, Path(archive))
-        _finish(dest, "tubhiswt", asked)
+        convert_loose(source, dest, filename_schema=DEFAULT_SCHEMA, filename_sep=DEFAULT_SEP,
+                      log=log, is_cancelled=asked)
+        stamp_scale(dest, BBBC050_UM_PER_PX, BBBC050_UM_PER_PLANE, source_name=ARCHIVES["bbbc050"].filename)
+        _finish(dest, "bbbc050", asked)
     return dest
 
 
@@ -153,15 +150,6 @@ def _record_from_archives(dest: Path, source_name: str | None) -> dict:
 def _agreed(values):
     values = set(values)
     return next(iter(values)) if len(values) == 1 else None
-
-
-def _name_the_archive(dest: Path, archive: Path) -> None:
-    """Point the converter's done marker at *archive*, not at the extracted copy that is about to be removed."""
-    marker = read_done_marker(dest)
-    if marker is None:
-        return
-    marker.update(source=archive.name, source_size=None, source_mtime_ns=None)
-    write_done_marker(dest, marker)
 
 
 def _finish(dest: Path, sample_id: str, asked: Callable[[], bool]) -> None:

@@ -112,7 +112,7 @@ SAMPLE_STATES_STOP = "datasets/Sample Data ▸ working"
 def sample_data_states(controller) -> None:
     """Put the Sample Data page's cards in the states no page shows as it opens (CLAUDE.md §7.10 #1): the synthetic
     plate ready with a long diagnostic and its delete confirmation open, CHO downloading with the tracking note, and
-    tubhiswt failed with its reason. Shown as the controller shows them; nothing is downloaded."""
+    the mouse embryos failed with their reason. Shown as the controller shows them; nothing is downloaded."""
     from datasets.demo_data.card_compute import CardState
 
     cards = controller.page.cards
@@ -125,9 +125,9 @@ def sample_data_states(controller) -> None:
     cards["synthetic"].ask_delete(3_412_345)
     cards["cho"].show_state(CardState("working", "Downloading", "attention", action="", cancellable=True, note=note))
     cards["cho"].show_progress("downloading", 42_000_000, 108_592_002)
-    cards["tubhiswt"].show_state(CardState(
+    cards["bbbc050"].show_state(CardState(
         "failed", "Failed", "failure", action="Try again", can_delete=True,
-        reason="downloads.openmicroscopy.org did not answer (URLError: <urlopen error timed out>)."))
+        reason="data.broadinstitute.org did not answer (URLError: <urlopen error timed out>)."))
 
 
 def _sample_data_states(win, qapp, tool: str) -> Iterator[str]:

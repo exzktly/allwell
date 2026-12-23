@@ -337,7 +337,7 @@ def test_a_damaged_run_record_is_incomplete(sample):
 
 @pytest.fixture
 def unkeyed(sample):
-    cc.write_answer_key(sample, sample="tubhiswt", expected=None, note="It shows that a 4-D OME file converts and runs.")
+    cc.write_answer_key(sample, sample="bbbc050", expected=None, note="It shows that a many-well Z-stack dataset converts and runs.")
     return sample
 
 
@@ -345,7 +345,7 @@ def test_no_answer_key_says_not_checked(unkeyed):
     report = _check(unkeyed)
     assert report.state == "not_checked" and not report.passed
     assert report.message == ("Ran, but not checked: this sample has no answer key. "
-                              "It shows that a 4-D OME file converts and runs.")
+                              "It shows that a many-well Z-stack dataset converts and runs.")
 
 
 def test_a_folder_without_demo_json_says_not_checked(sample):

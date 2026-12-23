@@ -11107,7 +11107,7 @@ any images of your own. Each sample is one card:
 |---|---|---|
 | **Synthetic test plate** | Four wells of drawn nuclei whose positions are known, so the run can be checked. Needs no internet. | About 3 MB, made on this computer |
 | **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. The first ten timepoints of both sequences become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
-| **Worm embryo (4-D, two channels)** | An OME-TIFF with two channels in Z over time, converted to a plate (its first ten timepoints). | 108.5 MB, downloaded from the Open Microscopy Environment |
+| **Mouse embryo nuclei (3-D, over time)** | Four mouse embryos in Z stacks, one per well (A01–A04), at eleven timepoints 500 minutes apart: Z stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early timepoints and about two thirds by the last, with extra objects. Not tracked. | 134.1 MB, downloaded from the Broad Bioimage Benchmark Collection |
 
 Each card says what state the sample is in (**Not downloaded**, **Not made yet**, **Downloaded**, **Downloading**,
 **Checking**, **Converting**, **Making**, **Ready**, **Failed** or **Offline**), and has one main button:
@@ -11158,8 +11158,9 @@ and Linux, `%LOCALAPPDATA%\allwell\samples` on Windows); the page says where. Th
 All-Well downloads only from the original host and never re-hosts a sample. The Cell Tracking Challenge's
 conditions of use are quoted on the CHO card: among them, any public use that is not related to the challenge, and
 any commercial use, needs the organisers' permission, so read them and judge your own use before you publish
-anything made from it. The worm embryo's card quotes the Open Microscopy Environment's terms (Creative Commons
-Attribution 4.0 unless specified otherwise) and the credit its page gives, and links to that page and the licence.
+anything made from it. The mouse embryos' card quotes the Broad Bioimage Benchmark Collection's licence (Creative
+Commons Attribution 3.0 Unported, commercial use allowed, by Akira Funahashi) and the citation its page recommends,
+and links to that page, the licence and the paper.
 
 ### Convert OME-TIFF
 

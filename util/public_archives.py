@@ -44,4 +44,18 @@ ARCHIVES: dict[str, PublicArchive] = {
         size=108_469_270,
         sha256="5302ba69f9ab99743b92b2338f9e46743b71ba3c33a65efc55efc25e1414073c",
     ),
+    "bbbc050": PublicArchive(
+        name="bbbc050",
+        url="https://data.broadinstitute.org/bbbc/BBBC050/Images.zip",
+        filename="BBBC050-Images.zip",
+        size=134_087_127,
+        sha256="29f100abbfebfb1986b8e87eac091e86d8ec27cd8194f9a1c02c805e76b6dcd8",
+    ),
+    "bbbc050-gt": PublicArchive(
+        name="bbbc050-gt",
+        url="https://data.broadinstitute.org/bbbc/BBBC050/GroundTruth.zip",
+        filename="BBBC050-GroundTruth.zip",
+        size=2_103_460,
+        sha256="1f19b308730dccf217c4d4dcf5745ad0fcde4eeb9f9c9306b2c8abd1fe73e5d1",
+    ),
 }

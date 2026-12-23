@@ -77,18 +77,16 @@ class _Feature:
 
 
 def _build_demo_data(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | None]:
-    """Sample Data. Its converters are the two tools' own, passed in here because a tool imports no other tool
-    (ARCHITECTURE §6b); a build without one of them shows that sample disabled with the reason. Analyze's answer to
+    """Sample Data. Its converter is Zip Loose Folder's own, passed in here because a tool imports no other tool
+    (ARCHITECTURE §6b); a build without it shows the downloaded samples disabled with the reason. Analyze's answer to
     "what stops tracking on this computer" is passed the same way, duck-typed, so a sample whose settings track
     cells says so before it runs; ``None`` where Analyze or its Track cells section is absent."""
     from datasets.import_loose.apply import convert_to_new_destination
-    from datasets.ome_import.apply import convert
-    from datasets.ome_import.ome_import_compute import ConversionParams
 
     tracking = getattr(tab._analyze_controller, "_local_tracking_problem", None)
     controller = DemoDataController(
         on_open_in_analyze=tab._open_sample_in_analyze, on_open_in_review=tab._open_in_review,
-        converters={"loose": convert_to_new_destination, "ome": convert, "ome_params": ConversionParams},
+        converters={"loose": convert_to_new_destination},
         tracking_problem=tracking if callable(tracking) else None)
     tab._controllers["demo_data"] = controller
     _offer_sample_datasets(tab, controller)

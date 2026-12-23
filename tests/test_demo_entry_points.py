@@ -19,7 +19,8 @@ from tests.fixtures.zstack_plate import render_plate
 from tests.test_demo_handoff import _STAND_IN, _Notebook, _fake_fetch
 from util import public_data
 
-SAMPLES = ["synthetic", "cho", "tubhiswt"]
+SAMPLES = [s.id for s in catalogue.CATALOGUE]
+DOWNLOADED = [s.id for s in catalogue.CATALOGUE if s.archive]
 
 
 @pytest.fixture
@@ -128,10 +129,10 @@ def test_the_arrow_offers_samples_above_the_queue_one_entry_each(qtbot, rig):
     _prepare(datasets, "cho")
     menu = _root_menu(form)
     assert [a.text() for a in menu.actions()] == ["Sample dataset", "Output of a queued job"]
-    titles = {s.id: s.title for s in catalogue.CATALOGUE}
+    state = {s.id: "not downloaded" if s.archive else "not made yet" for s in catalogue.CATALOGUE}
+    state["cho"] = "ready"
     assert [a.text() for a in _submenus(menu)["Sample dataset"].actions()] == [
-        f"{titles['synthetic']} — not made yet", f"{titles['cho']} — ready",
-        f"{titles['tubhiswt']} — not downloaded"]
+        f"{s.title} — {state[s.id]}" for s in catalogue.CATALOGUE]
     assert [a.text() for a in _submenus(menu)["Output of a queued job"].actions()] == [
         "No queued job writes a dataset yet"]
     # A second opening lists the same, once each.
@@ -200,7 +201,7 @@ def test_no_setting_reads_as_changed_after_the_hand_off_or_a_reset(qtbot, rig, s
 
 
 def test_a_re_ticked_detection_box_is_a_change_and_reset_unticks_it(qtbot, rig):
-    _handed_over(qtbot, rig, "tubhiswt")
+    _handed_over(qtbot, rig, "synthetic")
     _datasets, form, _shell = rig
     _settled(qtbot, form)
     assert not form._auto_detect_cb.isChecked()                    # the hand-off unticks it
@@ -208,7 +209,7 @@ def test_a_re_ticked_detection_box_is_a_change_and_reset_unticks_it(qtbot, rig):
     qtbot.waitUntil(lambda: _lead(form).endswith("with 1 setting changed."))
     form._sample_strip.action_button().click()
     assert not form._auto_detect_cb.isChecked()
-    assert _lead(form) == f"Filled from the sample “{catalogue.entry('tubhiswt').title}”."
+    assert _lead(form) == f"Filled from the sample “{catalogue.entry('synthetic').title}”."
 
 
 def test_the_strip_reads_a_stated_number_and_its_text_as_one_setting():
@@ -218,7 +219,7 @@ def test_the_strip_reads_a_stated_number_and_its_text_as_one_setting():
     assert not _same("10.0", 20.0) and not _same("", 0) and not _same("0", True)
 
 
-@pytest.mark.parametrize("sample_id", ["cho", "tubhiswt"])
+@pytest.mark.parametrize("sample_id", DOWNLOADED)
 def test_an_unprepared_sample_opens_its_card(qtbot, rig, sample_id):
     datasets, form, shell = rig
     datasets.show_tool("Automation")
@@ -357,7 +358,7 @@ def test_a_tracking_sample_says_before_the_run_that_it_needs_trackastra(qtbot, r
 
 
 def test_a_sample_that_does_not_track_says_nothing_of_tracking(qtbot, rig):
-    _handed_over(qtbot, rig, "tubhiswt")
+    _handed_over(qtbot, rig, "synthetic")
     _datasets, form, _shell = rig
     form._form_state.track_local = "unset"
     form._form_state.track_on = True                                # the reader's own tick, not the sample's

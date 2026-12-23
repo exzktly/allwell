@@ -116,10 +116,10 @@ def test_one_sample_at_a_time_and_a_missing_converter_each_say_why(dirs):
     root, downloads = dirs
     busy = card_state(catalogue.entry("synthetic"), samples_root=root, downloads=downloads, busy_elsewhere=True)
     assert (busy.action_enabled, busy.action_reason) == (False, card_compute.BUSY_ELSEWHERE)
-    missing = card_state(catalogue.entry("tubhiswt"), samples_root=root, downloads=downloads,
-                         converters={"tubhiswt": None})
+    missing = card_state(catalogue.entry("bbbc050"), samples_root=root, downloads=downloads,
+                         converters={"bbbc050": None})
     assert (missing.action_enabled, missing.action_reason) == (
-        False, "This build has no Convert OME-TIFF, which turns this sample into a dataset.")
+        False, "This build has no Zip Loose Folder, which turns this sample into a dataset.")
     working = card_state(catalogue.entry("cho"), samples_root=root, downloads=downloads, working="converting")
     assert (working.chip, working.chip_tone, working.cancellable) == ("Converting", "attention", True)
 
@@ -168,7 +168,7 @@ class _Fetch:
 
 
 class _Prepare:
-    """Stands in for ``prepare_cho`` / ``prepare_tubhiswt``: records its call and writes a whole (tiny) sample."""
+    """Stands in for ``prepare_cho`` / ``prepare_bbbc050``: records its call and writes a whole (tiny) sample."""
 
     def __init__(self) -> None:
         self.calls = []
@@ -204,15 +204,14 @@ def page(qtbot, monkeypatch, tmp_path):
         prepare = _Prepare()
         monkeypatch.setattr(public_data, "fetch", fetch)
         monkeypatch.setattr(demo_data_compute, "prepare_cho", prepare)
-        monkeypatch.setattr(demo_data_compute, "prepare_tubhiswt", prepare)
+        monkeypatch.setattr(demo_data_compute, "prepare_bbbc050", prepare)
         if presets:
             monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
                 dataclasses.replace(s, preset=presets.get(s.id, s.preset)) for s in catalogue.CATALOGUE))
         handed = []
         ctrl = DemoDataController(
             on_open_in_analyze=lambda *a, **k: handed.append((a, k)), on_open_in_review=review,
-            converters=converters if converters is not None else {"loose": object(), "ome": object(),
-                                                                 "ome_params": object()},
+            converters=converters if converters is not None else {"loose": object()},
             tracking_problem=tracking_problem, samples_root=tmp_path / "samples")
         qtbot.addWidget(ctrl.page)
         made.append(ctrl)
@@ -249,22 +248,27 @@ def test_download_and_analyze_fetches_prepares_then_hands_over_with_the_preset(q
     assert not card._progress_row.isVisibleTo(card)                # the bar goes with the work
 
 
-def test_tubhiswt_is_prepared_with_the_ome_converter_and_its_params(qtbot, page):
-    ctrl, _fetch, prepare, _handed = page()
-    ctrl.page.cards["tubhiswt"].main.click()
+def test_the_embryos_are_prepared_with_zip_loose(qtbot, page, monkeypatch):
+    ctrl, fetch, chos, _handed = page()
+    mine = _Prepare()      # its own recorder: the fixture's stands in for both downloaded samples
+    monkeypatch.setattr(demo_data_compute, "prepare_bbbc050", mine)
+    ctrl.page.cards["bbbc050"].main.click()
     _finish(qtbot, ctrl)
-    assert prepare.calls[0][2] == (ctrl._converters["ome"], ctrl._converters["ome_params"])
+    assert fetch.calls == ["bbbc050"] and chos.calls == []
+    archive, dest, converters = mine.calls[0]
+    assert archive == ctrl.downloads() / ARCHIVES["bbbc050"].filename
+    assert dest == ctrl.samples_root() / "bbbc050" and converters == (ctrl._converters["loose"],)
 
 
 def test_a_ready_sample_is_handed_over_at_once_and_without_settings_when_it_has_none(qtbot, page):
-    ctrl, fetch, _prepare, handed = page(presets={"tubhiswt": None})
-    ctrl.page.cards["tubhiswt"].main.click()
+    ctrl, fetch, _prepare, handed = page(presets={"bbbc050": None})
+    ctrl.page.cards["bbbc050"].main.click()
     _finish(qtbot, ctrl)
-    assert handed == [((str(ctrl.samples_root() / "tubhiswt"),), {})]
-    card = ctrl.page.cards["tubhiswt"]
+    assert handed == [((str(ctrl.samples_root() / "bbbc050"),), {})]
+    card = ctrl.page.cards["bbbc050"]
     assert card.main.text() == "Open in Analyze"
     card.main.click()
-    assert ctrl._worker is None and fetch.calls == ["tubhiswt"]      # nothing fetched again
+    assert ctrl._worker is None and fetch.calls == ["bbbc050"]      # nothing fetched again
     assert len(handed) == 2
 
 
@@ -460,13 +464,14 @@ def test_showing_the_page_checks_again(qtbot, page, monkeypatch):
 
 
 def test_a_build_without_a_converter_shows_the_sample_disabled_with_its_reason(qtbot, page):
-    ctrl, fetch, *_ = page(converters={"ome": object(), "ome_params": object()})
+    ctrl, fetch, *_ = page(converters={"loose": None})
     card = ctrl.page.cards["cho"]
     assert not card.main.isEnabled()
     assert card.reason.text() == "This build has no Zip Loose Folder, which turns this sample into a dataset."
     card.main.click()
     assert ctrl._worker is None and fetch.calls == []
-    assert ctrl.page.cards["tubhiswt"].main.isEnabled()
+    assert not ctrl.page.cards["bbbc050"].main.isEnabled()
+    assert ctrl.page.cards["synthetic"].main.isEnabled()
 
 
 def test_the_card_says_before_a_run_that_its_settings_need_tracking(qtbot, page):
@@ -485,13 +490,13 @@ def test_the_card_says_before_a_run_that_its_settings_need_tracking(qtbot, page)
 def test_the_terms_and_links_are_on_the_card_with_no_tick(qtbot, page):
     from PySide6.QtWidgets import QCheckBox
     ctrl, *_ = page()
-    cho, worm = ctrl.page.cards["cho"], ctrl.page.cards["tubhiswt"]
+    cho, mouse = ctrl.page.cards["cho"], ctrl.page.cards["bbbc050"]
     assert cho.terms.text() == f"{catalogue.CHO_TERMS}\n{catalogue.CHO_ATTRIBUTION}"
-    assert worm.terms.text() == f"{catalogue.TUBHISWT_TERMS}\n{catalogue.TUBHISWT_ATTRIBUTION}"
+    assert mouse.terms.text() == f"{catalogue.BBBC050_TERMS}\n{catalogue.BBBC050_ATTRIBUTION}"
     for card, links in ((cho, [("Source", catalogue.CTC_3D_PAGE), ("Terms", catalogue.CTC_DATASETS_PAGE),
                                ("Paper", catalogue.CTC_PAPER), ("Earlier paper", catalogue.CTC_EARLIER_PAPER)]),
-                        (worm, [("Source", catalogue.OME_FOLDER), ("Terms", catalogue.OME_DOCS_PAGE), ("Licence", catalogue.CC_BY_4),
-                                ("Terms source", catalogue.OME_DOCS_SOURCE)])):
+                        (mouse, [("Source", catalogue.BBBC050_PAGE), ("Terms", catalogue.BBBC050_PAGE), ("Licence", catalogue.CC_BY_3),
+                                 ("Paper", catalogue.BBBC050_PAPER)])):
         shown = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', card.meta.text())
         assert [(label, url) for url, label in shown] == links
     assert not ctrl.page.cards["synthetic"].terms.isVisibleTo(ctrl.page.cards["synthetic"])

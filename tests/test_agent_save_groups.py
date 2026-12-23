@@ -56,7 +56,9 @@ def _ctx(folder):
     ctx = SimpleNamespace(state=state, notify=SimpleNamespace(set_status=lambda _text: None),
                           widgets=SimpleNamespace(get_or_none=lambda _key: None))
     ctx.persistence = PersistenceRegistry(ctx)
-    ctx.runtime = SimpleNamespace(fov=SimpleNamespace(observers=[], btns=[]), review=SimpleNamespace(override_version=0))
+    ctx.runtime = SimpleNamespace(fov=SimpleNamespace(observers=[], btns=[]), review=SimpleNamespace(override_version=0),
+                                  view_state=SimpleNamespace(pending={}),
+                                  batch_export=SimpleNamespace(export_groups_doc=None, inline_state={}))
     sample_definitions.load_from_pipeline_info(ctx)
     sample_variables.load_from_data_dir(ctx)
     return ctx

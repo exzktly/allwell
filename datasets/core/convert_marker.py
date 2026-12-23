@@ -18,6 +18,9 @@ that does not match, it refuses rather than stitching one folder out of two
 acquisitions — the reuse decision CLAUDE.md §7.7 #3 is about, where the failure
 mode is a complete-looking plate of half-wrong numbers.
 
+Zip Loose Folder uses the same file functions with a signature of its own, over a
+folder of images rather than one file (``datasets/import_loose/resume.py``).
+
 The marker is per-tool (each converter passes its own filename) because a folder
 carrying the *other* converter's leftovers is not a resume either.
 

@@ -1283,7 +1283,8 @@ Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`, `z`
 - `channel` and `well` are **required** and must appear exactly once.
 - `fov` is optional — single-FOV acquisitions work fine without it.
 - `ignore` consumes a token without using it (e.g. an experiment-version
-  prefix).
+  prefix). A word that is none of these, such as a misspelt `chanel`, is read as `ignore`, and a line under
+  `Schema string` names it.
 - `z` marks a position that numbers the Z-planes of one image (`z00`, `z01`, ...). It may appear at most once,
   and it is **Z plane** in the Position dropdowns. A run refuses per-plane files: stack them first with
   Datasets → Zip loose folder. The picker offers five positions; a sixth position for `z` is typed into the
@@ -4861,7 +4862,8 @@ Give a **well** a human-readable name; it shows in every plot legend instead of
 the raw well token — or instead of the name the well's own variables would give
 it, since a label typed here is the one you asked for by hand and wins. A label pools nothing and changes no number — it is display
 only, and it names wells rather than groups: a group is renamed on the Replicates
-tab by typing over its name there. A label set here is what every legend names,
+tab by typing over its name there. Every setting that names the group follows the new name: the order of lines and bars,
+the fold-change controls, the Nanowells page's control and the groups of Batch Export. A label set here is what every legend names,
 [Line Graphs](#line-graphs)' included — where the on-screen legend stops after
 twelve traces and says how many it left out. **Add prefix** and **Add suffix**
 apply to the
@@ -6799,7 +6801,7 @@ cells it kept.
   `Timepoints: All 5 selected`) restricts the frames drawn.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
-  well), **Color by time** (one well → a single cloud's trajectory; several
+  well; kept with the dataset and in a saved plot), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-colored clouds don't
   overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
@@ -8153,8 +8155,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   latest by default), modelled on the Statistics tab. It compares exactly the dots the Distribution view draws
   *Along x: Wells*: the **Baseline**, **Subset**, **Fixed cohort**, **Moving average** and excluded wells all apply
   (the report states the cohort and the window when they are on), and every nanowell
-  left out is counted under its sample. The report's first line names the timepoint by its label and its hours
-  (*at t_a · 5 h*), so it can be matched to the Timepoint menu, which lists the hours. **Compare** chooses what one value is:
+  left out is counted under its sample. The report's first line names the timepoint by its hours
+  (*at 5 h*), as the Timepoint menu lists it. **Compare** chooses what one value is:
   - *Wells (nanowells as values)* — each well is a sample and its nanowells are the values. This says whether
     these wells' distributions differ. It says nothing about the conditions behind them, because the nanowells
     of one well share its medium and handling and are not independent replicates; the figure says so whenever
@@ -12704,6 +12706,13 @@ goes through first.
    the readout names a couple of the files that did not match — usually enough
    to spot a wrong separator at a glance.
 
+   The readout also names what would be packed and perhaps should not be. **Two files for one image**
+   (`GFP_A01_f1.tif` and `GFP_A01_f01.tif`, which are one field spelled twice) would both go into the archive and count as
+   two fields. **Damaged files** — empty, no TIFF, or cut short while they were copied — would be packed as they are and
+   fail in the analysis. Each image is opened for this, so for a large folder the readout says *Checking that the N
+   image(s) can be read…* for a while. Neither holds **Zip folder** back. If you start sooner, or from the queue, the
+   run checks for itself and names these files in its summary.
+
    **Per-plane files.** If a microscope wrote one file per Z-plane
    (`exp_GFP_A01_f0_t0_z01.tif`, `…_z02.tif`, …), put **Z plane** at the position
    that numbers them. The readout then adds `11 Z-planes per image, stacked into
@@ -12765,6 +12774,13 @@ goes through first.
    that same plate fills in as each well is zipped, the same graphical
    progress view Analyze itself uses. On success, **Open dataset in Analyze**
    sends the resulting folder there.
+
+**If a run into a new folder is interrupted, running it again finishes it.** Point the same source at the same
+destination with the same schema and separator, and the readout says *"Resuming an interrupted run: 12 well(s) are already
+converted and will be kept"*; only the missing wells are zipped. If the schema, the separator, the source or any of the
+images has changed since, the run is refused instead, because the wells already there would not match the rest: empty the
+folder or choose another. Until it is finished, Analyze says under its input field that the tool that was writing the
+dataset has not finished and that wells may be missing. It says so for every tool in Datasets that makes a new dataset.
 
 Files that don't match the schema are left alone and reported rather than
 guessed at; a broken symlink is skipped rather than crashing the conversion

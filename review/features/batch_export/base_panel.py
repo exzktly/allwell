@@ -2474,6 +2474,19 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         finally:
             self._suppress_persist = False
 
+    def follow_group_rename(self, renames: dict[str, str]) -> None:
+        """Groups were renamed (old name to new): the export groups keep them, under their new names."""
+        moved = [m for grp in self._groups for m in grp.members if m.name in renames]
+        if not moved:
+            return
+        for member in moved:
+            member.name = renames[member.name]
+            member.name_is_verbatim = False      # as the group itself, which now has a typed name
+        for grp in self._groups:
+            self._refresh_auto_group_name(grp)
+        if not self._use_sidebar_groups:
+            self._refresh_group_list()
+
     def _resolve_out_dir(self) -> Path | None:
         """The folder this run writes into — created only if it writes there.
 

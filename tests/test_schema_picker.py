@@ -206,3 +206,32 @@ def test_the_separator_shows_the_fallback_it_will_use(qapp):
     makes the readout look like it is ignoring the field."""
     picker = SchemaPicker()
     assert picker.separator_edit.placeholderText() == DEFAULT_SEP
+
+
+# ── words that name no part ──────────────────────────────────────────────────
+
+def test_a_misspelt_word_is_said_while_it_is_typed_and_still_parses_as_before(picker):
+    assert picker.unknownWordsText() == ""
+    picker._schema_edit.setText("chanel:well:fov")      # as typed: before the field is left
+    assert picker.unknownWordsText() == (
+        '"chanel" is no part of a schema, so it is read as "ignore". The parts are experiment, channel, well, fov, '
+        "timepoint, z and ignore.")
+    assert picker._unknown_lbl.isVisibleTo(picker)
+    assert parse_schema(picker.schema()) == ["ignore", "well", "fov"]
+    picker._schema_edit.setText("chanel:wel:chanel:fov")
+    assert picker.unknownWordsText().startswith('"chanel", "wel" are no parts of a schema, so they are read as "ignore".')
+    picker._schema_edit.setText("channel:well:fov")
+    assert picker.unknownWordsText() == "" and not picker._unknown_lbl.isVisibleTo(picker)
+
+
+@pytest.mark.parametrize("schema", ["channel::well", " channel:well ", "channel:well:", "ignore:well:channel", ""])
+def test_nothing_is_said_of_a_schema_with_no_unknown_word(picker, schema):
+    picker.setSchema(schema)
+    assert picker.unknownWordsText() == ""
+
+
+def test_a_restored_schema_and_a_dropdown_keep_what_is_said_in_step(picker):
+    picker.setSchema("chanel:well:fov")
+    assert '"chanel"' in picker.unknownWordsText()
+    picker.combos[0].setCurrentText("Channel")          # writes the whole string again, from the dropdowns
+    assert picker.unknownWordsText() == ""

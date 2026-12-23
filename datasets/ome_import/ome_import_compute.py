@@ -19,7 +19,7 @@ from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 from datasets.core.packed_form import params_for_depth, timepoint_phrase
 
-from pipeline.explode_common import plan_z_phrase, planes_kept, resolve_z_import, timepoint_plan
+from pipeline.explode_common import plan_z_phrase, planes_kept, resolve_z_import, timepoint_plan, wells_to_convert
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
@@ -161,6 +161,9 @@ class ConversionPlan:
     timepoint_note: str = ""
     well_labels: list[str] = field(default_factory=list)
     channels: list[str] = field(default_factory=list)
+    #: The wells this run will actually write, when a subset was chosen; empty means the whole mapping. The readout
+    #: states both: the wells the file holds, and which of them this run covers.
+    selected_wells: list[str] = field(default_factory=list)
     # Which of the two well-ordering inputs produced ``well_labels``. The two
     # are not interchangeable to a reader of the summary: the same counts can
     # come from the grid fields or from a path clicked on the plate, and only
@@ -203,8 +206,11 @@ class ConversionPlan:
         source = " (explicit path)" if self.hand_drawn else " (from the grid)"
         z_phrase = plan_z_phrase(self, shallowest=self.z_planes_shallowest)
         z_tail = f" · {z_phrase}" if z_phrase else ""
+        wells = f"{self.n_wells} well(s){span}{source}"
+        if self.selected_wells:
+            wells = f"{len(self.selected_wells)} of {wells}, selected"
         return (
-            f"{self.n_wells} well(s){span}{source} × {self.fovs_per_well} FOV(s) × "
+            f"{wells} × {self.fovs_per_well} FOV(s) × "
             f"{self.timepoint_phrase} · channels: {chans}{z_tail}"
         )
 
@@ -880,6 +886,13 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
         except ValueError as exc:
             raise OmeImportError(str(exc)) from exc
     n_wells = len(well_labels)
+    # A well the mapping does not hold is refused here, on the page beside the plate, as the CZI and ND2 plans refuse
+    # it: the run would refuse it too, but only once it had started, or hours later from the queue.
+    try:
+        chosen = wells_to_convert(well_labels, params.well_subset)
+    except ValueError as exc:
+        raise OmeImportError(str(exc)) from exc
+    selected_wells = [well_labels[i] for i in chosen] if params.well_subset else []
 
     # How to name the well count in errors: the grid shape when it's an actual
     # rectangle, else the plain count (a click-defined order needn't be one).
@@ -923,6 +936,7 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
         fovs_per_well=fovs,
         well_labels=well_labels,
         channels=list(layout.channel_names),
+        selected_wells=selected_wells,
         hand_drawn=bool(params.well_order),
         z_planes=deepest_z,
         z_planes_shallowest=shallowest_z,

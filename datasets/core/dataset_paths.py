@@ -12,7 +12,7 @@ pulling Qt or the Review pane in.
 The destination-state predicates (``destination_has_marker`` and the two that
 depend on it) take the in-progress marker filename as a parameter, because
 each feature owns its own marker (``.aw_concat_in_progress``,
-``.aw_subset_in_progress``, ``.aw_import_in_progress``, ``.aw_merge_in_progress``)
+``.aw_subset_in_progress``, ``.aw_merge_in_progress``)
 — a marker from one feature must never be mistaken for another's.
 """
 

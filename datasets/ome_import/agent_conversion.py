@@ -28,7 +28,6 @@ from datasets.ome_import.ome_import_compute import (
     resolved_params,
     suggest_layout,
 )
-from pipeline.explode_common import wells_to_convert
 from pipeline.ome_acquisition import ome_tile_sources
 from pipeline.ome_explode import companion_files, read_end_image
 
@@ -106,11 +105,7 @@ class OmeConversion(PackedConversion):
         if not open_wells:
             self.make_the_plan(layout)
             self.fields = dict.fromkeys(self.plan.well_labels, self.plan.fovs_per_well)
-            try:
-                chosen = wells_to_convert(self.plan.well_labels, self.params.well_subset)
-            except ValueError as exc:
-                raise Refused(str(exc)) from exc
-            self.writes = [self.plan.well_labels[i] for i in chosen]
+            self.writes = self.plan.selected_wells or self.plan.well_labels
 
     def _look_at_the_images(self) -> None:
         """The size and kind of an image, and whether this installation can decode one: the first, then the last."""

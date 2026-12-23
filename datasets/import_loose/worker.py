@@ -16,7 +16,22 @@ from PySide6.QtCore import QThread, Signal
 from services.subprocess_kill import signal_subprocess
 from util.aw_safe import swallowed
 from datasets.import_loose.apply import convert_in_place, convert_to_new_destination
-from datasets.import_loose.import_loose_compute import scan_folder
+from datasets.import_loose.import_loose_compute import scan_folder, unreadable_images, unreadable_sentence
+
+
+class ImageCheck(QThread):
+    """Opens every image of a folder that was picked and names the ones that are no whole TIFF, for the page to say."""
+
+    checked = Signal(object, object)  # (the files it was given, [(name, what is wrong)])
+
+    def __init__(self, files: tuple, known: dict, parent=None) -> None:
+        super().__init__(parent)
+        self._files, self._known = files, known
+
+    def run(self) -> None:  # noqa: D401 — QThread entry point
+        bad = unreadable_images(self._files, stop=self.isInterruptionRequested, known=self._known)
+        if not self.isInterruptionRequested():
+            self.checked.emit(self._files, bad)
 
 
 class ImportLooseWorker(QThread):
@@ -86,6 +101,13 @@ class ImportLooseWorker(QThread):
 
         self.wellsPlanned.emit(list(preview.wells))
 
+        # The page says these before a run is started, but a queued run has no page in front of it and a person can start
+        # one before the check has ended. Looked at here before an in-place run removes the originals.
+        bad = unreadable_images(preview.files, stop=self.isInterruptionRequested)
+        after = " ".join(filter(None, (unreadable_sentence(bad, preview.schema_fields, done=True), preview.twice_note(done=True))))
+        for name, why in bad:
+            self.logLine.emit(f"  {name} cannot be read: {why}")
+
         try:
             if self._in_place:
                 summary = convert_in_place(
@@ -124,4 +146,4 @@ class ImportLooseWorker(QThread):
             swallowed("import-loose convert")
             self.failed.emit(f"Conversion failed: {exc}")
         else:
-            self.succeeded.emit(dest, summary)
+            self.succeeded.emit(dest, f"{summary} {after}" if after else summary)

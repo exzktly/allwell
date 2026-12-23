@@ -23,7 +23,8 @@ from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
 from services.input_resolution_service import (
     EMPTY_IN, GROUPED, NEEDS_ZIPPING, NO_INPUT, NOT_A_DIR, PACKED_ACTIONS, PACKED_CZI, PACKED_ND2, PACKED_OME,
-    PLANES_AS_FILES, TOO_LARGE, UNREADABLE, UNRECOGNISED, InputPlan, plan_input_layout, probe_z_stacks, z_probe_sentence,
+    PLANES_AS_FILES, TOO_LARGE, UNREADABLE, UNRECOGNISED, InputPlan, plan_input_layout, probe_z_stacks, unfinished_dataset_note,
+    z_probe_sentence,
 )
 from services.run_detect import DetectionError, InputNames, read_names
 from util.acquisition_record import AcquisitionRecordError, read_record_file, recorded_pixel_size_um, validate_record_paths
@@ -330,6 +331,9 @@ def inspect_input(request: InspectInput) -> dict:
     irregular = _irregular(plate, wells, usual, timepoints, channels)
     record, wrong = _record(place, archives, names)
     irregular += wrong
+    unfinished = unfinished_dataset_note(place)
+    if unfinished:
+        irregular.append({"what": unfinished})
     if wrong and record["pixel_size_um"] is None:
         stopped_by = stopped_by or wrong[0]["what"]
     planes = _planes(place, archives, irregular)

@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema, validate_schema
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema, unknown_words, validate_schema
 from ui import theme
 from widgets._support import set_variant
 from widgets import touch_glyph
@@ -205,8 +205,17 @@ class SchemaPicker(QWidget):
         # it at the same moment: the separator is live per keystroke, and so is
         # this. `editingFinished` additionally re-syncs the dropdowns, which
         # would otherwise thrash through five fields mid-word.
-        self._schema_edit.textChanged.connect(lambda _t: self.changed.emit())
+        self._schema_edit.textChanged.connect(lambda _t: (self._say_unknown_words(), self.changed.emit()))
         self._schema_edit.editingFinished.connect(self._on_schema_text_committed)
+
+        # A word that names no part is read as "ignore", so a misspelt one loses its part and a whole schema of a later
+        # version still loads. Said here, under the string, for every form that has this control.
+        self._unknown_lbl = QLabel("", self)
+        self._unknown_lbl.setProperty("textRole", "help")
+        self._unknown_lbl.setProperty("textTone", "attention")
+        self._unknown_lbl.setWordWrap(True)
+        self._unknown_lbl.setVisible(False)
+        outer.addWidget(self._unknown_lbl)
 
     # ── layout ───────────────────────────────────────────────────────────────
     def _plain_row(self, parent: QWidget, label: str) -> QWidget:
@@ -262,7 +271,20 @@ class SchemaPicker(QWidget):
             self._schema_edit.blockSignals(True)
             self._schema_edit.setText(text)
             self._schema_edit.blockSignals(False)
+            self._say_unknown_words()
         self.changed.emit()
+
+    def _say_unknown_words(self) -> None:
+        words = list(dict.fromkeys(unknown_words(self._schema_edit.text())))
+        named = ", ".join(f'"{word}"' for word in words)
+        self._unknown_lbl.setText(
+            f"{named} {'is no part' if len(words) == 1 else 'are no parts'} of a schema, so {'it is' if len(words) == 1 else 'they are'} "
+            f"read as \"ignore\". The parts are {', '.join(SCHEMA_FIELDS[:-1])} and {SCHEMA_FIELDS[-1]}." if words else "")
+        self._unknown_lbl.setVisible(bool(words))
+
+    def unknownWordsText(self) -> str:  # noqa: N802 — Qt naming
+        """What the control says of words that name no part, or ``""``."""
+        return self._unknown_lbl.text()
 
     def _on_schema_text_committed(self) -> None:
         if self._apply_string_to_combos():
@@ -313,6 +335,7 @@ class SchemaPicker(QWidget):
         self._schema_edit.setText(schema or DEFAULT_SCHEMA)
         self._schema_edit.setCursorPosition(0)
         self._schema_edit.blockSignals(False)
+        self._say_unknown_words()
         self._apply_string_to_combos()
         self.changed.emit()
 

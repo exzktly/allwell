@@ -7,7 +7,7 @@ from that state and written back into it, never read off a combo box or pushed i
 service.
 
 The block's keys and spellings are the ones saved views have always carried (``ch_x``, ``metric_x``, ``ch_y``,
-``metric_y``, ``timepoint``, ``agg_ch_x`` … ``agg_metric_y``, ``mode``, ``color_by_tp``, ``gates_hidden``,
+``metric_y``, ``timepoint``, ``agg_ch_x`` … ``agg_metric_y``, ``mode``, ``layout``, ``color_by_tp``, ``gates_hidden``,
 ``apply_gates_to_points``, ``highlight_saved_cells``, ``tp_selections``, ``agg_tp_selections``), and the nanowell axes
 (``nw_x`` … ``agg_nw_y``). An axis key is written
 only for a page that is built, as it always was. The one widget read left is the hidden legacy timepoint combo
@@ -21,6 +21,7 @@ from typing import Any
 
 from core.safe import swallow, swallowed
 from review.features.scatter import _axes
+from review.features.scatter.controls import LAYOUTS
 
 _logger = logging.getLogger("review")
 
@@ -80,12 +81,13 @@ def snapshot_scatter(ctx) -> dict:
     tp = _combo_text(ctx, "_scatter_tp_cb")
     if tp is not None:
         out["timepoint"] = tp
-    # Which sub-tab (per-cell vs aggregate) was active, plus the per-cell display toggles ("Color by time" and "Show
-    # gates") — both shape the rendered scatter.
+    # Which sub-tab (per-cell vs aggregate) was active, plus the per-cell display choices (Layout, "Color by time" and
+    # "Show gates") — all of them shape the rendered scatter.
     _sc = ctx.state.feature_slice("scatter")
     if _sc is not None:
         if _sc.mode:
             out["mode"] = str(_sc.mode)
+        out["layout"] = str(_sc.layout)
         out["color_by_tp"] = bool(_sc.color_by_tp)
         out["gates_hidden"] = bool(_sc.gates_hidden)
         out["apply_gates_to_points"] = bool(_sc.apply_gates_to_points)
@@ -160,6 +162,9 @@ def apply_scatter(ctx, state: dict) -> None:
                 swallowed()
     # Display toggles: the typed state is the source of truth every renderer reads.
     if st is not None:
+        # A record from before the layout was kept says nothing about it, and leaves it as it is.
+        if state.get("layout") in LAYOUTS:
+            st.layout = state["layout"]
         if "color_by_tp" in state:
             st.color_by_tp = bool(state["color_by_tp"])
         if "gates_hidden" in state:

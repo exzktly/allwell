@@ -13,13 +13,15 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
-from mcp.server.mcpserver.resolve import AcceptedElicitation, Elicit, ElicitationResult, Resolve
+from mcp.server.mcpserver.resolve import AcceptedElicitation, DeclinedElicitation, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.tools import Tool
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
@@ -287,28 +289,29 @@ class RunSettings(BaseModel):
         default=None, description="With tile_grid: the width of a pixel in micrometres.")
 
 
+# The box is not required, as Claude's documentation asks: a client may leave an unticked one out. Left out is no.
 class Approval(BaseModel):
     """What the person fills in when asked."""
 
-    convert: bool = Field(description="Yes, convert these files.")
+    convert: bool = Field(default=False, description="Yes, convert these files. Without this tick nothing is started.")
 
 
 class ReplaceReport(BaseModel):
     """What the person fills in when asked."""
 
-    replace: bool = Field(description="Yes, write over this report.")
+    replace: bool = Field(default=False, description="Yes, write over this report. Without this tick nothing is written.")
 
 
 class RunApproval(BaseModel):
     """What the person fills in when asked about a run."""
 
-    run: bool = Field(description="Yes, run this analysis.")
+    run: bool = Field(default=False, description="Yes, run this analysis. Without this tick nothing is started.")
 
 
 class ChangeApproval(BaseModel):
     """What the person fills in when asked about work on datasets."""
 
-    agree: bool = Field(description="Yes, do this.")
+    agree: bool = Field(default=False, description="Yes, do this. Without this tick nothing is started.")
 
 
 class Answer(BaseModel):
@@ -396,6 +399,18 @@ def can_ask(ctx: Context) -> bool:
     return asks is not None and (asks.form is not None or asks.url is None)
 
 
+def why_not_approved(approval: ElicitationResult, answer: str) -> str:
+    """Why *approval* is no yes, ``""`` when it is one. Only what the client's answer tells: it can decline or cancel by
+    itself, without the person having seen anything, and says nothing of that."""
+    if isinstance(approval, AcceptedElicitation):
+        return "" if getattr(approval.data, answer) else "the answer came without the tick that approves it."
+    if isinstance(approval, DeclinedElicitation):
+        return ("the request for the person's approval was declined. Either they said no, or their client declined it without "
+                "showing it to them.")
+    return ("the request for the person's approval was not answered. They closed it, it waited too long, or their client did not "
+            "show it to them.")
+
+
 def _size(n: int) -> str:
     for unit in ("bytes", "KB", "MB", "GB"):
         if n < 1000:
@@ -412,9 +427,94 @@ def _some(names: list[str], total: int | None = None) -> str:
     return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
 
 
-def _form(lines: list[str]) -> str:
+#: How many characters of a question Claude's chat shows (claude.com/docs/connectors/building/elicitation, *Limits*).
+LONGEST_FORM = 4000
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A line of a form that can say less when the form would be too long. What a plain ``str`` says always stays.
+
+    With *names*, those are what is lost: every one is named, wells as runs (``A01 to A12``) when that is needed. Should even
+    that not fit, the line says how many it does not name. Without, the line is left out in its *turn*, and the form says how
+    many of its *kind* were."""
+
+    text: str
+    kind: str = ""
+    turn: int = 0
+    names: tuple[str, ...] = ()
+    #: How many there are, when All-Well's answer does not name them all, and where the others are.
+    total: int = 0
+    where: str = ""
+
+    def words(self, *, runs: bool = False, most: int | None = None) -> str:
+        if not self.names:
+            return self.text
+        names = list(self.names[:most])
+        words = self.text + ", ".join(_runs(names) if runs else names)
+        if more := max(self.total, len(self.names)) - len(names):
+            words += f" and {more} more{self.where}" + (", which this form has no room to name" if most is not None else "")
+        return words
+
+
+def _lost(text: str, names: list[str], total: int = 0, where: str = "") -> _Line:
+    return _Line(text, names=tuple(names), total=total, where=where)
+
+
+def _told(texts: list[str], kind: str, turn: int) -> list[_Line]:
+    return [_Line(text, kind, turn) for text in texts]
+
+
+def _notes(plan: dict) -> list[_Line]:
+    return _told([f"Note: {text}" for text in plan["warnings"]], "note(s)", 4)
+
+
+def _runs(names: list[str]) -> list[str]:
+    """Wells in order of row and column, three or more beside each other as ``A01 to A12``. Another name stays as it is."""
+    wells = sorted((len(m[1]), m[1], int(m[2]), m[0]) for m in (re.fullmatch(r"([A-Z]{1,2})([0-9]{1,2})", n) for n in names) if m)
+    runs: list[list[tuple]] = []
+    for well in wells:
+        if runs and runs[-1][-1][1] == well[1] and runs[-1][-1][2] + 1 == well[2]:
+            runs[-1].append(well)
+        else:
+            runs.append([well])
+    named = {well[3] for well in wells}
+    return [*(word for run in runs for word in ([f"{run[0][3]} to {run[-1][3]}"] if len(run) > 2 else [w[3] for w in run])),
+            *(n for n in names if n not in named)]
+
+
+def _joined(lines: list, **how) -> str:
     """The lines a person reads. A name can hold a line break or worse, and none may start a line of its own."""
-    return "\n".join("".join(c if c.isprintable() else "?" for c in line) for line in lines)
+    return "\n".join("".join(c if c.isprintable() else "?" for c in (line.words(**how) if isinstance(line, _Line) else line))
+                     for line in lines)
+
+
+def _form(lines: list) -> str:
+    """The form, short enough for all of it to be shown. *lines* end in an empty one and what is never touched.
+
+    The same lines give the same words. What is lost, where the work goes and where it runs is never left out in silence: a
+    form that has no room for it says so, and where even that does not fit there is no form."""
+    text = _joined(lines)
+    if len(text) <= LONGEST_FORM:
+        return text
+    left_out: dict[str, int] = {}
+    for line in [None, *sorted((x for x in lines if isinstance(x, _Line) and x.kind), key=lambda x: (x.turn, -len(x.words())))]:
+        if line is not None:
+            lines = [x for x in lines if x is not line]
+            left_out[line.kind] = left_out.get(line.kind, 0) + 1
+        said = [f"NOT ON THIS FORM, which would be too long: {', '.join(f'{n} {kind}' for kind, n in left_out.items())}. The "
+                "agent has the plan: ask it."] if left_out else []
+        shown = [*lines[:-2], *said, *lines[-2:]]
+        text = _joined(shown, runs=True)
+        if len(text) <= LONGEST_FORM:
+            return text
+    for most in range(max((len(x.names) for x in lines if isinstance(x, _Line)), default=0) - 1, -1, -1):
+        text = _joined(shown, runs=True, most=most)
+        if len(text) <= LONGEST_FORM:
+            return text
+    raise ToolError(f"Nothing was started or written: what the person has to read before they approve this is over {LONGEST_FORM} "
+                    "characters long, more than a client may show them. Ask them to do it in All-Well themselves, or use "
+                    "shorter folder names.")
 
 
 #: What each format's files are called on the form.
@@ -446,22 +546,25 @@ def approval_question(plan: dict) -> str:
              f"From: {source['path']} ({source['files']['count']} file(s), {_size(source['bytes'])})",
              f"To: {dest['path']}",
              f"Wells to write ({len(would['wells'])}): {_some(would['wells'])}",
-             f"What it makes: {plan['summary']}",
-             *_as_told(plan["settings"]),
+             *_told([f"What it makes: {plan['summary']}", *_as_told(plan["settings"])], "line(s) on what it makes", 1),
              f"Size: about {_size(would['about_bytes'])}"]
     if not dest["exists"]:
         lines.append("Already there: nothing. The folder will be made.")
     else:
         holds = dest["holds"]
-        lines.append(f"Already there: {_some(holds['names'], holds['count']) or 'an empty folder'}")
+        lines += _told([f"Already there: {_some(holds['names'], holds['count']) or 'an empty folder'}"],
+                       "list of what is already there", 1)
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     if would["replaces_wells"]:
-        lines.append(f"WILL BE WRITTEN OVER: {_some(would['replaces_wells'])}")
-    lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
-    lines += [f"Note: {text}" for text in plan["warnings"]]
-    lines += ["", f"The {what} themselves are not changed."]
+        lines.append(_lost("WILL BE WRITTEN OVER: ", would["replaces_wells"]))
+    lines += [*_left_out(plan), *_notes(plan), "", f"The {what} themselves are not changed."]
     return _form(lines)
+
+
+def _left_out(plan: dict) -> list[_Line]:
+    return _told([f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]],
+                 "list(s) of what is left out", 1)
 
 
 def _place(run_on: dict) -> str:
@@ -476,9 +579,12 @@ def _place(run_on: dict) -> str:
 
 
 def run_question(plan: dict) -> str:
-    """What the person reads before a run starts, under the same rules as :func:`approval_question`.
+    """What the person reads before a run starts, under the same rules as :func:`approval_question`."""
+    return _form(run_lines(plan))
 
-    Wells whose results are lost are all named, however many there are."""
+
+def run_lines(plan: dict) -> list:
+    """The lines of :func:`run_question`. Wells whose results are lost are all named, however many there are."""
     data, found, would = plan["dataset"], plan["found"], plan["would_do"]
     settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **plan["settings"]["said"]}
     nanowell, segment = settings.get("nanowell_format"), settings["nuclear_token"]
@@ -488,27 +594,29 @@ def run_question(plan: dict) -> str:
         lines.append(f"... which is really {data['output_is_really']}")
     lines += [f"Runs on: {_place(plan['run_on'])}",
               f"Plate: {f'nanowell array, {nanowell}' if nanowell else 'ordinary'}",
-              f"Cells are found in {segment}, by {settings['segmentation_method']}",
-              f"Channels measured: {', '.join(settings['fluor_tokens'])}",
+              *_told([f"Cells are found in {segment}, by {settings['segmentation_method']}",
+                      f"Channels measured: {', '.join(settings['fluor_tokens'])}"], "line(s) on the settings", 1),
               f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
     if plan["after_job"]:
         lines.append(f"Starts when the conversion {plan['after_job']} has ended whole, and not otherwise")
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     replaced = would["replaces_wells"]
-    lines.append(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): {', '.join(replaced)}" if replaced else
+    lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
                  "Results that will be replaced: none")
-    lines += [f"Note: {text}" for text in plan["warnings"]]
-    lines += ["", "The raw images are only read."]
-    return _form(lines)
+    return [*lines, *_notes(plan), "", "The raw images are only read."]
 
 
-def changed_question(before: str, now: str) -> str:
-    """*now*, which is asked because it is not what the person answered a moment ago, saying first what is different."""
-    was, is_ = before.splitlines(), now.splitlines()
-    return "\n".join(["You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
-                      "started.", *(f"NEW: {line}" for line in is_ if line not in was),
-                      *(f"NO LONGER SO: {line}" for line in was if line not in is_), "", now])
+def changed_question(before: list, now: list) -> str:
+    """The form of the lines *now*, which is asked because they are not what the person answered a moment ago, saying first
+    what is different. The form itself follows whole, so of what does not fit, what was said before goes first, and what is new before any note."""
+    def marked(mark: str, lines: list, others: list, kind: str, turn: int) -> list[_Line]:
+        lines = [line if isinstance(line, _Line) else _Line(line) for line in lines if line not in others]
+        return [replace(line, text=f"{mark}: {line.text}", kind=kind, turn=turn) for line in lines]
+
+    return _form(["You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
+                  "started.", *marked("NEW", now, before, "line(s) that say again what is new", 3),
+                  *marked("NO LONGER SO", before, now, "line(s) on what is no longer so", 0), "", *now])
 
 
 def replace_question(plan: dict) -> str:
@@ -517,7 +625,8 @@ def replace_question(plan: dict) -> str:
     return _form([
         "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
         f"Written: {there['written_at']} ({_size(there['bytes'])})",
-        f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}", "",
+        *_told([f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}"],
+               "line on the new report's plots", 1), "",
         "The dataset and its saved plots are not changed."])
 
 
@@ -527,7 +636,7 @@ def change_question(plan: dict) -> str:
     if plan["tool"] == "repair":
         lines = ["An AI agent asks to repair the records of a dataset.", "", f"Dataset: {plan['dataset']}"]
         for repair in plan["repairs"]:
-            lines += [f"Repair: {repair['does']}", f"  WRITES OVER: {', '.join(repair['writes'])}"]
+            lines += [f"Repair: {repair['does']}", _lost("  WRITES OVER: ", repair["writes"])]
         last = "The raw images are not changed."
     else:
         dest, would = plan["destination"], plan["would_write"]
@@ -536,18 +645,19 @@ def change_question(plan: dict) -> str:
         lines = [f"An AI agent asks to {does}, as a new dataset.", ""]
         lines += [f"From {s['called']}: {s['path']} ({s['wells']['count']} well(s), {s['timepoints']['count']} timepoint(s))"
                   for s in plan["sources"]]
-        lines += [f"To: {dest['path']}", *plan["told"],
+        lines += [f"To: {dest['path']}", *_told(plan["told"], "line(s) on what it makes", 1),
                   f"The new dataset: {plan['summary']}, {would['images']} image(s), about {_size(would['about_bytes'])}",
                   f"Its wells: {_some(would['wells']['names'], would['wells']['count'])}"]
-        lines += [f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]]
-        lines += [f"Differs: {text}" for text in plan["differences"]]
-        lines.append(f"Already there: {_some(dest['holds']['names'], dest['holds']['count']) or 'an empty folder'}"
-                     if dest["exists"] else "Already there: nothing. The folder will be made.")
+        lines += [*_left_out(plan), *_told([f"Differs: {text}" for text in plan["differences"]], "difference(s)", 2)]
+        lines += (_told([f"Already there: {_some(dest['holds']['names'], dest['holds']['count']) or 'an empty folder'}"],
+                        "list of what is already there", 1)
+                  if dest["exists"] else ["Already there: nothing. The folder will be made."])
         left = would["clears_leftovers"]
         if left["count"]:
-            lines.append(f"WILL BE DELETED, left by an earlier attempt that did not finish: {_some(left['names'], left['count'])}")
+            lines.append(_lost("WILL BE DELETED, left by an earlier attempt that did not finish: ", left["names"], left["count"],
+                               ", all in its folders in and out"))
         last = "The datasets it is made from are only read."
-    return _form([*lines, *(f"Note: {text}" for text in plan["warnings"]), "", last])
+    return _form([*lines, *_notes(plan), "", last])
 
 
 class _JobsTold:
@@ -607,13 +717,15 @@ class _RunsAsked:
 
     def __init__(self) -> None:
         #: By plan: the facts of the question last asked, the question as the plan gave it, and as it was shown.
-        self._asked: dict[str, tuple[str, str, str]] = {}
+        self._asked: dict[str, tuple[list, list, str]] = {}
 
     def question(self, plan_id: str, plan: dict, *, answering: bool) -> str:
-        facts, question = run_question({**plan, "warnings": []}), run_question(plan)
-        shown = question
-        if answering and plan_id in self._asked:
-            facts_before, question_before, shown_before = self._asked[plan_id]
+        facts, question = run_lines({**plan, "warnings": []}), run_lines(plan)
+        before = self._asked.get(plan_id) if answering else None
+        if before is None:
+            shown = _form(question)
+        else:
+            facts_before, question_before, shown_before = before
             if question == question_before or facts == facts_before and plan["after_job"]:
                 question, shown = question_before, shown_before
             else:
@@ -1054,9 +1166,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
                 "that they agreed does not help.")
 
     def must_be_approved(approval: ElicitationResult, answer: str, what: str) -> None:
-        if not (isinstance(approval, AcceptedElicitation) and getattr(approval.data, answer)):
-            raise ToolError(f"Nothing was started: the person did not approve this {what}. Ask them what they want "
-                            "changed before you try again.")
+        if why := why_not_approved(approval, answer):
+            raise ToolError(f"Nothing was started: {why} Ask them what they want before you ask again for this {what}.")
 
     async def ask_the_person(ctx: Context, source: str, destination: str, plan_id: str,
                              settings: ConversionSettings) -> Elicit[Approval]:
@@ -1378,10 +1489,10 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         saying so. The dataset and its saved plots are not changed. Needs an open dataset.
         """
         # Without a question there is nothing the person agreed to lose, so whatever is there by now stays.
-        agreed = isinstance(approval, AcceptedElicitation) and approval.data is not None
-        if not isinstance(approval, AcceptedElicitation) or agreed and not approval.data.replace:
-            raise ToolError("Nothing was written: the person did not approve replacing the earlier report. Ask them what "
-                            "they want before you try again.")
+        agreed = not (isinstance(approval, AcceptedElicitation) and approval.data is None)
+        if agreed and (why := why_not_approved(approval, "replace")):
+            raise ToolError(f"Nothing was written: {why} The earlier report is as it was. Ask them what they want before you ask "
+                            "again to replace it.")
         return said(await ask("export_report", destination=destination, plots=plots, title=title, replace=agreed,
                               approved=agreed))
 

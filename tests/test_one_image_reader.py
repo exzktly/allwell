@@ -43,8 +43,8 @@ _READER_PACKAGES = ("tifffile", "skimage", "imageio")
 ALLOWED: dict[str, str] = {
     "pipeline/zstack_measure.py::load_cho": (
         "Reads whole (T, Z, Y, X) volumes of the public CHO set for the GPU measurement tool, on purpose, and the "
-        "module is one file the Remotes dialog sends alone to a host, so it imports nothing from this repository "
-        "(its docstring) and cannot call pipeline.zstack. A decode that fails is caught by stack_data and recorded."
+        "module is a file the Remotes dialog sends to a host without the rest of the repository, so it imports nothing "
+        "of it but the dataset fetcher (its docstring) and cannot call pipeline.zstack. A decode that fails is caught by stack_data and recorded."
     ),
     "review/features/tracking/bundle_compute.py::read_returned": (
         "Reads the tracking bundle's own labels.tif that came back from the tracker, a T x Y x X stack by design "

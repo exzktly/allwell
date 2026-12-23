@@ -103,7 +103,8 @@ def test_the_rare_test_runs_from_the_band_and_reports_on_the_figure(page, qtbot)
 
     drawn = st.rare_results[next(reversed(st.rare_results))].units[0].primary.p
     assert drawn == pytest.approx(0.00072, rel=0.02)
-    assert _texts(page, "nw-rare-test-p:exceedance") == [f"drug: p = {rx._num(drawn)}"]
+    assert _texts(page, "nw-rare-test-p:exceedance") == [
+        f"drug: p = {rx._num(drawn)}, which treats nanowells as independent and overstates the evidence (on wells alone, p ≥ 0.1)"]
     # Unstratified, the control pool is larger than a well, so the spikes fall where HC+ does not look: said so.
     assert "Higher Criticism cannot see the 8 most extreme drug nanowell(s)" in figure
     assert "⚠ Comparison 1 of 1 (drug): With 3 control and 2 drug wells, Higher Criticism and the shape test cannot go below p = 0.1" in figure

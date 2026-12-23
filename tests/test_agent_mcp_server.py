@@ -14,6 +14,7 @@ import asyncio
 import base64
 import dataclasses
 import json
+import re
 import signal
 import subprocess
 import sys
@@ -26,13 +27,17 @@ import pytest
 pytest.importorskip("mcp", reason="the MCP server's own environment only (requirements-agent.txt)")
 
 from mcp import Client, StdioServerParameters  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
 from agent import protocol  # noqa: E402
 from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
 from agent.mcp_server.server import (  # noqa: E402
-    INSTRUCTIONS, ConversionSettings, NanowellCondition, NanowellRules, RunSettings, build_server, build_tools, run_question)
+    Approval, ChangeApproval, ConversionSettings, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
+    RunApproval, RunSettings, _RunsAsked, approval_question, build_server, build_tools, change_question,
+    run_question,
+)
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import ConversionSettings as ProtocolSettings  # noqa: E402
@@ -480,12 +485,26 @@ def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
     assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]
 
 
-@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"convert": False})])
+#: What is known of an answer that is no yes. A client can decline or cancel by itself, and nobody is told that it did.
+DECLINED = ("the request for the person's approval was declined. Either they said no, or their client declined it without "
+            "showing it to them.")
+CANCELLED = ("the request for the person's approval was not answered. They closed it, it waited too long, or their client did "
+             "not show it to them.")
+UNTICKED = "the answer came without the tick that approves it."
+
+
+def _no(field: str) -> list:
+    return [(("decline", None), DECLINED), (("cancel", None), CANCELLED), (("accept", {field: False}), UNTICKED),
+            (("accept", {}), UNTICKED)]
+
+
+@pytest.mark.parametrize("person, why", _no("convert"))
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-def test_anything_but_a_yes_starts_nothing(tmp_path, person, mode):
+def test_anything_but_a_yes_starts_nothing(tmp_path, person, why, mode):
     async def scenario(client):
         result = await client.call_tool("start_conversion", _start_args(tmp_path))
-        assert result.is_error and "Nothing was started: the person did not approve" in words(result)
+        assert result.is_error and (f"Nothing was started: {why} Ask them what they want before you ask again for this "
+                                    "conversion.") in words(result)
 
     talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(*person)})
     assert set(_starts(tmp_path)) == {False}
@@ -634,14 +653,140 @@ def test_what_the_person_reads_follows_the_plan(changes, line):
     assert ("Results that will be replaced: none" in lines) is (changes.get("would_do") is not None)
 
 
-@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"run": False})])
-def test_anything_but_a_yes_runs_nothing(tmp_path, person):
+@pytest.mark.parametrize("person, why", _no("run"))
+def test_anything_but_a_yes_runs_nothing(tmp_path, person, why):
     async def scenario(client):
         result = await client.call_tool("start_run", _run_args(tmp_path))
-        assert result.is_error and "the person did not approve this run" in words(result)
+        assert result.is_error and f"Nothing was started: {why}" in words(result)
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)})
     assert set(_starts(tmp_path, "start_run")) == {False}
+
+
+@pytest.mark.parametrize("form", [Approval, RunApproval, ChangeApproval, ReplaceReport])
+def test_the_box_a_person_ticks_is_empty_and_not_required(form):
+    """Claude's documentation asks for that: clients differ in what a required box that is left empty sends."""
+    schema = form.model_json_schema()
+    (field,), said = schema["properties"].values(), schema.get("required", [])
+    assert said == [] and field["default"] is False and field["type"] == "boolean"
+    assert "Without this tick nothing is " in field["description"]
+
+
+# ── a form is never longer than a client shows ──
+
+PLATE_384 = [f"{row}{col:02d}" for row in "ABCDEFGHIJKLMNOP" for col in range(1, 25)]
+#: Three wells in five: a pattern with few neighbours, so writing them as runs gains little.
+SCATTERED = [well for n, well in enumerate(PLATE_384) if n % 5 not in (1, 3)]
+LONG_NOTE = "A window of All-Well has this dataset open, and what it has not saved yet is not read. " * 3
+
+
+def _wells_named(line: str) -> list[str]:
+    """The wells a line of a form names, with ``A01 to A12`` read as a person reads it."""
+    wells = []
+    for part in line.split(": ", 1)[1].split(", "):
+        first, _to, last = part.partition(" to ")
+        wells += PLATE_384[PLATE_384.index(first):PLATE_384.index(last or first) + 1]
+    return wells
+
+
+def _line(text: str, start: str) -> str:
+    found, = [line for line in text.splitlines() if line.startswith(start)]
+    return found
+
+
+def test_wells_are_written_as_runs_of_one_row_and_nothing_else_is():
+    assert server._runs(["B04", "A03", "A02", "A01", "C05", "AA06", "D01", "D02", "in/A01.zip"]) == [
+        "A01 to A03", "B04", "C05", "D01", "D02", "AA06", "in/A01.zip"]
+
+
+@pytest.mark.parametrize("wells", [PLATE_384, SCATTERED, list(reversed(PLATE_384))])
+def test_a_long_form_still_names_every_well_of_a_384_well_plate(wells):
+    folder = "/data/" + "a folder with a long name/" * 20
+    plan = _plan_of_a_run(would_do={"replaces_wells": wells, "runs_wells": wells}, found={"wells": PLATE_384},
+                          dataset={"input": folder + "in", "output": folder + "out", "output_is_really": "/big" + folder},
+                          warnings=[f"{n}. {LONG_NOTE}" for n in range(9)] + ["short"])
+    text = run_question(plan)
+    assert 3000 < len(text) <= 4000 < sum(map(len, plan["warnings"])) + 2000
+    named = _wells_named(_line(text, f"RESULTS THAT WILL BE REPLACED ({len(wells)}): "))
+    assert sorted(named) == sorted(wells)
+    lines = text.splitlines()
+    assert {f"Images: {folder}in", f"Results go to: {folder}out", f"... which is really /big{folder}"} <= set(lines)
+    assert _line(text, "Runs on: hpc (through Slurm: host login.example.org") and lines[-1] == "The raw images are only read."
+    notes = [line for line in lines if line.startswith("Note: ")]
+    assert "Note: short" in notes, "the longest go first"
+    assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 2 line(s) on the settings, {10 - len(notes)} note(s). The "
+                         "agent has the plan: ask it.")
+
+
+def test_a_changed_plan_of_a_384_well_plate_fits_and_names_what_is_lost_now():
+    before = _plan_of_a_run(would_do={"replaces_wells": PLATE_384, "runs_wells": PLATE_384}, found={"wells": PLATE_384})
+    now = _plan_of_a_run(would_do={"replaces_wells": SCATTERED, "runs_wells": SCATTERED}, found={"wells": PLATE_384},
+                         warnings=[LONG_NOTE])
+    asked_before = _RunsAsked()
+    asked_before.question("plan", before, answering=False)
+    text = asked_before.question("plan", now, answering=True)
+    assert len(text) <= 4000 and text.startswith("You were asked about this a moment ago.")
+    replaced = f"RESULTS THAT WILL BE REPLACED ({len(SCATTERED)}): "
+    assert _wells_named(_line(text, replaced)) == SCATTERED and _wells_named(_line(text, f"NEW: {replaced}")[5:]) == SCATTERED
+    assert "NO LONGER SO: RESULTS" not in text, "what was said before goes first, the longest first"
+    assert "too long: 2 line(s) on what is no longer so. The agent" in _line(text, "NOT ON THIS FORM")
+    assert asked_before.question("plan", now, answering=True) == text, "the same plan must give the same words"
+
+
+def test_an_answer_to_a_question_of_another_server_is_asked_as_new():
+    """One that was started again since holds nothing of what was asked."""
+    assert _RunsAsked().question("plan", _plan_of_a_run(), answering=True) == run_question(_plan_of_a_run())
+
+
+def test_a_changed_form_lets_go_of_what_it_says_twice_before_a_note():
+    notes = [f"{n}. {LONG_NOTE}" for n in range(7)]
+    asked_before = _RunsAsked()
+    asked_before.question("plan", _plan_of_a_run(), answering=False)
+    text = asked_before.question("plan", _plan_of_a_run(run_on={"kind": "this computer"}, warnings=notes), answering=True)
+    lines = text.splitlines()
+    assert len(text) <= 4000 and {f"Note: {note}" for note in notes} <= set(lines) and "Runs on: this computer" in lines
+    assert "NEW: Runs on: this computer" in lines, "the longest go first"
+    assert re.search(r"\d line\(s\) that say again what is new\. The agent", _line(text, "NOT ON THIS FORM"))
+
+
+def test_every_well_a_conversion_writes_over_is_named():
+    plan = json.loads(Path(__file__).with_name("_agent_plan.json").read_text())
+    plan["would_write"]["replaces_wells"] = PLATE_384
+    assert f"WILL BE WRITTEN OVER: {', '.join(PLATE_384)}" in approval_question(plan).splitlines()
+
+
+def _change(kind: str) -> dict:
+    return json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text())[kind]
+
+
+def test_what_all_well_does_not_name_of_what_is_deleted_is_counted_with_its_place():
+    plan = _change("copy")
+    names = [f"in/{well}.zip" for well in PLATE_384[:100]]
+    plan["would_write"]["clears_leftovers"] = {"count": 250, "names": names}
+    line = _line(change_question(plan), "WILL BE DELETED")
+    assert line == ("WILL BE DELETED, left by an earlier attempt that did not finish: " + ", ".join(names)
+                    + " and 150 more, all in its folders in and out")
+
+
+def test_a_loss_that_cannot_be_named_whole_is_said_to_be_so():
+    """File names have no shorter spelling. The settings and notes go first, and then the form counts what it does not name."""
+    plan = _change("repair")
+    names = [f"out/__aw_tmp_{'x' * 40}_{n}.zip.pid1" for n in range(200)]
+    plan["repairs"][-1]["writes"], plan["warnings"] = names, ["a note"]
+    text = change_question(plan)
+    line = [line for line in text.splitlines() if line.startswith("  WRITES OVER: ")][-1]
+    shown = line.removeprefix("  WRITES OVER: ").split(" and ")[0].split(", ")
+    assert 3900 < len(text) <= 4000 and shown == names[:len(shown)]
+    assert line.endswith(f" and {200 - len(shown)} more, which this form has no room to name")
+    assert "  WRITES OVER: out/pipeline_info.json" in text.splitlines(), "a loss that fits keeps its name"
+    assert "Note: a note" not in text and "too long: 1 note(s)." in text
+
+
+def test_there_is_no_form_when_even_the_folders_do_not_fit():
+    plan = _change("repair")
+    plan["dataset"] = "/data/" + "x" * 4000
+    with pytest.raises(ToolError, match="Nothing was started or written: .* over 4000 characters"):
+        change_question(plan)
 
 
 def _changes_while_open(tmp_path, seen, changes, yes=True):
@@ -794,8 +939,10 @@ def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
 
 
 @pytest.mark.parametrize("options, says", [
-    ({"elicitation_callback": _person("decline")}, "Nothing was started: the person did not approve"),
-    ({"elicitation_callback": _person("accept", {"agree": False})}, "Nothing was started: the person did not approve"),
+    ({"elicitation_callback": _person("decline")}, f"Nothing was started: {DECLINED}"),
+    ({"elicitation_callback": _person("cancel")}, f"Nothing was started: {CANCELLED}"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, f"Nothing was started: {UNTICKED}"),
+    ({"elicitation_callback": _person("accept", {})}, f"Nothing was started: {UNTICKED}"),
     ({}, "this client has no way to ask")])
 def test_anything_but_a_yes_changes_no_dataset(tmp_path, options, says):
     async def scenario(client):
@@ -1035,12 +1182,12 @@ def test_replacing_where_nothing_is_asks_nothing_and_may_not_replace(tmp_path):
     assert _exports(tmp_path)[-1] == (False, False)
 
 
-@pytest.mark.parametrize("person", [("decline", None), ("cancel", None), ("accept", {"replace": False})])
+@pytest.mark.parametrize("person, why", _no("replace"))
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-def test_anything_but_a_yes_replaces_nothing(tmp_path, person, mode):
+def test_anything_but_a_yes_replaces_nothing(tmp_path, person, why, mode):
     result = _export(tmp_path, {"mode": mode, "elicitation_callback": _person(*person)},
                      destination=str(tmp_path / "data" / "earlier.pdf"), replace=True)
-    assert result.is_error and "Nothing was written: the person did not approve" in words(result)
+    assert result.is_error and f"Nothing was written: {why} The earlier report is as it was." in words(result)
     assert set(_exports(tmp_path)) == {(True, False)}
 
 

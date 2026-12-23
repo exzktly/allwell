@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from analyze.domain.job_edit import AnalyzeJobEditMixin
@@ -356,51 +356,80 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         if hasattr(self, "_input_edit"):
             self._input_edit.setText(str(path))
 
+    #: The lists behind the arrow beside Browse, in the order offered: ``(title, provider, choose, empty_text,
+    #: submenu)``; and the button, once one has been offered.
+    _browse_lists: list | None = None
+    _browse_menu: tuple | None = None
+
     def offer_queued_outputs(self, title, provider, choose, empty_text, tooltip) -> None:
         """A small menu button beside Browse offering *title* ▸ — the queued
         jobs ``provider()`` lists — as the Datasets pages offer it behind
         their Browse arrow. Added here rather than in the form builder so the
         Analyze form stays free of the queue, which injects it."""
-        from PySide6.QtWidgets import QMenu, QToolButton
+        self._offer_browse_list(title, provider, choose, empty_text, tooltip, submenu=False)
 
-        from widgets.owned_action import owned_action
+    def offer_sample_datasets(self, title, provider, choose, empty_text, tooltip) -> None:
+        """Offer *title* ▸ (the sample datasets ``provider()`` lists) behind the same arrow, always as a submenu.
+        Injected by the Datasets pane, as the queue's list is."""
+        self._offer_browse_list(title, provider, choose, empty_text, tooltip, submenu=True)
+
+    def _offer_browse_list(self, title, provider, choose, empty_text, tooltip, *, submenu: bool) -> None:
+        """Add one list to the arrow button, creating the button with the first. A lone queue list *is* the menu
+        (a menu holding one submenu of it is a press for nothing); with a second list, or a list that asks for
+        it, each is a submenu of its own, titled."""
+        from PySide6.QtWidgets import QMenu, QToolButton
 
         browse = getattr(self, "_browse_btn", None)
         if browse is None or browse.parentWidget() is None:
             return
-        button = buttons.tool_button(browse.parentWidget())
-        button.setObjectName("QueuedOutputButton")
-        touch_glyph.mark(button)
-        # No caret in the text: ``hasMenu`` gives it the theme's one shared
-        # chevron. A "▾" label beside Qt's own menu indicator drew two arrows
-        # of different sizes.
-        button.setProperty("hasMenu", True)
-        button.setToolTip(tooltip)
-        button.setPopupMode(QToolButton.InstantPopup)
-        # Level with Browse, which is a push button and sizes differently, and
-        # square: with no text, the width a tool button reserves is empty space.
-        side = browse.sizeHint().height()
-        button.setFixedSize(side, side)
-        # The list itself, not a menu holding one submenu of it.
-        menu = QMenu(button)
+        if self._browse_menu is None:
+            button = buttons.tool_button(browse.parentWidget())
+            button.setObjectName("QueuedOutputButton")
+            touch_glyph.mark(button)
+            # No caret in the text: ``hasMenu`` gives it the theme's one shared
+            # chevron. A "▾" label beside Qt's own menu indicator drew two arrows
+            # of different sizes.
+            button.setProperty("hasMenu", True)
+            button.setPopupMode(QToolButton.InstantPopup)
+            # Level with Browse, which is a push button and sizes differently, and
+            # square: with no text, the width a tool button reserves is empty space.
+            side = browse.sizeHint().height()
+            button.setFixedSize(side, side)
+            menu = QMenu(button)
+            menu.aboutToShow.connect(self._fill_browse_menu)
+            button.setMenu(menu)
+            self._browse_menu = (button, menu)
+            self._browse_lists = []
+            layout = browse.parentWidget().layout()
+            layout.insertWidget(layout.indexOf(browse) + 1, button)
+        button, menu = self._browse_menu
+        self._browse_lists.append((title, provider, choose, empty_text, submenu))
+        # The sample list's tooltip names both lists, so whichever is offered second, it is the one shown.
+        if submenu or not any(entry[4] for entry in self._browse_lists):
+            button.setToolTip(tooltip)
         menu.setTitle(title)
-        sub = menu
 
-        def fill() -> None:
-            sub.clear()
+    def _fill_browse_menu(self) -> None:
+        from PySide6.QtWidgets import QMenu
+
+        from widgets.owned_action import owned_action
+
+        _button, menu = self._browse_menu
+        lists = self._browse_lists
+        flat = len(lists) == 1 and not lists[0][4]
+        for stale in menu.findChildren(QMenu, options=Qt.FindDirectChildrenOnly):
+            stale.deleteLater()
+        menu.clear()
+        for title, provider, choose, empty_text, _submenu in lists:
+            into = menu
+            if not flat:
+                into = QMenu(title, menu)
+                menu.addMenu(into)
             items = list(provider())
             if not items:
-                owned_action(sub, empty_text).setEnabled(False)
-                return
+                owned_action(into, empty_text).setEnabled(False)
             for key, label in items:
-                owned_action(sub, label).triggered.connect(
-                    lambda _checked=False, k=key: choose(k))
-
-        sub.aboutToShow.connect(fill)
-        button.setMenu(menu)
-        self._queued_output_menu = (button, menu, sub, fill)
-        layout = browse.parentWidget().layout()
-        layout.insertWidget(layout.indexOf(browse) + 1, button)
+                owned_action(into, label).triggered.connect(lambda _checked=False, k=key, c=choose: c(k))
 
     def _sync_run_for_pending(self) -> None:
         """Grey Run, and say why, while the input is a queued job's output.

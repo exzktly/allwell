@@ -225,9 +225,11 @@ def test_the_report_says_each_donor_is_corrected_on_its_own(results):
     split, _shared = results
     d1a = next(u for u in split.units if u.treatment == "D1 A")
     assert rx.deciding_line(d1a, len(split.units), split.prepared.params).endswith(
-        f"(q = {rx._num(d1a.q['exceedance'])} across the 2 groups tested for Donor 1).")
+        f"(q = {rx._num(d1a.q['exceedance'])} across the 2 groups tested for Donor 1), which treats nanowells as independent "
+        "and tends to overstate the evidence (on wells alone, p = 0.0143).")
     assert rx.test_p(d1a, "exceedance", split.prepared.params, len(split.units)) == (
-        f"p = {rx._num(d1a.primary.p)}, q = {rx._num(d1a.q['exceedance'])}")
+        f"p = {rx._num(d1a.primary.p)}, q = {rx._num(d1a.q['exceedance'])}, which treats nanowells as independent and tends "
+        "to overstate the evidence (on wells alone, p = 0.0143)")
     assert rx.correction_line(split).startswith(
         "Each donor is its own experiment: its groups are tested against its own control, and q is each p corrected "
         "across the groups tested for the same donor (Benjamini–Hochberg, 2 families: Donor 1, Donor 2)")

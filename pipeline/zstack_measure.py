@@ -9,9 +9,10 @@ and the Cellpose environment can answer. This file asks them and prints what it 
 ``m8``   What does segmenting the crops of one nanowell well cost when each crop is a volume?
 ``m10``  How well does Cellpose count cells in a label-free phase crop that is a volume, against one plane of it?
 
-**It runs alone.** It imports nothing from this repository, because the Remotes dialog sends this one file to the
-host and runs it there (``services.zstack_measure``): a host whose synced code is older than the app would otherwise
-answer for another version. ``numpy`` is the only import at module scope; ``torch``, ``cellpose``, ``trackastra``,
+**It runs alone.** The Remotes dialog sends this file to the host and runs it there (``services.zstack_measure``),
+with only ``util/public_archives.py`` and ``util/public_data.py`` beside it for the public dataset: a host whose
+synced code is older than the app would otherwise answer for another version. ``numpy`` is the only import at module
+scope; ``torch``, ``cellpose``, ``trackastra``,
 ``tifffile`` and ``scipy`` are imported where they are used, and a missing one is a recorded answer, not a crash.
 
 **Every case reports, whatever happens.** A case that raises is recorded with its exception: "Trackastra refuses
@@ -28,7 +29,6 @@ say whether the 3-D path works at all on that kind of image, not how accurate it
 from __future__ import annotations
 
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -54,9 +54,6 @@ MEASUREMENTS: dict[str, str] = {
     "m10": "Cellpose on label-free phase crops as volumes (rendered images)",
 }
 
-CHO_URL = "https://data.celltrackingchallenge.net/training-datasets/Fluo-N3DH-CHO.zip"
-CHO_BYTES = 108_592_002
-CHO_SHA256 = "48d7e32b6408dddd04f1b6e4153e91f19181b405f4c75610629a25e05d40fe77"
 #: Z step over pixel size of that dataset (1.0 µm over 0.202 µm), as the challenge describes it. An input to the
 #: 3-D cases, never a result.
 CHO_ANISOTROPY = 4.95
@@ -177,36 +174,27 @@ def render_cells(timepoints: int, planes: int, side: int, cells: int, *, seed: i
     return images, labels
 
 
-def _download(url: str, dest: str) -> None:
-    import urllib.request
-    part = dest + ".part"
-    with urllib.request.urlopen(url, timeout=120) as response, open(part, "wb") as fh:  # noqa: S310 - a fixed https URL
-        while chunk := response.read(1 << 20):
-            fh.write(chunk)
-    os.replace(part, dest)
+def _public_data() -> ModuleType:
+    """``util.public_data`` in a checkout, or the copy sent beside this file to a host.
 
-
-def _sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(1 << 20):
-            digest.update(chunk)
-    return digest.hexdigest()
+    Run as a script (no package), the copy beside this file is the one, even where a ``util`` package of some other
+    version is importable on the host (an All-Well checkout on ``PYTHONPATH``)."""
+    if __package__:
+        from util import public_data
+    else:
+        import public_data
+    return public_data
 
 
 def load_cho(data_dir: str, timepoints: int) -> tuple[np.ndarray, np.ndarray | None]:
     """The first *timepoints* frames of sequence ``01`` of ``Fluo-N3DH-CHO`` as ``(T, Z, Y, X)``, and its reference
     segmentation where every one of those frames has one. Downloads the archive once into *data_dir* and checks it
-    against the recorded SHA-256. Raises with the reason when the host cannot download or decode it."""
+    against the recorded SHA-256 (``util.public_data``). Raises with the reason when the host cannot download or decode it."""
     import tifffile
-    os.makedirs(data_dir, exist_ok=True)
-    archive = os.path.join(data_dir, "Fluo-N3DH-CHO.zip")
-    if not os.path.isfile(archive) or os.path.getsize(archive) != CHO_BYTES:
-        say(f"downloading {CHO_URL} ({CHO_BYTES / 1e6:.0f} MB)")
-        _download(CHO_URL, archive)
-    found = _sha256(archive)
-    if found != CHO_SHA256:
-        raise ValueError(f"{archive} has SHA-256 {found}, not the recorded {CHO_SHA256}")
+    public_data = _public_data()
+    if public_data.check("cho", dest_dir=data_dir)[1] != "verified":
+        say(f"downloading Fluo-N3DH-CHO ({public_data.ARCHIVES['cho'].size / 1e6:.0f} MB)")
+    archive = public_data.fetch("cho", dest_dir=data_dir, timeout=120)
     with zipfile.ZipFile(archive) as zf:
         names = zf.namelist()
         frames = sorted(n for n in names if re.search(r"/01/t\d+\.tif$", n))[:timepoints]

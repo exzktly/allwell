@@ -26,7 +26,7 @@ def _handoff_recorder() -> tuple[dict, object]:
     calls: dict = {}
 
     def _open(path, pipeline_info=None, *, incremental=False, force_wells=None,
-              only_wells=None):
+              only_wells=None, settings_source=""):
         calls["path"] = path
         calls["info"] = pipeline_info
         calls["incremental"] = incremental

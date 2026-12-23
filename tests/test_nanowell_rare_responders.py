@@ -669,7 +669,8 @@ def _deciding(unit) -> str:
     from review.features.nanowell import rare_export_compute as rx
 
     assert unit.primary.p == pytest.approx(0.00072, rel=0.02)
-    return f"Deciding: exceedance test p = {rx._num(unit.primary.p)}."
+    return (f"Deciding: exceedance test p = {rx._num(unit.primary.p)}, which treats nanowells as independent and overstates "
+            "the evidence (on wells alone, p ≥ 0.1).")
 
 
 def test_a_plate_with_no_responders_flags_nothing_and_says_the_test_could_not_run():
@@ -785,6 +786,11 @@ def test_the_figure_draws_counts_and_fold_changes_not_p_values_and_logarithms():
     assert p_line == f"drug: {_deciding(res.units[0])[len('Deciding: exceedance test '):].rstrip('.')}"
     caption = next(t.get_text() for t in fig.texts if t.get_gid() == "nw-rare-comparison:exceedance:0")
     assert caption.replace("\n", " ") == f"{rx.comparison_title(res, 0)} · {p_line[len('drug: '):]}"
+    # And over the group's wells, in fewer words. The other tests' p-values rest on whole wells and need no such words.
+    over = [t.get_text().replace("\n", " ") for t in exceed.texts if "independent" in t.get_text()]
+    assert over == [f"drug p = {rx._num(res.units[0].primary.p)}, as if nanowells were independent (wells alone: p ≥ 0.1)"]
+    said = [t.get_text() for t in fig.texts if str(t.get_gid()).startswith(("nw-rare-test-p:", "nw-rare-comparison:"))]
+    assert sum("treats nanowells" in t.replace("\n", " ") for t in said) == 2
     panels = [ax for ax in fig.axes if str(ax.get_gid()).startswith(("nw-rare-shared:", "nw-rare-panel:"))]
     assert min(t.get_position()[1] for t in fig.texts if t.get_gid() == "nw-rare-unit") > max(
         ax.get_position().y1 for ax in panels)                          # the answer above the panels

@@ -246,5 +246,10 @@ def test_what_is_no_dataset_is_refused_in_the_apps_words(tmp_path):
         make()
         with pytest.raises(P.Refused, match=says):
             _ask(tmp_path)
+    results = tmp_path / "in" / "results"
+    results.mkdir()
+    (results / "pipeline_info.json").write_text("{}")
+    with pytest.raises(P.Refused, match="holds results without their images .* can still be read with open_dataset"):
+        _ask(results)
     with pytest.raises(P.Refused, match="not an absolute path"):
         _ask("plate")

@@ -245,6 +245,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a668222691c10a0dd` | Implement I7 (Zip Loose stacks) |
 | `agent-a66e13132893754d9` | Implement P6 (remote Z runs) |
 | `agent-a66f78b5fc974ae72` | K8 round 3 Opus review |
+| `agent-a6764ffcd3ad68396` | Find replacement 4-D nuclei sample |
 | `agent-a6765341df8a9c281` | Review R8 round 2 |
 | `agent-a67e2335096c3e0c1` | Fix Cell Browser 50/51 count after edit |
 | `agent-a68332b385daf1a2f` | Opus review D2 manual |
@@ -599,6 +600,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae78d64bd4b90320e` | V6 round 4 small fixes (Sonnet) |
 | `agent-ae7efa6d88b34c951` | R30 fresh Opus review |
 | `agent-ae82a76773b66d418` | Build R31 planes strip tiles |
+| `agent-ae877dce211cde65a` | Demo D11 BBBC050 sample |
 | `agent-ae898843a16d81595` | C4 nanowell volume app test |
 | `agent-aea6b9120f67f016f` | Build R17a side views |
 | `agent-aea9049d40a1607ac` | Re-review V8 round 2 |

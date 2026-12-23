@@ -40,7 +40,9 @@ def _drawing_commands(data: bytes) -> list[str]:
     found = []
     for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
         try:
-            commands = zlib.decompress(match[1])
+            # Not zlib.decompress: compressed data may itself end in a carriage return, which the pattern takes for part of
+            # the line end, and the checksum is then a byte short.
+            commands = zlib.decompressobj().decompress(match[1])
         except zlib.error:
             continue
         if commands.startswith(b"/DeviceRGB CS"):

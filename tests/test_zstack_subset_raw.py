@@ -301,6 +301,20 @@ def test_wells_whose_stacks_hold_no_kept_plane_are_named_before_anything_is_writ
     assert plan({4, 5}, channels=frozenset({"BF"})) and plan({3, 1})
 
 
+def test_an_edit_that_has_begun_is_not_told_to_keep_other_planes(tmp_path):
+    """What it keeps is settled. It goes as far as it can, and names the archive that stops it, which stays as it is."""
+    src = _raw(tmp_path / "src", record=False)
+    _another_depth(src, WELLS[-1], [0, 1])
+    begun = SubsetFilter(plane_indices=frozenset({4}))
+    (src / IN_PLACE_MARKER).write_text(json.dumps({"filter": begun.as_json(), "schema": "", "separator": ""}))
+    plan = build_subset_plan(src, src, begun, in_place=True)
+    assert plan.in_place_resume
+    with pytest.raises(SubsetError, match=f"in {WELLS[-1]}.zip holds planes 1 to 2, .*Nothing was changed in this well"):
+        execute_plan(plan, workers=1)
+    assert zstack.read_plane_indices(_read(src, WELLS[0], GFP)) == [4]
+    assert zstack.read_plane_indices(_read(src, WELLS[-1], GFP)) == [0, 1]
+
+
 def test_the_planes_of_a_stored_stack_are_read_without_its_images(tmp_path, monkeypatch):
     """A plate's planning reads every stack's header, so it may not read every image."""
     src = _raw(tmp_path / "src", record=False)

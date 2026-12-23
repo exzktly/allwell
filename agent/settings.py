@@ -29,6 +29,8 @@ from ui.controls.spec import ControlSpec
 MAX_CHOICES = 60
 #: Where a value came from.
 REQUEST, DATASET, APP = "the request", "the dataset", "the app"
+#: What a listing by names alone says of the rest.
+ASK_BY_GROUP = "Ask again with one of these groups for its settings' values, choices, ranges and help."
 _PLAIN = (str, int, float, bool)
 
 
@@ -46,6 +48,8 @@ class Source:
     no_use: Callable[[ControlSpec], str] = lambda _spec: ""
     #: Why this page cannot give a spec one of its values, or ``""``.
     refuses: Callable[[ControlSpec, Any], str] = lambda _spec, _value: ""
+    #: The lowest and highest a range (``spec.RANGE``) can be given now, for a page that knows; ``None`` for the spec's own.
+    bounds: Callable[[ControlSpec], tuple[int, int] | None] = lambda _spec: None
     #: A figure of several panels: ``names(spec)`` is ``{panel: what it shows}`` for those *spec* can be set on alone, and
     #: ``on(name)`` is a context in which the store reads and writes that panel.
     panels: Any = None
@@ -89,7 +93,12 @@ class Setting:
             return spec.to_text(held) if spec.to_text is not None else str(held if held is not None else "")
         if spec.kind == k.NUMBER and not self.spec.decimals_for(self.store):
             return int(held) if _finite(held) else None
+        if spec.kind == k.RANGE:
+            return None if held is None else list(held)
         return (float(held) if _finite(held) else None) if spec.kind == k.NUMBER else held
+
+    def _bounds(self) -> tuple[int, int]:
+        return self.source.bounds(self.spec) or (self.spec.minimum_for(self.store), self.spec.maximum)
 
     def reads(self, said: Any) -> dict:
         """``{"reads": the label}`` for a choice whose value is not the words the app shows for it."""
@@ -113,7 +122,7 @@ class Setting:
         """A spec states when it is shown and not in words, so the settings it asked about are named."""
         asked = [f"{path.rsplit('.', 1)[-1]} is {value!r}" for path, value in watched.asked.items()]
         return ("All-Well does not show it while " + " and ".join(asked) + "." if asked
-                else "All-Well does not show it for this figure.")
+                else "All-Well does not show it here.")
 
     # ── what an agent gives ────────────────────────────────────────────────
 
@@ -134,6 +143,15 @@ class Setting:
             return given
         if spec.kind == k.NUMBER:
             return self._number(given)
+        if spec.kind == k.RANGE:
+            low, high = self._bounds()
+            if isinstance(given, list):         # a client may write a whole number as 2.0
+                given = [int(v) if isinstance(v, float) and v.is_integer() else v for v in given]
+            if not (isinstance(given, list) and len(given) == 2 and all(type(v) is int for v in given)):
+                raise self._takes("the first and the last, as two whole numbers", given)
+            if not low <= given[0] <= given[1] <= high:
+                raise Refused(f"{self.name} must run from a first to a last between {low} and {high}, not {given!r}.")
+            return tuple(given)
         if spec.kind == k.TEXT:
             if isinstance(given, bool) or not isinstance(given, (str, int, float)):
                 raise self._takes("text", given)
@@ -210,6 +228,8 @@ class Setting:
         held = self.held()
         if self.spec.kind == k.MULTI:
             return {_key(v) for v in held or ()} == {_key(v) for v in value}
+        if self.spec.kind == k.RANGE:
+            return tuple(held or self._bounds()) == value
         if self.spec.kind == k.TEXT and not _is_order(held):
             return _same_text(self.said(held), self.said(value))
         return _is_same(held, value)
@@ -229,6 +249,8 @@ class Setting:
                 out["choices_not_listed"] = len(choices) - MAX_CHOICES
         if spec.kind == k.NUMBER:
             out |= {"minimum": spec.minimum_for(store), "maximum": spec.maximum, "decimals": spec.decimals_for(store)}
+        if spec.kind == k.RANGE:
+            out["minimum"], out["maximum"] = self._bounds()
         if len(panels := self.panels()) > 1:
             out["panels"] = panels
         if why := self.why_not():
@@ -318,6 +340,8 @@ class Settings:
     fields: Mapping[str, str] = field(default_factory=dict)
     #: ``{spec id: why an agent does not set it}``.
     withheld: Mapping[str, str] = field(default_factory=dict)
+    #: What a setting is refused on.
+    subject: str = "this figure"
 
     def every(self) -> dict[str, Setting]:
         """Every control of the page that holds a value, offered or not, in the page's order."""
@@ -403,7 +427,7 @@ class Settings:
         for name, asked in given.items():
             setting = offered[name]
             if why := setting.why_not():
-                raise Refused(f"{name} ({setting.label()}) cannot be set on this figure: {why}")
+                raise Refused(f"{name} ({setting.label()}) cannot be set on {self.subject}: {why}")
             for panel, value in _parts(setting, asked):
                 if not _on(setting, panel, lambda s=setting, v=value: s.holds(v)):
                     reads = _on(setting, panel, setting.said)

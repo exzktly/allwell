@@ -306,6 +306,12 @@ def _inspect_input(_worker: Worker, params) -> dict:
     return inspect_input(params)
 
 
+def _list_conversion_settings(_worker: Worker, params) -> dict:
+    from datasets.agent_conversion import list_settings
+
+    return list_settings(params)
+
+
 def _plan_conversion(_worker: Worker, params) -> dict:
     from datasets.agent_conversion import plan
 
@@ -334,6 +340,12 @@ def _list_run_targets(_worker: Worker, _params) -> dict:
     from analyze.agent_run import targets
 
     return targets()
+
+
+def _list_run_settings(_worker: Worker, params) -> dict:
+    from analyze.agent_run import list_settings
+
+    return list_settings(params)
 
 
 def _plan_run(_worker: Worker, params) -> dict:
@@ -384,6 +396,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "test_nanowells": "agent.test_nanowells",
     "nanowell_image": "agent.nanowell_image",
     "nanowell_test_design": _nanowell_test_design,
+    "list_conversion_settings": _list_conversion_settings,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,
     "plan_concatenate": _plan_dataset_change,
@@ -392,6 +405,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "plan_repair": _plan_dataset_change,
     "start_dataset_change": _start_dataset_change,
     "list_run_targets": _list_run_targets,
+    "list_run_settings": _list_run_settings,
     "plan_run": _plan_run,
     "start_run": _start_run,
     "job_status": _job_status,

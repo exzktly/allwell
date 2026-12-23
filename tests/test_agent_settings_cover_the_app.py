@@ -89,9 +89,11 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
 
 
 def _offered_or_said() -> set[str]:
-    """Every id a page of ``draw_plot`` takes its settings from; what is not offered of them has its reason there."""
+    """Every id a page of ``draw_plot`` or the Analyze form takes its settings from; what is not offered of them has its
+    reason there."""
     from importlib import import_module
 
+    from analyze import agent_form, form_controls
     from review.core import fold_change_specs, statistics_specs
     from review.features.agent import _settings_pages as pages
     from review.features.barplot import ratio_baseline_view
@@ -99,7 +101,9 @@ def _offered_or_said() -> set[str]:
     from review.features.heatmap.labels_view import label_specs
 
     specs = [*controls.SPECS, *_pref_controls.SPECS, *statistics_specs.specs(), *ratio_baseline_view.specs().values(),
-             *label_specs("row", 1), *label_specs("col", 1)]
+             *label_specs("row", 1), *label_specs("col", 1),
+             # A channel's row: its role is a setting, and its name says which channels a run measures (``channels``).
+             *agent_form._specs(), *form_controls.channel_specs(0)]
     for kind in pages.KINDS_WITH_SETTINGS:
         specs += pages._band_specs(kind)
         if kind in pages._OWN:
@@ -110,7 +114,7 @@ def _offered_or_said() -> set[str]:
 
 
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The modules that no roster names: those the six plots take their settings from."""
+    """The modules that no roster names: those the six plots and a run take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
     return {m: ids for m, ids in modules.items() if m not in listed}
 
@@ -147,7 +151,10 @@ def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobod
                      'ControlSpec(id=f"of_{n}", kind=k.TEXT), ControlSpec(id="a_button", kind=k.ACTION))')
     ids = {i for i, valued in scan.specs_made(made).items() if valued}
     assert ids == {"brand_new", "by_a_helper", "of_*"}
-    for module in ("review.features.distribution.controls", "review.features.nanowell.controls", "review.features.new.controls"):
+    helper = ast.parse('def row_text(spec_id, label):\n    return ControlSpec(id=spec_id, kind=k.TEXT, label=label)')
+    taken = ast.parse('from ui.rows import row_text as text\nA = text("by_an_imported_helper", "x")')
+    assert scan.specs_made(taken, {"ui.rows": helper}) == {"by_an_imported_helper": True} and scan.specs_made(taken) == {}
+    for module in ("analyze.advanced_controls", "review.features.distribution.controls", "review.features.nanowell.controls", "review.features.new.controls"):
         assert _undecided({module: ids}) == sorted(f"{module}: {i}" for i in ids)
 
 

@@ -232,6 +232,46 @@ TEST_DETECTION = ControlSpec(
              "labelled, before starting a plate-wide run."))
 
 
+#: What a row says of its control where the row, and not the control, carries the tooltip, by the control's id.
+ROW_HELP: dict[str, str] = {
+    GEOMETRY.id: (
+        "Hexagonal lattice in a circle: the array is found at the plate format's diameter, as a hexagonal "
+        "lattice inside a circular outline. Infer from the image: the nanowells are found by their contrast "
+        "(light wells on a dark lattice) and the lattice kind (hexagonal or square), pitch, orientation and "
+        "the array's outline are read from where they are; the format's pitch and diameter are only compared "
+        "with what is measured, and a disagreement is reported."),
+    SCAN_ORDER.id: (
+        "Only with a tile grid: where the stage started and how it ran."),
+    CELLPOSE_MODEL.id: (
+        "The model the cell count segments with. cpsam: Cellpose-SAM, Cellpose 4's model, which the app "
+        "installs. cyto3: Cellpose 3's generalist. livecell_cp3: the Cellpose 3 model trained on "
+        "phase-contrast images of eight cell lines (LIVECell). cyto3 and livecell_cp3 run only where "
+        "Cellpose 3 is installed; on Cellpose 4 the run refuses them by name rather than segmenting with "
+        "another model. Compare them on your plate with Test detection, whose crops show the run's own "
+        "segmentation. Weights download on first use."),
+    SEGMENT_ON.id: (
+        "What the cell count's model is given. Raw image: each tile as imaged, what Cellpose's models were "
+        "trained on; only a cell centred inside a nanowell is counted. Rim-removed: each nanowell divided by "
+        "the empty-nanowell picture, which removes the rim but is a ratio image no model was trained on. "
+        "Compare the two on one well with Test detection."),
+    SEGMENT_SCOPE.id: (
+        "How much of each tile the model is given. Each nanowell: one call per nanowell, on a crop just "
+        "larger than it, scaled with its whole tile's brightness range, so the lattice between nanowells is "
+        "never segmented — much faster with Cellpose-SAM. Whole tile: one call on the whole tile, which is "
+        "how earlier runs counted. Only a cell whose centre lies inside a nanowell is counted either way. "
+        "Compare the two on one well with Test detection."),
+    RESIZE.id: (
+        "Whether Cellpose resizes each image before segmenting it. To the cell diameter: by 30 ÷ the cell "
+        "diameter in pixels, so a cell reaches the 30 pixels Cellpose's models work at — for cells smaller "
+        "than that, an enlargement that multiplies the pixels the network runs on (x2 is four times the "
+        "work). None: each image is segmented as imaged, much faster for small cells, at whatever the model "
+        "makes of cells at that size. Compare the two counts on one well before a plate-wide run."),
+    FLUOR_BACKGROUND.id: FLUOR_BACKGROUND_TIP,
+    REGISTRATION.id: REGISTRATION_TIP,
+    **{FIELD_SPECS[key].id: tip for key, _label, _attr, tip in FIELDS + CUSTOM_FIELDS + GRID_FIELDS},
+}
+
+
 def default_values() -> dict:
     """What the section's state holds on a fresh form: each pop-up on its first choice, each numeric box as the form
     prefills it (``PREFILLED``, else blank), no registration folder."""

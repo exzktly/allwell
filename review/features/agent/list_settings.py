@@ -8,6 +8,7 @@ names alone, a few hundred words; asked for one it has everything about those.
 from __future__ import annotations
 
 from agent.protocol import DrawPlot, Group, ListSettings, Refused, jsonable
+from agent.settings import ASK_BY_GROUP
 from review.core.lazy import lazy
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.plot_members import plot_replicate_sets
@@ -34,7 +35,7 @@ def list_settings(ctx, params: ListSettings) -> dict:
         if params.group is None:
             out |= {"groups": settings.groups(),
                     "set_by_a_field": {name: said for name, said in settings.fields.items() if name in settings.every()},
-                    "note": "Ask again with one of these groups for its settings' values, choices, ranges and help."}
+                    "note": ASK_BY_GROUP}
         else:
             out["settings"] = settings.in_group(params.group, force.defaults)
         out["settings_in_force"] = force.said()

@@ -15,8 +15,9 @@ from pathlib import Path
 
 from agent import jobs, plans
 from agent.job_process import Job
-from agent.protocol import ConversionSettings, PlanConversion, Refused, StartConversion, read_params
+from agent.protocol import ConversionSettings, ListConversionSettings, PlanConversion, Refused, StartConversion, read_params
 from datasets.core.agent_conversion import Conversion, ending, keep_off_the_raw_files
+from datasets.core.agent_settings import settings_of
 from datasets.czi_import.agent_conversion import CziConversion
 from datasets.import_loose.agent_conversion import LooseConversion
 from datasets.nd2_import.agent_conversion import Nd2Conversion
@@ -114,22 +115,28 @@ class _Undecided(Conversion):
     def notes(self) -> list[str]:
         return []
 
+    def page(self) -> dict:
+        return {}               # which page's controls these are is what is asked
+
     # Asked of a plan with nothing open, which this never is.
     summary = timepoints = size_of = makes = convert = None
 
 
-def _work_out(request: PlanConversion | StartConversion) -> Conversion:
+def _work_out(request: PlanConversion | StartConversion | ListConversionSettings) -> Conversion:
     settings = request.settings
-    source, dest = plans.absolute(request.source, "source"), plans.absolute(request.destination, "destination")
+    source = plans.absolute(request.source, "source")
+    # Listing the settings looks at the source alone.
+    dest = None if isinstance(request, ListConversionSettings) else plans.absolute(request.destination, "destination")
     if not source.exists():
         raise Refused(f"{source} does not exist.")
-    if not source.is_dir():
+    if dest is not None and not source.is_dir():
         # Before its name is even looked at: a destination inside a file is the same mistake whatever the file is.
         keep_off_the_raw_files(dest, [source])
     kind, question = (_of_folder if source.is_dir() else _of_file)(source, settings.format)
     worked = _Undecided(source, dest, settings, question) if kind is None else CONVERTERS[kind](source, dest, settings)
     worked.refuse_other_settings()
     worked.work_out()
+    worked.refuse_idle_settings()
     return worked
 
 
@@ -141,6 +148,13 @@ def plan(request: PlanConversion) -> dict:
     if not worked.questions:
         plans.remember(worked.record())
     return worked.answer()
+
+
+def list_settings(request: ListConversionSettings) -> dict:
+    """Every setting a conversion of these files has, with what it holds, its choices, and why it cannot be used."""
+    worked = _work_out(request)
+    return {"source": {"path": str(worked.source), "format": worked.FORMAT}, "needs_an_answer": worked.questions,
+            "settings": list(settings_of(worked)) if worked.FORMAT else []}
 
 
 def _what_changed(was: dict, now: dict) -> str:

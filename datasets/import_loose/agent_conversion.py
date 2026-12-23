@@ -18,7 +18,7 @@ from pathlib import Path
 from agent import plans
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import Refused
-from datasets.core.agent_conversion import Conversion, ending, entries
+from datasets.core.agent_conversion import Conversion, ending, entries, no_path
 from datasets.core.convert_marker import converted_wells
 from datasets.core.dataset_paths import (
     DatasetPaths,
@@ -28,6 +28,7 @@ from datasets.core.dataset_paths import (
 )
 from datasets.import_loose import resume
 from datasets.import_loose.apply import archive_falls_short, convert_to_new_destination
+from datasets.import_loose.controls import build_specs
 from datasets.import_loose.import_loose_compute import (
     ImageHeader,
     ImportPreview,
@@ -42,6 +43,7 @@ from datasets.import_loose.import_loose_compute import (
     some as _some,
 )
 from pipeline.czi_set import natural_key
+from ui.controls.spec import ControlSpec
 from util.schema import SCHEMA_FIELDS, parse_schema, unknown_words, validate_schema
 from util.schema_infer import infer_schema, sample_names
 
@@ -86,13 +88,25 @@ class LooseConversion(Conversion):
         self._look_for_an_interrupted_run()
         self._look_at_the_images()
 
+    def page(self) -> dict[str, ControlSpec]:
+        return build_specs(destination_rule=no_path)
+
+    def no_use(self, name: str) -> str:
+        if name == "leave_out_unmatched" and self.preview is not None and not self.preview.unparsed_files:
+            return "every image's name gives a well."
+        return ""
+
     def keep_clear(self) -> None:
         super().keep_clear()
+        if self.dest is None:
+            return
         if any(p.exists() and plans.file_id(p) == plans.file_id(self.source) for p in self.dest.parents):
             raise Refused(f"{self.dest} lies inside the folder of source images. Choose a new folder outside it for the "
                           "dataset.")
 
     def _check_the_destination(self) -> None:
+        if self.dest is None:
+            return
         problem = named_in_problem(self.dest)
         if problem:
             raise Refused(f"{self.dest}: {problem}")
@@ -110,6 +124,8 @@ class LooseConversion(Conversion):
 
     def _look_for_an_interrupted_run(self) -> None:
         """Keep the wells an interrupted run of this same conversion made; refuse those of another."""
+        if self.dest is None:
+            return
         this_run = resume.signature(self.source, self.params.filename_schema, self.params.filename_separator, self.by_well)
         problem = resume.refusal(self.dest, this_run)
         if problem:

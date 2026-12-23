@@ -226,7 +226,11 @@ def test_a_build_whose_nanowell_files_were_deleted_still_runs_ordinary_plates(mo
 def test_a_build_whose_tracking_files_were_deleted_runs_without_them(monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "analyze.tracking_controls", None)
+    import analyze
+
+    for name in ("tracking_controls", "tracking_section", "tracking_local"):
+        monkeypatch.setitem(sys.modules, f"analyze.{name}", None)
+        monkeypatch.delattr(analyze, name, raising=False)
     assert not [k for k in _settle().opts if k.startswith("track")]
 
 

@@ -123,7 +123,7 @@ def test_a_conversion_outlives_the_worker_that_is_killed(tmp_path):
         pid = None
         try:
             await sup.start()
-            where = {"source": str(source), "destination": str(dest), "settings": {"use_folder": False}}
+            where = {"source": str(source), "destination": str(dest)}
             plan = await ask("plan_conversion", **where)
             begun = await ask("start_conversion", **where, plan_id=plan["plan_id"], approved=True)
             record = tmp_path / "state" / "agent" / "jobs" / begun["job_id"] / "process.json"

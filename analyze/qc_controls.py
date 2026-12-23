@@ -237,6 +237,11 @@ FOCUS_DROPPED = ("The threshold you typed is not being recorded, because the "
                  "measurement above is switched off. Tick it to keep the number "
                  "with the dataset.")
 
+#: What the form writes beside or under a control instead of in its tooltip, by the control's id.
+ROW_HELP: dict[str, str] = {
+    RADIUS_NIR.id: RADIUS_HELP, RADIUS_FLUOR.id: RADIUS_HELP, FFT_SMALL_NIR.id: FFT_HINT, FFT_SMALL_FLUOR.id: FFT_HINT,
+    MESH_RATIO.id: MESH_HINT, MESH_SIGMA.id: MESH_HINT, SHAPE_METRICS.id: SHAPE_METRICS_TIP}
+
 SPECS: tuple[ControlSpec, ...] = (
     FLATFIELD, BACKGROUND, RADIUS_NIR, NO_TOPHAT_NIR, RADIUS_FLUOR, NO_TOPHAT_FLUOR, FFT_SMALL_NIR, FFT_SMALL_FLUOR,
     MESH_RATIO, MESH_SIGMA, BACKGROUND_WELL, SHAPE_METRICS, REMOVE_DEBRIS, QC_MIN_AREA, QC_MAX_AREA, QC_MIN_SOLIDITY,

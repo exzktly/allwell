@@ -163,17 +163,8 @@ class ZStackSection:
         state = self._form_state
         before_bounds = self._z_bounds() if state.z_stacks is not None else None
         settings_before = self._z_settings_now()      # the scan's own clamping of a range or plane is not the person's change
-        depth = int(probe.planes) if probe.has_stacks else 1
-        subset = depth > 1 and probe.planes_subset
-        kept = (tuple(plane_number(i) for i in probe.planes_kept)
-                if subset and probe.planes_kept and len(probe.planes_kept) == depth else None)
-        writes: dict[str, object] = {"analyze.z_stacks": depth,
-                                     "analyze.z_projected": probe.z_import == "max_projection" and not probe.has_stacks,
-                                     "analyze.z_kept": kept,
-                                     "analyze.z_acquired": probe.acquired_planes if subset else None,
-                                     "analyze.z_kept_unknown": subset and kept is None}
-        writes["analyze.z_record"] = probe.record if probe.has_stacks else None
-        self._z_kept = subset
+        writes = {f"analyze.{name}": value for name, value in zc.scan_facts(probe).items()}
+        depth, self._z_kept = writes["analyze.z_stacks"], writes["analyze.z_kept_unknown"] or bool(writes["analyze.z_kept"])
         self._form_binder.write_many(writes)
         recorded = self._z_stated(typed=False)
         for edit, value in ((self._z_step_um_edit, recorded.z_step_um), (self._z_pixel_size_um_edit, recorded.pixel_size_um)):

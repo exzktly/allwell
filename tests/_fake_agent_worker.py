@@ -142,7 +142,7 @@ def main() -> None:
             there = {"path": request.params.destination, "bytes": 1_200_000, "written_at": "2026-05-01 10:00:00"}
             result = {"would_replace": there if "earlier" in request.params.destination else None,
                       "plots": [{"id": "p1", "title": "GFP at 48 h"}, {"id": "p2", "title": "Dose\nWritten: never"}]}
-        if request.method == "plan_run" or request.method == "start_run" and not request.params.approved:
+        if request.method in ("plan_run", "list_run_settings") or request.method == "start_run" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_run_plan.json").read_text(encoding="utf-8"))
             folder = Path(request.params.path or request.params.after_job)
             result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),

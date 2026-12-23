@@ -768,6 +768,15 @@ def test_what_is_to_be_acted_on_ends_a_wait_once(tmp_path, looks_often):
     talk(tmp_path, scenario)
 
 
+def test_a_stop_the_agent_asked_for_itself_does_not_end_the_wait_for_its_end(tmp_path, looks_often):
+    async def scenario(client):
+        job = _job(tmp_path, state="stopping")
+        await client.call_tool("stop_job", {"job_id": job})
+        assert (await _wait(client, job, 0.5))["answered_because"].startswith("The 0.5 s are over")
+
+    talk(tmp_path, scenario)
+
+
 def test_a_wait_outlasts_a_worker_that_is_busy(tmp_path, looks_often):
     async def scenario(client):
         job = _job(tmp_path, state="running")

@@ -416,6 +416,78 @@ def replace_question(plan: dict) -> str:
         "The dataset and its saved plots are not changed."])
 
 
+class _JobsTold:
+    """What the agent was last told of each job, and the wait for more to tell."""
+
+    def __init__(self) -> None:
+        self._told: dict[str, tuple[str, int]] = {}
+
+    def note(self, job_id: str, status: dict) -> None:
+        self._told[job_id] = self._to_act_on(status)
+
+    @staticmethod
+    def _to_act_on(status: dict) -> tuple[str, int]:
+        """``(the state, unless it is just going; how many wells have come out short so far)``."""
+        state = status["state"]
+        return "" if state in ("starting", "running") else state, len((status.get("progress") or {}).get("attention", []))
+
+    async def follow(self, ctx: Context, read, job_id: str, wait_s: float) -> dict:
+        """The job's status once there is something to do about it, or when *wait_s* is over.
+
+        The worker is asked again and again, by *read*, so other calls are answered in between. Cancelled, it ends at once."""
+        clock = asyncio.get_running_loop().time
+        began, status = clock(), None
+        while True:
+            try:
+                status = await asyncio.wait_for(read(job_id), max(0.1, began + wait_s - clock()))
+            except asyncio.TimeoutError:
+                if status is None:
+                    raise ToolError(f"All-Well was busy with another call for {wait_s:g} s, so nothing is known of this job "
+                                    "yet. It goes on by itself. Ask again.") from None
+            waited, (state, short) = clock() - began, self._to_act_on(status)
+            before, short_before = self._told.get(job_id, ("", 0))
+            # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
+            if state not in ("", "stopping"):
+                why = "The job has ended."
+            elif status.get("server_notices"):
+                why = "All-Well was started again: see server_notices. The job is not affected."
+            elif state != before or short >= max(1, 2 * short_before):
+                why = "Something changed: see state, and attention under progress."
+            elif waited >= wait_s:
+                why = f"The {wait_s:g} s are over and the job is still going. Call again to go on waiting."
+            else:
+                progress = status.get("progress") or {}
+                await ctx.report_progress(waited, wait_s, progress.get("stage"))
+                await asyncio.sleep(min(LOOK_EVERY_S, max(0.0, began + wait_s - clock())))
+                continue
+            return {**status, "waited_s": round(waited), "answered_because": why}
+
+
+class _RunsAsked:
+    """The questions asked about runs, so that an answer is not lost to a change that is not of the run.
+
+    On a client of the newer protocol the question is worked out once more when the person has answered, and their answer
+    counts only if it is word for word the one they saw. A conversion that ends meanwhile puts notes about its images in place
+    of the note that it is running. Where all else is the same they approved this run, and the start's answer carries the
+    notes. The plan's id covers what the question does not say. A call of its own is always asked afresh."""
+
+    def __init__(self) -> None:
+        #: By plan: the facts of the question last asked, the question as the plan gave it, and as it was shown.
+        self._asked: dict[str, tuple[str, str, str]] = {}
+
+    def question(self, plan_id: str, plan: dict, *, answering: bool) -> str:
+        facts, question = run_question({**plan, "warnings": []}), run_question(plan)
+        shown = question
+        if answering and plan_id in self._asked:
+            facts_before, question_before, shown_before = self._asked[plan_id]
+            if question == question_before or facts == facts_before and plan["after_job"]:
+                question, shown = question_before, shown_before
+            else:
+                shown = changed_question(question_before, question)
+        self._asked[plan_id] = facts, question, shown
+        return shown
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
@@ -740,13 +812,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     start_conversion.__annotations__["approval"] = Annotated[ElicitationResult[Approval], Resolve(ask_the_person)]
     tool(start_conversion, STARTS_WRITING)
 
-    #: What a caller was last told of each job that it might act on: :func:`to_act_on`.
-    told: dict[str, tuple[str, int]] = {}
-
-    def to_act_on(status: dict) -> tuple[str, int]:
-        """``(the state, unless it is just going; how many wells have come out short so far)``."""
-        state = status["state"]
-        return "" if state in ("starting", "running") else state, len((status.get("progress") or {}).get("attention", []))
+    jobs_told, runs_asked = _JobsTold(), _RunsAsked()
 
     async def job(job_id: str) -> dict:
         """The job's status, if it writes in a folder this server may use. Another server's jobs are listed with ours."""
@@ -756,37 +822,6 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         except Refused as exc:
             raise ToolError(f"Job {job_id} is not one this server may use. {exc}") from exc
         return status
-
-    async def follow(ctx: Context, job_id: str, wait_s: float) -> dict:
-        """The job's status once there is something to do about it, or when *wait_s* is over.
-
-        The worker is asked again and again, so other calls are answered in between. Cancelled, it ends at once."""
-        clock = asyncio.get_running_loop().time
-        began, status = clock(), None
-        while True:
-            try:
-                status = await asyncio.wait_for(job(job_id), max(0.1, began + wait_s - clock()))
-            except asyncio.TimeoutError:
-                if status is None:
-                    raise ToolError(f"All-Well was busy with another call for {wait_s:g} s, so nothing is known of this job "
-                                    "yet. It goes on by itself. Ask again.") from None
-            waited, (state, short) = clock() - began, to_act_on(status)
-            before, short_before = told.get(job_id, ("", 0))
-            # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
-            if state not in ("", "stopping"):
-                why = "The job has ended."
-            elif status.get("server_notices"):
-                why = "All-Well was started again: see server_notices. The job is not affected."
-            elif state != before or short >= max(1, 2 * short_before):
-                why = "Something changed: see state, and attention under progress."
-            elif waited >= wait_s:
-                why = f"The {wait_s:g} s are over and the job is still going. Call again to go on waiting."
-            else:
-                progress = status.get("progress") or {}
-                await ctx.report_progress(waited, wait_s, progress.get("stage"))
-                await asyncio.sleep(min(LOOK_EVERY_S, max(0.0, began + wait_s - clock())))
-                continue
-            return {**status, "waited_s": round(waited), "answered_because": why}
 
     async def ask_of_run(method: str, **params) -> dict:
         """A question about a run, once every folder it touches is one this server may use."""
@@ -818,28 +853,12 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
                                      run_on=run_on, replace=replace))
 
-    #: By plan: the facts of the question last asked, the question as the plan gave it, and as it was shown.
-    asked_before: dict[str, tuple[str, str, str]] = {}
-
     async def ask_about_the_run(ctx: Context, plan_id: str, path: str | None, after_job: str | None,
                                 settings: RunSettings, run_on: str | None, replace: bool) -> Elicit[RunApproval]:
         must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
         plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
                                 settings=settings.model_dump(), replace=replace, approved=False)
-        facts, question = run_question({**plan, "warnings": []}), run_question(plan)
-        shown = question
-        # On a client of the newer protocol this runs once more when the person has answered, and their answer counts only
-        # if the question is word for word the one they saw. A conversion that ends meanwhile puts notes about its images in
-        # place of the note that it is running. Where all else is the same they approved this run, and the answer carries
-        # the notes. The plan's id covers what the question does not say. A call of its own is always asked afresh.
-        if ctx.input_responses and plan_id in asked_before:
-            facts_before, question_before, shown_before = asked_before[plan_id]
-            if question == question_before or facts == facts_before and plan["after_job"]:
-                question, shown = question_before, shown_before
-            else:
-                shown = changed_question(question_before, question)
-        asked_before[plan_id] = facts, question, shown
-        return Elicit(shown, RunApproval)
+        return Elicit(runs_asked.question(plan_id, plan, answering=bool(ctx.input_responses)), RunApproval)
 
     async def start_run(
         plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
@@ -887,8 +906,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                 raise ToolError("wait_s needs the job_id of the job to wait for.")
             answer = await ask("job_status", job_id=None)
             return said({**answer, "jobs": [j for j in answer["jobs"] if within(j["folder"])]})
-        status = await (follow(ctx, job_id, wait_s) if wait_s else job(job_id))
-        told[job_id] = to_act_on(status)
+        status = await (jobs_told.follow(ctx, job, job_id, wait_s) if wait_s else job(job_id))
+        jobs_told.note(job_id, status)
         return said(status)
 
     async def stop_job(
@@ -903,7 +922,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         await job(job_id)
         status = await ask("stop_job", job_id=job_id, force=force)
-        told[job_id] = to_act_on(status)
+        jobs_told.note(job_id, status)
         return said(status)
 
     tool(stop_job, STOPS_WORK)

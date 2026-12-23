@@ -27437,7 +27437,7 @@ three asks for approval: a change of groups can be put back from its answer, and
   approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
   question, so the question holds nothing that changes by itself, such as free space. A run's question can change while it
   is open, because a conversion it waits for ends and its images then have notes of their own. When the facts asked about
-  are the same without the notes, the answer stands: `asked_before` keeps what was asked, and the notes come with the
+  are the same without the notes, the answer stands: `_RunsAsked` keeps what was asked, and the notes come with the
   start's answer as `warnings`. When a fact differs, nothing starts and the next question begins with what is new and what
   no longer holds (`changed_question`). A new call of the tool is always asked anew. Characters that cannot be printed
   are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
@@ -27446,7 +27446,7 @@ three asks for approval: a change of groups can be put back from its answer, and
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
   never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
-- **Waiting (`follow`).** `job_status` answers at once, or waits up to `wait_s`, at most `LONGEST_WAIT_S` (110 s). It asks
+- **Waiting (`_JobsTold.follow`).** `job_status` answers at once, or waits up to `wait_s`, at most `LONGEST_WAIT_S` (110 s). It asks
   the worker every `LOOK_EVERY_S`, so other calls are answered in between, and tells the client the stage each time as a
   progress notification, when the client gave a token for them. It answers earlier when the job ends or its state changes,
   when there is something to act on that was not told before (a well that failed or came out short, a notice of the

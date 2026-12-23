@@ -99,7 +99,8 @@ def test_a_dataset_is_read_and_survives_the_worker(tmp_path):
         assert again == compared, "the same dataset is open again, and the answer is the same"
         assert len(notices) == 2 and "started again" in notices[0] and notices[1].startswith(f"{data} was reopened")
         # A figure lives in the worker that drew it. Its id must not come to mean another figure.
-        assert drawn.data["figure_id"] in agent.refused("save_plot", figure_id=drawn.data["figure_id"], title="Lost")
+        said = agent.refused("save_plot", figure_id=drawn.data["figure_id"], title="Lost")
+        assert f"There is no figure '{drawn.data['figure_id']}' to save" in said
 
         said = _the_worker_dies_answering(agent, "compare_groups", **AT, test=WELCH)
         assert "compare_groups was not answered: All-Well stopped" in said and "The next request starts it again" in said

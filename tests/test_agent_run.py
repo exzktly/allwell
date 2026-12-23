@@ -607,6 +607,26 @@ def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(convertin
     assert result["wells_measured"] == list(WELLS)
 
 
+def test_a_run_is_planned_while_the_conversion_renames_an_archive(converting, monkeypatch):
+    """Each archive is written under another name first. One is renamed between being found and being looked at."""
+    dest, job_id, _end = converting
+    (dest / "in").mkdir(parents=True)
+    (dest / "in" / "A01.zip").write_bytes(b"whole")
+    being_written = dest / "in" / "__aw_tmp_A02.zip.pid1"
+    being_written.write_bytes(b"half")
+    is_file = Path.is_file
+
+    def found_and_then_renamed(path):
+        found = is_file(path)
+        if path == being_written and found:
+            path.rename(dest / "in" / "A02.zip")
+        return found
+
+    monkeypatch.setattr(Path, "is_file", found_and_then_renamed)
+    planned = _plan(dest, after_job=job_id)
+    assert planned["plan_id"] and (dest / "in" / "A02.zip").exists()
+
+
 def test_a_start_after_the_conversion_ended_is_still_the_one_planned(converting, begun):
     dest, job_id, end = converting
     plan_id = _plan(dest, after_job=job_id)["plan_id"]

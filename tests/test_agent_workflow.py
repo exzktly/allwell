@@ -197,11 +197,13 @@ def _write_the_report(agent, saved: dict[str, dict], dest: Path) -> None:
     assert said["all_drawn"] and said["not_drawn"] == [] and [p["title"] for p in said["plots"]] == list(saved)
     pages = read_pdf(dest)
     assert len(pages) == said["pages"] and all(page.holds_everything() for page in pages)
-    for plot, used in zip(said["plots"], ("DMSO 136 of 172; Compound X 102 of 129",) * 2):
+    for plot, shows in zip(said["plots"], ("Rare responders: Cell count at 24 h, higher than DMSO",
+                                           "Distribution: Cell count at 24 h, beeswarm, each nanowell on its own")):
         own = [pages[n - 1] for n in plot["pages"]]
         text = " ".join(page.words() for page in own)
         assert all(page.pictures for page in own) and plot["title"] in text
-        assert "DMSO (A01, A03, B02, B04); Compound X (A02, B01, B03)" in text and f"Nanowells used: {used}" in text
+        assert "DMSO (A01, A03, B02, B04); Compound X (A02, B01, B03)" in text and shows in text
+        assert "Nanowells used: DMSO 136 of 172; Compound X 102 of 129" in text
     assert "Compound X: rare responders detected" in " ".join(pages[n - 1].words() for n in said["plots"][0]["pages"])
 
 

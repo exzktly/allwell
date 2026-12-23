@@ -25073,7 +25073,7 @@ per-field checkpoints, resume). The path, in order:
   | `area_px`, `shape_*` | the object's **footprint**, the pixels any plane covers (`pipeline/zstack_cells.cell_footprints`, one `find_objects`). Footprints of different objects overlap in projection, so no 2-D label image holds them and each is measured on its own crop (`footprint_shapes`, through `shape_features.records_from_table`, the table-to-record step the 2-D pass shares); `shape_area` is the footprint's pixel count, so a 2-D size gate keeps its meaning |
   | `shape_centroid_row`, `shape_centroid_col` | the voxel mean of Y and X (`cell_centroids_3d`), not the footprint's centroid: an object leaning in Z has its mass elsewhere |
   | `volume_um3` or `volume_vox` | voxels x `y_um` x `x_um` x `scale.z_um` (the **effective** spacing, so a stride counts); `volume_vox` instead when any of the three is unknown. Never both, never a zero for "unknown" |
-  | `centroid_z_um` or `centroid_z_index` | the voxel-mean Z on the measured axis, mapped onto the **acquisition** plane axis by `np.interp` over the acquisition index of each measured plane (`acquisition_position`; `load_volume`'s `Z_INDICES`), so the index is the plane number the written `_labels` stack's plane tag uses and the same cell reads the same index in a Subset-cut dataset as in the uncut one (a cell on stored pages 1 and 2 of a dataset cut to planes `[0, 2, 4, 6, 8]` is at index 3.0, not 1.5); the micrometres are that times `VolumePlan.z_index_um`, the record's stored-plane step (`VolumePlan.z_step_um`) divided by the acquisition planes between adjacent stored pages, so a cut dataset gives the micrometres of the uncut one; the index instead when there is no step |
+  | `centroid_z_um` or `centroid_z_index` | the voxel-mean Z on the measured axis, mapped onto the stack's own axis of stored pages by `np.interp` over the pages the run read (`stored_page_position`), then times the Z step between stored pages (`VolumePlan.z_step_um`); the index (0-based page) instead when there is no step |
   | `z_extent_planes` | the number of measured planes holding a voxel of the object |
   | `qc_touches_border` | a voxel on the XY edge of any plane (`labels_touching_border` reads the four edge strips of every plane at once) |
   | `qc_touches_z_end` | a voxel on the first or last **measured** plane: cut by the stack, not the field (`labels_touching_z_end`); kept apart so the XY meaning of `qc_touches_border` does not change |
@@ -25085,8 +25085,8 @@ per-field checkpoints, resume). The path, in order:
   `is_shape_column` is the prefix test **or** membership in `VOLUME_COLUMNS`, which leaves every other caller's answer
   unchanged; the tracking inspector uses it too, naming an unprefixed column by its catalogue label. The group's field
   record carries the object count, the footprint-area median, the background level (every unlabelled voxel of the corrected
-  stack) and the median of the cells' focus. `load_volume` returns the stored page and the acquisition index of each measured plane in its acquisition
-  mapping under `Z_PAGES` and `Z_INDICES`, which `process_volume_group` takes out before the mapping becomes the field record.
+  stack) and the median of the cells' focus. `load_volume` returns the stored page of each measured plane in its acquisition
+  mapping under `Z_PAGES`, which `process_volume_group` takes out before the mapping becomes the field record.
 - **A volume group's images are stacks** (`pipeline.output_images.write_processed_images`, handed the `ZYX` arrays; a 3-D `labels`
   is what makes it a volume group). `_labels` (`int32`), every `_tophat` (in the dtype the tophat-dtype policy chooses),
   `_smfish` and the seeded intermediates when a segmenter supplies them (a volume group's returns the labels alone, so there are
@@ -25098,17 +25098,15 @@ per-field checkpoints, resume). The path, in order:
   planes (`VolumeScale.z_um`, the stored step times the stride), not the acquisition record's stored-plane spacing. The overlay
   stays one PNG (`pipeline.io.save_volume_overlay`): the maximum projection of the raw nuclear stack, with the union of each cell's
   footprint boundary (`pipeline.zstack_cells.cell_footprints`, found per cell on a crop padded by one pixel) in red, so two cells
-  whose footprints overlap both keep their outline. The `z` block's `outputs` is `"stacks"` (`zstack_record.OUTPUTS_STACKS`), and every volume well expects its archive like any
-  other: the completeness record, Validate and the fetch check read a missing `<well>_out.zip` as a loss. The overlay's grey,
-  3-channel stack and red painting is `pipeline.io._write_outline_png`, which `save_overlay` and `save_volume_overlay` share, and
-  the per-footprint boundary union is `pipeline.zstack_cells.footprint_outlines`. The
-  auto-threshold pass is still skipped for a volume run (`run_auto_threshold_pass(volume=True)`, with the sentence
-  `zstack_record.AUTO_THRESHOLD_SKIPPED_FOR_VOLUME`), because both of its estimates read plane 0 of each archived `_labels` /
-  `_tophat`; Review's Cell Gating *Auto-threshold* button asks `zstack_record.outputs_are_stacks(data_dir)` (the folder's
-  own sidecar, else its parent's) and reports the same sentence, starting no pass. `review.data.effective_mask.read_label_frame(archive,
+  whose footprints overlap both keep their outline. The `z` block's `outputs` is `"stacks"` (`zstack_record.OUTPUTS_STACKS`); a
+  record that says `"none"` (`OUTPUTS_NONE`, from before the images were written) is still read as finished-without-an-archive
+  by every reader of `zstack_record.outputs_none` (the completeness record, Validate, the fetch check). The run-side seam for
+  such a run (`writes_no_archive`, the skip's `no_archive`, the worker's `no image archive written` line) is gone. The
+  auto-threshold pass is still skipped for a volume run (`run_auto_threshold_pass(volume=True)`, with a sentence), because both of
+  its estimates read plane 0 of each archived `_labels` / `_tophat`. `review.data.effective_mask.read_label_frame(archive,
   member, *, plane=None)` reads through `open_stack`: with no plane a one-page member is returned as before and a stack raises
-  `<member> is a stack of N planes; this view reads one plane.`; with a plane (an **acquisition (original) plane index**, the number the member's plane tag holds and the Z index in a cell's row
-  uses) it maps through the member's plane indices and returns that page, or raises naming the planes the member holds. Tracking passes no plane, so a
+  `<member> is a stack of N planes; this view reads one plane.`; with a plane (a **stored** page number) it maps through the
+  member's plane indices and returns that page, or raises naming the planes the member holds. Tracking passes no plane, so a
   volume dataset's tracking is still refused until the tracking rows lift it. `track_tables.label_frames` lists a stacked
   member from the zip directory without opening it. Nothing in `services/` decodes a `_labels` member (the fetch and zipper move
   bytes); the remote readers that list `<well>_out.zip` and the in-stream fetcher require an archive, which a volume run now writes.

@@ -1708,33 +1708,43 @@ def merge_images_into_zip(out_zip: Path | str, image_dir: Path | str) -> int:
     return len(to_add)
 
 
-def _write_outline_png(grey_source: np.ndarray, outline: np.ndarray, out_path: Path) -> None:
-    """Write the one 8-bit RGB overlay PNG: *grey_source* (``YX``) scaled min to max onto 0-255 (all zero when flat), three
-    channels, and the pixels of the boolean *outline* mask painted red. The one place an overlay's grey, stack and red are made,
-    shared by :func:`save_overlay` and :func:`save_volume_overlay`."""
-    mn, mx = grey_source.min(), grey_source.max()
-    grey = ((grey_source - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn \
-           else np.zeros_like(grey_source, dtype=np.uint8)
-    rgb = np.stack([grey, grey, grey], axis=-1)
-    rgb[outline, 0] = 255
-    rgb[outline, 1] = 0
-    rgb[outline, 2] = 0
-    _safe_imwrite(out_path, rgb)
-
-
 def save_overlay(nir_raw: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
     """Save an 8-bit RGB PNG with nucleus boundaries drawn in red."""
-    _write_outline_png(nir_raw, find_boundaries(labels, mode="outer"), out_path)
+    mn, mx = nir_raw.min(), nir_raw.max()
+    grey = ((nir_raw - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn \
+           else np.zeros_like(nir_raw, dtype=np.uint8)
+    rgb = np.stack([grey, grey, grey], axis=-1)
+    boundaries = find_boundaries(labels, mode="outer")
+    rgb[boundaries, 0] = 255
+    rgb[boundaries, 1] = 0
+    rgb[boundaries, 2] = 0
+    _safe_imwrite(out_path, rgb)
 
 
 def save_volume_overlay(nir_raw_stack: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
     """Save the overlay of a whole-volume field as the one 8-bit RGB PNG a 2-D run writes.
 
-    The grey image is the maximum projection of the raw nuclear stack (*nir_raw_stack*, ``ZYX``). The red outlines are
-    :func:`pipeline.zstack_cells.footprint_outlines` of *labels* (``ZYX``): the union of each cell's footprint boundary, so two
-    cells stacked one above the other in Z, whose footprints overlap, are both outlined, which a boundary drawn from the
-    maximum-projected labels would not do.
+    The grey image is the maximum projection of the raw nuclear stack (*nir_raw_stack*, ``ZYX``). The red outlines are the
+    union, over every cell of *labels* (``ZYX``), of the boundary of that cell's **footprint** (the XY pixels any of its
+    planes covers, :func:`pipeline.zstack_cells.cell_footprints`), so two cells stacked one above the other in Z, whose
+    footprints overlap, are both outlined: a boundary drawn from the maximum-projected labels would keep only the cell
+    that wins each pixel and lose the other's outline. Each boundary is found on the cell's own crop, padded by one pixel
+    because ``mode="outer"`` draws outside the footprint, and OR-ed into the frame.
     """
-    from pipeline.zstack_cells import footprint_outlines
+    from pipeline.zstack_cells import cell_footprints
 
-    _write_outline_png(np.asarray(nir_raw_stack).max(axis=0), footprint_outlines(np.asarray(labels)), out_path)
+    projection = np.asarray(nir_raw_stack).max(axis=0)
+    mn, mx = projection.min(), projection.max()
+    grey = ((projection - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn else np.zeros_like(projection, dtype=np.uint8)
+    rgb = np.stack([grey, grey, grey], axis=-1)
+    height, width = grey.shape
+    outline = np.zeros(grey.shape, dtype=bool)
+    for ys, xs, footprint in cell_footprints(np.asarray(labels)).values():
+        y0, y1, x0, x1 = max(ys.start - 1, 0), min(ys.stop + 1, height), max(xs.start - 1, 0), min(xs.stop + 1, width)
+        padded = np.zeros((y1 - y0, x1 - x0), dtype=bool)
+        padded[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0] = footprint
+        outline[y0:y1, x0:x1] |= find_boundaries(padded, mode="outer")
+    rgb[outline, 0] = 255
+    rgb[outline, 1] = 0
+    rgb[outline, 2] = 0
+    _safe_imwrite(out_path, rgb)

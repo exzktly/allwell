@@ -28,8 +28,7 @@ from pipeline.auto_threshold import estimate_thresholds_from_outputs, no_thresho
 from pipeline.threshold_optimize import estimate_thresholds_from_controls
 from pipeline.zstack import ZSpec
 from pipeline.zstack_record import (
-    AUTO_THRESHOLD_KEY, AUTO_THRESHOLD_SKIPPED_FOR_VOLUME, Z_KEYS, estimated_on, is_auto_value, merge_threshold_estimates,
-    setting_words, z_setting)
+    AUTO_THRESHOLD_KEY, Z_KEYS, estimated_on, is_auto_value, merge_threshold_estimates, setting_words, z_setting)
 from util.json_write import write_json_atomic
 
 
@@ -155,7 +154,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         log.info("Auto-threshold skipped (--no_auto_threshold).")
         return {}
     if volume:
-        log.info("%s", AUTO_THRESHOLD_SKIPPED_FOR_VOLUME)
+        log.info("Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read.")
         return {}
     try:
         seg_tokens = _segmentation_tokens(args)

@@ -143,11 +143,9 @@ def read_label_frame(archive: Path, member: str, *, plane: int | None = None) ->
     whole-volume run's ``_labels``, a stack of its measured planes) raises ``ValueError`` saying it is a stack and how deep:
     this view reads one plane, and a caller that does not know about planes (tracking) must not be handed one by accident.
 
-    *plane* is an **acquisition (original) plane index**, the number the plane had when it was acquired, which is what the
-    acquisition record and the Z index in a cell's CSV row use; the member's recorded plane indices
-    (``pipeline.zstack.read_plane_indices``) say which of its pages that is, so a Subset-cut dataset whose stored pages are
-    acquisition planes ``[0, 2, 4]`` answers plane 2 with page 1. A plane the member does not hold (a ``--z_range_index`` or
-    ``--z_step_every`` run did not measure it, or a cut removed it) raises ``ValueError`` naming the planes it holds.
+    *plane* is a **stored page** index, the number a plane has on the input's own axis; the member's recorded plane
+    indices (``pipeline.zstack.read_plane_indices``) say which of its pages that is. A plane the member does not hold (a
+    ``--z_range_index`` or ``--z_step_every`` run did not measure it) raises ``ValueError`` naming the planes it holds.
     A member with no record holds its pages as planes ``0 .. n-1``.
     """
     from pipeline.zstack import open_stack

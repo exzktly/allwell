@@ -39,7 +39,6 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 
 from core import debug_flags as _debug_flags
-from pipeline.zstack_record import AUTO_THRESHOLD_SKIPPED_FOR_VOLUME, outputs_are_stacks
 from review.core.channel_state_controller import (
     get_all_fluor_gates,
     ratio_label_for,
@@ -1352,13 +1351,6 @@ def cell_gating_auto_threshold(ctx) -> None:
             ctx.notify.set_status(
                 "Auto-threshold: load a dataset first."
             )
-        except Exception:
-            swallowed()  # was: pass (silent except)
-        return
-    if outputs_are_stacks(out_dir):
-        # The estimate reads one plane of each image, which of a whole-volume run's stacks is plane 0: a number, and the wrong one.
-        try:
-            ctx.notify.set_status(AUTO_THRESHOLD_SKIPPED_FOR_VOLUME)
         except Exception:
             swallowed()  # was: pass (silent except)
         return

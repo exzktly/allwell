@@ -382,6 +382,7 @@ def test_a_volume_run_writes_an_archive_and_its_well_reads_as_complete(tmp_path,
     assert [p.name for p in (plate / "out").glob("*_out.zip")] == ["C01_out.zip"], "a volume run writes the well's archive"
     check = _run_check(plate)
     assert check["wells"]["C01"]["health"] == "complete"
+    assert check["wells"]["C01"].get("archive_expected", True) is True
     assert (check["totals"]["wells"], check["totals"]["complete"]) == (1, 1)
     messages = [r.getMessage() for r in caplog.records]
     for false in ("0 image(s)", "No image files found", "could not be estimated", "No wells", "no image archive written"):
@@ -437,22 +438,49 @@ def _sidecar(folder: Path, outputs) -> None:
 
 
 def test_the_output_folders_own_sidecar_wins_over_the_dataset_roots(tmp_path):
-    """A later 2-D run in ``out`` beside an earlier volume run's sidecar at the dataset root: the folder's own says its images
-    are not stacks, so Review's Auto-threshold may read them, and an output folder with no sidecar of its own takes the
-    root's."""
-    from pipeline.zstack_record import outputs_are_stacks
+    """A later 2-D run in ``out`` beside an earlier volume run's sidecar at the dataset root: the folder's own says an
+    archive is written, so a 2-D well whose archive is gone is a loss, not a finished volume well."""
+    from pipeline.zstack_record import outputs_none
 
-    _sidecar(tmp_path, "stacks")
+    _sidecar(tmp_path, "none")
     _sidecar(tmp_path / "out", None)
-    assert outputs_are_stacks(tmp_path / "out") is False
-    assert outputs_are_stacks(tmp_path) is True
+    assert outputs_none(tmp_path / "out") is False
+    assert outputs_none(tmp_path) is True
     (tmp_path / "out" / pm.PIPELINE_INFO_FILENAME).unlink()
-    assert outputs_are_stacks(tmp_path / "out") is True, "with no sidecar of its own the parent's is used"
+    assert outputs_none(tmp_path / "out") is True, "with no sidecar of its own the parent's is used"
 
 
-def test_health_counts_a_well_without_an_archive_as_csv_only():
+def _mk(root: Path, name: str) -> Path:
+    (root / name).mkdir()
+    return root / name
+
+
+def _fetched_well(tmp_path: Path, *, z_block: bool):
+    import gzip
+
+    from services.remote_run_state import _RemoteRun
+    from services.remote_runner import LocalInputMode
+
+    (tmp_path / "measurements_C01.csv.gz").write_bytes(gzip.compress(b"well,fov\nC01,1\n"))
+    if z_block:
+        _sidecar(tmp_path, "none")
+    run = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
+                     remote_pidfile="/r/pid", local_output_dir=tmp_path, local_input_mode=LocalInputMode.ZIP)
+    return run
+
+
+def test_a_fetched_volume_well_with_no_archive_passes_verification_and_one_without_the_z_block_does_not(tmp_path):
+    from services.remote_fetch_verify import well_shortfall
+
+    assert well_shortfall(_fetched_well(_mk(tmp_path, "a"), z_block=True), "C01", replace=False) == []
+    assert well_shortfall(_fetched_well(_mk(tmp_path, "b"), z_block=False), "C01", replace=False) == [
+        "missing C01_out.zip locally"]
+
+
+def test_health_counts_a_well_without_an_archive_as_complete_only_when_none_is_expected():
     kw = dict(missing=(), csv_state="ok", has_in_container=True, has_out_zip=False, has_out_folder=False)
     assert health(**kw) == "csv_only"
+    assert health(**kw, archive_expected=False) == "complete"
 
 
 def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch):

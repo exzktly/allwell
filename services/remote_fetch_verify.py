@@ -77,6 +77,7 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     run's). Every message names the well, so ``remote_fetch._WELL_IN_MESSAGE`` reads it back for the retry."""
     from services.remote_fetch_nanowells import missing_nanowell_tables
     from services.remote_fetch_tracks import UNFETCHED
+    from pipeline.zstack_record import outputs_none
     from services.remote_run_state import OutputFilter
 
     out_dir = Path(run.local_output_dir)
@@ -88,7 +89,7 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     missing: list[str] = []
     if replace and not run.incremental and not any(artifact_changed(run, p) for p in csvs):
         missing.append(f"the CSV for {well} was not replaced (same size and timestamp as before the run)")
-    if run.output_filter is OutputFilter.FULL:
+    if run.output_filter is OutputFilter.FULL and not outputs_none(out_dir):
         out_zip = out_dir / f"{well}_out.zip"
         if not out_zip.exists() or out_zip.stat().st_size == 0:
             missing.append(f"missing {well}_out.zip locally")

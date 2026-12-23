@@ -104,14 +104,11 @@ class VolumePlan:
     smfish_filter_z: str | None
     scale: VolumeScale
     fallbacks: tuple[dict, ...] = ()
-    #: The Z step between adjacent **stored** pages as the run states it (entered, else the record's), ``None`` when not stated or
-    #: when the converter kept planes that are not evenly spaced (no one number is then the spacing). It is the *stored-plane*
-    #: spacing: a cut dataset's record holds the acquired step times the gap between the kept planes.
+    #: The Z step between **stored** pages as the run states it (entered, else the record's), ``None`` when not stated or when
+    #: the converter kept planes that are not evenly spaced (a page number is then no distance): what a cell's Z centroid on the
+    #: stack's own axis of pages is read in, else it is written as a page index (``scale.z_um`` is the *effective* spacing
+    #: between measured planes, which a stride widens).
     z_step_um: float | None = None
-    #: The physical spacing of one **acquisition** plane index: :attr:`z_step_um` divided by the acquisition planes between
-    #: adjacent stored pages (1 for an uncut dataset), so a cell's Z index (on the acquisition axis, the axis the written stacks'
-    #: plane tag is on) times it is the same micrometres whether or not the dataset was cut. ``None`` when ``z_step_um`` is.
-    z_index_um: float | None = None
     #: What the run writes of images, as its ``z`` block records it: ``"stacks"`` (``pipeline.zstack_record.OUTPUTS_STACKS``),
     #: the masks and corrected images as stacks and the overlay as a projection.
     outputs: str = OUTPUTS_STACKS
@@ -235,10 +232,8 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
         fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
         method = "linked"
     kept = dataset_z(record)["kept"]
-    gap = kept_spacing(kept)[0]
-    z_step = stated.z_step_um if gap is not None else None
-    return VolumePlan(method, "per_plane", scale, tuple(fallbacks), z_step,
-                      z_index_um=None if z_step is None else z_step / gap)
+    z_step = stated.z_step_um if kept_spacing(kept)[0] is not None else None
+    return VolumePlan(method, "per_plane", scale, tuple(fallbacks), z_step)
 
 
 def measured_planes(z_spec, depth: int) -> int:
@@ -438,8 +433,7 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         cytoplasm_token=cytoplasm_token, tophat_radius_fluor=tophat_radius_fluor, min_nucleus_area_px=min_nucleus_area_px,
         cellpose_model=cellpose_model, cellpose_diameter=cellpose_diameter, cellpose_flow_threshold=cellpose_flow_threshold,
         cellpose_cellprob_threshold=cellpose_cellprob_threshold, cellpose_nuclei_channel=cellpose_nuclei_channel)
-    indices = acquisition.pop(Z_INDICES)
-    acquisition.pop(Z_PAGES)
+    pages, indices = acquisition.pop(Z_PAGES), acquisition.pop(Z_INDICES)
     if output_dir is not None:
         write_processed_images(
             save_tophat_images=save_tophat_images, nuclear_path=nuclear_path, fluor_paths=fluor_paths,
@@ -452,7 +446,7 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
     meta = steps.parse(nuclear_path, schema=schema, sep=sep)
     records = quantify_volume(labels, fluor_tophat, fluor_tokens, meta=meta, nir_corr=nir_corr,
                               shape_features=shape_features, measure_focus=measure_focus, scale=plan.scale,
-                              z_index_um=plan.z_index_um, indices=indices)
+                              z_step_um=plan.z_step_um, pages=pages)
     log.info("  volume:      %d objects over %d planes", len(records), len(labels))
     return records, _field_quality.group_record(
         acquisition=acquisition, labels=labels, corrected_image=nir_corr, areas=_field_quality.record_areas(records),

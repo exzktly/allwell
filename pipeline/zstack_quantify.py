@@ -17,7 +17,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 from pipeline.zstack_cells import (
-    cell_centroids_3d, cell_footprints, footprint_union, measured_centre_plane, acquisition_position, z_extents)
+    cell_centroids_3d, cell_footprints, footprint_union, measured_centre_plane, stored_page_position, z_extents)
 
 
 def cell_intensity_stats(labels: np.ndarray, ids: np.ndarray, images, tokens):
@@ -111,15 +111,14 @@ def centre_plane_focus(nir_corr: np.ndarray, labels: np.ndarray, ids: np.ndarray
 
 
 def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dict, nir_corr: np.ndarray,
-                    shape_features=None, measure_focus: bool = True, scale=None, z_index_um: float | None = None,
-                    indices=None) -> list[dict]:
+                    shape_features=None, measure_focus: bool = True, scale=None, z_step_um: float | None = None,
+                    pages=None) -> list[dict]:
     """One record per 3-D cell of *labels* (``ZYX``): *meta* (well, fov, timepoint ...), ``nucleus_id``, ``area_px``, each
     channel's intensity columns, the shape, volume, region, border and focus columns, each by the rule below.
 
     *nir_corr* is the corrected nuclear stack (``ZYX``); *scale* the run's ``VolumeScale`` (effective Z spacing, Y and X
-    pixel size, each ``None`` when not stated); *z_index_um* the physical spacing of one **acquisition** plane index (the record's
-    stored-plane step divided by the acquisition planes between adjacent stored pages: ``VolumePlan.z_index_um``); *indices* the
-    acquisition index of each measured plane (default the planes' own positions).
+    pixel size, each ``None`` when not stated); *z_step_um* the Z step between **stored** pages (the record's); *pages* the
+    stored page of each measured plane (``ZSpec`` pages, default the planes' own positions).
 
     * intensity: every voxel of the cell, as in 2-D (:func:`cell_intensity_stats`).
     * ``area_px`` and the ``shape_*`` columns: the cell's **footprint** (the pixels any plane covers), so a 2-D size gate
@@ -127,11 +126,8 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
       X, not the footprint's centroid.
     * ``volume_um3`` = voxels x ``y_um`` x ``x_um`` x ``z_um`` (the effective spacing, so a stride is counted), or
       ``volume_vox`` when any of the three is unknown: never both, never a zero for "unknown".
-    * ``centroid_z_index`` = the voxel-mean Z on the **acquisition** axis (the measured axis interpolated over *indices*,
-      the axis the written label stack's plane tag is on, so a cell's CSV index names its plane in ``_labels`` even in a
-      cut dataset); ``centroid_z_um`` = that x *z_index_um* instead when the spacing is known, which is the same micrometres
-      for the same cell whether or not the dataset was cut (the stored-plane step times stored pages would put a cut
-      dataset's origin at its first kept plane). ``z_extent_planes`` = measured
+    * ``centroid_z_index`` = the voxel-mean Z on the stack's own axis of stored pages (the measured axis interpolated over
+      *pages*); ``centroid_z_um`` = that x *z_step_um* instead when the Z step is known. ``z_extent_planes`` = measured
       planes the cell occupies.
     * ``qc_touches_border`` = a voxel on the XY edge of any plane; ``qc_touches_z_end`` = a voxel on the first or last
       measured plane (the stack cut it, not the field).
@@ -152,7 +148,7 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
     centroids = cell_centroids_3d(labels, ids)
     extents = z_extents(labels, ids)
     centre = np.array([measured_centre_plane(z) for z in centroids[:, 0]])
-    z_position = acquisition_position(centroids[:, 0], np.arange(len(labels)) if indices is None else indices)
+    page_position = stored_page_position(centroids[:, 0], np.arange(len(labels)) if pages is None else pages)
     border_ids, z_end_ids = sfc.labels_touching_border(labels), sfc.labels_touching_z_end(labels)
     focus_by_id = centre_plane_focus(nir_corr, labels, ids, centre) if measure_focus else {}
     sized = scale is not None and None not in (scale.z_um, scale.y_um, scale.x_um)
@@ -172,10 +168,10 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
             record[by_key["volume"].column] = voxels * scale.y_um * scale.x_um * scale.z_um
         else:
             record[by_key["volume_vox"].column] = voxels
-        if z_index_um is not None:
-            record[by_key["centroid_z"].column] = float(z_position[i]) * z_index_um
+        if z_step_um is not None:
+            record[by_key["centroid_z"].column] = float(page_position[i]) * z_step_um
         else:
-            record[by_key["centroid_z_index"].column] = float(z_position[i])
+            record[by_key["centroid_z_index"].column] = float(page_position[i])
         record[by_key["z_extent"].column] = int(extents[i])
         record["qc_region_area"] = region_by_id.get(nid)
         record[sfc.BORDER_COLUMN] = int(nid in border_ids)

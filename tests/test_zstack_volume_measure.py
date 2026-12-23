@@ -36,11 +36,11 @@ def _labels(depth: int, cells: dict[int, tuple[np.ndarray, tuple[int, ...]]]) ->
     return out
 
 
-def _measure(labels, *, scale=None, z_index_um=None, indices=None, focus=False, nir=None, shape_features=None):
+def _measure(labels, *, scale=None, z_step_um=None, pages=None, focus=False, nir=None, shape_features=None):
     nir = (labels > 0).astype(np.float32) * 1000.0 if nir is None else nir
     return {r["nucleus_id"]: r for r in quantify_volume(
         labels, [], [], meta={}, nir_corr=nir, shape_features=shape_features, measure_focus=focus, scale=scale,
-        z_index_um=z_index_um, indices=indices)}
+        z_step_um=z_step_um, pages=pages)}
 
 
 def _box(depth, planes, ys, xs, nid=1):
@@ -55,7 +55,7 @@ def _box(depth, planes, ys, xs, nid=1):
 def test_volume_is_voxels_times_the_effective_voxel_size():
     # A 3 x 4 x 5 box measured with every second stored plane: the effective spacing is 2 x the stored 1.0.
     labels = _box(5, (1, 4), (10, 14), (20, 25))
-    row = _measure(labels, scale=VolumeScale(2.0, 0.2, 0.2), z_index_um=1.0)[1]
+    row = _measure(labels, scale=VolumeScale(2.0, 0.2, 0.2), z_step_um=1.0)[1]
     assert row["volume_um3"] == pytest.approx(60 * 0.2 * 0.2 * 2.0)
     assert "volume_vox" not in row
 
@@ -72,51 +72,13 @@ def test_volume_vox_without_a_scale_and_never_both():
 
 
 def test_centroid_z_is_on_the_stacks_own_axis_with_a_stride():
-    # Measured planes 1 and 2 of a run over acquisition planes [0, 2, 4, 6]: the cell sits at plane 3, not at 1.5.
+    # Measured planes 1 and 2 of a run that kept stored pages [0, 2, 4, 6]: the cell sits at page 3, not at 1.5.
     labels = _box(4, (1, 3), (10, 14), (20, 25))
-    row = _measure(labels, indices=[0, 2, 4, 6])[1]
+    row = _measure(labels, pages=[0, 2, 4, 6])[1]
     assert row["centroid_z_index"] == 3.0
     assert "centroid_z_um" not in row
-    row = _measure(labels, indices=[0, 2, 4, 6], z_index_um=0.5)[1]
+    row = _measure(labels, pages=[0, 2, 4, 6], z_step_um=0.5)[1]
     assert row["centroid_z_um"] == 1.5 and "centroid_z_index" not in row
-
-
-def _z_of(labels, kept, stored_um):
-    """The Z centroid columns of a run over a stack whose pages are the acquisition planes *kept*, planned from a record that
-    states *stored_um* between adjacent stored pages: the plan's own unit and the run's own indices."""
-    from types import SimpleNamespace
-
-    from pipeline.zstack import ZSpec
-    from pipeline.zstack_volume import plan_volume
-    from util.acquisition_record import new_record, new_timepoint
-
-    record = new_record()
-    tp = new_timepoint()
-    tp.update(z_step_um=stored_um, z_planes=max(kept) + 1, z_import="kept", z_plane_indices_kept=None if kept == list(range(len(kept))) else kept,
-              pixel_size_um={"x": 0.65, "y": 0.65})
-    record["timepoints"]["0h"] = tp
-    args = SimpleNamespace(segmentation_method="classical_threshold", z_handling="volume", z_plane_index=None,
-                           z_range_index=None, z_step_every=None, z_volume_method=None, z_step_um=None, pixel_size_um=None)
-    plan = plan_volume(args, record, depth=len(kept))
-    indices = list(ZSpec("volume").with_kept(kept).planes(len(kept)))
-    return _measure(labels, indices=indices, z_index_um=plan.z_index_um)[1]
-
-
-def test_a_cut_datasets_cell_has_the_same_z_index_as_its_plane_in_the_label_stack_and_the_same_um_as_uncut():
-    """Pages 1 and 2 of a dataset cut to acquisition planes [0, 2, 4, 6, 8] are planes 2 and 4: a cell on both is at
-    plane 3.0, which is the number the written label stack's plane tag is on (page 1.5 is a position in the file, not a plane
-    of the acquisition). Its micrometres are those of the same cell in the uncut acquisition (planes 2-4 of nine, 0.5 um
-    apart): 3 x 0.5, whatever origin the kept planes start from."""
-    cut = _z_of(_box(5, (1, 3), (10, 14), (20, 25)), [0, 2, 4, 6, 8], stored_um=1.0)
-    assert cut["centroid_z_um"] == pytest.approx(1.5) and "centroid_z_index" not in cut
-    uncut = _z_of(_box(9, (2, 5), (10, 14), (20, 25)), list(range(9)), stored_um=0.5)
-    assert uncut["centroid_z_um"] == pytest.approx(1.5), "the cell at planes 2-4 of the uncut run"
-    offset = _z_of(_box(5, (1, 3), (10, 14), (20, 25)), [1, 3, 5, 7, 9], stored_um=1.0)
-    assert offset["centroid_z_um"] == pytest.approx(2.0), "planes 3 and 5 of an acquisition kept from plane 1: 4 x 0.5, not 1.5 x 1.0"
-    # Without a step the column is the index, on the acquisition axis.
-    labels = _box(5, (1, 3), (10, 14), (20, 25))
-    assert _measure(labels, indices=[0, 2, 4, 6, 8])[1]["centroid_z_index"] == 3.0
-    assert _measure(labels, indices=[1, 3, 5, 7, 9])[1]["centroid_z_index"] == 4.0
 
 
 def test_centroid_row_and_col_are_y_and_x_not_z_and_y():

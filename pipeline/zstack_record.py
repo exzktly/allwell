@@ -705,20 +705,22 @@ def merge_threshold_estimates(cell_gating: dict, estimates: dict[str, tuple[floa
 #: planes and its overlay is a projection (``pipeline.output_images``). Every other run records ``None``.
 OUTPUTS_STACKS = "stacks"
 
-#: The sentence for the end-of-run Auto-threshold pass's skip of a whole-volume run, and for the Cell Gating button's refusal of a
-#: whole-volume dataset: the two say the same thing, so they are one string.
-AUTO_THRESHOLD_SKIPPED_FOR_VOLUME = "Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read."
+#: What the ``z`` block's ``outputs`` says of a run that wrote no image archive. No run writes none now; a dataset whose
+#: record says it (a whole-volume run from before its images were written) is still read as finished, not as a loss.
+OUTPUTS_NONE = "none"
 
 
-def outputs_are_stacks(output_dir) -> bool:
-    """Whether the run that wrote *output_dir* was a whole-volume run, as its ``z`` block says (``outputs == "stacks"``).
+def outputs_none(output_dir) -> bool:
+    """Whether the run that wrote *output_dir* wrote no image archive, as its ``z`` block says (``outputs == "none"``).
 
-    The sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
+    A well of such a run has measurements and no ``<well>_out.zip``, and that is how it is finished: the skip, the
+    completeness record, Validate and the fetch check each ask this before reading a missing archive as a loss. The
+    sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
     earlier run's at the dataset root)."""
     from pipeline.auto_threshold_pass import _sidecar_path       # the tree's rule: the folder's own sidecar, else its parent's
 
     path = _sidecar_path(Path(output_dir))
-    return path is not None and read_z_block(path).get("outputs") == OUTPUTS_STACKS
+    return path is not None and read_z_block(path).get("outputs") == OUTPUTS_NONE
 
 
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,

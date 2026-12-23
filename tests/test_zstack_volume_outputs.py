@@ -34,14 +34,12 @@ def _disc(cy, cx, radius):
     return (yy - cy) ** 2 + (xx - cx) ** 2 < radius ** 2
 
 
-def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.65, 0.65), radius=lambda k: 8,
-           records: list | None = None):
-    """One cell lit on every plane of a *depth*-plane stack (its disc *radius* of plane ``k`` may vary, so that each stored page
-    holds a different mask), run through ``process_image_group``; returns the output dir."""
+def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.65, 0.65)):
+    """One cell lit on every plane of a *depth*-plane stack, run through ``process_image_group``; returns the output dir."""
     nuc = np.zeros((depth, SIZE, SIZE), np.uint16)
     gfp = np.zeros((depth, SIZE, SIZE), np.uint16)
     for k in range(depth):
-        nuc[k][_disc(24, 24, radius(k))] = 500 + k
+        nuc[k][_disc(24, 24, 8)] = 500 + k
         gfp[k][_disc(24, 24, 8)] = 1000 * (k + 1)
     src, out = tmp_path / "in", tmp_path / "out"
     src.mkdir()
@@ -52,11 +50,9 @@ def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.6
         tifffile.imwrite(str(path), stack, photometric="minisblack")
         paths.append(path)
     plan = VolumePlan("linked", "per_plane", scale)
-    result, _quality = pm.process_image_group(
+    pm.process_image_group(
         paths[0], paths[1:], ["GFP"], out, "DAPI", False, 50, [False], [50], schema=SCHEMA, sep="_",
         segmentation_method="classical_threshold", z_spec=z_spec, volume_plan=plan, background_method="none")
-    if records is not None:
-        records.extend(result)
     return out
 
 
@@ -75,33 +71,6 @@ def test_labels_and_tophat_are_written_as_minisblack_stacks_with_their_plane_ind
         assert tif.shaped_metadata[0]["z_step_um"] == 1.5, "the effective spacing between the planes the stack holds"
         assert tif.pages[0].photometric == tifffile.PHOTOMETRIC.MINISBLACK
     assert not list(out.glob("__aw_tmp_*")), "the atomic write left its temp file"
-
-
-def test_a_subset_cut_dataset_tags_its_labels_with_the_acquisition_planes_and_reads_them_back_by_them(tmp_path):
-    """A Subset-cut dataset stores acquisition planes [0, 2, 4, 6, 8] as pages 0-4. The label stack is tagged with the
-    acquisition indices (what a record of original plane numbers holds), so plane 2 is stored page 1 and plane 1, which the
-    acquisition never had here, is refused: a tag of the stored pages [0..4] would answer plane 1 with page 1 and plane 2
-    with page 2, each a different plane from the one asked for."""
-    kept = [0, 2, 4, 6, 8]
-    records: list = []
-    out = _group(tmp_path, depth=5, z_spec=ZSpec("volume").with_kept(kept), radius=lambda k: 6 + k, records=records)
-    path = out / "exp_DAPI_C01_F001_0h_labels.tif"
-    assert read_plane_indices(path) == kept
-    archive = tmp_path / "C01_out.zip"
-    with zipfile.ZipFile(archive, "w") as zf:
-        zf.write(path, path.name)
-    stored = read_stack(path)
-    areas = [int((page > 0).sum()) for page in stored]
-    assert len(set(areas)) == 5, "each stored page holds a different mask, so the page returned says which was read"
-    by_acquisition_plane = sum(a * k for a, k in zip(areas, kept)) / sum(areas)
-    by_stored_page = sum(a * page for page, a in enumerate(areas)) / sum(areas)
-    assert [r["centroid_z_index"] for r in records] == [pytest.approx(by_acquisition_plane)], (
-        f"the CSV's Z index is on the axis of the label stack's plane tag (acquisition planes), not the stored pages' "
-        f"({by_stored_page:.3f})")
-    assert np.array_equal(read_label_frame(archive, path.name, plane=2), stored[1])
-    assert np.array_equal(read_label_frame(archive, path.name, plane=8), stored[4])
-    with pytest.raises(ValueError, match=r"holds the plane\(s\) \[0, 2, 4, 6, 8\]; plane 1 was not measured"):
-        read_label_frame(archive, path.name, plane=1)
 
 
 def test_a_three_plane_labels_stack_is_not_read_as_rgb(tmp_path):

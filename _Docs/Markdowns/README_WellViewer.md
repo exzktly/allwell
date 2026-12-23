@@ -1326,10 +1326,9 @@ between wells.
 corrected (`_tophat`) images are **stacks**: one page per plane the run measured, each file recording which plane of the
 input each page is (so a run over a range of planes, or every second plane, says so) and the spacing between its planes in
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
-red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
-the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is not
-estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
-*Auto-threshold* button says the same on such a dataset and estimates nothing.
+red, so two cells stacked in Z both keep their outline even where their footprints overlap. The end-of-run default for
+*Fraction on* is not estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each
+image.
 
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what

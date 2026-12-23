@@ -32,7 +32,7 @@ where the GUI is not installed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pipeline.incremental_keys import (
@@ -40,6 +40,7 @@ from pipeline.incremental_keys import (
     read_done_fov_keys_from_folder,
     read_done_fov_keys_from_zip,
 )
+from pipeline.zstack_record import outputs_none
 
 #: The five states a well can be in, in the order a plate legend reads them.
 #: Every surface that paints or labels well health imports this rather than
@@ -91,6 +92,9 @@ class WellCoverage:
     has_out_zip: bool
     has_out_folder: bool
     failed: tuple[str, ...] = ()
+    #: ``False`` for a well of a run that writes no image archive (a whole-volume run, ``pipeline.zstack_record.outputs_none``):
+    #: its numbers are the whole of its output, so a missing archive is not a loss.
+    archive_expected: bool = True
     #: Nanowell wells only: ``(timepoint, status)`` for each timepoint the run located, registered and measured but
     #: could not address (no central square found, say). Those are in *missing* too — an incremental run redoes
     #: them — but they are not "never processed", and a reader told so would look for a run that did not happen.
@@ -196,7 +200,7 @@ def missing_keys(intent, done, *, fov_field_present: bool) -> set[tuple[str, str
 
 def health(
     *, missing, csv_state: str, has_in_container: bool, has_out_zip: bool,
-    has_out_folder: bool,
+    has_out_folder: bool, archive_expected: bool = True,
 ) -> str:
     """Classify one well into one of :data:`HEALTH_STATES`.
 
@@ -208,7 +212,7 @@ def health(
     ``complete``
         every ``(fov, timepoint)`` pair in the input is accounted for, a
         readable measurements CSV exists, **and** the output archive it was
-        derived from is on disk.
+        derived from is on disk, or the run writes none (*archive_expected* is ``False``).
     ``partial``
         some of the input's pairs are missing from the output.
     ``csv_only``
@@ -232,7 +236,7 @@ def health(
     if missing:
         return "partial"
     if csv_state == "ok":
-        if has_out_zip or has_out_folder:
+        if has_out_zip or has_out_folder or not archive_expected:
             return "complete"
         return "csv_only"
     if has_in_container or has_out_zip or has_out_folder:
@@ -555,7 +559,8 @@ def _csv_prefixes_present(output_dir: Path) -> list[str]:
     return sorted(prefixes)
 
 
-def _scan_well_coverage(well, container, out_dir, csv_prefix, schema, sep, fov_field_present, failed):
+def _scan_well_coverage(well, container, out_dir, csv_prefix, schema, sep, fov_field_present, failed,
+                        archive_expected=True):
     """One well's coverage: per timepoint when it was run in nanowell mode, per (fov, timepoint) otherwise."""
     from pipeline.done_groups import read_done_record
     from pipeline.well_skip import existing_csv_for_well, out_folder_path, out_zip_path
@@ -570,13 +575,15 @@ def _scan_well_coverage(well, container, out_dir, csv_prefix, schema, sep, fov_f
                                  has_out_zip=out_zip.exists(), schema=schema, sep=sep,
                                  skip_hidden=bool(container is not None and container.is_dir()), failed=failed)
     csv_keys, csv_state = csv_keys_and_state(existing_csv_for_well(out_dir, well, csv_prefix))
-    return coverage_for_well(
+    cov = coverage_for_well(
         well, in_members=in_members, csv_keys=csv_keys, csv_state=csv_state,
         out_zip=out_zip if out_zip.exists() else None,
         out_folder=out_folder if out_folder.is_dir() else None,
         schema=schema, sep=sep, fov_field_present=fov_field_present,
         skip_hidden=bool(container is not None and container.is_dir()), failed=failed,
         done_record=read_done_record(out_dir, well))
+    return cov if archive_expected else replace(cov, archive_expected=False)
+
 
 def scan_run(
     *, in_containers, output_dir, schema, sep: str, csv_prefix: str,
@@ -613,6 +620,7 @@ def scan_run(
     failed_map = {str(k): tuple(v or ()) for k, v in dict(failed_by_well or {}).items()}
 
     wells = sorted(set(in_map) | wells_with_output(out_dir, csv_prefix))
+    archive_expected = not outputs_none(out_dir)
     records: dict[str, dict] = {}
     partial_scan = False
     # Counted, not just flagged. ``totals["wells"]`` is ``len(records)``, so an
@@ -628,7 +636,7 @@ def scan_run(
             recorded_container = in_map.get(well)
             cov = _scan_well_coverage(
                 well, container, out_dir, csv_prefix, schema, sep, fov_field_present,
-                failed_map.get(well, ()))
+                failed_map.get(well, ()), archive_expected)
             if recorded_container is not None and cov.intent == 0:
                 # The run named a container for this well and nothing could be
                 # read from it. That is not "nothing was asked for" — it is a
@@ -677,7 +685,7 @@ def well_record(cov: WellCoverage, *, max_missing: int = MAX_MISSING_PER_WELL) -
     state = health(
         missing=cov.missing, csv_state=cov.csv_state,
         has_in_container=cov.has_in_container, has_out_zip=cov.has_out_zip,
-        has_out_folder=cov.has_out_folder)
+        has_out_folder=cov.has_out_folder, archive_expected=cov.archive_expected)
     return {
         "intent": cov.intent,
         "covered_csv": cov.covered_csv,
@@ -688,6 +696,8 @@ def well_record(cov: WellCoverage, *, max_missing: int = MAX_MISSING_PER_WELL) -
         "has_in": cov.has_in_container,
         "has_out_zip": cov.has_out_zip,
         "has_out_folder": cov.has_out_folder,
+        # Only written for a well of a run that writes no archive: absent says an archive was expected.
+        **({} if cov.archive_expected else {"archive_expected": False}),
         "failed": list(cov.failed),
         # Covered groups that were processed to the end and held no cells: in `covered_any`, in no CSV row.
         "no_cells": cov.no_cells,

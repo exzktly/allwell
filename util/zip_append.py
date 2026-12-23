@@ -81,6 +81,8 @@ from pathlib import Path
 from util.aw_safe import swallow
 from util.zip_write import fsync_path
 from util.bounded_run import run_bounded
+from util.process_identity import pid_alive as _pid_alive
+from util.process_identity import process_started as _process_started
 
 __all__ = [
     "JOURNAL_SUFFIX",
@@ -279,34 +281,6 @@ def _machine_id() -> str | None:
         except OSError:
             return None
     return None
-
-
-def _process_started(pid: int) -> str | None:
-    """When process *pid* started, as an opaque token, or ``None`` when unknown.
-
-    Recorded beside the pid so that a pid the system has since given to another
-    process is recognised as a dead run rather than a live one.
-    """
-    if sys.platform.startswith("linux"):
-        try:
-            stat = Path(f"/proc/{pid}/stat").read_text()
-        except OSError:
-            return None
-        fields = stat.rsplit(")", 1)[-1].split()
-        return f"linux:{fields[19]}" if len(fields) > 19 else None
-    if os.name == "nt":  # pragma: no cover - Windows: no start time, liveness only
-        return None
-    # ``ps`` prints the start time in the caller's timezone and locale, so two
-    # windows (or one window either side of a timezone change) read different
-    # text for the same process. Fixed here, the token is the same everywhere.
-    env = {"PATH": os.environ.get("PATH", "/bin:/usr/bin"), "LC_ALL": "C", "TZ": "UTC0"}
-    try:
-        out = run_bounded(["ps", "-o", "lstart=", "-p", str(pid)], env=env,
-                             capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return f"ps-utc:{out}" if out else None
 
 
 def _identity() -> dict:
@@ -747,33 +721,6 @@ class Recovery:
 
     lines: list[str] = field(default_factory=list)
     blocked: str = ""
-
-
-def _pid_alive(pid: int) -> bool:
-    """Whether process *pid* exists on this host. Unknown → ``True`` (never undo a live run)."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":  # pragma: no cover - exercised on Windows only
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return kernel32.GetLastError() == 5             # ERROR_ACCESS_DENIED: it exists
-        try:
-            code = ctypes.c_ulong()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return True
-            return code.value == 259                        # STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
 
 
 def _same_computer(header: dict) -> bool:

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import json
 import os
 import signal
@@ -27,10 +26,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent import protocol
-from agent.protocol import FAILED, METHODS, PROTOCOL_VERSION, REFUSED, Refused
+from agent.protocol import ABOUT_THE_OPEN_DATASET, FAILED, PROTOCOL_VERSION, REFUSED, Refused
 
-#: Seconds each request may take. Opening reads every CSV of the plate, from a network drive as often as not.
-LIMITS_S = {"open_dataset": 600.0, "validate_dataset": 300.0, "shutdown": 5.0}
+#: Seconds each request may take. Opening reads every CSV of the plate, from a network drive as often as not. Planning a
+#: conversion reads the directory of every CZI file, which for hundreds of them on a network drive has taken an hour, and
+#: what was read is remembered only once all of it was: stopped short, the next try would start from nothing.
+LIMITS_S = {"open_dataset": 600.0, "validate_dataset": 300.0, "plan_conversion": 5400.0, "start_conversion": 5400.0,
+            "shutdown": 5.0}
 DEFAULT_LIMIT_S = 120.0
 #: The worker says hello before it imports Qt, so this is a slow disk's allowance and not the app's start.
 HELLO_LIMIT_S = 30.0
@@ -71,11 +73,6 @@ class Answer:
 
 def worker_command(app_python: str) -> list[str]:
     return [app_python, str(REPO / "allwell_agent.py")]
-
-
-def needs_dataset(method: str) -> bool:
-    """Whether *method* asks about the open dataset, rather than about a folder it names."""
-    return "path" not in {f.name for f in dataclasses.fields(METHODS[method])}
 
 
 class Supervisor:
@@ -202,7 +199,7 @@ class Supervisor:
             if self._lost_because:
                 notices.append(f"All-Well was started again, because it {self._lost_because}.")
                 self._lost_because = None
-        if self._to_reopen is None or not needs_dataset(method):
+        if self._to_reopen is None or method not in ABOUT_THE_OPEN_DATASET:
             return
         path, self._to_reopen = self._to_reopen, None
         try:

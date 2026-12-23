@@ -1826,6 +1826,9 @@ allwell/
 ├── agent/                       ← All-Well for an AI agent. protocol.py: the line-by-line JSON contract between
 │                                  the MCP server and the headless worker, standard library only because the two
 │                                  run in different environments; every param is checked, an unknown key refused
+│   ├── jobs.py                 ← long work as a process of its own that outlives the worker: start, status, stop,
+│   │                              all of it files in one folder (§6c, *Jobs*)
+│   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision (§6c)
 ├── analyze/                     ← Analyze pane: the form, the run controls, the live log.
@@ -1952,7 +1955,8 @@ allwell/
 │   ├── ome_import/             ← Convert OME-TIFF (de-interleave a packed OME-TIFF → dataset folder)
 │   ├── czi_import/             ← Convert CZI (a Zeiss .czi plate scan, or a folder of
 │   │                              per-scene ones → dataset folder; wells read from the
-│   │                              files' scene names, grid as fallback)
+│   │                              files' scene names, grid as fallback). agent_conversion.py: the same
+│   │                              conversion planned and started by an AI agent (§6c)
 │   └── nd2_import/             ← Convert ND2 (a Nikon .nd2 plate scan → dataset
 │                                  folder; wells read from the stage positions' own
 │                                  names, grid as fallback). Always one file — Nikon
@@ -2188,6 +2192,8 @@ allwell/
 │   │                              once: `ordinal` (2nd), `planes_phrase` (11 Z-planes, 3 to 5
 │   │                              Z-planes), `plane_list` / `planes_range` (planes 3 to 9),
 │   │                              `lower_first`; numbers in, text out, standard library only
+│   ├── process_identity.py     ← whether a recorded process is still the one running: its id and its start
+│   │                              time, for the append journal and the agent's jobs
 │   ├── zip_append.py           ← AppendRun: append to an existing well archive in
 │   │                              place under a journal, and recover(): undo what a
 │   │                              crash left (Concatenate, the Analyze runner, Review)
@@ -5072,7 +5078,8 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
 - **The table.** `METHODS_HERE` maps each method to a function of `(worker, params)` or to the name of an `agent.*`
   service. `available_methods` drops the services this build's feature registry lacks, which is what `hello` lists; the
   registry needs no Qt, so `hello` comes before the app exists and `ReviewApp` is built by the first request that needs
-  it. A question about the open dataset is therefore one module in `review/features/agent/`, one service on the `Agent`
+  it. The methods that name no service (planning and starting a conversion, jobs) never touch `Worker.app`, so no window
+  is built and no Qt loaded for them. A question about the open dataset is therefore one module in `review/features/agent/`, one service on the `Agent`
   descriptor and one line here. `Refused` is the caller's to fix and becomes `refused`; anything else becomes `failed`
   with the exception's type and message, its traceback goes to standard error, and the worker goes on.
 - **The streams.** `claim_streams` keeps the real input and output for the protocol before the app is imported, points
@@ -5097,7 +5104,9 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
 - **Its own state folder.** `use_own_state_folder` moves the process to `agent/` inside the app's folder
   (`util/state_dir.py`), starting from a copy of the person's `settings.ini`. Sharing the folder would truncate the boot
   log of a window that is open and put each dataset an agent opens into the person's recent list. The row cache of a
-  dataset whose folder cannot be written is kept there too, where the storage button does not look.
+  dataset whose folder cannot be written is kept there too, where the storage button does not look, and so are the
+  agent's jobs (`jobs/`) and conversion plans (`plans/`). `main` does this before the first request, and sets
+  `ALLWELL_DESKTOP`, so that the CZI scan cache goes there as well and not where a remote host keeps its own.
 
 `agent.describe` (`review/features/agent/describe.py`) answers `open_dataset` and `describe_dataset` from the loaded
 state: wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
@@ -27088,8 +27097,9 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 `python -m agent.mcp_server --app-python <All-Well's python> --allow <folder> [--allow …] [--log-dir <folder>]`, run from
 the repository root or with it on `PYTHONPATH`. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
-own environment. Every tool is read-only: no file of a dataset is changed, though loading one adds the `.aw_parquet`
-cache the app adds.
+own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
+`.aw_parquet` cache the app adds. `start_conversion` writes, after the person's approval, and is marked destructive;
+`stop_job` is marked as neither read-only nor destructive.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
   offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
@@ -27097,7 +27107,18 @@ cache the app adds.
   code 2.
 - **Allowed folders (`paths.py`).** The path a tool is given is resolved, links included, and must lie in an allowed
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
-  exists. Links *inside* a dataset are followed by the worker and are not checked.
+  exists. Links *inside* a dataset are followed by the worker and are not checked. `Allowed.check_new` is the same check
+  for a folder that need not exist yet: a link on the way is followed even when it leads to nothing. A conversion's
+  destination is checked with it, and so is the `in` folder inside, where the images go. A job whose folder lies outside
+  is not answered for: the state folder is shared by every server the person runs.
+- **Approval (`ask_the_person`).** `start_conversion` has a parameter the SDK fills in with `Resolve`, which appears in no
+  schema. Its function asks the worker for an unapproved start, which makes every check and answers with the plan, writes
+  the question from that plan (`approval_question`) and returns it as an `Elicit`. The tool goes on only if the person
+  accepted *and* ticked `convert`. A client that declares no form elicitation is refused before that, with what to do
+  instead. The protocol's `StartConversion.approved` is offered by no tool, so an agent has no argument that claims
+  approval. On a 2026-07-28 connection the function runs again with the answer, which is matched to a digest of the
+  question, so the question holds nothing that changes by itself, such as free space. Characters that cannot be printed
+  are replaced in it, because a line break in a folder's name could otherwise write a line of the question.
 - **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model.
@@ -27111,24 +27132,80 @@ cache the app adds.
 
 | What happens | How it ends |
 |---|---|
-| A request passes its limit (`LIMITS_S`; opening gets the longest) | The worker is killed and the request reported |
+| A request passes its limit (`LIMITS_S`; planning or starting a conversion gets the longest, because the first look at a plate of CZI files on a network drive can take an hour and is remembered only when complete; then opening) | The worker is killed and the request reported |
 | The worker exits during a request | Reported within about a second, even if something it started still holds the pipe |
 | A line that is not JSON, a reply with another request's id, a reply of neither shape | The worker is killed and the request reported: nothing later on that pipe can be matched to a question |
 | The worker is found gone between requests | A new one is started and the request is answered |
 | The caller cancels | The request keeps its turn until its reply is read and dropped, so the next caller waits and gets its own answer. A cancelled `open_dataset` still takes effect, and the next answer says so |
 | The server closes | An idle worker is asked to leave and given 1.5 s; one in a request is killed. On `SIGTERM`, `SIGINT` and `SIGHUP` it is killed from the handler, because unwinding would wait for the thread reading standard input |
 
-After a restart, the last dataset is reopened by the first request that asks about the open dataset (`needs_dataset`: its
-params name no `path`), not by one about a folder. If that fails, the request is refused, no dataset is open, and it is
+After a restart, the last dataset is reopened by the first request that asks about the open dataset (`agent.protocol.ABOUT_THE_OPEN_DATASET`,
+which a test holds equal to the methods a service answers), not by one about a folder or a job. If that fails, the request is refused, no dataset is open, and it is
 not tried again. An `open_dataset` that fails leaves nothing to go back to, so a caller who asked for another plate is
 never answered from the one before. Whatever changed is a notice on the next answer or error, and one whose caller had
 gone is kept for the next.
 
 The worker leads its own process group on POSIX, so what it started is killed with it. If the server itself is killed
-with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done.
+with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done. A job is outside that
+group on purpose.
+
+### Jobs (`agent/jobs.py`, `agent/job_process.py`)
+
+Work that takes minutes or hours is a **job**: a process in a session of its own, so that it survives the worker that
+began it. `jobs.start` writes `job.json` and launches `python -m agent.job_process <folder>`; `job_process.KINDS` maps the
+job's kind to the function that does it, which takes the job's instructions and a `Job` to report through. `job_status`
+and `stop_job` serve every kind and know nothing about any of them.
+
+Everything known about a job is a file in `agent/jobs/<job id>/` of the app's state folder: `job.json` (what was asked),
+`process.json` (the process's id and start time), `progress.json`, `log.txt` (all it printed), `stop` (present once
+somebody asked), `result.json` (how it ended). The state is worked out from them each time and never stored:
+
+| State | When |
+|---|---|
+| `starting` | `process.json` is not there yet, for up to `START_LIMIT_S` |
+| `running`, `stopping` | the process is there; `stopping` once `stop` exists |
+| `done`, `failed`, `stopped` | as `result.json` says; `done` has `result`, `failed` has `error` |
+| `died` | no result, and the process is gone: killed, crashed, or the computer restarted |
+
+A process is "there" when its id is in use, by the process that started when the record says, and it is not a zombie
+(`util.process_identity.still_running`): a number the system has given to another program is neither the job nor killed.
+The process is looked for before the result is read, since a job that ends between the two would otherwise read as
+`died`. `failed`, `stopped` and `died` carry `what_next`.
+
+One job at a time may write in a folder, above it or below it; a second is refused, naming the first. `stop_job` writes
+`stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
+ended jobs are kept.
+
+### Converting CZI files (`datasets/czi_import/agent_conversion.py`)
+
+`plan_conversion` and `start_conversion` are the Convert CZI page's own planning and executor (`czi_import_compute`,
+`apply.convert_with_result`) without the page. The module is in that package because it is that tool's half of the agent,
+as `review/features/agent/` is Review's.
+
+- **Asked, not guessed.** Where the page starts from a value a person can see and correct, the plan answers with
+  `needs_an_answer`: the settings that would answer it, and a question. It does so for wells the files do not name and
+  for how a grid was walked, for a Z stack nobody chose for, for one file with other CZI files beside it, and for files
+  that disagree. While anything is open there is no `plan_id`, and what would be written is not stated.
+- **The plan's id** is a digest of the resolved settings, the destination, every source file's path, size and
+  modification time, and the converted wells that would be written over. `start_conversion` works all of it out again and
+  refuses an id that differs, naming what changed from the record kept in `agent/plans/`. The job does so once more
+  before it writes.
+- **Raw files are never written** (`_keep_off_the_raw_files`). A destination that is a source file, lies inside one, or is
+  a folder holding any is refused by device and inode, so a link, a second mount or another spelling does not hide it.
+  Its `in` folder is judged the same way, and for one chosen file every CZI file beside it is protected. A new folder
+  beside the source files is allowed, as on the page. A folder that holds other archives is refused by the page's own
+  `destination_problem`.
+- **What is there already.** An interrupted conversion with the same settings is resumed, and its whole wells are listed
+  as kept. A finished one is topped up, and wells it holds that were asked for again are listed as replaced, in the answer
+  and in the question the person is asked.
+- **The result** is the executor's summary, the folder to analyse, the channel tokens, and `shortfall`: `null` when the
+  dataset is whole, else what is missing, unreadable or short, wells converted earlier included.
+- **The size** counts the pixels as stored, uncompressed, with each channel's own kept planes.
 
 **Tests.** `tests/_fake_agent_worker.py` is a real process speaking the protocol and misbehaving on request.
-`test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane. `test_agent_mcp_server.py` (the tools
+`test_agent_supervisor.py` and `test_agent_server_config.py` run in the fast lane, and so do `test_agent_jobs.py` (real job
+processes, killed, stopped and left behind) and `test_agent_conversion.py`, whose first two tests drive the real worker
+and kill its process group in the middle of a conversion. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment and in CI. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 

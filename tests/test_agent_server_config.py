@@ -70,6 +70,31 @@ def test_a_relative_path_is_refused_even_from_inside(plates, monkeypatch):
         allowed_of(plates).check("plate")
 
 
+# ── somewhere to write ──────────────────────────────────────────────────────
+
+def test_a_folder_that_does_not_exist_yet_is_answered_where_it_would_be(plates):
+    allowed = allowed_of(plates)
+    root = plates.resolve()
+    (plates / "two" / "real").mkdir()
+    (plates / "one" / "into-two").symlink_to(plates / "two" / "real")
+    assert allowed.check_new(f"{plates}/one/new/plate") == str(root / "one/new/plate")
+    assert allowed.check_new(f"{plates}/one/into-two/plate") == str(root / "two/real/plate")
+    with pytest.raises(Refused, match="does not exist"):
+        allowed.check(f"{plates}/one/new/plate")
+
+
+def test_a_link_does_not_lead_a_new_folder_outside(plates, tmp_path):
+    outside = tmp_path / "outside"
+    (outside / "sub").mkdir(parents=True)
+    (plates / "one" / "out").symlink_to(outside / "sub")
+    (plates / "one" / "to-nothing").symlink_to(outside / "not-there-yet")
+    for given in ("out/plate", "out", "to-nothing", "to-nothing/plate", "out/../plate", "../elsewhere", "new/../../x"):
+        with pytest.raises(Refused, match="is outside the folders this server may use"):
+            allowed_of(plates).check_new(f"{plates}/one/{given}")
+    with pytest.raises(Refused, match="not an absolute path"):
+        allowed_of(plates).check_new("plate")
+
+
 # ── the flags ───────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("allow, said", [
@@ -168,6 +193,8 @@ def test_the_flags_are_answered_in_an_environment_with_nothing_installed():
                          env={**os.environ, "COLUMNS": "200"})
     assert ran.returncode == 0, ran.stderr
     assert "--app-python" in ran.stdout and "--allow" in ran.stdout
+    assert "writes there only what you approve" in " ".join(ran.stdout.split())
+    assert "changes none of their files" not in ran.stdout
 
 
 def test_the_environment_the_server_needs_is_pinned():

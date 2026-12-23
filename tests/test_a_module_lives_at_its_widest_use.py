@@ -55,6 +55,11 @@ PANE_ENTRY_POINTS = {
 #: root package that reaches back down into a pane is worse than the misplacement
 #: it was meant to fix.
 ALLOWED: dict[str, str] = {
+    "datasets/czi_import/agent_conversion.py":
+        "The CZI converter's half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
+        "calls it to plan and start a conversion and `agent/job_process.py` to run one. It is made of the converter's "
+        "own planning, executor and markers, so in `agent/` it would reach into this pane for nine of its imports, "
+        "and removing the tool would leave it behind.",
     "review/features/view_3d/_gl_probe.py":
         "The 3-D view's graphics check, run as a child process. A frozen app has no Python to run it with, so "
         "`all_well_launcher.py` dispatches `--run-gl-probe` to it, importing it only on that flag. It imports nothing "

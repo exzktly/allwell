@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from agent.mcp_server import supervisor
-from agent.mcp_server.supervisor import DEFAULT_LIMIT_S, LIMITS_S, Supervisor, WorkerError, needs_dataset
+from agent.mcp_server.supervisor import DEFAULT_LIMIT_S, LIMITS_S, Supervisor, WorkerError
 from agent.protocol import METHODS, Refused
 from tests._agent_processes import alive, gone
 
@@ -172,8 +172,12 @@ def test_a_request_past_its_limit_ends_the_worker(tmp_path):
     run(tmp_path, scenario, limits={**dict.fromkeys(METHODS, 20.0), "draw_plot": 1.0})
 
 
-def test_every_method_has_a_limit_and_opening_has_the_longest():
-    assert LIMITS_S["open_dataset"] == max([DEFAULT_LIMIT_S, *LIMITS_S.values()])
+def test_opening_has_the_longest_limit_but_for_reading_a_plate_of_czi_files():
+    """Those two read every source file's directory, and keep nothing of it when they are stopped short."""
+    reads_every_file = {"plan_conversion", "start_conversion"}
+    rest = {m: s for m, s in LIMITS_S.items() if m not in reads_every_file}
+    assert LIMITS_S["open_dataset"] == max([DEFAULT_LIMIT_S, *rest.values()])
+    assert all(LIMITS_S[m] >= 3600 for m in reads_every_file)
     assert set(LIMITS_S) <= set(METHODS)
 
 
@@ -322,6 +326,8 @@ def test_the_dataset_comes_back_only_for_a_request_about_it(tmp_path):
         await rig.draw("die")
         checked = await rig.worker.call("validate_dataset", {"path": "/data/other"})
         assert checked.result["open"] is None and len(checked.notices) == 1
+        job = await rig.worker.call("job_status", {"job_id": "/data/out"})
+        assert job.result["open"] is None and job.notices == [], "a job needs no dataset"
         described = await rig.worker.call("describe_dataset", {})
         assert described.result["open"] == "/data/plate-b"
         assert described.notices == ["/data/plate-b was reopened after that restart."]
@@ -360,11 +366,6 @@ def test_a_dataset_that_failed_to_open_leaves_none_to_go_back_to(tmp_path):
         assert (await rig.worker.call("describe_dataset", {})).result["open"] is None
 
     run(tmp_path, scenario)
-
-
-def test_which_methods_ask_about_the_open_dataset():
-    assert {m for m in METHODS if m != "shutdown" and needs_dataset(m)} == {
-        "describe_dataset", "draw_plot", "compare_groups", "field_image"}
 
 
 # ── closing ─────────────────────────────────────────────────────────────────

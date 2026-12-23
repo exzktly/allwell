@@ -128,6 +128,73 @@ class FieldImage:
 
 
 @dataclass(frozen=True)
+class ConversionSettings:
+    """How CZI files become a dataset, by the names ``datasets.czi_import``'s ``ConversionParams`` uses.
+
+    ``None`` is "nobody has said". Where the app's form starts from a value a person can see and correct, here it is a
+    question back (``needs_an_answer``), because an agent would otherwise carry the starting value through unseen.
+    """
+
+    #: Where each image's well comes from: the files' own scene names, or the order they were taken in over a grid.
+    well_source: Literal["file", "grid"] = "file"
+    grid_rows: int | None = None
+    grid_cols: int | None = None
+    origin: str | None = None
+    direction: Literal["row", "col"] | None = None
+    serpentine: bool | None = None
+    fovs_per_well: int | None = None
+    timepoint_stride: int = 1
+    timepoint_subset: list[str] = field(default_factory=list)
+    z_import: Literal["kept", "max_projection"] | None = None
+    z_plane_stride: int = 1
+    z_plane_indices: list[int] = field(default_factory=list)
+    experiment: str = ""
+    well_subset: list[str] = field(default_factory=list)
+    workers: int = 0
+    use_folder: bool | None = None
+
+
+@dataclass(frozen=True)
+class PlanConversion:
+    """What converting *source*, a folder of CZI files or one file, into *destination* would do. Writes neither."""
+
+    source: str
+    destination: str
+    settings: ConversionSettings = field(default_factory=ConversionSettings)
+
+
+@dataclass(frozen=True)
+class StartConversion:
+    """The plan's own inputs and the ``plan_id`` it answered with.
+
+    ``approved`` is the MCP server's word that the person was shown this plan and said yes. Without it the worker makes
+    every check, answers with the plan and starts nothing, which is how the server learns what to show. No tool offers
+    it, so an agent cannot set it.
+    """
+
+    source: str
+    destination: str
+    plan_id: str
+    settings: ConversionSettings = field(default_factory=ConversionSettings)
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class JobStatus:
+    """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``)."""
+
+    job_id: str
+
+
+@dataclass(frozen=True)
+class StopJob:
+    """``force`` ends a job that was asked to stop and did not."""
+
+    job_id: str
+    force: bool = False
+
+
+@dataclass(frozen=True)
 class Shutdown:
     pass
 
@@ -142,8 +209,17 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
+    "plan_conversion": PlanConversion,
+    "start_conversion": StartConversion,
+    "job_status": JobStatus,
+    "stop_job": StopJob,
     "shutdown": Shutdown,
 }
+
+#: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
+#: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
+#: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
+ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "compare_groups", "field_image"})
 
 
 @dataclass(frozen=True)

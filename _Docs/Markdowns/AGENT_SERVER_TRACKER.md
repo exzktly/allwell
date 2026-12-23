@@ -24,12 +24,12 @@ as its code. Section 4 specifies each row under the same id.
 | AG7 | A dataset open in the app at the same time | AG1 | todo | |
 | AG8 | The whole path end to end: a real client, the real server, the real worker | AG1, AG3, AG4 | todo | |
 | AG9 | Agent evaluation: questions with known answers, traps included | AG8, AG2, AG5 | todo | |
-| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG2, AG8 | todo | rulings R4, R5 |
+| AG10 | Start, follow and stop a pipeline run, each start approved by the person | AG2, AG8 | doing | rulings R4, R5 |
 | AG11 | Save groups and plots into the dataset | AG7, AG8 | todo | ruling R6 |
 | AG12 | The frozen app's worker (`--run-agent-worker`) and an MCPB bundle for Claude Desktop | AG8 | todo | |
 | AG14 | Nanowell figures and tests, under the default subset | AG4, AG5 | todo | ruling R7 |
 | AG15 | The nanowell default built into the app, not only the agent | – | done | `tests/test_nanowell_default_subset.py`; mutations red: ring 22, 5 cells, the default for every saved block, a dead menu entry. Batch Export names a well the Subset empties: `test_a_well_the_subset_empties_is_a_row_of_the_csv` |
-| AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | doing | target workflow, step 1 |
+| AG16 | Convert a set of CZI files into a dataset, after showing the plan | AG1 | done | `tests/test_agent_jobs.py`, `test_agent_conversion.py`, `test_agent_mcp_server.py`; jobs in `agent/jobs.py` are what AG10 starts; `python -m agent.job_process` needs its own dispatch in the frozen build (AG13) |
 | AG17 | Propose a run's settings from the converted dataset and what the person said (plate type, format, channel roles) | AG2, AG16 | todo | target workflow, step 2 |
 | AG18 | Read a plate map file into labels, sample variables and replicate groups | none to read it; AG11 to save what it says | doing | target workflow, step 4; the app has no plate map file reader |
 | AG19 | Save an agent's figures to Saved Plots and write the PDF report | AG11, AG14 | todo | target workflow, step 6; `saved_plots.report_pdf` |

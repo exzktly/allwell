@@ -106,6 +106,12 @@ def main() -> None:
             opened = request.params.path
         answered += 1
         result = {"open": opened, "answered": answered, "undefined": None}
+        if request.method == "start_conversion" and not request.params.approved:
+            result = json.loads(Path(__file__).with_name("_agent_plan.json").read_text(encoding="utf-8"))
+            result["source"]["path"], result["destination"]["path"] = request.params.source, request.params.destination
+        if request.method in ("job_status", "stop_job"):
+            # The id of a job is the folder it writes in, so that a test can place it.
+            result["folder"] = request.params.job_id
         if request.method in ("draw_plot", "field_image") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
         say(protocol.encode_result(request.id, result))

@@ -8,7 +8,8 @@ until the input ends or it is asked to shut down. A person's MCP configuration n
 the Review pane, which nothing inside ``review/`` may do.
 
 **Adding a method** is one line in :data:`METHODS_HERE`. A question about the open dataset names its ``agent.*`` service
-(``features/registry.py``); anything else is a function here. A service this build does not have is left out of ``hello``
+(``features/registry.py``); anything else is a function here. One that needs no dataset never touches ``Worker.app``, so
+the window is not built for it. A service this build does not have is left out of ``hello``
 and refused by name.
 
 **Standard output belongs to the protocol.** :func:`claim_streams` runs before the app is imported: it keeps the real
@@ -18,6 +19,9 @@ reply. Standard input is kept the same way, so a program the app starts cannot s
 **The dataset is not changed.** A write suspension over it (``allwell_report.suspended_roots``) is held from before the
 load until another dataset is open. ``WritesSuspended`` meets every save of analysis state; only the ``.aw_parquet``
 read cache is added.
+
+**Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
+files is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.
 
 **The person's running app is not disturbed.** The worker keeps its own state folder inside the app's
 (:func:`use_own_state_folder`): sharing it would truncate the boot log of a window that is open, and would put every
@@ -73,7 +77,7 @@ def use_own_state_folder() -> None:
     import shutil
 
     from util.aw_safe import swallow
-    from util.state_dir import SETTINGS_NAME, STATE_DIR_ENV, gui_state_dir
+    from util.state_dir import DESKTOP_ENV, SETTINGS_NAME, STATE_DIR_ENV, gui_state_dir
 
     shared = gui_state_dir()
     own = shared / STATE_SUBDIR
@@ -82,6 +86,8 @@ def use_own_state_folder() -> None:
         with swallow("copying the app's settings for the agent worker"):
             shutil.copyfile(shared / SETTINGS_NAME, own / SETTINGS_NAME)
     os.environ[STATE_DIR_ENV] = str(own)
+    # This is a person's computer and not a remote host, so the pipeline's caches belong in that folder too.
+    os.environ[DESKTOP_ENV] = "1"
 
 
 def _dialog(title: object, text: object) -> DialogRefused:
@@ -123,7 +129,6 @@ def refuse_dialogs() -> None:
 def build_app():
     """The Review pane, offscreen, drawing with the fonts, sizes and palette the desktop app draws with."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    use_own_state_folder()
     from startup import mpl_bootstrap, mpl_rc
 
     mpl_bootstrap.configure()
@@ -225,6 +230,30 @@ def _refuse(message: str) -> None:
     raise Refused(message)
 
 
+def _plan_conversion(_worker: Worker, params) -> dict:
+    from datasets.czi_import.agent_conversion import plan
+
+    return plan(params)
+
+
+def _start_conversion(_worker: Worker, params) -> dict:
+    from datasets.czi_import.agent_conversion import start
+
+    return start(params)
+
+
+def _job_status(_worker: Worker, params) -> dict:
+    from agent import jobs
+
+    return jobs.status(params.job_id)
+
+
+def _stop_job(_worker: Worker, params) -> dict:
+    from agent import jobs
+
+    return jobs.stop(params.job_id, params.force)
+
+
 #: Every method this worker answers: a function of ``(worker, params)``, or the service that answers for the open dataset.
 METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
@@ -232,6 +261,10 @@ METHODS_HERE: dict[str, Callable | str] = {
     "draw_plot": "agent.draw_plot",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
+    "plan_conversion": _plan_conversion,
+    "start_conversion": _start_conversion,
+    "job_status": _job_status,
+    "stop_job": _stop_job,
     "shutdown": Worker.shutdown,
 }
 
@@ -283,6 +316,7 @@ def serve(requests, replies, worker: Worker) -> None:
 
 def main() -> int:
     requests, replies = claim_streams()
+    use_own_state_folder()
     try:
         serve(requests, replies, Worker())
     except BrokenPipeError:

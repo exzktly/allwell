@@ -64,23 +64,23 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "where a program is on this computer.",
         "loctrack_path"),
     "datasets.concatenate.controls": (
-        "joins two datasets in time, which no request does.",
+        "joins two datasets in time: plan_concatenate has fields of its own for it.",
         "concat_dataset1 concat_dataset2 concat_destination concat_gap"),
     "datasets.import_loose.controls": (
-        "groups loose image files into wells, which no request does.",
+        "groups loose image files into wells: plan_conversion has fields of its own for it.",
         "loose_destination loose_in_place loose_source"),
     "datasets.job_queue.controls": (
         "a filter of the runs list, and whether the window opens a result.",
         "recipe_open_result runs_recipe_filter"),
     "datasets.merge_plates.controls": (
-        "merges two plates, which no request does.",
+        "merges two plates: plan_merge_plates has fields of its own for it.",
         "merge_dataset1 merge_dataset2 merge_destination merge_remap merge_remap_origin"),
     "datasets.ome_import.controls": (
-        "converts OME files, which no request does.",
+        "converts OME files: plan_conversion has fields of its own for it.",
         "ome_cols ome_destination ome_direction ome_flip_x ome_flip_y ome_fovs ome_frame_order ome_origin "
         "ome_rows ome_snake ome_source ome_stride ome_workers ome_z_import ome_z_stride"),
     "datasets.subset.controls": (
-        "copies part of a dataset, which no request does.",
+        "copies part of a dataset: plan_subset has fields of its own for it.",
         "subset_destination subset_in_place subset_schema subset_separator subset_source"),
     "datasets.validate.controls": (
         "the folder to check, which validate_dataset takes itself.",
@@ -89,7 +89,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "starts runs by itself as files arrive; an agent starts one with the person's approval.",
         "watch_folder watch_give_up_hours watch_quiet_minutes watch_require_change"),
     "review.core.z_bar_view": (
-        "which plane an image page shows; no request shows images.",
+        "which plane an image page shows; field_image takes one itself.",
         "z_bar_show"),
     "review.features.batch_export.controls": (
         "Batch Export writes files for many figures at once; draw_plot and save_plot make one.",

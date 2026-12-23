@@ -344,6 +344,44 @@ def needs(unit, params) -> str:
             else "the regression could not be fitted.")
 
 
+def _no_spread(unit) -> bool:
+    """Whether the regression had no control nanowell past the cutoff to estimate the spread between wells from."""
+    kt, _nt, kc, _nc = counts_of(unit)
+    return unit.primary.method == BB_LABEL and math.isfinite(unit.primary.p) and kc == 0 and kt > 0
+
+
+def _few_wells(unit) -> bool:
+    """Whether the regression's p rests on so few wells that it tends to come out too small, though it had a spread to
+    estimate."""
+    return (unit.primary.method == BB_LABEL and math.isfinite(unit.primary.p) and not _no_spread(unit)
+            and len(unit.controls) + len(unit.treated) <= SMALL_SAMPLE_WELLS)
+
+
+def _least_on_wells(unit) -> str:
+    """``p ≥ …``, the lowest these wells allow when only wells are relabeled, or ``""`` when that is not known. It is the
+    labelings', the same for either supporting test: whichever ran says it."""
+    perm = next((q for q in (unit.hc_perm, unit.a2_perm) if q is not None and math.isfinite(q.min_p)), None)
+    return f"p ≥ {_num(perm.min_p)}" if perm is not None and perm.exhaustive else ""
+
+
+def independence_note(unit, *, short: bool = False) -> str:
+    """What stands beside the exceedance test's p wherever the figure prints it, when that p treats nanowells as
+    independent: with no spread between wells to estimate, or with few wells and a spread estimated at zero. ``""``
+    otherwise. :func:`caveats` says why. *short* is for over a group on a shared panel."""
+    perm = unit.primary.perm
+    if _no_spread(unit):
+        does, on_wells = "overstates", _least_on_wells(unit)
+    elif _few_wells(unit) and unit.primary.rho_zero:
+        does = "tends to overstate"
+        on_wells = f"p = {_num(perm.p)}" if perm is not None and math.isfinite(perm.p) else ""
+    else:
+        return ""
+    if short:
+        return ", as if nanowells were independent" + (f" (wells alone: {on_wells})" if on_wells else "")
+    return (f", which treats nanowells as independent and {does} the evidence"
+            + (f" (on wells alone, {on_wells})" if on_wells else ""))
+
+
 def deciding_line(unit, n_units: int, params) -> str:
     """The exceedance test's result: its p (and q when several groups were tested), or why it has none."""
     kt, _nt, kc, _nc = counts_of(unit)
@@ -359,7 +397,7 @@ def deciding_line(unit, n_units: int, params) -> str:
     n = unit.family_n or n_units                    # within its donor when the groups are split by donor
     family = f" for {unit.family}" if unit.family else ""
     corrected = f" (q = {_num(q)} across the {n} groups tested{family})" if n > 1 else ""
-    return f"Deciding: {NAME_A.lower()} p = {_num(a.p)}{corrected}."
+    return f"Deciding: {NAME_A.lower()} p = {_num(a.p)}{corrected}{independence_note(unit)}."
 
 
 def _support_part(name: str, perm, undefined: str) -> str:
@@ -392,7 +430,6 @@ def caveats(unit, params, value_label: str = "") -> list[str]:
     out = unscored_wells(unit)
     if not unit.group_allowed:
         return out
-    kt, _nt, kc, _nc = counts_of(unit)
     # Each supporting test's floor is its own permutation's: Higher Criticism undefined for every labeling (too few
     # nanowells a well) leaves the shape test's floor standing, and its caveat with it.
     floored = [(name, perm) for name, perm in ((NAME_B, unit.hc_perm), ("the shape test", unit.a2_perm))
@@ -405,14 +442,12 @@ def caveats(unit, params, value_label: str = "") -> list[str]:
         name, perm = floored[0]
         out.append(f"{wells}, {name} cannot go below p = {_num(perm.min_p)}, so it can neither confirm nor rule out "
                    "anything here.")
-    # The floor on wells alone is the labelings', the same for either test: whichever ran says it.
-    perm = next((q for q in (unit.hc_perm, unit.a2_perm) if q is not None and math.isfinite(q.min_p)), None)
     a = unit.primary
-    if a.method == BB_LABEL and math.isfinite(a.p) and kc == 0 and kt > 0:
-        exact = (f" (on wells alone, p ≥ {_num(perm.min_p)})" if perm is not None and perm.exhaustive else "")
+    if _no_spread(unit):
+        exact = f" (on wells alone, {_least_on_wells(unit)})" if _least_on_wells(unit) else ""
         out.append("No control nanowell was past the cutoff, so the spread between wells could not be estimated: "
                    f"the {NAME_A.lower()}'s p treats nanowells as independent and overstates the evidence" + exact + ".")
-    elif a.method == BB_LABEL and math.isfinite(a.p) and len(unit.controls) + len(unit.treated) <= SMALL_SAMPLE_WELLS:
+    elif _few_wells(unit):
         zero = ("the spread between wells was estimated at zero, so it treats nanowells as independent, and "
                 if a.rho_zero else "")
         relabel_q = unit.q.get("relabel", math.nan)
@@ -507,12 +542,14 @@ def test_heading(key: str, params) -> str:
 def test_p(unit, key: str, params, n_units: int, *, short: bool = False) -> str:
     """*unit*'s result in the test row *key*, as its heading lists it: ``p = …`` (with q when several groups were
     tested, marked when it is the lowest the wells allow, and naming the wells it was computed from when some had no
-    score — :func:`scored_note`), or why there is none. *short* is the form written over a group on a shared panel,
-    where the room is a group's width: the same numbers, in fewer words."""
+    score — :func:`scored_note` — or what the exceedance test's takes for granted — :func:`independence_note`), or why
+    there is none. *short* is the form written over a group on a shared panel, where the room is a group's width: the same
+    numbers, in fewer words."""
     full = _test_p(unit, key, params, n_units)
     if not short:
         return full
-    full = full.replace(scored_note(unit, key), scored_note(unit, key, short=True)) if scored_note(unit, key) else full
+    note = independence_note if key == "exceedance" else lambda u, **how: scored_note(u, key, **how)
+    full = full.replace(note(unit), note(unit, short=True)) if note(unit) else full
     return (full.replace(" (the lowest possible with these wells)", " (lowest possible)")
             .replace(" (scipy reports no p outside 0.001–0.25)", "").replace(", uncalibrated", ""))
 

@@ -230,6 +230,10 @@ class Worker:
         """Open ``params.path`` in place of whatever is open, and describe it."""
         # Whatever happens from here, the previous dataset is not the answer to a later question.
         self.is_open = False
+        if METHODS_HERE["describe_dataset"] not in available_methods().values():
+            from core.profile import active_profile
+            raise Refused(f"This build of All-Well (\"{active_profile().name}\") cannot open a dataset for an agent: it has "
+                          "only some of the app's features. Install the full app.")
         path = Path(params.path).expanduser().resolve()
         if not path.is_dir():
             raise Refused(f"{path} is not a folder.")

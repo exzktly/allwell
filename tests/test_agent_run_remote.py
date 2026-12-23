@@ -147,10 +147,15 @@ def test_the_worker_finds_the_connections_the_window_saved(tmp_path, monkeypatch
     """It keeps its own state folder, and ``remotes.toml`` lies in the window's."""
     import allwell_agent
     from services.remote_config import default_config_path
+    from util.state_dir import gui_state_dir
 
     monkeypatch.delenv("ALLWELL_REMOTES")
     theirs = default_config_path()
+    # All four are set by the call below. Named here so that they are put back: later tests in this process read them.
     monkeypatch.setenv("ALLWELL_REMOTES", "")
+    monkeypatch.setenv("ALLWELL_STATE_DIR", str(gui_state_dir()))
+    monkeypatch.setenv("ALLWELL_DESKTOP", "")
+    monkeypatch.setenv("ALLWELL_OPEN_DATASETS_DIR", "")
     allwell_agent.use_own_state_folder()
     assert default_config_path() == theirs
 

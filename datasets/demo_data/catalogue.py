@@ -18,12 +18,11 @@ objects per field a run of it found at the first timepoint, measured on the real
 (``tests/test_demo_public.py``):
 
 * **synthetic**: the answers are exact and are the renderer's own (``demo.json``).
-* **CHO**: a whole-volume classical run with a 20 um nucleus diameter (the nuclei are about 130 pixels, 26 um,
-  across) finds 10 and 9 objects against the challenge's 10 and 4 nuclei.  All nine of sequence 02's include the
-  four, matched; the other five touch the edge of the image (four are small fragments, one a nucleus the truth does
-  not annotate), and no setting of the form drops edge objects from a volume run (the run records
-  ``qc_touches_border``).  With a 10 um diameter (the form's default) the counts are 12 and 9.  Tracking is on, with
-  the challenge's 9.5 minute time step.
+* **CHO**: a whole-volume classical run with a 10 um nucleus diameter (the form's default; ruling S11) finds 12 and
+  9 objects at t000 against the challenge's 10 and 4 nuclei, and all 10 and 4 are matched by the run's own 3-D labels
+  against the challenge's silver truth (intersection over union above 0.5); the extra objects are a few edge pieces.
+  A 20 um diameter matched 8 of sequence 01's 10.  No setting of the form drops edge objects from a volume run (the
+  run records ``qc_touches_border``).  Tracking is on, with the challenge's 9.5 minute time step.
 * **BBBC050**: classical segmentation of the whole volume with the ``spacing`` seed rule (one nucleus per distance
   maximum within 8 um).  Against the test set's labels, matched at IoU above 0.5 and summed over the four embryos:
   t001 finds 8 of 8 (8 objects), t301 26 of 26 (32 objects), t501 86 of 134 (169 objects).  The default ``h_maxima``
@@ -117,7 +116,7 @@ def _preset(**changes) -> dict:
 SYNTHETIC_PRESET = _preset(nuclear_token="DAPI", fluor_tokens=["GFP"], no_tophat_nir=True, no_tophat_fluor=True)
 #: The Z step (1.0 um) and pixel size (0.202 um) come from the record ``prepare_cho`` stamps, so neither is typed.
 CHO_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
-                     expected_nucleus_um=20.0, track="greedy", track_model="ctc", track_interval_min="9.5")
+                     expected_nucleus_um=10.0, track="greedy", track_model="ctc", track_interval_min="9.5")
 #: The pixel size (0.8 um) and Z step (2.0 um) come from the record ``prepare_bbbc050`` stamps.
 BBBC050_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
                          classical_seeds="spacing")
@@ -148,7 +147,7 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         attribution=CHO_ATTRIBUTION,
         archive="cho",
         preset=CHO_PRESET,
-        expected_objects=(("f0", 10), ("f1", 9)),
+        expected_objects=(("f0", 12), ("f1", 9)),
     ),
     SampleEntry(
         id="bbbc050",

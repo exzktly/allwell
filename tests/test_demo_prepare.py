@@ -393,7 +393,7 @@ def test_the_catalogue_names_each_sample_once_with_its_terms():
                            ("Licence", "https://creativecommons.org/licenses/by/3.0/"),
                            ("Paper", "https://doi.org/10.1038/s41540-020-00152-8"))
     assert mouse.preset["execution_options"]["track"] == ""
-    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 10), ("f1", 9)), (("f0", 2),)]
+    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 12), ("f1", 9)), (("f0", 2),)]
     assert entry("cho") is cho
     with pytest.raises(KeyError):
         entry("tubhiswt")

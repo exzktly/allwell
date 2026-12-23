@@ -81,6 +81,19 @@ def test_listed_channels_survive_full_detection_replacing_them(tmp_path):
     assert out["opts"]["fluor_tokens"] == ["YFP", "GFP", "mCherry", "Cy5"]
 
 
+def test_a_listed_segmentation_channel_is_kept(tmp_path):
+    """The option only adds: a segmentation channel the form lists for quantifying stays listed, in its place.  Only a
+    channel the option itself would add skips the segmentation channel.  Wrong implementation: filtering the
+    segmentation channel out of the listed ones too, which leaves a plate whose files carry only that channel (the
+    CHO sample, ``nuc``) with nothing to run, and refused."""
+    out, _ = add_detected_channels(_spec(_plate(tmp_path / "p"), fluor_tokens=["mCherry", "DAPI"]))
+    assert out["opts"]["fluor_tokens"] == ["mCherry", "DAPI", "Cy5", "GFP"]
+    only = _plate(tmp_path / "q", channels=("nuc",))
+    out, note = add_detected_channels(_spec(only, nuclear_token="nuc", fluor_tokens=["nuc"]))
+    assert out["opts"]["fluor_tokens"] == ["nuc"]
+    assert note.startswith("No channels beyond those listed were found")
+
+
 def test_label_free_quantifies_the_phase_channel_too(tmp_path):
     raw = _plate(tmp_path / "p", channels=("BF", "GFP"))
     out, _ = add_detected_channels(_spec(

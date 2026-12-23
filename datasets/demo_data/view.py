@@ -26,9 +26,6 @@ from ui import buttons, text_roles, theme
 from widgets.card import Card
 from widgets.overflow_row import OverflowRow
 
-TITLE = "Sample data"
-HELP = ("Small datasets with settings that suit them, for trying All-Well or checking an install. A run takes a few "
-        "minutes.")
 MORE = ("Each sample is downloaded from its original host and checked against the size and checksum recorded for "
         "it, then turned into a dataset of its own. The host's terms are shown on each card; read them before you "
         "use a sample. A sample with known answers reports, after its run, whether the run found them.")
@@ -205,7 +202,10 @@ class SampleDataPage(QWidget):
 
     def __init__(self, samples: tuple[SampleEntry, ...], folder: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._scroll, outer = tool_page(self, TITLE, HELP, more=MORE)
+        self._scroll, outer = tool_page(
+            self, "Sample data",
+            "Small datasets with settings that suit them, for trying All-Well or checking an install. A run takes a "
+            "few minutes.", more=MORE)
         self.folder_line = text_roles.help_text(FOLDER_LINE.format(folder=folder), self)
         self.folder_line.setWordWrap(True)
         self.folder_line.setTextInteractionFlags(Qt.TextSelectableByMouse)

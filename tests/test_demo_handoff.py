@@ -127,3 +127,29 @@ def test_the_main_button_fills_analyze_with_the_samples_settings(qtbot, rig, sam
     assert controller._worker is None
     assert shell._nb.index == 1
     _arrived(qtbot, form, settings)
+
+
+def test_a_sample_whose_settings_track_says_what_analyze_says_stops_tracking_here(qtbot, monkeypatch):
+    """The pane passes Analyze's own check into the page (ruling S3): on a form that has not set up local tracking, the
+    card says so, in Analyze's words, before anything runs."""
+    import analyze.run_footer
+    from analyze.tab import AnalyzeTab
+    from analyze.tracking_section import UNSET_PROBLEM
+    from datasets.tab import DatasetsTab
+
+    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
+    monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
+        dataclasses.replace(s, preset={"execution_options": {**_STAND_IN[s.id], "track": "greedy"}})
+        if s.id == "cho" else s for s in catalogue.CATALOGUE))
+    form = AnalyzeTab()
+    qtbot.addWidget(form)
+    form._form_state.track_local = "unset"
+    datasets = DatasetsTab(analyze_controller=form)
+    qtbot.addWidget(datasets)
+    try:
+        cards = datasets._controllers["demo_data"].page.cards
+        assert cards["cho"].note.text() == (
+            f"Its suggested settings track cells, which needs Trackastra on this computer. {UNSET_PROBLEM}")
+        assert cards["synthetic"].note.text() == ""
+    finally:
+        datasets.shutdown()

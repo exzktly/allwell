@@ -282,10 +282,29 @@ def test_progress_reads_in_megabytes_while_the_download_runs(qtbot, page):
     card = ctrl.page.cards["cho"]
     card.main.click()
     assert fetch.started.wait(10)
-    qtbot.waitUntil(lambda: card.chip.text() == "Downloading")
+    qtbot.wait(100)                                    # the worker's stage, emitted before fetch began, arrives
+    assert card.chip.text() == "Downloading"
     ctrl._on_progress(42_000_000, 108_592_002)
     assert card.progress_text.text() == "42.0 of 108.6 MB"
     assert (card.bar.maximum(), card.bar.value()) == (1000, 386)
+    fetch.release.set()
+    _finish(qtbot, ctrl)
+
+
+def test_an_archive_already_held_is_checked_rather_than_downloaded(qtbot, page):
+    fetch = _Fetch(hold=True)
+    ctrl, *_ = page(fetch=fetch)
+    (ctrl.downloads() / ARCHIVES["cho"].filename).parent.mkdir(parents=True, exist_ok=True)
+    (ctrl.downloads() / ARCHIVES["cho"].filename).write_bytes(b"held")
+    ctrl.page.hide()
+    ctrl.page.show()                                   # read again as the page is shown
+    card = ctrl.page.cards["cho"]
+    assert card.main.text() == "Prepare and analyze"
+    card.main.click()
+    assert fetch.started.wait(10)
+    qtbot.waitUntil(lambda: card.chip.text() == "Checking")
+    ctrl._on_progress(50_000_000, 108_592_002)
+    assert card.progress_text.text() == "Checking the download…"
     fetch.release.set()
     _finish(qtbot, ctrl)
 
@@ -317,7 +336,7 @@ def test_while_one_sample_works_the_others_wait_and_cancel_stops_it(qtbot, page)
      "data.celltrackingchallenge.net did not answer (URLError: <urlopen error timed out>)."),
     (public_data.PublicDataCorrupt("size 3, expected 108592002"), "Failed", worker_mod.DAMAGED),
     (public_data.PublicDataNoSpace("Not enough free space to download Fluo-N3DH-CHO.zip into /x: 10 bytes free, "
-                                   "119,451,202 needed"), "Failed", "Not enough space: needs 120 MB in {downloads}."),
+                                   "5,000,001 needed"), "Failed", "Not enough space: needs 6 MB in {downloads}."),
     (public_data.PublicDataLocalError("/x/Fluo-N3DH-CHO.zip.part: read-only"), "Failed",
      "/x/Fluo-N3DH-CHO.zip.part: read-only"),
 ])
@@ -456,3 +475,24 @@ def test_the_terms_and_links_are_on_the_card_with_no_tick(qtbot, page):
     assert catalogue.TUBHISWT_TERMS == ctrl.page.cards["tubhiswt"].terms.text()
     assert not ctrl.page.cards["synthetic"].terms.isVisibleTo(ctrl.page.cards["synthetic"])
     assert ctrl.page.findChildren(QCheckBox) == []
+
+
+def test_a_cancel_heard_while_the_plate_is_drawn_keeps_nothing(page):
+    ctrl, *_ = page()
+    dest = ctrl.samples_root() / "synthetic"
+    with pytest.raises(demo_data_compute.PrepareCancelled):
+        ctrl._make_synthetic(None, dest, log=lambda _line: None, cancelled=lambda: True)
+    assert not dest.exists()
+    lines = []
+    ctrl._make_synthetic(None, dest, log=lines.append, cancelled=lambda: False)
+    assert (dest / "demo.json").is_file() and lines == [f"Drew the synthetic plate in {dest}"]
+
+
+def test_progress_reaches_the_page_once_a_megabyte_and_always_at_the_end(qapp, tmp_path):
+    w = worker_mod.SampleWorker(catalogue.entry("cho"), dest=tmp_path / "d", downloads=tmp_path, prepare=None)
+    got = []
+    w.progress.connect(lambda done, total: got.append((done, total)))
+    for done in (0, 65_536, 999_999, 1_000_000, 1_500_000, 2_000_001, 2_000_100, 2_000_100):
+        w._on_progress(done, 2_000_100)
+    assert got == [(0, 2_000_100), (1_000_000, 2_000_100), (2_000_001, 2_000_100), (2_000_100, 2_000_100),
+                   (2_000_100, 2_000_100)]

@@ -1292,45 +1292,14 @@ Any string  preserved as-is and sorted lexicographically
 
 ### 3a. Z stack — how a stack is measured
 
-**What a stack is.** A Z stack is the set of planes the microscope took at successive focus depths of one field, channel
-and timepoint. All-Well holds it as one multi-page image per channel and field, or, for a source that wrote one file per
-plane, as per-plane files that [Zip Loose Folder](#zip-loose-folder) joins into one multi-page image per channel and field.
-Segmenting and quantifying work on one flat image, so a run first turns each stack into one: that choice is **Measure on**
-below, and it decides the numbers, because the same cell reads differently on a maximum, a mean, one plane or the sharpest plane.
-The converters ([Convert OME-TIFF](#convert-ome-tiff), [CZI](#convert-czi), [ND2](#convert-nd2)) either keep every plane
-(the default) or project the stack when they write it, and a projection made there cannot be undone; the keep-or-project
-choice is described under each converter.
-
-**Choosing between max, mean, best focus and one plane.** Take a plate where the cells of some fields sit at plane 3 of 11
-and the cells of others at plane 8, and where some fields hold cells at both depths:
-
-| Measure on (card) | `--z_handling` | Image the field is measured on | On that plate |
-|---|---|---|---|
-| **Max projection** (default) | `max` | each pixel is its brightest value through the planes considered | Every cell is in the image whatever its depth, each near its in-focus brightness. Out-of-focus light from the planes above and below is in it too, so outlines are blurrier and a dim cell next to a bright one reads brighter than it is on any one plane. The choice when you want every cell counted and depth does not matter. |
-| **Mean projection** | `mean` | each pixel is its average through the planes considered | Every cell is in the image, but a cell lit in a few planes is averaged with the many planes where it is dark, so it reads dimmer and deeper stacks read dimmer still. Keep the planes the same in the runs you set side by side. |
-| **Best-focus plane** | `best_focus` | for each field and timepoint, the one plane the segmentation (nuclear) channel is sharpest on | Each field is measured on its own sharpest plane, so a field at plane 3 and a field at plane 8 are each in focus. A field holding cells at both depths is measured on one of them: the cells at the other depth are out of focus or missed. The choice when depth differs between fields and each field holds one layer. |
-| **One plane** | `plane` with `--z_plane_index` (counted from 0) | the same plane in every field and timepoint | Fields whose cells sit at another depth are measured out of focus. The choice only when you know the cells all sit at that plane, or want a plane compared on purpose. |
-
-The sharpest plane is scored on the nuclear (segmentation) channel alone, once for the field and timepoint, and every other
-channel is measured on that same plane, so the mask and the readout are never on different planes of the same cell. The score
-is the variance of the image's Laplacian of Gaussian (sigma 3 pixels) divided by the plane's variance
-(`pipeline/zstack.py` `best_focus_index`), which does not reward a dim plane for its noise; it assumes nuclei at least about 10
-pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more. A phase
-or label-free channel is scored the same way, but that has not been tested on real phase-contrast images (no public
-phase-contrast Z stack with a known focus plane was found), so check the plane it chose on your own data. A phase channel is the exception (see the card's phase note below). **Planes** and
-**Use every nth plane** (both hidden for **One plane**) limit which planes the other three choices consider, including the
-search for the sharpest one.
-A field whose sharpest plane is the first or last plane considered is flagged in QC Triage, because focus may lie outside
-the planes considered.
-
-**The card.** The **Z stack** card sits between Channels and Segmentation and appears only when the input scan (the line under the
+The **Z stack** card sits between Channels and Segmentation and appears only when the input scan (the line under the
 input folder says `Z stacks: 11 planes`) found that the wells hold Z stacks. A plate of single images never shows it, and
 its runs are exactly what they were. Each row is one decision about turning a stack into the one image a field is measured
 on:
 
 - **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
   projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
-  fields and frames may sit at different depths) or **One plane**. How the sharpest plane is scored is described once, under the table above.
+  fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy (it assumes nuclei at least about 10 pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more); a phase or label-free channel is scored the same way, but that has not been tested on real phase-contrast images (no public phase-contrast Z stack with a known focus plane was found), so check the plane it chose on your own data.
 - **Plane.** Only for **One plane**: the plane to measure on, counted from 1 as the acquisition counted (the box says `1 to 11`, or `3 to 9 of 11` on a dataset that kept only those planes). A plane outside the
   stack is refused before the run starts.
 - **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One
@@ -1340,10 +1309,8 @@ on:
   result (`6 of 11 planes: 1, 3, 5, 7, 9, 11`).
 
 A **Phase** channel measured on a projection or on the best-focus plane uses its own best-focus plane whatever
-**Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
-contrast is not an image anyone reads. Whole volume (`--z_handling volume`) and each plane separately (`--z_handling planes`)
-are not offered: the card has no row for them and the command line refuses them (`Whole volume is not available yet.`, `Each
-plane separately is not available yet.`).
+**Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`). Whole volume and each plane
+separately are not offered yet.
 
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what
@@ -1397,34 +1364,6 @@ saved it, and so does the `#` header of an exported per-cell CSV (`# Measured on
 
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
-
-**What a run records.** `pipeline_info.json` carries a `z` block with every one of these keys: `handling` (`max`, `mean`,
-`best_focus`, `plane`, or empty for a run given no Z setting, which measured plane 1 of each stack), `planes_total` (the
-stack's depth in pages), `plane_indices` (the planes the handling considered), `plane_index` (the one plane of **One plane**),
-`range_index` and `step_every` (**Planes** and **Use every nth plane**), `z_step_um` (the spacing the acquisition stated, or
-empty), `volume_method`, `smfish_filter_z` (both empty, because no whole-volume run exists), `fallbacks` (always an empty list:
-nothing writes it yet) and `page0_wells` (the wells kept from a run that measured plane 1). Index values in the file count planes from 0 and are the acquisition's own
-numbers, never renumbered after a range, a stride or a Subset cut; the app shows them from 1. Each field's own record, its entry in the
-`field_quality` block of `pipeline_info.json` (which also carries its `z_planes`), adds
-`best_focus_plane_index` for a **Best-focus plane** run and `phase_plane_index` for the plane a phase channel took. The
-well CSVs carry no plane column, because every cell of a run is measured on its field's one image; every column (intensities,
-area, shape, smFISH counts) is measured on that image and so depends on the handling, and `qc_edge_focus` is singled out only
-because its scale shifts even for the same cell's sharpness (see *Per-cell focus*).
-
-**Looking through a stack in Review.** A Z bar (a **Show** choice, ‹ › buttons and a slider) lets you look at other planes
-without changing any measurement. It is on Image Browser's Segmentation page, the Playground, the smFISH page and the
-Nanowells page (with **Full resolution**), and the Image Table has the equivalent **Plane** pin; Segmentation, the
-Playground and smFISH share one choice, so stepping one moves the other two; the Nanowells bar and the Image Table's **Plane**
-are each their own page's. The chip over the image says what you are looking at, such as `As measured · max of 11 planes` or
-`Plane 3 of 5 · measured on max projection`, and a plane the run did not measure reads `not measured`. Tracking, the Cell Browser
-and the plots show the image the run measured and have no Z control. A dataset of 2-D images shows no bar and no chip, and neither does an older plate a converter projected: it shows no Z card and reads as 2-D.
-
-**A TIFF this installation cannot decode.** A stack stored with a compression whose decoder is missing is named as an install
-problem, not as a bad file: `C03_GFP.tif is stored with LZW compression, which needs the imagecodecs package, and it is not
-installed in this Python (/usr/bin/python3). Install the version requirements-remote.txt pins.` (The file, the codec and the
-Python are named as they are on your computer.) Install `imagecodecs` into the Python
-that runs the pipeline (on a remote host, run **Bootstrap…** again); a CZI whose tiles are compressed names the same `imagecodecs` package (`pip install imagecodecs`) and also offers
-re-exporting the file from ZEN uncompressed.
 
 ### 4. Segmentation
 
@@ -1646,11 +1585,6 @@ is blocked if an `empty_well` mode is selected but the Background well field is
 blank or none of the named wells are present in the input folder; a block whose
 corners cannot be read is left as you typed it and refused by name, rather than
 quietly dropping the wells you meant.
-
-**Blank wells that hold Z stacks.** A blank's stack is reduced the way the plate's wells are (the same planes, the same
-maximum, mean or single plane), so the correction is made on the same kind of image as the wells it corrects. Under
-**Best-focus plane** a blank, which has no nuclei to be sharp on, is read at the middle of the planes considered; a plane
-you chose that a blank does not hold stops the run and names the blank.
 
 **Pairing a blank with the wells it corrects.** Pooling is right when the blanks
 differ only by noise, and wrong when they differ because of the *treatment*. A
@@ -4630,7 +4564,7 @@ nobody recorded.
 - **Measured on**: what the run measured, in the same one line Home's *Run parameters* card shows. *Max projection*,
   *Mean projection* or *Best-focus plane* (each field's own sharpest plane), followed by the planes it was narrowed to
   when the run used a range or every nth plane (*Max projection · planes 3 to 9, every 2nd*); *One plane (plane 6)* for a
-  run given one plane (the number you read, counting from 1). *Plane 1 (earlier version)* is a run made before there was a choice, which measured plane 1 of each stack and
+  run given one plane (the number you read, counting from 1); *Whole volume (3-D)*. *Plane 1 (earlier version)* is a run made before there was a choice, which measured plane 1 of each stack and
   ignored the rest (also what a folder reads when every well in it was kept that way, whatever the rest of its record
   says); the run log says so, one warning per well (for example *Well C01: 2 images hold 3 Z-planes each;
   this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
@@ -8478,7 +8412,7 @@ flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads 
 same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
 numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
 plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
-plane.
+plane or when the run measured the whole volume.
 
 #### The tracking files
 
@@ -9488,8 +9422,8 @@ exact correction and segmentation code).
 - **A stack** — on a dataset whose run measured a Z stack, the Playground
   shows and tunes on the image the run measured: the plane a *Best focus* run
   chose for that field, or the projection a *Max* or *Mean* run made, never page
-  0. A best-focus field the run recorded no plane for says so where the image
-  would be. A loose multi-plane TIFF opened with **Open
+  0. A *Whole volume* run, or a best-focus field the run recorded no plane for,
+  says so where the image would be. A loose multi-plane TIFF opened with **Open
   image…** has no run to say which plane was measured, so it is opened as its
   **max projection**, and the status line names it ("`name.tif`: max projection
   of 11 planes"). A single-page file is read exactly as before.
@@ -13490,11 +13424,6 @@ normal channel in viewer selectors.
 the Segmentation tab and the Cell Gating sub-section let you override it
 per cell, with overrides persisted to `cell_overrides.json` next to the
 CSVs.
-
-Every column is measured on the one image the run segmented, so intensities, area, shape and smFISH counts all depend on a
-Z stack's handling. `qc_edge_focus` (per-cell focus, when **Measure per-cell focus** is on) is singled out because its scale
-shifts even for the same cell's sharpness: it is on another scale under a projection than under one plane (see *Per-cell focus*). A CSV has no
-plane or projection column; which image a dataset was measured on is the `z` block of `pipeline_info.json` (see *Z stack*).
 
 ---
 

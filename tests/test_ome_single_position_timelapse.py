@@ -171,4 +171,4 @@ def test_the_ambiguous_file_s_note_names_the_control_that_would_settle_it(qapp, 
     assert not page._suggest_btn.isVisibleTo(page)
     assert "records no stage coordinates" in page._suggest_label.text()
     assert page._suggest_label.text().endswith(
-        'If this is one position imaged over time, set "Frame order" to "Timepoints within position" and "FOVs/well" to 1.')
+        "If this is one position imaged over time, set Frame order to Timepoints within position and FOVs/well to 1.")

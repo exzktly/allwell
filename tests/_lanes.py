@@ -230,7 +230,6 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_zstack_nanowell_tiles.py": "the tile cache reads a stack member from the archive once however many reads it serves, keeps each read in its own dtype, and estimates the reductions it keeps, not the planes (tracker N2); no detection",
     "test_zstack_nanowell_threads.py": "the nanowell thread limits count a stack tile's transient decode and say the planes; a 2-D record is unchanged (tracker N2); arithmetic only",
     "test_zstack_nanowell_preflight.py": "the nanowell preflight warns, from the record alone, that a Z handling reads every tile whole (tracker N2)",
-    "test_zstack_nanowell_callers.py": "the montage and tile callers pass the chosen plane through, a reset dataset forgets the old tile store's depth, and the montage clause asks only the crops the figure shows (tracker G3); builds nanowell data and the page",
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",

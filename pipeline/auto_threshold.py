@@ -329,10 +329,8 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
             try:
                 # Every image read here is reduced to the one plane the
                 # pipeline measures (pipeline.io.first_2d_plane) through the
-                # file's series axes: with no Z handling a multi-page stack
-                # gives its first page (under a handling the referenced input
-                # frame is read through pipeline.io.load_2d_reduced below), a
-                # grey image exported as RGB its grey plane, and a colour
+                # file's series axes: a multi-page stack gives its first page,
+                # a grey image exported as RGB its grey plane, and a colour
                 # page is refused (and counted below) rather than measured at
                 # its red plane. Integer labels stay integer.
                 labels_arr = _read_one_plane(zf.read(label_name), label_name)

@@ -62,6 +62,7 @@ to add features, how to debug, and build / environment troubleshooting), see
      [Watch Folder](#watch-folder) ·
      [Automation](#automation): [Job Queue](#job-queue) · [Recipes](#recipes)
 7. [Using All-Well from a phone](#using-all-well-from-a-phone)
+7. [Using All-Well from Claude](#using-all-well-from-claude)
 7. [Statistics primer: Rare responders](#statistics-primer-rare-responders) — the reasoning behind the
    Nanowells Statistics view's Rare responders test
 7. [Filename schema](#filename-schema)
@@ -13527,6 +13528,70 @@ appears when the screen is desktop-shaped again. If you close All-Well in phone
 layout, it reopens in phone layout only when the screen is still phone-shaped;
 on a desktop-sized screen it opens as usual. The desktop window's size and
 position are never overwritten by the phone's.
+
+---
+
+## Using All-Well from Claude
+
+You can ask Claude, in plain words, to open a dataset, check it, draw a plot or compare groups of wells. Claude does not
+work the numbers out itself: it asks the All-Well installed on your computer, which answers with the same numbers and
+figures its window would show. The part that connects the two is a small program called an *MCP server*. MCP is the
+standard way of giving an assistant such as Claude a tool on your computer.
+
+**Before you start**
+
+- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app.
+- Get All-Well's extension, one file named `AllWell-<version>.mcpb`, from wherever you got All-Well. It must be of your
+  app's version or older. From a copy of the source,
+  `python scripts/build_mcpb.py` makes it in the folder `dist`.
+- Decide which folders Claude may use. It can read everything in them and nothing outside them.
+- What Claude reads leaves your computer: the numbers, names, plots and pictures in an answer are sent to Claude, like
+  anything else in the conversation. The image files and tables themselves are not.
+
+**In Claude Desktop** (macOS and Windows)
+
+1. Open *Settings*, then *Extensions*, and drag the `.mcpb` file onto that page. Press *Install*. If your organization
+   manages Claude, it may have switched this off.
+2. Under *Folders Claude may work in*, choose the folder or folders that hold your datasets.
+3. Leave *All-Well app* empty if AllWell.app is in *Applications*, or on Windows if All-Well's folder is in *Program
+   Files*, in *AppData\Local\Programs* or directly in your user folder. Otherwise choose `AllWell.app` or `AllWell.exe`.
+4. Switch the extension on and start a new chat. Ask, for example, *"Open the dataset in
+   /Users/me/plates/plate 1 and tell me what is in it."* The first start downloads a few packages, so it needs the
+   internet and takes longer.
+
+**In Claude Code** (macOS, Windows and Linux)
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches the packages the extension needs.
+2. Unpack the `.mcpb` file into a folder you will keep, for example `AllWell-extension` in your home folder. It is an
+   ordinary zip archive: rename it to end in `.zip` if your computer does not offer to open it.
+3. Run this one line, with your own two folders in it:
+
+   ```
+   claude mcp add --scope user all-well -- uv run --frozen --directory ~/AllWell-extension start.py --allow ~/plates
+   ```
+
+   Name more folders after the first, separated by spaces. If All-Well is not where it is looked for, add
+   `--app` and its place at the end. On Windows, write the folders out in full instead of `~`.
+4. Run `uv sync --frozen --directory ~/AllWell-extension` once, so that the first start does not wait for a download.
+   Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
+   again.
+
+**Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
+and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
+shows such forms in an interactive session. Whether Claude Desktop shows them for an extension is not documented, and people have
+reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
+comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
+`mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of
+the line from `uv` on by itself, and it prints the reason.
+
+| It says | What to do |
+|---|---|
+| `no installed All-Well was found in …` | Install All-Well, or choose it under *All-Well app* (in Claude Code, add `--app`) |
+| `… is not an installed All-Well` | Choose `AllWell.app` or `AllWell.exe` itself |
+| `… is too old to work for an AI agent`, or `… is older than this server` | Install the newest All-Well |
+| `… is newer than this server` | Install the extension of the app's version |
 
 ---
 

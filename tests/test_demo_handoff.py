@@ -6,7 +6,7 @@ Each card's main button is pressed as a person presses it; the run options the A
 hold the sample's suggested settings key by key, its input must be the sample's folder, and the arrival message
 must name the sample, never ``pipeline_info.json``.
 
-No network: ``util.public_data.fetch`` is faked, and CHO's and tubhiswt's prepare steps are faked by a stand-in
+No network: ``util.public_data.fetch`` is faked, and CHO's and BBBC050's prepare steps are faked by a stand-in
 that draws the test suite's own small plate (``tests/fixtures/zstack_plate.py``). The synthetic plate is drawn by
 the app's real renderer. Each sample's settings are the catalogue's ``preset``; until a sample has one (tracker row
 D7), the settings of the architecture review's §3 stand in, so the route is held either way.
@@ -32,7 +32,7 @@ _STAND_IN = {
                   "background": "none", "flatfield": "none", "no_tophat_fluor": True, "no_tophat_nir": True},
     "cho": {**_COMMON, "nuclear_token": "nuc", "fluor_tokens": ["nuc"], "z_handling": "volume",
             "z_volume_method": "3d", "z_step_um": 1.0, "pixel_size_um": 0.202},
-    "tubhiswt": {**_COMMON, "nuclear_token": "c1", "fluor_tokens": ["c0"], "z_handling": "max"},
+    "bbbc050": {**_COMMON, "nuclear_token": "nuc", "fluor_tokens": ["nuc"], "z_handling": "volume"},
 }
 
 
@@ -68,7 +68,7 @@ def rig(qtbot, monkeypatch):
     monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
     monkeypatch.setattr(public_data, "fetch", _fake_fetch)
     monkeypatch.setattr(demo_data_compute, "prepare_cho", _fake_prepare)
-    monkeypatch.setattr(demo_data_compute, "prepare_tubhiswt", _fake_prepare)
+    monkeypatch.setattr(demo_data_compute, "prepare_bbbc050", _fake_prepare)
     monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
         dataclasses.replace(s, preset=s.preset or {"execution_options": dict(_STAND_IN[s.id])})
         for s in catalogue.CATALOGUE))
@@ -116,7 +116,7 @@ def _arrived(qtbot, form, settings: dict) -> None:
     qtbot.waitUntil(check, timeout=15_000)
 
 
-@pytest.mark.parametrize("sample_id", ["synthetic", "cho", "tubhiswt"])
+@pytest.mark.parametrize("sample_id", [s.id for s in catalogue.CATALOGUE])
 def test_the_main_button_fills_analyze_with_the_samples_settings(qtbot, rig, sample_id):
     datasets, form, shell = rig
     assert datasets.tool_names()[0] == "Sample Data"

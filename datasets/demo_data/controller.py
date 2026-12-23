@@ -14,7 +14,7 @@ a pipeline is writing into the sample's results folder (``pipeline.suspend.live_
 run started from the hand-off is not this page's to stop.
 
 The converters are passed in (``converters``) by ``datasets/tab.py``, because a Datasets tool imports no other tool
-(ARCHITECTURE §6b): ``{"loose": convert_to_new_destination, "ome": convert, "ome_params": ConversionParams}``. A
+(ARCHITECTURE §6b): ``{"loose": convert_to_new_destination}``. A
 sample whose converter is missing stays on the page, disabled, with the reason.
 
 After a run the card shows the diagnostic of ``check_compute.check_result``, checked off the UI thread against the
@@ -121,16 +121,16 @@ class DemoDataController(DatasetToolController):
     def _preparers(self) -> dict[str, Callable | None]:
         """Each sample's prepare step, ``(archive, dest, *, log, cancelled)``, or ``None`` when its converter is
         missing from this build."""
-        loose, ome, params = (self._converters.get(k) for k in ("loose", "ome", "ome_params"))
+        loose = self._converters.get("loose")
 
         def cho(archive, dest, *, log, cancelled):
             return demo_data_compute.prepare_cho(archive, dest, loose, log=log, cancelled=cancelled)
 
-        def tubhiswt(archive, dest, *, log, cancelled):
-            return demo_data_compute.prepare_tubhiswt(archive, dest, ome, params, log=log, cancelled=cancelled)
+        def bbbc050(archive, dest, *, log, cancelled):
+            return demo_data_compute.prepare_bbbc050(archive, dest, loose, log=log, cancelled=cancelled)
 
         return {"cho": cho if loose is not None else None,
-                "tubhiswt": tubhiswt if ome is not None and params is not None else None,
+                "bbbc050": bbbc050 if loose is not None else None,
                 synthetic_compute.SAMPLE_ID: self._make_synthetic}
 
     def _make_synthetic(self, _archive, dest, *, log, cancelled):

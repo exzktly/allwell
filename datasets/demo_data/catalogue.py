@@ -7,10 +7,9 @@ the original host and never bundles or re-hosts an archive.
 :data:`CHO_TERMS` from https://celltrackingchallenge.net/datasets/ and
 https://celltrackingchallenge.net/3d-datasets/ (fetched 2026-12-22).
 
-**tubhiswt-4D.**  The download host and the published docs page did not answer on 2026-12-22, but the page's
-source in OME's documentation repository did (:data:`OME_DOCS_SOURCE`, fetched 2026-12-22).  :data:`TUBHISWT_TERMS`
-quotes its licence sentence and its description of the sample; :data:`TUBHISWT_ATTRIBUTION` its credit.  This
-replaces the generic text of ruling S8, which was the fallback for a host that could not be read.
+**BBBC050 (mouse embryos).**  :data:`BBBC050_TERMS` quotes the licence sentence of
+https://bbbc.broadinstitute.org/BBBC050 (fetched 2026-12-23): Creative Commons Attribution 3.0 Unported, by Akira
+Funahashi.  :data:`BBBC050_ATTRIBUTION` carries that page's recommended citation.
 
 **Suggested settings.**  An entry's ``preset`` is ``{"execution_options": {...}}`` in argparse keys, the shape
 ``analyze/pinfo.py::_apply_pipeline_info`` restores onto the Analyze form.  It states every setting that changes the
@@ -19,19 +18,15 @@ objects per field a run of it found at the first timepoint, measured on the real
 (``tests/test_demo_public.py``):
 
 * **synthetic**: the answers are exact and are the renderer's own (``demo.json``).
-* **CHO**: a whole-volume classical run with a 20 um nucleus diameter (the nuclei are about 130 pixels, 26 um,
-  across) finds 10 and 9 objects against the challenge's 10 and 4 nuclei.  All nine of sequence 02's include the
-  four, matched; the other five touch the edge of the image (four are small fragments, one a nucleus the truth does
-  not annotate), and no setting of the form drops edge objects from a volume run (the run records
-  ``qc_touches_border``).  Matched to the challenge's silver truth (intersection over union above 0.5), the run's
-  labels find 8 of sequence 01's 10 nuclei and all 4 of 02's.  With a 10 um diameter (the form's default) the counts
-  are 12 and 9, and 10 and 4 of the truth's nuclei are matched.  Tracking is on, with
-  the challenge's 9.5 minute time step.
-* **tubhiswt**: c0 is transmitted light (a bright, structured background) and is the form's Phase channel; c1 is the
-  fluorescence (dark background), diffuse over the embryo, with one compact bright body, the polar body.  Judged by
-  looking at the planes: at these early stages there is no distinct nucleus to see.  The file states no pixel size,
-  so the classical segmenter does not smooth and finds about 5,000 specks; FFT band-pass background with a 10 px
-  high cutoff (6 to 12 px give the same) leaves one object per timepoint, the polar body.
+* **CHO**: a whole-volume classical run with a 10 um nucleus diameter (the form's default; ruling S11) finds 12 and
+  9 objects at t000 against the challenge's 10 and 4 nuclei, and all 10 and 4 are matched by the run's own 3-D labels
+  against the challenge's silver truth (intersection over union above 0.5); the extra objects are a few edge pieces.
+  A 20 um diameter matched 8 of sequence 01's 10.  No setting of the form drops edge objects from a volume run (the
+  run records ``qc_touches_border``).  Tracking is on, with the challenge's 9.5 minute time step.
+* **BBBC050**: classical segmentation of the whole volume with the ``spacing`` seed rule (one nucleus per distance
+  maximum within 8 um).  Against the test set's labels, matched at IoU above 0.5 and summed over the four embryos:
+  t001 finds 8 of 8 (8 objects), t301 26 of 26 (32 objects), t501 86 of 134 (169 objects).  The default ``h_maxima``
+  rule finds 431 objects at t501 and matches 75.  Not tracked: the frames are 500 minutes apart.
 """
 from __future__ import annotations
 
@@ -44,10 +39,9 @@ CTC_PAPER = "https://doi.org/10.1038/s41592-023-01879-y"
 CTC_EARLIER_PAPER = "https://doi.org/10.1038/nmeth.4473"
 CTC_DATASETS_PAGE = "https://celltrackingchallenge.net/datasets/"
 CTC_3D_PAGE = "https://celltrackingchallenge.net/3d-datasets/"
-OME_FOLDER = "https://downloads.openmicroscopy.org/images/OME-TIFF/2016-06/"
-OME_DOCS_PAGE = "https://docs.openmicroscopy.org/ome-model/latest/ome-tiff/data.html"
-OME_DOCS_SOURCE = "https://github.com/ome/ome-model-documentation/blob/master/ome-tiff/data.rst"
-CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
+BBBC050_PAGE = "https://bbbc.broadinstitute.org/BBBC050"
+BBBC050_PAPER = "https://doi.org/10.1038/s41540-020-00152-8"
+CC_BY_3 = "https://creativecommons.org/licenses/by/3.0/"
 
 CHO_TERMS = (
     "The Cell Tracking Challenge's conditions of use, quoted:\n"
@@ -65,15 +59,16 @@ CHO_ATTRIBUTION = (
     f"Cite {CTC_PAPER} (and optionally {CTC_EARLIER_PAPER}) and acknowledge the Cell Tracking Challenge. "
     "Data provider: Dr. J. Essers. Dept. of Cell Biology, Erasmus Medical Center, Rotterdam, The Netherlands."
 )
-TUBHISWT_TERMS = (
-    "The Open Microscopy Environment's terms for its OME-TIFF sample data, quoted:\n"
-    '"All the OME-TIFF sample data discussed below are available from our OME-TIFF sample images resource and '
-    'licensed under Creative Commons Attribution 4.0 International License unless specified otherwise."\n'
-    '"The following OME-TIFF datasets consist of tubulin histone GFP coexpressing C. elegans embryos."'
+BBBC050_TERMS = (
+    "The licence of the Broad Bioimage Benchmark Collection's image set BBBC050, quoted:\n"
+    '"The images and ground truth are licensed under a Creative Commons Attribution 3.0 Unported License '
+    '(Commercial use allowed) by Akira Funahashi."'
 )
-TUBHISWT_ATTRIBUTION = (
-    '"Many thanks to Josh Bembenek for preparing and imaging this sample data." '
-    f"Licence: Creative Commons Attribution 4.0 International ({CC_BY_4})."
+BBBC050_ATTRIBUTION = (
+    f"Credit: Akira Funahashi. Cite {BBBC050_PAPER}. The page's recommended citation, quoted: "
+    '"We used image set BBBC050 [Tokuoka, Yuta, et al. npj Syst Biol Appl 6, 32 (2020)], available from the Broad '
+    'Bioimage Benchmark Collection [Ljosa et al., Nature Methods, 2012]." '
+    f"Licence: Creative Commons Attribution 3.0 Unported ({CC_BY_3})."
 )
 
 
@@ -121,9 +116,10 @@ def _preset(**changes) -> dict:
 SYNTHETIC_PRESET = _preset(nuclear_token="DAPI", fluor_tokens=["GFP"], no_tophat_nir=True, no_tophat_fluor=True)
 #: The Z step (1.0 um) and pixel size (0.202 um) come from the record ``prepare_cho`` stamps, so neither is typed.
 CHO_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
-                     expected_nucleus_um=20.0, track="greedy", track_model="ctc", track_interval_min="9.5")
-TUBHISWT_PRESET = _preset(nuclear_token="c1", fluor_tokens=["c1", "c0"], phase_token="c0",
-                          background="fft_bandpass", fft_small_nir=10)
+                     expected_nucleus_um=10.0, track="greedy", track_model="ctc", track_interval_min="9.5")
+#: The pixel size (0.8 um) and Z step (2.0 um) come from the record ``prepare_bbbc050`` stamps.
+BBBC050_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
+                         classical_seeds="spacing")
 
 
 def _download_size(archive: str, host: str) -> str:
@@ -151,21 +147,23 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         attribution=CHO_ATTRIBUTION,
         archive="cho",
         preset=CHO_PRESET,
-        expected_objects=(("f0", 10), ("f1", 9)),
+        expected_objects=(("f0", 12), ("f1", 9)),
     ),
     SampleEntry(
-        id="tubhiswt",
-        title="Worm embryo (4-D, two channels)",
-        exercises="An OME-TIFF with two channels in Z over time, converted to a plate.",
-        size_text=_download_size("tubhiswt", "Open Microscopy Environment"),
-        source_name="Open Microscopy Environment",
-        source_url=OME_FOLDER,
-        terms=TUBHISWT_TERMS,
-        links=(("Terms", OME_DOCS_PAGE), ("Licence", CC_BY_4), ("Terms source", OME_DOCS_SOURCE)),
-        attribution=TUBHISWT_ATTRIBUTION,
-        archive="tubhiswt",
-        preset=TUBHISWT_PRESET,
-        expected_objects=(("f0", 1),),
+        id="bbbc050",
+        title="Mouse embryo nuclei (3-D, over time)",
+        exercises="Four mouse embryos in Z stacks, one per well, at eleven timepoints 500 minutes apart: exercises Z "
+                  "stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early "
+                  "timepoints and about two thirds by the last, with extra objects.",
+        size_text=_download_size("bbbc050", "Broad Bioimage Benchmark Collection"),
+        source_name="Broad Bioimage Benchmark Collection",
+        source_url=BBBC050_PAGE,
+        terms=BBBC050_TERMS,
+        links=(("Terms", BBBC050_PAGE), ("Licence", CC_BY_3), ("Paper", BBBC050_PAPER)),
+        attribution=BBBC050_ATTRIBUTION,
+        archive="bbbc050",
+        preset=BBBC050_PRESET,
+        expected_objects=(("f0", 2),),
     ),
 )
 

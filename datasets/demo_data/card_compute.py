@@ -45,9 +45,9 @@ OPEN_IN_ANALYZE = "Open in Analyze"
 TRY_AGAIN = "Try again"
 
 BUSY_ELSEWHERE = "Another sample is being prepared; wait for it to finish or cancel it."
-#: A sample whose converter this build does not have (Zip Loose Folder or Convert OME-TIFF removed).
+#: A sample whose converter this build does not have (Zip Loose Folder removed).
 NO_CONVERTER = "This build has no {tool}, which turns this sample into a dataset."
-CONVERTER_TOOL = {"cho": "Zip Loose Folder", "tubhiswt": "Convert OME-TIFF"}
+CONVERTER_TOOL = {"cho": "Zip Loose Folder", "bbbc050": "Zip Loose Folder"}
 
 #: Said on a card whose suggested settings track cells (ruling S3), before anything runs.
 TRACKING_NOTE = "Its suggested settings track cells, which needs Trackastra on this computer. {problem}"

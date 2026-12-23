@@ -550,16 +550,30 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         timepoint_h: Hours,
         channel: Channel,
         outlines: Annotated[bool, Field(description="Draw the outline of each cell that was measured.")] = True,
-        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels.")] = 800,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 800,
+        stage: Annotated[Literal["corrected", "raw"], Field(
+            description='"corrected": the image the run measured, its background removed. "raw": the camera\'s own.')] = "corrected",
+        window_low: Annotated[float | None, Field(
+            description="The value drawn black, in the image's units. Left out: the image's lowest.")] = None,
+        window_high: Annotated[float | None, Field(
+            description="The value drawn white. Left out: the image's highest, which a few bright pixels can set far too "
+                        "high for the rest to show.")] = None,
+        plane: Annotated[int | None, Field(
+            description="One plane of a Z stack, numbered from 1. Left out: the image as it was measured.")] = None,
+        projection: Annotated[Literal["max", "mean"] | None, Field(
+            description="The maximum or the mean of a Z stack's planes, instead of one plane.")] = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show one microscope field in one channel, with the outlines of the cells All-Well measured.
 
-        Use it to see whether cells were found correctly, or what an unusual value looks like. "drawn" states the source
-        file, the brightness window, the scale and the cell counts. The brightness is set for display, so compare
-        intensities with draw_plot or compare_groups, not by eye. Needs an open dataset.
+        Use it to see whether cells were found correctly, or what an unusual value looks like. Cells the analysis counts
+        are outlined in red, cells the dataset's own gates and filters leave out in turquoise (each listed with why), and
+        an outline that has no row in the table in yellow. "drawn" states the source file, the brightness window, the
+        scale and the cell counts; its notes say when another window would show more. The brightness is set for display,
+        so compare intensities with draw_plot or compare_groups, not by eye. Needs an open dataset.
         """
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
-                             outlines=outlines, max_px=max_px)
+                             outlines=outlines, max_px=max_px, stage=stage, window_low=window_low, window_high=window_high,
+                             plane=plane, projection=projection)
 
     @tool
     async def draw_nanowells(

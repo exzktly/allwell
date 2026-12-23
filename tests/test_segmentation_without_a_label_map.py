@@ -22,14 +22,19 @@ from review.features.image_browser.review_image import renderer as rr  # noqa: E
 
 
 @pytest.fixture
-def seg_ctx(qtbot, tmp_path):
+def tile():
+    return "F0"
+
+
+@pytest.fixture
+def seg_ctx(qtbot, tmp_path, tile):
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
     from review.features.preview.panel_view import build_review_image_panel
     from tests._minimal_shell import load_dataset, minimal_shell
     from tests.fixtures.nanowell_dataset import build_nanowell_dataset
 
-    root = build_nanowell_dataset(tmp_path / "nw")
+    root = build_nanowell_dataset(tmp_path / "nw", tile=tile)
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, root / "out")
@@ -55,6 +60,7 @@ def _buttons(ctx):
                                          "_review_image_edit_btn")]
 
 
+@pytest.mark.parametrize("tile", ["F0", "001"])       # the table and the page's menu shorten the second to "1"
 def test_the_tile_is_drawn_with_its_cells_as_points_and_the_tools_are_off(seg_ctx):
     status, rgb = _draw(seg_ctx)
     assert status.startswith(rr.NO_LABEL_MAP_NANOWELL.format(overlays=""))

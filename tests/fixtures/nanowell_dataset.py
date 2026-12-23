@@ -42,10 +42,10 @@ COUNTS = {
 GFP = {"A01": [10.0, 20.0, 30.0, 40.0, 50.0], "B01": [5.0, 15.0, 25.0, 35.0, 45.0]}
 
 
-def _site_row(tp: str, q: int, r: int, n: int, gfp: float) -> dict:
+def _site_row(tp: str, q: int, r: int, n: int, gfp: float, tile: str) -> dict:
     x, y = 100.0 + 20.0 * q, 100.0 + 20.0 * r
     return {"timepoint": tp, "nw_q": q, "nw_r": r, "nw_ring": max(abs(q), abs(r), abs(q + r)),
-            "well_x_um": x, "well_y_um": y, "owner": "F0", "radius_um": 8.0, "geometry": "fitted",
+            "well_x_um": x, "well_y_um": y, "owner": tile, "radius_um": 8.0, "geometry": "fitted",
             "detected": True, "fused": False, "imaged_fraction": 1.0, "visible_fraction": 1.0,
             "state": "measured" if n else "empty", "partially_visible": False, "focus": 1.0, "n_cells": n,
             "confluence": round(0.1 * n, 3), "area_est_cells": n, "count_disagreement": False,
@@ -68,7 +68,7 @@ def _tif(image: np.ndarray, scratch: Path) -> bytes:
     return scratch.read_bytes()
 
 
-def build_nanowell_dataset(root: Path, *, counts: dict | None = None) -> Path:
+def build_nanowell_dataset(root: Path, *, counts: dict | None = None, tile: str = "F0") -> Path:
     """Write the dataset under *root* and return *root* (the folder holding ``in/`` and ``out/``)."""
     from pipeline.nanowell_task import SCHEME_VERSION, write_sites_csv
     from util.acquisition_record import new_record, new_timepoint, write_record_file
@@ -90,17 +90,17 @@ def build_nanowell_dataset(root: Path, *, counts: dict | None = None) -> Path:
         for tp, per_site in by_tp.items():
             hours = float(tp.rstrip("h"))
             for (q, r), n, gfp in zip(SITES, per_site, GFP[well]):
-                sites.append(_site_row(tp, q, r, n, gfp))
+                sites.append(_site_row(tp, q, r, n, gfp, tile))
                 for _ in range(n):
-                    cells.append({"well": well, "fov": "F0", "timepoint": tp, "timepoint_hours": hours,
+                    cells.append({"well": well, "fov": tile, "timepoint": tp, "timepoint_hours": hours,
                                   "nucleus_id": len(cells) + 1, "area_px": 50.0, "PHASE_mean_intensity": 1.2,
                                   "GFP_mean_intensity": gfp, "nw_q": q, "nw_r": r,
                                   "nw_ring": max(abs(q), abs(r), abs(q + r)), "nw_label": f"{q}_{r}",
                                   "well_x_um": 100.0 + 20.0 * q, "well_y_um": 100.0 + 20.0 * r})
             blocks[tp] = {"status": "ok", "montage_origin_um": [0.0, 0.0], "montage_um_per_px": PX_UM,
-                          "tiles": [{"tile": "F0", "left_um": 0.0, "top_um": 0.0, "source": "recorded",
+                          "tiles": [{"tile": tile, "left_um": 0.0, "top_um": 0.0, "source": "recorded",
                                      "residual_um": 0.0}]}
-            record["tiles"].append({"well": well, "timepoint": tp, "field": "F0", "mosaic_xy_px": [0.0, 0.0],
+            record["tiles"].append({"well": well, "timepoint": tp, "field": tile, "mosaic_xy_px": [0.0, 0.0],
                                     "stage_xy_um": None})
         write_sites_csv(out / "nanowells" / f"{well}.csv", sites, ["GFP"])
         (out / "nanowells" / f"{well}_grid.json").write_text(json.dumps(
@@ -112,7 +112,7 @@ def build_nanowell_dataset(root: Path, *, counts: dict | None = None) -> Path:
         with zipfile.ZipFile(inp / f"{well}.zip", "w") as zf:
             for tp in by_tp:
                 for ch in ("PHASE", "GFP"):
-                    zf.writestr(f"exp_{ch}_{well}_F0_{tp}.tif", _tif(rng.random((TILE_PX, TILE_PX)), scratch))
+                    zf.writestr(f"exp_{ch}_{well}_{tile}_{tp}.tif", _tif(rng.random((TILE_PX, TILE_PX)), scratch))
     scratch.unlink(missing_ok=True)
     write_record_file(inp / "acquisition.json", record)
     info = {
@@ -121,7 +121,7 @@ def build_nanowell_dataset(root: Path, *, counts: dict | None = None) -> Path:
         "well_index": 2, "channel_index": 1, "fov_index": 3, "tp_index": 4,
         "nuclear_token": "PHASE", "phase_token": "PHASE", "fluor_tokens": ["PHASE", "GFP"], "smfish_tokens": [],
         "shape_features": [], "segmentation_method": "cellpose_labelfree",
-        "available_timepoints": list(TIMEPOINTS), "available_fovs": ["F0"],
+        "available_timepoints": list(TIMEPOINTS), "available_fovs": [tile],
         "execution_options": {"phase_token": "PHASE", "nuclear_token": "PHASE", "fluor_tokens": ["GFP"],
                               "nanowell_format": "100um"},
         "nanowell": {"scheme_version": SCHEME_VERSION},

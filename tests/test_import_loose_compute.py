@@ -368,3 +368,15 @@ def test_group_files_by_well_and_scan_agree(tmp_path):
     by_well = ilc.group_files_by_well(tmp_path, filename_schema=SCHEMA, filename_sep=SEP)
     assert set(by_well) == set(preview.wells)
     assert sum(len(v) for v in by_well.values()) == preview.matched
+
+
+def test_the_hidden_twin_macos_writes_beside_an_image_is_not_packed(tmp_path):
+    """The in-place mode's zipper leaves it out; packed, it is an image that no reader can open."""
+    for name in ("e_GFP_A01_f0_t0.tif", "._e_GFP_A01_f0_t0.tif"):
+        (tmp_path / name).write_bytes(b"x")
+    layout = {"filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_"}
+    seen = ilc.scan_folder(tmp_path, **layout)
+    assert (seen.examined, seen.matched, seen.unparsed_files) == (1, 1, ())
+    il_apply.convert_to_new_destination(tmp_path, tmp_path / "new", **layout)
+    with zipfile.ZipFile(tmp_path / "new" / "in" / "A01.zip") as zf:
+        assert zf.namelist() == ["e_GFP_A01_f0_t0.tif"]

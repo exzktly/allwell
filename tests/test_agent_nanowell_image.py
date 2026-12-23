@@ -275,6 +275,13 @@ def test_what_cannot_be_shown_is_refused_in_words(ctx, nanowell, asked, says):
     assert says in refused(ctx, nanowells=[{"well": "A01", **nanowell}], **asked)
 
 
+def test_a_corrected_hour_is_said_and_not_taken_for_one_of_a_file_name(ctx):
+    assert ask(ctx, INSIDE, timepoints_h=[24])[1]["time_correction"] is None
+    ctx.state.plot.time_scale, ctx.state.plot.time_offset = 4.0, 2.0
+    assert {"timepoint_h": 24.0, "corrected_h": 98.0} in ask(ctx, INSIDE, timepoints_h=[24])[1]["time_correction"]["timepoints"]
+    assert refused(ctx, INSIDE, timepoints_h=[98]).startswith("98 h is the corrected hour of 24 h (filename value × 4 + 2).")
+
+
 def test_how_many_can_be_asked_for_is_bounded(ctx, monkeypatch):
     from review.features.nanowell import _agent_crop
 

@@ -41,3 +41,7 @@ METRIC_OPTIONS = [METRIC_MEAN, METRIC_MEAN_ALL, METRIC_FRACTION, METRIC_EVENTS,
 #: rather than spelled out at the two places that gate on it, because a list
 #: that drifts from :data:`METRIC_OPTIONS` disables the wrong row.
 METRICS_NEEDING_CUTOFF = (METRIC_MEAN, METRIC_FRACTION, METRIC_EVENTS)
+
+#: The name of the one layout the heat map's layout editor owns, as ``active_layout_name`` holds it. Saved under
+#: this name, so it stays "Sidebar" although the editor is drawn in the inspector.
+SIDEBAR_LAYOUT_NAME = "Sidebar"

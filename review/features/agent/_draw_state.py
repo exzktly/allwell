@@ -16,12 +16,14 @@ from dataclasses import fields
 from core.safe import swallow
 from review.core import background_read
 from review.domain.state_defaults import restore_defaults
-from review.domain.time_rescale import is_active, rescale_for
+from review.domain.time_rescale import CORRECTION_FIELDS
 from review.domain.viewer_state import resolve_pipeline_info_path
 
-#: The state slices a plot reads its settings from. ``dataset``, ``qc`` and ``cell_sets`` are the data's own and stay.
-_SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating",
+#: The state slices a plot reads its settings from. ``dataset`` and ``qc`` are the data's own and stay as they are.
+_SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets",
            "bar", "scatter", "distribution", "response", "heatmap", "stats")
+#: The fields held of a slice that is the data's own but for them: which saved cell set is highlighted, not the sets.
+_FIELDS = {"cell_sets": ("highlight", "missing_highlight")}
 #: Runtime values a plot reads besides the slices: ``(namespace, name)``.
 _RUNTIME = (("scatter", "tp_selections"), ("scatter", "agg_tp_selections"), ("heatmap", "layouts"),
             ("view_state", "pending"), ("view_state", "absent_wells"), ("view_state", "absent_solo"))
@@ -33,7 +35,6 @@ _TAKEN_OFF = (
     ("group by variable", lambda p: p.group_by_variable),
     ("color by variable", lambda p: p.colour_by_variable),
     ("split by variable", lambda p: p.split_by_variable or p.sub_split_by_variable),
-    ("time rescale", lambda p: is_active(rescale_for(p))),
     ("nanowells as observations", lambda p: p.observations != "cells"),
     ("replicates drawn separately", lambda p: not p.bar_pool_replicates),
     ("error-bar choice", lambda p: not p.use_sem or p.bar_err_kind != "sem" or p.bar_show_mode != "mean_spread"),
@@ -49,7 +50,7 @@ def _slices(ctx) -> dict[str, object]:
     return found
 
 
-_CORE = frozenset({"plot", "export_prefs", "channel", "selection", "cell_gating"})
+_CORE = frozenset({"plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets"})
 
 
 def _dataset_files(ctx) -> list:
@@ -64,11 +65,15 @@ def held_view(ctx, kind: str) -> Iterator[None]:
     from review.core.tab_controller import current_centre_tab
 
     slices = _slices(ctx)
-    kept = {name: {f.name: copy.deepcopy(getattr(s, f.name)) for f in fields(s)} for name, s in slices.items()}
+    kept = {name: {f.name: copy.deepcopy(getattr(s, f.name)) for f in fields(s)
+                   if f.name in _FIELDS.get(name, (f.name,))} for name, s in slices.items()}
     runtime = {(ns, name): copy.deepcopy(getattr(getattr(ctx.runtime, ns), name)) for ns, name in _RUNTIME}
     reads, tab = ctx.runtime.reads, current_centre_tab(ctx)
     page = ctx.features.get(kind).view_state_io
     block = page()[0](ctx) if page is not None else None
+    # A setting written through the page's own store asks for a save half a second later. What was owed before is written
+    # first, and what the figure asked for meets the suspension.
+    ctx.persistence.flush_all()
     with ctx.persistence.writes_suspended(*_dataset_files(ctx)):
         try:
             # A read still under way would draw over this figure when it ends; with no place to keep a new one, a
@@ -90,22 +95,43 @@ def held_view(ctx, kind: str) -> Iterator[None]:
             # The draw told the Statistics controls its own replicate unit, so they are told the restored one. The
             # statistics memo is keyed by wells, gates and cutoffs, so it needs nothing.
             note_group_visibility_changed(ctx)
+            _tell_controls(ctx)
             with swallow("agent plot: go back to the tab that was open"):
                 notebook = getattr(ctx.window, "_notebook", None)
                 if notebook is not None and tab:
                     notebook.setCurrentByName(tab)
+            ctx.persistence.flush_all()
+
+
+#: The binders of the pages a request draws on.
+_BINDERS = ("_plotting_binder", "_bar_binder", "_distribution_binder", "_scatter_binder", "_heatmap_binder", "_response_binder")
+
+
+def _tell_controls(ctx) -> None:
+    """Once the state is back, the pages' controls and their Appearance panels read it again. A panel keeps a copy of each
+    axis's preferences, which would otherwise put a request's on the figure at the person's next edit."""
+    for name in _BINDERS:
+        binder = ctx.widgets.get_or_none(name)
+        if binder is not None:
+            with swallow(f"agent plot: refresh {name}"):
+                binder.refresh()
+    for sidebar in (ctx.widgets.get_or_none("_export_style_sidebars") or {}).values():
+        with swallow("agent plot: give an Appearance panel its own values back"):
+            sidebar._resync_pref_fields()
+            sidebar._resync_plot_state_segments()
 
 
 def make_neutral(ctx) -> list[str]:
     """Take the saved view off the figure; what was in force and is not any more, by name.
 
-    The dataset's own replicate unit is kept, and so are its gates and cutoffs, which are part of the data.
+    The dataset's own replicate unit is kept, and so are its gates and cutoffs, which are part of the data, and the
+    correction of its hours, which says when its images were taken.
     """
     plot = ctx.state.plot
     taken = [label for label, is_on in _TAKEN_OFF if is_on(plot)]
     if any(ctx.state.export_prefs.axis_prefs.values()):
         taken.append("figure and axis settings")
-    restore_defaults(plot, keep=frozenset({"use_fov_replicates", "held_for", "fc_dirty_scopes"}))
+    restore_defaults(plot, keep=CORRECTION_FIELDS | {"use_fov_replicates", "held_for", "fc_dirty_scopes"})
     ctx.state.export_prefs.axis_prefs = {}
     keep = {"bar": {"tp_selections"}, "distribution": {"tp_options"}, "heatmap": {"tp_values", "active_layout_name"},
             "response": {"tp_selections"}, "scatter": set()}

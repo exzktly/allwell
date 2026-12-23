@@ -49,11 +49,17 @@ beside any value or p-value. A null value was not measured or cannot be computed
 conclusion from a plate, check whether every well was measured. If an answer carries server_notices, All-Well was
 restarted or the open dataset changed: read them before you use the rest.
 
+"time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
+
 On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
 draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
 nanowells at ring 21 or less with more than 5 starting cells; tell the person so, and lift that only when they ask for
 it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
 the control, and whether a response is "higher" or "lower" than it, if the person has not said.
+
+Each plot has more settings than draw_plot's arguments: normalization, cutoffs, error bars, axes, colors, fonts. When the
+person's words need one, look it up with list_settings; never say a figure cannot be drawn another way without looking.
+"settings_in_force" says what was not the default: name what the person did not ask for.
 
 To make a dataset from CZI, ND2 or OME-TIFF files or a folder of loose TIFF images, call plan_conversion, put its
 needs_an_answer questions to the person, then call start_conversion with the plan_id. It answers at once with a job_id.
@@ -81,6 +87,10 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+#: A setting's value; a mapping gives one for each panel of the figure, by its number.
+SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
 
 
 class RenameGroup(BaseModel):
@@ -839,6 +849,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
                                                           "such as a dose, as open_dataset lists it.")] = None,
         dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
+                        '"y_lim_min": 0}. They apply to this figure alone.')] = {},
         timepoint_h: Annotated[float | None, Field(description="One timepoint in hours, in place of timepoints_h.")] = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw one figure from the open dataset, as All-Well draws it, and return the picture with its numbers.
@@ -850,7 +863,24 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
-                             variable=variable, dpi=dpi, timepoint_h=timepoint_h)
+                             variable=variable, dpi=dpi, timepoint_h=timepoint_h, settings=settings)
+
+    @tool
+    async def list_settings(
+        kind: Annotated[PlotKind, Field(description="Which figure to list the settings of.")],
+        group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
+                                                       "range and help. Leave out to get every group's names.")] = None,
+        channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
+                                                         "on it. Leave out for the dataset's first.")] = None,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description="Settings to put in force first, to see what they reveal, hide or limit.")] = {},
+    ) -> Annotated[CallToolResult, Answer]:
+        """List what can be set on a figure: the names draw_plot takes in its settings.
+
+        Ask without a group first, then for the group that holds what the person's words need. A setting with "not_now"
+        cannot be set until the reason it gives is gone, usually by giving another setting with it. Needs an open dataset.
+        """
+        return said(await ask("list_settings", kind=kind, group=group, channel=channel, settings=settings))
 
     @tool
     async def compare_groups(

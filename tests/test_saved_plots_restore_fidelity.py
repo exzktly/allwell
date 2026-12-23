@@ -142,6 +142,18 @@ def test_axis_limits_round_trip_through_full_restore(loaded_app):
 
 # ── Heat Map display state (view_state_io hook) ──────────────────────────────
 
+def test_an_edit_after_a_save_or_a_restore_leaves_the_saved_plot_as_it_was(loaded_app):
+    """A figure's preferences hold a dict for each panel, which a shallow copy shares with the saved plot."""
+    ctx, prefs = loaded_app._ctx, loaded_app._app_state.export_prefs
+    prefs.axis_prefs = {"line": {"axis_buckets": {"1": {"title_size": 30}}}}
+    params, _thresholds = capture_params(ctx, "Line Graphs")
+    prefs.axis_prefs["line"]["axis_buckets"]["1"]["title_size"] = 9
+    assert params["export_axis_prefs"]["line"]["axis_buckets"]["1"]["title_size"] == 30
+    view_state.restore(ctx, dict(params))
+    prefs.axis_prefs["line"]["axis_buckets"]["1"]["title_size"] = 9
+    assert params["export_axis_prefs"]["line"]["axis_buckets"]["1"]["title_size"] == 30
+
+
 def test_heatmap_display_settings_round_trip(loaded_app):
     """The Heat Map view_state_io hook captures + re-applies colormap / scale /
     vmin·vmax / toggles onto the typed heatmap slice."""

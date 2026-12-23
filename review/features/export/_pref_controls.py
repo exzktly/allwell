@@ -50,6 +50,7 @@ from review.core.plot_style import (
     drop_bucket_limits,
     layout_engine_is_the_phone_s,
 )
+from review.features.export._text_checks import format_problem, limit_problem, log_base_problem
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -279,7 +280,7 @@ def _switch(spec_id: str, label: str, key: str, section: str, facet: str, group:
 
 def _limit(spec_id: str, label: str, key: str, group: str, facet: str, **kw) -> ControlSpec:
     return ControlSpec(id=spec_id, kind=k.TEXT, label=label, place=k.appearance("Limits & scale", group),
-                       bind=f"pref.{key}", max_width=LIMIT_FIELD_W, visible=live(facet), **kw)
+                       bind=f"pref.{key}", max_width=LIMIT_FIELD_W, visible=live(facet), extra={"problem": limit_problem}, **kw)
 
 
 def _same(options) -> list:
@@ -344,10 +345,12 @@ SPECS: tuple[ControlSpec, ...] = (
     # The base each log axis is drawn in: an editable combo adopted by the sidebar (``properties_view._LogBaseCombo``), its
     # value the base as named ("10", "2", "3", "e", or any number above 1). Its visibility is the sidebar's, with its label.
     ControlSpec(id="x_log_base", kind=k.TEXT, label="X log base", place=k.appearance("Limits & scale", "log_base"),
-                bind="pref.x_log_base", tooltip="Base of the X log axis — 10, 2, 3, e, or any number above 1.",
+                bind="pref.x_log_base", extra={"problem": log_base_problem},
+                tooltip="Base of the X log axis — 10, 2, 3, e, or any number above 1.",
                 label_hidden="the row's caption, Log base, with X and Y beside it, names both"),
     ControlSpec(id="y_log_base", kind=k.TEXT, label="Y log base", place=k.appearance("Limits & scale", "log_base"),
-                bind="pref.y_log_base", tooltip="Base of the Y log axis — 10, 2, 3, e, or any number above 1.",
+                bind="pref.y_log_base", extra={"problem": log_base_problem},
+                tooltip="Base of the Y log axis — 10, 2, 3, e, or any number above 1.",
                 label_hidden="the row's caption, Log base, with X and Y beside it, names both"),
     ControlSpec(id="scatter_x_log", kind=k.SWITCH, label="X log", place=k.appearance("Limits & scale", "log"),
                 bind="pref.scatter_x_log", visible=live_and("log_axes", lambda s: s.prefs.log_offered("x"))),
@@ -358,6 +361,7 @@ SPECS: tuple[ControlSpec, ...] = (
     _switch("scatter_density", "Color by density", "scatter_density", "Density", "scatter_density"),
     ControlSpec(id="heatmap_value_format", kind=k.TEXT, label="Value format", place=k.appearance("Cell values"),
                 bind="pref.heatmap_value_format", placeholder="%.2f", visible=live("cell_values"),
+                extra={"problem": format_problem},
                 tooltip="printf-style format for the number in each cell — %.2f for two "
                         "decimals, %.1e for scientific notation, %d for a whole number. "
                         "Leave blank to pick a format from the metric and the magnitude."),

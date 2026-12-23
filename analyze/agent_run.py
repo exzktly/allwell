@@ -248,7 +248,7 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
     if pending:
         raise Refused(pending)
     try:
-        names = read_names(folder, schema)
+        names = read_names(folder, schema or samples.names_in(folder))
         # Judged again now that the names can be read: a stack kept as one file per plane is refused.
         resolve_input_output(folder, schema=names.schema, sep=names.separator)
     except (DetectionError, ValueError) as exc:
@@ -301,7 +301,7 @@ def _work_out(request: PlanRun | StartRun) -> _Worked:
     link = links.follow(request.after_job) if request.after_job is not None else None
     # A packed file's images get All-Well's own names. Loose images keep theirs, read as the person said.
     folder = link.folder if link else plans.absolute(request.path, "path")
-    schema = {"schema": link.makes["schema"], "separator": link.makes["separator"]} if link else samples.names_in(folder)
+    schema = {"schema": link.makes["schema"], "separator": link.makes["separator"]} if link else None
     if link is None or not link.waiting:
         refuse_unfinished_copy(folder)
     if link and link.waiting:

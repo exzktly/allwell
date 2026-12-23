@@ -216,7 +216,7 @@ def test_the_strip_reads_a_stated_number_and_its_text_as_one_setting():
     from analyze.domain.run_options import same_setting as same
 
     assert same("10.0", 10.0) and same("", None) and same(None, False) and same(["0"], [0.0])
-    assert not same("10.0", 20.0) and not same("", 0) and not _same("0", True)
+    assert not same("10.0", 20.0) and not same("", 0) and not same("0", True)
 
 
 @pytest.mark.parametrize("sample_id", DOWNLOADED)

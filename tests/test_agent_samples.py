@@ -71,6 +71,11 @@ class _Host:
                         host.held.set()
                         host.hold.wait(60)
                         start += HOLD
+                        for at in range(3):     # a job looks twice a second at whether it should stop
+                            self.wfile.write(body[start:start + 1000])
+                            self.wfile.flush()
+                            start += 1000
+                            time.sleep(0.7)
                     self.wfile.write(body[start:])
 
             def log_message(self, *_args):
@@ -201,11 +206,11 @@ def test_a_sample_is_made_and_a_run_that_waits_for_it_finds_every_nucleus(worker
     alone = worker("start_run", **again, plan_id=worker("plan_run", **again)["plan_id"], approved=True)["job_id"]
     for job_id in (alone, ran["job_id"]):
         assert "is no step a recipe can hold" in worker.refused("save_recipe", name="mine", job_id=job_id)["message"]
+    assert _until(worker, alone)["state"] == "done"
     # Other work is saved as ever, although jobs that no recipe can hold are on record, one of them waiting for another.
-    cut = worker("plan_subset", source=str(tmp_path / "alone"), destination=str(tmp_path / "cut"), wells=["A01"])
+    cut = worker("plan_subset", source=str(tmp_path / "alone"), destination=str(tmp_path / "alone_cut"), wells=["A01"])
     cut = worker("start_dataset_change", plan_id=cut["plan_id"], approved=True)["job_id"]
     assert worker("save_recipe", name="mine", job_id=cut)["saved"]["steps"] == "Subset"
-    assert _until(worker, alone)["state"] == "done"
 
 
 def test_a_download_is_stopped_and_carried_on_from_what_had_arrived(worker, host, tmp_path):
@@ -256,7 +261,7 @@ def test_a_download_is_stopped_and_carried_on_from_what_had_arrived(worker, host
     second = worker("plan_sample", sample="cho", destination=str(tmp_path / "data" / "cho2"))
     assert second["download"]["bytes_already_here"] == len(whole) and second["disk_needed"]["download_bytes"] == 0
     assert _until(worker, worker("start_sample", plan_id=second["plan_id"], approved=True)["job_id"])["state"] == "done"
-    assert len(host.asked) == 2 and _tree(tmp_path / "data" / "cho2") == _tree(dest)
+    assert len(host.asked) == 2 and list(_tree(tmp_path / "data" / "cho2")) == list(_tree(dest))
     assert _listed(worker("list_samples"))["cho"]["on_this_computer"] == [str(tmp_path / "data" / "cho2"), str(dest)]
 
 

@@ -196,6 +196,7 @@ def ask(viewer_app):
     return _ask
 
 
+@pytest.mark.timeout(300)
 def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask, tmp_path, monkeypatch):
     gated, plain = _dataset(tmp_path / "gated", gated=True), _dataset(tmp_path / "plain", gated=False)
     ctx = viewer_app._ctx

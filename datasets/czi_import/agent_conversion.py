@@ -19,8 +19,6 @@ approved. What each id stood for is kept in the worker's state folder, to be abl
 from __future__ import annotations
 
 import dataclasses
-import hashlib
-import json
 import os
 import shutil
 from dataclasses import dataclass, field
@@ -28,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from agent import jobs
+from agent import jobs, plans
 from agent.job_process import Job, Stopped
 from agent.protocol import ConversionSettings, PlanConversion, Refused, StartConversion, read_params
 from datasets.core.convert_marker import read_gap_notes, read_gap_record, read_gap_unreadable, refusal_before_reading
@@ -51,14 +49,7 @@ from datasets.czi_import.metadata_readout import source_metadata_summary
 from pipeline.czi_explode import CziExplodeCancelled
 from pipeline.czi_set import CziSet, siblings_of
 from pipeline.explode_common import planes_kept
-from util.json_write import write_json_atomic
-from util.state_dir import gui_state_dir
 
-PLANS_SUBDIR = "plans"
-#: Plans remembered; the oldest go when another is made.
-KEEP_PLANS = 200
-#: Names listed before the rest are counted.
-MOST_NAMES = 100
 #: The settings that say how a grid was walked. Only the person knows them, and a wrong one puts images in wrong wells
 #: with every count still right.
 GRID_SETTINGS = ("grid_rows", "grid_cols", "origin", "direction", "serpentine")
@@ -83,37 +74,19 @@ class _Worked:
 
     def record(self) -> dict:
         """What the plan's id is a digest of."""
-        return {"settings": _plain(self.params), "destination": str(self.dest), "files": _identities(self.files),
-                "replaces": self.replaced}
+        return {"work": "conversion", "settings": _plain(self.params), "destination": str(self.dest),
+                "files": plans.identities(self.files), "replaces": self.replaced}
 
     @property
     def id(self) -> str:
-        return hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]
+        return plans.plan_id(self.record())
 
 
 def _plain(params: ConversionParams) -> dict:
     return {k: list(v) if isinstance(v, tuple) else v for k, v in dataclasses.asdict(params).items()}
 
 
-def _identities(files: list[Path]) -> dict:
-    out = {}
-    for path in files:
-        stat = path.stat()
-        out[str(path)] = [str(path.resolve()), stat.st_size, stat.st_mtime_ns]
-    return out
-
-
 # ── working a request out ───────────────────────────────────────────────────
-
-def _absolute(given: str, what: str) -> Path:
-    path = Path(given).expanduser()
-    if not path.is_absolute():
-        raise Refused(f"The {what} {given!r} is not an absolute path.")
-    try:
-        return path.resolve()
-    except (OSError, RuntimeError) as exc:
-        raise Refused(f"The {what} {given!r} is not a usable path: {exc}") from exc
-
 
 def _params(settings: ConversionSettings) -> ConversionParams:
     """The converter's own settings, with its default wherever nothing was said."""
@@ -138,11 +111,6 @@ def _refuse_nonsense(settings: ConversionSettings, params: ConversionParams) -> 
         raise Refused(" ".join(problems))
 
 
-def _file_id(path: Path) -> tuple[int, int]:
-    stat = path.stat()
-    return stat.st_dev, stat.st_ino
-
-
 def _keep_off_the_raw_files(dest: Path, files: list[Path]) -> None:
     """Refuse a *dest* that is a source file, lies inside one, or is a folder that holds any, however it is spelled.
 
@@ -153,14 +121,14 @@ def _keep_off_the_raw_files(dest: Path, files: list[Path]) -> None:
     """
     raw, holders = set(), set()
     for file in files:
-        raw.add(_file_id(file))
+        raw.add(plans.file_id(file))
         for spelling in {file, file.resolve()}:
-            holders |= {_file_id(folder) for folder in spelling.parents}
+            holders |= {plans.file_id(folder) for folder in spelling.parents}
     for place in (dest, (dest / "in").resolve()):
-        if place.exists() and _file_id(place) in holders:
+        if place.exists() and plans.file_id(place) in holders:
             raise Refused(f"{place} holds the source files. Raw files are never written over, so choose a new folder "
                           "for the dataset.")
-        if any(p.exists() and _file_id(p) in raw for p in (place, *place.parents)):
+        if any(p.exists() and plans.file_id(p) in raw for p in (place, *place.parents)):
             raise Refused(f"{place} is a source file, or inside one. Raw files are never written over, so choose a new "
                           "folder for the dataset.")
 
@@ -173,10 +141,6 @@ def _can_be_made(dest: Path) -> None:
         raise Refused(f"{dest} cannot be written: this computer does not let All-Well write in {there}.")
 
 
-def _question(settings: list[str], ask: str, options: list | None = None) -> dict:
-    return {"settings": settings, "question": ask, **({"options": options} if options else {})}
-
-
 def _disagreement(worked: _Worked) -> dict | None:
     """The question that settles files which cannot be one plate, or ``None`` when the fault is in a file itself."""
     czi = worked.czi
@@ -184,9 +148,9 @@ def _disagreement(worked: _Worked) -> dict | None:
         return None
     projected = dataclasses.replace(worked.params, z_import="max_projection")
     if not read_source(worked.source, projected).problem:
-        return _question(["z_import"], czi.problem, ["max_projection"])
-    return _question(["source"], czi.problem + " To convert one of them, or a folder holding only files that agree, give "
-                                               "that as the source.")
+        return plans.question(["z_import"], czi.problem, ["max_projection"])
+    return plans.question(["source"], czi.problem + " To convert one of them, or a folder holding only files that agree, "
+                                                    "give that as the source.")
 
 
 def _which_file(worked: _Worked) -> str:
@@ -204,11 +168,11 @@ def _wells_question(settings: ConversionSettings, czi: CziSet, params: Conversio
         try:
             plan_conversion(czi, params)
         except CziImportError as exc:
-            return _question(["well_source", *GRID_SETTINGS], str(exc))
+            return plans.question(["well_source", *GRID_SETTINGS], str(exc))
     unsaid = [n for n in GRID_SETTINGS if getattr(settings, n) is None]
     if not unsaid:
         return None
-    return _question(unsaid, (
+    return plans.question(unsaid, (
         "The images are laid over a grid of wells in the order they were taken. Ask the person how the plate was scanned: "
         "how many rows and columns of wells, which well it began at (origin), whether it went along rows or down columns "
         "(direction), and whether every second line ran backwards (serpentine)."))
@@ -216,7 +180,7 @@ def _wells_question(settings: ConversionSettings, czi: CziSet, params: Conversio
 
 def _work_out(request: PlanConversion | StartConversion) -> _Worked:
     settings = request.settings
-    source, dest = _absolute(request.source, "source"), _absolute(request.destination, "destination")
+    source, dest = plans.absolute(request.source, "source"), plans.absolute(request.destination, "destination")
     params = _params(settings)
     _refuse_nonsense(settings, params)
     files = source_files(source, params)
@@ -230,7 +194,7 @@ def _work_out(request: PlanConversion | StartConversion) -> _Worked:
     worked = _Worked(source, dest, params, files, read_source(source, params), [])
     beside = [] if source.is_dir() else siblings_of(source)
     if settings.use_folder is None and len(beside) > 1:
-        worked.questions.append(_question(
+        worked.questions.append(plans.question(
             ["use_folder"], f"{len(beside)} .czi files are in this file's folder. The microscope software can write one "
             "plate as one file per well. Convert them all as one plate (true), or only this file (false)?", [True, False]))
     czi = worked.czi
@@ -247,7 +211,7 @@ def _work_out(request: PlanConversion | StartConversion) -> _Worked:
         if depth <= 1 and (params.z_plane_stride > 1 or params.z_plane_indices):
             raise Refused("z_plane_stride and z_plane_indices choose among Z planes, and these files hold one plane.")
         if depth > 1 and settings.z_import is None:
-            worked.questions.append(_question(["z_import"], (
+            worked.questions.append(plans.question(["z_import"], (
                 f"The files hold stacks of {depth} Z planes. Keep every plane (\"kept\", about {depth} times the size), or "
                 "one image per stack, the brightest value at each pixel (\"max_projection\")?"),
                 ["kept", "max_projection"]))
@@ -287,10 +251,6 @@ def _look_at_the_destination(worked: _Worked) -> None:
 
 # ── the answer ──────────────────────────────────────────────────────────────
 
-def _named(names: list[str]) -> dict:
-    return {"count": len(names), "names": names[:MOST_NAMES]}
-
-
 def _image_bytes(czi: CziSet, params: ConversionParams) -> int:
     """The bytes of one field at one timepoint: one image per channel, stored as it is, uncompressed."""
     layout = czi.layout
@@ -317,7 +277,8 @@ def _would_write(worked: _Worked) -> dict:
 
 def _holds(dest: Path) -> dict:
     names = sorted(p.name for p in dest.iterdir()) if dest.is_dir() else []
-    return {"path": str(dest), "exists": dest.exists(), "holds": _named(names), "converted_wells": converted_wells(dest)}
+    return {"path": str(dest), "exists": dest.exists(), "holds": plans.named(names),
+            "converted_wells": converted_wells(dest)}
 
 
 def _warnings(worked: _Worked, would: dict | None) -> list[str]:
@@ -344,7 +305,7 @@ def _answer(worked: _Worked) -> dict:
     return {
         "plan_id": None if worked.questions else worked.id,
         "needs_an_answer": worked.questions,
-        "source": {"path": str(worked.source), "files": _named([p.name for p in czi.files]),
+        "source": {"path": str(worked.source), "files": plans.named([p.name for p in czi.files]),
                    "bytes": sum(p.stat().st_size for p in czi.files)},
         "found": {
             "wells": plan.well_labels if plan else czi.wells_from_files(),
@@ -362,36 +323,12 @@ def _answer(worked: _Worked) -> dict:
     }
 
 
-# ── plans remembered ────────────────────────────────────────────────────────
-
-def _plans_dir() -> Path:
-    return gui_state_dir() / PLANS_SUBDIR
-
-
-def _remember(worked: _Worked) -> None:
-    folder = _plans_dir()
-    write_json_atomic(folder / f"{worked.id}.json", worked.record())
-    for old in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)[KEEP_PLANS:]:
-        old.unlink(missing_ok=True)
-
-
-def _what_changed(plan_id: str, worked: _Worked) -> str:
-    """Why *plan_id* is not this request's id, by name."""
-    known = {path.stem: path for path in _plans_dir().glob("*.json")}
-    if plan_id not in known:
-        return f"There is no plan {plan_id!r}."
-    was, now = jobs.read(known[plan_id]), worked.record()
-    said = [f"{name} was {was['settings'][name]!r} and is {value!r}"
-            for name, value in now["settings"].items() if was["settings"][name] != value]
+def _what_changed(was: dict, now: dict) -> str:
+    """Why a start's own record is not the planned one, by name."""
+    said = plans.settings_changed(was["settings"], now["settings"])
     if was["destination"] != now["destination"]:
         said.append(f"the destination was {was['destination']} and is {now['destination']}")
-    old, new = was["files"], now["files"]
-    for word, paths in (("is new", new.keys() - old.keys()), ("is gone", old.keys() - new.keys()),
-                        ("was changed", {p for p in old.keys() & new.keys() if old[p] != new[p]})):
-        names = [Path(p).name for p in sorted(paths)]
-        said += [f"{name} {word}" for name in names[:5]]
-        if len(names) > 5:
-            said.append(f"{len(names) - 5} more like it")
+    said += plans.files_changed(was["files"], now["files"])
     if was["replaces"] != now["replaces"]:
         said.append("the converted wells it would write over were "
                     f"{', '.join(was['replaces']) or 'none'} and are {', '.join(now['replaces']) or 'none'}")
@@ -404,19 +341,16 @@ def plan(request: PlanConversion) -> dict:
     """What *request* would do. Nothing is written but the note of what this plan's id stands for."""
     worked = _work_out(request)
     if not worked.questions:
-        _remember(worked)
+        plans.remember(worked.record())
     return _answer(worked)
 
 
 def _checked(request: StartConversion) -> _Worked:
     worked = _work_out(request)
-    if worked.questions:
-        names = ", ".join(sorted({name for q in worked.questions for name in q["settings"]}))
-        raise Refused(f"This conversion still needs an answer about {names}. Call plan_conversion and settle what it "
-                      "lists under needs_an_answer.")
+    plans.refuse_open_questions(worked.questions, "conversion", "plan_conversion")
     if worked.id != request.plan_id:
-        raise Refused(f"{_what_changed(request.plan_id, worked)} Call plan_conversion again and show the person the new "
-                      "plan.")
+        changed = _what_changed(plans.recall(request.plan_id, "conversion"), worked.record())
+        raise Refused(f"{changed} Call plan_conversion again and show the person the new plan.")
     return worked
 
 
@@ -427,10 +361,26 @@ def start(request: StartConversion) -> dict:
         return _answer(worked)
     n = len(worked.writes)
     return jobs.start(
-        "conversion", dataclasses.asdict(request), writes=worked.dest,
+        "conversion", dataclasses.asdict(request), writes=worked.dest, makes=_makes(worked),
         title=f"Convert {n} well{'' if n == 1 else 's'} from {worked.source.name} into {worked.dest.name}",
         if_it_stops="The wells already converted are whole and are kept. Call plan_conversion with the same settings and "
                     "destination and start again: it converts the rest.")
+
+
+def _makes(worked: _Worked) -> dict:
+    """What the dataset will hold, for an analysis planned before it is there (``analyze/agent_run.py``)."""
+    plan, layouts = worked.plan, worked.czi.layouts
+    sizes = {lay.pixel_size_um["x"] for lay in layouts}
+    planes = max(lay.size_z for lay in layouts)
+    if worked.params.z_import == "max_projection":
+        planes = 1
+    elif planes > 1:
+        kept = planes_kept(planes, worked.params.z_plane_stride, worked.params.z_plane_indices)
+        planes = planes if kept is None else len(kept)
+    fields = dict(zip(plan.well_labels, plan.field_counts))
+    return {"wells": {well: fields[well] for well in worked.writes}, "channels": list(plan.channels),
+            "timepoints": list(plan.timepoint_tokens), "z_planes": planes,
+            "pixel_size_um": sizes.pop() if len(sizes) == 1 else None}
 
 
 def run(instructions: dict, job: Job) -> dict:
@@ -471,4 +421,4 @@ def _shortfall(dest: Path, result) -> dict | None:
         return None
     lines = [f"{well}: {line}" for well in sorted(notes) for line in notes[well]]
     return {"images_missing": missing, "of_those_unreadable": {**read_gap_unreadable(dest), **result.images_unreadable},
-            "stacks_short_of_planes": result.z_short, "details": _named(lines)}
+            "stacks_short_of_planes": result.z_short, "details": plans.named(lines)}

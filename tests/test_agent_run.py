@@ -1,0 +1,494 @@
+"""Running the analysis for an agent (``analyze/agent_run.py``): plan, start, and the job, on this computer.
+
+The pipeline here is the real one: ``classical_threshold`` needs no model, so a plate of tiny frames is measured in about
+two seconds. The other machine is ``tests/test_agent_run_remote.py``; what a run's settings are made of,
+``tests/test_agent_run_settings.py``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from agent import jobs, plans
+from agent import protocol as P
+from agent.job_process import Failed, Job, Short, Stopped
+from analyze import agent_run as R
+from tests._agent_worker import AgentProcess
+from tests._czi_fixture import plate_metadata_xml, plate_tiles, write_czi
+from tests._standin_remote import _blobs_tif, field_plate
+
+SETTINGS = {"plate": "ordinary", "segmentation_method": "classical_threshold"}
+WELLS = ("A01", "A02", "B01")
+
+
+@pytest.fixture(autouse=True)
+def own_state(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALLWELL_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("ALLWELL_REMOTES", str(tmp_path / "remotes.toml"))
+
+
+def _hashes(folder: Path) -> dict:
+    return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def _plan(folder, *, replace=False, run_on=None, after_job=None, **said):
+    return R.plan(P.PlanRun(path=None if after_job else str(folder), after_job=after_job, run_on=run_on, replace=replace,
+                            settings=P.RunSettings(**{**SETTINGS, **said})))
+
+
+def _request(folder, plan_id, *, approved=True, replace=False, run_on=None, after_job=None, **said) -> P.StartRun:
+    return P.StartRun(plan_id=plan_id, path=None if after_job else str(folder), after_job=after_job, run_on=run_on,
+                      replace=replace, approved=approved, settings=P.RunSettings(**{**SETTINGS, **said}))
+
+
+def _run(plate, job, **how) -> dict:
+    plan_id = _plan(plate, **how)["plan_id"]
+    return R.run(dataclasses.asdict(_request(plate, plan_id, **how)), job)
+
+
+def _csv(plate, well) -> Path:
+    return next((plate / "out").glob(f"*_{well}.csv.gz"))
+
+
+@pytest.fixture(scope="module")
+def measured(tmp_path_factory):
+    """Three wells, of which A01 and A02 are measured under :data:`SETTINGS`."""
+    base = tmp_path_factory.mktemp("measured")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("ALLWELL_STATE_DIR", str(base / "state"))
+        patch.setenv("ALLWELL_REMOTES", str(base / "none.toml"))
+        inp, _out = field_plate(base, WELLS)
+        _run(inp.parent, Job(base), wells=["A01", "A02"])
+    return inp.parent
+
+
+@pytest.fixture
+def plate(measured, tmp_path):
+    return Path(shutil.copytree(measured, tmp_path / "plate"))
+
+
+@pytest.fixture
+def begun(monkeypatch):
+    calls = []
+    monkeypatch.setattr(jobs, "start", lambda *a, **k: calls.append((a, k)) or {"job_id": "j"})
+    return calls
+
+
+# ── end to end ──────────────────────────────────────────────────────────────
+
+def _follow(worker, job_id, limit_s=80) -> dict:
+    deadline = time.monotonic() + limit_s
+    while True:
+        status = worker.ask("job_status", job_id=job_id)["result"]
+        if status["state"] not in jobs.LIVE:
+            return status
+        assert time.monotonic() < deadline, status
+        time.sleep(0.2)
+
+
+def test_the_real_worker_plans_runs_and_replaces_and_leaves_the_images_alone(tmp_path):
+    inp, out = field_plate(tmp_path, ("A01", "A02"))
+    raw, ask = _hashes(inp), {"path": str(inp.parent), "settings": SETTINGS}
+    with AgentProcess(tmp_path) as worker:
+        planned = worker.ask("plan_run", **ask)["result"]
+        assert planned["would_do"]["runs_wells"] == ["A01", "A02"] and not out.exists()
+        begun = worker.ask("start_run", **ask, plan_id=planned["plan_id"], approved=True)["result"]
+        ended = _follow(worker, begun["job_id"])
+        assert (ended["state"], ended["error"], ended["kind"]) == ("done", None, "run"), ended
+        assert {k: ended["progress"][k] for k in ("done", "total", "unit")} == {"done": 2, "total": 2, "unit": "wells"}
+        assert ended["result"]["wells_measured"] == ["A01", "A02"] and ended["result"]["shortfall"] is None
+        assert ended["result"]["error_records"] == 0 and any("Zip mode complete" in line for line in ended["log"])
+
+        again = worker.ask("plan_run", **ask)
+        assert "nothing to run: all 2 well(s)" in again["error"]["message"]
+        planned = worker.ask("plan_run", **ask, replace=True)["result"]
+        assert planned["would_do"]["replaces_wells"] == ["A01", "A02"]
+        old = _csv(inp.parent, "A02").stat().st_mtime_ns
+        begun = worker.ask("start_run", **ask, replace=True, plan_id=planned["plan_id"], approved=True)["result"]
+        assert _follow(worker, begun["job_id"])["state"] == "done"
+        assert _csv(inp.parent, "A02").stat().st_mtime_ns > old
+    assert _hashes(inp) == raw
+
+
+def _source(tmp_path) -> Path:
+    source = tmp_path / "raw"
+    source.mkdir()
+    write_czi(source / "run.czi", plate_tiles(wells=2, fovs=1, timepoints=1, channels=2),
+              xml=plate_metadata_xml(scene_wells={0: "A01", 1: "B02"}, channels=["DAPI", "GFP"]))
+    return source
+
+
+def test_a_run_follows_the_conversion_that_makes_its_plate(tmp_path):
+    source, dest = _source(tmp_path), tmp_path / "plate"
+    convert = {"source": str(source), "destination": str(dest), "settings": {}}
+    with AgentProcess(tmp_path) as worker:
+        planned = worker.ask("plan_conversion", **convert)["result"]
+        first = worker.ask("start_conversion", **convert, plan_id=planned["plan_id"], approved=True)["result"]["job_id"]
+        ask = {"after_job": first, "settings": SETTINGS}
+        planned = worker.ask("plan_run", **ask)["result"]
+        assert planned["found"]["channels"] == ["DAPI", "GFP"] and planned["found"]["fields_per_well"] == {"A01": 1, "B02": 1}
+        begun = worker.ask("start_run", **ask, plan_id=planned["plan_id"], approved=True)["result"]
+        ended = _follow(worker, begun["job_id"])
+    # The fixture's frames hold no cells. What matters here is that both wells of the converted plate were run.
+    assert ended["progress"]["total"] == 2 and set(ended["result"]["wells_measured"] + ended["result"]["failed_wells"]) == {
+        "A01", "B02"}, ended
+
+
+# ── what would happen to the results there are ──────────────────────────────
+
+def test_finished_wells_are_kept_and_the_rest_run(plate):
+    would = _plan(plate)["would_do"]
+    assert (would["keeps_wells"], would["runs_wells"], would["replaces_wells"]) == (["A01", "A02"], ["B01"], [])
+    assert _plan(plate, wells=["A02", "B01"])["would_do"]["keeps_wells"] == ["A02"]
+
+
+def test_results_of_other_settings_are_named_as_replaced_and_are(plate, tmp_path):
+    raw, old = _hashes(plate / "in"), {w: _csv(plate, w).stat().st_mtime_ns for w in ("A01", "A02")}
+    how = {"segmentation_channel": "GFP", "wells": ["A02", "B01"]}
+    would = _plan(plate, **how)["would_do"]
+    assert (would["replaces_wells"], would["runs_wells"], would["keeps_wells"]) == (["A02"], ["A02", "B01"], [])
+    result = _run(plate, Job(tmp_path), **how)
+    assert result["wells_measured"] == ["A02", "B01"]
+    assert _csv(plate, "A02").stat().st_mtime_ns > old["A02"] and _csv(plate, "A01").stat().st_mtime_ns == old["A01"]
+    assert _hashes(plate / "in") == raw
+
+
+def test_a_well_with_results_that_are_not_finished_is_named_and_measured_again(plate, tmp_path):
+    from pipeline.run_report import withdraw_seal
+
+    withdraw_seal(plate / "out", "A02")
+    would = _plan(plate)["would_do"]
+    assert (would["keeps_wells"], would["replaces_wells"]) == (["A01"], ["A02"])
+    worked = R._checked(_request(plate, _plan(plate)["plan_id"]))
+    assert worked.spec.opts["force_wells"] == ["A02"], "what is named as replaced has to be what the pipeline replaces"
+    old = _csv(plate, "A02").stat().st_mtime_ns
+    assert _run(plate, Job(tmp_path))["wells_measured"] == ["A01", "A02", "B01"]
+    assert _csv(plate, "A02").stat().st_mtime_ns > old
+
+
+# ── the raw images ──────────────────────────────────────────────────────────
+
+def _out_is(plate, how):
+    out, raw = plate / "out", plate / "in"
+    shutil.rmtree(out)
+    if how == "the images":
+        out.symlink_to(raw)
+    elif how == "inside the images":
+        (raw / "sub").mkdir()
+        out.symlink_to(raw / "sub")
+    elif how == "above the images":
+        out.symlink_to(plate)
+    else:
+        out.mkdir()
+        target = {"a link to an image": raw / "A01.zip", "a link to the images": raw, "a second name": raw / "A01.zip"}[how]
+        if how == "a second name":
+            os.link(target, out / "A01_out.zip")
+        else:
+            (out / "A01_out.zip").symlink_to(target)
+
+
+@pytest.mark.parametrize("how, says", [
+    ("the images", "is, holds or lies in"), ("inside the images", "is, holds or lies in"),
+    ("above the images", "is, holds or lies in"), ("a link to an image", "leads out of the results folder"),
+    ("a link to the images", "leads out of the results folder"), ("a second name", "second name of a raw image")])
+def test_results_that_could_reach_a_raw_image_are_refused(plate, how, says):
+    plan_id = _plan(plate)["plan_id"]
+    _out_is(plate, how)
+    raw = _hashes(plate / "in")
+    with pytest.raises(P.Refused, match=says):
+        _plan(plate)
+    # The folder can become that after the person approved, so the job looks as well.
+    with pytest.raises(P.Refused, match=says):
+        R.run(dataclasses.asdict(_request(plate, plan_id)), Job(plate.parent))
+    assert _hashes(plate / "in") == raw
+
+
+def test_a_results_folder_on_another_disk_is_allowed_and_said(plate, tmp_path):
+    shutil.move(plate / "out", tmp_path / "big")
+    (plate / "out").symlink_to(tmp_path / "big")
+    (tmp_path / "big" / "note").symlink_to(tmp_path / "big" / "pipeline_info.json")
+    got = _plan(plate)
+    assert got["dataset"]["output_is_really"] == str(tmp_path / "big") != got["dataset"]["output"]
+    assert got["would_do"]["keeps_wells"] == ["A01", "A02"]
+
+
+def test_images_with_an_unfinished_addition_are_refused(plate, monkeypatch):
+    """The app would undo it, which writes in the raw folder."""
+    from util.zip_append import JOURNAL_SUFFIX
+
+    (plate / "in" / f".A01.zip{JOURNAL_SUFFIX}").write_text("{}")
+    with pytest.raises(P.Refused, match="unfinished in-place addition"):
+        _plan(plate)
+
+
+def test_a_plate_another_run_is_writing_is_refused(plate):
+    from pipeline.suspend import ALIVE_FILENAME
+
+    (plate / "out" / ALIVE_FILENAME).write_text(str(os.getpid()))
+    with pytest.raises(P.Refused, match="still writing"):
+        _plan(plate)
+
+
+# ── starting ────────────────────────────────────────────────────────────────
+
+def test_only_an_approved_start_begins_a_job(plate, begun):
+    planned = _plan(plate)
+    assert R.start(_request(plate, planned["plan_id"], approved=False)) == planned | {
+        "would_do": planned["would_do"] | {"free_bytes_here": pytest.approx(planned["would_do"]["free_bytes_here"], rel=0.5)}}
+    assert begun == []
+    R.start(_request(plate, planned["plan_id"]))
+    (args, how), = begun
+    assert args[0] == "run" and how["writes"] == plate / "out" and how["after"] is None
+    assert how["title"] == "Analyse 1 well of plate"
+
+
+def test_an_open_question_starts_nothing(plate, begun):
+    got = _plan(plate, plate=None)
+    assert got["plan_id"] is None and [q["settings"] for q in got["needs_an_answer"]] == [["plate"]]
+    assert got["settings"] is got["run_on"] is got["would_do"] is None
+    with pytest.raises(P.Refused, match="still needs an answer about plate. Call plan_run"):
+        R.start(_request(plate, "x", plate=None))
+    assert begun == []
+
+
+@pytest.mark.parametrize("change, how, says", [
+    (lambda p: os.utime(p / "in" / "B01.zip", (1, 1)), {}, "B01.zip was changed"),
+    (lambda p: shutil.copy(p / "in" / "B01.zip", p / "in" / "C03.zip"), {}, "C03.zip is new"),
+    (lambda p: None, {"segmentation_channel": "GFP"}, "nuclear_token was 'NIR' and is 'GFP'"),
+    (lambda p: None, {"replace": True}, "the wells whose results it would replace were none and are A01, A02"),
+])
+def test_a_start_that_is_not_what_was_planned_says_what_changed(plate, begun, change, how, says):
+    plan_id = _plan(plate)["plan_id"]
+    change(plate)
+    with pytest.raises(P.Refused, match=says):
+        R.start(_request(plate, plan_id, **how))
+    assert begun == []
+
+
+def test_a_plan_of_other_work_is_no_plan_of_this(plate, begun):
+    plans.remember({"work": "conversion", "settings": {}})
+    other = plans.plan_id({"work": "conversion", "settings": {}})
+    for wrong in ("approved", other):
+        with pytest.raises(P.Refused, match=f"There is no plan '{wrong}'"):
+            R.start(_request(plate, wrong))
+
+
+@pytest.mark.parametrize("asked", [P.PlanRun(), P.PlanRun(path="/a", after_job="b")])
+def test_one_dataset_is_named_one_way(asked):
+    with pytest.raises(P.Refused, match="Give either path"):
+        R.plan(asked)
+
+
+def test_a_folder_that_cannot_be_run_is_refused_in_the_apps_words(tmp_path):
+    (tmp_path / "loose").mkdir()
+    (tmp_path / "loose" / "a_GFP_A01_1_0h.tif").write_bytes(_blobs_tif(1))
+    with pytest.raises(P.Refused, match="Zip loose folder"):
+        _plan(tmp_path / "loose")
+
+
+def test_an_engine_this_computer_lacks_is_said(plate, monkeypatch):
+    monkeypatch.setattr(R.importlib.util, "find_spec", lambda name: None)
+    assert any("The stardist package" in t for t in _plan(plate, segmentation_method="stardist_nuclei")["warnings"])
+    assert not any("package" in t for t in _plan(plate)["warnings"])
+
+
+# ── how it ends ─────────────────────────────────────────────────────────────
+
+def _damage(plate, well, fields):
+    """*well* with one good field and *fields* whose images cannot be read."""
+    with zipfile.ZipFile(plate / "in" / f"{well}.zip", "w") as zf:
+        for fov, good in fields.items():
+            for channel in ("NIR", "GFP"):
+                zf.writestr(f"exp_{channel}_{well}_{fov}_T01.tif", _blobs_tif(1) if good else b"II*\0 not an image")
+
+
+def test_a_run_that_measured_part_of_the_plate_is_not_done(tmp_path):
+    inp, _out = field_plate(tmp_path, WELLS)
+    _damage(inp.parent, "A02", {"1": True, "2": False})
+    _damage(inp.parent, "B01", {"1": False})
+    with pytest.raises(Short) as ended:
+        _run(inp.parent, Job(tmp_path))
+    result = ended.value.result
+    assert (result["wells_measured"], result["partial_wells"], result["failed_wells"]) == (["A01"], ["A02"], ["B01"])
+    assert result["error_records"] >= 2 and result["reached_its_end"]
+    assert result["shortfall"] == ("Of 3 wells, 1 are complete. Measured only in part: A02; not measured: B01.")
+
+
+def test_a_run_with_no_record_of_its_own_claims_nothing(plate, tmp_path, monkeypatch):
+    """The plate has an earlier run's record, which says that two wells are complete. It is not this run's."""
+    script = tmp_path / "process_microscopy.py"
+    script.write_text("import sys; print('No space left on the disk.'); sys.exit(3)")
+    plan_id = _plan(plate)["plan_id"]
+    monkeypatch.setattr(R, "find_pipeline_script", lambda: script)
+    with pytest.raises(Failed) as ended:
+        R.run(dataclasses.asdict(_request(plate, plan_id)), Job(tmp_path))
+    assert "code 3" in str(ended.value)
+    assert ended.value.result["wells_measured"] == [] and ended.value.result["error_records"] is None
+    assert "left no record" in ended.value.result["shortfall"]
+
+
+class _StopsOnce(Job):
+    """Asked to stop once the run has said *word*."""
+
+    def __init__(self, folder, word):
+        super().__init__(folder)
+        self.word, self.seen = word, False
+
+    def log(self, line):
+        self.seen = self.seen or self.word in line
+
+    def stop_asked(self):
+        return self.seen
+
+
+def test_a_stop_ends_the_pipeline_and_says_what_there_is(tmp_path, monkeypatch):
+    inp, out = field_plate(tmp_path, WELLS)
+    script = tmp_path / "process_microscopy.py"
+    script.write_text("import time, os\nprint('pid', os.getpid(), flush=True)\ntime.sleep(60)\n")
+    plan_id = _plan(inp.parent)["plan_id"]
+    monkeypatch.setattr(R, "find_pipeline_script", lambda: script)
+    job, lines = _StopsOnce(tmp_path, "pid"), []
+    log = job.log
+    job.log = lambda line: (lines.append(line), log(line))
+    began = time.monotonic()
+    with pytest.raises(Stopped) as ended:
+        R.run(dataclasses.asdict(_request(inp.parent, plan_id)), job)
+    assert type(ended.value) is Stopped and time.monotonic() - began < 30
+    pid = int(next(line for line in lines if line.startswith("pid")).split()[1])
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+# ── after a conversion ──────────────────────────────────────────────────────
+
+MAKES = {"wells": {"A01": 1, "A02": 1, "B01": 1}, "channels": ["NIR", "GFP"], "timepoints": ["T01"], "z_planes": 1,
+         "pixel_size_um": 0.65}
+
+
+def _conversion(plate, *, alive=True, **result) -> tuple[str, subprocess.Popen]:
+    """A conversion as its worker left it: one whose process is there, or one that ended with *result*."""
+    from util.process_identity import process_started
+
+    folder = jobs.jobs_dir() / "conversion-1"
+    folder.mkdir(parents=True, exist_ok=True)
+    process = subprocess.Popen(["sleep", "60" if alive else "0"])
+    files = {"job": {"kind": "conversion", "title": "t", "writes": str(plate), "if_it_stops": "Again.", "makes": MAKES,
+                     "created": time.time(), "started_at": "then", "instructions": {}},
+             "process": {"pid": process.pid, "started": process_started(process.pid)}}
+    if result:
+        files["result"] = {"ended_at": "now", **result}
+    for name, value in files.items():
+        (folder / f"{name}.json").write_text(json.dumps(value))
+    return folder.name, process
+
+
+@pytest.fixture
+def converting(tmp_path):
+    """``(the plate it will have made, its job, end it)``: the plate appears when it ends."""
+    ready, _out = field_plate(tmp_path / "made", WELLS)
+    # The converter's own naming has every slot a value; a field "1" is one.
+    dest = tmp_path / "dest"
+    job_id, process = _conversion(dest)
+
+    def end(state="done", shortfall=None, **more):
+        if not dest.exists():
+            shutil.copytree(ready, dest / "in")
+        (jobs.jobs_dir() / job_id / "result.json").write_text(json.dumps(
+            {"state": state, "ended_at": "now", "result": {"shortfall": shortfall}, **more}))
+        process.kill()
+        process.wait()
+
+    yield dest, job_id, end
+    process.kill()
+    process.wait()
+
+
+def test_a_run_waits_for_its_conversion_and_then_runs_what_was_planned(converting, tmp_path):
+    dest, job_id, end = converting
+    planned = _plan(dest, after_job=job_id)
+    assert planned["found"]["wells"] == list(WELLS) and planned["after_job"] == job_id
+    assert any("still being converted" in text for text in planned["warnings"])
+
+    class _Waits(Job):
+        looks = 0
+
+        def stop_asked(self):
+            self.looks += 1
+            if self.looks == 3:
+                assert not dest.exists()
+                end()
+            return False
+
+    result = R.run(dataclasses.asdict(_request(dest, planned["plan_id"], after_job=job_id)), _Waits(tmp_path))
+    assert result["wells_measured"] == list(WELLS)
+
+
+def test_a_start_after_the_conversion_ended_is_still_the_one_planned(converting, begun):
+    dest, job_id, end = converting
+    plan_id = _plan(dest, after_job=job_id)["plan_id"]
+    R.start(_request(dest, plan_id, after_job=job_id))
+    assert begun[-1][1]["after"] == job_id, "it writes inside the folder the conversion is writing"
+    end()
+    R.start(_request(dest, plan_id, after_job=job_id))
+    assert begun[-1][1]["after"] is None
+
+
+@pytest.mark.parametrize("how, says", [
+    ({"shortfall": {"images_missing": {"A01": 3}}}, "ended short of some images"),
+    ({"state": "stopped"}, "did not finish .stopped."),
+    ({"state": "failed", "error": "The disk is full."}, "did not finish .failed.*The disk is full"),
+])
+def test_a_conversion_that_did_not_end_whole_is_not_followed(converting, tmp_path, how, says):
+    dest, job_id, end = converting
+    asked = dataclasses.asdict(_request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id))
+    end(**how)
+    with pytest.raises(P.Refused, match=says):
+        R.run(asked, Job(tmp_path))
+    assert not (dest / "out").exists()
+
+
+def test_a_conversion_that_made_other_wells_is_not_run(converting, tmp_path):
+    dest, job_id, end = converting
+    asked = dataclasses.asdict(_request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id))
+    (tmp_path / "made" / "plate" / "in" / "B01.zip").unlink()
+    end()
+    with pytest.raises(P.Refused, match="the wells it would run were A01, A02, B01 and are A01, A02"):
+        R.run(asked, Job(tmp_path))
+
+
+def test_a_run_stopped_while_it_waits_never_begins(converting, tmp_path):
+    dest, job_id, _end = converting
+    asked = dataclasses.asdict(_request(dest, _plan(dest, after_job=job_id)["plan_id"], after_job=job_id))
+    job = _StopsOnce(tmp_path, "")
+    job.seen = True
+    with pytest.raises(Stopped, match="before the analysis began"):
+        R.run(asked, job)
+
+
+def test_results_there_before_the_conversion_are_replaced_only_when_asked(converting, plate):
+    dest, job_id, _end = converting
+    dest.mkdir()
+    shutil.copytree(plate / "out", dest / "out")
+    with pytest.raises(P.Refused, match="already holds results of A01, A02"):
+        _plan(dest, after_job=job_id)
+    assert _plan(dest, after_job=job_id, replace=True)["would_do"]["replaces_wells"] == ["A01", "A02"]
+
+
+def test_only_a_conversion_can_be_followed(plate):
+    job_id, process = _conversion(plate)
+    process.kill(), process.wait()
+    path = jobs.jobs_dir() / job_id / "job.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"kind": "run"}))
+    with pytest.raises(P.Refused, match="is not a conversion"):
+        _plan(plate, after_job=job_id)

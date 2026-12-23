@@ -277,6 +277,15 @@ def test_quality_filters_are_saved_beside_the_gates(opened, plate):
     assert quality(plate) is None and measured(ctx) == pytest.approx(by_hand(plate))
 
 
+def test_gates_as_another_version_wrote_them_are_left_alone(opened, plate):
+    """The block of a dataset is rewritten for a change in it, not for one beside it."""
+    record = {**info(plate), "cell_gating": {"thresh_frac_on": {"gfp": 60}}}
+    (plate / "pipeline_info.json").write_text(json.dumps(record))
+    got = save(opened(plate), cells={"quality": {"qc_enabled": True, "qc_min_area": 150}})
+    assert info(plate) == record and got["saved_to"] == [str(plate / "persistence.json")]
+    assert got["after"]["gating"] == got["before"]["gating"] == {"thresh_frac_on": {"gfp": 60}}
+
+
 # ── who else has the dataset ─────────────────────────────────────────────────
 def test_a_dataset_open_in_a_window_is_refused(opened, plate, monkeypatch):
     ctx = opened(plate)

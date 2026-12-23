@@ -137,6 +137,28 @@ def test_the_nanowell_focus_rule_and_a_bound_of_nothing(ctx):
     assert ctx.state.qc.params.size_classes.labels == ("S", "L") and ctx.state.qc.params.population is None
 
 
+def test_a_filter_asked_for_as_it_is_saved_is_answered_all_the_same(ctx):
+    from review.features.agent import _quality_page as Q
+    from review.features.qc.controller import get_qc_params
+
+    ctx.state.qc.params = replace(get_qc_params(ctx), enabled=True, min_area=200)
+    (row,) = Q.put(ctx, {"qc_min_area": 200}, to_keep=False)
+    assert (row["rule"], row["value"], row["saved"]) == ("qc_min_area", "200", "200")
+
+
+def test_a_population_of_classes_in_another_unit_is_refused(ctx):
+    """A plate analysed again with a pixel size measures cells in other units than its classes were given in."""
+    from review.domain.size_classes import SizeClass, SizeClassRule
+    from review.features.qc.controller import get_qc_params
+
+    classes = (SizeClass("Small", None, 180), SizeClass("Large", 181, None))
+    ctx.state.qc.params = replace(get_qc_params(ctx), size_classes=SizeClassRule(classes, "µm²"))
+    with pytest.raises(Refused) as said:
+        ask(ctx, {"population": "Large"})
+    assert str(said.value) == ("population would restrict nothing: the size classes were set in µm² for another run. Give the size "
+                               "classes' bounds again in px.")
+
+
 def test_a_border_filter_without_the_column_is_refused(ctx, plate):
     from review.data.data_loading import get_rows
 

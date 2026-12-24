@@ -609,6 +609,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "cell_lists.py",
     "plate_map.py",
     "export_report.py",
+    "batch_export.py",
     "save_groups.py",
     "save_cell_rules.py",
     "suggest_cutoff.py",

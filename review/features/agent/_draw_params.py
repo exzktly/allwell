@@ -123,8 +123,13 @@ def check_names(params: DrawPlot, offered: Offered) -> list[float]:
             raise Refused(f"{params.kind} draws one timepoint, so timepoints_h must name one. "
                           f"Available: {', '.join(f'{t:g}' for t in offered.timepoints)}.", list(offered.timepoints))
         return list(offered.timepoints)
+    return named_timepoints(params.timepoints_h, offered)
+
+
+def named_timepoints(given: list[float], offered: Offered) -> list[float]:
+    """*given* as the dataset spells them, in order."""
     chosen = []
-    for asked in params.timepoints_h:
+    for asked in given:
         hit = next((t for t in offered.timepoints if tp_close(t, asked)), None)
         if hit is None:
             if why := offered.known_hour(asked):

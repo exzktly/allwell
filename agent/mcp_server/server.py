@@ -30,7 +30,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, GridAxis, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic
+from agent.protocol import (
+    METHODS,
+    BatchKind,
+    GridAxis,
+    NanowellAt,
+    NanowellKind,
+    NanowellTestName,
+    PlotKind,
+    Refused,
+    ReplicateUnit,
+    SettingsPage,
+    Statistic,
+)
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
@@ -90,6 +102,15 @@ class Group(BaseModel):
 
     name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
     wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+
+
+class FigureGroups(BaseModel):
+    """One figure of several groups."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The figure's title, and part of its file name. Each needs its own.")
+    groups: list[str] = Field(description="Names of groups, in the order to draw them.")
 
 
 #: A setting's value; a mapping gives one for each panel of the figure, by its number.
@@ -1144,7 +1165,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                 if params[name] is not None:
                     # What a job is still making need not be there yet.
                     params[name] = (allowed.check_new if params.get("after_jobs") else allowed.check)(params[name])
-            if "destination" in params:
+            if params.get("destination") is not None:
                 params["destination"] = allowed.check_new(params["destination"])
                 # The images go into this folder of it, which may be there already and be a link.
                 allowed.check_new(f"{params['destination']}/in")
@@ -1300,7 +1321,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of (\"Nanowells\" is draw_nanowells, "
                                                         "\"Nanowell test\" test_nanowells, the other three nanowell_view), or "
                                                         "\"Statistics\", \"Cell Gating\" (gates, cutoffs), \"Quality filters\", "
-                                                        "\"Image Table\" (image_grid) or \"Image Table movie\".")],
+                                                        "\"Image Table\" (image_grid) or \"Image Table movie\". "
+                                                        "\"Batch Export: …\" is a kind of batch_export.")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
         channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
@@ -2411,6 +2433,58 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
 
     export_report.__annotations__["approval"] = Annotated[ElicitationResult[ReplaceReport], Resolve(ask_before_replacing)]
     tool(export_report, STARTS_WRITING)
+
+    async def batch_export(
+        kinds: Annotated[list[BatchKind], Field(description="Which figures to make.")],
+        destination: Annotated[str | None, Field(description="The absolute path of a folder for the figures: a new one in a folder "
+                                                             "that exists, or an earlier batch's with other kinds or channels. It "
+                                                             "holds no raw images. Leave out only with saved_plots.")] = None,
+        channels: Annotated[list[str], Field(description="Channels or ratios, as open_dataset lists them; each is a figure of its "
+                                                         "own, and the x axis of the scatter kinds. Empty means the one "
+                                                         "the page is on.")] = [],
+        channel_y: Annotated[str | None, Field(description="The scatter kinds only: the channel on the y axis. Leave "
+                                                           "out for the page's.")] = None,
+        variable: Annotated[str | None, Field(description="Response Curves only, which needs it: the numeric sample variable on "
+                                                          "the x axis.")] = None,
+        groups: Annotated[list[Group], Field(description="The groups, each with its wells. Empty means what the Batch Export page "
+                                                         "has: its saved export groups, else the dataset's groups.")] = [],
+        figures: Annotated[list[FigureGroups], Field(description="Which groups are drawn together, to compare them on one "
+                                                                 "figure. Empty means the page's own, else a figure for each "
+                                                                 "group, and one of them all for Response Curves.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours. Empty means all. Not for Line Graphs, "
+                                                               "Nanowells and side views.")] = [],
+        replicate_unit: Annotated[ReplicateUnit | None, Field(description="What the spread is over. Leave out for what the "
+                                                                          "dataset is set to.")] = None,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Any other setting, for every one of kinds, by the names list_settings gives for "Batch Export: …", for '
+                        'example {"property": "Total Intensity", "fmt": "pdf", "axes_frac_included": false}.')] = {},
+        cells: Cells = None,
+        rules: Annotated[NanowellRules | None, Field(description="Nanowells only: conditions beyond the Subset of the Nanowells page, "
+                                                                 "and whether to lift that (lift_base_rules).")] = None,
+        deck: Annotated[bool, Field(description="Also a PowerPoint deck of each kind and channel, beside its files.")] = False,
+        saved_plots: Annotated[bool, Field(description="Also put every figure in the dataset's Saved Plots, as a picture. "
+                                                       "export_report then makes one PDF of them.")] = False,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Make many figures of the open dataset in one go, as All-Well's Batch Export does, each with its numbers in a CSV file.
+
+        Use it when the person wants files of many figures; draw_plot shows one here. Each kind and channel gets a new folder
+        inside destination, and no file is ever written over. What you leave out is as the person's own Batch Export would have
+        it, saved view included, unlike draw_plot: say what settings_in_force and the saved_ fields name. A channel with no
+        saved ON cutoff is cut where All-Well starts, at 50, which nobody chose: tell them when on_cutoff_is_the_starting_one.
+        Nanowells draws the metrics in its setting
+        nw_metrics and needs nw_cut_<metric>, the value above which a nanowell responds, for each: ask the person for it. At
+        most 120 figures a request, 60 with deck or saved_plots, and it stops itself after two minutes. If all_made is false,
+        tell the person what not_made names and why, and ask again for not_started_for_want_of_time. Tell them too what
+        groups_with_no_value and timepoints_with_no_value name: a figure does not say it. The dataset is changed only by
+        saved_plots. Needs an open dataset.
+        """
+        return said(await ask("batch_export", kinds=kinds, destination=destination, channels=channels, channel_y=channel_y,
+                              variable=variable, groups=[g.model_dump() for g in groups],
+                              figures=[f.model_dump() for f in figures], timepoints_h=timepoints_h,
+                              replicate_unit=replicate_unit, settings=settings,
+                              cells=cells.model_dump() if cells else None, rules=rules.model_dump() if rules else None, deck=deck, saved_plots=saved_plots))
+
+    tool(batch_export, ADDS_TO_SAVED)
 
     async def save_groups(
         add: Annotated[list[Group], Field(description="Groups to add. A well is in one group, so none of their wells may be "

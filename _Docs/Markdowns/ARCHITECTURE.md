@@ -2670,6 +2670,8 @@ review/
 │   │                 _new_file.py ← a file that a request makes: where it may be, and written whole or not at all
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
+│   │                 batch_export.py ← ``agent.batch_export``: many figures in one go; _batch_page.py: a mode of
+│   │                    Batch Export's page, built for a request and thrown away
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_cell_rules.py ← ``agent.save_cell_rules``: gates, cutoffs and quality filters into the open dataset
 │   │                 suggest_cutoff.py ← ``agent.suggest_cutoff``: Cell Gating's optimizer, saving nothing
@@ -2980,7 +2982,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5768,6 +5770,51 @@ for each plot its pages, title, caption, smallest text and, when it has no pictu
 
 `tests/test_agent_export_report.py` holds it on a stored dataset, `tests/test_agent_export_report_app.py` (slow lane) in
 the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests/test_agent_mcp_server.py` the question.
+
+#### Many figures at once, for an agent (`features/agent/batch_export.py`, `_batch_page.py`)
+
+`agent.batch_export(ctx, BatchExport)` runs Batch Export's own panels. Each of the request's `kinds` (the page's modes, by
+`_modes.MODES`' names) on each of its `channels` is one run into a folder of its own under `destination`, named for the two
+(`bar_gfp`, `scatter_agg_mcherry_vs_gfp`), because the page names a file for its group alone.
+
+- **The page is built for the run and deleted after it.** `batch_page` holds the view (`held_view`), builds the mode's panel with
+  `tab_view._build_mode_panel` and writes the request's fields and settings through the panel's own binder. A group is one
+  replicate set, and `figures` says which share an export group.
+- **What a request leaves out is as the page has it**, unlike `draw_plot`, which draws without the saved view. The saved view (what waits for
+  its tab to be opened included) and the plot's Properties stay on, a channel with no saved ON cutoff is cut at the one All-Well starts it at, and with neither
+  groups nor figures the page's saved export groups are drawn (`groups_of_the_page`), else a figure for each group of the
+  dataset, or one of them all for Response Curves. Groups that are the dataset's own keep their colours and control; others take
+  their place while the figures are made, with *Group by* off. The page's saved export groups are put back as they were. For the
+  answer the panel is built once more per kind without the saved view (`_without_a_saved_view`): what differs is
+  `settings_in_force`, `saved_properties_in_force` and `saved_view_in_force`, and `saved_view_not_in_a_batch` names what Batch
+  Export does not follow a plot in (`_DRAWN_IN`, held to the pictures by a test). `on_cutoffs` with a null takes a cutoff off, which the page cannot.
+- **The seams in the page.** `run_here` makes a run end before `_run_batch` returns and leaves `ended` (`_run.EndedRun`:
+  the outcome, its notes and each figure's file). `plan_only` makes every check of a run and starts none. `take_captures` is
+  handed what the run would file in Saved Plots. `describe` says what stands beside a figure in the deck and in Saved Plots:
+  without it that is made from the plotting tab's view, whose timepoint and scatter axes are not the figure's.
+- **All is checked before a file is written.** Every run is planned first, so a bad setting, a missing cutoff, a folder that is
+  there or too many figures refuses the whole request with nothing on the disk. The destination is a new folder, or one that
+  holds no file; a run's folder that exists refuses, so nothing is ever written over and no approval is asked. A folder of raw
+  images is refused as `export_report` refuses it, and one inside the dataset while a window has the dataset open.
+- **A request ends before a client gives up on it**, which Claude Desktop does after 180 s. A figure takes 0.3 to 0.9 s on
+  48 wells of 13,500 cells, so 120 of them (`MAX_FIGURES`) take one to two minutes. With a deck or Saved Plots one takes 1.0 to 1.5 s and the limit is 60. No run is started after `NO_NEW_RUN_S` and
+  the one going is cancelled at `STOP_S` (sooner with a deck, whose slides are made in one piece at the end), whose figures are then not kept. `not_started_for_want_of_time` names what is left, to
+  be asked for into the same destination. It is no job, because a job is a second process that would have to load the dataset.
+- **The answer is read from the folder.** Files are listed by figure. `not_made` has the page's reason for each figure it
+  skipped, `groups_with_no_value` and `timepoints_with_no_value` what a figure that was made does not show, from its table, and
+  `all_made` is false when a figure is missing. What every run says alike is said once.
+- **Nanowells** (`features/nanowell/_agent_batch.py`): the page's state holds the tables of the request's wells
+  for the length of the run, and is otherwise the dataset's: its Subset, cuts and way to draw. The base rules are in force where
+  they are that Subset, as on a dataset with no saved page, and not where the page draws every nanowell. The request's `rules`
+  are applied to the metrics table before the run sees it, so they only leave more out; `lift_base_rules` lifts the Subset. A metric a view would draw
+  another one in place of is refused.
+- **Saved Plots** gets each figure as its picture (`panel_only`), marked as an agent's: the gallery's *Restore* draws the
+  plotting page's figure, whose layout is another. One run's records are written together or not at all
+  (`save_plot.file_figures`). With `saved_plots` and no `destination` the run is made in a temporary folder. A deck is made beside
+  the files of its run. A PDF of many figures is Saved Plots followed by `export_report`.
+
+`tests/test_agent_batch_export_app.py` and `test_agent_batch_export_modes_app.py` (slow lane) hold the pictures and tables against
+the page's own export byte for byte, the tables against `draw_plot` and `draw_nanowells`, and every control of each mode against `list_settings`.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 
@@ -28077,7 +28124,7 @@ and only `server.py` imports the middle two (`tests/test_agent_server_config.py`
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
 destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups`, `save_cell_rules`, `save_nanowell_settings` and `remove_saved_plot` are marked
-destructive, because they can replace or remove what is saved, and `save_plot` is not, because it only adds. None of the
+destructive, because they can replace or remove what is saved, and `save_plot` and `batch_export` are not, because they only add. None of the
 four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
 
@@ -30385,6 +30432,11 @@ count) alongside `events_per_replicate_mean`, `events_per_replicate_<band>` and
 `replicate_unit`. The unit column is not decoration — nothing else in
 the row records whether Aggregate-FOVs was on, which would leave the mean and
 its spread ambiguous.
+
+With no ON cutoff set for the channel (`cut_set` False, from `on_cut_not_set`) there are no ON cells to count, so the
+three, `fraction_above_threshold`, its spread and `threshold` are empty in the tabs' CSVs and in Batch Export's
+(`service._without_a_cutoff`, `tests/test_an_unset_on_cutoff_leaves_its_csv_cells_empty.py`). The unset cutoff is minus
+infinity in the engine, under which every cell would count as ON.
 
 Which AggPoint fields those three read is decided by the Aggregate-FOVs toggle,
 and it is the same decision `_paint_series` makes when it draws the Events

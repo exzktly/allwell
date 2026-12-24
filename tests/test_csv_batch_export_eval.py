@@ -983,3 +983,28 @@ def test_a_scatter_batch_with_image_files_off_writes_only_the_deck(ctx,
 
     assert _committed_names(out) == ["batch_export_scatter_cells.pptx"], \
         _committed_names(out)
+
+
+@pytest.mark.parametrize("which", ["bar", "line"])
+def test_the_tab_export_leaves_out_what_an_unset_cutoff_decides(ctx, tmp_path, which):
+    """The segmentation channel has no cut until a person sets one; the figure's panels say so."""
+    from review.features.export import service
+
+    export = {"bar": service.export_bar_plot_data, "line": service.export_plot_data}[which]
+    channel, gating = ctx.state.channel, ctx.state.cell_gating
+    kept = channel.active_channel, dict(gating.thresh_frac_on)
+    _select_single_wells(ctx, ["A01"])
+    try:
+        channel.active_channel = "dapi"
+        gating.thresh_frac_on.pop("dapi", None)
+        unset = _run_ontab_export(ctx, export, tmp_path, f"unset_{which}")
+        gating.thresh_frac_on["dapi"] = 0.0
+        given = _run_ontab_export(ctx, export, tmp_path, f"given_{which}")
+    finally:
+        channel.active_channel = kept[0]
+        gating.thresh_frac_on.clear()
+        gating.thresh_frac_on.update(kept[1])
+    cells = ("threshold", "fraction_above_threshold", "events_total")
+    assert {row[c] for row in unset for c in cells} == {""} and all(row["mean_dapi_mean_intensity"] for row in unset)
+    # A cutoff of 0 that somebody set is a cutoff.
+    assert {row["threshold"] for row in given} == {"0.0000"} and all(row[c] != "" for row in given for c in cells)

@@ -430,7 +430,7 @@ agent's client do not have to be open.
 **What the page offers.** Five views of the selected wells: Traces (a measurement along each track, with means of wells and
 of groups), Lineage (one family tree), Divisions (cell-cycle length, the share of starting cells that divided, divisions
 over time), Motility (speed, straightness, displacement, paths) and Table (one row a track). Beside them the film of one
-track, its export as pictures or a file where the page has one, and the editors that correct tracks. The page's own
+track, which the page plays and does not write to a file, and the editors that correct tracks. The page's own
 settings are not kept with the dataset: they start at All-Well's defaults on each load. What is kept and reaches its
 figures are the groups, Group by, the cell gates, the quality filters and the Appearance settings of its figure.
 
@@ -441,6 +441,10 @@ figures are the groups, Group by, the cell gates, the quality filters and the Ap
 2. The table of tracks, and one track over time.
 3. A frame of the film with its track drawn.
 4. Corrections, only if what is saved can be shown before and after and put back exactly.
+
+**What is left out.** A film as a file: the page writes none. The film's side views (XZ and YZ strips) and the 3-D view. Corrections by
+hand: a correction can be taken back by its id, but it changes the numbers of every page, All-Well's change log does not record
+who made it, and the evidence for it is two cells compared by eye. An agent shows the frames, and the person corrects the track.
 
 **Ruling R17** (an agent's figure never differs from what the app shows) binds each: with nothing else asked for, the answer
 is what the Tracking page draws for that dataset.

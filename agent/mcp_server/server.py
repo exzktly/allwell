@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic
+from agent.protocol import METHODS, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic, TrackingView
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
@@ -235,6 +235,15 @@ class NanowellCondition(BaseModel):
     at: NanowellAt | None = Field(default=None, description="For a field measured at every timepoint, which one is read. "
                                                             "Left out: the first timepoint.")
     at_timepoint_h: float | None = Field(default=None, description='A timepoint in hours, instead of "at".')
+
+
+class TrackAddress(BaseModel):
+    """One track: a cell followed over time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    well: str
+    track_id: int = Field(description="Its number within the well.")
 
 
 class NanowellAddress(BaseModel):
@@ -1170,7 +1179,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     @tool
     async def list_settings(
         kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of (\"Nanowells\" is draw_nanowells, "
-                                                        "\"Nanowell test\" test_nanowells, the other three nanowell_view), or "
+                                                        "\"Nanowell test\" test_nanowells, the other three nanowell_view, "
+                                                        "\"Tracking ...\" the views of draw_tracks and list_tracks), or "
                                                         "\"Statistics\", \"Cell Gating\" (gates, cutoffs) or \"Quality filters\".")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
@@ -1306,6 +1316,92 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return await picture("draw_nanowells", groups=[g.model_dump() for g in groups], metric=metric, channel=channel,
                              timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h, axis=axis, style=style,
                              responding_above=responding_above, rules=rules.model_dump(), dpi=dpi, settings=settings)
+
+    @tool
+    async def draw_tracks(
+        view: Annotated[TrackingView | None, Field(
+            description='"motility": speed, straightness, displacement and paths. "divisions": cell-cycle length, the fraction that '
+                        'divided, and divisions over time. "traces": a measurement of each cell over time, with group means. '
+                        '"lineage": one family of cells as a tree. Left out: traces, as the page opens.')] = None,
+        groups: Annotated[list[Group], Field(description="The groups to draw, each with its wells. Empty: the groups saved with "
+                                                         "the dataset, as All-Well itself draws them.")] = [],
+        channel: Annotated[str | None, Field(description="For traces and lineage: the channel or shape feature to follow, as "
+                                                         "open_dataset lists it.")] = None,
+        metric: Annotated[str | None, Field(description="For traces and lineage: what is measured in the channel, for example "
+                                                        '"mean_intensity".')] = None,
+        track: Annotated[TrackAddress | None, Field(description="One track to follow in the figure. The lineage view then draws its "
+                                                                "family.")] = None,
+        dpi: Annotated[int, Field(description="Resolution of the picture. 100 is enough to read it.")] = 100,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Any other setting of the view, by the names list_settings gives for "Tracking motility" and so on, for '
+                        'example {"min_steps": 3}, the shortest track in hours.')] = {},
+        cells: Cells = None,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Draw what All-Well's Tracking page draws of cells followed over time: how fast they move, when they divide.
+
+        "drawn" gives each group's and well's values, how many tracks are behind them, and what was left out and why. The well is
+        the unit: never give a number of tracks as the n of a comparison. "units" says whether speeds are in µm/h, and which
+        frame interval and pixel size were used; without them they are in pixels or per frame, so do not convert them.
+        "figure_id" is what save_plot takes. Needs an open dataset whose cells were tracked ("tracks" in describe_dataset).
+        """
+        return await picture("draw_tracks", view=view, groups=[g.model_dump() for g in groups], channel=channel, metric=metric,
+                             track=track and track.model_dump(), dpi=dpi, settings=settings, cells=rules(cells))
+
+    @tool
+    async def list_tracks(
+        groups: Annotated[list[Group], Field(description="Whose tracks to list, each group with its wells. Empty: the groups saved "
+                                                         "with the dataset.")] = [],
+        track: Annotated[TrackAddress | None, Field(description="One track, to get it timepoint by timepoint instead of the "
+                                                                "table.")] = None,
+        channel: Annotated[str | None, Field(description="With track: the channel or shape feature to give at each timepoint, as "
+                                                         "open_dataset lists it.")] = None,
+        metric: Annotated[str | None, Field(description='With track: what is measured in the channel, for example '
+                                                        '"mean_intensity".')] = None,
+        sort_by: Annotated[str | None, Field(description='A column of the table by its name, for example "Straightness". Left out: '
+                                                         "by well and track.")] = None,
+        descending: Annotated[bool, Field(description="With sort_by: the largest first.")] = False,
+        first_row: Annotated[int, Field(description="The first row to give, from 1. next_first_row in an answer is where to go on.")] = 1,
+        rows: Annotated[int, Field(description="How many rows, up to 200. With track, a row is a timepoint.")] = 50,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='The table\'s filters, by the names list_settings gives for "Tracking table", for example '
+                        '{"table_fate": "divided"}.')] = {},
+        cells: Cells = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """List the tracks All-Well's Tracking page lists: each cell's start, fate, parent, cell cycle, speed and path.
+
+        Use it to find a cell worth following: sort it, then give a row's Well and Track as track here, to draw_tracks or to
+        track_images. The columns name their units. Compare groups with draw_tracks, whose values are per well, not with these
+        rows. Needs an open dataset whose cells were tracked.
+        """
+        return said(await ask("list_tracks", groups=[g.model_dump() for g in groups], track=track and track.model_dump(),
+                              channel=channel, metric=metric, sort_by=sort_by, descending=descending, first_row=first_row,
+                              rows=rows, settings=settings, cells=rules(cells)))
+
+    @tool
+    async def track_images(
+        track: Annotated[TrackAddress, Field(description="The track, as list_tracks names it.")],
+        channel: Annotated[str | None, Field(description="The channel to show, as open_dataset lists it, or the nuclear stain. Left "
+                                                         "out: the one All-Well's track viewer opens on.")] = None,
+        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours, up to 24. Empty: up to 12 from the track's "
+                                                               "first to its last, evenly spaced.")] = [],
+        stage: Annotated[Literal["corrected", "raw"], Field(
+            description='"raw": the camera\'s own image. "corrected": its background removed.')] = "raw",
+        window_low: Annotated[float | None, Field(description="With window_high: the brightness range to show. Left out: one range "
+                                                              "for the whole track.")] = None,
+        window_high: Annotated[float | None, Field(description="The value shown brightest.")] = None,
+        plane: Plane = None,
+        projection: Projection = None,
+        panel_px: Annotated[int, Field(description="The side of each frame, 240 to 480.")] = 240,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show one tracked cell over time, as All-Well's track viewer does: the cell stays in the middle, outlined.
+
+        Use it to check that a track follows one cell before anything is concluded from it, for example a very fast track or a
+        cycle that is too short. "frames" says at each timepoint whether the cell is linked to the one before and after. Take
+        intensities from list_tracks, not from the picture. Corrections to tracks are made in All-Well by the person. Needs an
+        open dataset whose cells were tracked, with its images.
+        """
+        return await picture("track_images", track=track.model_dump(), channel=channel, timepoints_h=timepoints_h, stage=stage,
+                             window_low=window_low, window_high=window_high, plane=plane, projection=projection, panel_px=panel_px)
 
     @tool
     async def test_nanowells(

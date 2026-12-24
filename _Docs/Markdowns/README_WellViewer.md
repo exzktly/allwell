@@ -9003,6 +9003,10 @@ well out, or loading another dataset clears it. The focus and the open view are 
 followed from another page: **Show track** in the Scatter Plot's cell viewer opens the Tracking page on the track that holds
 that cell.
 
+**An AI agent** connected to All-Well can ask for this page's figures with the numbers behind them, for its table, for one track
+timepoint by timepoint, and for one cell's images as the track viewer shows them. With nothing else asked for it gets what this page
+shows for the dataset. It cannot correct tracks.
+
 #### The track viewer
 
 The viewer is in the inspector's **Detail** tab. It answers one question: *is this track really one cell?* It shows the

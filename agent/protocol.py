@@ -40,8 +40,12 @@ PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "
 NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
 #: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
 NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
-#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells page.
-SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind]
+#: The views of the Tracking page, each with settings of its own.
+TrackingKind = Literal["Tracking traces", "Tracking lineage", "Tracking divisions", "Tracking motility", "Tracking table"]
+#: The views of it that are figures (``tracking.state.VIEWS`` without the table).
+TrackingView = Literal["traces", "lineage", "divisions", "motility"]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells or Tracking page.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind, TrackingKind]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -891,6 +895,65 @@ class SaveNanowellSettings:
 
 
 @dataclass(frozen=True)
+class TrackAddress:
+    """One track: a cell followed over time. Track ids are numbered within a well."""
+
+    well: str
+    track_id: int
+
+
+@dataclass(frozen=True)
+class DrawTracks:
+    """A figure of the Tracking page. No ``view``: the one the page was left on. No ``groups``: the page's own, as the app draws
+    them. ``channel`` and ``metric`` are what the Traces lines and the Lineage colors follow. ``track`` is one to follow in the
+    figure; the Lineage view then draws its family.
+    ``settings`` is ``{name: value}`` for the view's other settings, by the names ``list_settings`` gives."""
+
+    view: TrackingView | None = None
+    groups: list[Group] = field(default_factory=list)
+    channel: str | None = None
+    metric: str | None = None
+    track: TrackAddress | None = None
+    dpi: int = 100
+    settings: dict = field(default_factory=dict)
+    cells: CellRules | None = None
+
+
+@dataclass(frozen=True)
+class TrackImages:
+    """The frames of one track as the Tracking page's viewer shows them. No ``timepoints_h``: up to 12, evenly spaced. No window:
+    the viewer's own, one for the whole track. ``plane`` and ``projection`` are for a run that measured whole volumes."""
+
+    track: TrackAddress
+    channel: str | None = None
+    timepoints_h: list[float] = field(default_factory=list)
+    stage: Literal["corrected", "raw"] = "raw"
+    window_low: float | None = None
+    window_high: float | None = None
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    panel_px: int = 240
+
+
+@dataclass(frozen=True)
+class ListTracks:
+    """The Tracking page's table of tracks, a page of rows at a time, or with ``track`` that one timepoint by timepoint, a row
+    each, ``channel`` and ``metric`` being what is measured in it. ``settings`` is ``{name: value}`` for the table's filters, by the names
+    ``list_settings`` gives. ``sort_by`` is a column's name; tracks with nothing in it come last either way."""
+
+    groups: list[Group] = field(default_factory=list)
+    track: TrackAddress | None = None
+    channel: str | None = None
+    metric: str | None = None
+    sort_by: str | None = None
+    descending: bool = False
+    first_row: int = 1
+    rows: int = 50
+    settings: dict = field(default_factory=dict)
+    cells: CellRules | None = None
+
+
+@dataclass(frozen=True)
 class SavePlot:
     """File a figure drawn earlier in Saved Plots. ``figure_id`` is the one the answer that drew it carried."""
 
@@ -923,6 +986,9 @@ METHODS: dict[str, type] = {
     "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
     "draw_nanowells": DrawNanowells,
+    "draw_tracks": DrawTracks,
+    "list_tracks": ListTracks,
+    "track_images": TrackImages,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
     "nanowell_view": NanowellView,
@@ -966,7 +1032,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})

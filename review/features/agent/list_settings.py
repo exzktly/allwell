@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import get_args
 
-from agent.protocol import DrawPlot, Group, ListSettings, NanowellKind, Refused, jsonable, need
+from agent.protocol import DrawPlot, Group, ListSettings, NanowellKind, Refused, TrackingKind, jsonable, need
 from agent.settings import Settings
 from review.core.lazy import lazy
 from review.core.timepoint_sync import plottable_timepoints
@@ -35,6 +35,11 @@ def list_settings(ctx, params: ListSettings) -> dict:
         listed = ctx.features.query("agent.nanowell_settings", ctx, params, default=None)
         if listed is None:
             raise Refused("This build of All-Well has no Nanowells page.")
+        return listed
+    if params.kind in get_args(TrackingKind):
+        listed = ctx.features.query("agent.tracking_settings", ctx, params, default=None)
+        if listed is None:
+            raise Refused("This build of All-Well has no Tracking page.")
         return listed
     if params.kind not in KINDS:
         return jsonable(_of_a_page(ctx, params))

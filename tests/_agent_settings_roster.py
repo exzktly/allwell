@@ -150,16 +150,11 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "review.features.tracking._film_side_view": (
         "how the tracking film is shown.",
         "film_side_mode film_side_views"),
-    "review.features.tracking.controls": (
-        "the Tracking page, which no request draws.",
-        "channel colour_by editor lineage max_lag_steps max_lines metric min_cycle_steps min_steps "
-        "msd_min_steps panels show_band show_tracks show_well_means table_fate table_search table_start "
-        "tracks x_mode"),
     "review.features.tracking.editor_frame_bar_view": (
         "how tracks are corrected by hand.",
         "track_editor_auto_advance"),
     "review.features.tracking.viewer_view": (
-        "how the tracking film is shown.",
+        "how the tracking film is shown; track_images takes them as its own fields.",
         "tracking.viewer.channel tracking.viewer.high tracking.viewer.low tracking.viewer.source"),
     "review.features.view_3d.controls": (
         "the 3-D view, which no request draws.",

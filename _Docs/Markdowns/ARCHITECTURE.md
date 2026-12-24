@@ -2838,7 +2838,8 @@ review/
 │   │                 table_view.py, viewer_view.py, view_state_io.py, private `_*.py` helpers
 │   │                 (_roundtrip_controller, _return_controller, _motile_env, _motile_launcher,
 │   │                 _page_reads, _film_load, _film_side (the film's side-views window read) and
-│   │                 _film_side_view (its toggle and figure), ...; _viewer_phone, _narrow_watch and _figure_phone
+│   │                 _film_side_view (its toggle and figure), _agent_page, _agent_draw, _agent_values,
+│   │                 _agent_table, _agent_film and _agent_settings (an AI agent's requests, §6c), ...; _viewer_phone, _narrow_watch and _figure_phone
 │   │                 are the only modules that read phone layout), and a Qt-free
 │   │                 *_compute.py per concern (traces, lineage, divisions, motility, table, film,
 │   │                 units, time, caption, pick, cell_scope, bundle, roundtrip, link_state, editor,
@@ -5194,7 +5195,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
 `agent.describe` (`review/features/agent/describe.py`) answers `open_dataset` and `describe_dataset` from the loaded
 state: `path`, the folder a person names (`dataset_name.dataset_folder`), and `results`, the one the tables are in; wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
 quality filters, ON cutoffs (each saying whether it is All-Well's default), the replicate unit, saved plots, and for a
-nanowell run its saved subsets, the active one and the Baseline. What there is none of is answered as an empty list, and
+nanowell run its saved subsets, the active one and the Baseline, and the wells with tracks. What there is none of is answered as an empty list, and
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
 not answered: that needs every well's site table.
 
@@ -5658,6 +5659,46 @@ kept whole, at 300 dpi and as a vector with its text as text, and filed as its p
 record holds neither the request's groups nor two sets of rules at once and so could not draw it again. The PDF report cuts
 the test's figure between its sections, as it does the page's. The description is written from `drawn`: the verdicts, the
 groups and wells, how many nanowells were used, the rules, and hours with the time correction beside them.
+
+#### The Tracking page for an agent (`features/tracking/_agent_*.py`)
+
+Three requests, and the services behind them are the Tracking descriptor's, so they leave with the feature:
+`agent.draw_tracks` (`_agent_draw.py`), `agent.list_tracks` (`_agent_table.py`) and `agent.track_images` (`_agent_film.py`).
+`agent.tracking_settings` answers `list_settings` for the five views, and `agent.tracks_described` gives `describe_dataset` its
+`tracks`: the wells that have tracks or, with none, the page's own sentence on what makes them (`controller.NO_TRACKS`). A build
+without the page says so.
+
+**A request is a page of its own that starts as the person's page.** `_agent_page.AskedPage` stands in for `ctx`. It holds copies of
+the page's `TrackingState`, the selection, `PlotState`, the Appearance settings and the image view; everything else is the app's.
+With nothing else asked for, the page's functions therefore draw what the page draws. What a request names is written on the copies:
+groups replace the selection (a group the dataset has saved keeps its color, and Group by is lifted), and settings go through
+`TrackingStore` and the Appearance panel's `StyleStore`, which refuse as they do for a person. The Appearance panel is built on the
+request's own figure and deleted with it. The canvas is out of the widget registry while settings are written, so no write redraws.
+
+**The settings** are `controls.SPECS`, each offered in the views it is shown in. A length of time is a whole number of frames, and the
+page's box shows a tenth of an hour, so an agent's hours are taken when they are a frame count to that tenth and kept to four places
+(`AskedPage.in_whole_frames`); others are refused with the nearest. `channel` and `metric` are fields of the request.
+
+**The numbers are read off the figure.** Each figure view leaves what its renderer was given in `TrackingState.drawn`
+(`state.Drawn`), and `_agent_values.py` reads the answer from that; view, measurement, groups, wells and the followed track are held
+against the request first (`_compare`). The unit is the well, and each answer says so. A value the page did not compute is null.
+Curves are thinned to `MAX_POINTS` and lists cut at `MAX_ROWS`, with how many were left out beside each. `units` gives the pixel
+size and frame interval used and says where one is missing, uneven or different between wells.
+
+**Which cells count.** `cells` works for one request with `inclusion_floors`, `gates_to_count`, `fields` and `quality`. The page draws
+cells whether they are ON or OFF, so the ON cutoffs and `gates_to_be_on` are refused.
+
+**The table** is `_table_page.plan_table`'s, the text *Save track table* writes; sorted, the tracks with nothing in the column come
+last in either direction. With `track`, the answer is that track's cells in order.
+
+**The images** are the page's own `TrackViewer`, off screen, with its loading made synchronous (`_agent_film._Film`): each panel is its
+frame label's own painting. Its brightness range covers the whole track, so every frame is read, for `READ_SECONDS` at most; past
+that the request is refused and told to give a range. Neither the side views nor a film as a file is offered; the page writes no film.
+
+An agent does not correct tracks. `track_images` shows it whether a track follows one cell, and a person corrects it.
+
+`tests/test_tracking_agent_draw.py` and `test_tracking_agent_list.py` hold the answers against hand-worked numbers and against a real
+page's figure, table and viewer; `test_tracking_agent_app.py` holds the real worker's against the real app's page.
 
 #### One nanowell's image for an agent (`features/nanowell/_agent_crop.py`)
 

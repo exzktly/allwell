@@ -5572,6 +5572,9 @@ one the page itself makes in the same process.
   timepoint that was generated last, or each image's own; a request's does not. The Cell Browser stretches each tile by itself, which a request gets with `window_per_cell`.
 - **What is missing is named.** `cells_without_an_image` and `cells_showing_less` (`cell_images`: `why_no_picture`, `shows_less`) give
   each place with its reason: no such image, one that cannot be read, no label map, the raw image in place of a corrected one, an outline that could not be drawn. The first 40 are listed and all are counted. If nothing has an image the request is refused.
+- **Stacks.** A request that names no plane shows each field as it was measured, and of a run measured as a whole volume, which has no
+  such image, the middle measured plane (`opening_plane`). At a plane or a projection the Image Table reads the raw stack; the notes say so (`RAW_PLANES`,
+  `RAW_VOLUME`) when the corrected image was asked for.
 - **Nothing is cut.** The page shows at most 12 columns and 60 rows and drops the rest. A request that would lose an image is
   refused with the counts. A search for cells says how many fit and how many are not shown.
 - **Settings.** Those of the Image Table's control descriptions, by `list_settings` with kind `Image Table` or `Image Table movie`.

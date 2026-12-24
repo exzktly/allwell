@@ -23,6 +23,7 @@ import process_microscopy as pm
 from pipeline import nanowell_measure as nm
 from tests._nanowell_run_fixture import build_well, paint_cell, threshold_segmenter
 from util.acquisition_record import write_record_file
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 SCHEMA = ["experiment", "channel", "well", "fov", "timepoint"]
 WELL = "A01"

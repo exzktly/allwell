@@ -17,6 +17,7 @@ from tests._nanowell_run_fixture import build_well, paint_cell, threshold_segmen
 from tests.test_nanowell_cli import SCHEMA, WELL, _run_main, _write_plate
 from tests.test_nanowell_reanchor import _plate_grids
 from util.acquisition_record import write_record_file
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 SETTINGS = nr.NanowellSettings("100um")
 

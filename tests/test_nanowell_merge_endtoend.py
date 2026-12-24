@@ -21,6 +21,7 @@ from datasets.concatenate import concatenate_compute as cc
 from tests._nanowell_run_fixture import build_well
 from tests.test_nanowell_cli import WELL, _run_main
 from util.acquisition_record import read_record, write_record_file
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 
 def _raw_dataset(root, rendered, record, token):

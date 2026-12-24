@@ -12,6 +12,7 @@ from pipeline import nanowell_run as nr
 from tests._nanowell_run_fixture import (
     build_well, paint_cell, record_for, threshold_segmenter,
 )
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 SETTINGS = nr.NanowellSettings("100um")
 

@@ -397,6 +397,18 @@ def test_long_curves_and_lists_are_cut_and_the_answer_says_by_how_much():
     assert av.cut([1], "wells", 3) == {"wells": [1]}
 
 
+def test_no_text_is_cut_at_the_edge_of_the_picture(ctx):
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    got = answer(ctx, "draw_tracks", view="traces", groups=GROUPS, channel="GFP", settings={"axis_label_size": 24})
+    pixels = np.asarray(Image.open(io.BytesIO(base64.b64decode(got["png"]))).convert("RGB"))
+    for edge in (pixels[:, 0], pixels[:, -1], pixels[0], pixels[-1]):
+        assert (edge == edge[0]).all()
+
+
 # ── the page itself ──────────────────────────────────────────────────────────
 def _artists(figure) -> list:
     """What is on each axes: its labels, limits, and every line's points."""

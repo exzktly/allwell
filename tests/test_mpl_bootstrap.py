@@ -246,3 +246,71 @@ def test_the_font_list_version_is_read_without_importing_it():
     fm = pytest.importorskip("matplotlib.font_manager")
     from startup import mpl_bootstrap
     assert mpl_bootstrap._font_list_version() == fm.FontManager.__version__
+
+
+# ── one search per face, whatever its sizes ─────────────────────────────────
+
+@pytest.fixture
+def search():
+    """``(font_manager, matplotlib's own findfont)`` with the size-free search installed, and taken out afterwards."""
+    fm = pytest.importorskip("matplotlib.font_manager")
+    from startup import mpl_bootstrap
+
+    before = fm.FontManager.findfont
+    own = getattr(before, "_allwell_original", before)
+    fm.FontManager.findfont = own
+    mpl_bootstrap.search_without_size(fm)
+    yield fm, own
+    fm.FontManager.findfont = before
+
+
+def test_every_size_finds_the_font_matplotlib_s_own_search_finds(search):
+    fm, own = search
+    found = set()
+    for family in ("Inter", "DejaVu Sans", "DejaVu Sans Mono", "sans-serif", "no such face"):
+        for weight in ("normal", "bold"):
+            for style in ("normal", "italic"):
+                for size in (4.37, 9, 40.5):
+                    prop = fm.FontProperties(family=family, weight=weight, style=style, size=size)
+                    fm.fontManager._findfont_cached.cache_clear()
+                    expected = own(fm.fontManager, prop)
+                    fm.fontManager._findfont_cached.cache_clear()
+                    assert fm.fontManager.findfont(prop) == expected, (family, weight, style, size)
+                    assert prop.get_size() == size                       # the caller's own properties are untouched
+                    found.add(expected)
+    assert len(found) >= 4                                               # the search told faces apart
+
+
+def test_a_new_size_is_no_new_search(search):
+    fm, _own = search
+    fm.fontManager._findfont_cached.cache_clear()
+    for step in range(20):
+        fm.fontManager.findfont(fm.FontProperties(family="DejaVu Sans", size=8 + step * 0.013))
+    assert fm.fontManager._findfont_cached.cache_info().misses == 1
+
+
+def test_a_font_of_one_size_keeps_the_search_by_size(search):
+    """Where a known font is not scalable its size does decide, so nothing is left out of the search."""
+    import copy
+    from dataclasses import replace
+
+    fm, _own = search
+    manager = copy.copy(fm.fontManager)
+    entry = next(font for font in manager.ttflist if font.name == "DejaVu Sans")
+    others = [font.fname for font in manager.ttflist if font.name != "DejaVu Sans"][:2]
+    fixed = [replace(entry, name="One Size", size=size, fname=fname) for size, fname in zip(("8", "20"), others)]
+    manager.ttflist = [*manager.ttflist, *fixed]
+    assert [manager.findfont(fm.FontProperties(family="One Size", size=size)) for size in (8, 20)] == others
+
+
+def test_configure_installs_the_search_and_only_once(search):
+    from startup import mpl_bootstrap
+
+    fm, own = search
+    fm.FontManager.findfont = own
+    mpl_bootstrap.configure()
+    installed = fm.FontManager.findfont
+    assert installed is not own
+    mpl_bootstrap.configure()
+    assert fm.FontManager.findfont is installed
+    assert fm.findfont.__func__ is installed                             # the module's own function goes through it

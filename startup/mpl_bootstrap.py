@@ -58,6 +58,8 @@ from contextlib import contextmanager, nullcontext
 # the exact cost this module exists to remove.
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FONTS_DIR = os.path.join(_ROOT, "assets", "fonts")
+#: The size every font search is made at (:func:`search_without_size`); which one is of no consequence.
+_ANY_SIZE = 10.0
 
 
 def _bundled_fonts() -> list[str]:
@@ -207,6 +209,36 @@ def _under(path: str, roots: list[str]) -> bool:
     return any(p.startswith(os.path.normcase(os.path.abspath(r))) for r in roots)
 
 
+def search_without_size(fm) -> None:
+    """Have matplotlib look a face up once, whatever sizes it is then drawn at.
+
+    ``FontManager.findfont`` caches its answer on the whole ``FontProperties``, size included, so each new size scores
+    every known font again: about 1 ms, against 0.1 ms to measure the text itself. Text made smaller to fit its room is
+    measured at size after size, and each was a new search. For a scalable font ``score_size`` is 0 at any size, so
+    the size cannot change which font is found; where a manager knows a font that is not scalable the search is left
+    as it is. *fm* is ``matplotlib.font_manager``. Safe to call more than once."""
+    original = fm.FontManager.findfont
+    if getattr(original, "_allwell_sizeless", False):
+        return
+    scalable: dict[tuple[int, int], bool] = {}
+
+    def findfont(self, prop, fontext="ttf", directory=None, fallback_to_default=True, rebuild_if_missing=True):
+        prop = fm.FontProperties._from_any(prop)
+        known = self.afmlist if fontext == "afm" else self.ttflist
+        key = id(known), len(known)                 # a font added later is looked at too
+        if key not in scalable:
+            scalable[key] = all(font.size == "scalable" for font in known)
+        if scalable[key] and prop.get_file() is None:
+            prop = prop.copy()
+            prop.set_size(_ANY_SIZE)
+        return original(self, prop, fontext, directory, fallback_to_default, rebuild_if_missing)
+
+    findfont._allwell_sizeless = True
+    findfont._allwell_original = original
+    findfont.__doc__ = original.__doc__
+    fm.FontManager.findfont = findfont
+
+
 def configure() -> None:
     """Restrict matplotlib to the bundled (+ DejaVu) fonts. Call before any
     matplotlib import; safe to call more than once."""
@@ -273,6 +305,7 @@ def configure() -> None:
             fm.findSystemFonts = getattr(fm.findSystemFonts, "_allwell_original",
                                          fm.findSystemFonts)
             fm.fontManager = fm._load_fontmanager(try_read_cache=False)
+    search_without_size(fm)
     # The import bound these two module functions to whichever manager it
     # loaded, so replacing ``fontManager`` alone leaves ``findfont`` answering
     # from the old one — the placeholder, or the unrestricted cold-cache build.

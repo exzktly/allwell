@@ -2979,6 +2979,13 @@ allwell.main()
     │       counts matplotlib's system-wide `findSystemFonts` calls (zero), and
     │       kills one mid-build to check a plain matplotlib process can still
     │       render text against what it left.
+    │       It also takes the size out of matplotlib's font search
+    │       (`search_without_size`): `FontManager.findfont` caches on the whole
+    │       `FontProperties`, so text measured at a new size, which is what
+    │       shrinking a label to fit does over and over, searched every known
+    │       font again (about 0.8 ms against 0.1 ms). A scalable font scores the
+    │       same at any size, so the font found is the same; with a font of one
+    │       fixed size present the search is left as it is.
     │       Both `assets/fonts` and the cache resolve against the *repository*
     │       root (the bundle root when frozen), not against the module's own
     │       directory one level down in `startup/` — a font directory resolved

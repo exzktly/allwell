@@ -13748,6 +13748,13 @@ the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for
 own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
 settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
 
+**You can ask for an analysis or a conversion as you would set it up yourself, too.** Claude can set what the Analyze page's
+controls set, under *Advanced* as well: *"track the cells"*, *"no background subtraction"*, *"measure wells A1 and A2 again"*,
+*"fill in what's missing"*. It can set every option of the pages that convert files. The form you approve lists each setting that is not the usual one, and
+every well whose results would be replaced or added to. A setting that would change nothing for your images is refused, with the reason. A run always
+covers every timepoint: to analyse some of them, ask for a copy with those timepoints first. Claude cannot see or change your saved
+connections, only choose one of them.
+
 **Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
 array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),
 or single nanowells by their addresses. It can set what those views' controls set: *"with a centered moving average over 3

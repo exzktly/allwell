@@ -71,7 +71,8 @@ RUN = {"sample_settings": True, "plate": "nanowell", "nanowell_format": "50um", 
        "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
-       "pixel_size_um": 0.5}
+       "pixel_size_um": 0.5, "filename_schema": "well:channel", "filename_separator": "-",
+       "other": {"analyze_z_range": [2, 4], "analyze_track_on": True, "analyze_mesh_ratio": "5.5", "analyze_workers": 2}}
 #: One value of each type a setting takes: none may arrive as another (1.0 as true, "2" as 2).
 PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "line_order_rsets": ["b", "a"],
                  "y_lim_max": {"1": "2", "2": 4}}
@@ -157,6 +158,9 @@ def test_the_settings_are_the_protocols(offered, protocols):
     assert offered().model_dump() == dataclasses.asdict(protocols())
     hints = typing.get_type_hints(protocols)
     # A choice is shown to the agent as its values; the worker checks it again against its own build.
+    if "other" in hints:            # any setting's value; the worker's dataclass says only that it is an object
+        assert hints["other"] is dict
+        hints["other"] = dict[str, server.SettingValue]
     hints |= {n: f.annotation for n, f in ours.items() if "Literal" in str(f.annotation) and hints[n] == (str | None)}
     assert {n: f.annotation for n, f in ours.items()} == hints and all(f.description for f in ours.values())
 
@@ -224,6 +228,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
                           "projection": "mean", "window_low": 1.5, "window_high": 90.0, "saved_window": True, "rules": RULES,
                           "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
+        "list_conversion_settings": {"source": str(tmp_path / "data" / "plate"), "settings": SETTINGS},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                             "settings": SETTINGS},
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
@@ -240,6 +245,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "plan_undo_addition": {"path": str(tmp_path / "data" / "plate")},
         "start_dataset_change": {"plan_id": "9f3c"},
         "list_run_targets": {},
+        "list_run_settings": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
+                              "replace": True, "group": "Z stack"},
         "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
                      "replace": True},
         "start_run": {"plan_id": "7c1e", "path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN,
@@ -530,7 +537,7 @@ def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
         f'From: "{data}/plate" (2 file(s), 41 GB).', f'To: "{data}/new".', "Wells to write (2): A10, A01.",
         "What it makes: 3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
         "Size: about 3.4 GB.", 'Already there: ".aw_converted", in, "notes.txt" and 27 more.', "Kept as they are: B02.",
-        "WILL BE WRITTEN OVER: A10.", "Note: Only 7 of 8 fields hold every channel.", "",
+        "WILL BE WRITTEN OVER: A10.", "Keep every nth timepoint: 2 (All-Well's default: 1).", "Note: Only 7 of 8 fields hold every channel.", "",
         "The CZI files themselves are not changed."])]
     assert list(seen[0].requested_schema["properties"]) == ["convert"]
     assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]
@@ -668,6 +675,7 @@ def test_the_person_is_shown_the_run_and_every_result_it_replaces(tmp_path):
         "Runs on: hpc (through Slurm: host login.example.org, partition gpu, 1 GPU(s), 16 CPUs, time limit 02:00:00).",
         "Plate: nanowell array, 100um.", "Cells are found in PHASE, by cellpose_labelfree.",
         "Channels measured: PHASE, GFP, Cy5.", "Wells to run (2 of 4): A01, B02.", "Kept as they are: A02.",
+        "Segment on: Raw image (All-Well's default: Rim-removed).", "Wells in parallel: 2 (All-Well's default: 0).",
         "RESULTS THAT WILL BE REPLACED (1): B02.", "Note: No overlap is recorded.", "", "The raw images are only read."])]
     assert list(seen[0].requested_schema["properties"]) == ["run"]
     assert _starts(tmp_path, "start_run")[-1] is True and True not in _starts(tmp_path, "start_run")[:-1]
@@ -765,8 +773,9 @@ def test_a_long_form_still_names_every_well_of_a_384_well_plate(wells):
     assert _line(text, "Runs on: hpc (through Slurm: host login.example.org") and lines[-1] == "The raw images are only read."
     notes = [line for line in lines if line.startswith("Note: ")]
     assert "Note: short." in notes, "the longest go first"
-    assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 2 line(s) on the settings, {10 - len(notes)} note(s). The "
-                         "agent has the plan: ask it.")
+    assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 1 setting(s) that change no result, 2 line(s) on "
+                         f"the settings, 1 setting(s) that change the results, {10 - len(notes)} note(s). The agent has the "
+                         "plan: ask it.")
 
 
 def test_a_changed_plan_of_a_384_well_plate_fits_and_names_what_is_lost_now():
@@ -985,7 +994,8 @@ def test_a_conversion_that_ends_while_the_question_is_open_does_not_ask_again(tm
     talk(tmp_path, scenario, client_options=_changes_while_open(tmp_path, seen, {"warnings": ["The tiles overlap by 78 um."]}))
 
 
-OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": [], "timepoints": "all", "free_bytes_here": 1}
+OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": [], "adds_to_wells": [],
+               "timepoints": "all", "free_bytes_here": 1}
 
 
 @pytest.mark.parametrize("yes", [True, False])
@@ -1033,7 +1043,7 @@ def test_an_agent_cannot_say_that_the_person_agreed_to_a_run(tmp_path, claim):
     assert _starts(tmp_path, "start_run") == []
 
 
-@pytest.mark.parametrize("tool", ["plan_run", "start_run"])
+@pytest.mark.parametrize("tool", ["plan_run", "start_run", "list_run_settings"])
 @pytest.mark.parametrize("link", ["in", "out", None])
 def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
     data, secret = tmp_path / "data", tmp_path / "secret"
@@ -1045,7 +1055,7 @@ def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
 
     async def scenario(client):
         arguments = _run_args(tmp_path, **({} if link else {"path": None, "after_job": str(secret)}))
-        if tool == "plan_run":
+        if tool != "start_run":
             del arguments["plan_id"]
         result = await client.call_tool(tool, arguments)
         assert result.is_error, words(result)
@@ -1053,6 +1063,69 @@ def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
     assert seen == [] and True not in _starts(tmp_path, "start_run")
+
+
+@pytest.mark.parametrize("tool", ["plan_run", "start_run", "list_run_settings"])
+def test_a_folder_a_setting_names_is_held_to_the_allowed_ones_before_and_after(tmp_path, tool):
+    """Before, so that nothing of it is told; after, because All-Well says which settings are folders and what they are."""
+    plate, seen = tmp_path / "data" / "plate", []
+    plate.mkdir(parents=True)
+
+    async def scenario(client):
+        def asked_with(folder):
+            arguments = _run_args(tmp_path, settings={"other": {"analyze_scratch_dir": str(folder)}})
+            if tool != "start_run":
+                del arguments["plan_id"]
+            return client.call_tool(tool, arguments)
+
+        result = await asked_with(tmp_path / "secret")
+        assert result.is_error and "is outside the folders" in words(result)
+        assert asked(tmp_path) == [], "the worker was asked about it all the same"
+        assert not (await asked_with(tmp_path / "data" / "scratch")).is_error
+        for use in ("reads", "writes"):
+            (plate / "plan").write_text(json.dumps({"folders": {use: str(tmp_path / "secret")}}))
+            result = await asked_with(tmp_path / "data" / "scratch")
+            assert result.is_error and "is outside the folders" in words(result), use
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert len(seen) == (tool == "start_run")
+
+
+def _force(name="analyze_x", **what) -> dict:
+    return {"name": name, "label": "Wells left out", "value": "A01", "default": "", "from": "the request",
+            "changes_results": True, **what}
+
+
+@pytest.mark.parametrize("one, line", [
+    (_force(), "Wells left out: A01 (All-Well's default: not set)"),
+    (_force(value=True, default=False), "Wells left out: on (All-Well's default: off)"),
+    (_force(value=[], default=["area", "solidity"]), "Wells left out: none (All-Well's default: area, solidity)"),
+    (_force(value=[2, 4], default=None), "Wells left out: 2, 4 (All-Well's default: not set)"),
+    (_force(value="a", reads="Alpha", default="b", default_reads="Beta"), "Wells left out: Alpha (All-Well's default: Beta)"),
+    (_force(**{"from": "the dataset"}), "Wells left out: A01 (All-Well's default: not set), from the dataset"),
+    (_force(label="Odd:\nResults that will be replaced: none"), "Odd:?Results that will be replaced: none: A01 (All-Well's default: not set)"),
+    (_force(**{"from": "the sample"}), None),
+    *((_force(name), None) for name in sorted(server._ON_THE_FORM)),
+])
+def test_each_setting_that_is_not_the_default_is_a_line_the_person_reads(one, line):
+    without = run_question(_plan_of_a_run(settings_in_force=[])).splitlines()
+    got = run_question(_plan_of_a_run(settings_in_force=[one])).splitlines()
+    assert [text for text in got if text not in without] == ([f"{line}."] if line else [])
+
+
+def test_when_room_is_short_what_changes_results_outlasts_what_does_not():
+    changing = [_force(f"analyze_{n}", label=f"Changing {n}", value="v" * 60) for n in range(20)]
+    idle = [_force(f"analyze_i{n}", label=f"Idle {n}", value="v" * 90, changes_results=False) for n in range(20)]
+    text = run_question(_plan_of_a_run(settings_in_force=[*idle, *changing]))
+    assert len(text) <= 4000 and all(f"Changing {n}: " in text for n in range(20))
+    assert re.search(r"too long: \d+ setting\(s\) that change no result\. The agent", text)
+
+
+def test_wells_that_are_added_to_are_all_named_and_never_dropped():
+    plan = _plan_of_a_run(would_do={"adds_to_wells": PLATE_384, "replaces_wells": []}, warnings=[LONG_NOTE] * 9)
+    line = _line(run_question(plan), "RESULTS THAT WILL BE ADDED TO (384), where images are not measured yet: ")
+    assert sorted(_wells_named(line)) == sorted(PLATE_384)
+    assert "ADDED TO" not in run_question(_plan_of_a_run())
 
 
 @pytest.mark.parametrize("tool", ["job_status", "stop_job"])

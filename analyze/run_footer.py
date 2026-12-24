@@ -62,31 +62,12 @@ class AnalyzeRunFooterMixin:
         # (services.remote_batch_auto), so the first upload is only as big as
         # the workers need; the whole plate when the worker count cannot be
         # known before the run, and the run log says why.
-        bs_row = self._row(
-            sec, "Batch size",
-            tooltip="Process this many wells at a time on the remote; Upload "
-                    "ahead says how much of the next batch is sent while one "
-                    "runs. "
-                    "0 sends one well per worker, worked out from the Workers "
-                    "field or the CPUs and GPUs in the scheduler command; the "
-                    "run log says what it chose.")
+        bs_row = self._row(sec, "Batch size", tooltip=adv.ROW_HELP[adv.BATCH_SIZE.id])
         self._remote_batch_size_edit = self._spec_entry(bs_row, adv.BATCH_SIZE)
         self._field_note(bs_row, "wells · 0 = one per worker")
         bs_row.layout().addStretch(1)
 
-        ua_row = self._row(
-            sec, "Upload ahead",
-            tooltip="What of the next batch is uploaded while one runs on the node.\n"
-                    "• Whole next batch while one runs (the default): the node never waits "
-                    "for an upload after the first batch; the remote holds about two "
-                    "batches of input (2N wells).\n"
-                    "• One well as each finishes: one well of the next batch is uploaded "
-                    "in place of each finished well removed from the remote, so the remote "
-                    "holds about one batch (N); the node may wait for the rest when a batch "
-                    "ends. A nanowell run keeps a batch's wells until it ends, so its next "
-                    "batch goes up then.\n"
-                    "• Nothing ahead: each batch is uploaded only after the one before it "
-                    "has finished.")
+        ua_row = self._row(sec, "Upload ahead", tooltip=adv.ROW_HELP[adv.UPLOAD_AHEAD.id])
         self._remote_upload_ahead_cb = ValueCombo(UPLOAD_AHEAD_CHOICES, ua_row)
         self._remote_upload_ahead_cb.setValue(DEFAULT_UPLOAD_AHEAD)
         self._form_state.remote_upload_ahead = self._remote_upload_ahead_cb.value()    # the state starts on the default

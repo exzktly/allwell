@@ -491,6 +491,14 @@ class PlanConversion:
 
 
 @dataclass(frozen=True)
+class ListConversionSettings:
+    """What can be set of a conversion of *source*, with *settings* in force: no destination is needed for it."""
+
+    source: str
+    settings: ConversionSettings = field(default_factory=ConversionSettings)
+
+
+@dataclass(frozen=True)
 class StartConversion:
     """The plan's own inputs and the ``plan_id`` it answered with.
 
@@ -600,7 +608,7 @@ class RunSettings:
     sample_settings: bool = False
     #: ``nanowell``: every well holds an array of nanowells, whose cells are counted on the phase image.
     plate: Literal["ordinary", "nanowell"] | None = None
-    nanowell_format: Literal["100um", "50um"] | None = None
+    nanowell_format: Literal["100um", "50um", "custom"] | None = None
     #: The channel cells are found in: a nuclear or cell stain, or the phase image where cells are found label-free.
     segmentation_channel: str | None = None
     #: The channels measured. ``None`` is every channel besides the segmentation channel.
@@ -615,12 +623,31 @@ class RunSettings:
     cell_diameter_um: float | None = None
     #: The wells to analyse. ``None`` is all of them.
     wells: list[str] | None = None
-    z_handling: Literal["max", "mean", "best_focus"] | None = None
+    z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = None
     #: The four that place a nanowell plate's tiles where its acquisition record does not.
     tile_grid: str | None = None
     scan_order: str | None = None
     tile_overlap_percent: float | None = None
     pixel_size_um: float | None = None
+    #: How the file names are read, where All-Well reads them wrongly by itself. Not with ``after_job``.
+    filename_schema: str | None = None
+    filename_separator: str | None = None
+    #: ``{name: value}`` for every other setting of the Analyze form, by the names ``list_run_settings`` gives.
+    other: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ListRunSettings:
+    """The settings ``RunSettings.other`` takes, as :class:`ListSettings` lists a plot's: their names by group, or with
+    *group* everything about those of one group. They are read with the rest of the request in force, as in :class:`PlanRun`.
+    """
+
+    path: str | None = None
+    after_job: str | None = None
+    settings: RunSettings = field(default_factory=RunSettings)
+    run_on: str | None = None
+    replace: bool = False
+    group: str | None = None
 
 
 @dataclass(frozen=True)
@@ -993,6 +1020,7 @@ METHODS: dict[str, type] = {
     "nanowell_image": NanowellImage,
     "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
+    "list_conversion_settings": ListConversionSettings,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
     "plan_concatenate": PlanConcatenate,
@@ -1002,6 +1030,7 @@ METHODS: dict[str, type] = {
     "plan_undo_addition": PlanUndoAddition,
     "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
+    "list_run_settings": ListRunSettings,
     "plan_run": PlanRun,
     "start_run": StartRun,
     "job_status": JobStatus,

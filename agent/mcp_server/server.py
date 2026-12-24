@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -332,8 +333,9 @@ class RunSettings(BaseModel):
 
     plate: Literal["ordinary", "nanowell"] | None = Field(
         default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
-    nanowell_format: Literal["100um", "50um"] | None = Field(
-        default=None, description="Nanowell plates only: the size of the nanowells.")
+    nanowell_format: Literal["100um", "50um", "custom"] | None = Field(
+        default=None, description="Nanowell plates only: the size of the nanowells. custom needs "
+                                  "analyze_nanowell_diameter_um and analyze_nanowell_pitch_um in other.")
     segmentation_channel: str | None = Field(
         default=None, description="The channel in which cells are found: usually a nuclear stain, or the phase image for a "
                                   "nanowell plate.")
@@ -353,8 +355,9 @@ class RunSettings(BaseModel):
     cell_diameter_um: float | None = Field(
         default=None, description="Nanowell plates only: the cell diameter in micrometres.")
     wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
-    z_handling: Literal["max", "mean", "best_focus"] | None = Field(
-        default=None, description="Z stacks only: measure the brightest value, the mean, or the sharpest plane.")
+    z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = Field(
+        default=None, description="Z stacks only: measure the brightest value, the mean, the sharpest plane, one plane "
+                                  "(analyze_z_plane in other), or the whole volume.")
     tile_grid: str | None = Field(
         default=None, description="Asked for when a nanowell plate's acquisition record does not place its images: rows by "
                                   'columns of images in a well, for example "5x5".')
@@ -364,6 +367,13 @@ class RunSettings(BaseModel):
         default=None, description="With tile_grid: how much neighbouring images overlap.")
     pixel_size_um: float | None = Field(
         default=None, description="With tile_grid: the width of a pixel in micrometres.")
+    filename_schema: str | None = Field(
+        default=None, description="Only where All-Well reads the file names wrongly: what each part of a name is, like "
+                                  "experiment:channel:well:fov:timepoint.")
+    filename_separator: str | None = Field(default=None, description="With filename_schema: what stands between the parts.")
+    other: dict[str, SettingValue] = Field(
+        default={}, description="Every other setting of the Analyze form, as {name: value}, by the names list_run_settings "
+                                "gives.")
 
 
 # The box is not required, as Claude's documentation asks: a client may leave an unticked one out. Left out is no.
@@ -700,7 +710,8 @@ def approval_lines(plan: dict) -> list:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     if would["replaces_wells"]:
         lines.append(_lost("WILL BE WRITTEN OVER: ", would["replaces_wells"]))
-    return _quoting([*lines, *_left_out(plan), *_notes(plan), "", f"The {what} themselves are not changed."], plan)
+    return _quoting([*lines, *_settings_told(plan["settings_in_force"]), *_left_out(plan), *_notes(plan), "",
+                     f"The {what} themselves are not changed."], plan)
 
 
 def _left_out(plan: dict) -> list[_Line]:
@@ -750,10 +761,44 @@ def run_lines(plan: dict) -> list:
         lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
+    lines += _settings_told(plan["settings_in_force"])
+    if would["adds_to_wells"]:
+        added = would["adds_to_wells"]
+        lines.append(_lost(f"RESULTS THAT WILL BE ADDED TO ({len(added)}), where images are not measured yet: ", added))
     replaced = would["replaces_wells"]
     lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
                  "Results that will be replaced: none")
     return _quoting([*lines, *_notes(plan), "", "The raw images are only read."], plan)
+
+
+#: Settings the lines above them on the form say already.
+_ON_THE_FORM = {"analyze_plate_type", "analyze_nanowell_format", "analyze_seg_method", "analyze_seg_channel",
+                "analyze_only_wells",
+                # ... and of a conversion, on the layout of its wells, the names of its files and the wells it writes.
+                "well_source", "grid_rows", "grid_cols", "origin", "direction", "serpentine", "well_order", "well_subset",
+                "filename_schema", "filename_separator", "format"}
+
+
+def _settings_told(in_force: list[dict]) -> list[_Line]:
+    """Each setting that is not All-Well's default. Those no result depends on are the first to go when room is short."""
+    def reads(value: Any) -> str:
+        if isinstance(value, bool):
+            return "on" if value else "off"
+        if isinstance(value, list):
+            return ", ".join(map(str, value)) or "none"
+        return "not set" if value in ("", None) else str(value)
+
+    lines = []
+    for one in in_force:
+        if one["name"] in _ON_THE_FORM or one["from"] == "the sample":     # those have a line of their own
+            continue
+        text = (f"{one['label']}: {reads(one.get('reads', one['value']))} (All-Well's default: "
+                f"{reads(one.get('default_reads', one['default']))})")
+        if one["from"] != "the request":
+            text += f", from {one['from']}"
+        lines.append(_Line(text, "setting(s) that change the results", 2) if one["changes_results"] else
+                     _Line(text, "setting(s) that change no result", 0))
+    return lines
 
 
 def changed_question(before: list, now: list) -> str:
@@ -1051,6 +1096,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         try:
             allowed.check_new(answer["dataset"]["input"])
             allowed.check_new(answer["dataset"]["output"])
+            for folder in (answer.get("folders") or {}).values():
+                allowed.check_new(folder)
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
         return answer
@@ -1569,6 +1616,15 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     with what reads a job's status, for the tools about its place in the queue."""
 
     @tool
+    async def list_conversion_settings(source: Source, settings: Settings = ConversionSettings()) -> Annotated[
+            CallToolResult, Answer]:
+        """List what can be set of a conversion of these files: each setting's value, choices and help. Writes nothing.
+
+        One with "not_now" would change nothing for these files, for the reason it gives, and is refused if it is given.
+        """
+        return said(await ask("list_conversion_settings", source=source, settings=settings.model_dump()))
+
+    @tool
     async def plan_conversion(source: Source, destination: Destination,
                               settings: Settings = ConversionSettings()) -> Annotated[CallToolResult, Answer]:
         """Work out what converting CZI, ND2 or OME-TIFF files, or a folder of loose TIFF images, into an All-Well dataset
@@ -1758,6 +1814,13 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """A question about a run, once every folder it touches is one this server may use."""
         if params["after_job"] is not None:
             await job(params["after_job"])
+        try:
+            # A setting can name a folder. The answer names those there are; this one is not even looked at before.
+            for value in params["settings"]["other"].values():
+                if isinstance(value, str) and os.path.isabs(value):
+                    allowed.check_new(value)
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
         return within_the_allowed(await ask(method, **params))
 
     @tool
@@ -1770,16 +1833,33 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         return said(await ask("list_run_targets"))
 
     @tool
+    async def list_run_settings(
+        path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
+        replace: Replace = False,
+        group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
+                                                       "range and help. Leave out to get every group's names.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """List every setting of an analysis that plan_run takes in settings.other: segmentation, background, Z stacks,
+        tracking, filters, nanowells, resources.
+
+        Ask without a group first, then for the group that holds what the person's words need. Give what the plan has so far
+        too, because what can be set depends on it: a setting with "not_now" cannot be set until the reason it gives is gone.
+        """
+        return said(await ask_of_run("list_run_settings", path=path, after_job=after_job, settings=settings.model_dump(),
+                                     run_on=run_on, replace=replace, group=group))
+
+    @tool
     async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
                        run_on: RunOn = None, replace: Replace = False) -> Annotated[CallToolResult, Answer]:
         """Work out what analysing a plate would do. Writes nothing in the dataset.
 
         The answer lists the wells, timepoints and channels found; every setting in force under "said",
         "read_from_the_dataset" or "app_defaults", with those that are blank left to All-Well; where it would run; which
-        wells it would run, leave alone, and whose results it would replace; and every warning. If needs_an_answer is not
-        empty, put each question to the person and call this again with the settings it names; do not answer for them,
-        because a wrong answer measures the wrong thing without an error. Otherwise plan_id is what start_run takes. A run
-        always covers every timepoint.
+        wells it would run, leave alone, and whose results it would replace or add to; and every warning. Any other setting of
+        the Analyze form goes in settings.other, by the names list_run_settings gives; "settings_in_force" says which are not
+        All-Well's default and who chose them. If needs_an_answer is not empty, put each question to the person and call
+        this again with the settings it names; do not answer for them, because a wrong answer measures the wrong thing
+        without an error. Otherwise plan_id is what start_run takes. A run always covers every timepoint.
         """
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
                                      run_on=run_on, replace=replace))
@@ -1799,9 +1879,9 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
         The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
-        wells and every well whose results would be replaced. Only that answer counts: telling this tool that they agreed
-        is not approval. It is refused if anything is no longer what was planned, and if a saved connection needs the
-        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
+        wells, the settings that are not All-Well's default, and every well whose results would be replaced or added to.
+        Only that answer counts: telling this tool that they agreed is not approval. It is refused if anything is no longer
+        what was planned, and if a saved connection needs the person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
         under warnings what is to be noted about the plate, which can be more than the person was shown. Raw images are only
         read.
         """

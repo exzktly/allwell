@@ -15,14 +15,16 @@ import numpy as np
 from agent import plans
 from agent.job_process import Job
 from agent.protocol import Refused
-from datasets.core.agent_conversion import PACKED_SETTINGS, PackedConversion
+from datasets.core.agent_conversion import PACKED_SETTINGS, PackedConversion, no_path
 from datasets.core.convert_marker import read_gap_notes, read_gap_record, read_gap_unreadable
 from datasets.czi_import import czi_import_compute
 from datasets.czi_import.apply import convert_with_result
 from datasets.czi_import.czi_import_compute import CziImportError, plan_conversion, read_source, resolved_params, source_files
+from datasets.czi_import.controls import build_specs
 from datasets.czi_import.metadata_readout import source_metadata_summary
 from pipeline.czi_set import siblings_of
 from pipeline.explode_common import planes_kept
+from ui.controls.spec import ControlSpec
 
 
 class CziConversion(PackedConversion):
@@ -61,6 +63,17 @@ class CziConversion(PackedConversion):
                 self.fields = dict(zip(self.plan.well_labels, self.plan.field_counts))
                 self.writes = self.plan.selected_wells or self.plan.well_labels
         self.look_at_the_destination()
+
+    def page(self) -> dict[str, ControlSpec]:
+        return build_specs(pick_source=no_path, source_rule=no_path, pick_dest=no_path, dest_rule=no_path)
+
+    def no_use(self, name: str) -> str:
+        if name == "use_folder":
+            if self.source.is_dir():
+                return "the source is a folder, and every CZI file in it is read."
+            if len(self.beside) < 2:
+                return "no other CZI file is beside this one."
+        return super().no_use(name)
 
     def _depth(self) -> int:
         return max(lay.size_z for lay in self.czi.layouts)

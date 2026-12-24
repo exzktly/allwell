@@ -17,6 +17,7 @@ from agent import protocol as P
 from datasets import agent_change
 from datasets import agent_conversion as C
 from datasets.concatenate import controls as concatenate_controls
+from datasets.core.agent_settings import FIELDS
 from datasets.czi_import import czi_import_compute
 from datasets.czi_import.controls import build_specs as czi_specs
 from datasets.import_loose.controls import build_specs as loose_specs
@@ -91,17 +92,6 @@ def test_every_setting_a_converter_has_can_be_asked_for(kind, compute):
 def test_every_setting_belongs_to_a_converter():
     used = set().union(*(c.SETTINGS for c in C.CONVERTERS.values())) | {"format"}
     assert used == {f.name for f in dataclasses.fields(P.ConversionSettings)}
-
-
-#: What each control of the pages is in a request, by the end of its id. ``None`` is a control that is no setting:
-#: *Open dataset in Analyze*, which the conversion's answer does by naming the folder to analyse, and grouping in place,
-#: which PARTS_NOT_OFFERED has the reason for.
-FIELDS = {
-    "source": "source", "destination": "destination", "well_source": "well_source", "rows": "grid_rows",
-    "cols": "grid_cols", "origin": "origin", "direction": "direction", "serpentine": "serpentine", "snake": "serpentine",
-    "experiment": "experiment", "fovs": "fovs_per_well", "stride": "timepoint_stride", "z_import": "z_import",
-    "z_stride": "z_plane_stride", "workers": "workers", "frame_order": "frame_order", "flip_x": "flip_x",
-    "flip_y": "flip_y", "open": None, "in_place": None}
 
 
 def _nothing(*_args):

@@ -105,6 +105,10 @@ def plan(steps: dict[str, app_jobs.Step]) -> list[Planned]:
     with links.planned() as promised:
         for number, (job_id, step) in enumerate(steps.items(), 1):
             try:
+                if step.method == "plan_conversion":
+                    from datasets.agent_conversion import without_idle
+
+                    step = dataclasses.replace(step, request=without_idle(step.request))
                 answer, promise = plan_one(step)
             except Refused as exc:
                 raise Refused(f"Step {number} of {len(steps)}: {exc}", exc.available) from exc
@@ -180,9 +184,12 @@ def _said(value: Any, prefix: str = "") -> list[str]:
             continue
         if dataclasses.is_dataclass(given):
             said += _said(given)
-        else:
-            shown = ", ".join(map(str, given)) if isinstance(given, list) else "yes" if given is True else str(given)
-            said.append(f"{prefix}{field.name.replace('_', ' ')}: {shown}")
+            continue
+        # ``other`` of a run: the Analyze form's controls, by their own names.
+        for name, one in given.items() if isinstance(given, dict) else [(field.name, given)]:
+            shown = (", ".join(map(str, one)) if isinstance(one, list) else "yes" if one is True else "no" if one is False
+                     else str(one))
+            said.append(f"{prefix}{name.removeprefix('analyze_').replace('_', ' ')}: {shown}")
     return said
 
 

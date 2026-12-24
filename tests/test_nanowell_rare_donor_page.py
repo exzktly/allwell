@@ -19,6 +19,7 @@ from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from review.features.nanowell import rare_donor_compute as dn  # noqa: E402
 from tests.test_nanowell_page import _loaded, _page, _prose, _texts, _write_nanowell_dataset  # noqa: E402
 from tests.test_nanowell_rare_responders_page import _choose  # noqa: E402
+from tests._rare_once import rare_analysed_once  # noqa: E402,F401  (autouse: one analysis per distinct input)
 
 N_SITES = 60
 GROUPS = {"D1 ctrl": ["A01", "A02", "A03"], "D1 drug": ["B01", "B02"],

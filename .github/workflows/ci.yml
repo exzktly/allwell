@@ -57,6 +57,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # A harness change beside feature code makes every lane run whole on every round (CLAUDE.md §6.4 rule 2), so it
+      # fails here, as in scripts/preflight.sh. The harness-with-feature label is this job's way to set the override
+      # preflight takes from the environment; it is read from the API, not from the event, so that re-running the job
+      # after adding the label is enough.
+      - name: Harness changes land in their own pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          labels=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.number }}" --jq '.labels[].name') || labels=""
+          if grep -qx harness-with-feature <<< "$labels"; then export ALLWELL_HARNESS_WITH_FEATURE=1; fi
+          python scripts/change_scope.py --harness-gate --base "origin/${{ github.base_ref }}"
       # scripts/change_scope.py: a pull request that changes only the version number or documentation has
       # no Python to lint beyond the __version__ line. A push to main always lints.
       - name: Does this change hold code?

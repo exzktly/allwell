@@ -226,8 +226,35 @@ def test_a_build_whose_nanowell_files_were_deleted_still_runs_ordinary_plates(mo
 def test_a_build_whose_tracking_files_were_deleted_runs_without_them(monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "analyze.tracking_controls", None)
+    import analyze
+
+    for name in ("tracking_controls", "tracking_section", "tracking_local"):
+        monkeypatch.setitem(sys.modules, f"analyze.{name}", None)
+        monkeypatch.delattr(analyze, name, raising=False)
     assert not [k for k in _settle().opts if k.startswith("track")]
+
+
+def test_a_tracking_module_that_cannot_find_what_it_needs_is_not_taken_for_a_deleted_one(monkeypatch):
+    """A build with the feature's files and not what they import is broken, and says so instead of tracking nothing."""
+    import builtins
+    import sys
+
+    pytest.importorskip("analyze.tracking_controls")
+    from analyze import tracking_hook
+
+    real = builtins.__import__
+
+    def broken(name, *args, **how):
+        if name.startswith("analyze.tracking_"):
+            raise ModuleNotFoundError("No module named 'torch'", name="torch")
+        return real(name, *args, **how)
+
+    monkeypatch.setattr(builtins, "__import__", broken)
+    for reach, module in ((tracking_hook.tracking_controls_module, "tracking_controls"),
+                          (tracking_hook.local_tracking_module, "tracking_local")):
+        monkeypatch.delitem(sys.modules, f"analyze.{module}", raising=False)
+        with pytest.raises(ModuleNotFoundError, match="torch"):
+            reach()
 
 
 def test_a_default_that_changes_the_numbers_is_said_as_a_warning():

@@ -90,14 +90,14 @@ ALLOWED_REACHES = {
     ("analyze/tracking_hook.py", "tracking_section_mixin", "import"):
         "the Analyze form's stand-in seam: imports the section inside a try that treats exactly its own absence as "
         "'no section'",
-    ("analyze/tracking_hook.py", "tracking_options", "import"):
-        "the same seam for an agent's run, which has no form: the section's run options, imported inside a try that treats "
-        "exactly its own absence as 'no options'",
-    ("analyze/tracking_hook.py", "tracking_options", "string"):
+    ("analyze/tracking_hook.py", "tracking_controls_module", "import"):
+        "the same seam for an agent's run, which has no form: the section's controls, imported inside a try that treats "
+        "exactly its own absence as 'no controls'",
+    ("analyze/tracking_hook.py", "tracking_controls_module", "string"):
         "the name that try compares a ``ModuleNotFoundError`` against",
-    ("analyze/tracking_hook.py", "tracking_python", "import"):
-        "the same seam for the interpreter an agent's run tracks with on this computer, with its absence read as 'not set up'",
-    ("analyze/tracking_hook.py", "tracking_python", "string"):
+    ("analyze/tracking_hook.py", "local_tracking_module", "import"):
+        "the same seam for whether this computer can track, inside a try of the same kind",
+    ("analyze/tracking_hook.py", "local_tracking_module", "string"):
         "the name that try compares a ``ModuleNotFoundError`` against",
     ("analyze/tracking_hook.py", "<module>", "string"):
         "``SECTION_MODULE``, the name the hook compares a ``ModuleNotFoundError`` against",
@@ -407,6 +407,10 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                                   "``find_spec`` finds that module, and skips the test of them otherwise",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
+    "tests/test_agent_run_every_setting.py": "``pytest.importorskip(\"analyze.tracking_controls\")`` at the top skips the whole "
+                                             "file when the feature is absent; its table holds a value for each tracking setting",
+    "tests/test_agent_run_other_settings.py": "the one test that names the tracking install skips itself (``importorskip``) "
+                                              "when ``analyze.tracking_local`` is absent",
     "tests/test_agent_samples.py": "the tests of the tracked CHO sample's settings reach ``analyze.tracking_section`` through "
                                    "``pytest.importorskip``, which skips them when the feature is absent; the hook's test takes "
                                    "``analyze.tracking_local`` out of ``sys.modules``, which holds just the same without it",

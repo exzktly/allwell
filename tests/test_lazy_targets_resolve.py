@@ -22,13 +22,23 @@ from __future__ import annotations
 import ast
 import importlib
 
-from tests._repo_scan import parse_source, python_sources, rel
+from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
 
 #: ``lazy`` / ``lazy_names`` from ``review/core/lazy.py``, and the feature
 #: registry's ``_import_attr`` and ``_lazy_projector``, which resolve their
 #: hooks and cache projectors the same way.
 _LAZY_CALLS = {"lazy", "_lazy", "lazy_names", "_lazy_names", "_import_attr",
                "_lazy_projector"}
+
+
+#: What an optional page needs and the test stack leaves out. A target in a module that imports one is read off its file.
+NOT_INSTALLED_HERE = {"vispy", "OpenGL"}
+
+
+def _defined_in(module: str) -> set[str]:
+    """The classes and functions at the top of *module*'s file, for a module that cannot be imported here."""
+    path = REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py")
+    return {node.name for node in parse_source(path).body if isinstance(node, ast.ClassDef | ast.FunctionDef)}
 
 
 def lazy_targets(tree: ast.AST) -> list[tuple[int, str, str]]:
@@ -57,9 +67,19 @@ def test_every_lazy_target_resolves():
         if rel(path) == "review/core/lazy.py":
             continue
         for line, module, attr in lazy_targets(parse_source(path)):
-            mod = importlib.import_module(module)
-            if not hasattr(mod, attr):
+            try:
+                there = hasattr(importlib.import_module(module), attr)
+            except ModuleNotFoundError as exc:
+                if exc.name not in NOT_INSTALLED_HERE:
+                    raise
+                there = attr in _defined_in(module)
+            if not there:
                 missing.append(f"{rel(path)}:{line}: {module}.{attr}")
     assert not missing, (
         "These lazy targets name nothing in their module; point each at the "
         "module that defines it:\n  " + "\n  ".join(missing))
+
+
+def test_a_target_in_a_module_that_cannot_be_imported_here_is_read_off_its_file():
+    assert "VolumeCanvas" in _defined_in("review.features.view_3d.canvas_view")
+    assert "NoSuchCanvas" not in _defined_in("review.features.view_3d.canvas_view")

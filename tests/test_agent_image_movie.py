@@ -113,6 +113,12 @@ def test_a_missing_image_is_a_gray_box_and_is_named_with_its_time(qtbot, tmp_pat
     assert missing == {"row": 1, "column": 2, "well": "B02", "timepoint_h": 48.0, "field": "1", "channel": "GFP",
                        "why": "There is no image of GFP of B02, field 1, 48 h."}
     assert tuple(frames(tmp_path / "m.tif")[1, 5, 150]) == (48, 48, 48)
+    gone = [name_of("B02", "GFP", "1", 24.0)]        # the other hour went above
+    edit_archive(root / "out" / "B02_out.zip", {f"{n}_tophat.tif": None for n in gone})
+    edit_archive(root / "in" / "B02.zip", {f"{n}.tif": None for n in gone})
+    assert refused(opened(qtbot, root), tmp_path / "n.mp4", wells=["B02"]) == \
+        "None of these images is there. There is no image of GFP of B02, field 1, 24 h."
+    assert not (tmp_path / "n.mp4").exists()
 
 
 @pytest.mark.parametrize("ending", ["gif", "mp4", "avi", "tiff"])

@@ -273,6 +273,36 @@ def test_a_saved_page_of_one_time_a_plate_or_a_blend_is_laid_out_as_it_was(ctx):
     assert list(gone["channels"]) == ["GFP"] and "The saved Image Table also shows cy5, which this dataset does not have." in gone["notes"]
 
 
+def test_a_part_of_the_saved_page_keeps_the_rest_of_it(ctx, saved):
+    def put(**changed):
+        saved.runtime.view_state.pending = {"Image Table": saved_page(**changed)}
+    put(active_wells=["B02"])
+    drawn = ask(saved)[1]
+    assert drawn["columns"] == [{}] and drawn["in_every_cell"]["well"] == "B02", "the well that is off on the page stays off"
+    put()
+    on_plate = ask(saved, timepoints_h=[24], plate="upright")[1]
+    assert on_plate["cells"] == [[{"well": "A01"}, None], [None, {"well": "B02"}]], "a plate holds every well of the page"
+    put(row_dims=["well_row"], col_dims=["well_col"], fixed_vals={"fov": "1", "timepoint": "48h"})
+    drawn = ask(saved, timepoints_h=[24, 48])[1]
+    assert drawn["size"] == {"rows": 2, "columns": 2} and drawn["columns"] == [{"timepoint_h": h} for h in HOURS], "a plate has no place for two times"
+    put(channel_opts={**saved_page()["channel_opts"], "DAPI": {"channel": "dapi", "render": "corrected"}}, composite=True)
+    assert ask(saved, wells=["A01"])[1]["in_every_cell"]["channel"] == "GFP+DAPI", "a blend stays one with other wells"
+
+
+def test_the_order_of_a_request_and_a_look_in_segmentation_change_nothing(ctx):
+    assert ask(ctx, **{**BOTH, "timepoints_h": [48, 24]})[1]["columns"] == [{"timepoint_h": h} for h in HOURS]
+    page = _image_page.AskedTable(ctx)
+    assert type(page.state.image_view) is type(ctx.state.image_view) and page.state.image_view is not ctx.state.image_view
+
+
+def test_corrected_hours_are_beside_the_ones_asked_for(ctx):
+    assert ask(ctx, **BOTH)[1]["corrected_times"] is None
+    ctx.state.plot.time_scale, ctx.state.plot.time_offset = 2.0, 1.0
+    from review.domain.time_rescale import rescale_for, scaled
+    hours = ask(ctx, **BOTH)[1]["corrected_times"]["hours"]
+    assert hours == {"24": scaled(24.0, rescale_for(ctx.state.plot)), "48": scaled(48.0, rescale_for(ctx.state.plot))} and hours["48"] != 48
+
+
 def test_a_dataset_without_a_saved_page_is_shown_as_the_page_starts(ctx):
     from review.features.image_browser.image_table import builder_view
 
@@ -366,6 +396,12 @@ def holed(qtbot, tmp_path):
     edit_archive(root / "out" / "B02_out.zip", {f"{broken}_tophat.tif": b"not a picture",
                                                 f"{name_of('B02', 'GFP', '1', 24.0)}_tophat.tif": None})
     return opened(qtbot, root)
+
+
+def test_a_long_list_of_missing_images_is_cut_with_its_count(holed, monkeypatch):
+    monkeypatch.setattr(image_grid, "MAX_LISTED", 1)
+    missing = ask(holed, **BOTH)[1]["cells_without_an_image"]
+    assert missing["count"] == 2 and [m["well"] for m in missing["listed"]] == ["A01"]
 
 
 def test_a_cell_without_an_image_is_named_with_the_reason_and_not_drawn_black(holed, figures):
@@ -562,6 +598,7 @@ def _z(ctx, **asked) -> tuple[dict, dict]:
 
 
 def test_a_stack_is_shown_as_measured_or_at_the_plane_or_projection_asked_for(qtbot, tmp_path):
+    from review.domain.z_view import plane_token
     from tests._page_datasets import image_plate
 
     ctx = opened(qtbot, image_plate(tmp_path / "p", planes=5, handling="max"))       # plane n is brightest at 10 n
@@ -572,6 +609,9 @@ def test_a_stack_is_shown_as_measured_or_at_the_plane_or_projection_asked_for(qt
     drawn, window = _z(ctx, fovs=["F001"], projection="mean")
     assert window["images_highest"] == 30 and drawn["z"].startswith("Z:mean")
     assert refused(ctx, wells=["A01"], channels=[{"channel": "gfp"}], plane=6) == "Unknown plane 6. Available: 1, 2, 3, 4, 5."
+    ctx.runtime.view_state.pending = {"Image Table": saved_page(fixed_vals={"plane": plane_token("plane", 1)}, crop=None, active_wells=["A01"], active_timepoints=[])}
+    drawn = ask(ctx, wells=["A01"], timepoints_h=[0], fovs=["F001"])[1]
+    assert drawn["windows"]["GFP"]["images_highest"] == 20 and drawn["z"].startswith("Z:2") and "plane" in drawn["from_the_saved_page"]
 
 
 def test_a_whole_volume_is_shown_on_its_middle_plane_unless_another_is_named(qtbot, tmp_path):

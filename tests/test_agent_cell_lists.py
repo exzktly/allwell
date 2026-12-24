@@ -194,6 +194,10 @@ def test_an_undo_after_as_many_other_changes_is_refused_too(ctx):
     first = ask(ctx, name="Lasso", add=[TWO])["before"]
     ask(ctx, name="Lasso", add=[{**ONE, "cell": 4}], remove=[TWO])
     assert "was changed again since" in refused(ask, ctx, restore=first)
+    ask(ctx, name="Mine", add=[ONE, TWO])
+    first = ask(ctx, name="Mine", remove=[TWO])["before"]
+    ask(ctx, name="Mine", add=[TWO], remove=[ONE])
+    assert "was changed again since" in refused(ask, ctx, restore=first), "the cell to put back is there already"
 
 
 def test_nothing_is_saved_while_a_window_has_the_dataset_open(ctx, monkeypatch):

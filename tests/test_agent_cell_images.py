@@ -386,3 +386,9 @@ def test_a_request_that_takes_too_long_is_refused_with_how_far_it_got(ctx, monke
     monkeypatch.setattr(_image_page, "LONGEST_S", -1.0)
     assert refused(ctx, channels=GFP, sort_by=MEAN, count=3).startswith("Cutting out 3 cells takes too long for one request: 1 were cut in ")
     assert ask(ctx, channels=GFP, sort_by=MEAN, count=1)[1]["cells_not_shown"] == 23
+
+
+def test_the_points_of_a_nanowell_run_are_sent_to_the_nanowells_picture(ctx, monkeypatch):
+    monkeypatch.setitem(ctx.state.dataset.pipeline_info, "nanowell", {})
+    assert refused(ctx) == ("A nanowell run keeps its cells as points, with no shape to cut out. "
+                            "nanowell_image shows a nanowell with its cells.")

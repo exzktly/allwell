@@ -32,7 +32,7 @@ from ui.controls.spec import ControlSpec
 from ._cutoffs import own_cutoff, starting_cutoff
 from ._draw_state import held_view, make_neutral
 from ._draw_values import METRIC
-from .draw import put_groups
+from ._draw_groups import put_groups
 
 _offered_modes = lazy("review.features.batch_export.tab_view", "_offered_modes")
 _build_panel = lazy("review.features.batch_export.tab_view", "_build_mode_panel")

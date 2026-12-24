@@ -92,10 +92,6 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "review.features.image_browser.image_table._cell_controls": (
         "sizes one image that is picked on the screen.",
         "cell_* cell_col cell_row"),
-    "review.features.multivariate.controls": (
-        "the Multivariate page, which no request draws.",
-        "cluster_count cluster_method color_by corr_view dimred_method facet_agg facet_col facet_row "
-        "facet_value features linkage standardize timepoint"),
     "review.features.preview._frame_scope_controls": (
         "which images are shown.",
         "*_*"),
@@ -109,9 +105,6 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "review.features.smfish.controls": (
         "the smFISH page, which no request draws.",
         "channel fov lut_max lut_min overlays threshold timepoint"),
-    "review.features.spatial.controls": (
-        "the Spatial page, which no request draws.",
-        "boundary distances eps level method metric min_samples summary_display summary_metric timepoint viz"),
     "review.features.tracking._film_side_view": (
         "how the tracking film is shown.",
         "film_side_mode film_side_views"),

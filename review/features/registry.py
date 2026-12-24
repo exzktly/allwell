@@ -1478,6 +1478,8 @@ def _features() -> list[FeatureDescriptor]:
         FeatureDescriptor(name="Agent", states=(StateSpec("agent", _state_agent),), services={
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
+            "agent.draw_multivariate": lambda: _import_attr("review.features.agent.draw_multivariate", "draw_multivariate"),
+            "agent.draw_spatial": lambda: _import_attr("review.features.agent.draw_spatial", "draw_spatial"),
             "agent.list_settings": lambda: _import_attr("review.features.agent.list_settings", "list_settings"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.batch_export": lambda: _import_attr("review.features.agent.batch_export", "batch_export"),

@@ -40,6 +40,12 @@ PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "
 NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
 #: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
 NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
+#: The views of the Multivariate page, and of the Spatial page, each a level with what it shows there.
+MultivariateView = Literal["Dimension reduction", "Correlation", "Clustering", "Faceting"]
+SpatialView = Literal["Cell map", "Nearest neighbour", "Ripley", "Colony map", "Colony size", "Colony distribution",
+                      "Intra-colony map", "Radial profile", "Boundary vs interior", "Summary"]
+#: The pages those two are of, as ``list_settings`` names them.
+AnalysisPage = Literal["Multivariate", "Spatial"]
 #: The views of the Tracking page, each with settings of its own.
 TrackingKind = Literal["Tracking traces", "Tracking lineage", "Tracking divisions", "Tracking motility", "Tracking table"]
 #: The views of it that are figures (``tracking.state.VIEWS`` without the table).
@@ -54,9 +60,9 @@ BatchPage = Literal["Batch Export: Bar Plots", "Batch Export: Line Graphs", "Bat
                     "Batch Export: Scatter Plot (cells)", "Batch Export: Scatter Plot (aggregate)", "Batch Export: Nanowells",
                     "Batch Export: Segmentation (side views)"]
 #: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, the Nanowells or
-#: Tracking page, an image page, or one of Batch Export's figures.
+#: Tracking page, an image page, the Multivariate or Spatial page, or one of Batch Export's figures.
 SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", "Playground", NanowellKind, TrackingKind,
-                       ImageKind, BatchPage]
+                       ImageKind, AnalysisPage, BatchPage]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -222,6 +228,40 @@ class DrawPlot:
                 raise Refused("Give either timepoint_h, for one timepoint, or timepoints_h, for several.")
             object.__setattr__(self, "timepoints_h", [self.timepoint_h])
             object.__setattr__(self, "timepoint_h", None)
+
+
+@dataclass(frozen=True)
+class DrawMultivariate:
+    """One view of the Multivariate page, over the counted cells of the groups.
+
+    ``features`` are measurements by their column or the name the page shows, or a whole family ("Intensity", "Shape",
+    "Ratios"); Faceting takes one. ``all_timepoints`` pools the cells of every timepoint. Whatever is left out is as the page has it for
+    the dataset: its saved view, features, timepoint and settings.
+    ``settings`` is ``{name: value}`` for the page's other controls, by the names ``list_settings`` gives.
+    """
+
+    features: list[str] = field(default_factory=list)
+    groups: list[Group] = field(default_factory=list)
+    view: MultivariateView | None = None
+    timepoint_h: float | None = None
+    all_timepoints: bool = False
+    settings: dict = field(default_factory=dict)
+    cells: CellRules | None = None
+    dpi: int = 80
+
+
+@dataclass(frozen=True)
+class DrawSpatial:
+    """One view of the Spatial page, a panel a well. ``metric`` is the measurement coloured or compared, where the view has
+    one. Every view but Summary, which draws them all, is of one timepoint. Whatever is left out is as the page has it."""
+
+    groups: list[Group] = field(default_factory=list)
+    view: SpatialView | None = None
+    timepoint_h: float | None = None
+    metric: str | None = None
+    settings: dict = field(default_factory=dict)
+    cells: CellRules | None = None
+    dpi: int = 80
 
 
 @dataclass(frozen=True)
@@ -1246,6 +1286,8 @@ METHODS: dict[str, type] = {
     "run_errors": RunErrors,
     "inspect_input": InspectInput,
     "draw_plot": DrawPlot,
+    "draw_multivariate": DrawMultivariate,
+    "draw_spatial": DrawSpatial,
     "list_settings": ListSettings,
     "compare_groups": CompareGroups,
     "suggest_cutoff": SuggestCutoff,
@@ -1307,7 +1349,8 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
-                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "try_segmentation",
+                                    "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
+                                    "compare_groups", "field_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups",
                                     "save_plot", "remove_saved_plot"})

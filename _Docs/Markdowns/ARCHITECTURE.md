@@ -2662,6 +2662,8 @@ review/
 ├── features/                      ← one package per UI feature
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
+│   │                 draw_multivariate.py, draw_spatial.py ← ``agent.draw_multivariate``, ``agent.draw_spatial``: a view of
+│   │                    those pages; _page_figure.py: what the two share; _draw_groups.py: a request's groups, for every plot
 │   │                 field_image.py ← ``agent.field_image``: a field's image with its cells' outlines
 │   │                 _field_picture.py ← that picture's pixels (numpy and Pillow only)
 │   │                 image_grid.py, image_movie.py ← ``agent.image_grid``, ``agent.image_movie``: the Image Table's picture and
@@ -2984,7 +2986,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5280,7 +5282,7 @@ the unit. Likely controls are suggested with the reason and never chosen. `tests
 
 #### Which cells count, for one request (`features/agent/_cell_rules.py`)
 
-`draw_plot` and `compare_groups` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
+`draw_plot`, `compare_groups`, `draw_multivariate` and `draw_spatial` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
 spot count, inclusion floors, which of the dataset's drawn gates say what counts and what is ON, the fields that count, and the
 quality filters. A rule left out stays as the dataset has it. `null` for a channel, and an empty list, mean none.
 
@@ -5659,6 +5661,47 @@ dataset, or one image file (`image`), for which no dataset need be open (`allwel
 `tests/test_agent_try_segmentation.py` holds these with a stand-in for StarDist (`tests/fixtures/stand_in_stardist`);
 `tests/test_agent_try_segmentation_app.py` (slow lane) goes through the worker and the job, beside the page, and compares the
 labels with those of a real run given `as_a_run`.
+
+#### The Multivariate and Spatial pages for an agent (`features/agent/draw_multivariate.py`, `draw_spatial.py`)
+
+Two requests, one a page. `draw_multivariate` takes `features` (a column, the name the page shows, or a family for all of its columns), and draws
+Dimension reduction, Correlation, Clustering or Faceting. `draw_spatial` draws one of ten views, each a level of the page with what it
+shows there (`draw_spatial.VIEWS`), of one timepoint and, where the view has one, a `metric`; Summary is of every timepoint and takes
+none. **Whatever a request leaves out is as the page has it** for the dataset: its view, features, timepoint, metric, the wells it has on
+it, and every setting saved for it, so the empty request is the page's own figure. `as_the_page_has_it` names the fields left to it, and
+`settings_in_force` says whose each choice was. Both take groups, `settings`, `cells` and a resolution as `draw_plot` does, and what they draw is kept for `save_plot` as a picture.
+
+**The page computes and draws; `_page_figure` puts a request on it and takes it off.** Neither page has a saved plot that draws it again, so the
+request is described on the page's own state slice. `page_figure` opens `held_view` and `for_this_request`, keeps the slice of the page and
+what it last computed, builds the page without showing it (showing it would load and compute the saved choices of a person), and
+puts everything back however the request ends. `About.load` puts on the slice what showing the page the first time would (the Spatial page
+saves nothing, and opens at its defaults), and `PageFigure.start` begins each drawing from that. What a setting's default is, is read
+beside it from the same page with nothing set. Groups that a request names take the place of a grouping by variable. The page computes at each write of a control, so `quiet()` leaves it
+no canvas while several are written, and it computes once. The figure is drawn at `SIZE_INCHES` whatever the window's size, and gets its own back. `settings` go through the page's own `ControlSpec`s and Appearance panel (*Every
+setting, for an agent*), a control of another view is refused with the view it is of, and a setting without which the picture is the same
+says `changed_nothing`, or `not_checked` when drawing again would take past `RECHECK_SECONDS`.
+
+**What is answered is read off the figure.** A projection's points with the well of each, the loadings', correlations', profiles', facets' and
+summary's heat maps, the bars of clusters, of distances and of colonies, Ripley's and the radial curves are read from the axes, or checked against them; the features,
+groups, wells and timepoint are checked against the request, and another is refused. A panel that holds a message in place of a plot, a well with no
+positions, one of which no cell counts, and one past the page's twelve panels are named in `wells_not_drawn` with the reason, and a group says
+how many of its wells are in its number. A number that could not be worked out is null, never zero.
+
+**The well is the sample.** Every answer has a number for each well, and a group's is the average of its wells' with their spread, so a well
+counts once however many cells it has; `notes` says that cells of a well are not independent, that nothing here is a test, and when each
+group is one well. Where the picture pools a group's cells (the bars of Clustering), `bar` has the picture's number beside `share`, the
+average over wells. A well in two groups of a Multivariate request is in the figure once for each, as on the page, and `notes` says so. `randomness` says what is random
+and that its seed is fixed.
+
+**What a request can take was measured**, and past it the request is refused with what to give instead, before anything is computed:
+cells of a figure, cells of the pair plots, pairs of cells for Ripley's L, cells of one field for single-linkage, colonies drawn one by one
+(the constants at the top of each module). The colonies are counted by the page's own Colony size view first, since only finding them tells.
+
+`cells` takes what decides which cells count. An ON cutoff or a gate to be ON is refused, because nothing on these pages is by whether a cell
+is ON. `list_settings` lists either page; what it offers depends on the view, which is given to it as a setting named `view`.
+
+`tests/test_agent_multivariate_and_spatial.py` holds each number on cells planted by hand (`tests/_planted_cells.py`), through the worker;
+`test_agent_multivariate_and_spatial_app.py` (slow lane) holds the limits and what a request leaves of a person's own pages, and compares the empty request with the page on a dataset with settings saved.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 

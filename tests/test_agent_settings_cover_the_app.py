@@ -42,8 +42,8 @@ PAGES = {
     "Ratios": "adds a calculated channel to the dataset, which no request does",
     "Pipeline Info": "shows what a run was given and sets nothing",
     "QC Triage": "a person's judgement of images",
-    "Multivariate": "no request draws it",
-    "Spatial": "no request draws it",
+    "Multivariate": "draw_multivariate draws it, with its settings",
+    "Spatial": "draw_spatial draws it, with its settings",
     "Tracking": "offered by the tracking requests",
     "smFISH": "no request draws it",
     "Review CSV": "a table to read",
@@ -134,6 +134,13 @@ def _offered_on_nanowells() -> set[str]:
         *asked.WITHHELD, asked.EXCLUDED.id}
 
 
+def _offered_on(page: str) -> set[str]:
+    """Every id in the table the page builds its form from, all of which its request takes. *page* is "multivariate" or "spatial"."""
+    from importlib import import_module
+
+    return {spec.id for spec in import_module(f"review.features.{page}.controls").SPECS if spec.valued}
+
+
 def _offered_on_image_grids() -> set[str]:
     """Every id ``image_grid`` and ``image_movie`` take as a setting, and those it says a reason for withholding."""
     from review.features.image_browser.image_table import _output_controls, controls
@@ -179,7 +186,8 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
             said.setdefault(module, set()).update(ids.split())
     offered = _offered_or_said()
     of_a_page = {_NANOWELLS: _offered_on_nanowells(), _BATCH: _offered_in_a_batch(), _TRACKING: _offered_on_tracking(),
-                 _IMAGE_TABLE: _offered_on_image_grids()}
+                 _IMAGE_TABLE: _offered_on_image_grids(), "review.features.multivariate.": _offered_on("multivariate"),
+                 "review.features.spatial.": _offered_on("spatial")}
 
     def by_its_page(module: str) -> set[str] | None:
         return next((ids for prefix, ids in of_a_page.items() if module.startswith(prefix)), None)

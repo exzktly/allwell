@@ -55,6 +55,8 @@ python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-feature
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
+python scripts/diff_mutants.py [paths …]       # break each statement this branch adds, one at a time, and name the ones
+                                               # no fast-lane test notices (exit 1: some survived). Before a row is reported
 python scripts/fleet_status.py                 # the whole status table (§6.3 item 9): worktrees, each lane's newest
                                                # run, the test gate, disk, the backup loop. A check-in is this one command
 python scripts/lane_status.py --watch --lane fast [--lane remote …]   # follow runs until they end — under the
@@ -1179,7 +1181,10 @@ time for work that one careful round could have done. Four habits make a row con
 
 1. **A worker applies a done-checklist before it reports, not the reviewer after.** Write it into every
    implementation and fix brief:
-   - every new branch of the code has a test, and the worker shows that test failing when the branch is mutated;
+   - every new branch of the code has a test that fails when the branch is broken: the worker runs
+     `python scripts/diff_mutants.py` on the committed row and pastes its last line, and each `SURVIVED` line has either
+     got a test or a sentence saying why losing that statement changes nothing. It deletes statements, negates
+     conditions and empties returns; a wrong constant or a swapped argument is still broken by hand;
    - the fixtures are ones where right and wrong answers differ (§7.8 #2) — for this codebase that means an uneven Z
      cut, a strided volume, two or more of whatever the code loops over, nothing selected, a missing pixel size, a
      group mode with a stale selection — never only the even, single, happy-path input;
@@ -1192,6 +1197,22 @@ time for work that one careful round could have done. Four habits make a row con
 2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not
    try and the behaviours with no test that would fail if they broke — not to stop at the blocking ones. A review
    that reports one blocking finding per pass turns one hour of reading into four rounds of building.
+   A review reads the diff and the files the diff calls, not the whole feature, and works within a budget. Reviews
+   took 33% of the tokens of the session §6.4 describes, 286 of them, and single reviews reached 10–14M weighted
+   tokens (input 1, cache write 1.25, cache read 0.1, output 5). Brief every first review with this, filled in:
+
+   ```
+   Review <row> on <branch> at <commit>. It claims: <the row's What and Evidence, two or three sentences>.
+   Read: `git diff <merge base>..<commit>`, and the definitions that diff calls or changes. Not the rest of the
+   feature; if a finding needs more, name the file and say why before opening it.
+   Run: `python scripts/diff_mutants.py`, instead of breaking code by hand, then the test files the diff touches.
+   Do not run the whole lane.
+   Report: every finding you can support, each with file:line, the input that goes wrong and what comes out, blocking
+   or not; every SURVIVED statement that needs a test; what you did not check.
+   Budget: 3M weighted tokens (about 30 minutes). If you reach it with work left, report what you have, say what is
+   left and what it would cost, and wait for an answer.
+   Work, run and read only inside your own worktree.
+   ```
 3. **A row that has bounced twice gets its next fix round from Opus, not Sonnet** — and the reviewer who found the
    defects, which already holds the code in context, is the cheapest Opus to give it to. A fresh reviewer then checks
    that round.

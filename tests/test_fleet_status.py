@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import subprocess
 import sys
 import time
@@ -75,6 +76,7 @@ def test_each_worktree_says_its_branch_age_and_what_is_uncommitted(repo, tmp_pat
     (trees / "dirty" / "a.txt").write_text("changed\n")
     (trees / "dirty" / "new.txt").write_text("new\n")
     (trees / "a-file").write_text("not a worktree\n")
+    (trees / "leftover").mkdir()
     head = subprocess.run(["git", "rev-parse", "--short", "row-dirty"], cwd=repo, capture_output=True,
                           text=True).stdout.strip()
     lines = _report(repo, tmp_path)
@@ -83,6 +85,7 @@ def test_each_worktree_says_its_branch_age_and_what_is_uncommitted(repo, tmp_pat
     where, following, _ = _row(lines, "clean")
     assert where.startswith("`row-clean` at ") and where.endswith(", committed 3 h ago, clean") and following == "—"
     assert _row(lines, "this checkout")[0].startswith("`main` at ")
+    assert _row(lines, "leftover") == ["not a git checkout", "look at it by hand", "—"]
     assert not any("a-file" in line for line in lines)
 
 
@@ -150,4 +153,6 @@ def test_the_command_prints_the_table_for_this_repository(tmp_path):
     env = {**os.environ, "ALLWELL_TEST_RESULTS_DIR": str(tmp_path), "ALLWELL_TEST_GATE_DIR": str(tmp_path)}
     done = subprocess.run([sys.executable, "scripts/fleet_status.py"], cwd=ROOT, env=env, capture_output=True, text=True,
                           check=True)
-    assert "| this checkout | `" in done.stdout and "- Disk: " in done.stdout and "- Memory: " in done.stdout
+    assert "| this checkout | `" in done.stdout
+    assert re.search(r"^- Disk: \d+ GB free$", done.stdout, re.M), done.stdout
+    assert re.search(r"^- Memory: \d+\.\d GB free$", done.stdout, re.M), done.stdout

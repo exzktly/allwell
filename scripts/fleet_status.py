@@ -57,7 +57,8 @@ def _git(root: Path, *args: str) -> str:
 
 def worktree_row(path: Path, name: str, now: float) -> tuple[str, str, str, str]:
     head, _, committed = _git(path, "log", "-1", "--format=%h %ct").partition(" ")
-    if not head:
+    # Git answers for a plain folder in here too, with the checkout around it.
+    if not head or not (path / ".git").exists():
         return name, "not a git checkout", "look at it by hand", "—"
     branch = _git(path, "branch", "--show-current") or "detached"
     changed = len(_git(path, "status", "--porcelain").splitlines())

@@ -30938,6 +30938,21 @@ help while `qtbot` still holds the app).
    in `ALLWELL_STATUS_TZ`. It changes nothing and exits 0.
    `tests/test_fleet_status.py` drives it over fixture worktrees and records.
 
+   `scripts/diff_mutants.py` measures whether the tests of a change would notice
+   it breaking. For each statement the branch adds to a Python file outside
+   `tests/` it makes one mutant (an `if` or `while` condition negated, a returned
+   value replaced by `None`, any other simple statement deleted) and runs the
+   fast-lane files that `lane_needed.reach_all` says a change to that statement's
+   definition reaches, through `scripts/test.sh` and so through the gate. It works
+   in temporary worktrees of a snapshot commit made with an index of its own, so
+   nothing in the checkout moves. It first runs the tests unbroken, since tests
+   that already fail would call every mutant killed. `--max` (40) bounds the mutants
+   with an even spread, `--timeout` (120 s, counted from the gate) each one's
+   tests, and `--jobs` (3) how many run at once; what was cut off or left out is
+   printed and never counted as killed. The whole-tree guards, the gated lanes and
+   the full-app files are not run. `tests/test_diff_mutants.py` drives it over a
+   fixture repository.
+
    A run also **says what it will cost before it starts**. The record's head line
    carries `workers=N`, and `scripts/run_estimate.py`, called by
    `scripts/test.sh` before pytest, turns the lane's finished runs into

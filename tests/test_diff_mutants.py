@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,30 @@ def test_a_mutant_that_never_ends_is_undecided_not_killed(tmp_path):
     assert done.stdout.splitlines()[1:] == ["UNDECIDED app.py:7 statement deleted (its tests ran past 12 s)",
                                             "2 killed, 0 survived, 1 undecided"], done.stdout + done.stderr
     assert done.returncode == 3
+
+
+def test_a_stopped_run_ends_its_tests_and_leaves_no_worktree(tmp_path):
+    branch = _BASE + "\n\ndef down(n):\n    while n > 0:\n        n -= 1\n    return n\n"
+    ran = tmp_path / "ran"
+    root = _repo(tmp_path, branch, "import os, pathlib\nimport app\n\n\ndef test_down():\n"
+                 f"    pathlib.Path({str(ran)!r}).open('a').write(f'{{os.getpid()}}\\n')\n    assert app.down(3) == 0\n")
+    proc = subprocess.Popen([sys.executable, "scripts/diff_mutants.py", "--base", "main", "--jobs", "1",
+                             "--timeout", "600"], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # The test runs unbroken, then with the loop's condition negated, then with its decrement gone: that one never ends.
+    end = time.monotonic() + 60
+    while time.monotonic() < end and (not ran.exists() or len(ran.read_text().splitlines()) < 3):
+        time.sleep(0.1)
+    endless = int(ran.read_text().splitlines()[2])
+    os.kill(endless, 0)
+    proc.terminate()
+    out = proc.communicate(timeout=25)[0].decode()
+    assert proc.returncode == 143, out
+    assert len(_git(root, "worktree", "list").splitlines()) == 1, "a worktree was left behind"
+    end = time.monotonic() + 10
+    with pytest.raises(ProcessLookupError):               # the test run does not outlive the tool that started it
+        while time.monotonic() < end:
+            os.kill(endless, 0)
+            time.sleep(0.1)
 
 
 def test_a_mutant_every_test_receives_is_undecided(tmp_path):

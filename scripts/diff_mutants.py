@@ -14,7 +14,7 @@ each. This finds them before a row is reported. For every statement the branch a
 It runs the fast-lane test files that a change to that statement's own definition can reach (``scripts/lane_needed.py``'s
 rule, without the whole-tree guards it runs on every change), through ``scripts/test.sh`` so the container's test gate
 applies, and stops at the first failure. Everything happens in temporary worktrees holding a snapshot of this one: no
-file here is touched, and an interrupted run leaves no mutant behind.
+file here is touched. Stopped by Ctrl-C or ``kill``, it ends the test runs it started and removes the worktrees.
 
 Output, one line each: ``SURVIVED path:line`` for a mutant every test passed on, or that no test reaches; ``UNDECIDED``
 for one whose tests did not end within ``--timeout`` seconds (waiting for the gate is not counted) or that reaches every
@@ -33,9 +33,11 @@ import argparse
 import ast
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +48,9 @@ from queue import Queue
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import lane_needed  # noqa: E402
+
+#: Set when the run is stopped: every test run in progress ends itself, and no other starts.
+_stop = threading.Event()
 
 _NO_MUTANT = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Pass, ast.Global,
               ast.Nonlocal, ast.For, ast.AsyncFor, ast.With, ast.AsyncWith, ast.Try, ast.Match)
@@ -173,7 +178,8 @@ def run_tests(tree: Path, tests: list[str], timeout: float | None, workers: int 
         while proc.poll() is None:
             if began is None and "JUnit report ->" in log.read_text(encoding="utf-8"):     # printed past the gate
                 began = time.monotonic()
-            if timeout is not None and began is not None and time.monotonic() - began > timeout:
+            late = timeout is not None and began is not None and time.monotonic() - began > timeout
+            if late or _stop.is_set():
                 os.killpg(proc.pid, 15)
                 try:
                     proc.wait(10)
@@ -199,6 +205,8 @@ def main(argv: list[str] | None = None, root: Path = REPO) -> int:
     parser.add_argument("--timeout", type=float, default=120, help="seconds of testing per mutant (default 120)")
     parser.add_argument("--jobs", type=int, default=3, help="mutants tried at once (default 3)")
     args = parser.parse_args(argv)
+    for signum in (signal.SIGINT, signal.SIGTERM):        # a shell's background job starts with SIGINT ignored
+        signal.signal(signum, lambda number, _frame: sys.exit(128 + number))
     commit = snapshot(root)
     added = {p: lines for p, lines in added_lines(root, args.base, commit).items() if not args.paths or p in args.paths}
     every = [m for p, lines in sorted(added.items())
@@ -225,6 +233,8 @@ def main(argv: list[str] | None = None, root: Path = REPO) -> int:
                 return 2
 
             def judge(mutant: Mutant) -> str:
+                if _stop.is_set():
+                    return "UNDECIDED (stopped)"
                 if tests[mutant] is None:
                     return "UNDECIDED (it reaches every test in the lane)"
                 if not tests[mutant]:
@@ -241,12 +251,17 @@ def main(argv: list[str] | None = None, root: Path = REPO) -> int:
                         "timed out": f"UNDECIDED (its tests ran past {args.timeout:g} s)"}[got]
 
             with ThreadPoolExecutor(len(made)) as pool:
-                for mutant, result in zip(chosen, pool.map(judge, chosen)):
-                    results[mutant] = result
-                    if result != "killed":
-                        word, _, why = result.partition(" ")
-                        print(f"{word} {mutant.path}:{mutant.line} {mutant.what} {why}", flush=True)
+                try:
+                    for mutant, result in zip(chosen, pool.map(judge, chosen)):
+                        results[mutant] = result
+                        if result != "killed":
+                            word, _, why = result.partition(" ")
+                            print(f"{word} {mutant.path}:{mutant.line} {mutant.what} {why}", flush=True)
+                except BaseException:
+                    _stop.set()          # or leaving the pool would wait for every mutant still queued
+                    raise
         finally:
+            _stop.set()
             for tree in made:
                 subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=root, capture_output=True)
     count = {word: sum(r.startswith(word) for r in results.values()) for word in ("killed", "SURVIVED", "UNDECIDED")}

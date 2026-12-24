@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 from fnmatch import fnmatchcase
+from importlib.util import find_spec
 
 import pytest
 
@@ -43,7 +44,7 @@ PAGES = {
     "QC Triage": "a person's judgement of images",
     "Multivariate": "no request draws it",
     "Spatial": "no request draws it",
-    "Tracking": "no request draws it",
+    "Tracking": "offered by the tracking requests",
     "smFISH": "no request draws it",
     "Review CSV": "a table to read",
     "Saved Cells": "no request makes a list of cells",
@@ -88,7 +89,7 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
                                  ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
 
 
-_NANOWELLS, _BATCH = "review.features.nanowell.", "review.features.batch_export."
+_NANOWELLS, _BATCH, _TRACKING = "review.features.nanowell.", "review.features.batch_export.", "review.features.tracking."
 
 
 def _offered_or_said() -> set[str]:
@@ -141,6 +142,19 @@ def _offered_in_a_batch() -> set[str]:
     return {spec.id for spec in specs if spec.valued}
 
 
+def _offered_on_tracking() -> set[str]:
+    """Every id a tracking request takes as a setting or by a field, and those it says a reason for withholding."""
+    if not find_spec("review.features.tracking"):
+        return set()
+    from types import SimpleNamespace
+
+    from review.features.tracking import _agent_page as asked
+    from review.features.tracking import controls
+
+    return {s.id for s in controls.SPECS if s.valued and any(s.visible(SimpleNamespace(view=v)) for v in asked.KINDS.values())
+            } - {"editor"} | {*asked.WITHHELD}
+
+
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
     """The modules that no roster names: those the six plots, the nanowell pictures and a run take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
@@ -153,12 +167,18 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
-    offered, on_nanowells, in_a_batch = _offered_or_said(), _offered_on_nanowells(), _offered_in_a_batch()
+    offered = _offered_or_said()
+    of_a_page = {_NANOWELLS: _offered_on_nanowells(), _BATCH: _offered_in_a_batch(), _TRACKING: _offered_on_tracking()}
+
+    def by_its_page(module: str) -> set[str] | None:
+        return next((ids for prefix, ids in of_a_page.items() if module.startswith(prefix)), None)
+
     out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]
-           if not (m.startswith(_NANOWELLS) and i in on_nanowells)]
+           if i not in (by_its_page(m) or ())]
     for module, ids in _covered(modules).items():
         if module != "review.features.agent._settings_extra":      # an agent's own, offered by being there
-            by = (on_nanowells if module.startswith(_NANOWELLS) else in_a_batch if module.startswith(_BATCH) else offered)
+            page = by_its_page(module)
+            by = offered if page is None else page
             out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in by)]
     return sorted(out)
 
@@ -185,7 +205,7 @@ def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobod
     taken = ast.parse('from ui.rows import row_text as text\nA = text("by_an_imported_helper", "x")')
     assert scan.specs_made(taken, {"ui.rows": helper}) == {"by_an_imported_helper": True} and scan.specs_made(taken) == {}
     for module in ("analyze.advanced_controls", "review.features.distribution.controls", "review.features.nanowell.controls",
-                   "review.features.batch_export.controls", "review.features.new.controls"):
+                   "review.features.batch_export.controls", "review.features.tracking.controls", "review.features.new.controls"):
         assert _undecided({module: ids}) == sorted(f"{module}: {i}" for i in ids)
 
 
@@ -204,6 +224,15 @@ def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_t
     has = {s.id for s in controls.SPECS} | {"display_range_value"}
     assert {*asked.WITHHELD, *(name for said in asked.FIELDS.values() for name in said)} - has == set()
     assert {s.place.section for s in controls.SPECS} >= set().union(*asked.SECTIONS.values()) - {"Layers", "Wells", "Color & split"}
+
+
+def test_what_the_tracking_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
+    if not find_spec("review.features.tracking"):
+        pytest.skip("the Tracking feature is not in this tree")
+    from review.features.tracking import _agent_page as asked
+    from review.features.tracking import controls
+
+    assert {*asked.WITHHELD, *asked.FIELDS} - {s.id for s in controls.SPECS} == {"axis_target"}, "that one is the Appearance panel's"
 
 
 def test_every_page_of_the_app_has_an_answer():

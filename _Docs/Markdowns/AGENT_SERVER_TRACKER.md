@@ -76,7 +76,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG45 | What AG25 met: a Line Graphs panel's hidden legend that comes back at the next draw; Distribution bins without an upper limit (1e9 took 12.7 GB); a saved view that drops the Heat Map's aggregation and layout and the error-bar kind outside Bar Plots; controls that do nothing (fold-change Order on Line Graphs and Response Curves, Controls: hide on Response Curves, the Replicate set and Well orders on Bar Plots); Scatter figures that print filename hours unmarked; and `test_agent_settings_app.py`, 36 minutes on one worker, split so that it fits a batch of the slow lane | AG25 | done | `tests/test_a_line_key_stays_as_the_click_left_it.py`; `test_a_saved_view_brings_back_the_heat_map_it_showed.py`; `test_fold_change_order_and_hidden_controls_reach_every_plot.py`; `test_the_order_list_of_the_bar_plots_orders_the_bars.py`; `test_scatter_figures_print_the_corrected_hour.py`; `test_distribution_controls_are_specs.py` (Bins ends at 5,000); `test_agent_settings_of_<plot>_app.py`, one file a plot, with `test_agent_settings_cover_the_app.py` holding that each plot has one |
 | AG46 | The image pages for an agent: Image Table (pictures and movies), Cell Browser, Cell Inspector, Saved Cells, and how Segmentation shows an image | AG25, AG38 | doing | ruling R13. Mostly built on `agentsrv/ag46` (`image_grid`, `image_movie`, `cell_images`, `cell_lists`, `save_cell_list`); its commit message lists the checks left |
 | AG47 | The Multivariate and Spatial pages for an agent | AG25 | doing | ruling R13 |
-| AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | doing | ruling R13 |
+| AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | done | rulings R13 and R17; see *AG48* below. Built: `draw_tracks`, `list_tracks`, `track_images`, `list_settings` for the five views, `tracks` in `describe_dataset`. `tests/test_tracking_agent_draw.py`, `test_tracking_agent_list.py`, `test_tracking_agent_app.py` (slow: the real worker against the real app's page). Awaits review. Data checked: 2026-12-24, no outside data: the tests write their own tracked datasets, whose speeds, divisions and lineages are known, and no real tracked plate was used |
 | AG49 | The smFISH page and the 3-D view for an agent | AG25 | todo | ruling R13. Deferred (ruling R19): not started until the user says so |
 | AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | done | ruling R13. The page's modes: Bar Plots, Line Graphs, Response Curves, Scatter Plot (cells), Scatter Plot (aggregate), Nanowells, and Segmentation (side views) where the images are stacks. Its destinations: image files (PNG, SVG, EPS or PDF) with a summary CSV each and, if asked, the per-cell CSV; a PowerPoint deck per run; the Saved Plots gallery. Order: (1) bar, line and both scatter modes to files in a new folder; (2) Response Curves, Nanowells and side views; (3) the deck; (4) Saved Plots. One PDF of many figures is Saved Plots followed by export_report, since the page writes none. Built as the tool `batch_export`: all seven modes and all three destinations, run by the page's own batch, with what is not asked for as the page has it. A request is capped at 120 figures, 60 with a deck or Saved Plots, because the slowest figure measured took about 1.5 s; `tests/test_agent_batch_export_app.py`, `test_agent_batch_export_modes_app.py` (slow; files and tables compared byte for byte with the page's own, values with `draw_plot`'s and `draw_nanowells`'), `test_agent_settings_cover_the_app.py`, `test_agent_mcp_server.py`. 102 mutations ran on the first version: 8 survivors, one of them a no-op, and tests were written for the other 7. Those tests, and the change that keeps the page's own settings, are not mutated yet: that is for the review |
 | AG56 | The Playground for an agent: trying segmentation settings on one field before a run | AG25, AG28 | todo | rulings R13 and R16 |
@@ -428,6 +428,30 @@ agent's client do not have to be open.
   without tracking in silence, and an agent has no setting for that.
 - Deleting a sample, and the page's check of a run against the answer key, are not offered. No recipe or watch holds a sample or
   a run with a sample's settings.
+
+#### AG48: the Tracking page
+
+**What the page offers.** Five views of the selected wells: Traces (a measurement along each track, with means of wells and
+of groups), Lineage (one family tree), Divisions (cell-cycle length, the share of starting cells that divided, divisions
+over time), Motility (speed, straightness, displacement, paths) and Table (one row a track). Beside them the film of one
+track, which the page plays and does not write to a file, and the editors that correct tracks. The page's own
+settings are not kept with the dataset: they start at All-Well's defaults on each load. What is kept and reaches its
+figures are the groups, Group by, the cell gates, the quality filters and the Appearance settings of its figure.
+
+**The order it is built in.**
+
+1. `draw_tracks`: one request for a view, with its groups, measurement and settings; the figure, the numbers drawn, what was
+   left out and why. `describe_dataset` says which wells are tracked, or that none is and what would make tracks.
+2. The table of tracks, and one track over time.
+3. A frame of the film with its track drawn.
+4. Corrections, only if what is saved can be shown before and after and put back exactly.
+
+**What is left out.** A film as a file: the page writes none. The film's side views (XZ and YZ strips) and the 3-D view. Corrections by
+hand: a correction can be taken back by its id, but it changes the numbers of every page, All-Well's change log does not record
+who made it, and the evidence for it is two cells compared by eye. An agent shows the frames, and the person corrects the track.
+
+**Ruling R17** (an agent's figure never differs from what the app shows) binds each: with nothing else asked for, the answer
+is what the Tracking page draws for that dataset.
 
 ## 5. How the rows are built
 

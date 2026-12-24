@@ -134,7 +134,7 @@ def _sources(ctx, kind: str, own_groups: bool, grid: HeatGrid | None) -> Iterato
     if grid is not None:
         yield Source(grid.specs, grid)
         yield Source(lambda: _named_labels(grid), store)
-    yield _style_source(ctx, "scatter_agg" if aggregate else _STYLE[kind])
+    yield style_source(ctx, "scatter_agg" if aggregate else _STYLE[kind])
 
 
 def _band_specs(kind: str) -> list[ControlSpec]:
@@ -229,7 +229,8 @@ class _Facets:
         return getattr(self._store, name)
 
 
-def _style_source(ctx, key: str) -> Source:
+def style_source(ctx, key: str) -> Source:
+    """The Appearance panel's controls of the figure ``export/style.py`` knows as *key*, on ``ctx.window``."""
     sidebar = _style_sidebar(ctx.window, key)
     store, facets = sidebar._store, sidebar._facets
     built = {bound.spec.id for bound in sidebar._binder.controls()}

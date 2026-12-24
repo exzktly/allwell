@@ -1391,7 +1391,13 @@ def _features() -> list[FeatureDescriptor]:
             per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
                       "tracking.track_of": _svc_tracking("track_of"),
-                      "tracking.track_frames": _svc_tracking("track_frames")},
+                      "tracking.track_frames": _svc_tracking("track_frames"),
+                      # What an AI agent asks of the page: they go with it.
+                      "agent.draw_tracks": lambda: _import_attr("review.features.tracking._agent_draw", "draw_tracks"),
+                      "agent.list_tracks": lambda: _import_attr("review.features.tracking._agent_table", "list_tracks"),
+                      "agent.track_images": lambda: _import_attr("review.features.tracking._agent_film", "track_images"),
+                      "agent.tracking_settings": lambda: _import_attr("review.features.tracking._agent_settings", "tracking_settings"),
+                      "agent.tracks_described": lambda: _import_attr("review.features.tracking._agent_settings", "tracks_described")},
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),

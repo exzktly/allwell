@@ -13809,6 +13809,14 @@ covers every timepoint: to analyse some of them, ask for a copy with those timep
 time limit and numbers of CPUs and GPUs it asks for, and never the key, a password or the scheduler command. It cannot add,
 change or delete a connection.
 
+**Suspending and resuming.** Ask Claude to suspend a run it started, and it does what **Suspend** on the Analyze page does: the images being
+measured are finished, the results so far are kept, and a run on a cluster gives its node back. Jobs that were waiting for that
+run's results do not start. *"Go on with the run of plate 7"* then resumes it, today or another day, also after you closed
+Claude or restarted the computer. Claude can resume any run that All-Well's own card would offer for that dataset, also one you started,
+and All-Well offers the ones Claude left. You approve a resumed run on the same form as a new one. Claude cannot suspend a run you
+started in All-Well's window, a conversion or another job, or, on Windows, a run on this computer. When you
+chose a setting of the interrupted run that Claude cannot take over by itself, it names the setting, and you can press Resume in All-Well instead.
+
 **A node kept between runs.** On a Slurm connection Claude can ask for a node and keep it, as *Request a node* in Manage
 Remotes does, so that several runs do not each wait in the queue. You approve a form that says the host, the partition, what is
 asked for, the time limit and what releases the node. Then:
@@ -13924,7 +13932,7 @@ you, and tell it to give the recipe up if you do not want the rest. A recipe you
 there, a step in place runs when its turn comes.
 
 **What needs no form:** opening, checking, drawing and testing; saving groups, gates, cutoffs, nanowell settings, saved cells and plots;
-releasing a node; and stopping a job. Claude may still ask you first, and the program you talk to it in may ask
+releasing a node; and suspending or stopping a job. Claude may still ask you first, and the program you talk to it in may ask
 before each tool: that is a setting of that program, and allowing a tool there does not skip All-Well's forms.
 
 **What waits for files.** Claude can set up a wait for a microscope to finish, then convert and analyse what it wrote. You approve it once,
@@ -13937,8 +13945,7 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 ### What Claude cannot do
 
 - Add, change or delete a remote connection, test one, install All-Well on a host, or handle a password or key.
-- Suspend and resume a run, or clean up what All-Well keeps on a host. It can stop a run; planning the same run again keeps the
-  wells that were finished.
+- Clean up what All-Well keeps on a host.
 - Edit tracks by hand, or delete loose images after zipping them.
 - Use the smFISH, 3-D view, QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
   on the Ratios page.

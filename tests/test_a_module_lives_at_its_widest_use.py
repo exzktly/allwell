@@ -61,6 +61,9 @@ ALLOWED: dict[str, str] = {
     "analyze/agent_node.py":
         "Request a node of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to ask for one and "
         "`agent/job_process.py` to keep it. It names and checks a saved connection by the functions of `analyze/agent_run.py`.",
+    "analyze/agent_resume.py":
+        "Resume of this pane, for the agent worker: `allwell_agent.py` calls it for the plan. It takes what the pane's own "
+        "`AnalyzeSuspendMixin` offers and plans it with `analyze/agent_run.py`.",
     "analyze/agent_run.py":
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "

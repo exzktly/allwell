@@ -55,6 +55,8 @@ STARTING, WAITING, RUNNING, STOPPING = "starting", "waiting", "running", "stoppi
 DONE, FAILED, STOPPED, DIED = "done", "failed", "stopped", "died"
 #: It went to its end and what it made is short of what it was asked for. Never said as done.
 PARTIAL = "partial"
+#: It was asked to leave its work in order for another time, and did.
+SUSPENDED = "suspended"
 LIVE = frozenset({STARTING, WAITING, RUNNING, STOPPING})
 
 #: How long a job may take to write its first file before its silence means it never ran.
@@ -296,8 +298,8 @@ def status(job_id: str) -> dict:
     if found == DIED:
         answer["error"] = ("Its process is gone and left no result: it was killed, it crashed, or the computer was "
                            "restarted. Nothing says that the work was finished.")
-    if found in (PARTIAL, FAILED, STOPPED, DIED):
-        answer["what_next"] = begun["if_it_stops"]
+    if found in (PARTIAL, FAILED, STOPPED, SUSPENDED, DIED):
+        answer["what_next"] = ended.get("what_next") or begun["if_it_stops"]
     return answer
 
 
@@ -328,6 +330,34 @@ def stop(job_id: str, force: bool = False) -> dict:
             write_json_atomic(folder / "result.json", {
                 "state": STOPPED, "ended_at": now(), "error": "It did not stop when asked, so its process was ended."})
     return status(job_id)
+
+
+#: What only an analysis can do: every other kind of work has no half-way state All-Well knows how to go on from.
+CAN_BE_SUSPENDED = "run"
+
+
+def suspend(job_id: str) -> dict:
+    """Ask an analysis to finish the images it is measuring and end there, and answer its :func:`status`, soon."""
+    folder = _find(job_id)
+    begun, found = asked(job_id), state(job_id)
+    if found not in LIVE:
+        raise Refused(f"Job {job_id} is not running any more: it is \"{found}\". There is nothing to suspend.")
+    if begun["kind"] != CAN_BE_SUSPENDED:
+        raise Refused(f"Job {job_id} ({begun['title']}) cannot be suspended: only an analysis run can, as in All-Well. "
+                      "stop_job ends it, if the person wants that.")
+    if found in (STARTING, WAITING):
+        raise Refused(f"Job {job_id} has not begun, so there is nothing to suspend. stop_job takes it out of the queue; "
+                      "move_job puts another ahead of it.")
+    if found == STOPPING:
+        raise Refused(f"Job {job_id} is already stopping. Wait for it with job_status.")
+    if os.name == "nt" and begun["lane"] == LOCAL:
+        raise Refused("On Windows a run on this computer cannot be wound down: suspending it would lose the images it is measuring, as "
+                      "stopping it does. If the person wants it ended all the same, use stop_job. plan_resume goes on with it later "
+                      "and keeps the finished wells.")
+    (folder / "suspend").touch()
+    followers = [other for other in every() if job_id in ancestors(other) and state(other) in LIVE]
+    _ended_within(job_id, STOP_WAIT_S)
+    return {**status(job_id), "jobs_that_follow_it": followers}
 
 
 def _ended_within(job_id: str, limit_s: float) -> bool:

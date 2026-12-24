@@ -1857,6 +1857,7 @@ allwell/
 │   ├── agent_form.py           ← the form without its window, for an AI agent's run: its controls as settings,
 │   │                              and its own checks (§6c)
 │   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
+│   ├── agent_resume.py         ← the unfinished run the page would offer to resume, as the plan of an agent's run (§6c)
 │   ├── agent_node.py           ← a cluster's node an AI agent asks for and keeps between runs: the job that beats for it (§6c)
 │   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── agent_inspect.py        ← a folder of raw images told to an AI agent, and what `agent_run` reads of one (§6c)
@@ -28768,6 +28769,31 @@ and not guessed, an id that is a digest, everything worked out again at the star
   carries the schema and separator of the names: loose images keep theirs), waits for it in
   its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
   and other wells than planned are refused.
+
+### Suspending and resuming a run (`agent.jobs.suspend`, `analyze/agent_resume.py`)
+
+- **`suspend_job`** writes the file `suspend` in the job's folder, so the wish outlives the worker, and waits a while for the end.
+  The job then calls `PipelineRunner.suspend`, which is what the page's button calls, once the pipeline runs and its results folder
+  is known: before that there is nothing to leave in order, and the runner would cancel the run. A host that could not be reached is
+  asked again every 15 s. The job ends `suspended`, or `done` when the run was at its end anyway. Refused with the reason: any
+  other kind of job, one that has not begun, has ended or is stopping, and a run on this computer under Windows, where the
+  signal is a hard stop. A job that was to follow does not start, since `turns.refuse_unless_whole` wants a whole result;
+  `jobs_that_follow_it` names those.
+- **`plan_resume`** starts nothing. It finds the run the Analyze page offers for the dataset
+  (`AnalyzeSuspendMixin._journal_offers`: suspended, stopped, failed or cut off, begun by the window or by a job), makes a
+  `PlanRun` of it and answers that plan with `start_with`, the arguments of the `start_run` that goes on. A resumed run is thereby
+  approved on the same form as any other, and refused by the same digest when something has changed. The request is the agent's own when a
+  job of its own is that run, else `app_jobs.request_of` of the recorded options. Either way the plan's options are compared with the recorded
+  ones, and a difference is a refusal that names it. Wells left part-way are filled in as Resume does (`_fills_in`), except in a run
+  that tracks cells, a nanowell run on a host, and one that was to replace results.
+- **One list of unfinished runs, two indexes.** The worker has a state folder of its own, so the window and the worker each keep a
+  `run_index.json`. `run_journal.unfinished_runs` reads both (`util.state_dir.other_state_dir`), the newest entry of each
+  results folder deciding, and writes only its own. So the page offers to resume a run an agent left, Run there fills in its half-done
+  wells, and a run the agent finished is no longer offered from the window's own suspend record (`run_by_the_other_since`). An open
+  entry names the process at work on it, and one whose process is there is not called unfinished by the other side.
+
+`tests/test_agent_suspend.py` holds this with the real pipeline and the real worker, `tests/test_agent_run_remote.py` with the
+stand-in cluster.
 
 ### A node kept between runs (`analyze/agent_node.py`)
 

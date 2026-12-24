@@ -48,6 +48,16 @@ class Failed(Stopped):
     state = jobs.FAILED
 
 
+class Suspended(Stopped):
+    """The job was asked to leave its work in order for another time. *what_next* says how to go on with this one."""
+
+    state = jobs.SUSPENDED
+
+    def __init__(self, message: str = "", result: dict | None = None, what_next: str = "") -> None:
+        super().__init__(message, result)
+        self.what_next = what_next
+
+
 class Job:
     """What a running job says about itself, and what it is told."""
 
@@ -70,6 +80,10 @@ class Job:
             self._looked = time.monotonic()
             self._stop = (self._folder / "stop").exists()
         return self._stop
+
+    def suspend_asked(self) -> bool:
+        """Whether it should end with its work in order, to go on later (``agent.jobs.suspend``)."""
+        return (self._folder / "suspend").exists()
 
     def progress(self, **what) -> None:
         """Change what the status shows: ``done``, ``total`` and ``unit``, and whatever else tells of the work.
@@ -168,6 +182,8 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
         end = {"state": jobs.DONE, "result": kinds[asked["kind"]](asked["instructions"], job)}
     except Stopped as exc:
         end = {"state": exc.state, "result": exc.result, "error": str(exc) or None}
+        if what_next := getattr(exc, "what_next", ""):
+            end["what_next"] = what_next
     except Refused as exc:
         end = {"state": jobs.FAILED, "error": str(exc)}
     except Exception as exc:

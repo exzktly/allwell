@@ -2343,6 +2343,33 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
 
     tool(stop_job, STOPS_WORK)
 
+    async def suspend_job(job_id: JobId) -> Annotated[CallToolResult, Answer]:
+        """Suspend an analysis run, as Suspend on All-Well's Analyze page does: it finishes the images it is measuring, writes
+        what it has, and ends as "suspended". On a remote host it also brings its results back and gives up its node.
+
+        plan_resume then goes on with it, and so can the person in All-Well. While it is still "running" it is finishing: look
+        again with job_status. The jobs under jobs_that_follow_it need its whole result, so they end without starting; tell the
+        person, and plan them again after the resumed run. Only an analysis that has begun can be suspended; stop_job is for
+        the rest. Do it when the person wants it.
+        """
+        await job(job_id)
+        status = await ask("suspend_job", job_id=job_id)
+        jobs_told.note(job_id, status)
+        return said(status)
+
+    tool(suspend_job, STOPS_WORK)
+
+    @tool
+    async def plan_resume(path: Folder) -> Annotated[CallToolResult, Answer]:
+        """Work out what going on with a dataset's unfinished run would do, as Resume on All-Well's Analyze page does: one that was
+        suspended, stopped, failed or cut off, by you or by the person. Starts nothing.
+
+        "resumes" says which run it is and how it ended; the rest is what plan_run answers. To go on, call start_run with
+        plan_id and exactly what start_with has, and the person is asked to approve it as for any run. The finished wells are
+        kept, and wells left part-way are named under adds_to_wells or replaces_wells.
+        """
+        return said(within_the_allowed(await ask("plan_resume", path=path)))
+
     return job
 
 

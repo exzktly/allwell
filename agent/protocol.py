@@ -946,6 +946,21 @@ class StopJob:
 
 
 @dataclass(frozen=True)
+class SuspendJob:
+    """End an analysis with its work in order, to go on another time. No other kind of job can be."""
+
+    job_id: str
+
+
+@dataclass(frozen=True)
+class PlanResume:
+    """What going on with the unfinished run of the dataset in *path* would do, whoever began it: the one the Analyze page
+    offers to resume. The answer is :class:`PlanRun`'s, with the arguments of the :class:`StartRun` that does it."""
+
+    path: str
+
+
+@dataclass(frozen=True)
 class NodeStatus:
     """The node a saved connection's host keeps between runs, whoever asked for it."""
 
@@ -1347,6 +1362,8 @@ METHODS: dict[str, type] = {
     "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
+    "suspend_job": SuspendJob,
+    "plan_resume": PlanResume,
     "node_status": NodeStatus,
     "request_node": RequestNode,
     "release_node": ReleaseNode,

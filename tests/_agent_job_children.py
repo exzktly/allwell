@@ -32,7 +32,10 @@ def breaks(i, job): raise KeyError("gfp")
 def short(i, job): raise J.Short("2 of 3 wells.", {"wells": 2})
 def lacks(i, job): return {"shortfall": "B02 is missing.", "dataset": "/made"}
 def failed(i, job): raise J.Failed("The disk is full.", {"wells": 1})
-J.main(Path(sys.argv[1]), {k: globals()[k] for k in ("quick", "polite", "deaf", "refuses", "breaks", "short", "lacks", "failed")})
+def suspends(i, job):
+    while not job.suspend_asked(): time.sleep(.02)
+    raise J.Suspended("In order.", {"wells": 1}, "Go on like this.")
+J.main(Path(sys.argv[1]), {k: globals()[k] for k in ("quick", "polite", "deaf", "refuses", "breaks", "short", "lacks", "failed", "suspends")})
 """
 
 

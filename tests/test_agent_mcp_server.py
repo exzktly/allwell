@@ -56,7 +56,7 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
-            "request_node": (False, False), "release_node": (False, True),
+            "suspend_job": (False, True), "request_node": (False, False), "release_node": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
@@ -287,6 +287,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
                       "run_on": "hpc", "replace": True},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
+        "suspend_job": {"job_id": str(tmp_path / "data" / "one")},
+        "plan_resume": {"path": str(tmp_path / "data" / "plate")},
         "node_status": {"run_on": "hpc"},
         "request_node": {"run_on": "hpc"},
         "release_node": {"job_id": str(tmp_path / "data" / "one")},
@@ -355,7 +357,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
     assert [p.pop("plan_id", None) for m, p in got if m == "request_node"][-1] == _asked_node()["plan_id"]
     names = [m for m, _p in got]
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
-        "plan_concatenate", "move_job", "save_recipe", "release_node"))]
+        "plan_concatenate", "suspend_job", "move_job", "save_recipe", "release_node"))]
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
@@ -2019,6 +2021,21 @@ def test_a_server_whose_worker_does_not_start_says_why_and_stops(tmp_path, launc
     assert ran.returncode == 1 and ran.stdout == ""
     assert "All-Well's MCP server did not start. All-Well did not start: it stopped (exit code 4)." in ran.stderr
     assert "Traceback" not in ran.stderr
+
+
+# ── suspending and resuming a run ───────────────────────────────────
+
+def test_only_a_job_and_a_dataset_of_the_allowed_folders_are_suspended_and_resumed(tmp_path):
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+
+    async def scenario(client):
+        assert (await client.call_tool("suspend_job", {"job_id": str(tmp_path / "secret" / "job")})).is_error
+        assert not (await client.call_tool("plan_resume", {"path": str(tmp_path / "data" / "plate")})).is_error
+        (tmp_path / "data" / "plate" / "plan").write_text(json.dumps({"folders": {"scratch": str(tmp_path / "secret")}}))
+        assert (await client.call_tool("plan_resume", {"path": str(tmp_path / "data" / "plate")})).is_error
+
+    talk(tmp_path, scenario)
+    assert "suspend_job" not in [r["method"] for r in asked(tmp_path)]
 
 
 # ── a node kept between runs ────────────────────────────────────────────────

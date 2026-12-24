@@ -339,7 +339,7 @@ def test_an_array_whose_images_are_gone_is_drawn_without_one_or_refused_where_th
     for source in ("montage", "tiles"):
         assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": source}), source
     for about_it in ({"image_channel": "GFP"}, {"window_low": 0, "window_high": 9}):
-        assert "Set array_image to off" in refused(view, ctx, "array", **about_it), about_it
+        assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": "tiles"}, **about_it), about_it
     alone = view(ctx, "array", settings={"array_image": "off"})
     assert alone["drawn"]["window"] is None
     # With nothing said of an image, the nanowells alone and the reason, as the page has it.

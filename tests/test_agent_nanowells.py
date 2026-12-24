@@ -506,7 +506,7 @@ def test_with_no_groups_named_those_of_the_page_are_drawn(ctx):
     rule = conditions({"field": "n", "op": "ge", "a": 47, "at": "latest"})          # in Drug alone
     left = answer(ctx, "draw_nanowells", rules=rule)["drawn"]
     assert [g["name"] for g in left["groups"]] == ["Drug"]
-    assert "No nanowell that passes the rules in A01, A02, A03, A04, so they are not in the result." in left["notes"]
+    assert f"No nanowell that passes the rules in {', '.join(CONTROL)}, so they are not in the result." in left["notes"], left["notes"]
 
 
 # ── the test ─────────────────────────────────────────────────────────────────

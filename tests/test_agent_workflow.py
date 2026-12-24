@@ -200,7 +200,7 @@ def _look_at_them(agent, plate, flagged: list[dict]) -> None:
 
 
 def _draw_the_beeswarms(agent, plate, groups: list[dict], hours: float) -> dict:
-    answer = agent.do("draw_nanowells", groups=groups, metric="n", timepoint_h=hours)
+    answer = agent.do("draw_nanowells", groups=groups, metric="n", timepoint_h=hours, style="beeswarm")
     drawn = answer["drawn"]
     assert (drawn["style"], drawn["marks_drawn"], drawn["dots_not_shown"]) == ("beeswarm", ["beeswarm"], 0)
     assert [(r["group"], r["well"]) for r in drawn["values"]] == [(g["name"], w) for g in groups for w in g["wells"]]

@@ -21,8 +21,8 @@ client's pipes are there, so the descriptors are used and never those objects.
 **The dataset is changed only by the requests that say so.** A write suspension over it
 (``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
 every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``,
-``save_cell_rules``, ``save_cell_list``, ``save_plot``, ``batch_export`` into Saved Plots, ``remove_saved_plot`` and ``save_nanowell_settings`` each let their own blocks
-through it (``review/persistence/checked_update.py``), and are refused while a window on this computer has the dataset open (``agent/open_windows.py``).
+``save_cell_rules``, ``save_spot_counts``, ``save_cell_list``, ``save_plot``, ``batch_export`` into Saved Plots, ``remove_saved_plot`` and ``save_nanowell_settings`` each let their own blocks
+through it (``review/persistence/checked_update.py``; ``save_spot_counts`` the tables of its wells), and are refused while a window on this computer has the dataset open (``agent/open_windows.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
 files or analysing a plate is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.
@@ -507,6 +507,8 @@ METHODS_HERE: dict[str, Callable | str] = {
     "compare_groups": "agent.compare_groups",
     "suggest_cutoff": "agent.suggest_cutoff",
     "field_image": "agent.field_image",
+    "smfish_image": "agent.smfish_image",
+    "volume_image": "agent.volume_image",
     "image_grid": "agent.image_grid",
     "image_movie": "agent.image_movie",
     "cell_images": "agent.cell_images",
@@ -558,6 +560,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "batch_export": "agent.batch_export",
     "save_groups": "agent.save_groups",
     "save_cell_rules": "agent.save_cell_rules",
+    "save_spot_counts": "agent.save_spot_counts",
     "save_plot": "agent.save_plot",
     "remove_saved_plot": "agent.remove_saved_plot",
     "shutdown": Worker.shutdown,

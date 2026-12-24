@@ -234,7 +234,7 @@ def main() -> None:
                 result |= {"state": "running", **(json.loads(said.read_text(encoding="utf-8")) if said.is_file() else {})}
         if request.method == "try_segmentation" and request.params.job_id is None and request.params.well == "slow":
             result = {"going": {"job_id": request.params.fov, "state": "running", "stage": None}}
-        elif request.method in ("draw_plot", "draw_multivariate", "draw_spatial", "field_image", "try_segmentation", "image_grid", "cell_images",
+        elif request.method in ("draw_plot", "draw_multivariate", "draw_spatial", "field_image", "smfish_image", "volume_image", "try_segmentation", "image_grid", "cell_images",
                               "draw_nanowells", "test_nanowells", "nanowell_image",
                               "nanowell_view", "draw_tracks", "track_images") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}

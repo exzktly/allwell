@@ -500,6 +500,53 @@ class FieldImage:
 
 
 @dataclass(frozen=True)
+class SmfishImage:
+    """One field on the smFISH page, with its spots counted. ``None`` is what the page has when it is opened."""
+
+    well: str
+    fov: str | None = None
+    timepoint_h: float | None = None
+    channel: str | None = None
+    threshold: float | None = None
+    #: The page's picture, or its *This frame CDF*.
+    show: Literal["image", "cdf"] = "image"
+    overlays: bool = True
+    window_low: float | None = None
+    window_high: float | None = None
+    #: A plane, by the number the app shows, or a projection of the channel's raw input: the page counts no spots there.
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    #: ``[left, top, right, bottom]`` in image pixels, as the page's zoom. The counts are the whole field's.
+    crop: list[int] | None = None
+    dpi: int = 120
+
+
+@dataclass(frozen=True)
+class VolumeImage:
+    """A still of the 3-D view: one field's Z stack from one side. The angles left out are those the window opens at."""
+
+    well: str
+    fov: str
+    timepoint_h: float
+    channel: str
+    show: Literal["image", "masks", "both"] = "both"
+    stretch: Literal[1, 2, 4, 8] = 1
+    azimuth: float = 30.0
+    elevation: float = 30.0
+    #: Both or neither. ``None``: the channel's saved display range, else the stack's own.
+    window_low: float | None = None
+    window_high: float | None = None
+
+
+@dataclass(frozen=True)
+class SaveSpotCounts:
+    """The smFISH page's *Apply global threshold*: every well's cells counted again at *threshold*, in its own table."""
+
+    channel: str
+    threshold: float
+
+
+@dataclass(frozen=True)
 class GridChannel:
     """One channel of a grid of images, and how it is shown. ``None`` is what the saved Image Table has for it, or the page's own start."""
 
@@ -1318,6 +1365,8 @@ METHODS: dict[str, type] = {
     "compare_groups": CompareGroups,
     "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
+    "smfish_image": SmfishImage,
+    "volume_image": VolumeImage,
     "image_grid": ImageGrid,
     "image_movie": ImageMovie,
     "cell_images": CellImages,
@@ -1368,6 +1417,7 @@ METHODS: dict[str, type] = {
     "batch_export": BatchExport,
     "save_groups": SaveGroups,
     "save_cell_rules": SaveCellRules,
+    "save_spot_counts": SaveSpotCounts,
     "save_nanowell_settings": SaveNanowellSettings,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
@@ -1377,9 +1427,9 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
-                                    "compare_groups", "field_image", "try_segmentation",
+                                    "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups",
                                     "save_plot", "remove_saved_plot"})

@@ -267,6 +267,15 @@ def _dispatch() -> None:
         ensure_std_streams()
         from review.features.view_3d._gl_probe import main as gl_probe_main
         sys.exit(gl_probe_main())
+    if len(sys.argv) > 1 and sys.argv[1] == "--run-gl-still":
+        # One picture of the 3-D view for an AI agent
+        # (``python review/features/view_3d/_gl_still.py`` from source), drawn
+        # in a process of its own for the same reason as the check above. The
+        # rest of argv is the folder that holds what to draw.
+        from util.frozen_io import ensure_std_streams
+        ensure_std_streams()
+        from review.features.view_3d._gl_still import main as gl_still_main
+        sys.exit(gl_still_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "--run-identity":
         # The nanowell identity audit (``python -m pipeline.nanowell_identity
         # <output folder>`` from source). The Identity view names it as the

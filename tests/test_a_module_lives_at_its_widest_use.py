@@ -96,6 +96,9 @@ ALLOWED: dict[str, str] = {
         "`all_well_launcher.py` dispatches `--run-gl-probe` to it, importing it only on that flag. It imports nothing "
         "first-party and is part of the feature: deleting `review/features/view_3d/` deletes it with the only caller "
         "that passes the flag, which a root package would not.",
+    "review/features/view_3d/_gl_still.py":
+        "One picture of the 3-D view for an AI agent, drawn in a child process. Run as the check above is, by path or by "
+        "the launcher's `--run-gl-still`, for the same reasons, and drawn by the view's own canvas.",
     "review/core/tab_controller.py":
         "The title bar asks `current_centre_tab` which Review leaf is showing, "
         "to pick the help topic for it — a question only Review can answer "

@@ -49,9 +49,9 @@ from agent.protocol import (
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
-save_cell_rules, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the open
-dataset: groups, variables, gates, cutoffs, filters, cell lists, plots, how the Nanowells page opens. They are refused
+per-cell measurements made from them. The tools that read a dataset change none of its files. save_groups,
+save_cell_rules, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
+saved with the open dataset: groups, variables, gates, cutoffs, filters, spot counts, cell lists, plots, the Nanowells page. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
 start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
@@ -61,8 +61,8 @@ To read a dataset, call open_dataset first. Only the names of wells, channels, t
 elsewhere. One dataset is open at a time.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
-beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before drawing a
-conclusion from a plate, check whether every well was measured. Read server_notices, where an answer has them, first.
+beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before
+concluding from a plate, check that every well was measured. Read server_notices, where an answer has them, first.
 
 "time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
 
@@ -1559,6 +1559,61 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                              plane=plane, projection=projection)
 
     @tool
+    async def smfish_image(
+        well: Annotated[str, Field(description="A well id, as open_dataset lists it.")],
+        fov: Annotated[str | None, Field(description="The field within the well. Left out: the first with saved smFISH images.")] = None,
+        timepoint_h: Annotated[float | None, Field(description="A timepoint in hours. Left out: the first.")] = None,
+        channel: Annotated[str | None, Field(description="An smFISH channel. Left out: the one with a saved threshold.")] = None,
+        threshold: Annotated[float | None, Field(
+            description="What counts as a spot, in the filtered image's units. Left out: the page's, and the answer says where it is from.")] = None,
+        show: Annotated[Literal["image", "cdf"], Field(
+            description='"image": the field. "cdf": the distribution of the filtered values inside cells, to choose a threshold by.')] = "image",
+        overlays: Annotated[bool, Field(description="Draw the cells' outlines and a circle on each pixel above the threshold.")] = True,
+        window_low: Annotated[float | None, Field(description="The value drawn black. Left out: the image's lowest.")] = None,
+        window_high: Annotated[float | None, Field(description="The value drawn white. Left out: the image's highest.")] = None,
+        plane: Annotated[int | None, Field(
+            description="One plane of a Z stack, from 1, of the raw image: no spots are counted on it.")] = None,
+        projection: Annotated[Literal["max", "mean"] | None, Field(description="The same, for the maximum or mean of the planes.")] = None,
+        crop: Annotated[list[int] | None, Field(
+            description="[left, top, right, bottom] in image pixels, to look closer. The counts stay the whole field's.")] = None,
+        dpi: Annotated[int, Field(description="Resolution of the picture, whose figure is 6 by 5 inches.")] = 120,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show one field of the smFISH page: the filtered image with its spots marked, and how many each cell has.
+
+        "drawn" gives the threshold in force and where it came from, the spots of the field and of each cell, and what a count
+        is: on a single plane it is pixels above the threshold, not separate spots. Try thresholds here on several fields before
+        save_spot_counts writes one for every well. Needs an open dataset whose run had smFISH channels.
+        """
+        return await picture("smfish_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel, threshold=threshold,
+                             show=show, overlays=overlays, window_low=window_low, window_high=window_high, plane=plane,
+                             projection=projection, crop=crop, dpi=dpi)
+
+    @tool
+    async def volume_image(
+        well: Annotated[str, Field(description="A well id, as open_dataset lists it.")],
+        fov: Annotated[str, Field(description="The field of view within the well, as open_dataset lists it.")],
+        timepoint_h: Hours,
+        channel: Channel,
+        show: Annotated[Literal["image", "masks", "both"], Field(
+            description="The image as a maximum projection from this side, the cells' surfaces, or both.")] = "both",
+        stretch: Annotated[Literal[1, 2, 4, 8], Field(description="Stretch the depth of a thin stack. 1 is true scale.")] = 1,
+        azimuth: Annotated[float, Field(description="Degrees the view is turned around the depth axis, from -180 to 180.")] = 30,
+        elevation: Annotated[float, Field(description="Degrees above the field, from -90 to 90. 90 looks straight down on it.")] = 30,
+        window_low: Annotated[float | None, Field(
+            description="The value drawn black. With window_high. Left out: the range the person saved for the channel, else the stack's.")] = None,
+        window_high: Annotated[float | None, Field(description="The value drawn white.")] = None,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show one field's Z stack in 3-D, from an angle: a still of All-Well's 3-D view. Only for a dataset of Z stacks.
+
+        It is drawn by the computer All-Well runs on and needs its OpenGL graphics; where there are none the answer says so, and
+        field_image shows single planes. "drawn" gives the planes, the scale, the cells drawn and left out, and what the picture
+        is not: a measurement. Needs an open dataset.
+        """
+        return await picture("volume_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel, show=show,
+                             stretch=stretch, azimuth=azimuth, elevation=elevation, window_low=window_low,
+                             window_high=window_high)
+
+    @tool
     async def image_grid(
         wells: GridWells = [], channels: GridChannels = [], timepoints_h: GridTimes = [], fovs: GridFields = [],
         rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = None,
@@ -2857,6 +2912,21 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                               restore=restore.model_dump() if restore else None))
 
     tool(save_cell_rules, CHANGES_SAVED)
+
+    async def save_spot_counts(
+        channel: Annotated[str, Field(description="An smFISH channel of the dataset.")],
+        threshold: Annotated[float, Field(description="What counts as a spot, as smfish_image takes it. The person agrees to the number.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Count the smFISH spots of every cell in every well at one threshold, and save the counts in the dataset's tables.
+
+        This is the smFISH page's Apply global threshold, and only for when the person asked for it: it writes over the
+        counts that are there, and every figure of them changes, the person's too. Afterwards draw_plot shows them with the
+        setting plotting_metric "smFISH Count". "undo" says whether and how the earlier counts can be had back. It can take two
+        minutes. When counting takes longer than a request can wait, nothing is written and the answer says so.
+        """
+        return said(await ask("save_spot_counts", channel=channel, threshold=threshold))
+
+    tool(save_spot_counts, CHANGES_SAVED)
     async def save_nanowell_settings(
         kind: Annotated[NanowellKind, Field(description="Which of the page's pictures or tests the settings are of, as in "
                                                         "list_settings.")] = "Nanowells",

@@ -317,23 +317,8 @@ class View3dWindow(QDialog):
         if p is None:
             return out
         st = self.ctx.state.view_3d
-        out.append(vc.stride_line(p.stride, p.limit))
-        if self.channel_note:
-            out.append(self.channel_note)
-        if self.flat_failure:
-            out.append(vc.flat_failed_line(self.flat_failure))
-        if self.src is not None and getattr(self.src, "raw_note", False):
-            partial = getattr(getattr(self.src, "fields", None), "partial", False)
-            out.append(vc.RAW_PLANES_MEASURED if partial else vc.RAW_PLANES)
-        if p.meshes is None:
-            out.append(vc.masks_missing_line(p.masks))
-        elif st.show != vc.IMAGE:
-            out.append(vc.masks_line(p.meshes))
-            out.append(vc.small_line(p.meshes))
-        um_px, um_plane = dataset_scale(self.ctx)
-        out.append(vc.scale_line(um_px, um_plane, st.stretch))
-        out.append(self._elsewhere())
-        out.append(vc.HONEST)
+        out.extend(vc.picture_lines(p, self.src, show=st.show, stretch=st.stretch, um=dataset_scale(self.ctx),
+                                    flat_failure=self.flat_failure, channel_note=self.channel_note, elsewhere=self._elsewhere()))
         if p.meshes is not None:
             out.append(vc.HOW_TO)
         if self.frame_ms is not None:

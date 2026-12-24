@@ -1411,6 +1411,9 @@ def _features() -> list[FeatureDescriptor]:
             on_dataset_loaded=_loaded_smfish,
             single_well_selection=True,
             states=(StateSpec("smfish", _state_smfish),),
+            # What an AI agent asks of the page: it goes with it.
+            services={"agent.smfish_image": lambda: _import_attr("review.features.smfish._agent_image", "smfish_image"),
+                      "agent.save_spot_counts": lambda: _import_attr("review.features.smfish._agent_save", "save_spot_counts")},
         ),
         # ── Inspect: the raw evidence behind a number — the images and the
         # per-cell rows (a Review CSV row double-clicks to its cell in
@@ -1537,7 +1540,9 @@ def _features() -> list[FeatureDescriptor]:
             on_dataset_loaded=_loaded_view_3d,
             services={"view_3d.open": _svc_view_3d("open_view"),
                       "view_3d.can_open": _svc_view_3d("can_open"),
-                      "view_3d.phone_note": _svc_view_3d("phone_note")},
+                      "view_3d.phone_note": _svc_view_3d("phone_note"),
+                      # What an AI agent asks of the view: it goes with it.
+                      "agent.volume_image": lambda: _import_attr("review.features.view_3d._agent_still", "volume_image")},
         ),
 
         # ── Plotting sub-leaves (no rail entry; dispatch hooks only) ───────

@@ -2672,7 +2672,8 @@ review/
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 draw_multivariate.py, draw_spatial.py ← ``agent.draw_multivariate``, ``agent.draw_spatial``: a view of
 │   │                    those pages; _page_figure.py: what the two share; _draw_groups.py: a request's groups, for every plot;
-│   │                    same_as_page.py: whether an answer is what the page shows
+│   │                    _same_as_page.py: whether an answer is what the page shows; _person_check.py: what the
+│   │                    check on a person's own files needs besides
 │   │                 field_image.py ← ``agent.field_image``: a field's image with its cells' outlines
 │   │                 _field_picture.py ← that picture's pixels (numpy and Pillow only)
 │   │                 image_grid.py, image_movie.py ← ``agent.image_grid``, ``agent.image_movie``: the Image Table's picture and

@@ -19,7 +19,7 @@ pytest.importorskip("PySide6")
 
 from agent.protocol import (  # noqa: E402
     CompareGroups, DrawNanowells, DrawPlot, Group, NanowellTest, NanowellView, OpenDataset, Refused, jsonable)
-from review.features.agent.same_as_page import asked_both, differ, go_to, on, pairs_of, seen_at  # noqa: E402
+from review.features.agent._same_as_page import asked_both, differ, go_to, on, pairs_of, seen_at  # noqa: E402
 from review.features.nanowell._agent_check import (  # noqa: E402
     apart, as_an_answer_says, of_extremes, of_view, open_as, until_idle, without_what_only_one_can_say)
 from tests.fixtures.compare_dataset import CTRL, DRUG, MID  # noqa: E402
@@ -294,7 +294,7 @@ def test_every_nanowell_view_and_test_is_the_pages(worker, tmp_path):
 
 def test_the_check_a_person_runs_sees_a_page_that_is_not_the_agents(worker, tmp_path, monkeypatch):
     """``agent.same_as_page``, by which ``allwell_check.py`` compares: the same where nothing is wrong, and said where one is."""
-    from review.features.agent import same_as_page as check
+    from review.features.agent import _same_as_page as check
 
     ctx = _open(worker, _cells_plate(tmp_path / "plain"))
     plot, test = {"plot": "Bar Plots"}, {"test": "t-test (Welch, unequal var)", "channel": "gfp", "timepoint_h": 24.0}
@@ -322,7 +322,7 @@ def test_a_picture_of_a_plot_can_be_made_without_its_names():
     from matplotlib.figure import Figure
     from matplotlib.text import Text
 
-    from review.features.agent.same_as_page import picture_without_names
+    from review.features.agent._same_as_page import picture_without_names
 
     fig = Figure()
     ax = fig.add_subplot()
@@ -333,3 +333,21 @@ def test_a_picture_of_a_plot_can_be_made_without_its_names():
     assert picture_without_names(fig, lambda text: text.replace("Zorbinol", "group 1")).startswith(b"\x89PNG")
     words = [text.get_text() for text in fig.findobj(Text)]
     assert not [word for word in words if "Zorbinol" in word] and {"group 1", "B01", "group 1, 24 h"} <= set(words)
+
+
+def test_the_check_a_person_runs_compares_every_nanowell_view_and_test(worker, tmp_path, monkeypatch):
+    from review.features.nanowell import _agent_check as check
+    from review.features.nanowell.statistics_compute import TEST_KEYS
+
+    ctx = _open(worker, _nanowells_plate(tmp_path / "mine", SAVED))
+
+    def same(asked: dict) -> tuple:
+        told = ctx.features.query("agent.nanowells_same_as_page", ctx, asked)
+        return told["same"], told["says"]
+
+    asked = [*({"view": view} for view in ("distribution", "array", "extremes")), *({"test": key} for key in TEST_KEYS)]
+    assert [(what, told) for what in asked if (told := same(what))[0] is not True] == []
+    really = check.open_as
+    # The page with another setting than the answer was made with.
+    monkeypatch.setattr(check, "open_as", lambda ctx, view, **chosen: really(ctx, view, **{**chosen, "moving": 1}))
+    assert same({"view": "distribution"})[0] is False

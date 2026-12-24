@@ -9,6 +9,6 @@
 =============  ====================================================================================================
 
 No check is made here a second time: a section calls what the app and its agent call, and turns the answer into a verdict.
-What must run on the open dataset is a service of Review (``review/features/agent/same_as_page.py``,
+What must run on the open dataset is a service of Review (``review/features/agent/_same_as_page.py``,
 ``review/features/nanowell/_agent_check.py``).
 """

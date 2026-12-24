@@ -314,6 +314,14 @@ def test_a_remote_is_signed_in_to_and_never_named(tmp_path, monkeypatch, passed)
     assert other.items[0].verdict == NOT_CHECKED
 
 
+def test_a_connection_with_ordinary_words_for_names_is_hidden_too(tmp_path, monkeypatch):
+    (tmp_path / "remotes.toml").write_text('[remote.cluster]\nssh_alias = "viewer@node.example.edu"\n')
+    monkeypatch.setenv("ALLWELL_REMOTES", str(tmp_path / "remotes.toml"))
+    scrub = run.scrubber(Given(work=tmp_path), tmp_path, names=False)
+    assert scrub.text("viewer on node of cluster did not answer") == (
+        "<the remote> on <the remote> of <the remote> did not answer")
+
+
 # ── the scrubbing and the report ─────────────────────────────────────────────
 def test_the_scrubber_writes_roles_and_stops_words_nobody_listed(monkeypatch):
     monkeypatch.setattr("agent.check.scrub.socket.gethostname", lambda: "warthog7.lab.org")
@@ -357,7 +365,9 @@ def test_one_look_that_fails_or_is_refused_ends_no_other(tmp_path):
 
 
 def test_a_long_result_is_cut_and_says_by_how_much(tmp_path):
-    write_small(tmp_path / "check.json", {"rows": [{"well": "A01", "why": "x" * 600} for _ in range(5000)]})
+    # Eight lists, so that the first cut is not enough.
+    rows = [{"well": "A01", "why": "x" * 600} for _ in range(5000)]
+    write_small(tmp_path / "check.json", {f"rows_{k}": rows for k in range(8)})
     assert (tmp_path / "check.json").stat().st_size <= 200_000
-    rows = json.loads((tmp_path / "check.json").read_text())["rows"]
+    rows = json.loads((tmp_path / "check.json").read_text())["rows_7"]
     assert rows[-1] == {"left_out_of_this_list": 5000 - (len(rows) - 1)}

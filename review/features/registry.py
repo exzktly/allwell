@@ -1489,8 +1489,11 @@ def _features() -> list[FeatureDescriptor]:
         # What an AI agent asks of the open dataset (``allwell_agent.py``): no rail entry and no page, only services.
         FeatureDescriptor(name="Agent", states=(StateSpec("agent", _state_agent),), services={
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
-            "agent.groups_to_compare": lambda: _import_attr("review.features.agent.same_as_page", "groups_to_compare"),
-            "agent.same_as_page": lambda: _import_attr("review.features.agent.same_as_page", "same_as_page"),
+            "agent.memory": lambda: _import_attr("review.features.agent._person_check", "memory"),
+            "agent.keep_caches_away": lambda: _import_attr("review.features.agent._person_check", "keep_caches_away"),
+            "agent.what_to_compare": lambda: _import_attr("review.features.agent._person_check", "what_to_compare"),
+            "agent.groups_to_compare": lambda: _import_attr("review.features.agent._same_as_page", "groups_to_compare"),
+            "agent.same_as_page": lambda: _import_attr("review.features.agent._same_as_page", "same_as_page"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.draw_multivariate": lambda: _import_attr("review.features.agent.draw_multivariate", "draw_multivariate"),
             "agent.draw_spatial": lambda: _import_attr("review.features.agent.draw_spatial", "draw_spatial"),

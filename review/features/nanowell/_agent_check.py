@@ -39,8 +39,8 @@ from ._agent_problems import hours_of, plate_records, set_by
 from ._rare_controller import NOT_APPLIED
 from .collect import load_nanowell_data
 
-go_to = lazy("review.features.agent.same_as_page", "go_to")
-seen_at = lazy("review.features.agent.same_as_page", "seen_at")
+go_to = lazy("review.features.agent._same_as_page", "go_to")
+seen_at = lazy("review.features.agent._same_as_page", "seen_at")
 #: How long the page may take to read and compute what it shows.
 PAGE_LIMIT_S = 600.0
 #: Two places closer than this many nanowells are the same nanowell.
@@ -94,8 +94,8 @@ def evidence(records, key: tuple[str, str], cell) -> dict:
     said = str(block.get("origin_agreement") or "not said")
     if said == "conflict":
         # The record keeps which sources disagreed only as where they lie: the square and the outline are there to measure, the
-        # place the plate's other wells gave is not.
-        said = ("conflict: the square is not where the array's outline puts the centre" if apart is not None and apart > 0.25
+        # place the plate's other wells gave is not. Each source is a nanowell, so the two disagree when that is another one.
+        said = ("conflict: the square is not where the array's outline puts the centre" if apart is not None and apart >= SAME
                 else "conflict: not between square and outline, so with where the plate's other wells put it")
     return {"well": well, "timepoint_h": hours_of(records, timepoint), "class": cell.state, "status": block.get("status"),
             "from": origin_phrase(block.get("origin_method")) if block.get("origin_method") else "nothing", "evidence": said,

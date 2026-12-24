@@ -14,6 +14,7 @@ import platform
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from importlib import metadata
 from pathlib import Path
 
@@ -142,17 +143,18 @@ def _stardist(item: Item) -> None:
 
 
 def _room(item: Item, given: Given) -> None:
-    from review.data.memory_budget import available_memory_bytes, physical_memory_bytes
+    from review.features.registry import build_feature_registry
     from util.disk_space import free_bytes
 
     def gb(n):
         return None if n is None else round(n / 1e9, 1)
 
-    free, room = gb(free_bytes(given.work)), gb(available_memory_bytes())
+    memory = build_feature_registry().query("agent.memory", None)
+    free, room = gb(free_bytes(given.work)), gb(memory["available_bytes"])
     # Below these a run on a real plate is refused or killed.
     short = [what for what, n, least in (("free disk space", free, 10), ("free memory", room, 4)) if n is not None and n < least]
     item.judge(bool(short), f"Little {' and little '.join(short)}." if short else "There is room.", free_disk_gb=free,
-               free_memory_gb=room, memory_gb=gb(physical_memory_bytes()), processors=os.cpu_count())
+               free_memory_gb=room, memory_gb=gb(memory["bytes"]), processors=os.cpu_count())
 
 
 def _connector(item: Item, given: Given, look: Section) -> None:
@@ -319,9 +321,6 @@ def _names_of(kind) -> set[str]:
 
 # ── 3. an analysed dataset ───────────────────────────────────────────────────
 def dataset(look: Section, given: Given) -> None:
-    from review.features.nanowell.statistics_compute import TEST_KEYS
-    from review.features.stats.controller import TEST_LABELS
-
     look.expect("Everything was measured", "What failed", "Open it")
     worker, kept = _app().Worker(), {}
     look.look("Everything was measured", _complete, worker, given.dataset)
@@ -331,28 +330,29 @@ def dataset(look: Section, given: Given) -> None:
         return
     if kept["dataset"]["nanowells"]:
         look.look("Nanowell arrays", _arrays, worker)
-    kinds = [*worker.app._ctx.features.sub_leaves("Plotting")]
-    plots = {kind: f"{kind}: is Claude's the app's" for kind in kinds}
-    tests = {label: f"{label}: is Claude's the app's" for label in TEST_LABELS}
+    ctx = worker.app._ctx
+    offered = ctx.features.query("agent.what_to_compare", ctx)
+    plots = {kind: f"{kind}: is Claude's the app's" for kind in offered["plots"]}
+    tests = {label: f"{label}: is Claude's the app's" for label in offered["tests"]}
     nano = {}
     if kept["dataset"]["nanowells"]:
-        nano = {("view", v): f"Nanowells, {v}: is Claude's the app's" for v in ("distribution", "array", "extremes")}
-        nano |= {("test", t): f"Nanowells, test {t}: is Claude's the app's" for t in TEST_KEYS}
+        nano = {("view", v): f"Nanowells, {v}: is Claude's the app's" for v in offered["nanowell_views"]}
+        nano |= {("test", t): f"Nanowells, test {t}: is Claude's the app's" for t in offered["nanowell_tests"]}
     look.expect("Groups to compare", *plots.values(), *tests.values(), *nano.values())
     look.look("Groups to compare", _groups, worker, look, kept)
     drawn: dict[str, bytes] = {}
     for kind, name in plots.items():
-        look.look(name, _same, worker, "agent.same_as_page", {
+        look.look(name, _same, worker, _on_the_page, {
             "plot": kind, "anonymous": look.scrub.text if given.pictures else None}, drawn)
     channel = next((c["name"] for c in kept["dataset"]["channels"] if c["kind"] == "fluorescence"), None)
     for label, name in tests.items():
         if channel is None:
             look.look(name, lambda item: item.not_checked("The dataset has no fluorescence channel to test."))
         else:
-            look.look(name, _same, worker, "agent.same_as_page", {
+            look.look(name, _same, worker, _on_the_page, {
                 "test": label, "channel": channel, "timepoint_h": kept["dataset"]["timepoints_h"][-1]}, drawn)
     for (what, value), name in nano.items():
-        look.look(name, _same, worker, "agent.nanowells_same_as_page", {what: value}, drawn)
+        look.look(name, _same, worker, _on_the_nanowells_page, {what: value}, drawn)
     if given.pictures:
         look.look("The picture of the plots", _plot_sheet, given, drawn)
 
@@ -376,16 +376,15 @@ def _failures(item: Item, worker, folder: Path, look: Section) -> None:
 
 
 def _open(item: Item, worker, folder: Path, look: Section, kept: dict) -> None:
-    from review.data.parquet_cache import keep_locally
     from review.data.dataset_layout import resolve
+    from review.features.registry import build_feature_registry
 
     # The app keeps fast copies of the tables beside them. For the check they go into its own state folder.
-    keep_locally(resolve(folder).out_dir, "the check writes nothing beside the results")
+    build_feature_registry().query("agent.keep_caches_away", None, resolve(folder).out_dir)
     try:
         told = kept["dataset"] = _ask(worker, "open_dataset", OpenDataset(str(folder)))
     except Refused as why:
         return item.problem(f"All-Well does not open it: {why}")
-    ctx = worker.app._ctx
     look.scrub.may_say(*(c["name"] for c in told["channels"]), *(c["label"] for c in told["channels"]))
     look.scrub.number((g["name"] for g in told["groups"]), "group")
     look.scrub.number((v["name"] for v in told["variables"]), "variable")
@@ -400,7 +399,7 @@ def _open(item: Item, worker, folder: Path, look: Section, kept: dict) -> None:
                variables=len(told["variables"]), gates=len(told["gates"]), gates_not_used=len(told["gates_not_used"]),
                cutoffs=told["cutoffs"], quality_filters=told["quality_filters"], replicate_unit=told["replicate_unit"],
                nanowells=told["nanowells"], tracked_wells=len(told["tracks"]["wells"]), notices=told["notices"],
-               memory_mb=_memory_mb(), pages=len(ctx.features.sub_leaves("Plotting")))
+               memory_mb=_memory_mb())
 
 
 def _gates_named(gates) -> list[str]:
@@ -414,8 +413,13 @@ def _memory_mb() -> int | None:
     return None
 
 
+def _quality(worker) -> dict:
+    ctx = worker.app._ctx
+    return ctx.features.query("agent.nanowell_quality", ctx)
+
+
 def _arrays(item: Item, worker) -> None:
-    told = worker.ask("agent.nanowell_quality", None)
+    told = _quality(worker)
     needing, doubted = told["needing_a_look"], next(c for c in told["classes"] if c["class"] == "sources_disagree")
     item.judge(needing > 0, f"{needing} of {told['timepoints']} timepoints need a look, {doubted['timepoints']} of them "
                f"({doubted['share']:.1%} of all) because the evidence of the central square disagreed.",
@@ -430,9 +434,16 @@ def _groups(item: Item, worker, look: Section, kept: dict) -> None:
             groups=[{"name": g["name"], "wells": len(g["wells"])} for g in told["groups"]])
 
 
-def _same(item: Item, worker, service: str, params: dict, drawn: dict) -> None:
-    ctx = worker.app._ctx
-    told = ctx.features.query(service, ctx, params)
+def _on_the_page(ctx, params: dict) -> dict:
+    return ctx.features.query("agent.same_as_page", ctx, params)
+
+
+def _on_the_nanowells_page(ctx, params: dict) -> dict:
+    return ctx.features.query("agent.nanowells_same_as_page", ctx, params)
+
+
+def _same(item: Item, worker, compare: Callable, params: dict, drawn: dict) -> None:
+    told = compare(worker.app._ctx, params)
     if (png := told.pop("png", None)) is not None:
         drawn[params["plot"]] = png
     same, says = told.pop("same"), told.pop("says")
@@ -464,7 +475,7 @@ def fiducials(look: Section, given: Given) -> None:
 
 
 def _by_hand(item: Item, worker, kept: dict) -> None:
-    told = kept["quality"] = worker.ask("agent.nanowell_quality", None)
+    told = kept["quality"] = _quality(worker)
     anchors = [a for a in told["anchors"] if a["set_by"] == "person"]
     measured = [a for a in anchors if a.get("runs_square_off_by") is not None]
     numbers = {"anchors": told["anchors"], "square_score": told["square_score"], "next_best_score": told["next_best_score"],
@@ -494,7 +505,8 @@ def _squares(item: Item, worker, given: Given, look: Section, kept: dict) -> Non
         panels.append((one, told))
     if not panels:
         return item.not_checked("No stitched image could be shown.", not_shown=failed)
-    places = worker.ask("agent.nanowell_places", [{k: one[k] for k in ("well", "timepoint_h")} for one, _told in panels])
+    ctx = worker.app._ctx
+    places = ctx.features.query("agent.nanowell_places", ctx, [{k: one[k] for k in ("well", "timepoint_h")} for one, _told in panels])
     sheets = pictures.squares(given.work / "out", panels, places, look.scrub)
     item.ok(f"{len(panels)} timepoint(s) on {sheets} sheet(s), numbered. What each one is stands in {pictures.ANSWERS}.",
             shown=len(panels), wanted=len(chosen), not_shown=failed)
@@ -527,16 +539,13 @@ def _map(item: Item, given: Given, look: Section) -> None:
 
 # ── 6. a remote ──────────────────────────────────────────────────────────────
 def remote(look: Section, given: Given) -> None:
-    look.look("Sign in to the remote", _sign_in, given, look)
+    look.look("Sign in to the remote", _sign_in, given)
 
 
-def _sign_in(item: Item, given: Given, look: Section) -> None:
+def _sign_in(item: Item, given: Given) -> None:
     from services.remote_config import load_remotes
 
-    saved = load_remotes()
-    need(given.remote, list(saved), "saved connection")
-    host = saved[given.remote]
-    hide_host(look.scrub, host)
+    need(given.remote, list(load_remotes()), "saved connection")
     told = _ask(None, "test_connection", TestConnection(run_on=given.remote, test="ssh"))
     kind = told["run_on"]["kind"]
     item.judge(not told["passed"], ("The remote let All-Well in." if told["passed"] else "The remote did not let All-Well in.")

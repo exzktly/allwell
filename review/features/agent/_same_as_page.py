@@ -46,7 +46,7 @@ def on(fig) -> list:
     def hexes(colours) -> list:
         return [to_hex(c, keep_alpha=True) for c in np.atleast_2d(colours)] if len(colours) else []
 
-    def of(artist):
+    def of(artist) -> object | None:
         if not artist.get_visible():
             return None
         if isinstance(artist, Line2D):

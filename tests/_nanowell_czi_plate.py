@@ -79,16 +79,20 @@ def _counts(well: str, k: int, rng) -> list[int]:
     return [first, first + int(rng.integers(0, 3))]
 
 
-def write_plate(folder: Path) -> Plate:
-    """Write the plate's CZI files in *folder*, which is made, and answer with what is in them. About 1.5 s a well."""
+def write_plate(folder: Path, wells: list[str] = WELLS, *, off_middle: dict | None = None, spoil=None) -> Plate:
+    """Write the plate's CZI files in *folder*, which is made, and answer with what is in them. About 1.5 s a well.
+
+    *off_middle* is how far, in um, the array of a ``(well, timepoint)`` lies from the middle of its images, and *spoil*
+    ``(well, timepoint, rendered)`` paints over what was drawn, cells and all."""
     folder.mkdir(parents=True)
     plate, rng = Plate(folder), np.random.default_rng(5)
     scaling = "".join(f'<Distance Id="{axis}"><Value>{PIXEL_UM * 1e-6}</Value></Distance>' for axis in "XY")
-    for n, well in enumerate(WELLS):
+    for n, well in enumerate(wells):
         tiles = []
         for t in range(len(TIMEPOINTS)):
             seen = render_tiles(_PLAN, pitch_um=172.0, diameter_um=100.0, radius_um=620.0, rotation_deg=4.0,
-                                noise_sigma=0.03, blur_px=1.0, seed=10 * n + t)
+                                noise_sigma=0.03, blur_px=1.0, seed=10 * n + t,
+                                array_shift_um=(off_middle or {}).get((well, TIMEPOINTS[t]), (0.0, 0.0)))
             gfp = {name: np.full_like(image, 200.0) for name, image in seen.images.items()}
             for k, (address, (x, y)) in enumerate(zip(seen.array.addresses, seen.sites_um)):
                 counts = plate.cells.setdefault((well, *address), _counts(well, k, rng)) if t == 0 else (
@@ -98,6 +102,8 @@ def write_plate(folder: Path) -> Plate:
                     dx, dy = _PLACES[order[i]]
                     _paint(seen.images, seen.true_left_top_um, x + dx + jx, y + dy + jy, 0.35)
                     _paint(gfp, seen.true_left_top_um, x + dx + jx, y + dy + jy, 1500.0)
+            if spoil is not None:
+                spoil(well, TIMEPOINTS[t], seen)
             for f, name in enumerate(seen.images):
                 left, top = seen.recorded_left_top_um[name]
                 phase = np.clip(seen.images[name] * 10000, 0, 65535)

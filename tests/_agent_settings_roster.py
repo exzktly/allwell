@@ -89,7 +89,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "sc_agg_xlog sc_agg_ylog sc_color_tp sc_gates sc_layout sc_split_tp series timepoints to_deck "
         "to_files to_gallery violin_smooth x_var"),
     "review.features.cell_inspector.controls": (
-        "looks at one cell's image.",
+        "turns one cell in 3-D on the screen; cell_images takes the channel and shows its planes and its cut.",
         "channel show_neighbours"),
     "review.features.home.cell_gating.optimizer_view": (
         "a search for the cutoff that best separates two wells, which no request runs; a cutoff is given or saved as a number.",
@@ -108,21 +108,12 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "a sample variable's name, kind and unit, which save_groups gives.",
         "var_kind var_name var_unit"),
     "review.features.image_browser.cell_browser.controls": (
-        "how cell images are shown.",
+        "cell_images takes them as arguments: channels has the image, window and color, count the page size, outlines the "
+        "boundaries, tile_shows the tiles, and a spot count is one of values.",
         "boundaries cb_lut_* cb_tint_* image page_size spot_counts tile_mode"),
     "review.features.image_browser.image_table._cell_controls": (
-        "how a table of images is shown.",
+        "sizes one image that is picked on the screen.",
         "cell_* cell_col cell_row"),
-    "review.features.image_browser.image_table._output_controls": (
-        "how a table of images is written to a file.",
-        "image_table_movie_fmt image_table_movie_fps image_table_movie_size image_table_movie_time "
-        "image_table_output"),
-    "review.features.image_browser.image_table.controls": (
-        "how a table of images is shown.",
-        "cell_gap cell_pad col_group_gap dpi gallery_quality group_font_pt label_bg label_cells label_color "
-        "label_font_pt label_font_px label_img_corner label_mode pad_inches pixel_size_um row_group_gap "
-        "scale_bar_cells scale_bar_color scale_bar_img_corner scale_bar_label scale_bar_show "
-        "scale_bar_thickness_px scale_bar_um show_titles title_fontsize transparent_bg"),
     "review.features.image_browser.playground.controls": (
         "tries segmentation on one image; a run's own settings are AG28's.",
         "background bgwell binary channel colors fft_small flatfield fov lut_max lut_min mesh_ratio "
@@ -136,10 +127,11 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "which images are shown.",
         "*_*"),
     "review.features.preview.controls": (
-        "how images are shown.",
+        "field_image and image_grid take the stage, window and outlines as arguments, and image_grid the binary mask; the "
+        "colors of the outlines and the side views are the person's.",
         "binary color_* layers lut outline side_follow stage"),
     "review.features.saved_cells.controls": (
-        "the lists of saved cells, which no request makes.",
+        "what a person does with a list: save_cell_list changes only which cells are on it.",
         "exclude highlight rename"),
     "review.features.smfish.controls": (
         "the smFISH page, which no request draws.",

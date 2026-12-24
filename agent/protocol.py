@@ -542,6 +542,44 @@ class CellImages:
 
 
 @dataclass(frozen=True)
+class ReadCellLists:
+    """The dataset's saved lists of cells, or the cells of the one that is named."""
+
+    name: str | None = None
+    count: int = 200
+    skip: int = 0
+
+
+@dataclass(frozen=True)
+class ChangedCellList:
+    """What undoes one ``save_cell_list``: the list as it stood without its cells, and the cells to put back and take out.
+
+    ``saved`` is the list's own row of the file, ``None`` for a list that the change made. Meant to be passed back unchanged.
+    """
+
+    dataset: str
+    name: str
+    place: int
+    saved: dict | None
+    #: How many cells the list had after the change: another number says that it was changed again.
+    cells_left: int
+    put_back: list[list[str]]
+    take_out: list[list[str]]
+
+
+@dataclass(frozen=True)
+class SaveCellList:
+    """Cells to put on a saved list and to take off it. A name that is not there makes a new list."""
+
+    name: str | None = None
+    add: list[CellAddress] = field(default_factory=list)
+    remove: list[CellAddress] = field(default_factory=list)
+    #: What a new list says of itself.
+    note: str = ""
+    restore: ChangedCellList | None = None
+
+
+@dataclass(frozen=True)
 class ConversionSettings:
     """How files become a dataset, by the names the converters' own ``ConversionParams`` use.
 
@@ -1019,6 +1057,8 @@ METHODS: dict[str, type] = {
     "image_grid": ImageGrid,
     "image_movie": ImageMovie,
     "cell_images": CellImages,
+    "cell_lists": ReadCellLists,
+    "save_cell_list": SaveCellList,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
@@ -1064,7 +1104,8 @@ METHODS: dict[str, type] = {
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "image_grid", "image_movie",
-                                    "cell_images", "draw_nanowells",
+                                    "cell_images", "cell_lists", "save_cell_list",
+                                    "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

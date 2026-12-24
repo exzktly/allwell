@@ -34,8 +34,8 @@ from agent.protocol import METHODS, GridAxis, NanowellAt, NanowellKind, Nanowell
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
-save_cell_rules, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the open dataset: groups
-and variables; gates, cutoffs and quality filters; plots; how the Nanowells page opens. They are refused while an All-Well
+save_cell_rules, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the open
+dataset: groups, variables, gates, cutoffs, filters, cell lists, plots, how the Nanowells page opens. They are refused while an All-Well
 window on this computer has the dataset open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
 start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
@@ -305,6 +305,19 @@ class CellRange(BaseModel):
     property: str = Field(description='A measured property, for example "GFP Mean Intensity". An unknown one is refused with the list.')
     low: float | None = None
     high: float | None = None
+
+
+class ChangedCellList(BaseModel):
+    """The "before" of an earlier save_cell_list answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+    dataset: str
+    name: str
+    place: int
+    saved: dict[str, Any] | None
+    cells_left: int
+    put_back: list[list[str]]
+    take_out: list[list[str]]
 
 
 class ConversionSettings(BaseModel):
@@ -1363,6 +1376,39 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                              follow=follow.model_dump() if follow else None, values=values, count=count, skip=skip,
                              outlines=outlines, tile_shows=tile_shows, max_px=max_px)
 
+    @tool
+    async def cell_lists(
+        name: Annotated[str | None, Field(description="A list, to get its cells. Left out: what lists there are.")] = None,
+        count: Annotated[int, Field(description="How many of its cells to give, from 1 to 1000.")] = 200,
+        skip: Annotated[int, Field(description="How many of its cells to pass over first.")] = 0,
+    ) -> Annotated[CallToolResult, Answer]:
+        """The lists of cells saved with the open dataset (the app's Saved Cells page), or the cells of one of them.
+
+        "in_force" says where a list is in use: one that is "excluded from analysis" is left out of every result.
+        "left_out" says that wells were segmented again since, so that the list's cells there are no longer used.
+        cell_images shows a list's cells with saved_list.
+        """
+        return said(await ask("cell_lists", name=name, count=count, skip=skip))
+
+    async def save_cell_list(
+        name: Annotated[str | None, Field(description="The list to change. A name that is not there yet makes a new list.")] = None,
+        add: Annotated[list[CellAddress], Field(description="Measured cells to put on it.")] = [],
+        remove: Annotated[list[CellAddress], Field(description="Cells to take off it. A list left without cells is gone.")] = [],
+        note: Annotated[str, Field(description="For a new list: what its cells are, for the person.")] = "",
+        restore: Annotated[ChangedCellList | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: undoes that change. With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Put cells on a list saved with the open dataset, or take them off it. All of a request is saved, or none of it.
+
+        This writes to the dataset, and the person sees the list on the app's Saved Cells page. Do it when they asked for it.
+        Keep "before": passed back as restore it undoes the change exactly, until the list is changed again.
+        "changes_results" is true when the list is left out of every analysis, so that plots and tests change with it: tell
+        the person.
+        """
+        return said(await ask("save_cell_list", name=name, add=[c.model_dump() for c in add], remove=[c.model_dump() for c in remove],
+                              note=note, restore=restore.model_dump() if restore else None))
+
+    tool(save_cell_list, CHANGES_SAVED)
 
     @tool
     async def draw_nanowells(
@@ -1733,6 +1779,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     start_dataset_change.__annotations__["approval"] = Annotated[
         ElicitationResult[ChangeApproval], Resolve(ask_about_the_change)]
     tool(start_dataset_change, STARTS_WRITING)
+
 
 
     async def job(job_id: str) -> dict:

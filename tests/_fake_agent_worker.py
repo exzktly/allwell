@@ -212,7 +212,7 @@ def main() -> None:
                 # ... and what is said of it is the file "status" there, which the test may change as it goes.
                 said = Path(request.params.job_id) / "status"
                 result |= {"state": "running", **(json.loads(said.read_text(encoding="utf-8")) if said.is_file() else {})}
-        if request.method in ("draw_plot", "field_image", "draw_nanowells", "test_nanowells", "nanowell_image", "nanowell_view") and fate != "no-picture":
+        if request.method in ("draw_plot", "field_image", "image_grid", "cell_images", "draw_nanowells", "test_nanowells", "nanowell_image", "nanowell_view") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
             if request.method == "test_nanowells":
                 result["more_png"] = ["iVBORzE=", "iVBORzI="]

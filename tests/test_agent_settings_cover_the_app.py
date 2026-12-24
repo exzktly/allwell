@@ -33,9 +33,9 @@ PAGES = {
     "Home": "its settings are its sub-pages'",
     "Plotting": "its settings are the six plots'",
     "Image Browser": "its settings are its sub-pages'",
-    "Segmentation": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Image Table": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Cell Browser": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
+    "Segmentation": "field_image and image_grid take what it offers as arguments",
+    "Image Table": "offered by image_grid and image_movie",
+    "Cell Browser": "cell_images takes what it offers as arguments",
     "Playground": "tries segmentation on one image; a run's own settings are AG28's",
     "Sample Map": "save_groups gives the groups and the sample variables",
     "Ratios": "adds a calculated channel to the dataset, which no request does",
@@ -46,7 +46,7 @@ PAGES = {
     "Tracking": "no request draws it",
     "smFISH": "no request draws it",
     "Review CSV": "a table to read",
-    "Saved Cells": "no request makes a list of cells",
+    "Saved Cells": "cell_lists and save_cell_list work on it",
     "Saved Plots": "save_plot and remove_saved_plot work on it",
     "Batch Export": "writes files for many figures at once; draw_plot and save_plot make one",
 }
@@ -89,6 +89,7 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
 
 
 _NANOWELLS = "review.features.nanowell."
+_IMAGE_TABLE = "review.features.image_browser.image_table."
 
 
 def _offered_or_said() -> set[str]:
@@ -126,8 +127,15 @@ def _offered_on_nanowells() -> set[str]:
         *asked.WITHHELD, asked.EXCLUDED.id}
 
 
+def _offered_on_image_grids() -> set[str]:
+    """Every id ``image_grid`` and ``image_movie`` take as a setting, and those it says a reason for withholding."""
+    from review.features.image_browser.image_table import _output_controls, controls
+
+    return {spec.id for spec in (*controls.SPECS, *_output_controls.output_specs(True)) if spec.valued}
+
+
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The modules that no roster names: those the six plots and the nanowell pictures take their settings from."""
+    """The modules that no roster names: those the six plots, the nanowell pictures and the image grids take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
     return {m: ids for m, ids in modules.items() if m not in listed}
 
@@ -138,12 +146,12 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
-    offered, on_nanowells = _offered_or_said(), _offered_on_nanowells()
+    offered, on_nanowells, on_images = _offered_or_said(), _offered_on_nanowells(), _offered_on_image_grids()
     out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]
            if not (m.startswith(_NANOWELLS) and i in on_nanowells)]
     for module, ids in _covered(modules).items():
         if module != "review.features.agent._settings_extra":      # an agent's own, offered by being there
-            by = on_nanowells if module.startswith(_NANOWELLS) else offered
+            by = on_nanowells if module.startswith(_NANOWELLS) else on_images if module.startswith(_IMAGE_TABLE) else offered
             out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in by)]
     return sorted(out)
 

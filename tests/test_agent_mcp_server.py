@@ -34,13 +34,18 @@ from agent import protocol  # noqa: E402
 from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
 from agent.mcp_server.server import (  # noqa: E402
-    Approval, ChangeApproval, ConversionSettings, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
+    Approval, CellAddress, CellChannel, CellRange, ChangeApproval, ChangedCellList, ConversionSettings, GridChannel, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
     RunApproval, RunSettings, _QuestionsAsked, approval_question, build_server, build_tools, change_question,
     run_question,
 )
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
+from agent.protocol import CellAddress as ProtocolCellAddress  # noqa: E402
+from agent.protocol import CellChannel as ProtocolCellChannel  # noqa: E402
+from agent.protocol import CellRange as ProtocolCellRange  # noqa: E402
+from agent.protocol import ChangedCellList as ProtocolChangedCellList  # noqa: E402
 from agent.protocol import ConversionSettings as ProtocolSettings  # noqa: E402
+from agent.protocol import GridChannel as ProtocolGridChannel  # noqa: E402
 from agent.protocol import NanowellCondition as ProtocolCondition  # noqa: E402
 from agent.protocol import NanowellRules as ProtocolRules  # noqa: E402
 from agent.protocol import RunSettings as ProtocolRunSettings  # noqa: E402
@@ -53,12 +58,13 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "image_movie": (False, False), "save_cell_list": (True, False),
             "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
-               ("start_sample", "approved")}
+               ("start_sample", "approved"), ("image_movie", "max_px")}
 #: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
 SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -71,6 +77,11 @@ RUN = {"sample_settings": True, "plate": "nanowell", "nanowell_format": "50um", 
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
        "pixel_size_um": 0.5}
+CELL = {"well": "B02", "fov": "2", "timepoint_h": 48.0, "cell": 7}
+IMAGES = {"wells": ["B02", "A01"], "timepoints_h": [48.0], "fovs": ["2"], "rows": ["well", "channel"], "columns": ["timepoint"],
+        "columns_per_band": 3, "overlay": True, "plate": "turned", "crop": [1, 2, 30, 40], "plane": 3, "projection": "mean",
+        "channels": [{"channel": "rfp", "show": "threshold", "window_low": 1.5, "window_high": 90.0, "window_per_cell": True,
+                      "colors": "Cyan", "log": True, "outlines": True, "color_each_cell": True, "centre_on_no_change": True}]}
 #: One value of each type a setting takes: none may arrive as another (1.0 as true, "2" as 2).
 PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "line_order_rsets": ["b", "a"],
                  "y_lim_max": {"1": "2", "2": 4}}
@@ -193,6 +204,19 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},
+        "image_grid": {**IMAGES, "max_px": 444, "settings": {"label_mode": "identity", "cell_pad": 2.5}},
+        "image_movie": {**IMAGES, "destination": str(tmp_path / "data" / "film.gif"), "settings": {"image_table_movie_fps": 8}},
+        "cell_images": {
+            "channels": [{"channel": "rfp", "show": "raw", "window_low": 1.0, "window_high": None, "window_per_cell": False, "colors": "Red"}],
+            "wells": ["B02"], "timepoints_h": [48.0], "fovs": ["2"], "where": [{"property": "rfp", "low": 1.5, "high": None}],
+            "sort_by": "area", "highest_first": False, "also_left_out": True, "cells": [CELL], "saved_list": "mine",
+            "follow": {**CELL, "cell": 8}, "values": ["shape"], "count": 7, "skip": 3, "outlines": False,
+            "tile_shows": "planes", "max_px": 555},
+        "cell_lists": {"name": "mine", "count": 9, "skip": 4},
+        "save_cell_list": {
+            "name": "mine", "add": [CELL], "remove": [{**CELL, "cell": 8}], "note": "bright",
+            "restore": {"dataset": "/d", "name": "mine", "place": 1, "saved": {"name": "mine", "a later key": [1]},
+                        "cells_left": 4, "put_back": [["B02", "1", "24.0", "7"]], "take_out": []}},
         "draw_nanowells": {"groups": GROUPS, "metric": "signal", "channel": "rfp", "timepoint_h": 48.0,
                            "first_timepoint_h": 6.5, "axis": "time", "style": "violin", "responding_above": 2.5,
                            "rules": RULES, "dpi": 120, "settings": {"moving": 3, "excluded_wells": ["A02"]}},
@@ -387,8 +411,10 @@ def test_a_test_in_several_pictures_brings_them_all_in_order(tmp_path):
     talk(tmp_path, scenario)
 
 
-def test_the_nanowell_rules_are_the_protocols():
-    for ours, theirs in ((NanowellRules, ProtocolRules), (NanowellCondition, ProtocolCondition)):
+def test_what_a_tool_takes_in_parts_is_the_protocols():
+    for ours, theirs in ((GridChannel, ProtocolGridChannel), (CellChannel, ProtocolCellChannel), (CellRange, ProtocolCellRange),
+                         (CellAddress, ProtocolCellAddress), (ChangedCellList, ProtocolChangedCellList),
+                         (NanowellRules, ProtocolRules), (NanowellCondition, ProtocolCondition)):
         assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
     condition = {"field": "ring", "op": "le"}
     assert NanowellCondition(**condition).model_dump() == dataclasses.asdict(ProtocolCondition(**condition))
@@ -1601,7 +1627,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
             "their own client.") in said
-    assert ("save_groups, save_cell_rules, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
+    assert ("save_groups, save_cell_rules, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
             "open dataset") in said
     assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS

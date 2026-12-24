@@ -26,7 +26,7 @@ from agent.protocol import (
 from tests._agent_worker import AgentProcess
 from tests.fixtures.tracked_dataset import build_tracked_dataset
 from tests.test_agent_batch_export_app import BAR, LINE, _make, _refused, _table, gated  # noqa: F401
-from tests.test_agent_draw_plot_app import GROUPS, _assert_same, _files, _give_doses, _leave_a_busy_view, _let_saves_run_out, _live
+from tests.test_agent_draw_plot_app import GROUPS, _assert_same, _files, _give_doses, _leave_a_busy_view, _leave_settings_that_apply, _let_saves_run_out, _live
 from tests.test_agent_nanowells import CONTROL, COUNTS, DRUG
 from tests.test_nanowell_page import _write_nanowell_dataset
 
@@ -82,6 +82,7 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
 
     ctx, folder = gated
     _leave_a_busy_view(ctx)
+    _leave_settings_that_apply(ctx)
     _let_saves_run_out()
     store = get_store(ctx)
     store.ensure_loaded(ctx)
@@ -89,7 +90,7 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
     said = _make(ctx, tmp_path / "o", [BAR, LINE], timepoints_h=[], saved_plots=True, deck=True)
     assert said["figures_made"] == 8 and said["all_made"]
     # The saved view's own control, which an older version saved without its kind.
-    assert {s["name"]: s["value"] for s in said["settings_in_force"]}.get("fc_control") == "zeta", said["settings_in_force"]
+    assert {s["name"]: s["value"] for s in said["settings_in_force"]}["fc_control"] == "alpha"
     filed = [(pid, title) for run in said["runs"] for of in run["saved_plots"].values() for pid, title in of.items()]
     now = _on_disk(folder)
     new = now["saved_plots"][count:]
@@ -256,7 +257,7 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     again = _nanowells(ctx, tmp_path / "again", settings={})["runs"][0]
     for made in [f for of in again["files"].values() for f in of] + again["tables"]:
         assert (tmp_path / "page" / made).read_bytes() == (tmp_path / "again" / "nanowell" / made).read_bytes(), made
-    # A request's rule beside the page's, and the page's Subset lifted.
+    # A request's rule beside the page's.
     rule = NanowellRules([NanowellCondition("ring", "le", 20)])
     asked = _nanowells(ctx, tmp_path / "asked", rules=rule)
     assert {n for n, _m in _at_the_end(asked["runs"][0]).values()} == {1}
@@ -264,12 +265,18 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     assert all("Kept only if also: Ring (steps from the centre) ≤20 (the request's rule). In all, 7 of 161" in r["note"]
                and "LIFTED" not in r["note"] for r in _summary(asked["runs"][0]))
     free = _nanowells(ctx, tmp_path / "free", rules=lifted)
+    # There were no base rules to lift: the page has a Subset of its own, and keeps it.
+    assert _at_the_end(free["runs"][0]) == _at_the_end(own["runs"][0])
+    page = free["nanowells"]["rules"]["page"]
+    assert (page["applied"], page["lifted_by_the_request"]) == (True, False)
+    assert all("There were no base rules to lift: this dataset has a Subset of its own" in r["note"] for r in _summary(free["runs"][0]))
+    # The Subset a dataset opens with is the base rules, which a request can lift.
+    st.subset = ss.DEFAULT
+    free = _nanowells(ctx, tmp_path / "lifted", rules=lifted)
     assert _at_the_end(free["runs"][0]) == _at_the_end(run) and {n for n, _m in _at_the_end(free["runs"][0]).values()} == {23}
     page = free["nanowells"]["rules"]["page"]
     assert (page["applied"], page["lifted_by_the_request"]) == (False, True)
     assert all("LIFTED" in r["note"] for r in _summary(free["runs"][0]))
-    # The Subset a dataset opens with is the base rules.
-    st.subset = ss.DEFAULT
     base = _nanowells(ctx, tmp_path / "base")
     assert _at_the_end(base["runs"][0]) == _used(ctx) and {n for n, _m in _at_the_end(base["runs"][0]).values()} == {20}
     assert base["nanowells"]["rules"]["page"]["is_the_base_rules"]

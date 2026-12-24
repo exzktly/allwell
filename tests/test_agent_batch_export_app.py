@@ -78,7 +78,7 @@ def _close(got, want, what):
 
 def _drawn(ctx, kind, **params) -> dict:
     said = ctx.features.query("agent.draw_plot", ctx, DrawPlot(
-        kind=kind, channel="mcherry", groups=GROUPS, timepoints_h=list(TPS), **params))
+        kind=kind, channel="mcherry", groups=GROUPS, timepoints_h=[] if kind == LINE else list(TPS), **params))
     return {(r["group"], r["timepoint_h"]): r for r in said["drawn"]["values"]}
 
 

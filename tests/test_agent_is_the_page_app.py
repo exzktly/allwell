@@ -237,16 +237,20 @@ def test_every_plot_and_every_test_is_the_pages(worker, tmp_path):
     assert list(KINDS) and set(KINDS) == set(READERS) == set(ctx.features.sub_leaves("Plotting")), (
         "a plot was added that no agent can ask for")
 
+    first = _plots(worker, plain)
+    _hold(first)
     saved = _plots(worker, mine)
     _hold(saved)
     tested = _tests(worker, ctx)
+    # Again, after the other: nothing of that one is in it.
     fresh = _plots(worker, plain)
-    _hold(fresh)
+    assert [kind for kind in fresh if fresh[kind] != first[kind]] == []
     untouched = _tests(worker, ctx)
     # The settings saved in the one are on its figures: none of them is the other's.
     assert [kind for kind in saved if saved[kind][0][1] in (None, fresh[kind][0][1])] == []
-    assert [kind for kind in fresh if fresh[kind][0][1] is None] == ["Heat Map"]         # its page opens on an empty layout
-    assert saved["Bar Plots"][0][0]["timepoints_h"] == [24.0, 48.0] and fresh["Bar Plots"][0][0]["timepoints_h"] == [0.0, 24.0, 48.0]
+    assert [kind for kind in fresh if fresh[kind][0][1] is None] == ["Heat Map", "Response Curves"], (
+        "those pages open on an empty layout, and on a variable with two values in each group")
+    assert saved["Bar Plots"][0][0]["timepoints_h"] == [24.0, 48.0] and fresh["Bar Plots"][0][0]["timepoints_h"] == [0.0]
     assert (saved["Bar Plots"][0][0]["channel"], fresh["Bar Plots"][0][0]["channel"]) == ("mcherry", "gfp")
     assert [test for test in tested if tested[test] == untouched[test]] == []
     # And the first again, after the other: the same.

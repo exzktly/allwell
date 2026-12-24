@@ -5190,7 +5190,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   `save_cell_rules` passes it for two.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
-  metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
+  metric are among them. `forget_view`, in the same module, puts the whole view tier (`reset_scopes.reset_view`) and the settings of each plot and of the Statistics page back before each open.
 - **No dialog can hold it up.** `refuse_dialogs` replaces every call that waits for a person with one that raises
   `DialogRefused`, a `Refused` carrying the dialog's title and text, so a folder with no tables is answered in the
   loader's own words. A failed open leaves no dataset open and says so.

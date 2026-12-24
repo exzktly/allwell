@@ -791,6 +791,11 @@ class GrantedNode:
         result = self._script(partition_limit_script(partition))
         return parse_partition_limit(result.stdout or "") if result.returncode == 0 else None
 
+    def time_limit_s(self, partition: str) -> tuple[int, int | None]:
+        """``(what a request for a node would ask for, the partition's own limit)`` in seconds, asked of the host now."""
+        cap = self._partition_cap(partition)
+        return hold_time_limit_s(self.host, cap), cap
+
     # ── request ──────────────────────────────────────────────────────────────────────────────────────────────────
     def request(self) -> HoldState:
         """Ask the scheduler for the node and wait until it is granted. Returns the granted state.
@@ -811,8 +816,7 @@ class GrantedNode:
         self.job_id = ""
         launcher = self.host.launch_command
         options, user_excluded, partition = sbatch_options(launcher)
-        cap = self._partition_cap(partition)
-        limit_s = hold_time_limit_s(self.host, cap)
+        limit_s, cap = self.time_limit_s(partition)
         if cap and limit_s < int(self.host.granted_time_limit_h) * 3600:
             self._log(f"[remote] granted node: time limit {self.host.granted_time_limit_h} h, lowered to "
                       f"{_duration(limit_s)} by the partition's limit.\n")
@@ -824,7 +828,12 @@ class GrantedNode:
             return self._ask(options, user_excluded, limit_s)
         except BaseException as exc:
             self.transcript.add(f"the request did not complete: {exc}")
-            self.release("the request did not complete")
+            # A release from another thread has cancelled this job and forgotten its id. Releasing once more without an id
+            # would cancel whatever job the host's hold names by now, which another window may have asked for since.
+            if self.job_id or not self._cancelled.is_set():
+                self.release("the request did not complete")
+            else:
+                self.stop_beating()
             raise
 
     def _ask(self, options: list[str], user_excluded: list[str], limit_s: int) -> HoldState:

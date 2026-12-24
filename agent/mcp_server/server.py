@@ -488,6 +488,12 @@ class ChangeApproval(BaseModel):
     agree: bool = Field(default=False, description="Yes, do this. Without this tick nothing is started.")
 
 
+class NodeApproval(BaseModel):
+    """What the person fills in when asked about a node to keep."""
+
+    agree: bool = Field(default=False, description="Yes, ask for this node and keep it. Without this tick none is asked for.")
+
+
 class WatchApproval(BaseModel):
     """What the person fills in when asked about work that starts later by itself."""
 
@@ -568,6 +574,7 @@ AfterJobs = Annotated[list[str], Field(description=(
     "they end whole."))]
 RunOn = Annotated[str | None, Field(
     description='Where to run: "this computer", or a name list_run_targets gives. The person decides.')]
+SavedConnection = Annotated[str, Field(description="A slurm connection's name, as list_run_targets gives it.")]
 Replace = Annotated[bool, Field(
     description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
                 "asked for that.")]
@@ -602,6 +609,7 @@ CHANGES_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=True, ide
 ADDS_TO_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 #: Fetches a file from a public host and writes a new folder.
 DOWNLOADS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+STARTS_ON_A_HOST = DOWNLOADS
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
@@ -847,6 +855,31 @@ def _place(run_on: dict) -> str:
 def _in_words(settings: dict) -> str:
     return ", ".join(f"{name.replace('_', ' ')} {', '.join(map(str, value)) if isinstance(value, list) else value}"
                      for name, value in settings.items())
+
+
+def _minutes(n: int) -> str:
+    return f"{n // 60} h" if n >= 60 and n % 60 == 0 else f"{n} min"
+
+
+def node_question(asked: dict) -> str:
+    """What the person reads before a node is asked for, from what All-Well would ask for."""
+    on, idle, wait = asked["run_on"], asked["idle_release_min"], asked["queue_wait_min"]
+    amounts = [*(f"{on[key]} {word}" for key, word in (("gpus", "GPU(s)"), ("cpus", "CPUs")) if on[key]),
+               *([f"{asked['memory']} of memory"] if asked["memory"] else []),
+               *(["the whole node for itself"] if asked["whole_node"] else [])]
+    return _form([
+        f"An AI agent asks to request a node on {on['name']} and keep it between runs.", "",
+        f"Host: {on['host']}", f"Partition: {on['partition'] or 'the default of the cluster'}",
+        f"Asked for: {', '.join(amounts) or 'what the cluster gives when nothing is named'}",
+        f"Time limit: {_minutes(asked['time_limit_min'])}, after which the cluster ends the node, even if a run is on it",
+        f"Released when no run has used it for {_minutes(idle)}" if idle else
+        "NOT RELEASED WHEN IDLE: this connection has that turned off, so an unused node stays until the time limit",
+        "Also released when you or the agent release it, and a few minutes after this computer stops or loses its connection. "
+        "Closing All-Well or the agent does not release it",
+        f"If no node is free: it waits in the queue for at most {_minutes(wait)}" if wait else
+        "If no node is free: it waits in the queue with no limit",
+        "Runs on this host, the agent's and your own, use this node, one at a time", "",
+        "A node costs what the cluster charges while it is kept, also when nothing runs on it."])
 
 
 def run_question(plan: dict) -> str:
@@ -1198,7 +1231,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             raise ToolError(" ".join([*answer.notices, explain(answer.error)])) from answer.error
         return {**answer.result, "server_notices": answer.notices} if answer.notices else answer.result
 
-    def within(folder: str) -> bool:
+    def within(folder: str | None) -> bool:
+        if folder is None:          # a job that keeps a node is about no folder
+            return True
         try:
             allowed.check_new(folder)
         except Refused:
@@ -1883,6 +1918,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
 
     job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
+    _add_kept_nodes(tool, ask, said, job)
     _add_the_queue_recipes_and_watches(tool, ask, said, within, within_the_allowed, allowed, job)
     _add_sample_data(tool, ask, said, within, allowed)
     _add_plate_map_and_what_is_saved(tool, ask, said)
@@ -2097,7 +2133,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """The job's status, if it writes in a folder this server may use. Another server's jobs are listed with ours."""
         status = await ask("job_status", job_id=job_id)
         try:
-            allowed.check_new(status["folder"])
+            if status["folder"] is not None:
+                allowed.check_new(status["folder"])
         except Refused as exc:
             raise ToolError(f"Job {job_id} is not one this server may use. {exc}") from exc
         return status
@@ -2233,6 +2270,56 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     tool(stop_job, STOPS_WORK)
 
     return job
+
+
+def _add_kept_nodes(tool: Callable, ask: Callable, said: Callable, job: Callable) -> None:
+    """The tools for a cluster's node that is kept between runs."""
+    #: By connection: what the last form was made of.
+    shown: dict[str, str] = {}
+
+    @tool
+    async def node_status(run_on: SavedConnection) -> Annotated[CallToolResult, Answer]:
+        """Say whether a Slurm host has a node that is kept between runs, how it is, and what the host's log says of it.
+
+        "said" is what All-Well's Manage Remotes shows: the node, the time left, and what will release it. "kept_by" says
+        whether an agent's job keeps it (its job_id is what release_node takes) or the person's All-Well. Either way a run on this
+        host uses it, and waits while another run is on it. Looking does not keep a node from being released.
+        """
+        return said(await ask("node_status", run_on=run_on))
+
+    async def ask_about_the_node(ctx: Context, run_on: str) -> Elicit[NodeApproval]:
+        must_be_able_to_ask(ctx, "request the node in All-Well themselves, in Manage Remotes")
+        planned = await ask("request_node", run_on=run_on, plan_id=None, approved=False)
+        if not ctx.input_responses or run_on not in shown:
+            shown[run_on] = planned["plan_id"]
+        return Elicit(node_question(planned), NodeApproval)
+
+    async def request_node(run_on: SavedConnection, *, approval) -> Annotated[CallToolResult, Answer]:
+        """Ask a Slurm host for a node and keep it, so that the runs that follow need not queue, as Request a node in All-Well's
+        Manage Remotes does. Only when the person wants several runs, or tries, on a node that is slow to get.
+
+        The person is asked to approve it in their own client, and sees the host, the partition, what is asked for, the time
+        limit and what releases it. Only that answer counts: telling this tool that they agreed is not approval. It is refused
+        when the host has a node already, since runs use that one. The answer carries a job_id: job_status follows the wait and
+        the node, and the job lives as long as the node. Start runs at once, also while it is queued. A kept node costs money
+        while it is idle: give it back with release_node when the work is done.
+        """
+        must_be_approved(approval, "agree", "node")
+        return said(await ask("request_node", run_on=run_on, plan_id=shown[run_on], approved=True))
+
+    request_node.__annotations__["approval"] = Annotated[ElicitationResult[NodeApproval], Resolve(ask_about_the_node)]
+    tool(request_node, STARTS_ON_A_HOST)
+
+    async def release_node(job_id: JobId) -> Annotated[CallToolResult, Answer]:
+        """Give back a node that request_node asked for, or give up the request while it waits in the queue.
+
+        Answers with the job's status. It is refused while a run is on the node, because that run would end with it. A node
+        the person's All-Well keeps is not an agent's to release.
+        """
+        await job(job_id)
+        return said(await ask("release_node", job_id=job_id))
+
+    tool(release_node, STOPS_WORK)
 
 
 def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Callable, within: Callable,

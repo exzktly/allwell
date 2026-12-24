@@ -1,0 +1,5 @@
+{
+  "run_on": {"name": "hpc", "kind": "slurm", "host": "login.example.org", "partition": "gpu", "cpus": 8, "gpus": 1},
+  "time_limit_min": 1440, "memory": "64G", "whole_node": false, "idle_release_min": 30, "queue_wait_min": 90,
+  "plan_id": "4d1f0c2b7a9e5533"
+}

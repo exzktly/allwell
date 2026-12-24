@@ -134,6 +134,12 @@ def _try_segmentation(instructions: dict, job: Job) -> dict:
     return run(instructions, job)
 
 
+def _keep_node(instructions: dict, job: Job) -> dict:
+    from analyze.agent_node import keep
+
+    return keep(instructions, job)
+
+
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert,
     "dataset-change": _change_dataset,
@@ -141,6 +147,7 @@ KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "watch": _watch,
     "sample": _make_sample,
     "segmentation-try": _try_segmentation,
+    "node": _keep_node,
 }
 
 

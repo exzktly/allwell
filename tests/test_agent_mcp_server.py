@@ -56,6 +56,7 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
+            "request_node": (False, False), "release_node": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
@@ -63,7 +64,8 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
             "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
-NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
+NOT_OFFERED = {("request_node", "approved"), ("request_node", "plan_id"),
+               ("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
                ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved"),
                ("try_segmentation", "job_id"),
@@ -281,6 +283,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
                       "run_on": "hpc", "replace": True},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
+        "node_status": {"run_on": "hpc"},
+        "request_node": {"run_on": "hpc"},
+        "release_node": {"job_id": str(tmp_path / "data" / "one")},
         "list_jobs": {},
         "move_job": {"job_id": str(tmp_path / "data" / "one"), "before": str(tmp_path / "data" / "two")},
         "list_recipes": {},
@@ -338,14 +343,15 @@ def test_every_argument_reaches_the_worker(tmp_path):
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
     for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "continue_recipe",
-                   "start_watch", "start_sample"):
+                   "start_watch", "start_sample", "request_node"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
     # Which plan the approval is for is the server's to say: the one whose form the person saw.
     assert [p.pop("plan_id", None) for m, p in got if m == "continue_recipe"][-1] == _change("cut")["plan_id"]
+    assert [p.pop("plan_id", None) for m, p in got if m == "request_node"][-1] == _asked_node()["plan_id"]
     names = [m for m, _p in got]
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
-        "plan_concatenate", "move_job", "save_recipe"))]
+        "plan_concatenate", "move_job", "save_recipe", "release_node"))]
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
@@ -568,6 +574,10 @@ def _person(action: str = "accept", content: dict | None = None, seen: list | No
 def _start_args(tmp_path, **more) -> dict:
     return {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
             "plan_id": "b0bc8f9831760b06", **more}
+
+
+def _asked_node() -> dict:
+    return json.loads(Path(__file__).with_name("_agent_node_asked.json").read_text())
 
 
 def _starts(tmp_path, method="start_conversion") -> list[bool]:
@@ -975,6 +985,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
             "report": (replaced, server.replace_question(replaced)), "recipe": (recipe, server.recipe_question(recipe)),
             "recipe that stops": (stops, server.recipe_question(stops)), "step of a recipe": (step, server.step_question(step)),
             "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
+            "node": (_asked_node(), server.node_question(_asked_node())),
             "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
 
 
@@ -983,7 +994,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "step_question", "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
+                          "step_question", "watch_question", "changed_question", "sample_question", "node_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -2004,3 +2015,78 @@ def test_a_server_whose_worker_does_not_start_says_why_and_stops(tmp_path, launc
     assert ran.returncode == 1 and ran.stdout == ""
     assert "All-Well's MCP server did not start. All-Well did not start: it stopped (exit code 4)." in ran.stderr
     assert "Traceback" not in ran.stderr
+
+
+# ── a node kept between runs ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_reads_what_node_is_asked_for_and_only_they_say_yes(tmp_path, mode):
+    seen = []
+
+    async def scenario(client):
+        result = await client.call_tool("request_node", {"run_on": "hpc"})
+        assert not result.is_error, words(result)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    (form,) = seen
+    assert form.message.splitlines() == [
+        "An AI agent asks to request a node on hpc and keep it between runs.", "",
+        "Host: login.example.org.", "Partition: gpu.", "Asked for: 1 GPU(s), 8 CPUs, 64G of memory.",
+        "Time limit: 24 h, after which the cluster ends the node, even if a run is on it.",
+        "Released when no run has used it for 30 min.",
+        "Also released when you or the agent release it, and a few minutes after this computer stops or loses its connection. "
+        "Closing All-Well or the agent does not release it.",
+        "If no node is free: it waits in the queue for at most 90 min.",
+        "Runs on this host, the agent's and your own, use this node, one at a time.", "",
+        "A node costs what the cluster charges while it is kept, also when nothing runs on it."]
+    last = [r["params"] for r in asked(tmp_path) if r["method"] == "request_node"][-1]
+    assert last == {"run_on": "hpc", "plan_id": _asked_node()["plan_id"], "approved": True}
+
+
+def test_a_node_that_no_rule_ends_early_says_so(tmp_path):
+    seen = []
+    (tmp_path / "node.json").write_text(json.dumps({
+        "run_on": {**_asked_node()["run_on"], "partition": None, "cpus": None, "gpus": None}, "memory": None, "whole_node": True,
+        "idle_release_min": 0, "queue_wait_min": 0, "time_limit_min": 90}))
+
+    async def scenario(client):
+        await client.call_tool("request_node", {"run_on": "hpc"})
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    form = seen[0].message
+    assert "Partition: the default of the cluster." in form and "Asked for: the whole node for itself." in form
+    assert "NOT RELEASED WHEN IDLE" in form and "waits in the queue with no limit" in form and "Time limit: 90 min," in form
+    assert "Released when no run" not in form
+
+
+@pytest.mark.parametrize("person", [("decline",), ("cancel",), ("accept", {"agree": False}), ("accept", {})])
+def test_no_node_is_asked_for_without_the_persons_yes(tmp_path, person):
+    async def scenario(client):
+        result = await client.call_tool("request_node", {"run_on": "hpc"})
+        assert result.is_error and "Nothing was started" in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)})
+    assert set(_starts(tmp_path, "request_node")) == {False}
+
+
+def test_a_client_that_cannot_ask_gets_no_node_and_is_told_where_the_person_can(tmp_path):
+    async def scenario(client):
+        result = await client.call_tool("request_node", {"run_on": "hpc"})
+        assert result.is_error and "request the node in All-Well themselves, in Manage Remotes" in words(result)
+
+    talk(tmp_path, scenario)
+    assert _starts(tmp_path, "request_node") == []
+
+
+def test_a_job_about_no_folder_is_one_this_server_may_use(tmp_path):
+    """The one that keeps a node. One about a folder outside stays out of reach."""
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "job").write_text(json.dumps({"folder": None}))
+    outside = tmp_path / "elsewhere"
+
+    async def scenario(client):
+        assert not (await client.call_tool("release_node", {"job_id": str(tmp_path / "data" / "job")})).is_error
+        assert (await client.call_tool("release_node", {"job_id": str(outside)})).is_error
+
+    talk(tmp_path, scenario)
+    assert [r["method"] for r in asked(tmp_path)].count("release_node") == 1

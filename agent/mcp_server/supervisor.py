@@ -36,6 +36,7 @@ from agent.protocol import ABOUT_THE_OPEN_DATASET, FAILED, PROTOCOL_VERSION, REF
 LIMITS_S = {"open_dataset": 600.0, "validate_dataset": 600.0, "inspect_input": 600.0, "plan_conversion": 5400.0,
             "start_conversion": 5400.0, "plan_concatenate": 600.0, "plan_subset": 600.0, "plan_merge_plates": 600.0,
             "plan_repair": 600.0, "plan_undo_addition": 600.0, "start_dataset_change": 600.0, "plan_run": 600.0, "start_run": 600.0,
+            "node_status": 300.0, "request_node": 300.0, "release_node": 300.0, "stop_job": 300.0,
             "plan_recipe": 5400.0, "start_recipe": 5400.0, "continue_recipe": 5400.0, "batch_export": 170.0,
             "shutdown": 5.0}
 DEFAULT_LIMIT_S = 120.0

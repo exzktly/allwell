@@ -390,7 +390,29 @@ def _stop_job(_worker: Worker, params) -> dict:
 
     if recipe_runs.is_run(params.job_id):
         return recipe_runs.give_up(params.job_id)
+    if jobs.asked(params.job_id)["kind"] == "node":     # with a run on it, ending the job would end the run
+        from analyze.agent_node import release
+
+        return release(params.job_id, params.force)
     return jobs.stop(params.job_id, params.force)
+
+
+def _node_status(_worker: Worker, params) -> dict:
+    from analyze.agent_node import status
+
+    return status(params)
+
+
+def _request_node(_worker: Worker, params) -> dict:
+    from analyze.agent_node import request
+
+    return request(params)
+
+
+def _release_node(_worker: Worker, params) -> dict:
+    from analyze.agent_node import release
+
+    return release(params.job_id)
 
 
 def _list_jobs(_worker: Worker, _params) -> dict:
@@ -513,6 +535,9 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_run": _start_run,
     "job_status": _job_status,
     "stop_job": _stop_job,
+    "node_status": _node_status,
+    "request_node": _request_node,
+    "release_node": _release_node,
     "list_jobs": _list_jobs,
     "move_job": _move_job,
     "list_recipes": _list_recipes,

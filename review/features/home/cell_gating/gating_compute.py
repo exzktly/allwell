@@ -755,6 +755,18 @@ def format_optimizer_result(result, well_a: str, well_b: str, *, taken: str = "a
     return line
 
 
+def wells_the_wrong_way_round(result, positive: str) -> str:
+    """The warning for a scan in which *positive* has the smaller share ON at the cutoff found, or ``""``.
+
+    The scan refuses wells given the wrong way round, but not once their shares are normalized to a control or a baseline:
+    it then takes the largest gap whichever well is above.
+    """
+    if result.frac_a >= result.frac_b:
+        return ""
+    return (f"At this cutoff {positive}, the positive well, has the smaller share ON, so the two wells may be the wrong way "
+            "round.")
+
+
 def _cell_gating_first_frame_rows(df) -> tuple:
     """Return ``(sub_df, description)`` for the first FOV's first timepoint.
 

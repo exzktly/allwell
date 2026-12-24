@@ -75,6 +75,7 @@ from review.features.home.cell_gating.gating_compute import (
     gate_table_headers,
     format_inclusion_funnel,
     format_optimizer_result as _format_opt_result,
+    wells_the_wrong_way_round,
     inclusion_counts,
     inclusion_funnel,
 )
@@ -1653,8 +1654,8 @@ def _apply_optimized_threshold(ctx, _status, *, channel_key, well_a, well_b,
     edit.setText(f"{opt.cutoff_of(result):.6g}")
     ctx.state.cell_gating.own_cutoffs.add(channel_key)
     cell_gating_on_threshold_frac_on_change(ctx)
-    _status(f"Optimized {channel_key}{tp_note}: "
-            f"{_format_opt_result(result, well_a, well_b)}")
+    _status(" ".join(filter(None, (f"Optimized {channel_key}{tp_note}: {_format_opt_result(result, well_a, well_b)}",
+                                   wells_the_wrong_way_round(result, well_a)))))
     # Validation popup: show fraction-on(A), fraction-on(B), and |Δ| as
     # functions of the scanned threshold, with the chosen threshold marked.
     # Lets the user eyeball whether argmax landed where they'd expect, vs.

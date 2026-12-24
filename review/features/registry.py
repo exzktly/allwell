@@ -1364,6 +1364,10 @@ def _features() -> list[FeatureDescriptor]:
                                                                         "set_nanowell_anchor"),
                       "agent.save_nanowell_settings": lambda: _import_attr("review.features.nanowell._agent_save",
                                                                            "save_nanowell_settings"),
+                      "agent.nanowell_quality": lambda: _import_attr("review.features.nanowell._agent_check", "nanowell_quality"),
+                      "agent.nanowell_places": lambda: _import_attr("review.features.nanowell._agent_check", "nanowell_places"),
+                      "agent.nanowells_same_as_page": lambda: _import_attr("review.features.nanowell._agent_check",
+                                                                           "nanowells_same_as_page"),
                       "agent.nanowell_batch": lambda: _import_attr("review.features.nanowell._agent_batch", "nanowell_batch"),
                       "agent.nanowell_settings": lambda: _import_attr("review.features.nanowell._agent_settings", "nanowell_settings"),
                       "nanowell.test_design": lambda: _import_attr("review.features.nanowell.rare_reach_compute", "design"),
@@ -1485,6 +1489,8 @@ def _features() -> list[FeatureDescriptor]:
         # What an AI agent asks of the open dataset (``allwell_agent.py``): no rail entry and no page, only services.
         FeatureDescriptor(name="Agent", states=(StateSpec("agent", _state_agent),), services={
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
+            "agent.groups_to_compare": lambda: _import_attr("review.features.agent.same_as_page", "groups_to_compare"),
+            "agent.same_as_page": lambda: _import_attr("review.features.agent.same_as_page", "same_as_page"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
             "agent.draw_multivariate": lambda: _import_attr("review.features.agent.draw_multivariate", "draw_multivariate"),
             "agent.draw_spatial": lambda: _import_attr("review.features.agent.draw_spatial", "draw_spatial"),

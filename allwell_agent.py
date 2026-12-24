@@ -115,8 +115,9 @@ def _tell_windows() -> None:
         set_handle(which & 0xFFFFFFFF, msvcrt.get_osfhandle(descriptor))
 
 
-def use_own_state_folder() -> None:
-    """Keep this process's logs, settings and caches in a folder of its own, starting from the person's settings."""
+def use_own_state_folder(own: Path | None = None) -> None:
+    """Keep this process's logs, settings and caches in a folder of its own (*own*, else the worker's inside the app's),
+    starting from the person's settings."""
     import shutil
 
     from agent.persons_files import APP_FOLDER_ENV
@@ -132,7 +133,7 @@ def use_own_state_folder() -> None:
     shared = gui_state_dir()
     # ... and the person's own queue and recipes, which are told of and never written.
     os.environ[APP_FOLDER_ENV] = str(shared)
-    own = shared / STATE_SUBDIR
+    own = own or shared / STATE_SUBDIR
     own.mkdir(parents=True, exist_ok=True)
     if (shared / SETTINGS_NAME).is_file():
         with swallow("copying the app's settings for the agent worker"):

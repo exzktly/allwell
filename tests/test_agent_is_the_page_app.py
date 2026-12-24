@@ -11,17 +11,17 @@ Slow lane: one app for the plots and the tests, one for the nanowells.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from contextlib import contextmanager
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")
 
 from agent.protocol import (  # noqa: E402
     CompareGroups, DrawNanowells, DrawPlot, Group, NanowellTest, NanowellView, OpenDataset, Refused, jsonable)
+from review.features.agent.same_as_page import differ, go_to, on, pairs_of, seen_at, tested  # noqa: E402
+from review.features.nanowell._agent_check import (  # noqa: E402
+    apart, as_an_answer_says, of_extremes, of_view, open_as, until_idle, without_what_only_one_can_say)
 from tests.fixtures.compare_dataset import CTRL, DRUG, MID  # noqa: E402
 from tests.fixtures.rules_dataset import DONOR, build_rules_dataset  # noqa: E402
 
@@ -35,86 +35,6 @@ DOSE = {"A03": "low", "A01": "high", "A02": "high", "B02": "low", "B01": "high",
         "C03": "low"}
 #: Every combination with a dose, and some of them twice, so that a two-way ANOVA has something to test against.
 OF = {**DONOR, "C01": "x", "C02": "y", "C03": "z", "C04": "x"}
-
-
-# ── what is on a figure ──────────────────────────────────────────────────────
-def on(fig) -> list:
-    """Every mark and word of *fig* as it is seen, and the axes they are on; not where on the paper an axes lies, which the size
-    decides. A hidden page is not painted by itself, and labels are thinned and marks colored as a figure is."""
-    from matplotlib.collections import Collection, QuadMesh
-    from matplotlib.colors import to_hex
-    from matplotlib.image import AxesImage
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
-    from matplotlib.text import Text
-
-    def hexes(colours) -> list:
-        return [to_hex(c, keep_alpha=True) for c in np.atleast_2d(colours)] if len(colours) else []
-
-    def of(artist):
-        if not artist.get_visible():
-            return None
-        if isinstance(artist, Line2D):
-            return "line", _nums(artist.get_xydata()), to_hex(artist.get_color()), artist.get_marker()
-        if isinstance(artist, Text):
-            return ("text", " ".join(artist.get_text().split())) if artist.get_text().strip() else None
-        if isinstance(artist, Patch):
-            return ("patch", _nums(artist.get_path().vertices), to_hex(artist.get_facecolor(), keep_alpha=True),
-                    None if artist.axes is None else _nums(_data_box(artist)))
-        if isinstance(artist, AxesImage):
-            return "image", _nums(artist.get_array()), _nums(artist.get_extent()), _nums(artist.get_clim())
-        if isinstance(artist, Collection):
-            grid = _nums(artist.get_array()) if isinstance(artist, QuadMesh) else None
-            return ("collection", _nums(artist.get_offsets()), [_nums(p.vertices) for p in artist.get_paths()][:50],
-                    hexes(artist.get_facecolor()), grid)
-        return None
-
-    for _until_it_settles in range(6):
-        fig.canvas.draw()
-    out = [found for a in fig.texts if (found := of(a))]
-    for ax in fig.axes:
-        marks = [found for a in (*ax.get_children(), *(ax.get_legend().get_texts() if ax.get_legend() else ()))
-                 if (found := of(a))]
-        out.append((*(" ".join(label.split()) for label in (ax.get_xlabel(), ax.get_ylabel())), _nums(ax.get_xlim()), _nums(ax.get_ylim()), ax.get_yscale(),
-                    [t.get_text() for t in ax.get_xticklabels()], marks))
-    return out
-
-
-def _data_box(patch):
-    corners = patch.get_patch_transform().transform(patch.get_path().vertices)
-    return np.concatenate([corners.min(axis=0), corners.max(axis=0)])
-
-
-def _nums(values):
-    """To six digits, a mark of no value being ``None``."""
-    array = np.ma.filled(np.ma.asarray(values, dtype=float), np.nan)
-    return [None if np.isnan(v) else float(f"{v:.6g}") for v in array.ravel()]
-
-
-def differ(agent: list, page: list) -> str:
-    """Where the two first differ, or ``""``."""
-    def walk(a, b, at):
-        if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b):
-            return next((said for i, (x, y) in enumerate(zip(a, b)) if (said := walk(x, y, [*at, i]))), "")
-        return "" if a == b else f"at {at}: the agent has {str(a)[:400]}, the page {str(b)[:400]}"
-    return walk(agent, page, [])
-
-
-@contextmanager
-def seen_at(module, name: str, look: Callable):
-    """What *look* finds each time *module*'s *name* has run, with its arguments and its result."""
-    real, found = getattr(module, name), []
-
-    def spied(*args, **kwargs):
-        got = real(*args, **kwargs)
-        found.append(look(got, *args, **kwargs))
-        return got
-
-    setattr(module, name, spied)
-    try:
-        yield found
-    finally:
-        setattr(module, name, real)
 
 
 # ── the plots ────────────────────────────────────────────────────────────────
@@ -145,14 +65,6 @@ def _open(worker, folder: Path):
     return worker.app._ctx
 
 
-def _go_to(ctx, page: str) -> None:
-    from review.core.headless_session import settle
-    from review.persistence import view_state
-
-    view_state._activate_tab(ctx, page)
-    settle(ctx)
-
-
 def _with_a_view(worker, folder: Path) -> Path:
     """*folder* with a view saved in it that has something other than the app's own in every page's settings."""
     from review.core import channel_state_controller as csc
@@ -161,7 +73,7 @@ def _with_a_view(worker, folder: Path) -> Path:
 
     ctx = _open(worker, folder)
     for kind in (*ctx.features.sub_leaves("Plotting"), "Statistics"):
-        _go_to(ctx, kind)
+        go_to(ctx, kind)
     csc.set_active_channel(ctx, "mcherry")
     plot = ctx.state.plot
     plot.use_fov_replicates, plot.use_sem, plot.fc_vs_t0_on, plot.focus_timepoint = True, False, True, 48.0
@@ -199,7 +111,7 @@ def _plots(worker, folder: Path) -> dict[str, tuple]:
 
     asked = {kind: ask(kind) for kind in kinds}
     for kind in kinds:
-        _go_to(ctx, kind)
+        go_to(ctx, kind)
         shown = READERS[kind](ctx)
         pages[kind] = jsonable(shown.values), on(draw._card(ctx, kind).figure), shown.empty or draw._nothing_shown(ctx, kind)
     # Again, with every page visited: nothing of a page or of a request before it is in the answer.
@@ -267,7 +179,7 @@ def _tests(worker, ctx) -> dict[str, list]:
     """Each test of the page by *Run test*, held against ``compare_groups``: ``{test and channel: its numbers}``."""
     from review.features.stats import controller
 
-    _go_to(ctx, "Statistics")
+    go_to(ctx, "Statistics")
     out = {}
     for channel in ("gfp", RATIO):
         for spec in controller.TESTS:
@@ -276,9 +188,6 @@ def _tests(worker, ctx) -> dict[str, list]:
 
 
 def _tested(worker, ctx, controller, spec: dict, channel: str) -> list:
-    from review.domain.batch_models import BarGroup
-    from review.features.agent import _other_tests
-
     of_wells = {"zeta": ["A03"], "alpha": ["B02"]} if spec["kind"] == "ks" else GROUPS
     settings, page = {}, {}
     for need in spec["needs"]:
@@ -290,24 +199,10 @@ def _tested(worker, ctx, controller, spec: dict, channel: str) -> list:
     unit = "field" if ctx.state.plot.use_fov_replicates else "well"
     asked = CompareGroups(groups=[Group(n, w) for n, w in of_wells.items()], channel=channel, timepoint_h=24.0, test=spec["label"],
                           replicate_unit=unit, settings=settings)
-    with seen_at(_other_tests, "_run", lambda got, *_a, **_k: got) as agents:
-        got = worker.ask("agent.compare_groups", asked)
-    with seen_at(controller, "other_test", lambda got, *_a, **_k: got) as pages:
-        stats = ctx.state.feature_slice("stats")
-        stats.set_groups([BarGroup(n, solo_wells=list(w)) for n, w in of_wells.items()])
-        controller.stats_update_tp_menu(ctx)
-        stats.timepoint, stats.test, stats.statistic = "24", spec["label"], "Mean (above threshold)"
-        stats.channel = next(o for o in controller.channel_options(ctx)
-                             if ctx.state.channel.label_to_channel_key.get(o, o).lower() == channel)
-        for name, value in page.items():
-            setattr(stats, name, value)
-        stats.runs.clear()
-        ctx.widgets.get("_stats_run_btn").click()
-    report = ctx.widgets.get("_stats_result_text").toPlainText()
+    got, agents, pages, report = tested(ctx, worker.ask, asked, of_wells, page)
     if spec["kind"] in ("pairwise", "ks"):
         assert not pages + agents
-        mine = [(r["a"], r["b"], r["p"], r["p_adjusted"]) for r in got["comparisons"]]
-        theirs = [(r["a"], r["b"], r["p"], r["p_adj"] if r["p_adj_applied"] else None) for r in stats.latest_run()]
+        mine, theirs = pairs_of(ctx, got)
         assert mine == theirs and mine, spec["label"]
         assert all(r["in_words"].split("   ")[0] in report for r in got["comparisons"]), report
         return mine
@@ -324,27 +219,6 @@ NO_REQUEST = {
     "identity": "the identity check's own pictures, which no request draws yet",
 }
 NAMED = {"Drug": ["B03", "B01", "B02"], "Untreated": ["A03", "A01", "A02", "A04"], "Weak": ["C02", "C01"]}
-
-
-def said_by(model) -> object:
-    """What *model*, a result the page draws from, holds: every field, table and number in it."""
-    import dataclasses
-
-    import pandas as pd
-
-    if dataclasses.is_dataclass(model) and not isinstance(model, type):
-        return {f.name: said_by(getattr(model, f.name)) for f in dataclasses.fields(model)}
-    if isinstance(model, pd.DataFrame):
-        return {str(c): said_by(model[c].tolist()) for c in model}
-    if isinstance(model, np.ndarray):
-        return said_by(model.tolist())
-    if isinstance(model, dict):
-        return {str(k): said_by(v) for k, v in model.items()}
-    if isinstance(model, (list, tuple, set, frozenset)):
-        return [said_by(v) for v in (sorted(model) if isinstance(model, (set, frozenset)) else model)]
-    if isinstance(model, (float, np.floating)):
-        return None if np.isnan(model) else float(f"{model:.9g}")
-    return model.item() if isinstance(model, np.generic) else model if isinstance(model, (int, str, bool, type(None))) else type(model).__name__
 
 
 def _nanowells_plate(folder: Path, saved: dict | None) -> Path:
@@ -372,41 +246,10 @@ SAVED = {"nanowell": {
     "layers": {"values": False, "addresses": False}}}
 
 
-def _nanowell_page(ctx, view: str, **settings) -> None:
-    """The page as a person has it who chose *view* and gave *settings* there."""
-    from review.core.headless_session import settle
-    from review.features.nanowell import controls
-
-    _go_to(ctx, "Nanowells")
-    bar = ctx.widgets.get("_nw_view_bar")
-    bar.setCurrentIndex([key for key, _label in controls.VIEWS].index(view))
-    store = controls.NanowellStore(ctx)
-    paths = {s.id: s.bind for s in controls.SPECS}
-    _until_idle(ctx, True)
-    for name, value in settings.items():
-        store.write(paths[name], value)
-    settle(ctx)
-    _until_idle(ctx, True)
-
-
-def _until_idle(ctx, drawn) -> None:
-    """Until the page has read and computed all it has to, and something is in *drawn*."""
-    import time
-
-    from PySide6.QtWidgets import QApplication
-
-    st, until = ctx.state.feature_slice("nanowell"), time.monotonic() + 60
-    while st.metrics is None or st.computing or st.fetching or not drawn:
-        assert time.monotonic() < until, (st.load_error, st.computing, st.fetching)
-        QApplication.processEvents()
-        time.sleep(0.01)
-
-
 def _nanowells(worker, folder: Path) -> dict:
     """Each view and each test, asked for and then on the page: ``{what: what the page's own drawing made of it}``."""
     from review.features.nanowell import controller as nwc
     from review.features.nanowell import controls
-    from review.features.nanowell._rare_controller import NOT_APPLIED
     from review.features.nanowell.statistics_compute import TESTS
 
     assert {key for key, _label in controls.VIEWS} == {"distribution", "statistics", "array", "extremes", *NO_REQUEST}
@@ -419,14 +262,6 @@ def _nanowells(worker, folder: Path) -> dict:
                 test=test["key"], compare=compare, control=ONE_WELL if compare == "wells" else None)
     ctx = _open(worker, folder)
     out = {}
-
-    def of_view(got, *_args, layers=None, **_more):
-        # Of an array, what it shows and its layers: how much of the plate is in view follows the shape of the figure.
-        return said_by(got[1] if layers is None else (got[1].scene, got[1].label, got[1].look_only, layers))
-
-    def of_extremes(got, *_args, **_more):
-        return said_by(got)
-
     with seen_at(nwc, "draw_view", of_view) as drawn, seen_at(nwc, "compose_extremes", of_extremes) as extremes:
         for what, (service, params) in asked.items():
             made = extremes if what == ("extremes",) else drawn
@@ -439,27 +274,14 @@ def _nanowells(worker, folder: Path) -> dict:
         for what in sorted(asked, key=lambda what: what[-1] == "nanowells"):       # last, since they change the page's control
             made = extremes if what == ("extremes",) else drawn
             chosen = {"stats_test": what[1], "stats_unit": what[2]} if len(what) > 1 else {}
-            _nanowell_page(ctx, what[0], **chosen, **({"control": ONE_WELL} if what[-1] == "nanowells" else {}))
+            open_as(ctx, what[0], **chosen, **({"control": ONE_WELL} if what[-1] == "nanowells" else {}))
             made.clear()
             nwc._redraw(ctx)
-            _until_idle(ctx, made)
-            page = made[-1]
-            # The page names its button for bringing a well back, which an answer has no use for.
-            words = json.dumps(page).replace("Excluded on this page: B01 (restore from Excluded on the band).",
-                                             "Excluded, as saved on the Nanowells page: B01.")
-            page = json.loads(words)
-            # An answer says of a setting that a test does not use it, which the page says in Details.
-            out[what] = json.loads(json.dumps(out[what]).replace(f"{NOT_APPLIED} ", ""))
-            assert page == out[what], (what, _apart(out[what], page))
+            until_idle(ctx, made)
+            page = as_an_answer_says(made[-1])
+            out[what] = without_what_only_one_can_say(out[what])
+            assert page == out[what], (what, apart(out[what], page))
     return out
-
-
-def _apart(a, b, at="") -> str:
-    if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
-        return next((said for k in a if (said := _apart(a[k], b[k], f"{at}.{k}"))), "")
-    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        return next((said for i, (x, y) in enumerate(zip(a, b)) if (said := _apart(x, y, f"{at}[{i}]"))), "")
-    return "" if a == b else f"{at}: the agent's {str(a)[:300]}, the page's {str(b)[:300]}"
 
 
 def test_every_nanowell_view_and_test_is_the_pages(worker, tmp_path):

@@ -118,8 +118,13 @@ def check_names(params: DrawPlot, offered: Offered) -> list[float] | None:
         raise Refused("This dataset has no timepoints, so there is nothing to draw.", [])
     if not params.timepoints_h:
         return None
+    return named_timepoints(params.timepoints_h, offered)
+
+
+def named_timepoints(given: list[float], offered: Offered) -> list[float]:
+    """*given* as the dataset spells them, in order."""
     chosen = []
-    for asked in params.timepoints_h:
+    for asked in given:
         hit = next((t for t in offered.timepoints if tp_close(t, asked)), None)
         if hit is None:
             if why := offered.known_hour(asked):

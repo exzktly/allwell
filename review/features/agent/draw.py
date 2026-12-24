@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
+from typing import NoReturn
 
 from agent.protocol import DrawPlot, Refused, jsonable
 from domain.selections_format import make_selection
@@ -178,7 +179,7 @@ def _put(ctx, plan: _Plan) -> None:
     if params.replicate_unit is not None:
         plot.use_fov_replicates = params.replicate_unit == "field"
     if plan.groups:
-        _put_groups(ctx, plan.groups)
+        put_groups(ctx, plan.groups)
     if plan.timepoints and KINDS[kind].one_timepoint:
         plot.focus_timepoint = plan.timepoints[0]
     if refresh := {"Bar Plots": _bar_timepoints, "Distribution": _dist_timepoints}.get(kind):
@@ -190,7 +191,7 @@ def _put(ctx, plan: _Plan) -> None:
         write(ctx, _tab_block(plan, read(ctx)))
 
 
-def _put_groups(ctx, groups: list[tuple[str, list[str]]]) -> None:
+def put_groups(ctx, groups: list[tuple[str, list[str]]]) -> None:
     """Show *groups* and no other. One the dataset has, by name and wells, is that one, with its color; the dataset's others are
     hidden, as on the Groups list, so a control among them still is one."""
     sel, plot = ctx.state.selection, ctx.state.plot
@@ -221,7 +222,20 @@ def _need_a_member(ctx, kind: str) -> None:
     if any(w in there for rs in plot_replicate_sets(ctx) for w in rs.wells) or any(
             w in there for w in {*sel.selected_wells, *sel.active_solo_wells}):
         return
+    _no_member(ctx, kind)
+
+
+def _no_member(ctx, kind: str) -> NoReturn:
     raise Refused(f"{_placeholder(ctx, kind) or 'Nothing is selected.'} The dataset has no group or selected well; name groups.")
+
+
+def groups_of(ctx, given: list, kind: str) -> list[tuple[str, list[str]]]:
+    """The groups asked for, or with none asked for the ones the app plots: its groups, else one for each lit well."""
+    if given:
+        return [(g.name, list(g.wells)) for g in given]
+    there = ctx.state.dataset.well_paths or {}
+    shown = [(rs.name, wells) for rs in plot_replicate_sets(ctx) if (wells := [w for w in rs.wells if w in there])]
+    return shown or [(w, [w]) for w in sorted(ctx.state.selection.selected_wells) if w in there] or _no_member(ctx, kind)
 
 
 def channels_shown(ctx, kind: str) -> list[str]:

@@ -35,6 +35,7 @@ from typing import Any
 
 from review.core import statistics_specs
 from review.domain.column_histogram import BINS_MAX, BINS_MIN
+from review.features.export._text_checks import limit_problem
 from review.features.batch_export.state import AXES, FORMATS, VIEWS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
@@ -297,6 +298,11 @@ def _series_options(s: PanelStore) -> list[Option]:
 NO_SERIES = "None"
 _FREE_TIP = "Leave blank to leave this plateau free."
 
+
+def _plateau_problem(text: str) -> str:
+    return limit_problem(text) and "a plateau is a number, or empty for a free one."
+
+
 #: The Response mode's variable, series and fit rows (``state.ResponseOptions``).
 RESPONSE_SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="x_var", kind=k.CHOICE, label="X variable", place=k.card("Plot"), bind="response.x_var",
@@ -316,9 +322,9 @@ RESPONSE_SPECS: tuple[ControlSpec, ...] = (
                         "response, and it should be the user who makes it.\nA curve that cannot be fitted draws no "
                         "line and says why, on the figure and in the CSV."),
     ControlSpec(id="fit_top", kind=k.TEXT, label="Top", place=k.card("Plot", "fit"), bind="response.top",
-                placeholder="free", registry="_fit_top_edit", tooltip=_FREE_TIP),
+                placeholder="free", extra={"problem": _plateau_problem}, registry="_fit_top_edit", tooltip=_FREE_TIP),
     ControlSpec(id="fit_bottom", kind=k.TEXT, label="Bottom", place=k.card("Plot", "fit"), bind="response.bottom",
-                placeholder="free", registry="_fit_bottom_edit", tooltip=_FREE_TIP),
+                placeholder="free", extra={"problem": _plateau_problem}, registry="_fit_bottom_edit", tooltip=_FREE_TIP),
 )
 
 
@@ -508,7 +514,7 @@ def axes_row_specs(key: str, *, label: str, ticked: bool, scale_labels: tuple[st
         specs.append(ControlSpec(
             id=f"axes_{key}_{field_}", kind=k.TEXT, label=f"{label} {name}", place=place,
             bind=f"axes.{key}.{field_}", placeholder=name, max_width=limit_width, disabled=off,
-            tooltip=_LIMIT_TIP, registry=f"_axes_{key}_{field_}",
+            tooltip=_LIMIT_TIP, registry=f"_axes_{key}_{field_}", extra={"problem": limit_problem},
             label_hidden="a field in the Axes table, named by its column heading and its placeholder"))
     if scale_labels:
         specs.append(ControlSpec(

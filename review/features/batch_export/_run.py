@@ -110,6 +110,17 @@ class RunOutcome:
     aborted: bool = False
 
 
+@dataclass
+class EndedRun:
+    """A run that is over, for a caller that has no progress line to read (``agent.batch_export``)."""
+
+    outcome: RunOutcome
+    #: What the run could not do beside its figures: a per-cell file not written, a slide or a record that is missing.
+    notes: list[str]
+    #: ``(export group, title, file name or "")`` of each figure drawn, in order. They are kept only if the run committed.
+    figures: list[tuple[str, str, str]]
+
+
 class _Bridge(QObject):
     """The queued signals a worker reaches the window through. Built on, and lives on, the GUI thread."""
 

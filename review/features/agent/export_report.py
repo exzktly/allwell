@@ -76,12 +76,17 @@ def _destination(given: str) -> Path:
         raise Refused(f"{path} is a folder. Give the PDF file's own name.")
     if not path.parent.is_dir():
         raise Refused(f"The folder {path.parent} does not exist. The report is written only into a folder that does.")
-    inputs = next((f for f in path.parents if f.name.lower() == "in" and (f.parent / "out").is_dir()), None)
-    if inputs is None and any(Path(name).suffix.lower() in _RAW_IMAGES for name in os.listdir(path.parent)):
-        inputs = path.parent
+    refuse_among_raw_images(path.parent)
+    return path
+
+
+def refuse_among_raw_images(folder: Path) -> None:
+    """Refuse to write in *folder*, which is there, when it or one it is in holds a microscope's images."""
+    inputs = next((f for f in (folder, *folder.parents) if f.name.lower() == "in" and (f.parent / "out").is_dir()), None)
+    if inputs is None and any(Path(name).suffix.lower() in _RAW_IMAGES for name in os.listdir(folder)):
+        inputs = folder
     if inputs is not None:
         raise Refused(f"{inputs} holds raw images, and nothing is written there. Choose another folder.")
-    return path
 
 
 def _what_is_there(ctx, dest: Path, replace: bool) -> dict | None:

@@ -56,6 +56,8 @@ _READ_BY = {
 _READ_FOR_WORDS = {
     ("time_axis", "nanowell/_agent_data.py"):
         "What an agent is told of a nanowell figure gives both hours of each timepoint; the figure prints the filename's.",
+    ("time_axis", "nanowell/_agent_batch.py"):
+        "The same, of a batch of nanowell figures.",
     ("time_axis", "nanowell/_agent_keep.py"):
         "The description saved with an agent's figure states the corrected hour beside the filename's; the figure itself "
         "prints the filename's hour, whatever Interval and Offset say.",

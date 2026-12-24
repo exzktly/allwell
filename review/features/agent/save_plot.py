@@ -40,28 +40,45 @@ def save_plot(ctx, params: SavePlot) -> dict:
     _need_a_gallery(ctx)
     # Before the replay, which takes seconds, and again when it is written.
     open_windows.refuse_if_open(ctx.state.dataset.data_dir)
-    was = _section(ctx)
     why_a_picture = _why_not_redrawn(ctx, figure)
     as_picture = bool(why_a_picture)
     store = _store(ctx)
-    store.ensure_loaded(ctx)
-    before = list(store.records)
-    said = _save_figure(ctx, tab=figure.tab, title=title, png_bytes=figure.png, svg_bytes=figure.svg,
-                        params={} if as_picture else figure.params, thresholds={} if as_picture else figure.thresholds,
-                        panel_only=as_picture, summary=figure.caption, saved_by=AGENT, persist=False, refresh=False)
-    if len(store.records) == len(before):
-        raise Refused(f"The figure could not be saved: {said}.")
-    record = store.records[-1]
-    try:
-        _write(ctx, was, [*(was or []), record.to_dict()])
-    except Refused:
-        store.records[:] = before
-        store._discard_files(ctx, record)
-        raise
+    (record,) = file_figures(ctx, [{
+        "tab": figure.tab, "title": title, "png_bytes": figure.png, "svg_bytes": figure.svg,
+        "params": {} if as_picture else figure.params, "thresholds": {} if as_picture else figure.thresholds,
+        "panel_only": as_picture, "summary": figure.caption}])
     return {"plot_id": record.id, "title": title, "kind": figure.tab, "description": figure.caption,
             "saved_as": "picture" if as_picture else "plot", "saved_as_picture_because": why_a_picture,
             "files": [str(p) for p in (store.image_path(ctx, record), store.vector_path(ctx, record)) if p is not None],
             "note": open_windows.SAVED}
+
+
+def file_figures(ctx, figures: list[dict]) -> list:
+    """The records of *figures* (the arguments of ``save_figure_to_gallery``), filed as an agent's: all of them, or none."""
+    was, store = _section(ctx), _store(ctx)
+    store.ensure_loaded(ctx)
+    before = list(store.records)
+    try:
+        for figure in figures:
+            held = len(store.records)
+            said = _save_figure(ctx, **figure, saved_by=AGENT, persist=False, refresh=False)
+            if len(store.records) == held:
+                raise Refused(f"The figure could not be saved: {said}.")
+        new = store.records[len(before):]
+        _write(ctx, was, [*(was or []), *(record.to_dict() for record in new)])
+    except Refused:
+        for record in store.records[len(before):]:
+            store._discard_files(ctx, record)
+        store.records[:] = before
+        raise
+    return new
+
+
+def need_a_place(ctx) -> None:
+    """Refuse, before any figure is drawn, what :func:`file_figures` would refuse after it."""
+    _need_a_gallery(ctx)
+    open_windows.refuse_if_open(ctx.state.dataset.data_dir)
+    _section(ctx)
 
 
 def remove_saved_plot(ctx, params: RemoveSavedPlot) -> dict:

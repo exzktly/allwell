@@ -30,6 +30,19 @@ _FIELDS = {"cell_sets": ("highlight", "missing_highlight")}
 _RUNTIME = (("scatter", "tp_selections"), ("scatter", "agg_tp_selections"), ("heatmap", "layouts"),
             ("view_state", "pending"), ("view_state", "absent_wells"), ("view_state", "absent_solo"))
 
+#: What a saved view can hold that changes a figure's numbers or which members it shows, in the words the app uses.
+_TAKEN_OFF = (
+    ("fold change vs control", lambda p: p.fc_vs_control_on),
+    ("fold change vs a timepoint", lambda p: p.fc_vs_t0_on),
+    ("group by variable", lambda p: p.group_by_variable),
+    ("color by variable", lambda p: p.colour_by_variable),
+    ("split by variable", lambda p: p.split_by_variable or p.sub_split_by_variable),
+    ("nanowells as observations", lambda p: p.observations != "cells"),
+    ("replicates drawn separately", lambda p: not p.bar_pool_replicates),
+    ("error-bar choice", lambda p: not p.use_sem or p.bar_err_kind != "sem" or p.bar_show_mode != "mean_spread"),
+)
+
+
 def _slices(ctx) -> dict[str, object]:
     found = {}
     for name in _SLICES:
@@ -117,14 +130,18 @@ def open_page(ctx, kind: str) -> None:
     view_state.apply_pending_tab_state(ctx, kind)
 
 
-def make_neutral(ctx) -> None:
-    """Take the saved view off the pages, which leaves each setting where All-Well starts it.
+def make_neutral(ctx) -> list[str]:
+    """Take the saved view off the pages, which leaves each setting where All-Well starts it; what was in force and is not any
+    more, by name.
 
     The dataset's own replicate unit is kept, and so are its gates and cutoffs, which are part of the data, and the
     correction of its hours, which says when its images were taken.
     """
-    channel = ctx.state.channel
-    restore_defaults(ctx.state.plot, keep=CORRECTION_FIELDS | {"use_fov_replicates", "held_for", "fc_dirty_scopes"})
+    channel, plot = ctx.state.channel, ctx.state.plot
+    taken = [label for label, is_on in _TAKEN_OFF if is_on(plot)]
+    if any(ctx.state.export_prefs.axis_prefs.values()):
+        taken.append("figure and axis settings")
+    restore_defaults(plot, keep=CORRECTION_FIELDS | {"use_fov_replicates", "held_for", "fc_dirty_scopes"})
     if channel.active_channel in channel.fluor_channels:
         set_active_metric(ctx, "mean_intensity")
     ctx.state.export_prefs.axis_prefs = {}
@@ -135,3 +152,4 @@ def make_neutral(ctx) -> None:
         if slice_ is not None:
             restore_defaults(slice_, keep=frozenset(kept))
     ctx.runtime.view_state.pending = {}
+    return taken

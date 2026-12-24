@@ -95,28 +95,6 @@ class Group(BaseModel):
 SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
 
 
-class CellRules(BaseModel):
-    """Which cells count and which are ON. What is left out stays as the dataset has it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
-                                                                '{"gfp": 40}. null: none.')
-    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
-    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
-    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
-    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
-    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
-    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
-    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
-                                                                          'list_settings("Quality filters") gives.')
-
-
-def rules(cells: CellRules | None) -> dict | None:
-    """As the worker reads them."""
-    return cells.model_dump() if cells else None
-
-
 class Gate(BaseModel):
     """A box on two measured values of a cell."""
 
@@ -131,6 +109,30 @@ class Gate(BaseModel):
     y_max: float
     x_property: str = Field("Mean Intensity", description="Which measure of the channel, as All-Well names it.")
     y_property: str = "Mean Intensity"
+
+
+class CellRules(BaseModel):
+    """Which cells count and which are ON. What is left out stays as the dataset has it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
+                                                                '{"gfp": 40}. null: none.')
+    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
+    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
+    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
+    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
+    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
+    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
+    gates_to_draw: list[Gate] = Field([], description="Gates for this request alone. Name each in gates_to_count or "
+                                                      "gates_to_be_on too.")
+    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
+                                                                          'list_settings("Quality filters") gives.')
+
+
+def rules(cells: CellRules | None) -> dict | None:
+    """As the worker reads them."""
+    return cells.model_dump() if cells else None
 
 
 class GateChange(BaseModel):

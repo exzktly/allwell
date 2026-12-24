@@ -153,6 +153,7 @@ def test_a_cutoff_at_the_starting_value_is_the_datasets_once_it_is_saved(opened,
     save(again, cells={"on_cutoffs": {"mcherry": 33}})
     assert info(plate)["cell_gating"]["thresh_frac_on"] == {channel: start, "mcherry": 33}
     save(again, cells={"on_cutoffs": {channel: None}})
+    assert again.state.cell_gating.own_cutoffs == set()
     assert info(plate)["cell_gating"]["thresh_frac_on"] == {"mcherry": 33} and own_cutoff(again, channel) is None
 
 
@@ -270,6 +271,8 @@ def test_a_gate_is_removed_and_with_the_last_one_a_layer_uses_the_layer(opened, 
     ({"change_gates": [{"name": "Own", "x_min": 90}]}, "x_min of gate 'Own' (90) has to be below its x_max (80)."),
     ({"remove_gates": ["Nope"]}, "Unknown gate 'Nope'. Available: Own."),
     ({"remove_gates": ["Own"], "change_gates": [{"name": "Own", "x_min": 1}]}, "'Own' is changed in two ways"),
+    ({"cells": {"gates_to_draw": [GATE], "gates_to_count": ["Bright"]}},
+     "gates_to_draw holds gates for one figure or test. Give a gate to save in add_gates."),
     ({}, "Nothing was asked for: give cells the rules to save"),
     ({"cells": {}}, "Nothing was asked for: give cells the rules to save"),
 ])

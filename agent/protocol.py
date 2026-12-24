@@ -95,27 +95,6 @@ class InspectInput:
 
 
 @dataclass(frozen=True)
-class CellRules:
-    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
-
-    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
-    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
-    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
-    that count, ``[]`` all of them. ``quality`` is ``{name: value}`` for the quality filters, by the names
-    ``list_settings`` gives for them.
-    """
-
-    on_cutoffs: dict = field(default_factory=dict)
-    spot_cutoffs: dict = field(default_factory=dict)
-    spot_cutoffs_3d: dict = field(default_factory=dict)
-    inclusion_floors: dict = field(default_factory=dict)
-    gates_to_count: list[str] | None = None
-    gates_to_be_on: list[str] | None = None
-    fields: list[str] | None = None
-    quality: dict = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class Gate:
     """A gate drawn on two measured values of a cell: a box, its edges inside."""
 
@@ -128,6 +107,29 @@ class Gate:
     y_max: float
     x_property: str = "Mean Intensity"
     y_property: str = "Mean Intensity"
+
+
+@dataclass(frozen=True)
+class CellRules:
+    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
+
+    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
+    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    that count, ``[]`` all of them. ``gates_to_draw`` are gates for this request alone, each of which one of the two lists above
+    has to name. ``quality`` is ``{name: value}`` for the quality filters, by the names
+    ``list_settings`` gives for them.
+    """
+
+    on_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs_3d: dict = field(default_factory=dict)
+    inclusion_floors: dict = field(default_factory=dict)
+    gates_to_count: list[str] | None = None
+    gates_to_be_on: list[str] | None = None
+    fields: list[str] | None = None
+    gates_to_draw: list[Gate] = field(default_factory=list)
+    quality: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

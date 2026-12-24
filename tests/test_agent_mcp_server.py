@@ -170,6 +170,8 @@ def test_only_what_the_worker_answers_is_offered(tmp_path):
 
 CELLS = {"on_cutoffs": {"rfp": 40.0}, "spot_cutoffs": {"rfp": None}, "spot_cutoffs_3d": {"rfp": 3.0},
          "inclusion_floors": {"gfp": 5.5}, "gates_to_count": [], "gates_to_be_on": ["Both"], "fields": ["3"],
+         "gates_to_draw": [{"name": "Mine", "x": "gfp", "y": "rfp", "x_min": 1.5, "x_max": 2.5, "y_min": 3.5, "y_max": 4.5,
+                            "x_property": "Max Intensity", "y_property": "Mean Intensity"}],
          "quality": {"qc_enabled": True, "qc_min_area": 80.5, "size_class_1_label": "T", "qc_max_area": None}}
 
 

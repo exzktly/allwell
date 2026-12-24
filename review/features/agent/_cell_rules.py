@@ -14,7 +14,7 @@ import copy
 import math
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 
 from agent.protocol import CellRules, Refused, need
 from review.core.lazy import lazy, lazy_names
@@ -25,6 +25,7 @@ from review.domain.gating_state import (
 from review.domain.viewer_state import resolve_pipeline_info_path
 
 from ._cutoffs import own_cutoff
+from ._drawn_gates import in_words, made, name_of
 from ._quality_page import put as put_quality
 from ._quality_page import spoken
 
@@ -121,6 +122,8 @@ def put(ctx, rules: CellRules, channels: list[str], *, to_keep: bool = False) ->
     """Write *rules* on the app's state. *to_keep*: as a change of the dataset, which the caller saves."""
     gating = ctx.state.cell_gating
     out = Asked(saved=_has_any(ctx), to_keep=to_keep)
+    if rules.gates_to_draw:
+        _draw_gates(ctx, out, rules)
     gates = [str(g.get("name") or "") for g in gating.scatter_gates]
     _put_gates(gating, out, rules.gates_to_count, gates, "gates_to_count", "use_scatter_gates", "gating_choices", "counts")
     _put_gates(gating, out, rules.gates_to_be_on, gates, "gates_to_be_on", "use_scatter_thresh", "thresh_choices", "is ON")
@@ -144,6 +147,28 @@ def put(ctx, rules: CellRules, channels: list[str], *, to_keep: bool = False) ->
             _need_of_the_request(ctx, name, channel, channels)
             _put_cutoff(ctx, out, name, bank, channel, _number(name, channel, value))
     return out
+
+
+def _draw_gates(ctx, out: Asked, rules: CellRules) -> None:
+    """Draw the gates of this request beside the dataset's, where they are gone again when it ends."""
+    if out.to_keep:
+        raise Refused("gates_to_draw holds gates for one figure or test. Give a gate to save in add_gates.")
+    gating, used = ctx.state.cell_gating, {*(rules.gates_to_count or ()), *(rules.gates_to_be_on or ())}
+    there = [name_of(g) for g in gating.scatter_gates]
+    for choices in ("gating_choices", "thresh_choices"):
+        # None is every gate there is, which one drawn for this request is not to join unnamed.
+        if getattr(gating, choices) is None:
+            setattr(gating, choices, set(there))
+    for new, gate in zip(rules.gates_to_draw, made(ctx, rules.gates_to_draw), strict=True):
+        name = gate["name"]
+        if name in there:
+            raise Refused(f"This dataset has a gate called {name!r} already, drawn and saved. Give the gate of this request another name.")
+        if name not in used:
+            raise Refused(f"Gate {name!r} would change nothing: name it in gates_to_count, or in gates_to_be_on.")
+        gating.scatter_gates.append(gate)
+        out.changes.append({
+            "rule": "gates_to_draw", "value": {**asdict(new), "name": name}, "saved": None,
+            "in_words": f"Gate {name!r} was drawn for this request alone and is not saved: a cell is inside it when {in_words(gate)}."})
 
 
 def _has_any(ctx) -> bool:

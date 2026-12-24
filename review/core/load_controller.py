@@ -879,6 +879,10 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     refresh_dataset_button(app)
     progress.phase("Restoring channels and gates")
     recalculate_threshold(ctx)
+    # The Ratios table was filled with the ratios above, when the channel list was still the last dataset's: a row whose
+    # channel was not on it showed the first one instead, and Apply would have saved that.
+    if (ratio_panel := ctx.widgets.get_or_none("_ratio_panel")) is not None:
+        ratio_panel.refresh_from_app()
     # Cell Gating's CDFs and optimizer lists are left owed: every call the load
     # made rebuilt the tab's controls without reading, and the reading is done
     # when the Cell Gating tab is shown (``home.controller.pay_cell_gating_if_shown``)

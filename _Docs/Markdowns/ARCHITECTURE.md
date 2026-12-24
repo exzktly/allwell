@@ -5506,7 +5506,8 @@ left out of a ratio's value; only such a ratio is changed or removed, and a `res
 person applies the page, `marks_kept` leaves the mark on a ratio that is as it was and drops it from one they renamed or redefined, which is
 theirs from then on. Neither the page nor the request renames anything else, so a cutoff saved for a ratio's old name stays under that name
 and is listed in `still_named_elsewhere`. The answer has, for each new or changed ratio, how many of the counted cells have no value
-(`resolve_value_series` over every well) and its ON cutoff. `tests/test_agent_save_ratios.py` counts from the CSVs and shows the result in the page's panel;
+(`resolve_value_series` over every well) and its ON cutoff. The page's channel lists are `fluor_channels`, which a load settles after it has
+read the ratios, so `load_controller` fills the table again at that point. `tests/test_agent_save_ratios.py` counts from the CSVs and shows the result in the page's panel;
 `tests/test_agent_save_ratios_app.py` (slow lane) goes through the worker and then the real app.
 
 **`agent.suggest_cutoff`** (`suggest_cutoff.py`) saves nothing. It runs the optimizer of Cell Gating (`optimize_compute.scan`) on the two

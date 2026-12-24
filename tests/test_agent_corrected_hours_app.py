@@ -102,7 +102,7 @@ def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp
         _ask(ctx, "compare_groups", CompareGroups(timepoint_h=194.0, **compare))
     with pytest.raises(Refused, match="Unknown timepoint 96"):
         _ask(ctx, "draw_plot", _request("Bar Plots", timepoints_h=[96.0]))
-    tested = _ask(ctx, "compare_groups", CompareGroups(timepoint_h=24.0, **compare))
+    tested = _ask(ctx, "compare_groups", CompareGroups(timepoint_h=24.0, statistic="mean_all", **compare))
     assert (tested["timepoint_h"], tested["time_correction"]["timepoints"]) == (24.0, [{"timepoint_h": 24.0, "corrected_h": 98.0}])
 
     # A request may replace the correction for its own figure, and the dataset keeps its own.

@@ -392,7 +392,7 @@ def _refusals(ctx, ask, monkeypatch, before):
 
     # Long answers are cut, and the cut is counted.
     monkeypatch.setattr(draw, "MAX_ROWS", 2)
-    cut = ask("Bar Plots", groups=GROUPS)["drawn"]
+    cut = ask("Bar Plots", groups=GROUPS, timepoints_h=[0.0, 24.0, 48.0])["drawn"]
     assert len(cut["values"]) == 2 and cut["values_cut"] == 4
     monkeypatch.undo()
 

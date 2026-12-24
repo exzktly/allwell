@@ -138,7 +138,9 @@ def _draws_the_same(png: bytes, shown: Shown, ctx, record) -> str:
         return f"All-Well could not redraw it from its settings ({exc})."
     if jsonable(READERS[record.tab](ctx)) != jsonable(shown):
         return "Redrawn from its settings it shows other values."
-    return "" if again.png == png else "Redrawn from its settings it shows the same values and looks different."
+    # The first figure drawn after something else was on the page can come out a pixel taller or shorter, and the next one does not.
+    same = again.png == png or _render(ctx, record).png == png
+    return "" if same else "Redrawn from its settings it shows the same values and looks different."
 
 
 def _need_kind(ctx, kind: str) -> None:

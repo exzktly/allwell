@@ -77,7 +77,8 @@ def _close(got, want, what):
 
 
 def _drawn(ctx, kind, **params) -> dict:
-    said = ctx.features.query("agent.draw_plot", ctx, DrawPlot(kind=kind, channel="mcherry", groups=GROUPS, **params))
+    said = ctx.features.query("agent.draw_plot", ctx, DrawPlot(
+        kind=kind, channel="mcherry", groups=GROUPS, timepoints_h=list(TPS), **params))
     return {(r["group"], r["timepoint_h"]): r for r in said["drawn"]["values"]}
 
 
@@ -215,7 +216,7 @@ def test_with_nothing_asked_the_figures_are_the_pages_own(gated, tmp_path):
     assert (said["saved_view_in_force"], said["saved_view_not_in_a_batch"]) == ([], ["replicates drawn separately"])
     counted = said["cells_counted"]["gfp"]
     assert (counted["on_cutoff"], counted["on_cutoff_is_the_starting_one"]) == (50.0, True)
-    assert counted["in_words"][-1] == "A cell is ON when its gfp is > 50, where All-Well starts: no ON cutoff is saved for gfp."
+    assert counted["in_words"][-1] == "This dataset has no ON cutoff saved for gfp, so the one All-Well starts it at, 50, is in force."
     rows = _table(f"{said['runs'][1]['folder']}/batch_both.csv")
     assert ctx.runtime.view_state.pending == {BAR: {"bar_width": 0.3}} and plot.bar_width == width
     ctx.runtime.view_state.pending = was[1]
@@ -351,13 +352,11 @@ def test_what_is_refused_is_refused_before_a_file_is_written(gated, tmp_path, mo
           settings={"cell_rows": True}, timepoints_h=[24.0])
     # As the Cell Gating page leaves it once it is built.
     ctx.state.cell_gating.thresh_frac_on["dapi"] = 0.0
-    # A share needs a cutoff that cuts: dapi starts at none, and one can be taken off for a request.
+    # A share needs a cutoff that cuts, and dapi starts at none.
     share = {"property_x": "Fraction above threshold", "property_y": "Fraction above threshold"}
     listed = ctx.features.query("agent.list_settings", ctx, ListSettings(kind=f"Batch Export: {POINTS}", channel="mcherry"))
     assert "property_x" in json.dumps(listed)
     assert "property_y cannot be 'Fraction above threshold': dapi has no ON cutoff" in _refused(ctx, out, [POINTS], channel_y="dapi", settings=share)
-    assert "property_y cannot be 'Fraction above threshold': gfp has no ON cutoff" in _refused(
-        ctx, out, [POINTS], channel_y="gfp", settings=share, cells=CellRules(on_cutoffs={"gfp": None}))
 
     assert ctx.state.cell_gating.thresh_frac_on["dapi"] == 0.0, "what the page wrote is there again"
 
@@ -554,21 +553,23 @@ def test_no_cutoff_is_an_empty_cell_and_not_a_share_of_one(gated, tmp_path):
     from review.features.agent import batch_export as asked
 
     ctx, _folder = gated
-    # Taken off for the request, the other channel staying at the cutoff All-Well starts it at.
-    said = _make(ctx, tmp_path / "o", [BAR, LINE], channels=["gfp"], settings={"property": "Mean Intensity"},
-                 cells=CellRules(on_cutoffs={"gfp": None}))
-    assert said["cells_counted"]["gfp"]["on_cutoff"] is None and "No ON cutoff was applied for gfp." in said["cells_counted"]["gfp"]["in_words"]
-    ctx.state.cell_gating.thresh_frac_on.pop("mcherry")
-    both = _make(ctx, tmp_path / "b", [LINE], channels=["mcherry", "gfp"], cells=CellRules(on_cutoffs={"gfp": None}))
-    assert [{r["threshold"] and float(r["threshold"]) for r in _table(f"{run['folder']}/batch_zeta.csv")} for run in both["runs"]] == [{50.0}, {""}]
+    # The saved one left out for the request: the channel is where All-Well starts it, as on the page.
+    off = _make(ctx, tmp_path / "b", [LINE], channels=["mcherry", "gfp"], cells=CellRules(on_cutoffs={"mcherry": None}))
+    assert [{float(r["threshold"]) for r in _table(f"{run['folder']}/batch_zeta.csv")} for run in off["runs"]] == [{50.0}, {50.0}]
+    counted = off["cells_counted"]["mcherry"]
+    assert (counted["on_cutoff"], counted["on_cutoff_is_the_starting_one"]) == (50.0, True)
+    assert counted["in_words"][-1] == ("The saved ON cutoff for mcherry was left out of this request, so the one All-Well starts it "
+                                       "at is in force.")
     gating = ctx.state.cell_gating
     gating.use_scatter_thresh = True
-    assert "on_cutoff_is_the_starting_one" not in asked._counted(ctx, "gfp", False), "a cell is ON inside the gates"
+    assert "on_cutoff_is_the_starting_one" not in asked._counted(ctx, "gfp"), "a cell is ON inside the gates"
     gating.use_scatter_thresh = False
-    dapi = _make(ctx, tmp_path / "d", [LINE], channels=["dapi"])
-    assert dapi["cells_counted"]["dapi"]["on_cutoff"] is None and "no ON cutoff saved for dapi" in dapi["cells_counted"]["dapi"]["in_words"][-1]
-    said["runs"] += dapi["runs"]
-    for run in said["runs"]:
+    dapi = _make(ctx, tmp_path / "d", [BAR, LINE], channels=["dapi"], settings={"property": "Mean Intensity"})
+    said = dapi["cells_counted"]["dapi"]
+    assert said["on_cutoff"] is None
+    assert said["in_words"][-1] == "This dataset has no ON cutoff saved for dapi, and All-Well starts it at none."
+    assert not any("is ON when" in words for words in said["in_words"])
+    for run in dapi["runs"]:
         for name in [n for names in run["files"].values() for n in names]:
             for row in _table(f"{run['folder']}/{name[:-4]}.csv"):
                 assert {row[c] for c in ("threshold", "fraction_above_threshold", "fraction_sem", "events_total",

@@ -52,7 +52,8 @@ def test_response_curves_are_of_the_groups_together(gated, tmp_path):  # noqa: F
     assert run["timepoints_with_no_value"] == {"response_All_groups.png": {"zeta": [0.0], "alpha": [0.0, 48.0]}}
     rows = {(r["member"], float(r["timepoint"])): r for r in _table(f"{run['folder']}/response_All_groups.csv")}
     drawn = ctx.features.query("agent.draw_plot", ctx, DrawPlot(
-        kind=CURVES, channel="mcherry", groups=GROUPS, variable="Dose", replicate_unit="field"))["drawn"]["values"]
+        kind=CURVES, channel="mcherry", groups=GROUPS, variable="Dose", replicate_unit="field",
+        timepoints_h=[0.0, 24.0, 48.0]))["drawn"]["values"]
     shown = {(r["group"], r["timepoint_h"]): r for r in drawn if r["value"] is not None}
     assert set(rows) == set(shown) == {("zeta", 24.0), ("zeta", 48.0), ("alpha", 24.0)}
     for key, row in rows.items():
@@ -88,7 +89,7 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
     said = _make(ctx, tmp_path / "o", [BAR, LINE], timepoints_h=[], saved_plots=True, deck=True)
     assert said["figures_made"] == 8 and said["all_made"]
     # The saved view's own control, which an older version saved without its kind.
-    assert {s["name"]: s["value"] for s in said["settings_in_force"]}["fc_control"] == "zeta"
+    assert {s["name"]: s["value"] for s in said["settings_in_force"]}.get("fc_control") == "zeta", said["settings_in_force"]
     filed = [(pid, title) for run in said["runs"] for of in run["saved_plots"].values() for pid, title in of.items()]
     now = _on_disk(folder)
     new = now["saved_plots"][count:]
@@ -191,8 +192,10 @@ def _summary(run) -> list[dict]:
 
 
 def _used(ctx, **params) -> dict:
-    """``{well: nanowells, median}`` of ``draw_nanowells``, over the same request."""
-    said = ctx.features.query("agent.draw_nanowells", ctx, DrawNanowells(groups=PLATE, metric="n", timepoint_h=10.0, **params))
+    """``{well: nanowells, median}`` of ``draw_nanowells``, over the same request, without the page's moving average, which Batch
+    Export has none of."""
+    said = ctx.features.query("agent.draw_nanowells", ctx, DrawNanowells(
+        groups=PLATE, metric="n", timepoint_h=10.0, settings={"moving": 1}, **params))
     return {r["well"]: (r["nanowells"], r["median"]) for r in said["drawn"]["values"]}
 
 

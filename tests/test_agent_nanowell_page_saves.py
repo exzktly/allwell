@@ -118,10 +118,10 @@ def test_the_quality_filters_and_the_pages_settings_are_saved_beside_each_other(
     unfocused = used()
     assert unfocused > focused, "the figure counts by the filter now saved"
     assert used(settings={"rim_focus": True}) == focused, "a figure's own setting goes before the dataset's"
-    second = save(ctx, {"baseline": "First measurable"})
+    second = save(ctx, {"stats_test": "ks"}, kind="Nanowell test")
     assert "Nanowell" not in second["changes"][0]["name"] and used() == unfocused
     answer(ctx, "save_cell_rules", restore=rules["before"])
-    assert used() == focused and held(folder)["nanowell"]["baseline"] == "first_measurable"
+    assert used() == focused and held(folder)["nanowell"]["stats_test"] == "ks"
     save(ctx, restore=page["before"])
     assert "nanowell" not in held(folder) and page_state(opens()).excluded_wells == []
 

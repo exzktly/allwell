@@ -355,7 +355,10 @@ def _fill_in(page: BatchPage) -> None:
     if not wanted.of_the_page:
         sets = {rs.name: rs for rs in plot_replicate_sets_loaded(page.ctx)}
         # Each group as a replicate set, so its wells are averaged and counted as they are on the plot of that name.
-        panel._groups = [BarGroup(name, members=[sets[g] for g in groups]) for name, groups in wanted.figures.items()]
+        # The groups a sample variable makes are no sets while the saved view is held away (``_without_a_saved_view``).
+        panel._groups = [BarGroup(name, members=[sets[g] for g in groups if g in sets],
+                                  solo_wells=[w for g in groups if g not in sets for w in wanted.groups[g]])
+                         for name, groups in wanted.figures.items()]
     labels = _channel_labels(page.ctx)
     channels = [c for c in (wanted.channel, wanted.channel_y) if c]
     if not panel._picks:                # its channel is the app's

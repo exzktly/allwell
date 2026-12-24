@@ -517,7 +517,8 @@ class NanowellView:
 
 
 #: The classes of the Nanowells page's *QC* view that need a look, by its own names (``qc_compute``).
-NanowellProblem = Literal["not_addressed", "contradicted", "inconclusive", "partial", "not_located", "anchor_waiting"]
+NanowellProblem = Literal["not_addressed", "contradicted", "sources_disagree", "inconclusive", "partial", "not_located",
+                          "anchor_waiting"]
 
 
 @dataclass(frozen=True)

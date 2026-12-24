@@ -21,11 +21,13 @@ from ui import theme
 #: Each state's hatch: the line plots' for the identity verdicts, and one of its own for each grid state.
 HATCH = {qc.NOT_ADDRESSED: "", qc.ANCHOR_WAITING: "----", qc.NOT_LOCATED: "||||",
          qc.CONTRADICTED: _LINE_HATCH[qc.CONTRADICTED], qc.INCONCLUSIVE: _LINE_HATCH[qc.INCONCLUSIVE],
+         qc.SOURCES_DISAGREE: "++++",
          qc.PARTIAL: _LINE_HATCH[qc.PARTIAL], qc.NOT_CHECKED: _LINE_HATCH[qc.NOT_CHECKED],
          qc.MINOR_PARTIAL: _LINE_HATCH[qc.PARTIAL], qc.ADDRESSES_AGREE: _LINE_HATCH[qc.INCONCLUSIVE],
          qc.REFERENCE: "", qc.CONFIRMED: ""}
 #: Each state's glyph, written in cells tall enough to hold it; a partial cell writes its left-out count instead.
 GLYPH = {qc.NOT_ADDRESSED: "!", qc.ANCHOR_WAITING: "A", qc.NOT_LOCATED: "–", qc.CONTRADICTED: "X",
+         qc.SOURCES_DISAGREE: "≠",
          qc.INCONCLUSIVE: "?", qc.REFERENCE: "R"}
 #: Each state's tint behind its hatch; *not addressed*, the one an anchor fixes, is filled solid.
 _ALPHA = {qc.NOT_ADDRESSED: 1.0, qc.CONFIRMED: 0.10, qc.MINOR_PARTIAL: 0.10, qc.ADDRESSES_AGREE: 0.10}
@@ -45,6 +47,7 @@ def colours(muted: str) -> dict:
 
     out = dict(_mark_colours(muted))
     out.update({qc.NOT_ADDRESSED: Colors.warn, qc.ANCHOR_WAITING: Colors.accent, qc.NOT_LOCATED: muted,
+                qc.SOURCES_DISAGREE: Colors.warn,
                 qc.REFERENCE: Colors.success, qc.CONFIRMED: Colors.success,
                 # Good enough to need no look, in the confirmed ink, keeping the check's own verdict's texture.
                 qc.MINOR_PARTIAL: Colors.success, qc.ADDRESSES_AGREE: Colors.success})

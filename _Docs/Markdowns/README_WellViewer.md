@@ -656,7 +656,7 @@ beside the acquisition record; the run snaps it to the nearest nanowell, so it o
 When several wells and timepoints need an anchor — the usual state after a run — open the Nanowells page's
 **QC** view, which shows every timepoint needing a look at a glance, and resolve them one class at a time
 instead of picking each one. Choose the class under **Problem** in the Display page's *QC* section (one pop-up list with an entry for each,
-named with its count — *not addressed*, *contradicted*, *inconclusive*, *partial*, *not located*; hover an entry
+named with its count — *not addressed*, *contradicted*, *sources disagree*, *inconclusive*, *partial*, *not located*; hover an entry
 for what it means) and press **Resolve** on the
 band (*Resolve: 330 timepoints*), or
 simply **click any cell** that needs a look: that timepoint opens, and the walk goes on through every other
@@ -673,7 +673,7 @@ for you, and again from the **Resolve** chip under the figure) saying:
 
 What each class asks of you:
 
-- **not addressed**, **contradicted**, **inconclusive** open on the *Array* view with **Set anchor** already on:
+- **not addressed**, **contradicted**, **sources disagree**, **inconclusive** open on the *Array* view with **Set anchor** already on:
   click the middle of the central square — on the ring when the ring is on it — and the anchor is saved and, after
   a moment, the next one opens. An anchor you set comes before anything the run found itself, so this also fixes a
   timepoint whose square the run picked wrongly. If you cannot find the square, press **Skip**;
@@ -8129,6 +8129,10 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   - **contradicted** (`xx`, `X`), **inconclusive** (`//`, `?`), **partial** (`\\`, with how many nanowells it leaves
     out) and **not checked** (`..`) — what the identity check said (see *Is each nanowell the same
     nanowell at every timepoint?* below), with the same hatches the line plots use;
+  - **sources disagree** (amber, `++`, `≠`) — the run numbered the nanowells, but the central square it used is not where
+    the array's outline, or the plate's other wells, put it, so it may have taken another nanowell for the square. The
+    identity check cannot see that when every timepoint of the well has the same mistake. Resolve it by clicking the
+    true square; if the run's square was right, click it all the same, and the next re-run settles it;
   - **minor partial** (`\\` in green) — a partial timepoint leaving out at most 5% of the nanowells it compared,
     and **addresses agree** (`//` in green) — an inconclusive one whose every address lands on itself, doubted only
     by the array's fitted outline. Neither needs a look: the first's few left-out nanowells already stay out of every

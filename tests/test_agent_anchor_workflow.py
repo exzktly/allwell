@@ -127,7 +127,8 @@ def test_lost_and_mistaken_squares_are_mended_and_the_counts_become_the_painted_
         problems = agent.do("nanowell_problems")
         assert {"well": "A02", "timepoint": "24h", "problem": "not_addressed", "an_anchor_can_help": True}.items() <= next(
             row for row in problems["problems"] if row["well"] == "A02" and row["timepoint"] == "24h").items()
-        doubted = {(row["well"], row["timepoint"]) for row in problems["sources_disagreed"]["timepoints"]}
+        doubted = {(row["well"], row["timepoint"]) for row in problems["problems"]
+                   if row["problem"] == "sources_disagree"}
         assert doubted and {well for well, _tp in doubted} == {MISTAKEN}
         assert "A02" in {row["well"] for row in agent.do("qc_triage")["rows"]}
 
@@ -164,7 +165,7 @@ def test_lost_and_mistaken_squares_are_mended_and_the_counts_become_the_painted_
         assert told == {at: list(truth[MISTAKEN][at].values()) for at in some}
         assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (out / "nanowells").glob("A01*.csv")} == untouched
         left = agent.do("nanowell_problems")
-        assert left["wells_to_run_again"] == [] and left["sources_disagreed"]["timepoints"] == []
-        assert not [row for row in left["problems"] if row["problem"] in ("not_addressed", "contradicted")]
+        assert left["wells_to_run_again"] == []
+        assert not [row for row in left["problems"] if row["problem"] in ("not_addressed", "contradicted", "sources_disagree")]
 
     assert _hashes((folder / "in").glob("*.zip")) == images

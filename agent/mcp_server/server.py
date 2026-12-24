@@ -2984,8 +2984,8 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
         took another nanowell for it, the timepoint has no addresses or wrong ones, and nanowells cannot be followed over
         time. "is" says what is wrong and "do_this" what the app tells a person to do, in its own words. Where an_anchor_can_help
         is true, look with nanowell_anchor_view and mark the square with set_nanowell_anchor. "anchors" are those already set,
-        and by whom. "wells_to_run_again" have anchors no run has used yet: plan_run with rerun_for_anchors puts them to use. A
-        timepoint that is its well's reference can be wrong without being listed here.
+        and by whom. "wells_to_run_again" have anchors no run has used yet: plan_run with rerun_for_anchors puts them to use.
+        "sources_disagree" is a timepoint with addresses whose square may be another nanowell.
         """
         return said(await ask("nanowell_problems", wells=wells, problems=problems))
 

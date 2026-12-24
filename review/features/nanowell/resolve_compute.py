@@ -53,6 +53,7 @@ class ProblemClass:
 CLASSES = {
     qc.NOT_ADDRESSED: ProblemClass(qc.NOT_ADDRESSED, "not addressed — no central square", "array", True),
     qc.CONTRADICTED: ProblemClass(qc.CONTRADICTED, "contradicted — wrong square", "array", True),
+    qc.SOURCES_DISAGREE: ProblemClass(qc.SOURCES_DISAGREE, "sources disagree — maybe a wrong square", "array", True),
     qc.INCONCLUSIVE: ProblemClass(qc.INCONCLUSIVE, "inconclusive — square unconfirmed", "array", True),
     qc.PARTIAL: ProblemClass(qc.PARTIAL, "partial — some nanowells left out", "identity", False),
     qc.NOT_LOCATED: ProblemClass(qc.NOT_LOCATED, "not located — no array found", "array", False),
@@ -60,7 +61,7 @@ CLASSES = {
 }
 #: The classes the band's *Problem* menu offers: every class that takes a look per timepoint. *Anchor waiting* is
 #: left out (its remedy is one button for the whole plate) but a click on such a cell still walks it.
-PICKABLE = (qc.NOT_ADDRESSED, qc.CONTRADICTED, qc.INCONCLUSIVE, qc.PARTIAL, qc.NOT_LOCATED)
+PICKABLE = (qc.NOT_ADDRESSED, qc.CONTRADICTED, qc.SOURCES_DISAGREE, qc.INCONCLUSIVE, qc.PARTIAL, qc.NOT_LOCATED)
 #: The views a walk can show its timepoints on: choosing any other view ends it.
 WALK_VIEWS = ("array", "identity")
 
@@ -122,7 +123,7 @@ def hint_for(state: str, grid_block: dict | None, identity_entry: dict | None) -
     """The best place to look for the central square at a timepoint in *state* (the module docstring's order).
     *grid_block* is the timepoint's block of ``<well>_grid.json``; *identity_entry* its entry in the well's identity
     sidecar (``timepoints[tp]``), or ``None``. Partial and anchor waiting have no square to find: no hint."""
-    if state not in (qc.NOT_ADDRESSED, qc.CONTRADICTED, qc.INCONCLUSIVE, qc.NOT_LOCATED):
+    if state not in (qc.NOT_ADDRESSED, qc.CONTRADICTED, qc.SOURCES_DISAGREE, qc.INCONCLUSIVE, qc.NOT_LOCATED):
         return Hint()
     square = (identity_entry or {}).get("square") if isinstance(identity_entry, dict) else None
     if isinstance(square, dict) and square.get("ok"):
@@ -207,11 +208,16 @@ def guide_for(item, hint: Hint, *, index: int, total: int, armed: bool, left_out
                   + _where(hint, "The view opens on the middle of the montage, where the square usually is; press "
                                  "Fit to see the whole well if it is not in view."))
         return Guide(kicker, title, problem, action if armed else _unarmed(action), next_anchor)
-    if state in (qc.CONTRADICTED, qc.INCONCLUSIVE):
+    if state in (qc.CONTRADICTED, qc.SOURCES_DISAGREE, qc.INCONCLUSIVE):
         if state == qc.CONTRADICTED:
             problem = (f"Its addresses name different nanowells than at the reference timepoint"
                        f"{f': {why}' if why else ''}. It is left out of every comparison over time until it is "
                        "re-addressed.")
+        elif state == qc.SOURCES_DISAGREE:
+            problem = ("The run numbered this timepoint from a central square that is not where the array's outline, or the "
+                       "plate's other wells, put it. It may have taken another nanowell for the square, and the identity check "
+                       "cannot see that where the well's other timepoints have the same mistake. If the square it used is the "
+                       "right one, click it all the same: your anchor settles it at the next re-run.")
         else:
             problem = (f"The identity check could not tell whether its addresses name the same nanowells as at the "
                        f"reference timepoint{f': {why}' if why else ''}. It is still used, unconfirmed.")

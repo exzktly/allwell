@@ -92,11 +92,10 @@ def test_the_problems_are_the_qc_views_with_its_reason_and_its_action(ctx):
     assert told["anchors"] == told["wells_to_run_again"] == []
 
 
-def test_a_mistaken_square_is_no_problem_to_the_view_and_is_named_beside_it(ctx):
-    told = answer(ctx, "nanowell_problems")
-    assert MISTAKEN not in {(row["well"], row["timepoint"]) for row in told["problems"]}
-    doubted = told["sources_disagreed"]["timepoints"]
+def test_a_square_mistaken_at_every_timepoint_of_a_well_is_a_problem_of_its_own(ctx):
+    doubted = answer(ctx, "nanowell_problems", problems=["sources_disagree"])["problems"]
     assert ("B01", "0h") in {(row["well"], row["timepoint"]) for row in doubted} and "A01" not in {r["well"] for r in doubted}
+    assert all(row["an_anchor_can_help"] and "may have taken another nanowell" in row["is"] for row in doubted)
 
 
 def test_wells_and_kinds_narrow_the_list_and_a_wrong_name_is_refused(ctx):
@@ -322,19 +321,6 @@ def test_an_anchor_that_cannot_be_saved_is_a_refusal(ctx, plate, monkeypatch):
     monkeypatch.setattr(anchors, "set_anchor", full)
     with pytest.raises(Refused, match="could not be saved.*no space left.*Nothing was changed"):
         set_at(ctx, MISTAKEN, (700.0, 700.0))
-
-
-def test_a_square_marked_by_hand_is_no_longer_in_doubt():
-    from types import SimpleNamespace
-
-    from review.features.nanowell import _agent_problems as problems
-
-    def listed(method):
-        block = {"status": "ok", "origin_agreement": "conflict", "origin_method": method}
-        records = SimpleNamespace(grids={"B01": {"0h": block}}, times_h={})
-        return len(problems._disagreed(records, [])["timepoints"])
-
-    assert (listed("fiducial"), listed("manual")) == (1, 0)
 
 
 # ── the run for them ──

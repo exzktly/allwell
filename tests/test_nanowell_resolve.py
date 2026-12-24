@@ -72,8 +72,8 @@ def test_problem_picks_one_class_and_until_chosen_the_worst_on_the_plate():
     m = _matrix({qc.PARTIAL: 5, qc.INCONCLUSIVE: 2, qc.CONFIRMED: 9})
     assert rc.chosen(m, qc.WALK_DEFAULT) == qc.INCONCLUSIVE        # not addressed and contradicted are empty here
     assert rc.chosen(m, (qc.PARTIAL,)) == qc.PARTIAL               # a choice is kept even when another is worse
-    assert rc.choices(m) == [(qc.NOT_ADDRESSED, 0), (qc.CONTRADICTED, 0), (qc.INCONCLUSIVE, 2), (qc.PARTIAL, 5),
-                             (qc.NOT_LOCATED, 0)]
+    assert rc.choices(m) == [(qc.NOT_ADDRESSED, 0), (qc.CONTRADICTED, 0), (qc.SOURCES_DISAGREE, 0),
+                             (qc.INCONCLUSIVE, 2), (qc.PARTIAL, 5), (qc.NOT_LOCATED, 0)]
 
 
 def test_the_card_says_what_is_wrong_what_to_click_and_where_and_what_happens_next():

@@ -383,7 +383,7 @@ class NanowellState:
     #: *Problem*: the class of problem *Resolve* walks (``resolve_compute.PICKABLE``), as a one-state tuple once
     #: chosen; several states (the default) means the worst of them with anything on the plate
     #: (``resolve_compute.chosen``). For the session, never persisted.
-    anchor_queue_states: tuple = ("not_addressed", "contradicted", "inconclusive", "partial")
+    anchor_queue_states: tuple = ("not_addressed", "contradicted", "sources_disagree", "inconclusive", "partial")
     #: Where the *Resolve* walk's current timepoint is fixed (``resolve_compute.Hint``), ringed on the Array view while
     #: that timepoint is shown, and the Identity view's *Nanowell* box text the walk wrote for a partial timepoint
     #: (cleared with the walk, never a box the reader typed). Never persisted.

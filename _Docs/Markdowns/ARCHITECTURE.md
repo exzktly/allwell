@@ -5865,8 +5865,7 @@ nanowell for it, cannot mend that itself. Four services and one argument take an
 and *Re-run anchored wells…*:
 
 - `agent.nanowell_problems` (`_agent_problems.py`) is the QC view's matrix (`qc_compute.plate_qc`) with the sentences of its guide
-  (`resolve_compute.guide_for`). `sources_disagreed` lists besides the addressed timepoints whose evidence conflicted: a mistaken square
-  makes its timepoint the well's *reference*, which the view counts as good. `agent.qc_triage` (`home/triage/_agent_triage.py`) is
+  (`resolve_compute.guide_for`). A mistaken square is listed as *sources disagree*. `agent.qc_triage` (`home/triage/_agent_triage.py`) is
   the QC Triage page's rows with their decisions; it records none.
 - `agent.nanowell_anchor_view` (`_agent_anchor_view.py`) draws the Array view's image layer and nothing else, first the middle of the
   stitched image, by the image's own extent. **It withholds the run's choice**, in the picture and in words, because that choice may be what
@@ -17432,7 +17431,10 @@ the signature's folder, with no file access. `tests/test_nanowell_qc_view.py::te
 spies on the thread every check runs on. `qc_compute.plate_qc` decides each cell's state with the grid status first: `unaddressed` with an
 anchor set and not yet used is *anchor waiting*, `unaddressed` otherwise *not addressed* (with `refused` when the
 last run tried the anchor set there), any other status but `ok` *not located* (an anchor cannot change it), and only
-an `ok` timepoint takes the identity verdict — an unaddressed timepoint has no addresses for the check to confirm,
+an `ok` timepoint takes the identity verdict, unless the run's own evidence of the centre conflicted: that is **sources disagree**
+(`SOURCES_DISAGREE`, the grid record's `origin_agreement`, settled by an anchor set by hand), because a square mistaken at every
+timepoint of a well reads as *reference* and *confirmed* to a check that compares them with one another. It never replaces a verdict
+that needs a look already, nor *addresses agree*. An unaddressed timepoint has no addresses for the check to confirm,
 and reading it as *inconclusive* would hide the remedy. Which timepoints are *not addressed* and *anchor waiting* is
 `anchor_queue_compute.waiting_items`'s answer, the function the queue walks, so the two cannot disagree. Two
 readings of the identity verdict need no look and have states of their own, so the matrix still says the check did

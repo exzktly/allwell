@@ -67,7 +67,7 @@ def nanowell_problems(ctx, params: NanowellProblems) -> dict:
             left[state] = len(cells) - room
     return jsonable({
         "summary": qc.summary(matrix), "counts": {state: matrix.counts.get(state, 0) for state in qc.QC_STATES},
-        "problems": rows, "not_listed": left, "sources_disagreed": _disagreed(records, params.wells),
+        "problems": rows, "not_listed": left,
         "anchors": [{"well": a.well, "timepoint": a.timepoint, "x_um": a.x_um, "y_um": a.y_um, "set_by": set_by(a)}
                     for _key, a in sorted(records.anchors.items())],
         "wells_to_run_again": wells_to_rerun(ctx), "notes": qc.notes(matrix, "all", None)})
@@ -80,15 +80,3 @@ def _said(cell: qc.QcCell, index: int, total: int, records: qc.PlateRecords) -> 
             "problem": cell.state, "is": guide.problem, "do_this": guide.action,
             "an_anchor_can_help": rc.armed_for(item)}
 
-
-def _disagreed(records: qc.PlateRecords, wells) -> dict:
-    """The timepoints a run addressed although its own evidence of where the centre is disagreed. The QC view counts such a
-    timepoint as good, a wrong square among them: its well's other timepoints may have the same wrong square. One whose
-    square was marked by hand is settled."""
-    listed = [{"well": well, "timepoint": tp, "timepoint_h": hours_of(records, tp), "reason": block.get("reason")}
-              for well, blocks in sorted(records.grids.items()) for tp, block in blocks.items()
-              if block.get("status") == "ok" and block.get("origin_agreement") == "conflict"
-              and block.get("origin_method") != "manual" and (not wells or well in wells)]
-    return {"timepoints": listed[:MAX_ROWS], "not_listed": max(len(listed) - MAX_ROWS, 0),
-            "is": "Addressed, and not a problem to the QC view, though what the run went by did not agree. Worth a look: a nanowell "
-                  "taken for the square looks like this."}

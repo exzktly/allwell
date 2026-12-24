@@ -377,10 +377,10 @@ def test_a_plate_whose_stacks_were_cut_is_told_in_the_planes_own_numbers():
 
 
 @pytest.mark.parametrize("said, says", [
-    ({"z_handling": "plane"}, "known once the conversion has ended"), ({"z_handling": "volume"}, "known once the conversion"),
-    ({"other": {"analyze_z_range": [2, 3]}}, "is known once the conversion has ended"),
+    ({"z_handling": "plane"}, "known once the job that makes them has ended"), ({"z_handling": "volume"}, "known once the job"),
+    ({"other": {"analyze_z_range": [2, 3]}}, "is known once the job that makes them has ended"),
     ({"other": {"analyze_background": "empty_well", "analyze_background_well": "H12"}},
-     "analyze_background_well names H12, and the conversion makes A01, B02"),
+     "analyze_background_well names H12, and the job that makes the dataset makes A01, B02"),
     ({"other": {**CONTROLS, "analyze_pos_control_well": "C3"}}, "analyze_pos_control_well names C03"),
 ])
 def test_what_only_the_finished_images_say_is_not_promised(said, says):

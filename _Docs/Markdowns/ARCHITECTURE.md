@@ -28426,7 +28426,8 @@ and not guessed, an id that is a digest, everything worked out again at the star
   name and then a group at a time, with the reason under `not_now` for one that cannot be set. `tests/test_agent_run_every_setting.py` sets
   every one of them on a real `AnalyzeTab` and holds the two specs and the two command lines equal, and fails for a control no value is given for.
 - **What the plan says of them.** `settings_in_force` has each setting that is not All-Well's default, who chose it (`the
-  request`, `the dataset`, `the app`), and `changes_results`. The approval form has a line for each. When the form is too long, the settings that
+  request`, `the dataset`, `the app`, or `the sample` under `sample_settings`), and `changes_results`. The approval form has a line for each,
+  and one line for a sample's own together. When the form is too long, the settings that
   change no result go first, and how many went is said; wells whose results are replaced or added to never go. Folders that settings
   name are under `folders`, and the server holds them to the ones the person allowed. The scratch folder is refused among the raw images.
 - **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one

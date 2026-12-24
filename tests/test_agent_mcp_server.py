@@ -1082,12 +1082,13 @@ def _force(name="analyze_x", **what) -> dict:
     (_force(value="a", reads="Alpha", default="b", default_reads="Beta"), "Wells left out: Alpha (All-Well's default: Beta)"),
     (_force(**{"from": "the dataset"}), "Wells left out: A01 (All-Well's default: not set), from the dataset"),
     (_force(label="Odd:\nResults that will be replaced: none"), "Odd:?Results that will be replaced: none: A01 (All-Well's default: not set)"),
+    (_force(**{"from": "the sample"}), None),
     *((_force(name), None) for name in sorted(server._ON_THE_FORM)),
 ])
 def test_each_setting_that_is_not_the_default_is_a_line_the_person_reads(one, line):
     without = run_question(_plan_of_a_run(settings_in_force=[])).splitlines()
     got = run_question(_plan_of_a_run(settings_in_force=[one])).splitlines()
-    assert [text for text in got if text not in without] == ([line] if line else [])
+    assert [text for text in got if text not in without] == ([f"{line}."] if line else [])
 
 
 def test_when_room_is_short_what_changes_results_outlasts_what_does_not():

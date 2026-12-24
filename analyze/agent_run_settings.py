@@ -48,7 +48,7 @@ GRID = {"tile_grid": "nanowell_grid", "scan_order": "nanowell_scan", "tile_overl
 
 @dataclass
 class Dataset:
-    """What is known of the images to be analysed, read from them or promised by the conversion that is making them."""
+    """What is known of the images to be analysed, read from them or promised by the job that is making them."""
 
     schema: str
     separator: str
@@ -249,7 +249,7 @@ class _Filling:
             raise Refused("z_handling chooses how Z stacks are measured, and these images hold one plane each.")
         if self.data.waiting and self.said.z_handling in ("plane", "volume"):
             raise Refused(f"z_handling {self.said.z_handling} rests on which planes the images hold and how far apart they are, "
-                          "which is known once the conversion has ended. Plan the run then.")
+                          "which is known once the job that makes them has ended. Plan the run then.")
         self.put("z_handling", "z_handling", self.said.z_handling)
         if self.data.z_planes > 1 and self.said.z_handling is None:
             self.warnings.append(f"The images are stacks of {self.data.z_planes} planes. Nobody chose how to measure them, so "
@@ -399,11 +399,11 @@ _NAME_WELLS = ("analyze_background_well", "analyze_pos_control_well", "analyze_n
 
 
 def _refuse_wells_not_promised(other: dict, wells: dict[str, int]) -> None:
-    """The form asks the images which wells there are. Of a dataset still being made, the conversion's plan says it."""
+    """The form asks the images which wells there are. Of a dataset still being made, that job's plan says it."""
     for name in _NAME_WELLS:
         missing = [w for w in blank_wells_for_run(str(other.get(name, "")), "") if canonical_well_label(w) not in wells]
         if missing:
-            raise Refused(f"{name} names {', '.join(missing)}, and the conversion makes {', '.join(wells)}.")
+            raise Refused(f"{name} names {', '.join(missing)}, and the job that makes the dataset makes {', '.join(wells)}.")
 
 
 def _take(form: WindowlessForm, other: dict) -> None:

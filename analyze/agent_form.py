@@ -302,7 +302,7 @@ class WindowlessForm:
         if section == "Remote options" and state.remote_name is None:
             return "it is for a run on a saved connection, and run_on is this computer."
         if name in ("analyze_z_plane", "analyze_z_range") and self._waiting:
-            return ("which planes the images hold, and by what numbers, is known once the conversion has ended. Plan the run "
+            return ("which planes the images hold, and by what numbers, is known once the job that makes them has ended. Plan the run "
                     "then.")
         if name in ("analyze_force_wells", "analyze_existing_output") and self.replacing:
             return "replace already measures every well again, from nothing."

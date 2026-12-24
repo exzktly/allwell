@@ -779,7 +779,7 @@ def _settings_told(in_force: list[dict]) -> list[_Line]:
 
     lines = []
     for one in in_force:
-        if one["name"] in _ON_THE_FORM:
+        if one["name"] in _ON_THE_FORM or one["from"] == "the sample":     # those have a line of their own
             continue
         text = (f"{one['label']}: {reads(one.get('reads', one['value']))} (All-Well's default: "
                 f"{reads(one.get('default_reads', one['default']))})")

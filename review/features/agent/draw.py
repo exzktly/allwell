@@ -381,6 +381,9 @@ def _refuse_empty(ctx, kind: str, shown: Shown) -> None:
         more = ""
         if kind == "Heat Map" and shown.extra.get("layout") != PLATE_LAYOUT:
             more = f' The setting hm_layout chooses another layout: "{PLATE_LAYOUT}" shows every well at its place on the plate.'
+        elif kind in ("Bar Plots", "Distribution", "Heat Map"):         # which open on one timepoint
+            if others := [t for t in plottable_timepoints(ctx) if not any(tp_close(t, on) for on in shown.timepoints)]:
+                more = f" It is of {_hours(shown.timepoints)}; timepoints_h can also name {_hours(others)}."
         raise Refused(f"{kind} has nothing on it. {shown.empty or _nothing_shown(ctx, kind)}{more}")
 
 

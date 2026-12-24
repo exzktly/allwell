@@ -21,7 +21,7 @@ WORDS = "filename value × 4 + 2"
 AT = {24.0: 98.0, 48.0: 194.0}
 REQUESTS = {
     "Bar Plots": {"timepoints_h": [24.0, 48.0]}, "Line Graphs": {}, "Distribution": {"timepoints_h": [48.0]},
-    "Scatter Plot": {"channel_y": "gfp", "timepoints_h": [48.0]}, "Heat Map": {"timepoints_h": [48.0], "groups": []},
+    "Scatter Plot": {"channel_y": "gfp", "timepoints_h": [48.0]}, "Heat Map": {"timepoints_h": [48.0], "groups": [], "settings": {"hm_layout": "Plate (default)"}},
     "Response Curves": {"variable": "Dose", "timepoints_h": [48.0]},
 }
 

@@ -31,7 +31,7 @@ ASKS = {
     "Bar Plots": BOTH, "Line Graphs": {**BOTH, "timepoints_h": []},
     "Distribution": {**ONE, "replicate_unit": None},
     "Scatter Plot": {**BOTH, "channel_y": "gfp", "replicate_unit": None},
-    "Heat Map": {"channel": "mcherry", "timepoints_h": [48.0], "replicate_unit": "field"},
+    "Heat Map": {"channel": "mcherry", "timepoints_h": [48.0], "replicate_unit": "field", "settings": {"hm_layout": "Plate (default)"}},
     "Response Curves": {**BOTH, "variable": "Dose"},
 }
 

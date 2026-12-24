@@ -257,7 +257,7 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
         _close(row["y_median"], statistics.median(g for g, _m in cells) if cells else None)
     _assert_same(ctx, before)
 
-    grid = ask("Heat Map", timepoints_h=[24.0], replicate_unit="field")
+    grid = ask("Heat Map", timepoints_h=[24.0], replicate_unit="field", settings={"hm_layout": "Plate (default)"})
     assert grid["drawn"]["layout"] == "Plate (default)" and grid["drawn"]["groups"] is None
     assert [(r["wells"], r["row"], r["column"]) for r in grid["drawn"]["values"]] == [
         (["A01"], 0, 0), (["A02"], 0, 1), (["B01"], 1, 0), (["B02"], 1, 1)]
@@ -292,7 +292,7 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     assert ask("Bar Plots", replicate_unit="well", **both) == first
 
     # One well a square and wells as replicates: no square has a spread, and none is said to be 0.
-    ones = ask("Heat Map", timepoints_h=[24.0], replicate_unit="well")["drawn"]["values"]
+    ones = ask("Heat Map", timepoints_h=[24.0], replicate_unit="well", settings={"hm_layout": "Plate (default)"})["drawn"]["values"]
     assert [(row["n"], row["spread"]) for row in ones] == [(_expected([w], 24.0)[2], None) for w in WELLS]
     ones = ask("Response Curves", variable="Dose", groups=GROUPS[1:], timepoints_h=[24.0], replicate_unit="well")
     assert [(row["n"], row["spread"]) for row in ones["drawn"]["values"]] == [(1, None)]
@@ -352,7 +352,8 @@ def _refusals(ctx, ask, monkeypatch, before):
         ("Unknown numeric variable 'Line'. Available: Dose, Other dose.", "Response Curves",
          {"variable": "Line", "groups": group}),
         # A02 has no cells at 48 h, so nothing is on the figure, and the app says why in its own words.
-        ("Bar Plots has nothing on it. No well has a mean intensity to draw.", "Bar Plots", {"groups": [Group("a", ["A02"])], "timepoints_h": [48.0]}),
+        ("Bar Plots has nothing on it. No well has a mean intensity to draw. It is of 48 h; timepoints_h can also name 0 h, 24 h.",
+          "Bar Plots", {"groups": [Group("a", ["A02"])], "timepoints_h": [48.0]}),
         ("Response Curves has nothing on it. No group has a Dose value", "Response Curves",
          {"variable": "Dose", "groups": [Group("a", ["A01"])], "timepoints_h": [24.0]}),
     ):

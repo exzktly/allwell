@@ -37,7 +37,9 @@ def _in_bins(edges, values):
 
 
 @pytest.mark.timeout(400)
-def test_rules_of_one_request(viewer_app, tmp_path):
+def test_rules_of_one_request(viewer_app, tmp_path, monkeypatch):
+    from review.core import channel_state_controller
+
     gated, plain = _dataset(tmp_path / "gated", gated=True), _dataset(tmp_path / "plain", gated=False)
     ctx = viewer_app._ctx
     viewer_app._load_path(gated)
@@ -103,6 +105,8 @@ def test_rules_of_one_request(viewer_app, tmp_path):
 
     # As on a dataset with spot counts, whose cutoffs say nothing of a mean intensity.
     counts, ctx.state.channel.smfish_channels = ctx.state.channel.smfish_channels, {"mcherry"}
+    detect = channel_state_controller.detect_smfish_channels
+    monkeypatch.setattr(channel_state_controller, "detect_smfish_channels", lambda _frame: ["mcherry"])
     for cells, settings, says in (
             ({"on_cutoffs": {"gfp": 3}}, {}, "on_cutoffs names gfp, and this request is of mcherry"),
             ({"on_cutoffs": {"mcherry": 3}}, {"plotting_on_cutoff": 90.0}, "both give the ON cutoff. Give one of them."),
@@ -114,6 +118,7 @@ def test_rules_of_one_request(viewer_app, tmp_path):
         assert says in str(caught.value)
         _assert_same(ctx, before, says)
     ctx.state.channel.smfish_channels = counts
+    monkeypatch.setattr(channel_state_controller, "detect_smfish_channels", detect)
     _let_saves_run_out()
     assert _files(gated) == files, "no request wrote anything"
 

@@ -52,13 +52,14 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
-            "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "continue_recipe": (True, False), "start_sample": (False, False),
+            "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
             "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
-               ("start_sample", "approved")}
+               ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved")}
 #: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
 SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -239,6 +240,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "save_recipe": {"name": "mine", "job_id": str(tmp_path / "data" / "one")},
         "plan_recipe": {"name": "mine", "source": str(tmp_path / "data" / "plate")},
         "start_recipe": {"plan_id": str(tmp_path / "data" / "plate")},
+        "continue_recipe": {"run_id": str(tmp_path / "data" / "plate")},
         "plan_watch": {"folder": str(tmp_path / "data" / "inbox"), "recipe": None, "destination": str(tmp_path / "data" / "new"),
                        "convert": SETTINGS, "analyse": RUN, "run_on": "hpc", "quiet_minutes": 7.5, "require_change": False,
                        "give_up_hours": 9.0},
@@ -281,10 +283,12 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "start_watch",
-                   "start_sample"):
+    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "continue_recipe",
+                   "start_watch", "start_sample"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
+    # Which plan the approval is for is the server's to say: the one whose form the person saw.
+    assert [p.pop("plan_id", None) for m, p in got if m == "continue_recipe"][-1] == _change("cut")["plan_id"]
     names = [m for m, _p in got]
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
         "plan_concatenate", "move_job", "save_recipe"))]
@@ -887,10 +891,15 @@ def _every_form() -> dict[str, tuple[dict, str]]:
                         "writes": ODD + "/made/out", "runs_on": {"kind": "ssh", "name": "bench", "host": "h"}}]}
     sample = _sample(ODD + "/new", kept_in=ODD)
     before = server.run_lines(runs["run"])
+    stops = {**recipe, "steps": [recipe["steps"][0], {"job_id": "subset-2", "method": "plan_subset", "plan": {
+        "not_asked_yet": True, "in_place": True, "dataset": ODD, "asks": "It is to DELETE raw images from a dataset for good, without a copy.",
+        "told": ["Wells kept (1): A01"], "warnings": []}}]}
+    step = {"recipe": "mine", "source": ODD, "step": 2, "steps_in_all": 3, "plan": changes["cut"], "then": [], "stops_again_before": 3}
     return {"conversion": (conversion, approval_question(conversion)), "conversion, new": (new, approval_question(new)),
             **{name: (plan, run_question(plan)) for name, plan in runs.items()},
             **{name: (plan, change_question(plan)) for name, plan in changes.items()},
             "report": (replaced, server.replace_question(replaced)), "recipe": (recipe, server.recipe_question(recipe)),
+            "recipe that stops": (stops, server.recipe_question(stops)), "step of a recipe": (step, server.step_question(step)),
             "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
             "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
 
@@ -900,7 +909,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
+                          "step_question", "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -1242,6 +1251,7 @@ def test_a_sample_is_made_inside_the_allowed_folders_and_only_with_approval(tmp_
     ("plan_subset", {"source": "OK", "destination": "OK/new", "after_jobs": ["SECRET"]}), ("read_recipe", {"name": "SECRET"}),
     ("plan_recipe", {"name": "n", "source": "SECRET"}), ("plan_recipe", {"name": "n", "source": "LINKED"}), ("start_recipe", {"plan_id": "SECRET"}),
     ("start_recipe", {"plan_id": "LINKED"}), ("start_recipe", {"plan_id": "PART"}), ("start_recipe", {"plan_id": "OUT"}),
+    ("continue_recipe", {"run_id": "SECRET"}), ("continue_recipe", {"run_id": "IMAGES"}),
     ("plan_watch", {"folder": "SECRET", "recipe": "n"}), ("plan_watch", {"folder": "LINKED", "recipe": "n"}),
     ("plan_watch", {"folder": "OK", "destination": "SECRET"}), ("start_watch", {"plan_id": "SECRET"}), ("start_watch", {"plan_id": "LINKED"})])
 def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, call):
@@ -1252,10 +1262,13 @@ def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, ca
     (data / "linked_part").symlink_to(secret)
     (data / "linked_made").symlink_to(secret)
     (data / "cut_part").symlink_to(secret)
+    (data / "images").mkdir()
+    (data / "images" / "in").symlink_to(secret)
     (data / "ran_made").mkdir()
     (data / "ran_made" / "out").symlink_to(secret)
     tool, arguments = call
-    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked"), "PART": str(data / "cut"), "OUT": str(data / "ran")}
+    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked"), "PART": str(data / "cut"), "OUT": str(data / "ran"),
+          "IMAGES": str(data / "images")}
 
     def placed(value):
         if isinstance(value, list):
@@ -1302,6 +1315,92 @@ def test_the_person_is_shown_every_step_of_a_recipe_and_asked_once(tmp_path, mod
     assert "The new dataset: 3 well(s) at 3 timepoint(s), as many images as are there then." in lines
     assert "Starts when step 2 has ended whole, and not otherwise." in lines and "RESULTS THAT WILL BE REPLACED (1): B02." in lines
     assert "conversion-1" not in asked_once.message and list(asked_once.requested_schema["properties"]) == ["agree"]
+
+
+def _places_of_a_recipe_that_stops(tmp_path) -> Path:
+    plate = tmp_path / "data" / "plate"
+    plate.mkdir(parents=True)
+    (plate / "in_place").touch()
+    return plate
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_first_form_of_a_recipe_says_where_it_stops_and_that_this_is_no_answer_to_that(tmp_path, mode):
+    seen, plate = [], _places_of_a_recipe_that_stops(tmp_path)
+
+    async def scenario(client):
+        assert (await client.call_tool("start_recipe", {"plan_id": str(plate)})).structured_content is not None
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    (asked_once,) = seen
+    lines = asked_once.message.splitlines()
+    assert lines[2:4] == [
+        "THIS ANSWER IS NOT FOR STEP 2, which changes raw image files in place. The recipe stops before each such step. You then "
+        "have to come back and answer again, on a form that says what will be deleted or added. Until you do, it goes no further.",
+        "Your answer is for the other steps. A step starts only when the one before it ended whole."]
+    at = lines.index("STEP 2 OF 3. THE RECIPE STOPS HERE and asks you again before this step.")
+    assert lines[at + 1:at + 6] == [
+        "It is to DELETE raw images from a dataset for good, without a copy.", f'Dataset: "{plate}_made".', "Wells kept (1): A01.",
+        "How many images that is, and all it touches, is counted when the steps before it are done, and is on the form you are then "
+        "asked with.", ""]
+    assert "One answer is for all of it." not in lines
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_step_in_place_is_asked_about_with_its_own_form(tmp_path, mode):
+    seen, plate = [], tmp_path / "data" / "plate"
+    plate.mkdir(parents=True)
+
+    async def scenario(client):
+        assert not (await client.call_tool("continue_recipe", {"run_id": str(plate)})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    plan = {**_change("cut"), "dataset": str(plate)}
+    own = change_question(plan).splitlines()
+    assert seen[0].message.splitlines() == [
+        *own[:-2], f'This is step 2 of 4 of the recipe mine, on "{plate}_from". If you do not agree, the dataset stays as it is and no '
+        "later step starts.", "With your yes this starts too, as you approved it before: step 3 (Analyze).",
+        "The recipe stops again before step 4.", *own[-2:]]
+    assert len(seen) == 1 and list(seen[0].requested_schema["properties"]) == ["agree"]
+
+
+@pytest.mark.parametrize("options, says", [
+    ({"elicitation_callback": _person("decline")}, f"Nothing was started: {DECLINED}"),
+    ({"elicitation_callback": _person("cancel")}, "was not answered"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, f"Nothing was started: {UNTICKED}"),
+    ({}, "this client has no way to ask")])
+def test_anything_but_a_yes_leaves_the_recipe_waiting(tmp_path, options, says):
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+
+    async def scenario(client):
+        result = await client.call_tool("continue_recipe", {"run_id": str(tmp_path / "data" / "plate")})
+        assert result.is_error and says in words(result)
+        if options:
+            assert "the recipe goes on waiting before this step" in words(result) and "gives the recipe up" in words(result)
+        assert (await client.call_tool("continue_recipe", {"run_id": str(tmp_path / "data" / "plate"), "approved": True})).is_error
+
+    talk(tmp_path, scenario, client_options=options)
+    assert True not in _starts(tmp_path, "continue_recipe")
+
+
+@pytest.mark.parametrize("changes, forms, approved", [
+    ({"plan_id": "later"}, 1, "THE FIRST"),       # the form reads the same, and the files do not
+    ({"plan_id": "later", "told": ["WILL BE DELETED FOR GOOD: 99 of 100 image(s)"]}, 2, "later")])
+def test_the_answer_to_a_step_is_for_the_plan_its_form_was_made_of(tmp_path, changes, forms, approved):
+    seen, plate = [], tmp_path / "data" / "plate"
+    plate.mkdir(parents=True)
+
+    async def answer(context, params):
+        (plate / "plan").write_text(json.dumps(changes))
+        return await _person(seen=seen)(context, params)
+
+    async def scenario(client):
+        assert not (await client.call_tool("continue_recipe", {"run_id": str(plate)})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": "auto", "elicitation_callback": answer})
+    assert len(seen) == forms and ("NEW: WILL BE DELETED FOR GOOD: 99 of 100" in seen[-1].message) == (forms == 2)
+    last = [r["params"] for r in asked(tmp_path) if r["method"] == "continue_recipe"][-1]
+    assert last["approved"] and last["plan_id"] == (_change("cut")["plan_id"] if approved == "THE FIRST" else approved)
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -1384,6 +1483,14 @@ async def _wait(client, job: str, wait_s: float = 30, **more) -> dict:
 @pytest.fixture
 def looks_often(monkeypatch):
     monkeypatch.setattr(server, "LOOK_EVERY_S", 0.05)
+
+
+def test_a_wait_ends_at_once_when_a_recipe_waits_for_the_person(tmp_path, looks_often):
+    async def scenario(client):
+        got = await _wait(client, _job(tmp_path, state="needs_approval", progress={"stage": "Step 2 waits"}))
+        assert got["answered_because"] == "The recipe waits for the person, and for no job. See what_next." and got["waited_s"] < 5
+
+    talk(tmp_path, scenario)
 
 
 def test_a_wait_ends_when_the_job_does_and_others_are_answered_meanwhile(tmp_path, looks_often):

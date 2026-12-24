@@ -103,9 +103,7 @@ def _with(step, **changes):
 
 
 @pytest.mark.parametrize("chain, says", [
-    ((CONVERT, _with(SUBSET, in_place=True)), "works in place, which changes raw image files"),
-    ((("import_loose", {"source": "S", "destination": "S_dataset", "in_place": True}),), "works in place"),
-    ((("concatenate", {"dataset1": "S", "dataset2": "/elsewhere", "destination": "S_all", "in_place": True}),), "works in place"),
+    ((("import_loose", {"source": "S", "destination": "S_dataset", "in_place": True}),), "works in place, .* an agent never does that to loose images"),
     ((("validate", {"dataset": "S_dataset", "apply_repair": True}),), "repair what is found without anyone having seen it"),
     ((("validate", {"dataset": "S_dataset"}),), "validate_dataset makes the same check"),
     ((_with(CONVERT, params={"invented": 3}),), "it sets invented, which an agent's conversion cannot"),
@@ -220,11 +218,11 @@ def test_when_a_later_step_cannot_begin_the_earlier_ones_are_stopped(tmp_path, m
     assert stopped == [planned["steps"][0]["job_id"]]
 
 
-def test_a_job_that_worked_in_place_is_not_saved_as_a_step(tmp_path):
-    asked = P.PlanSubset(str(tmp_path / "plate"), wells=["A01"], in_place=True)
-    job = jobs.start("dataset-change", {}, title="Cut plate", writes=tmp_path / "plate", if_it_stops=".",
-                     makes={"folder": str(tmp_path / "plate")}, app_job=app_jobs.of_change("subset", asked))["job_id"]
-    with pytest.raises(P.Refused, match="works in place"):
+def test_loose_images_grouped_in_place_are_not_saved_as_a_step(tmp_path):
+    """No job of an agent does it. A record that says so is not taken for one of the two changes in place a recipe can hold."""
+    job = jobs.start("conversion", {}, title="Group", writes=tmp_path / "plate", if_it_stops=".", app_job={
+        "kind": "import_loose", "spec": {"source": str(tmp_path / "plate"), "destination": "", "in_place": True}})["job_id"]
+    with pytest.raises(P.Refused, match="never does that to loose images"):
         recipes.save("cut", job)
     assert recipes.listed()["recipes"] == []
 
@@ -476,6 +474,10 @@ def test_names_that_were_not_promised_are_not_held_to(tmp_path):
     assert links.held_to(named, ["2h", "0h"]) == ["0h", "2h"] and links.warning(named) == []
     assert links.held_to(open_, ["0h", "2.1h"]) == links.held_to(open_, ["0h", "2h"]) != links.held_to(open_, ["0h"])
     assert "may be called otherwise than here (0h, 2h" in links.warning(open_)[0]
+    since = links.makes(tmp_path, **how, names_timepoints=links.NAMED_SINCE)
+    assert links.held_to(since, ["0h", "2h"]) == links.held_to(open_, ["0h", "2h"]) and links.warning(since) == []
+    assert [links.named_as_the_least_known(p) for p in ([], [named], [named, since], [since, open_])] == [
+        True, True, links.NAMED_SINCE, False]
 
 
 def test_two_steps_of_a_watch_do_not_write_one_folder_and_results_are_not_written_over(tmp_path):

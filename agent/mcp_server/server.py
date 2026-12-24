@@ -61,10 +61,10 @@ person's words need one, look it up with list_settings; never say a figure canno
 "settings_in_force" says what was not the default: name what the person did not ask for. An unsaved cutoff or gate
 goes in "cells" of draw_plot or compare_groups; never judge a share of cells by eye.
 
-To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer questions to
-the person, then call start_conversion with the plan_id.
+To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer to the
+person, then call start_conversion with the plan_id.
 
-To make a new dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
+To make a dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
 plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
 validate_dataset finds All-Well can put right. start_dataset_change starts any of them by its plan_id.
 
@@ -73,13 +73,13 @@ plan_id. Give plan_run only what the person said: it states where every other se
 "partial" did not measure everything: say what is missing before anything is concluded from it.
 
 Each of these is a job. To follow one, call job_status with its job_id and wait_s 110: it answers as soon as the job ends
-or needs attention, so never call it in quick succession. A job goes on when this session ends. If one will take hours,
-tell the person after a few waits how far it is and its job_id, and end your turn. list_jobs has every job, also of earlier
+or needs attention, so never call it in quick turns. A job goes on when this session ends. If one will take hours,
+tell the person after a few waits how far it is and its job_id, then end your turn. list_jobs has every job, also of earlier
 sessions, and why one waits.
 
 Any step can be planned while a job still makes its dataset (after_job for a run, after_jobs for the others). To do a chain
 again on other files, save_recipe and plan_recipe. To start work when a microscope has finished writing a folder,
-plan_watch. The person approves a recipe or a watch once, for all it will do."""
+plan_watch. One approval covers all of either, but a recipe stops before a step in place: see continue_recipe."""
 
 
 class Group(BaseModel):
@@ -859,13 +859,43 @@ def recipe_question(plan: dict) -> str:
             line = line.replace(f"job {job_id}", step).replace(job_id, step)
         return line
 
+    stops = [n for n, step in enumerate(plan["steps"], 1) if step["plan"].get("not_asked_yet")]
+    answers = ([f"THIS ANSWER IS NOT FOR STEP {' OR '.join(map(str, stops))}, which changes raw image files in place. The recipe stops "
+                "before each such step. You then have to come back and answer again, on a form that says what will be deleted or "
+                "added. Until you do, it goes no further"] if stops else [])
+    whose = "Your answer is for the other steps" if stops else "One answer is for all of it"
     lines = _quoting([f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
-                      f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."],
-                     plan)
+                      f"On: {plan['source']}", *answers,
+                      f"{whose}. A step starts only when the one before it ended whole"], plan)
     for n, step in enumerate(plan["steps"], 1):
-        first, *others = asks.get(step["method"], change_lines)(step["plan"])
+        lines_of = later_lines if n in stops else asks.get(step["method"], change_lines)
+        first, *others = lines_of(step["plan"])
         lines += ["", f"STEP {n} OF {len(number)}. {called(first)}", *map(called, others)]
     return _form(lines)
+
+
+def later_lines(plan: dict) -> list:
+    """What the form of a recipe says of a step in place: what it is for, and that this is not the answer to it."""
+    return _quoting(["THE RECIPE STOPS HERE and asks you again before this step.", plan["asks"], f"Dataset: {plan['dataset']}",
+                     *plan["told"], *_notes(plan), "How many images that is, and all it touches, is counted when the steps before "
+                     "it are done, and is on the form you are then asked with"], plan)
+
+
+def step_lines(answer: dict) -> list:
+    """The form of a recipe's step in place: the one that change has by itself, and what goes on with it."""
+    *form, _empty, last = change_lines(answer["plan"])
+    then = ", ".join(f"step {later['step']} ({later['does']})" for later in answer["then"])
+    again = answer["stops_again_before"]
+    goes_on = [f"With your yes this starts too, as you approved it before: {then}" if then else "No other step starts with it",
+               *([f"The recipe stops again before step {again}"] if again else [])]
+    return [*form, *_quoting([f"This is step {answer['step']} of {answer['steps_in_all']} of the recipe {answer['recipe']}, on "
+                              f"{answer['source']}. If you do not agree, the dataset stays as it is and no later step starts",
+                              *goes_on], answer), "", last]
+
+
+def step_question(answer: dict) -> str:
+    """What the person reads when a recipe has stopped before a step in place."""
+    return _form(step_lines(answer))
 
 
 def watch_question(plan: dict) -> str:
@@ -922,7 +952,9 @@ class _JobsTold:
             waited, (state, short) = clock() - began, self._to_act_on(status)
             before, short_before = self._told.get(job_id, ("", 0))
             # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
-            if state not in ("", "stopping"):
+            if state == "needs_approval":
+                why = "The recipe waits for the person, and for no job. See what_next."
+            elif state not in ("", "stopping"):
                 why = "The job has ended."
             elif status.get("server_notices"):
                 why = "All-Well was started again: see server_notices. The job is not affected."
@@ -1687,7 +1719,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
                                                  "plain stop left it in the state \"stopping\".")] = False,
     ) -> Annotated[CallToolResult, Answer]:
         """Stop a job, or take one that waits out of the queue. It is asked to finish what it is in the middle of, so that what it
-        has made stays usable. Jobs that were to follow it do not start.
+        has made stays usable. Jobs that were to follow it do not start. The run_id of a recipe that waits for the person gives
+        that recipe up: what is done stays, and nothing more of it starts.
 
         Answers with its status. "stopping" means it has not stopped yet: look again with job_status. Stop a job only
         when the person wants it stopped.
@@ -1790,10 +1823,11 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
             if method == "plan_run":
                 within_the_allowed(answer)
                 continue
-            dest = answer["destination"]["path"]
-            folders = ([answer["source"]["path"], dest, f"{dest}/in"] if method == "plan_conversion" else
-                       [*answer["folders"]["reads"], *answer["folders"]["writes"]])
-            refuse_outside(folders)
+            if method == "plan_conversion":
+                dest = answer["destination"]["path"]
+                refuse_outside([answer["source"]["path"], dest, f"{dest}/in"])
+            else:
+                refuse_outside([*answer["folders"]["reads"], *answer["folders"]["writes"]])
         return plan
 
     @tool
@@ -1805,7 +1839,8 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
         "steps" holds the plan of every step, as plan_conversion, plan_run and the others give it. If needs_an_answer is not
         empty the recipe cannot be used as it is: put the questions to the person and plan the steps one by one. Otherwise
-        plan_id is what start_recipe takes. Tell the person about each step's warnings.
+        plan_id is what start_recipe takes. Tell the person about each step's warnings, and about "stops_before": the steps that
+        change raw image files in place, where the recipe stops until they come back and approve that step.
         """
         return said(within_the_allowed_steps(await ask("plan_recipe", name=name, source=source)))
 
@@ -1821,7 +1856,9 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
         The person is asked once, in their own client, and sees every step in full. Only that answer counts: telling this
         tool that they agreed is not approval. Each step is a job of its own that waits for the one before; if one fails or is
-        stopped, those after it do not start. Follow them with list_jobs. Raw images are only read.
+        stopped, those after it do not start. Follow them with list_jobs. Raw images are only read. A recipe with a step in place
+        starts only the steps before it, and answers with a run_id: follow that with job_status, and when it says
+        "needs_approval" tell the person, and call continue_recipe when they want to go on.
         """
         must_be_approved(approval, "agree", "recipe")
         return said(await ask("start_recipe", plan_id=plan_id, approved=True))
@@ -1829,6 +1866,42 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
     start_recipe.__annotations__["approval"] = Annotated[
         ElicitationResult[ChangeApproval], Resolve(ask_about_the_recipe)]
     tool(start_recipe, STARTS_WRITING)
+
+    #: By run: the form last shown, and the plan it was made of.
+    shown: dict[str, tuple[str, str]] = {}
+    questions = _QuestionsAsked()
+
+    async def ask_about_the_step(ctx: Context, run_id: str) -> Elicit[ChangeApproval]:
+        must_be_able_to_ask(ctx, "do this step in All-Well themselves, on its Datasets pane")
+        answer = await ask("continue_recipe", run_id=run_id, approved=False)
+        refuse_outside([*answer["plan"]["folders"]["reads"], *answer["plan"]["folders"]["writes"]])
+        answering = bool(ctx.input_responses)
+        form = questions.question(step_lines, run_id, answer, answering=answering)
+        # An answer is for the plan its form was made of, even when a later one reads the same.
+        if not answering or run_id not in shown or shown[run_id][0] != form:
+            shown[run_id] = form, answer["plan_id"]
+        return Elicit(form, ChangeApproval)
+
+    async def continue_recipe(
+        run_id: Annotated[str, Field(description="The run_id start_recipe answered with, which list_jobs has too.")], *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Ask the person about the step in place that a recipe has stopped before, and do it if they agree.
+
+        That step deletes images from a dataset's raw archives, or adds some. The person sees all of it, in their own client, and
+        only that answer counts: telling this tool that they agreed is not approval. With it the steps after it start too, up
+        to the next one in place. Call this only when the recipe is in the state "needs_approval" and the person wants to go
+        on. Without their yes nothing changes and the recipe goes on waiting: do not ask again unless they say so. stop_job
+        with the run_id gives the recipe up.
+        """
+        if why := why_not_approved(approval, "agree"):
+            raise ToolError(f"Nothing was started: {why} The dataset is as it is, no later step starts, and the recipe goes on "
+                            "waiting before this step. Ask them what they want before you ask again. stop_job with this run_id "
+                            "gives the recipe up.")
+        return said(await ask("continue_recipe", run_id=run_id, plan_id=shown[run_id][1], approved=True))
+
+    continue_recipe.__annotations__["approval"] = Annotated[
+        ElicitationResult[ChangeApproval], Resolve(ask_about_the_step)]
+    tool(continue_recipe, STARTS_WRITING)
 
     async def ask_of_watch(method: str, **params) -> dict:
         answer = await ask(method, **params)

@@ -686,9 +686,20 @@ class PlanRecipe:
 
 @dataclass(frozen=True)
 class StartRecipe:
-    """Begin every step, as :class:`PlanRecipe` planned them. Without *approved* it answers with the checked plan."""
+    """Begin every step, as :class:`PlanRecipe` planned them, or those before the first one in place. Without *approved* it
+    answers with the checked plan."""
 
     plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class ContinueRecipe:
+    """The step in place that the recipe *run_id* has stopped before, planned from the files there are. With *approved*, and
+    the *plan_id* of the plan the person was shown, begin it and the steps after it, up to the next one in place."""
+
+    run_id: str
+    plan_id: str | None = None
     approved: bool = False
 
 
@@ -909,6 +920,7 @@ METHODS: dict[str, type] = {
     "save_recipe": SaveRecipe,
     "plan_recipe": PlanRecipe,
     "start_recipe": StartRecipe,
+    "continue_recipe": ContinueRecipe,
     "plan_watch": PlanWatch,
     "start_watch": StartWatch,
     "list_samples": ListSamples,

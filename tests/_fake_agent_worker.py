@@ -183,6 +183,22 @@ def main() -> None:
                 {"job_id": i, "method": m, "after_jobs": a, "plan": p} for i, m, a, p in (
                     ("conversion-1", "plan_conversion", [], convert), ("dataset-change-2", "plan_concatenate", ["conversion-1"], change),
                     ("run-3", "plan_run", ["dataset-change-2"], run))]}
+            if (Path(source) / "in_place").is_file():       # the step in the middle is one in place
+                cut = json.loads(here.with_name("_agent_change_plans.json").read_text(encoding="utf-8"))["cut"]
+                result["steps"][1] |= {"method": "plan_subset", "plan": {
+                    "plan_id": "c1", "needs_an_answer": [], "in_place": True, "not_asked_yet": True, "dataset": made, "folders": {
+                        "reads": [f"{made}/in"], "writes": [f"{made}/in"]}, "warnings": [], "told": ["Wells kept (1): A01"],
+                    "asks": "It is to DELETE raw images from a dataset for good, without a copy.", "settings": cut["settings"]}}
+        if request.method == "continue_recipe" and not request.params.approved:
+            # A run's id is the dataset it would change, and what is different now is its file "plan".
+            place = Path(request.params.run_id)
+            cut = json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))["cut"]
+            cut |= {"dataset": str(place), "folders": {"reads": [os.path.realpath(place / "in")], "writes": [os.path.realpath(place / "in")]}}
+            if (place / "plan").is_file():
+                cut |= json.loads((place / "plan").read_text(encoding="utf-8"))
+            result = {"run_id": request.params.run_id, "recipe": "mine", "saved_by": "the person", "source": f"{place}_from", "step": 2,
+                      "steps_in_all": 4, "plan_id": cut["plan_id"], "plan": cut, "then": [{"step": 3, "does": "Analyze"}],
+                      "stops_again_before": 4}
         if request.method == "plan_watch" or request.method == "start_watch" and not request.params.approved:
             folder = getattr(request.params, "folder", None) or request.params.plan_id
             result = {"plan_id": "a2", "needs_an_answer": [], "folder": folder, "files_there_now": None, "recipe": "mine",

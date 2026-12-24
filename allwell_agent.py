@@ -358,14 +358,20 @@ def _nanowell_test_design(_worker: Worker, params) -> dict:
 
 
 def _job_status(_worker: Worker, params) -> dict:
-    from agent import jobs
+    from agent import jobs, recipe_runs
 
-    return jobs.listing() if params.job_id is None else jobs.status(params.job_id)
+    if params.job_id is None:
+        return {"jobs": [*recipe_runs.waiting(), *jobs.listing()["jobs"]]}
+    if recipe_runs.is_run(params.job_id):
+        return recipe_runs.status(params.job_id)
+    return {**jobs.status(params.job_id), **recipe_runs.note_of(params.job_id)}
 
 
 def _stop_job(_worker: Worker, params) -> dict:
-    from agent import jobs
+    from agent import jobs, recipe_runs
 
+    if recipe_runs.is_run(params.job_id):
+        return recipe_runs.give_up(params.job_id)
     return jobs.stop(params.job_id, params.force)
 
 
@@ -409,6 +415,12 @@ def _start_recipe(_worker: Worker, params) -> dict:
     from agent import recipes
 
     return recipes.start(params)
+
+
+def _continue_recipe(_worker: Worker, params) -> dict:
+    from agent import recipe_runs
+
+    return recipe_runs.go_on(params)
 
 
 def _plan_watch(_worker: Worker, params) -> dict:
@@ -478,6 +490,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "save_recipe": _save_recipe,
     "plan_recipe": _plan_recipe,
     "start_recipe": _start_recipe,
+    "continue_recipe": _continue_recipe,
     "plan_watch": _plan_watch,
     "start_watch": _start_watch,
     "list_samples": _list_samples,

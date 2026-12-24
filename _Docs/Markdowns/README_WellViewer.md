@@ -13780,8 +13780,16 @@ timepoint, field, channel and Z plane that goes. *Add dataset 2 to dataset 1 in 
 archives and leaves those that are there. Read these two forms before you accept them. Close the dataset in All-Well first;
 nothing starts while it is open there, while it is being analysed, or while another of Claude's jobs has not ended. If an
 addition is cut short by a crash, Claude can ask you to undo it, which gives the archives back as they were. If an edit is cut
-short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a recipe
-or of a watched folder.
+short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a watched
+folder.
+
+**A recipe with such a step stops before it and waits for you.** The form that starts the recipe says which step that is, and your
+answer there is not for that step. When the steps before it are done, ask Claude to go on with the recipe: you are then shown that
+step's own form, with the wells and the number of images it really deletes or adds, and it starts only when you accept it. The
+steps after it follow by themselves. If you say no or do not answer, the dataset stays as it is, nothing after it starts, and the
+recipe goes on waiting, also when you close Claude or restart the computer. Ask Claude how its jobs are going to see what waits for
+you, and tell it to give the recipe up if you do not want the rest. A recipe you run yourself on the Job Queue page does not stop:
+there, a step in place runs when its turn comes.
 
 **No images of your own yet?** Ask Claude for one of the sample datasets of *Datasets ▸ Sample Data*. It lists them with their
 terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which

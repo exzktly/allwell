@@ -414,9 +414,9 @@ class Copy(Change):
             analysed=wells if info is not None else None, info=self.plan.merged_info if info is not None else None,
             names_timepoints=self._names_timepoints())
 
-    def _names_timepoints(self) -> bool:
-        """Every timepoint is known by name, those of a dataset still to be made too."""
-        return all(link.makes.get("names_timepoints", True) for link in self.links.values())
+    def _names_timepoints(self) -> bool | str:
+        """Whether every timepoint is known by name, those of a dataset still to be made too (``links.NAMED_SINCE``)."""
+        return links.named_as_the_least_known([link.makes for link in self.links.values()])
 
     def record(self) -> dict:
         there = [root for root in self.reads if root not in self.links]

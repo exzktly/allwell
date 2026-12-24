@@ -13756,8 +13756,24 @@ settings were not the usual ones and whether it, your dataset or All-Well chose 
 controls set, under *Advanced* as well: *"track the cells"*, *"no background subtraction"*, *"measure wells A1 and A2 again"*,
 *"fill in what's missing"*. It can set every option of the pages that convert files. The form you approve lists each setting that is not the usual one, and
 every well whose results would be replaced or added to. A setting that would change nothing for your images is refused, with the reason. A run always
-covers every timepoint: to analyse some of them, ask for a copy with those timepoints first. Claude cannot see or change your saved
-connections, only choose one of them.
+covers every timepoint: to analyse some of them, ask for a copy with those timepoints first.
+
+**Your saved connections.** Claude can choose one of them for a run. It is told each one's name, its host, and the partition,
+time limit and numbers of CPUs and GPUs it asks for, and never the key, a password or the scheduler command. It cannot add,
+change or delete a connection.
+
+**A node kept between runs.** On a Slurm connection Claude can ask for a node and keep it, as *Request a node* in Manage
+Remotes does, so that several runs do not each wait in the queue. You approve a form that says the host, the partition, what is
+asked for, the time limit and what releases the node. Then:
+
+- Runs on that host use the node, Claude's and your own, one at a time. In the same way Claude's runs use a node that your
+  All-Well keeps: they wait while a run of yours is on it, for as long as the connection's *Max queue wait* allows, and they
+  never ask for a second node beside it.
+- The node is released when no run has used it for the connection's idle time, at its time limit, when you ask Claude to release
+  it, or when you release it in Manage Remotes. It is **not** released when you close Claude or All-Well, because a small program on your computer keeps it. If
+  the computer is shut down or loses its connection, the node ends itself a few minutes later.
+- A kept node costs what your cluster charges, also while nothing runs on it. Ask Claude *"is a node still kept?"* when you are not sure.
+- Claude cannot release a node that your All-Well keeps, nor its own while a run is on it.
 
 **Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
 array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),

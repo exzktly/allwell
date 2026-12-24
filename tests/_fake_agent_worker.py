@@ -219,6 +219,10 @@ def main() -> None:
         if request.method == "list_samples":
             result = {"samples": [{"sample": "cho", "on_this_computer": [str(journal.parent / "data" / "one"), str(journal.parent / "secret")]},
                                   {"sample": "b", "on_this_computer": []}]}
+        if request.method == "request_node" and not request.params.approved:
+            result = json.loads(Path(__file__).with_name("_agent_node_asked.json").read_text(encoding="utf-8"))
+            if (other := Path(sys.argv[1]).with_name("node.json")).is_file():
+                result |= json.loads(other.read_text(encoding="utf-8"))
         if request.method in ("job_status", "stop_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id

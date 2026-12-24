@@ -1857,6 +1857,7 @@ allwell/
 │   ├── agent_form.py           ← the form without its window, for an AI agent's run: its controls as settings,
 │   │                              and its own checks (§6c)
 │   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
+│   ├── agent_node.py           ← a cluster's node an AI agent asks for and keeps between runs: the job that beats for it (§6c)
 │   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── agent_inspect.py        ← a folder of raw images told to an AI agent, and what `agent_run` reads of one (§6c)
 │   ├── form_chrome.py          ← form chrome (sections, rows, entries, ⓘ markers)
@@ -28239,7 +28240,8 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
-destructive, and so is `start_dataset_change`; `stop_job` is marked as neither read-only nor destructive. `save_groups`, `save_cell_rules`, `save_nanowell_settings` and `remove_saved_plot` are marked
+destructive, and so is `start_dataset_change`; `stop_job` and `release_node` are marked as neither read-only nor destructive. `request_node` is asked for in a form too, and is marked
+as not destructive and as one that reaches beyond this computer. `save_groups`, `save_cell_rules`, `save_nanowell_settings` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` and `batch_export` are not, because they only add. None of the
 four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
@@ -28739,6 +28741,32 @@ and not guessed, an id that is a digest, everything worked out again at the star
   carries the schema and separator of the names: loose images keep theirs), waits for it in
   its own job, and goes on only if it ended `done` with no `shortfall`; then everything is judged again on the real files,
   and other wells than planned are refused.
+
+### A node kept between runs (`analyze/agent_node.py`)
+
+`node_status`, `request_node` and `release_node` are Manage Remotes' *Request a node*, its state and *Show log*, and its
+release, over the same `services.remote_hold.GrantedNode`.
+
+- **Who keeps it.** A kept node ends itself two minutes after the last heartbeat, so somebody has to live as long as it does. In
+  the window that is the app. Here it is a job of kind `node`, which asks for the node, beats for it, follows its state, and ends
+  when the node does. It outlives the worker, the server and the conversation. It is in the lane that holds nothing up
+  (`services.job_lanes.WATCH`), because the runs that are to use the node must not wait for its end, and it is about no folder
+  (`jobs.folder_of` answers `None`).
+- **Which node a run goes to.** Every remote run, an agent's or the window's, looks for a node in the hold's folder on the
+  host as it starts (`claim_node`). An agent's run therefore steps onto the node the agent keeps and onto the one the person's
+  window keeps, waits while another run is on it, bounded by the connection's *Max queue wait*, and asks for none beside it. The
+  end of a run releases only its claim. A run in another process than the node's keeper does not replace a node with too little
+  time left; it says so and goes on. `tests/test_agent_node_runs.py` holds this with an agent's real run.
+- **Approval.** Without `approved`, `request_node` answers what would be asked for, and a `plan_id` made from that and the whole
+  scheduler command, so that a connection changed since is refused, also where the change is in an option the form does not
+  show. `launch_command`, the account in it and the key's path are in no answer.
+- **Looking.** `node_status` uses a handle that never beats, since the window's own look adopts the node it finds and keeps it from
+  ending. Of the host's record it gives the hold job's output and why it ended; the scheduler's own record names the account.
+- **Giving it back.** `release_node` ends that job, and so does `stop_job` on it: both refuse while a run is on the node, where the
+  window asks the person. A node no agent's job asked for cannot be named to either. The job releases by the number the scheduler
+  gave it and never without one, because `cancel_script` without a number cancels whatever node the host has.
+
+`tests/test_agent_node.py` drives the job against the stand-in scheduler of `tests/_hold_cluster.py`.
 
 ### Looking at a folder (`validate_dataset`, `run_errors`, `inspect_input`)
 

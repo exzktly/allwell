@@ -263,6 +263,11 @@ def state(job_id: str) -> str:
     return WAITING if (folder / "process.json").exists() else STARTING
 
 
+def folder_of(begun: dict) -> str | None:
+    """The folder a job is about: the one it writes in, or reads. ``None`` for one that keeps a node, which has none."""
+    return begun["writes"] or next(iter(begun["reads"]), None)
+
+
 def listing() -> dict:
     """Every job on record, newest first, for a caller that has lost its id: a job outlives the session that began it."""
     found = []
@@ -271,7 +276,7 @@ def listing() -> dict:
         if begun is not None:           # another worker may be forgetting it just now
             ended = read(jobs_dir() / job_id / "result.json") or {}
             found.append({"job_id": job_id, "kind": begun["kind"], "title": begun["title"], "state": state(job_id),
-                          "folder": begun["writes"] or begun["reads"][0], "started_at": begun["started_at"], "ended_at": ended.get("ended_at")})
+                          "folder": folder_of(begun), "started_at": begun["started_at"], "ended_at": ended.get("ended_at")})
     return {"jobs": found}
 
 
@@ -283,7 +288,7 @@ def status(job_id: str) -> dict:
     begun, ended = read(folder / "job.json"), read(folder / "result.json") or {}
     answer = {
         "job_id": job_id, "kind": begun["kind"], "title": begun["title"], "state": found,
-        "folder": begun["writes"] or begun["reads"][0],
+        "folder": folder_of(begun),
         "after": begun.get("after", []),
         "started_at": begun["started_at"], "ended_at": ended.get("ended_at"),
         "progress": read(folder / "progress.json"), "log": _last_lines(folder / "log.txt"),

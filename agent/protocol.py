@@ -944,6 +944,30 @@ class StopJob:
 
 
 @dataclass(frozen=True)
+class NodeStatus:
+    """The node a saved connection's host keeps between runs, whoever asked for it."""
+
+    run_on: str
+
+
+@dataclass(frozen=True)
+class RequestNode:
+    """Ask a connection's scheduler for a node and keep it. ``approved`` is as in :class:`StartConversion`, and ``plan_id`` the
+    one the answer without it had."""
+
+    run_on: str
+    plan_id: str | None = None
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class ReleaseNode:
+    """Give back the node the job of :class:`RequestNode` keeps."""
+
+    job_id: str
+
+
+@dataclass(frozen=True)
 class ListJobs:
     """The agent's own jobs, in the order they stand, and the person's Job Queue, which is only read."""
 
@@ -1321,6 +1345,9 @@ METHODS: dict[str, type] = {
     "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
+    "node_status": NodeStatus,
+    "request_node": RequestNode,
+    "release_node": ReleaseNode,
     "list_jobs": ListJobs,
     "move_job": MoveJob,
     "list_recipes": ListRecipes,

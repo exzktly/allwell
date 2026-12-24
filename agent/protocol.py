@@ -473,6 +473,13 @@ class ImageGrid:
 
 
 @dataclass(frozen=True)
+class ImageMovie(ImageGrid):
+    """A grid of images played over its timepoints into a new file. ``max_px`` is of a picture alone."""
+
+    destination: str = field(kw_only=True)
+
+
+@dataclass(frozen=True)
 class ConversionSettings:
     """How files become a dataset, by the names the converters' own ``ConversionParams`` use.
 
@@ -948,6 +955,7 @@ METHODS: dict[str, type] = {
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
     "image_grid": ImageGrid,
+    "image_movie": ImageMovie,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
@@ -992,7 +1000,8 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
-                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "image_grid", "draw_nanowells",
+                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "image_grid", "image_movie",
+                                    "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

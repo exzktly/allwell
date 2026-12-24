@@ -1268,6 +1268,30 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                              fovs=fovs, rows=rows, columns=columns, columns_per_band=columns_per_band, overlay=overlay,
                              plate=plate, crop=crop, plane=plane, projection=projection, max_px=max_px, settings=settings)
 
+    async def image_movie(
+        destination: Annotated[str, Field(description="The absolute path of the file to write, in a folder that exists and holds "
+                                                      "no raw images. Its ending is its kind: .mp4, .avi, .gif, or .tif for ImageJ.")],
+        wells: GridWells, channels: GridChannels, timepoints_h: GridTimes = [], fovs: GridFields = [],
+        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = False,
+        plate: GridPlate = None, crop: GridCrop = [], plane: Plane = None, projection: Projection = None,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Frames per second, image size, labels and scale bar, by the names list_settings("Image Table movie") '
+                        'gives, for example {"image_table_movie_fps": 8, "label_mode": "identity"}.')] = {},
+    ) -> Annotated[CallToolResult, Answer]:
+        """Write a movie of one well, or of several side by side, over time: one frame for each timepoint.
+
+        Look at image_grid first to settle the channel, crop and brightness. The brightness is one window for every frame.
+        The frames name no well or channel unless the setting label_mode is "identity", so give that for several, and tell the
+        person where the file is. The answer says what each place shows and names every image that is missing, which is
+        a gray box in the movie. A file that is there is never written over. Needs an open dataset.
+        """
+        return said(await ask("image_movie", destination=destination, wells=wells, channels=[c.model_dump() for c in channels],
+                              timepoints_h=timepoints_h, fovs=fovs, rows=rows, columns=columns,
+                              columns_per_band=columns_per_band, overlay=overlay, plate=plate, crop=crop, plane=plane,
+                              projection=projection, settings=settings))
+
+    tool(image_movie, ADDS_TO_SAVED)
+
 
     @tool
     async def draw_nanowells(

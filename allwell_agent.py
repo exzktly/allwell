@@ -453,6 +453,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
     "image_grid": "agent.image_grid",
+    "image_movie": "agent.image_movie",
     "draw_nanowells": "agent.draw_nanowells",
     "test_nanowells": "agent.test_nanowells",
     "nanowell_image": "agent.nanowell_image",

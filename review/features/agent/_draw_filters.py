@@ -23,11 +23,7 @@ def in_force(ctx, block: dict, channel: str, metric: str = "mean_intensity") -> 
     saved in their place."""
     floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
     cutoff, own = None, asked(ctx)
-    said = [f"A cell counts only when its {ch} is {CUT_SYMBOL} {value:g}." for ch, value in sorted(floors.items())]
-    if block.get("use_scatter_gates"):
-        said.append(f"Only cells inside the scatter gates count: {_gates(block, 'scatter_gate_choices_gating')}.")
-    if block.get("fov_selection") is not None:
-        said.append(f"Only these fields count: {', '.join(block['fov_selection']) or 'none'}.")
+    said = _what_counts(block, floors)
     if not said:
         unused = _unused_gates(ctx)
         said.append(f"No gates were applied. {_not_used_in_words(unused)}" if unused else NO_GATES)
@@ -43,6 +39,31 @@ def in_force(ctx, block: dict, channel: str, metric: str = "mean_intensity") -> 
     if own is not None:
         out["for_this_request"] = own.changes
     return out
+
+
+#: For a figure on which no cell is ON or OFF, so a cutoff is nothing to it.
+NO_GATE_SAVED = "This dataset has no gates saved, so none were applied."
+
+
+def that_count(ctx, block: dict) -> dict:
+    """:func:`in_force` for a figure that asks only which cells count (the Multivariate and Spatial pages)."""
+    floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
+    said, own = _what_counts(block, floors), asked(ctx)
+    out = {"saved": bool(said) if own is None else own.saved, "inclusion_floors": floors, "in_words": said or [NO_GATE_SAVED],
+           "other_exclusions": _quality_filters(ctx)}
+    if own is not None:
+        out["in_words"] = said or ["No gate was applied."]
+        out["for_this_request"] = own.changes
+    return out
+
+
+def _what_counts(block: dict, floors: dict) -> list[str]:
+    said = [f"A cell counts only when its {ch} is {CUT_SYMBOL} {value:g}." for ch, value in sorted(floors.items())]
+    if block.get("use_scatter_gates"):
+        said.append(f"Only cells inside the scatter gates count: {_gates(block, 'scatter_gate_choices_gating')}.")
+    if block.get("fov_selection") is not None:
+        said.append(f"Only these fields count: {', '.join(block['fov_selection']) or 'none'}.")
+    return said
 
 
 def _gates(block: dict, choices: str) -> str:

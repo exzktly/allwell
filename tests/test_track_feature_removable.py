@@ -403,6 +403,8 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_agent_field_image.py": "the two tests that save mask corrections skip themselves (``importorskip`` of "
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
+    "tests/test_agent_settings_cover_the_app.py": "takes the Tracking page's settings from its own module only when "
+                                                  "``find_spec`` finds that module, and skips the test of them otherwise",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
     "tests/test_agent_run_every_setting.py": "``pytest.importorskip(\"analyze.tracking_controls\")`` at the top skips the whole "

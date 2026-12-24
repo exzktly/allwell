@@ -60,6 +60,8 @@ def describe(ctx, _params=None) -> dict:
         "saved_plots": [{"id": r.id, "title": r.title, "kind": r.tab, "saved_by_agent": r.saved_by == "agent"}
                         for r in ctx.features.query("saved_plots.gallery", ctx, default=[])],
         "nanowells": _nanowells(ctx),
+        "tracks": ctx.features.query("agent.tracks_described", ctx, default=None)
+                  or {"wells": None, "note": "This build of All-Well has no Tracking page, so whether cells were tracked is not said."},
         "notices": _notices(dataset),
     }
 

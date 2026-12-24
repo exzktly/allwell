@@ -1,5 +1,6 @@
 """``agent.list_settings``: what can be set on one of the six plots, read off the plot as ``draw_plot`` would draw it, on a
-kind of figure ``batch_export`` makes, read off its page, or on the pages that say how groups are tested and which cells count.
+kind of figure ``batch_export`` makes, read off its page, or on the pages that say how groups are tested, which cells count,
+how images are laid out, and what the Multivariate and Spatial pages draw.
 
 The plot is drawn, because what it offers depends on it: its groups, its channel's properties, which panel a control
 belongs to, what another setting hides. Nothing is saved and the app is put back. Asked without a group the answer is the
@@ -10,16 +11,18 @@ from __future__ import annotations
 
 from typing import get_args
 
-from agent.protocol import DrawPlot, Group, ListSettings, NanowellKind, Refused, jsonable, need
+from agent.protocol import DrawPlot, Group, ImageKind, ListSettings, NanowellKind, Refused, TrackingKind, jsonable, need
 from agent.settings import Settings
 from review.core.lazy import lazy
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.batch_models import BarGroup
 from review.domain.plot_members import plot_replicate_sets
 
+from . import draw_multivariate, draw_spatial
 from ._batch_page import MODES, PAGE, Wanted, batch_page, need_kind
 from ._draw_params import KINDS
 from ._drawn_gates import every_gate
+from ._image_page import list_of
 from ._quality_page import defaults as quality_defaults
 from ._quality_page import settings as quality_page
 from ._settings import InForce
@@ -38,8 +41,24 @@ def list_settings(ctx, params: ListSettings) -> dict:
         if listed is None:
             raise Refused("This build of All-Well has no Nanowells page.")
         return listed
+    if params.kind in get_args(TrackingKind):
+        listed = ctx.features.query("agent.tracking_settings", ctx, params, default=None)
+        if listed is None:
+            raise Refused("This build of All-Well has no Tracking page.")
+        return listed
+    if params.kind in get_args(ImageKind):
+        return jsonable(list_of(ctx, params))
     if params.kind.startswith(PAGE):
         return jsonable(_of_a_batch(ctx, params))
+    if params.kind == "Playground":
+        listed = ctx.features.query("agent.playground_settings", ctx, params, default=None)
+        if listed is None:
+            raise Refused("This build of All-Well has no Playground page.")
+        return listed
+    if params.kind == draw_multivariate.ABOUT.kind:
+        return draw_multivariate.settings_of(ctx, params)
+    if params.kind == draw_spatial.ABOUT.kind:
+        return draw_spatial.settings_of(ctx, params)
     if params.kind not in KINDS:
         return jsonable(_of_a_page(ctx, params))
     if not ctx.state.channel.fluor_channels:

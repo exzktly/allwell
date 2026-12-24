@@ -180,6 +180,11 @@ class PlaygroundStore:
             st.side_mode = str(value or sv.CUT)
         else:
             raise KeyError(path)
+        self.redraw()
+
+    def redraw(self) -> None:
+        """Correct and draw the frame with what was written. An agent's request writes several settings first and draws once
+        (``_agent_try``)."""
         ctl.playground_on_change(self.ctx)
 
     # ── what one control does beyond writing its field ──────────────────────
@@ -200,13 +205,13 @@ class PlaygroundStore:
         st = self.st
         st.lut_min_text, st.lut_max_text = str(low), str(high)
         self._remember_lut()
-        ctl.playground_on_change(self.ctx)
+        self.redraw()
 
     def lut_auto(self) -> None:
         st = self.st
         st.lut_min_text = st.lut_max_text = "auto"
         self._remember_lut()
-        ctl.playground_on_change(self.ctx)
+        self.redraw()
 
     def open_image(self) -> None:
         from PySide6.QtWidgets import QFileDialog

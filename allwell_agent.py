@@ -21,7 +21,7 @@ client's pipes are there, so the descriptors are used and never those objects.
 **The dataset is changed only by the requests that say so.** A write suspension over it
 (``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
 every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``,
-``save_cell_rules``, ``save_plot``, ``batch_export`` into Saved Plots and ``remove_saved_plot`` each let their own blocks
+``save_cell_rules``, ``save_cell_list``, ``save_plot``, ``batch_export`` into Saved Plots, ``remove_saved_plot`` and ``save_nanowell_settings`` each let their own blocks
 through it (``review/persistence/checked_update.py``), and are refused while a window on this computer has the dataset open (``agent/open_windows.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
@@ -58,6 +58,8 @@ _logger = logging.getLogger("allwell.agent")
 NO_DATASET = "No dataset is open. Call open_dataset first."
 #: The services that also answer with no dataset open, given ``None`` for its context.
 WITHOUT_A_DATASET = {"agent.read_plate_map"}
+#: The services that work on an image file named in the request with no dataset open, on the app as it starts.
+ON_AN_IMAGE_ALONE = {"agent.try_segmentation"}
 #: The worker's folder inside the app's state folder.
 STATE_SUBDIR = "agent"
 
@@ -214,7 +216,11 @@ class Worker:
 
     def ask(self, service: str, params) -> dict:
         """What the ``agent.*`` *service* answers about the open dataset, or without one if it can (no app is built)."""
-        if not self.is_open:
+        alone = service in ON_AN_IMAGE_ALONE and params.image is not None
+        if not self.is_open and alone and self.app._ctx.state.dataset.data_dir is not None:
+            raise Refused("The last dataset could not be opened, and All-Well may still hold a part of it. Open a dataset, and "
+                          "then ask about the image again.")
+        if not self.is_open and not alone:
             if service not in WITHOUT_A_DATASET:
                 raise Refused(NO_DATASET)
             from review.features.registry import build_feature_registry
@@ -473,11 +479,22 @@ METHODS_HERE: dict[str, Callable | str] = {
     "run_errors": _run_errors,
     "inspect_input": _inspect_input,
     "draw_plot": "agent.draw_plot",
+    "draw_multivariate": "agent.draw_multivariate",
+    "draw_spatial": "agent.draw_spatial",
     "list_settings": "agent.list_settings",
     "compare_groups": "agent.compare_groups",
     "suggest_cutoff": "agent.suggest_cutoff",
     "field_image": "agent.field_image",
+    "image_grid": "agent.image_grid",
+    "image_movie": "agent.image_movie",
+    "cell_images": "agent.cell_images",
+    "cell_lists": "agent.cell_lists",
+    "save_cell_list": "agent.save_cell_list",
+    "try_segmentation": "agent.try_segmentation",
     "draw_nanowells": "agent.draw_nanowells",
+    "draw_tracks": "agent.draw_tracks",
+    "list_tracks": "agent.list_tracks",
+    "track_images": "agent.track_images",
     "test_nanowells": "agent.test_nanowells",
     "nanowell_image": "agent.nanowell_image",
     "nanowell_view": "agent.nanowell_view",

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 from fnmatch import fnmatchcase
+from importlib.util import find_spec
 
 import pytest
 
@@ -33,20 +34,20 @@ PAGES = {
     "Home": "its settings are its sub-pages'",
     "Plotting": "its settings are the six plots'",
     "Image Browser": "its settings are its sub-pages'",
-    "Segmentation": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Image Table": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Cell Browser": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Playground": "tries segmentation on one image; a run's own settings are AG28's",
+    "Segmentation": "field_image and image_grid take what it offers as arguments",
+    "Image Table": "offered by image_grid and image_movie",
+    "Cell Browser": "cell_images takes what it offers as arguments",
+    "Playground": "try_segmentation takes its settings, and list_settings lists them",
     "Sample Map": "save_groups gives the groups and the sample variables",
     "Ratios": "adds a calculated channel to the dataset, which no request does",
     "Pipeline Info": "shows what a run was given and sets nothing",
     "QC Triage": "a person's judgement of images",
-    "Multivariate": "no request draws it",
-    "Spatial": "no request draws it",
-    "Tracking": "no request draws it",
+    "Multivariate": "draw_multivariate draws it, with its settings",
+    "Spatial": "draw_spatial draws it, with its settings",
+    "Tracking": "offered by the tracking requests",
     "smFISH": "no request draws it",
     "Review CSV": "a table to read",
-    "Saved Cells": "no request makes a list of cells",
+    "Saved Cells": "cell_lists and save_cell_list work on it",
     "Saved Plots": "save_plot and remove_saved_plot work on it",
     "Batch Export": "offered by batch_export",
 }
@@ -88,7 +89,8 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
                                  ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
 
 
-_NANOWELLS, _BATCH = "review.features.nanowell.", "review.features.batch_export."
+_NANOWELLS, _BATCH, _TRACKING = "review.features.nanowell.", "review.features.batch_export.", "review.features.tracking."
+_IMAGE_TABLE = "review.features.image_browser.image_table."
 
 
 def _offered_or_said() -> set[str]:
@@ -103,11 +105,13 @@ def _offered_or_said() -> set[str]:
     from review.features.barplot import ratio_baseline_view
     from review.features.export import _pref_controls, controls
     from review.features.heatmap.labels_view import label_specs
+    from review.features.image_browser.playground import _agent_page as playground
     from review.features.qc import controls as qc_controls
     from review.features.stats import controls as stats_controls
 
     specs = [*controls.SPECS, *_pref_controls.SPECS, *statistics_specs.specs(), *ratio_baseline_view.specs().values(),
              *label_specs("row", 1), *label_specs("col", 1), *stats_controls.SPECS, *qc_controls.specs(), *_quality_page._specs(),
+             *playground._specs(),
              # A channel's row: its role is a setting, and its name says which channels a run measures (``channels``).
              *agent_form._specs(), *form_controls.channel_specs(0)]
     for kind in pages.KINDS_WITH_SETTINGS:
@@ -130,6 +134,20 @@ def _offered_on_nanowells() -> set[str]:
         *asked.WITHHELD, asked.EXCLUDED.id}
 
 
+def _offered_on(page: str) -> set[str]:
+    """Every id in the table the page builds its form from, all of which its request takes. *page* is "multivariate" or "spatial"."""
+    from importlib import import_module
+
+    return {spec.id for spec in import_module(f"review.features.{page}.controls").SPECS if spec.valued}
+
+
+def _offered_on_image_grids() -> set[str]:
+    """Every id ``image_grid`` and ``image_movie`` take as a setting, and those it says a reason for withholding."""
+    from review.features.image_browser.image_table import _output_controls, controls
+
+    return {spec.id for spec in (*controls.SPECS, *_output_controls.output_specs(True)) if spec.valued}
+
+
 def _offered_in_a_batch() -> set[str]:
     """Every id in the tables Batch Export builds its forms from. ``batch_export`` reads its settings off the built page, and
     that each control on it is offered, set by a field or withheld is held there (``test_agent_batch_export_app``)."""
@@ -141,8 +159,21 @@ def _offered_in_a_batch() -> set[str]:
     return {spec.id for spec in specs if spec.valued}
 
 
+def _offered_on_tracking() -> set[str]:
+    """Every id a tracking request takes as a setting or by a field, and those it says a reason for withholding."""
+    if not find_spec("review.features.tracking"):
+        return set()
+    from types import SimpleNamespace
+
+    from review.features.tracking import _agent_page as asked
+    from review.features.tracking import controls
+
+    return {s.id for s in controls.SPECS if s.valued and any(s.visible(SimpleNamespace(view=v)) for v in asked.KINDS.values())
+            } - {"editor"} | {*asked.WITHHELD}
+
+
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The modules that no roster names: those the six plots, the nanowell pictures and a run take their settings from."""
+    """The modules that no roster names: those the six plots, the nanowell pictures, the image grids and a run take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
     return {m: ids for m, ids in modules.items() if m not in listed}
 
@@ -153,12 +184,20 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
-    offered, on_nanowells, in_a_batch = _offered_or_said(), _offered_on_nanowells(), _offered_in_a_batch()
+    offered = _offered_or_said()
+    of_a_page = {_NANOWELLS: _offered_on_nanowells(), _BATCH: _offered_in_a_batch(), _TRACKING: _offered_on_tracking(),
+                 _IMAGE_TABLE: _offered_on_image_grids(), "review.features.multivariate.": _offered_on("multivariate"),
+                 "review.features.spatial.": _offered_on("spatial")}
+
+    def by_its_page(module: str) -> set[str] | None:
+        return next((ids for prefix, ids in of_a_page.items() if module.startswith(prefix)), None)
+
     out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]
-           if not (m.startswith(_NANOWELLS) and i in on_nanowells)]
+           if i not in (by_its_page(m) or ())]
     for module, ids in _covered(modules).items():
         if module != "review.features.agent._settings_extra":      # an agent's own, offered by being there
-            by = (on_nanowells if module.startswith(_NANOWELLS) else in_a_batch if module.startswith(_BATCH) else offered)
+            page = by_its_page(module)
+            by = offered if page is None else page
             out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in by)]
     return sorted(out)
 
@@ -185,7 +224,7 @@ def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobod
     taken = ast.parse('from ui.rows import row_text as text\nA = text("by_an_imported_helper", "x")')
     assert scan.specs_made(taken, {"ui.rows": helper}) == {"by_an_imported_helper": True} and scan.specs_made(taken) == {}
     for module in ("analyze.advanced_controls", "review.features.distribution.controls", "review.features.nanowell.controls",
-                   "review.features.batch_export.controls", "review.features.new.controls"):
+                   "review.features.batch_export.controls", "review.features.tracking.controls", "review.features.new.controls"):
         assert _undecided({module: ids}) == sorted(f"{module}: {i}" for i in ids)
 
 
@@ -204,6 +243,15 @@ def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_t
     has = {s.id for s in controls.SPECS} | {"display_range_value"}
     assert {*asked.WITHHELD, *(name for said in asked.FIELDS.values() for name in said)} - has == set()
     assert {s.place.section for s in controls.SPECS} >= set().union(*asked.SECTIONS.values()) - {"Layers", "Wells", "Color & split"}
+
+
+def test_what_the_tracking_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
+    if not find_spec("review.features.tracking"):
+        pytest.skip("the Tracking feature is not in this tree")
+    from review.features.tracking import _agent_page as asked
+    from review.features.tracking import controls
+
+    assert {*asked.WITHHELD, *asked.FIELDS} - {s.id for s in controls.SPECS} == {"axis_target"}, "that one is the Appearance panel's"
 
 
 def test_every_page_of_the_app_has_an_answer():

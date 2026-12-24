@@ -128,12 +128,19 @@ def _make_sample(instructions: dict, job: Job) -> dict:
     return run(instructions, job)
 
 
+def _try_segmentation(instructions: dict, job: Job) -> dict:
+    from agent.tries import run
+
+    return run(instructions, job)
+
+
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert,
     "dataset-change": _change_dataset,
     "run": _run_pipeline,
     "watch": _watch,
     "sample": _make_sample,
+    "segmentation-try": _try_segmentation,
 }
 
 

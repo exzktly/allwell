@@ -1391,7 +1391,13 @@ def _features() -> list[FeatureDescriptor]:
             per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
                       "tracking.track_of": _svc_tracking("track_of"),
-                      "tracking.track_frames": _svc_tracking("track_frames")},
+                      "tracking.track_frames": _svc_tracking("track_frames"),
+                      # What an AI agent asks of the page: they go with it.
+                      "agent.draw_tracks": lambda: _import_attr("review.features.tracking._agent_draw", "draw_tracks"),
+                      "agent.list_tracks": lambda: _import_attr("review.features.tracking._agent_table", "list_tracks"),
+                      "agent.track_images": lambda: _import_attr("review.features.tracking._agent_film", "track_images"),
+                      "agent.tracking_settings": lambda: _import_attr("review.features.tracking._agent_settings", "tracking_settings"),
+                      "agent.tracks_described": lambda: _import_attr("review.features.tracking._agent_settings", "tracks_described")},
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),
@@ -1472,12 +1478,19 @@ def _features() -> list[FeatureDescriptor]:
         FeatureDescriptor(name="Agent", states=(StateSpec("agent", _state_agent),), services={
             "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
             "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
+            "agent.draw_multivariate": lambda: _import_attr("review.features.agent.draw_multivariate", "draw_multivariate"),
+            "agent.draw_spatial": lambda: _import_attr("review.features.agent.draw_spatial", "draw_spatial"),
             "agent.list_settings": lambda: _import_attr("review.features.agent.list_settings", "list_settings"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.batch_export": lambda: _import_attr("review.features.agent.batch_export", "batch_export"),
             "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
             "agent.suggest_cutoff": lambda: _import_attr("review.features.agent.suggest_cutoff", "suggest_cutoff"),
             "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
+            "agent.image_grid": lambda: _import_attr("review.features.agent.image_grid", "image_grid"),
+            "agent.image_movie": lambda: _import_attr("review.features.agent.image_movie", "image_movie"),
+            "agent.cell_images": lambda: _import_attr("review.features.agent.cell_images", "cell_images"),
+            "agent.cell_lists": lambda: _import_attr("review.features.agent.cell_lists", "cell_lists"),
+            "agent.save_cell_list": lambda: _import_attr("review.features.agent.cell_lists", "save_cell_list"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
             "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
             "agent.save_cell_rules": lambda: _import_attr("review.features.agent.save_cell_rules", "save_cell_rules"),
@@ -1669,7 +1682,12 @@ def _features() -> list[FeatureDescriptor]:
                           on_activate=_activate_playground,
                           on_selection_changed=_sel_playground,
                           on_dataset_loaded=_loaded_playground,
-                          single_well_selection=True),
+                          single_well_selection=True,
+                          services={
+                              "agent.try_segmentation": lambda: _import_attr(
+                                  "review.features.image_browser.playground._agent_try", "try_segmentation"),
+                              "agent.playground_settings": lambda: _import_attr(
+                                  "review.features.image_browser.playground._agent_try", "playground_settings")}),
 
         # ── Home sub-leaves ───────────────────────────────────────────────
         # Home enumerates its tabs from these, in this order, so a profile

@@ -7,7 +7,8 @@ values it recognises, so a block written by another version, or edited by hand, 
 controls cannot show.
 
 These fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
-``hits`` (what the last draw left for picking), ``request`` (the collection counter) and ``bridge`` (the
+``hits`` (what the last draw left for picking), ``drawn`` (the numbers and the caption the last draw of a figure was made from, which an
+agent's answer is read off, ``_agent_draw``), ``request`` (the collection counter) and ``bridge`` (the
 ``WorkerBridge`` of the collection in flight, kept here so it is not garbage-collected; ``ctx.runtime`` has a fixed
 set of namespaces and Tracking adds none), ``summary`` (the status line's sentence), ``restored`` (whether the focus came from a Saved Plot and has not been
 checked yet) ``refocus`` (a refresh after an edit waiting for its collection) and ``narrow_drawn`` (whether the figure on show was drawn
@@ -41,7 +42,7 @@ TABLE_STARTS = ("", "first_frame", "born", "after_gap", "appeared")
 TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "lost")
 
 #: The fields that are not settings (see the module docstring).
-_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored", "refocus", "narrow_drawn",
+_NOT_STORED = frozenset({"data", "hits", "drawn", "request", "bridge", "summary", "restored", "refocus", "narrow_drawn",
                          "mask_request", "mask_latest", "mask_bridges", "film_side_views", "film_side_mode"})
 
 
@@ -71,6 +72,22 @@ def _pair(value, default):
             and isinstance(value[1], int) and not isinstance(value[1], bool)):
         return (value[0], int(value[1]))
     return default
+
+
+@dataclass(frozen=True)
+class Drawn:
+    """What a figure view was drawn from: the very objects its renderer was given."""
+
+    view: str
+    #: ``[(group's name, [its wells])]``.
+    groups: list
+    #: The view's own numbers: ``TracesData``, ``DivisionsData``, ``MotilityData`` or ``LineagePlan``.
+    data: object
+    caption: tuple[str, ...]
+    #: Which wells are drawn (``caption_compute.Coverage``); ``None`` for the Lineage view, which draws one family of one well.
+    cover: object = None
+    #: What is on the y axis of the Traces view.
+    measured: str = ""
 
 
 @dataclass
@@ -113,6 +130,7 @@ class TrackingState:
     # Not settings: see the module docstring.
     data: dict | None = None
     hits: list = field(default_factory=list)
+    drawn: Drawn | None = None
     request: int = 0
     bridge: object | None = None
     #: The page's summary sentence for the status line; the view that draws sets it and calls
@@ -177,7 +195,7 @@ class TrackingState:
         )
 
     def adopt(self, other: TrackingState) -> None:
-        """Take *other*'s stored settings and empty ``data``, ``hits`` and ``bridge``.
+        """Take *other*'s stored settings and empty ``data``, ``hits``, ``drawn`` and ``bridge``.
 
         The request counter is the slice's own and is left alone, so a collection still running for the old
         dataset is dropped by its number (``controller.tr_on_dataset_loaded`` raises it).
@@ -188,6 +206,7 @@ class TrackingState:
             setattr(self, f.name, getattr(other, f.name))
         self.data = None
         self.hits = []
+        self.drawn = None
         self.bridge = None
         self.summary = ""
         self.restored = False

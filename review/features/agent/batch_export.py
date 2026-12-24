@@ -54,8 +54,8 @@ from ._cutoffs import on_in_words, own_cutoff, starting_cutoff
 from ._draw_filters import in_force
 from ._draw_params import Offered, _check_groups, named_timepoints
 from ._draw_values import METRIC, _means
+from ._new_file import refuse_among_raw_images
 from .draw import groups_of
-from .export_report import refuse_among_raw_images
 from .save_plot import file_figures, need_a_place
 
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")

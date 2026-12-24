@@ -12,16 +12,13 @@ was asked, or that has nothing on it, is refused rather than returned.
 from __future__ import annotations
 
 import base64
-import copy
 import io
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
-from typing import NoReturn
 
 from agent.protocol import DrawPlot, Refused, jsonable
-from domain.selections_format import make_selection
 from domain.tp_match import tp_close
 from review.core.channel_state_controller import channel_key_for_label, plot_channel_options, set_active_channel
 from review.core.lazy import lazy, lazy_names
@@ -35,6 +32,7 @@ from util.timepoint import hours_label
 
 from ._cell_rules import for_this_request
 from ._draw_filters import in_force
+from ._draw_groups import groups_asked, put_groups
 from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral, open_page
 from ._draw_values import READERS, Shown
@@ -191,51 +189,18 @@ def _put(ctx, plan: _Plan) -> None:
         write(ctx, _tab_block(plan, read(ctx)))
 
 
-def put_groups(ctx, groups: list[tuple[str, list[str]]]) -> None:
-    """Show *groups* and no other. One the dataset has, by name and wells, is that one, with its color; the dataset's others are
-    hidden, as on the Groups list, so a control among them still is one."""
-    sel, plot = ctx.state.selection, ctx.state.plot
-    held = {s.get("name"): s for s in sel.selections}
-    ids, colors = {str(s.get("id")) for s in sel.selections}, {str(s.get("color")) for s in sel.selections}
-    shown, names = [], set()
-    for i, (name, wells) in enumerate(groups):
-        own = held.get(name)
-        if own is not None and sorted(own.get("wells") or ()) == sorted(wells):
-            names.add(name)
-            shown.append({**copy.deepcopy(own), "hidden": False, "name_is_verbatim": True})
-        else:
-            shown.append(make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
-                                        used_colors=colors, fallback_color_idx=i))
-    asked = {name for name, _wells in groups}
-    sel.selections = [*shown, *({**copy.deepcopy(s), "hidden": True} for s in sel.selections if s.get("name") not in asked)]
-    sel.active_solo_wells, sel.current_selection_id = set(), None
-    # The figure's footers count over the selected wells, so they are the wells drawn.
-    sel.selected_wells = {w for _name, wells in groups for w in wells}
-    ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
-    # What stands in a group's place, and the order a person dragged the dataset's own groups into.
-    plot.group_by_variable, plot.bar_order, plot.line_order_rsets, plot.line_order_wells = "", None, [], []
-
-
 def _need_a_member(ctx, kind: str) -> None:
     """Refuse a page with nothing to plot: no group that is shown, and no well."""
     there, sel = ctx.state.dataset.well_paths or {}, ctx.state.selection
     if any(w in there for rs in plot_replicate_sets(ctx) for w in rs.wells) or any(
             w in there for w in {*sel.selected_wells, *sel.active_solo_wells}):
         return
-    _no_member(ctx, kind)
-
-
-def _no_member(ctx, kind: str) -> NoReturn:
     raise Refused(f"{_placeholder(ctx, kind) or 'Nothing is selected.'} The dataset has no group or selected well; name groups.")
 
 
 def groups_of(ctx, given: list, kind: str) -> list[tuple[str, list[str]]]:
-    """The groups asked for, or with none asked for the ones the app plots: its groups, else one for each lit well."""
-    if given:
-        return [(g.name, list(g.wells)) for g in given]
-    there = ctx.state.dataset.well_paths or {}
-    shown = [(rs.name, wells) for rs in plot_replicate_sets(ctx) if (wells := [w for w in rs.wells if w in there])]
-    return shown or [(w, [w]) for w in sorted(ctx.state.selection.selected_wells) if w in there] or _no_member(ctx, kind)
+    """The groups asked for, or with none asked for the ones the app would plot now."""
+    return groups_asked(ctx, given, _placeholder(ctx, kind) if not given else "")
 
 
 def channels_shown(ctx, kind: str) -> list[str]:

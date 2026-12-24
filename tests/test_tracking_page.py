@@ -112,7 +112,8 @@ def test_the_descriptor_is_the_one_the_row_lists():
     assert (d.name, d.group, d.icon, d.on_phone, d.lazy_only, d.removable) == ("Tracking", "Assays", "move", True,
                                                                               True, True)
     assert d.per_well_selection is True
-    assert sorted(d.services) == ["tracking.show_track", "tracking.track_frames", "tracking.track_of"]
+    assert sorted(d.services) == ["agent.draw_tracks", "agent.list_tracks", "agent.track_images", "agent.tracking_settings",
+                                  "agent.tracks_described", "tracking.show_track", "tracking.track_frames", "tracking.track_of"]
     assert [s.key for s in d.rail_sections] == ["_sidebar_main_frame"]
     assert [s.attr for s in d.states] == ["tracking"]
     # none of the keywords the row says it passes no value for is given: each is the descriptor's own default
@@ -655,7 +656,7 @@ def test_the_state_round_trips_through_json_and_stores_exactly_the_settings():
     st.data, st.hits, st.request, st.bridge, st.summary = {"A01": 1}, [1], 5, object(), "2 wells in 1 group"
     config = json.loads(json.dumps(st.to_config()))
     assert sorted(config) == sorted(f for f in TrackingState().__dataclass_fields__
-                                    if f not in ("data", "hits", "request", "bridge", "summary", "restored",
+                                    if f not in ("data", "hits", "drawn", "request", "bridge", "summary", "restored",
                                                  "refocus", "narrow_drawn", "mask_request", "mask_latest",
                                                  "mask_bridges",
                                                  # the film's Side views box and mode: the film opens without them

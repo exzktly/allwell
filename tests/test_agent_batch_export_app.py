@@ -596,3 +596,55 @@ def test_every_control_of_the_page_is_offered_or_a_field_or_withheld(gated):
         said = ctx.features.query("agent.list_settings", ctx, ListSettings(kind=PAGE + kind, channel=None if mode.no_cells else "mcherry"))
         listed = {name for group in said["groups"] for name in json.dumps(group).split('"')}
         assert on_it - listed - set(FIELDS) - set(WITHHELD) == set(), kind
+
+
+def test_the_runs_groups_are_the_datasets_or_the_ones_asked_for(gated, tmp_path):
+    """A group of the dataset's own keeps its color; other groups are not split by the plot's Group by; the unit asked for
+    is the page's; and a figure of chosen timepoints lists the cells of those alone."""
+    from dataclasses import replace
+    from pathlib import Path
+
+    from review.features.agent import batch_export as asked
+    from review.features.agent._batch_page import batch_page
+    from review.features.response.controller import numeric_variables
+
+    ctx, _folder = gated
+    _give_doses(ctx)
+    for name, wells in (("zeta", ["B02", "B01"]), ("alpha", ["A02"])):
+        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+    for selection, color in zip(ctx.state.selection.selections, ("#123456", "#654321"), strict=True):
+        selection["color"] = color
+    own = [type(GROUPS[0])("zeta", ["B02", "B01"]), type(GROUPS[0])("alpha", ["A02"])]
+    ctx.state.plot.group_by_variable = numeric_variables(ctx)[0].id
+    ctx.state.plot.use_fov_replicates = False
+
+    def drawn(groups, **params):
+        (wanted,) = asked._wanted(ctx, BatchExport(kinds=[LINE], destination="/x", channels=["gfp"], groups=groups, **params))
+        with batch_page(ctx, replace(wanted, of_the_page=False)) as page:
+            sets = [rs for g in page.panel._groups for rs in g.members]
+            return wanted.new_groups, [(rs.name, sorted(rs.wells)) for rs in sets], [s["color"] for s in ctx.state.selection.selections], ctx.state.plot.use_fov_replicates
+
+    asked_for = [("zeta", ["B01", "B02"]), ("alpha", ["A02"])]
+    other = drawn([type(GROUPS[0])("zeta", ["B01"])], replicate_unit="field")
+    assert (other[0], other[1], other[3]) == (True, [("zeta", ["B01"])], True)
+    ctx.state.plot.group_by_variable = ""
+    new, groups, colors, by_field = drawn(own)
+    assert (new, groups, colors, by_field) == (False, asked_for, ["#123456", "#654321"], False)
+    said = _make(ctx, tmp_path / "cells", [CELLS], channel_y="gfp", timepoints_h=[24.0], settings={"cell_rows": True, "sc_split_tp": False})
+    rows = [r for f in Path(said["runs"][0]["folder"]).glob("*_cells.csv") for r in _table(f)]
+    assert rows and {float(r["timepoint_hours"]) for r in rows} == {24.0}
+
+
+@pytest.mark.parametrize("tab", ["plot", "bar"])
+def test_a_tabs_own_table_has_no_share_where_no_cutoff_is_set(gated, tmp_path, monkeypatch, tab):
+    from review.features.export import service
+
+    ctx, _folder = gated
+    monkeypatch.setattr(service, "ask_save_csv", lambda *_a, **_k: str(tmp_path / f"{tab}.csv"))
+    ctx.window._sel_add(name="zeta", wells=["B01", "B02"], replicates=None, source="user", make_current=True)
+    export = {"plot": service.export_plot_data, "bar": service.export_bar_plot_data}[tab]
+    for unset in (False, True):
+        monkeypatch.setattr(service, "on_cut_not_set", lambda *_a, _unset=unset, **_k: _unset)
+        export(ctx)
+        rows = _table(tmp_path / f"{tab}.csv")
+        assert rows and all((r["threshold"] == "") is unset for r in rows)

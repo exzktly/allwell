@@ -67,7 +67,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "which plane an image page shows; field_image takes one itself.",
         "z_bar_show"),
     "review.features.cell_inspector.controls": (
-        "looks at one cell's image.",
+        "turns one cell in 3-D on the screen; cell_images takes the channel and shows its planes and its cut.",
         "channel show_neighbours"),
     "review.features.home.cell_gating.optimizer_view": (
         "the arguments of suggest_cutoff; tests/test_agent_suggest_cutoff.py holds the two together.",
@@ -86,58 +86,33 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "a sample variable's name, kind and unit, which save_groups gives.",
         "var_kind var_name var_unit"),
     "review.features.image_browser.cell_browser.controls": (
-        "how cell images are shown.",
+        "cell_images takes them as arguments: channels has the image, window and color, count the page size, outlines the "
+        "boundaries, tile_shows the tiles, and a spot count is one of values.",
         "boundaries cb_lut_* cb_tint_* image page_size spot_counts tile_mode"),
     "review.features.image_browser.image_table._cell_controls": (
-        "how a table of images is shown.",
+        "sizes one image that is picked on the screen.",
         "cell_* cell_col cell_row"),
-    "review.features.image_browser.image_table._output_controls": (
-        "how a table of images is written to a file.",
-        "image_table_movie_fmt image_table_movie_fps image_table_movie_size image_table_movie_time "
-        "image_table_output"),
-    "review.features.image_browser.image_table.controls": (
-        "how a table of images is shown.",
-        "cell_gap cell_pad col_group_gap dpi gallery_quality group_font_pt label_bg label_cells label_color "
-        "label_font_pt label_font_px label_img_corner label_mode pad_inches pixel_size_um row_group_gap "
-        "scale_bar_cells scale_bar_color scale_bar_img_corner scale_bar_label scale_bar_show "
-        "scale_bar_thickness_px scale_bar_um show_titles title_fontsize transparent_bg"),
-    "review.features.image_browser.playground.controls": (
-        "tries segmentation on one image; a run's own settings are AG28's.",
-        "background bgwell binary channel colors fft_small flatfield fov lut_max lut_min mesh_ratio "
-        "mesh_sigma overlay qc_max qc_min radius seg_live seg_nms seg_prob side_mode side_views stage "
-        "threshold timepoint"),
-    "review.features.multivariate.controls": (
-        "the Multivariate page, which no request draws.",
-        "cluster_count cluster_method color_by corr_view dimred_method facet_agg facet_col facet_row "
-        "facet_value features linkage standardize timepoint"),
     "review.features.preview._frame_scope_controls": (
         "which images are shown.",
         "*_*"),
     "review.features.preview.controls": (
-        "how images are shown.",
+        "field_image and image_grid take the stage, window and outlines as arguments, and image_grid the binary mask; the "
+        "colors of the outlines and the side views are the person's.",
         "binary color_* layers lut outline side_follow stage"),
     "review.features.saved_cells.controls": (
-        "the lists of saved cells, which no request makes.",
+        "what a person does with a list: save_cell_list changes only which cells are on it.",
         "exclude highlight rename"),
     "review.features.smfish.controls": (
         "the smFISH page, which no request draws.",
         "channel fov lut_max lut_min overlays threshold timepoint"),
-    "review.features.spatial.controls": (
-        "the Spatial page, which no request draws.",
-        "boundary distances eps level method metric min_samples summary_display summary_metric timepoint viz"),
     "review.features.tracking._film_side_view": (
         "how the tracking film is shown.",
         "film_side_mode film_side_views"),
-    "review.features.tracking.controls": (
-        "the Tracking page, which no request draws.",
-        "channel colour_by editor lineage max_lag_steps max_lines metric min_cycle_steps min_steps "
-        "msd_min_steps panels show_band show_tracks show_well_means table_fate table_search table_start "
-        "tracks x_mode"),
     "review.features.tracking.editor_frame_bar_view": (
         "how tracks are corrected by hand.",
         "track_editor_auto_advance"),
     "review.features.tracking.viewer_view": (
-        "how the tracking film is shown.",
+        "how the tracking film is shown; track_images takes them as its own fields.",
         "tracking.viewer.channel tracking.viewer.high tracking.viewer.low tracking.viewer.source"),
     "review.features.view_3d.controls": (
         "the 3-D view, which no request draws.",

@@ -1841,6 +1841,7 @@ allwell/
 │   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
+│   ├── tries.py                ← StarDist on single frames in a job, and what it found, for `try_segmentation`
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision, finding the
@@ -2661,8 +2662,15 @@ review/
 ├── features/                      ← one package per UI feature
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
+│   │                 draw_multivariate.py, draw_spatial.py ← ``agent.draw_multivariate``, ``agent.draw_spatial``: a view of
+│   │                    those pages; _page_figure.py: what the two share; _draw_groups.py: a request's groups, for every plot
 │   │                 field_image.py ← ``agent.field_image``: a field's image with its cells' outlines
 │   │                 _field_picture.py ← that picture's pixels (numpy and Pillow only)
+│   │                 image_grid.py, image_movie.py ← ``agent.image_grid``, ``agent.image_movie``: the Image Table's picture and
+│   │                    movie; _image_page.py: the Image Table as one request would have it
+│   │                 cell_images.py ← ``agent.cell_images``: single cells with their values, the Cell Browser's gallery
+│   │                 cell_lists.py ← ``agent.cell_lists``, ``agent.save_cell_list``: the saved lists of cells
+│   │                 _new_file.py ← a file that a request makes: where it may be, and written whole or not at all
 │   │                 plate_map.py ← ``agent.read_plate_map``: a plate map file, beside the dataset's wells
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 batch_export.py ← ``agent.batch_export``: many figures in one go; _batch_page.py: a mode of
@@ -2843,7 +2851,8 @@ review/
 │   │                 table_view.py, viewer_view.py, view_state_io.py, private `_*.py` helpers
 │   │                 (_roundtrip_controller, _return_controller, _motile_env, _motile_launcher,
 │   │                 _page_reads, _film_load, _film_side (the film's side-views window read) and
-│   │                 _film_side_view (its toggle and figure), ...; _viewer_phone, _narrow_watch and _figure_phone
+│   │                 _film_side_view (its toggle and figure), _agent_page, _agent_draw, _agent_values,
+│   │                 _agent_table, _agent_film and _agent_settings (an AI agent's requests, §6c), ...; _viewer_phone, _narrow_watch and _figure_phone
 │   │                 are the only modules that read phone layout), and a Qt-free
 │   │                 *_compute.py per concern (traces, lineage, divisions, motility, table, film,
 │   │                 units, time, caption, pick, cell_scope, bundle, roundtrip, link_state, editor,
@@ -2977,7 +2986,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5204,7 +5213,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
 `agent.describe` (`review/features/agent/describe.py`) answers `open_dataset` and `describe_dataset` from the loaded
 state: `path`, the folder a person names (`dataset_name.dataset_folder`), and `results`, the one the tables are in; wells, channels with the metrics their tables hold, timepoints in hours, fields per well, groups, variables, gates,
 quality filters, ON cutoffs (each saying whether it is All-Well's default), the replicate unit, saved plots, and for a
-nanowell run its saved subsets, the active one and the Baseline. What there is none of is answered as an empty list, and
+nanowell run its saved subsets, the active one and the Baseline, and the wells with tracks. What there is none of is answered as an empty list, and
 completeness is `true`, `false` or `null` with a sentence (`null`: never recorded). How many nanowells a subset keeps is
 not answered: that needs every well's site table.
 
@@ -5276,7 +5285,7 @@ the unit. Likely controls are suggested with the reason and never chosen. `tests
 
 #### Which cells count, for one request (`features/agent/_cell_rules.py`)
 
-`draw_plot` and `compare_groups` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
+`draw_plot`, `compare_groups`, `draw_multivariate` and `draw_spatial` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
 spot count, inclusion floors, which of the dataset's drawn gates say what counts and what is ON, the fields that count, and the
 quality filters. A rule left out stays as the dataset has it. `null` for a channel, and an empty list, mean none.
 
@@ -5532,7 +5541,7 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_plot`, `remove_saved_plot` and
+that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_cell_list`, `save_plot`, `remove_saved_plot` and
 `save_nanowell_settings` are refused, right before the
 write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
@@ -5583,6 +5592,128 @@ whole number.
 
 `tests/test_agent_field_image.py` holds each of these on `tests/fixtures/field_image_dataset.py`, whose wells, fields,
 times and channels all differ; `test_agent_field_image_app.py` (slow lane) goes through the worker, beside the page.
+
+#### Many images, a movie and single cells for an agent (`features/agent/image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`)
+
+**A page of the request's own.** `_image_page.AskedTable` stands in for `ctx` with an `ImageTableState`, an `ImageViewState` and a crop
+that belong to the request. The Image Table's own functions lay the grid out (`image_table_apply_spec`), pool the brightness
+(`_compute_auto_luts`), draw the saved figure (`_build_export_figure`) and render a movie (`render_movie`) on it, so a person's page is
+never moved and nothing has to be put back. `cell_images._Browser` adds a `CellBrowserState` and a well selection for the Cell
+Browser's functions (`collect_cells`, `compose_cell_rgb`, `compose_cell_strip`, `compose_cell_side`). The slow test compares every image with the
+one the page itself makes in the same process.
+
+- **What a request leaves out is the page's own (ruling R17).** `AskedTable.put_saved` puts the dataset's saved Image Table on the
+  request's page, from the block that waits in `runtime.view_state.pending` or from the page when it is open in the same process, through the page's own
+  restore functions; without a saved one it is the page's starting table (`builder_view._default_spec`, the last timepoint). `over_saved` lays the request
+  over it: wells, times, fields, channels, crop, plane and layout, and `_spec_of` each channel's window, color, scale and outlines. A
+  request that names nothing applies the saved `TableSpec` as it is. A layout that has no place for what was asked, or no room, gives way to one that
+  has (`_page_layout`, `_chosen_axes`). `from_the_saved_page` lists what was taken, and `settings_in_force` gives each saved setting with `the dataset` as its source.
+- **Brightness is the page's.** `windows` states it for each channel. An end that the page leaves to each image is `null` there: the other end of a
+  window with one, the channels of a blend, a channel with no corrected image, every image of a movie without a window, and every tile of the Cell
+  Browser. `images_lowest` and `images_highest` are beside it, so that a window for all of them can be asked for.
+- **What differs from the page is only what a picture needs.** It is fitted to `max_px` and stands on white, where the page's file is
+  transparent. The names beside the images keep the page's size, and a note says when that is too small to read. The page draws a scale bar only
+  once it has a pixel size, so without one `scale_bar.why_not` gives the run's own to ask with.
+- **What is missing is named.** `cells_without_an_image` and `cells_showing_less` (`cell_images`: `why_no_picture`, `shows_less`) give
+  each place with its reason: no such image, one that cannot be read, no label map, the raw image in place of a corrected one, an outline that could not be drawn. The first 40 are listed and all are counted. If nothing has an image the request is refused.
+- **Stacks.** A request that names no plane shows each field as it was measured, and of a run measured as a whole volume, which has no
+  such image, the middle measured plane (`opening_plane`). At a plane or a projection the Image Table reads the raw stack; the notes say so (`RAW_PLANES`,
+  `RAW_VOLUME`) when the corrected image was asked for.
+- **Nothing is cut without a word.** The page shows at most 12 columns and 60 rows and drops the rest. A request that would lose an image it
+  named is refused with the counts; the page's own table is shown as it is, with a note of how many are left out. A search for cells says how many fit and how many are not shown.
+- **Settings.** Those of the Image Table's control descriptions, by `list_settings` with kind `Image Table` or `Image Table movie`.
+  One that acts only on the screen, or only in a grid, is refused by name. A setting without which the picture is the same is marked `changed_nothing`, or `not checked` when there
+  was no time to draw again. Its Appearance page's per-image size boxes (`_cell_controls`) are left out: they need one image picked on screen.
+- **Time.** A request is refused after `LONGEST_S` (130 s) with how far it got, since a client gives up at 180 s.
+- **A movie** goes to a new file inside the allowed folders (`_new_file`), its ending saying the kind; one that needs ffmpeg is refused without it, where the page would write a GIF.
+- **Which cells.** With nothing asked `cell_images` shows the Cell Browser's first page: every channel, the raw image, outlines, and as many of
+  its 50 cells as fit. Like the page it also shows the cells that `df_included_mask` leaves out; it counts them and marks each with the rules
+  that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected.
+  A nanowell run is refused: its cells are points, and `nanowell_image` shows them.
+- **Saved lists.** `save_cell_list` writes `cell_sets.json` through `replace_blocks`. A list can hold tens of thousands of cells, so
+  `before` is the list's row without its cells, the cells put on and taken off, and how many were left. `restore` puts the file back
+  byte for byte, and is refused once the list has another number of cells or other ones. A list that is in force anywhere cannot be emptied.
+
+**The other pages.** What the Segmentation page shows of one field is `field_image`: raw or corrected, a window, a plane or projection,
+the outlines with why a cell is left out. Its view as a binary mask is `image_grid` with `show` `mask` or `threshold`, and a channel in a color, blended or cropped
+is `image_grid` too. Not offered: the flat-field stage, the side views of a field, and the colors of the outlines. Of the Cell Inspector, a cell's
+planes and its cut are `tile_shows`, its values `values` and its track `follow`; the 3-D surface is not offered.
+
+`tests/test_agent_image_grid.py`, `test_agent_image_movie.py`, `test_agent_cell_images.py` and `test_agent_cell_lists.py` compute the
+expected pixels, cells and files from the fixtures; `test_agent_image_grid_app.py` (slow lane) goes through the worker, beside the pages: what is asked for, and nothing asked on a dataset
+whose saved table differs from a new one in every setting it tries, whose figure and movie have to be the page's own to the pixel.
+
+#### Trying a segmentation for an agent (`features/image_browser/playground/_agent_try.py`)
+
+`agent.try_segmentation(ctx, TrySegmentation)` answers with what the Playground shows once a person has opened it, gone to a
+frame, set its controls and pressed *Segment*: the page's picture and read-out, how many cells there are and how large, the
+seconds StarDist took, and `as_a_run`, the same settings in the names `plan_run` takes. The frame is a field of the open
+dataset, or one image file (`image`), for which no dataset need be open (`allwell_agent.ON_AN_IMAGE_ALONE`).
+
+- **The page's own code, on a state of the request's own.** `_agent_page.AskedPage.open()` puts a new `PlaygroundState` on
+  `ctx.state.playground`, with the runtime's frame key and the shared Z view, for as long as the request works, and puts the
+  app's back. Nothing of a request is left for the next, or for the page. The settings are the page's specs
+  (`controls.SPECS`) on its store, whose `redraw` does nothing here: the frame is corrected and drawn once, when all are in.
+  The colour map is a picker with no spec, so `_agent_page.COLORMAP` describes it.
+- **What the page only notes, a request is refused for**: a threshold outside 0 to 1, a brightness that is no number, a
+  setting without a use as the others are, a reference well that gives no field.
+- **StarDist runs in a job** (`agent/tries.py`, kind `segmentation-try`, in a lane of its own), because the first
+  segmentation of a process loads TensorFlow and the worker answers one request at a time. The request answers `going` with
+  the job's id; the MCP server asks for the job until it has ended and then asks the same request again, which finds the
+  result. A try writes nothing in a dataset, so nobody has to approve it. The labels are kept in `tries/` of the state folder
+  by a digest of the pixels, both thresholds and the app's version: the same try is segmented once, and a result can not be
+  taken for another's. The newest `tries.KEEP` stay.
+- **A missing model is downloaded as the page downloads it**, without asking. While it is, the job's stage says so: the job
+  looks for the weights first (`stardist_cache.pretrained_weights`).
+- **The run's cells.** The labels are `pipeline.stardist.segment_nuclei`'s on `process_microscopy.correct_single_frame`'s
+  image, as in a run. Where a run would differ (a reference it makes otherwise, a phase channel it does not correct, debris it
+  keeps in the table) the answer's `notes` say so. `as_a_run` spells every setting out, because the Analyze form does not start
+  from what the page starts from.
+
+`tests/test_agent_try_segmentation.py` holds these with a stand-in for StarDist (`tests/fixtures/stand_in_stardist`);
+`tests/test_agent_try_segmentation_app.py` (slow lane) goes through the worker and the job, beside the page, and compares the
+labels with those of a real run given `as_a_run`.
+
+#### The Multivariate and Spatial pages for an agent (`features/agent/draw_multivariate.py`, `draw_spatial.py`)
+
+Two requests, one a page. `draw_multivariate` takes `features` (a column, the name the page shows, or a family for all of its columns), and draws
+Dimension reduction, Correlation, Clustering or Faceting. `draw_spatial` draws one of ten views, each a level of the page with what it
+shows there (`draw_spatial.VIEWS`), of one timepoint and, where the view has one, a `metric`; Summary is of every timepoint and takes
+none. **Whatever a request leaves out is as the page has it** for the dataset: its view, features, timepoint, metric, the wells it has on
+it, and every setting saved for it, so the empty request is the page's own figure. `as_the_page_has_it` names the fields left to it, and
+`settings_in_force` says whose each choice was. Both take groups, `settings`, `cells` and a resolution as `draw_plot` does, and what they draw is kept for `save_plot` as a picture.
+
+**The page computes and draws; `_page_figure` puts a request on it and takes it off.** Neither page has a saved plot that draws it again, so the
+request is described on the page's own state slice. `page_figure` opens `held_view` and `for_this_request`, keeps the slice of the page and
+what it last computed, builds the page without showing it (showing it would load and compute the saved choices of a person), and
+puts everything back however the request ends. `About.load` puts on the slice what showing the page the first time would (the Spatial page
+saves nothing, and opens at its defaults), and `PageFigure.start` begins each drawing from that. What a setting's default is, is read
+beside it from the same page with nothing set. Groups that a request names take the place of a grouping by variable. The page computes at each write of a control, so `quiet()` leaves it
+no canvas while several are written, and it computes once. The figure is drawn at `SIZE_INCHES` whatever the window's size, and gets its own back. `settings` go through the page's own `ControlSpec`s and Appearance panel (*Every
+setting, for an agent*), a control of another view is refused with the view it is of, and a setting without which the picture is the same
+says `changed_nothing`, or `not_checked` when drawing again would take past `RECHECK_SECONDS`.
+
+**What is answered is read off the figure.** A projection's points with the well of each, the loadings', correlations', profiles', facets' and
+summary's heat maps, the bars of clusters, of distances and of colonies, Ripley's and the radial curves are read from the axes, or checked against them; the features,
+groups, wells and timepoint are checked against the request, and another is refused. A panel that holds a message in place of a plot, a well with no
+positions, one of which no cell counts, and one past the page's twelve panels are named in `wells_not_drawn` with the reason, and a group says
+how many of its wells are in its number. A number that could not be worked out is null, never zero.
+
+**The well is the sample.** Every answer has a number for each well, and a group's is the average of its wells' with their spread, so a well
+counts once however many cells it has; `notes` says that cells of a well are not independent, that nothing here is a test, and when each
+group is one well. Where the picture pools a group's cells (the bars of Clustering), `bar` has the picture's number beside `share`, the
+average over wells. A well in two groups of a Multivariate request is in the figure once for each, as on the page, and `notes` says so. `randomness` says what is random
+and that its seed is fixed.
+
+**What a request can take was measured**, and past it the request is refused with what to give instead, before anything is computed:
+cells of a figure, cells of the pair plots, pairs of cells for Ripley's L, cells of one field for single-linkage, colonies drawn one by one
+(the constants at the top of each module). The colonies are counted by the page's own Colony size view first, since only finding them tells.
+
+`cells` takes what decides which cells count. An ON cutoff or a gate to be ON is refused, because nothing on these pages is by whether a cell
+is ON. `list_settings` lists either page; what it offers depends on the view, which is given to it as a setting named `view`.
+
+`tests/test_agent_multivariate_and_spatial.py` holds each number on cells planted by hand (`tests/_planted_cells.py`), through the worker;
+`test_agent_multivariate_and_spatial_app.py` (slow lane) holds the limits and what a request leaves of a person's own pages, and compares the empty request with the page on a dataset with settings saved.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
@@ -5687,6 +5818,46 @@ kept whole, at 300 dpi and as a vector with its text as text, and filed as its p
 record holds neither the request's groups nor two sets of rules at once and so could not draw it again. The PDF report cuts
 the test's figure between its sections, as it does the page's. The description is written from `drawn`: the verdicts, the
 groups and wells, how many nanowells were used, the rules, and hours with the time correction beside them.
+
+#### The Tracking page for an agent (`features/tracking/_agent_*.py`)
+
+Three requests, and the services behind them are the Tracking descriptor's, so they leave with the feature:
+`agent.draw_tracks` (`_agent_draw.py`), `agent.list_tracks` (`_agent_table.py`) and `agent.track_images` (`_agent_film.py`).
+`agent.tracking_settings` answers `list_settings` for the five views, and `agent.tracks_described` gives `describe_dataset` its
+`tracks`: the wells that have tracks or, with none, the page's own sentence on what makes them (`controller.NO_TRACKS`). A build
+without the page says so.
+
+**A request is a page of its own that starts as the person's page.** `_agent_page.AskedPage` stands in for `ctx`. It holds copies of
+the page's `TrackingState`, the selection, `PlotState`, the Appearance settings and the image view; everything else is the app's.
+With nothing else asked for, the page's functions therefore draw what the page draws. What a request names is written on the copies:
+groups replace the selection (a group the dataset has saved keeps its color, and Group by is lifted), and settings go through
+`TrackingStore` and the Appearance panel's `StyleStore`, which refuse as they do for a person. The Appearance panel is built on the
+request's own figure and deleted with it. The canvas is out of the widget registry while settings are written, so no write redraws.
+
+**The settings** are `controls.SPECS`, each offered in the views it is shown in. A length of time is a whole number of frames, and the
+page's box shows a tenth of an hour, so an agent's hours are taken when they are a frame count to that tenth and kept to four places
+(`AskedPage.in_whole_frames`); others are refused with the nearest. `channel` and `metric` are fields of the request.
+
+**The numbers are read off the figure.** Each figure view leaves what its renderer was given in `TrackingState.drawn`
+(`state.Drawn`), and `_agent_values.py` reads the answer from that; view, measurement, groups, wells and the followed track are held
+against the request first (`_compare`). The unit is the well, and each answer says so. A value the page did not compute is null.
+Curves are thinned to `MAX_POINTS` and lists cut at `MAX_ROWS`, with how many were left out beside each. `units` gives the pixel
+size and frame interval used and says where one is missing, uneven or different between wells.
+
+**Which cells count.** `cells` works for one request with `inclusion_floors`, `gates_to_count`, `fields` and `quality`. The page draws
+cells whether they are ON or OFF, so the ON cutoffs and `gates_to_be_on` are refused.
+
+**The table** is `_table_page.plan_table`'s, the text *Save track table* writes; sorted, the tracks with nothing in the column come
+last in either direction. With `track`, the answer is that track's cells in order.
+
+**The images** are the page's own `TrackViewer`, off screen, with its loading made synchronous (`_agent_film._Film`): each panel is its
+frame label's own painting. Its brightness range covers the whole track, so every frame is read, for `READ_SECONDS` at most; past
+that the request is refused and told to give a range. Neither the side views nor a film as a file is offered; the page writes no film.
+
+An agent does not correct tracks. `track_images` shows it whether a track follows one cell, and a person corrects it.
+
+`tests/test_tracking_agent_draw.py` and `test_tracking_agent_list.py` hold the answers against hand-worked numbers and against a real
+page's figure, table and viewer; `test_tracking_agent_app.py` holds the real worker's against the real app's page.
 
 #### One nanowell's image for an agent (`features/nanowell/_agent_crop.py`)
 
@@ -20239,7 +20410,7 @@ draws a frame that has no label map rather than aborting: the image without outl
 Delete / Crop / Edit disabled with that reason (`review_image/renderer.set_cell_editing`). On a nanowell run the
 Nanowells feature's `segmentation.nanowell_overlay` service (`features/nanowell/overlay_compute.py`) adds each counted
 cell as a dot and each nanowell the tile owns as a one-pixel rim, placed by the grid record's tile placement over the
-pixel size, and names the cell of each dot (`NanowellOverlay.cell_ids`), which the agent's field image needs to tell kept
+pixel size, less a half because a pixel is drawn about its index and measured at its middle (as in the crops of `image_compute`), and names the cell of each dot (`NanowellOverlay.cell_ids`), which the agent's field image needs to tell kept
 cells from excluded ones; without the feature the line says the overlays are not in this build. Nothing draws a label map
 synthesised from points — points look like points.
 
@@ -28265,7 +28436,8 @@ The process is looked for before the result is read, since a job that ends betwe
 One job at a time may write in a folder, above it or below it; a second is refused, naming the first, unless it follows
 that one (`after`). `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
-ended jobs are kept.
+ended jobs are kept, and the `KEEP_BRIEF` newest of those started as *brief*, which are counted apart so that many small
+questions push no run off the record.
 
 ### Whose turn it is (`agent/turns.py`)
 
@@ -28274,7 +28446,7 @@ that process, so no program has to stay open to run the queue. Every waiting pro
 lock, whether it may begin, and then writes `began.json`. It may when every job it follows has ended whole, when no job that
 has begun or stands ahead of it uses a folder in conflict with its own, and when it is the first of its lane that can. The
 lanes and the conflicts are the Job Queue page's (`services/job_lanes.py`): one local job at a time, one on a remote host, and
-a lane of its own for a watch. A job whose predecessor failed, was stopped, died or ended short ends as `failed`, names it,
+a lane of its own for a watch and for the segmentation tries. A job whose predecessor failed, was stopped, died or ended short ends as `failed`, names it,
 and has done nothing. `list_jobs` says what each waits for, `move_job` writes a place into `order.json` for one that has not
 begun, never ahead of a job it follows, and `stop_job` takes a waiting one out.
 

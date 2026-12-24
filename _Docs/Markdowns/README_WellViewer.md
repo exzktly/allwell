@@ -9010,6 +9010,10 @@ well out, or loading another dataset clears it. The focus and the open view are 
 followed from another page: **Show track** in the Scatter Plot's cell viewer opens the Tracking page on the track that holds
 that cell.
 
+**An AI agent** connected to All-Well can ask for this page's figures with the numbers behind them, for its table, for one track
+timepoint by timepoint, and for one cell's images as the track viewer shows them. With nothing else asked for it gets what this page
+shows for the dataset. It cannot correct tracks.
+
 #### The track viewer
 
 The viewer is in the inspector's **Detail** tab. It answers one question: *is this track really one cell?* It shows the
@@ -13775,6 +13779,18 @@ started with 5 cells or fewer. Every answer says how many nanowells were used. T
 Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
 
+**Images side by side, movies and single cells.** *"Show me my Image Table"* gives the table as you last left it in that dataset, with
+your channels, brightness, colors, labels and scale bar. *"Show me GFP in A01, B01 and C01 over time"* changes only what you name and
+keeps the rest, and Claude says which parts came from your table. *"Make a movie of B03"* writes an MP4, AVI, GIF or ImageJ TIFF to a new file in
+a folder you allow, never over one that is there. As on the page, a movie without a brightness window stretches every image on its own, so ask for a
+fixed window when brightness over time matters. *"Show me the brightest cells of the drug wells"* gives the cells cut out of their
+images as in the Cell Browser, each with its number and values. Cells that your gates or quality filters leave out are shown there too, and are named
+as such; ask for counted cells only to be without them. In a tracked dataset Claude can
+follow one cell over time, and says when its track ends before the images do. An image that is missing is named with the reason
+and left empty in the picture; in a movie it is a gray box. Claude can also read your lists of Saved Cells and, when you ask, put
+cells on one or take them off, which it can undo until the list is changed again. Which list is left out of every analysis stays your choice on the Saved Cells page.
+The Cell Inspector's turning 3-D view is only in your window. Cells of a nanowell plate are shown with their nanowell.
+
 **Many figures at once.** *"Make a bar chart and a line graph of every channel for each treatment and save them as PNGs with
 their data."* Claude can make up to 120 figures in one request (60 with a deck or Saved Plots), the way [Batch Export](#batch-export) does and with its settings,
 in a new folder you name. Each kind of figure and channel gets its own folder inside it, with a table of the numbers beside the
@@ -13802,6 +13818,14 @@ are above it and how sure the separation is. Nothing is saved until you ask for 
 **Ratios have an ON cutoff of their own.** Claude can draw a ratio you made, test it, and save its cutoff on Cell Gating. The Statistics page
 tests a ratio with that same cutoff, as the plots do. A ratio you have set none for starts at 50, like every channel, so for a ratio near 1
 set its cutoff first, or choose *Mean (all cells)*, which uses every counted cell.
+
+**Claude can try segmentation settings on one field** before you start a run of hours: *"find the nuclei in A01, field 2, and show me"*,
+*"try a lower probability"*, *"do these settings split the touching cells?"*. It uses the [Playground](#playground) as it opens, with the
+settings you name, and answers with the outlines on the image, how many cells were found and how large they are. The settings
+can go into an analysis as they are. It also works on one image file that was never analysed, such as a TIFF, but not on an
+image inside a zip archive. The Playground finds cells with StarDist only: to see what Cellpose finds, ask for an analysis of
+one well. The first try takes longer, because StarDist has to start. If its model is not on your computer yet, it is
+downloaded first, as the Playground does. Nothing is written in your dataset.
 
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.

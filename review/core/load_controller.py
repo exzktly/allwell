@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
 from domain.unfinished_dataset import unfinished_note
-from review.core.channel_state_controller import recalculate_threshold, set_ratio_metrics
+from review.core.channel_state_controller import recalculate_threshold, refresh_ratio_panel, set_ratio_metrics
 from review.core.ui_helpers import (
     clear_notes_editors as _clear_notes_editors,
     refresh_plot_empty_states,
@@ -881,8 +881,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     recalculate_threshold(ctx)
     # The Ratios table was filled with the ratios above, when the channel list was still the last dataset's: a row whose
     # channel was not on it showed the first one instead, and Apply would have saved that.
-    if (ratio_panel := ctx.widgets.get_or_none("_ratio_panel")) is not None:
-        ratio_panel.refresh_from_app()
+    refresh_ratio_panel(ctx)
     # Cell Gating's CDFs and optimizer lists are left owed: every call the load
     # made rebuilt the tab's controls without reading, and the reading is done
     # when the Cell Gating tab is shown (``home.controller.pay_cell_gating_if_shown``)

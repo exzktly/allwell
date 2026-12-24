@@ -995,6 +995,16 @@ def on_plot_channel_selected(ctx, source=None) -> None:
 
 
 
+def refresh_ratio_panel(ctx) -> None:
+    """Fill the Ratios page's table from the state, where the page is built. An edit not applied yet is lost."""
+    panel = ctx.widgets.get_or_none("_ratio_panel")
+    if panel is not None:
+        try:
+            panel.refresh_from_app()
+        except Exception:
+            swallowed()  # was: pass (silent except)
+
+
 def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
     """Replace the ratio list and rebuild the index + UI."""
     # The typed channel slice sets the catalogue + rebuilds the ratio index in
@@ -1008,12 +1018,7 @@ def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
     # per-well bars beside them recomputed.
     from review.core.selection_controller import invalidate_stats_cache
     invalidate_stats_cache(ctx)
-    panel = ctx.widgets.get_or_none("_ratio_panel")
-    if panel is not None:
-        try:
-            panel.refresh_from_app()
-        except Exception:
-            swallowed()  # was: pass (silent except)
+    refresh_ratio_panel(ctx)
     # Cell Gating shows one row per fluor channel + one per ratio. Pull
     # the ratio rows into the table whenever the ratio set changes.
     if ctx.widgets.has("_cell_gating_fluor_gate_edits"):

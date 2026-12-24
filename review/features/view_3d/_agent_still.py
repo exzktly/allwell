@@ -18,11 +18,9 @@ from pathlib import Path
 import numpy as np
 
 from agent.protocol import Refused, VolumeImage, jsonable
-from pipeline.zstack import read_plane
 from review.core.lazy import lazy
 from review.data.dataset_dims import dataset_scale, source_planes
 from review.data.image_repository import ImageRepository
-from review.data.zip_members import read_member_bytes
 from ui import theme
 
 from . import _gl_still, controller
@@ -81,9 +79,7 @@ def _stack(ctx, place):
         raise Refused(_NO_STACK.format(channel=place.channel, well=place.well, fov=place.fov, hours=place.hours))
     if uneven := vc.uneven_refusal(source_planes(ctx)[0]):
         raise Refused(uneven)
-    ref = src.stack_ref
-    raw = read_member_bytes(zip_path=ref.zip_path, member=ref.zip_member, logger=controller._logger) if ref.zip_path else None
-    voxels = ImageRepository.page_count(ref) * read_plane(raw, 0).size if raw is not None else 0
+    voxels = ImageRepository.voxel_count(src.stack_ref)
     if voxels > MAX_VOXELS:
         raise Refused(f"This stack holds {voxels:,} voxels, and drawing more than {MAX_VOXELS:,} takes longer than one request can wait. "
                       "The person can open it in the 3-D view on the Segmentation page.")
@@ -115,7 +111,10 @@ def _prepared(ctx, src, limit: int) -> tuple[Prepared, str]:
     if flat[3]:
         raise Refused("The Segmentation page's Stage is flat-field, whose image is still being built for this field. Ask again in a "
                       "minute, or have the person choose another Stage there.")
-    read = ctx.features.query("image_browser.read_stack", ctx, src, flat)
+    try:
+        read = ctx.features.query("image_browser.read_stack", ctx, src, flat)
+    except Exception as exc:  # noqa: BLE001 - the window says any failure of the read, and so does this
+        raise Refused(vc.unreadable_line(str(exc))) from exc
     if read is None:
         raise Refused(vc.unreadable_line("the stack did not decode"))
     stack, labels, ids = read
@@ -147,7 +146,7 @@ def _draw(prepared: Prepared, src, scale: tuple, params: VolumeImage) -> np.ndar
         except subprocess.TimeoutExpired:
             raise Refused(f"Drawing this stack took longer than {DRAW_S:g} s and was stopped. {_graphics_words(src)}") from None
         made = folder / _gl_still.PICTURE
-        if done.returncode or not made.is_file():
+        if not made.is_file():
             why = next((line for line in reversed(done.stderr.splitlines()) if line.strip()), f"exit code {done.returncode}")
             raise Refused(f"The graphics check passed, and drawing this stack then failed: {why}. {_graphics_words(src)}")
         return np.load(made)

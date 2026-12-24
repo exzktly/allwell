@@ -34,18 +34,18 @@ def ask(qtbot, monkeypatch):
     from review.core import plot_orchestrator
     from review.persistence._io import writes_suspended
 
-    held, drawn = [], []
+    held, drawn, flushed = [], [], []
     monkeypatch.setattr(plot_orchestrator, "redraw_app", drawn.append)       # the window's, and there is none here
 
     def _ask(root, **asked):
         if not held:
-            ctx = dataclasses.replace(opened(qtbot, root), persistence=SimpleNamespace(flush_all=lambda: None))
+            ctx = dataclasses.replace(opened(qtbot, root), persistence=SimpleNamespace(flush_all=lambda: flushed.append(files(root))))
             held.append((ctx, writes_suspended(root)))
             held[0][1].__enter__()
         ctx = held[0][0]
         return ctx.features.query("agent.save_spot_counts", ctx, read_params(
             METHODS["save_spot_counts"], {"channel": "cy5", "threshold": 5, **asked}))
-    _ask.redraws, _ask.ctx = drawn, lambda: held[0][0]
+    _ask.redraws, _ask.flushed, _ask.ctx = drawn, flushed, lambda: held[0][0]
     yield _ask
     for _ctx, closed in held:
         closed.__exit__(None, None, None)
@@ -79,6 +79,7 @@ def test_every_cell_of_every_well_is_counted_and_the_threshold_saved(ask, plate)
     before = files(plate)
     got = ask(plate)
     after = files(plate)
+    assert ask.flushed == [before], "what waits to be saved meets the closed files, before these are opened"
     assert {n for n in after if after[n] != before.get(n)} == {f"out/measurements_{w}.csv" for w in WELLS} | {
         "out/pipeline_info.json", "out/provenance.jsonl"}
     for well in WELLS:
@@ -111,11 +112,15 @@ def test_a_whole_volume_run_gets_both_columns(ask, tmp_path):
     assert counts(root, "B02") == expected("B02", 7) and counts(root, "B02", got["also"]) == expected("B02", 2)
 
 
-def test_a_compressed_table_stays_compressed(ask, plate):
+def test_a_compressed_table_stays_compressed(ask, plate, monkeypatch):
     for well in WELLS:
         path = plate / "out" / f"measurements_{well}.csv"
         path.with_name(path.name + ".gz").write_bytes(gzip.compress(path.read_bytes()))
         path.unlink()
+    monkeypatch.setattr(_agent_save, "MAX_TABLE_BYTES", 2 * sum(p.stat().st_size for p in plate.glob("out/*.gz")))
+    assert "takes longer than one request can wait" in refused(ask, plate), "it is written uncompressed first"
+    monkeypatch.undo()
+    monkeypatch.setattr("review.core.plot_orchestrator.redraw_app", lambda _ctx: None)
     ask(plate)
     assert counts(plate, "B02") == expected("B02", 3) and not list(plate.glob("out/*.csv"))
 
@@ -177,6 +182,20 @@ def test_another_channel_s_images_are_not_saved_as_this_one_s(ask, tmp_path):
     assert "finds the filtered images of cy5" in refused(ask, root, channel="cy3")
     ask(root, channel="cy5")
     assert counts(root, "B02") == expected("B02", 3)
+
+
+def test_the_clock_that_gave_up_stays_given_up_when_the_writing_begins():
+    clock = _agent_save._Clock(0)
+    clock.progress(0, 2)
+    assert clock.is_set()
+    clock.progress(0, 2)            # the worker had passed its last look before the time was over
+    assert clock.is_set() and not clock._writing
+
+
+def test_a_dataset_without_images_is_refused(ask, plate):
+    for well in WELLS:
+        (plate / "out" / f"{well}_out.zip").unlink()
+    assert "there is nothing to count" in refused(ask, plate)
 
 
 def test_a_well_without_images_is_named(ask, plate):

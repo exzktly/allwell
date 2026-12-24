@@ -185,6 +185,24 @@ def test_a_drawing_that_fails_or_does_not_end_is_refused(ctx, drawing, monkeypat
     assert "took longer than 0.5 s and was stopped" in refused(ctx)
 
 
+def test_a_picture_that_was_made_counts_whatever_the_driver_does_at_the_exit(ctx, drawing):
+    drawing.script.write_text(drawing.script.read_text() + "\nsys.exit(3)\n")
+    assert ask(ctx)[0].shape == (30, 40, 3)
+
+
+def test_a_stack_that_does_not_decode_is_refused(qtbot, tmp_path, drawing):
+    from review.data import image_discovery
+    from tests.fixtures.field_image_dataset import edit_archive
+
+    root = build_smfish_dataset(tmp_path / "plate", volume=True)
+    name = f"{plate.name_of('B02', '2', 48, 'cy3')}.tif"
+    whole = plate.tif(plate.input_of("B02", "2", 48, "cy3"))
+    edit_archive(root / "in" / "B02.zip", {name: whole[:3000]})
+    image_discovery.invalidate_decode_cache()
+    ctx = opened(qtbot, root)
+    assert "Could not read this field's stack: " in refused(ctx)
+
+
 def test_what_would_take_too_long_or_cannot_be_drawn_is_refused_first(ctx, drawing, monkeypatch):
     for asked in ({"azimuth": 181}, {"elevation": -91}):
         assert "degrees" in refused(ctx, **asked)

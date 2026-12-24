@@ -150,11 +150,13 @@ class AskedPage:
         the channel chosen; a request says so instead."""
         page, sm = self, self.state.smfish
         chosen, others = sm.channel.lower(), {c.lower() for c in sm.channel_options} - {sm.channel.lower()}
+        at = int((self.state.dataset.pipeline_info or {}).get("channel_index", -1))
         images, _masks = tab_view._smfish_scan_selected_zip(page)
         for ref in images.values():
             parts = Path(ref.zip_member).stem.lower().split(sm.separator)
-            theirs = others.intersection(parts)
-            if theirs and chosen not in parts:
+            named = {parts[at]} if 0 <= at < len(parts) else set(parts)
+            theirs = others & named
+            if theirs and chosen not in named:
                 raise Refused(
                     f"This dataset has more than one smFISH channel, and for {sm.channel} All-Well finds the filtered images of "
                     f"{min(theirs)}. The smFISH page would show and count those as {sm.channel}, so this is refused. Tell the person: "

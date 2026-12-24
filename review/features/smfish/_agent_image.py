@@ -13,19 +13,17 @@ import statistics
 from pathlib import Path
 
 from agent.protocol import Refused, SmfishImage, jsonable, need
-from pipeline.zstack import read_plane
 from review.core.lazy import lazy
 from review.data.dataset_dims import dataset_is_volume, measured_page
 from review.data.image_repository import ImageRepository
 from review.data.smfish_frames import spot_counts, spot_counts_3d
-from review.data.zip_members import read_member_bytes
 from review.domain.z_view import ZView, is_look_only
 from util.timepoint import parse_hours
 from widgets.rc_lock import rc_overrides
 
 from . import tab_view
 from ._agent_page import AskedPage
-from .controller import logger, z_field
+from .controller import z_field
 
 _check_dpi = lazy("review.features.agent._draw_params", "check_dpi")
 
@@ -59,13 +57,10 @@ def smfish_image(ctx, params: SmfishImage) -> dict:
     looking = _choose_z(page, params)
     if not looking:
         page.refuse_another_channels_image()
-        _refuse_too_big(page)
+        _refuse_before_reading(page)
     tab_view._smfish_load_selected_images(page)
     if own.current_log_img is None:
         raise Refused(page.painted())
-    if not looking and own.current_volume is None and own.current_log_img.shape != own.current_labels.shape:
-        raise Refused(f"The filtered image is {own.current_log_img.shape} and the label map {own.current_labels.shape}, so no spot "
-                      "belongs to a cell.")
     height, width = own.current_log_img.shape
     if params.crop is not None:
         _zoom(own.ax_img, params.crop, width, height)
@@ -82,7 +77,7 @@ def smfish_image(ctx, params: SmfishImage) -> dict:
         "threshold": None if looking else {"value": threshold, "from": came_from, "saved": page.saved_threshold()},
         "spots": None if looking else _spots(page, threshold),
         "title": own.ax_img.get_title(),
-        "outlines_and_circles": bool(looking or params.overlays) and params.show == "image",
+        "outlines_and_circles": params.overlays and params.show == "image",
         "fields_with_images": sm.fov_options, "timepoints_with_images": sm.tp_options,
     }})
 
@@ -147,13 +142,19 @@ def _file(page: AskedPage) -> str:
     return Path(images[page.state.smfish.fov, page.state.smfish.timepoint].zip_member).name
 
 
-def _refuse_too_big(page: AskedPage) -> None:
+def _refuse_before_reading(page: AskedPage) -> None:
+    """What the page would stop at with an error, or take too long over."""
+    images, masks = tab_view._smfish_scan_selected_zip(page)
+    key = page.state.smfish.fov, page.state.smfish.timepoint
+    if key not in images or key not in masks:
+        return                                  # the page says so in the image's place
+    ref = images[key]
     if not dataset_is_volume(page):
+        image, labels = (ImageRepository.array(r, greyscale=True) for r in (ref, masks[key]))
+        if image is not None and labels is not None and image.shape != labels.shape:
+            raise Refused(f"The channel's image is {image.shape} pixels and the label map {labels.shape}, so no spot belongs to a cell.")
         return
-    images, _masks = tab_view._smfish_scan_selected_zip(page)
-    ref = images[page.state.smfish.fov, page.state.smfish.timepoint]
-    raw = read_member_bytes(zip_path=ref.zip_path, member=ref.zip_member, logger=logger)
-    voxels = ImageRepository.page_count(ref) * read_plane(raw, 0).size if raw is not None else 0
+    voxels = ImageRepository.voxel_count(ref)
     if voxels > MAX_VOXELS:
         raise Refused(f"This field holds {voxels:,} voxels, and counting whole cells in more than {MAX_VOXELS:,} takes longer than one "
                       "request can wait. The smFISH page counts them. plane and projection show the raw image here.")

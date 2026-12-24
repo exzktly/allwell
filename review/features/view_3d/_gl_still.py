@@ -36,7 +36,8 @@ def draw(folder: Path) -> None:
                     tint=tuple(f["tint"].tolist()), scale=tuple(f["scale"].tolist()), focused=None, show=str(f["show"]))
     canvas.turn(*f["angle"].tolist())
     app.processEvents()
-    np.save(folder / PICTURE, canvas.render())
+    np.save(folder / f"part-{PICTURE}", canvas.render())
+    (folder / f"part-{PICTURE}").replace(folder / PICTURE)         # there whole, or not there: a driver may still crash at the exit
     canvas.close()
 
 

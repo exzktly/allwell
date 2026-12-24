@@ -107,6 +107,44 @@ def test_the_list_of_cells_says_how_many_it_leaves_out(ctx, monkeypatch):
     assert drawn["spots"]["per_cell"]["spots"]["cells_with_none"] == 1
 
 
+@pytest.mark.parametrize(("channel", "threshold"), [("cy5", "7"), ("cy3", "20")])
+def test_a_channel_brings_its_own_saved_threshold(qtbot, tmp_path, channel, threshold):
+    from review.features.smfish._agent_page import AskedPage
+
+    page = AskedPage(opened(qtbot, build_smfish_dataset(tmp_path / "plate", thresholds={"cy5": 7.0, "cy3": 20.0})))
+    page.choose_channel(channel)
+    assert float(page.state.smfish.threshold) == float(threshold)
+
+
+@pytest.mark.parametrize(("name", "at", "wrong"), [
+    ("cy3_cy5_A01_1_24h", 1, True), ("cy5_cy3_A01_1_24h", 1, False), ("cy5_cy3_A01_1_24h", -1, False), ("e_cy5_A01_1_24h", -1, True)])
+def test_the_channel_of_an_image_is_read_where_the_file_names_have_it(ctx, monkeypatch, name, at, wrong):
+    """An experiment may be named for a dye as well. Without a schema, any part of the name may be the channel."""
+    from types import SimpleNamespace
+
+    from review.features.smfish import tab_view
+    from review.features.smfish._agent_page import AskedPage
+
+    page = AskedPage(ctx)
+    page.choose_channel("cy3")
+    ctx.state.dataset.pipeline_info["channel_index"] = at
+    monkeypatch.setattr(tab_view, "_smfish_scan_selected_zip",
+                        lambda _page: ({("1", "24h"): SimpleNamespace(zip_member=f"{name}_smfish.tif")}, {}))
+    if wrong:
+        with pytest.raises(Refused, match="finds the filtered images of cy5"):
+            page.refuse_another_channels_image()
+    else:
+        page.refuse_another_channels_image()
+
+
+def test_a_filtered_image_of_another_size_than_the_label_map_is_refused(qtbot, tmp_path):
+    from tests.fixtures.field_image_dataset import edit_archive
+
+    root = build_smfish_dataset(tmp_path / "plate")
+    edit_archive(root / "out" / "A01_out.zip", {f"{plate.name_of('A01', '1', 24, 'cy5')}_smfish.tif": plate.tif(np.ones((20, 60), np.float32))})
+    assert "(20, 60)" in refused(opened(qtbot, root))
+
+
 # ── the picture ──────────────────────────────────────────────────────────────
 def page_figure(qtbot, root, *, cdf=False, **state) -> np.ndarray:
     """The figure of the page the app builds, on :data:`FRAME`, saved as the request saves its own."""
@@ -152,11 +190,11 @@ def test_a_crop_shows_a_part_and_counts_the_whole_field(ctx):
 
 def test_nothing_is_left_behind_and_no_file_changes(ctx, tmp_path):
     before = {p: p.read_bytes() for p in (tmp_path / "plate").rglob("*") if p.is_file()}
-    ctx.state.selection.selected_wells = {"A01"}
+    ctx.state.selection.selected_wells = {"B02"}
     ask(ctx, **FRAME, threshold=5, window_low=2, overlays=False)
     _png, again = ask(ctx, well="A01")
     assert again["threshold"]["value"] == 1500 and again["channel"] == "cy5" and again["outlines_and_circles"] is True
-    assert ctx.state.selection.selected_wells == {"A01"} and ctx.state.smfish.threshold == "1500"
+    assert ctx.state.selection.selected_wells == {"B02"} and ctx.state.smfish.threshold == "1500"
     assert ctx.runtime.smfish.current_log_img is None
     assert before == {p: p.read_bytes() for p in (tmp_path / "plate").rglob("*") if p.is_file()}
 
@@ -172,6 +210,7 @@ def test_a_plane_or_projection_shows_the_raw_input_and_counts_nothing(qtbot, tmp
         assert drawn["spots"] is None and drawn["threshold"] is None
         assert drawn["outlines_and_circles"] is True and drawn["in_words"] != measured["in_words"]
     assert "plane" in refused(ctx, plane=8)
+    assert ctx.state.image_view.z_view.kind == "measured", "the app's own Z view was not moved"
     for more in ({"threshold": 5}, {"show": "cdf"}, {"overlays": False}):
         assert "no use there" in refused(ctx, plane=3, **more)
     assert "not both" in refused(ctx, plane=3, projection="max")

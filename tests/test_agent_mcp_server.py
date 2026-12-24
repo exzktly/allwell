@@ -186,7 +186,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
                       "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None,
                       "settings": PLOT_SETTINGS, "cells": CELLS},
-        "draw_multivariate": {"features": ["Shape", "rfp"], "groups": GROUPS, "view": "Dimension reduction", "timepoint_h": 6.5,
+        "draw_multivariate": {"features": ["Shape", "rfp"], "groups": GROUPS, "view": "Dimension reduction", "timepoint_h": 6.5, "all_timepoints": True,
                               "settings": {"color_by": "well"}, "cells": CELLS, "dpi": 120},
         "draw_spatial": {"groups": GROUPS, "view": "Cell map", "timepoint_h": 6.5, "metric": "rfp", "settings": {"eps": 30},
                          "cells": CELLS, "dpi": 120},

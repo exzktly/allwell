@@ -18,6 +18,7 @@ from review.core.cell_picking import cells_of
 from review.core.lazy import lazy, lazy_names
 from review.core.timepoint_sync import plottable_timepoints
 from review.data.data_loading import df_included_mask, get_rows
+from review.domain.plot_members import plot_replicate_sets
 from util.timepoint import hours_label
 
 from ._page_figure import (
@@ -25,7 +26,9 @@ from ._page_figure import (
     the_timepoint, view_to_list,
 )
 
-_recompute, _refresh = lazy_names("review.features.spatial.controller", "sp_recompute", "refresh_pickers")
+_recompute, _refresh, _frame_wells, _summary_wells = lazy_names(
+    "review.features.spatial.controller", "sp_recompute", "refresh_pickers", "_frame_wells", "_summary_wells")
+_render = lazy("review.features.spatial.renderer", "render_spatial")
 _metrics, _position_columns, _hours_of, _positions = lazy_names(
     "review.features.spatial.collect", "available_metric_columns", "position_columns", "_hours", "positions")
 _label = lazy("review.features.multivariate.collect", "column_display_label")
@@ -93,46 +96,58 @@ def _no_use(state, spec) -> str:
 
 ABOUT = About(
     kind="Spatial", slice="spatial", prefix="_sp", style="spatial", controls="review.features.spatial.controls", store="SpatialStore",
-    recompute=_recompute, refresh_inputs=_refresh, fields={"level": "view", "viz": "view", "metric": "metric", "timepoint": "timepoint_h"},
+    recompute=_recompute, render=_render, refresh_inputs=_refresh, fields={"level": "view", "viz": "view", "metric": "metric", "timepoint": "timepoint_h"},
+    load=lambda _ctx: None,             # nothing is saved for this page: it opens at its defaults
     why_hidden=_why_hidden, no_use=_no_use)
 
 
 def draw_spatial(ctx, params: DrawSpatial) -> dict:
     """The view as ``png`` (base64), ``drawn`` and the ``figure_id`` it can be saved by, or :class:`Refused`."""
     need_page(ctx, ABOUT.kind)
-    view = VIEWS[params.view]
-    groups = check_groups(ctx, params)
-    summary = view.level == "summary"
-    if summary and params.timepoint_h is not None:
-        raise Refused("Summary draws every timepoint, so it takes no timepoint_h. Its values name their timepoints.")
-    timepoint = the_timepoint(ctx, params.timepoint_h)
-    if timepoint is None:
-        timepoint = plottable_timepoints(ctx)[0] if summary else _the_only(plottable_timepoints(ctx), params.view)
-    metric = metric_asked(ctx, params.metric, params.view)
-    placed = _placed(ctx, groups)
-    _need_few_enough(ctx, placed, summary)
+    check_groups(ctx, params)
+    the_timepoint(ctx, None)
+    with page_figure(ctx, ABOUT, params, params.groups) as page:
+        name = params.view or _view_of(page.state)
+        view = VIEWS[name]
+        summary = view.level == "summary"
+        if summary and params.timepoint_h is not None:
+            raise Refused("Summary draws every timepoint, so it takes no timepoint_h. Its values name their timepoints.")
+        timepoint = the_timepoint(ctx, params.timepoint_h)
+        metric = metric_asked(ctx, params.metric, name) if params.metric is not None or not page.state.metric_col else None
+        page.groups = [(g.name, list(g.wells)) for g in params.groups] or _groups_shown(ctx, summary)
+        placed = _placed(ctx, page.groups)
+        _need_few_enough(ctx, placed, summary)
+        page.from_the_page = [field for field, left in (
+            ("groups", not params.groups), ("view", params.view is None), ("timepoint_h", timepoint is None and not summary),
+            ("metric", params.metric is None and view.metric in (_NEEDS, _TAKES))) if left]
 
-    def put(st) -> None:
-        st.level, st.viz, st.metric_col, st.timepoint = view.level, view.viz, metric, timepoint
+        def put(st) -> None:
+            st.level, st.viz = view.level, view.viz
+            if metric is not None:
+                st.metric_col = metric
+            if timepoint is not None:
+                st.timepoint = timepoint
 
-    def allow(st) -> None:
-        _need_few_in_a_field(ctx, placed, st)
-        _need_few_colonies(ctx, placed, st)
+        def allow(st) -> None:
+            _need_few_in_a_field(ctx, placed, st)
+            _need_few_colonies(ctx, placed, st)
 
-    with page_figure(ctx, ABOUT, params, put, groups, allow) as page:
+        page.put, page.allow = put, allow
         page.draw(params.settings)
         if page.state.last_error or not page.state.frames and message_on(page.figure):
-            raise Refused(f"{params.view} has nothing on it. {page.state.last_error or message_on(page.figure)}")
+            raise Refused(f"{name} has nothing on it. {page.state.last_error or message_on(page.figure)}")
         if summary:
-            return page.answer(params.dpi, *_read_summary(page, params.view, placed))
-        drawn = common(page, params.view, [timepoint])
-        drawn["metric"] = metric or None
+            return page.answer(params.dpi, *_read_summary(page, name, placed))
         panels, not_drawn = _panels(page, placed)
         if not panels:
             why = "; ".join(dict.fromkeys(row["why"] for row in not_drawn))
-            raise Refused(f"{params.view} has nothing on it. {why}")
-        _need_as_asked(page, panels, timepoint)
-        numbers, said = _READ[params.view](page, panels, drawn["notes"])
+            raise Refused(f"{name} has nothing on it. {why}")
+        _need_as_asked(page, panels, page.state.timepoint)
+        drawn = common(page, name, sorted({p.payload["timepoint"] for p in panels}))
+        drawn["metric"] = page.state.metric_col or None if view.metric in (_NEEDS, _TAKES) else None
+        if page.state.timepoint is None:
+            drawn["notes"].append("Each well is drawn at its first timepoint, as the page does when none is chosen.")
+        numbers, said = _READ[name](page, panels, drawn["notes"])
         _say_fields(page, panels, drawn["notes"])
         return page.answer(params.dpi, drawn | {"wells_not_drawn": not_drawn} | numbers, said)
 
@@ -141,28 +156,39 @@ def settings_of(ctx, params: ListSettings) -> dict:
     """The page's settings, and the measurements a request can name as its metric."""
     need_page(ctx, ABOUT.kind)
     name, given = view_to_list(params, VIEWS)
-    view = VIEWS[name]
     metrics = _metrics(ctx)
     every = [("every well", sorted(ctx.state.dataset.well_paths or {}))]
     few = DrawSpatial(groups=a_few_wells(ctx, _placed(ctx, every)))
     the_timepoint(ctx, None)
 
-    def put(st) -> None:
-        st.level, st.viz, st.timepoint = view.level, view.viz, plottable_timepoints(ctx)[0]
-        st.metric_col = metrics[0] if metrics and view.metric == _NEEDS else ""
+    with page_figure(ctx, ABOUT, few, few.groups) as page:
+        name = name or _view_of(page.state)
+        view = VIEWS[name]
+        page.groups = [(g.name, g.wells) for g in few.groups]
 
-    with page_figure(ctx, ABOUT, few, put, [(g.name, g.wells) for g in few.groups]) as page:
+        def put(st) -> None:
+            st.level, st.viz, st.timepoint = view.level, view.viz, plottable_timepoints(ctx)[0]
+            if metrics and view.metric == _NEEDS and not st.metric_col:
+                st.metric_col = metrics[0]
+
+        page.put = put
         out = {"kind": params.kind, "view": name, **page.listed(params.group, given), "view_note": VIEW_NOTE}
     return out if params.group else out | {"metrics": metrics}
 
 
 # ── checking ───────────────────────────────────────────────────────────────
 
-def _the_only(offered: list[float], view: str) -> float:
-    if len(offered) > 1:
-        raise Refused(f"{view} is of one timepoint, so timepoint_h must name one. Available: "
-                      f"{', '.join(f'{t:g}' for t in offered)}.", list(offered))
-    return offered[0]
+def _groups_shown(ctx, summary: bool) -> list[tuple[str, list[str]]]:
+    """The wells the page has on it now, by the dataset's groups; a well of none is a group of its own."""
+    wells = _summary_wells(ctx) if summary else _frame_wells(ctx, None)
+    groups = [(rset.name, here) for rset in plot_replicate_sets(ctx) if (here := [w for w in rset.wells if w in wells])]
+    grouped = {w for _name, ws in groups for w in ws}
+    return groups + [(w, [w]) for w in wells if w not in grouped]
+
+
+def _hour(state, hours: np.ndarray) -> float:
+    """The timepoint a well of these *hours* is drawn at: with none chosen, its first."""
+    return float(np.nanmin(hours)) if state.timepoint is None else state.timepoint
 
 
 def metric_asked(ctx, asked: str | None, view: str) -> str:
@@ -233,7 +259,7 @@ def _in_a_field(ctx, well: str, state) -> list[int]:
     hours = _hours_of(table)
     here = df_included_mask(table, include_gate=True).to_numpy(copy=True)
     if state.level != "summary":
-        here &= tp_close_mask(hours, state.timepoint)
+        here &= tp_close_mask(hours, _hour(state, hours))
     fields = table["fov"].astype(str).to_numpy() if "fov" in table else np.full(len(table), "")
     return [int(n) for n in table[here].groupby([hours[here], fields[here]]).size()]
 
@@ -243,7 +269,7 @@ def _need_few_colonies(ctx, wells: set[str], state) -> None:
     if state.level not in ("colony", "intra") or state.viz not in ("spatial_map", "colony_metric_dist"):
         return
     least = 1 if state.colony_method == "single_linkage" else max(1, state.colony_min_samples)
-    if sum(_counted(ctx, w, state.timepoint) for w in wells) / least <= MAX_COLONIES:
+    if sum(_counted(ctx, w, _hour(state, _hours_of(get_rows(ctx, w)))) for w in wells) / least <= MAX_COLONIES:
         return
     level, viz = state.level, state.viz
     state.level, state.viz = "colony", "colony_size"
@@ -306,12 +332,12 @@ def _counted(ctx, well: str, timepoint: float) -> int:
     return int(np.count_nonzero(df_included_mask(table, include_gate=True).to_numpy() & tp_close_mask(_hours_of(table), timepoint)))
 
 
-def _need_as_asked(page: PageFigure, panels: list[Panel], timepoint: float) -> None:
+def _need_as_asked(page: PageFigure, panels: list[Panel], timepoint: float | None) -> None:
     from domain.tp_match import tp_close
 
     asked = {w for _name, wells in page.groups for w in wells}
     for panel in panels:
-        if panel.well not in asked or not tp_close(panel.payload["timepoint"], timepoint):
+        if panel.well not in asked or timepoint is not None and not tp_close(panel.payload["timepoint"], timepoint):
             raise Refused(f"The app drew something else: {panel.well} at {hours_label(panel.payload['timepoint'])}.")
         if panel.well not in panel.ax.get_title():
             raise RuntimeError(f"the panel of {panel.well} is titled {panel.ax.get_title()!r}")
@@ -338,7 +364,8 @@ def _median(values) -> float | None:
 def _rows(page: PageFigure, panels: list[Panel], read: Callable[[Panel], dict], over: dict[str, Callable[[dict], float | None]]) -> dict:
     """A row a well from *read*, in the groups' order, and for each group each of *over* across its wells."""
     of = {panel.well: panel for panel in panels}
-    made = {well: {"well": well, "cells": panel.payload["n_cells"],
+    apart = len({panel.payload["timepoint"] for panel in panels}) > 1
+    made = {well: {"well": well, **({"timepoint_h": panel.payload["timepoint"]} if apart else {}), "cells": panel.payload["n_cells"],
                    **({"counted_without_a_position": panel.no_position} if panel.no_position else {}), **read(panel)}
             for well, panel in of.items()}
     rows, groups = [], []

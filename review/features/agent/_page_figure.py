@@ -19,6 +19,8 @@ from dataclasses import dataclass, field, fields
 from importlib import import_module
 from typing import Any
 
+from matplotlib import rcParams
+
 from agent.protocol import CellRules, Group, ListSettings, Refused, jsonable, need
 from agent.settings import REQUEST, Settings, Source
 from domain.tp_match import tp_close
@@ -32,7 +34,7 @@ from widgets.rc_lock import rc_overrides
 
 from ._cell_rules import for_this_request
 from ._draw_filters import that_count
-from ._draw_groups import groups_asked, put_groups
+from ._draw_groups import put_groups
 from ._draw_params import _check_groups, check_dpi
 from ._draw_state import held_view, make_neutral
 from ._figures import _in_words, keep
@@ -40,7 +42,6 @@ from ._settings_pages import WITHHELD, _style_source
 from .state import DrawnFigure
 
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
-_saved_section = lazy("review.persistence._doc", "get_section")
 
 #: What a request is drawn at: a desk window's room. A page never shown has less, where names of groups give way to each other,
 #: and one that was shown has whatever the person's window left it, so the same request would draw differently.
@@ -70,9 +71,13 @@ class About:
     controls: str
     store: str
     recompute: Callable[[Any], None]
+    #: Draws again what the page last computed.
+    render: Callable[[Any], None]
     refresh_inputs: Callable[[Any], None]
     #: ``{spec id: the request's field}``.
     fields: Mapping[str, str]
+    #: Puts what is saved for the page on its state, as showing the page the first time does.
+    load: Callable[[Any], None]
     #: Why a control the page hides is hidden, and why one it shows is of no use: ``(state, spec) -> words``.
     why_hidden: Callable[[Any, Any], str]
     no_use: Callable[[Any, Any], str] = lambda _st, _spec: ""
@@ -84,12 +89,17 @@ class PageFigure:
 
     ctx: Any
     about: About
-    groups: list[tuple[str, list[str]]]
+    #: The page as the app shows it for this dataset, which a request begins from (``_as_it_is``).
+    shown: dict[str, dict[str, Any]]
+    groups: list[tuple[str, list[str]]] = field(default_factory=list)
     #: Puts the request's own fields on the page's state.
-    put: Callable[[Any], None]
+    put: Callable[[Any], None] = lambda _st: None
     #: Refuses, from the page's state with every setting on it, what would take too long to compute.
     allow: Callable[[Any], None] = lambda _st: None
-    taken_off: list[str] = field(default_factory=list)
+    #: The fields the request left to the page.
+    from_the_page: list[str] = field(default_factory=list)
+    #: What each setting reads in a page nobody has set anything on, and what it reads with none of the request's.
+    defaults: dict[str, Any] = field(default_factory=dict)
     before: dict[str, Any] = field(default_factory=dict)
     given: Mapping[str, Any] = field(default_factory=dict)
     idle: list[str] = field(default_factory=list)
@@ -122,14 +132,32 @@ class PageFigure:
         yield _style_source(self.ctx, self.about.style)
 
     def start(self) -> None:
-        """The page as All-Well starts it, with the request's fields and none of its settings; nothing is drawn."""
-        make_neutral(self.ctx)
-        restore_defaults(self.state)
+        """The page as the app shows it for this dataset, with the request's fields and none of its settings; nothing is drawn."""
+        _put_back(self.ctx, self.about, self.shown)
         self.about.refresh_inputs(self.ctx)
         self.put(self.state)
 
+    def _read_defaults(self) -> dict[str, Any]:
+        """What each setting of the figure drawn last would read had nobody set anything. Telling the page's Appearance panel so styles the
+        figure that way too, so the caller draws it again."""
+        with self.quiet():
+            make_neutral(self.ctx)
+            chosen = set(self.state.to_config())
+            restore_defaults(self.state, keep=frozenset(f.name for f in fields(self.state) if f.name not in chosen))     # what it computed stays
+            self.about.refresh_inputs(self.ctx)
+            self.put(self.state)
+            defaults = self.settings.values()
+            self.start()
+        return defaults
+
     def compute(self) -> None:
+        self._level()
         self.about.recompute(self.ctx)
+
+    def _level(self) -> None:
+        """The margins as a new figure has them. A cleared one keeps the last layout's, which the next starts from: a map's limits follow
+        them, so the same request would draw differently the second time."""
+        self.figure.subplots_adjust(**{side: rcParams[f"figure.subplot.{side}"] for side in ("left", "right", "bottom", "top", "wspace", "hspace")})
 
     @contextmanager
     def quiet(self) -> Iterator[None]:
@@ -154,7 +182,10 @@ class PageFigure:
         self.allow(self.state)
         self.compute()
         self.before, self.given = self.settings.values(), given
+        self.defaults = self._read_defaults()
         if not given:
+            self._level()
+            self.about.render(self.ctx)
             return
         self.settings.need_offered(given)
         with self.quiet():
@@ -164,30 +195,37 @@ class PageFigure:
         self.compute()
         self.settings.need_held(given)
         if find_idle:
-            made = self.png(60)
-            self._find_idle(made, time.monotonic() - began)
+            self.png(60)
+            self._find_idle(time.monotonic() - began)
 
-    def _find_idle(self, made: bytes, seconds: float) -> None:
-        """Which of the settings given the figure, *made* in so many *seconds*, is the same without."""
+    def _find_idle(self, seconds: float) -> None:
+        """Which of the settings given the figure, made in so many *seconds*, is the same without."""
         now = self.settings.values()
         moved = [n for n in self.given if isinstance(self.given[n], dict) or now.get(n) != self.before.get(n)]
-        if seconds * (len(moved) + 1) > RECHECK_SECONDS:
+        if seconds * (len(moved) + 2) > RECHECK_SECONDS:
             self.not_rechecked = moved
             return
+
+        def drawn_with(given: Mapping[str, Any]) -> bytes:
+            self.lay(given)
+            self.compute()
+            return self.png(60)
+
+        # Every one of them is laid out from the same start, this one too: the axes a control was written over leave their mark on the next.
+        made = drawn_with(self.given) if moved else b""
         for name in moved:
             try:
-                self.lay({n: v for n, v in self.given.items() if n != name})
+                without = drawn_with({n: v for n, v in self.given.items() if n != name})
             except Refused:
                 continue            # it is what makes another possible
-            self.compute()
-            if self.png(60) == made:
+            if without == made:
                 self.idle.append(name)
         if moved:
             self.lay(self.given)
             self.compute()
 
     def settings_said(self) -> list[dict]:
-        rows = self.settings.not_default(self.given, self.before, self.before)
+        rows = self.settings.not_default(self.given, self.defaults, self.before)
         for row in rows:
             if row["name"] in self.idle:
                 row["changed_nothing"] = True
@@ -198,7 +236,7 @@ class PageFigure:
     def listed(self, group: str | None, given: Mapping[str, Any]) -> dict:
         """What ``list_settings`` answers of the page as it stands."""
         self.draw(given, find_idle=False)
-        return jsonable(self.settings.listed(group, self.before) | {"settings_in_force": self.settings_said()})
+        return jsonable(self.settings.listed(group, self.defaults) | {"settings_in_force": self.settings_said()})
 
     def png(self, dpi: int) -> bytes:
         return self._saved("png", dpi)
@@ -218,15 +256,35 @@ class PageFigure:
 
 
 @contextmanager
-def page_figure(ctx, about: About, params, put: Callable[[Any], None], groups: list[tuple[str, list[str]]],
-                allow: Callable[[Any], None] = lambda _st: None) -> Iterator[PageFigure]:
-    """*about*'s page with *groups* on it and *put*'s fields, until the block ends."""
+def page_figure(ctx, about: About, params, groups: list[Group]) -> Iterator[PageFigure]:
+    """*about*'s page with *groups* on it, until the block ends; with none, with what the app has on it. The caller says what else it
+    puts there (``put``) and what is too much (``allow``) before it draws."""
     _need_counting_rules(params.cells, about.kind)
     with for_this_request(ctx, params.cells, []), held_view(ctx, about.kind), _held_page(ctx, about):
-        page = PageFigure(ctx, about, groups, put, allow)
-        page.taken_off = make_neutral(ctx) + _saved_for(ctx, about, page.state)
-        put_groups(ctx, groups)
-        yield page
+        about.load(ctx)
+        about.refresh_inputs(ctx)
+        if groups:
+            put_groups(ctx, [(g.name, list(g.wells)) for g in groups])
+            ctx.state.plot.group_by_variable = ""           # the groups are the request's, not a variable's values
+        yield PageFigure(ctx, about, _as_it_is(ctx, about))
+
+
+def _held(ctx, about: About) -> dict[str, tuple[Any, list[str]]]:
+    """What a setting of the page is written on."""
+    page = ctx.state.feature_slice(about.slice)
+    return {"page": (page, list(page.to_config())),
+            **{name: (part, [f.name for f in fields(part)])
+               for name, part in (("plot", ctx.state.plot), ("export_prefs", ctx.state.export_prefs))}}
+
+
+def _as_it_is(ctx, about: About) -> dict[str, dict[str, Any]]:
+    return {name: {f: copy.deepcopy(getattr(part, f)) for f in names} for name, (part, names) in _held(ctx, about).items()}
+
+
+def _put_back(ctx, about: About, kept: dict[str, dict[str, Any]]) -> None:
+    for name, (part, names) in _held(ctx, about).items():
+        for f in names:
+            setattr(part, f, copy.deepcopy(kept[name][f]))
 
 
 @contextmanager
@@ -238,7 +296,7 @@ def _held_page(ctx, about: About) -> Iterator[None]:
             for f in fields(slice_) for value in [getattr(slice_, f.name)]}
     fig = None
     try:
-        # Built and not shown: showing it would load the person's saved choices and compute them.
+        # Built and not shown: showing it would compute what is saved for it before the request is known.
         if ctx.widgets.get_or_none(f"{about.prefix}_fig") is None:
             ctx.runtime.centre.build_pending(about.kind)
         fig = ctx.widgets.get(f"{about.prefix}_fig")
@@ -256,14 +314,6 @@ def _held_page(ctx, about: About) -> Iterator[None]:
             binder.refresh()
 
 
-def _saved_for(ctx, about: About, slice_) -> list[str]:
-    saved = _saved_section(ctx, about.slice)
-    fresh = type(slice_)().to_config()
-    if isinstance(saved, dict) and any(saved.get(name, value) != value for name, value in fresh.items()):
-        return [f"the {about.kind} page's saved choices"]
-    return []
-
-
 # ── checking a request ─────────────────────────────────────────────────────
 
 def _need_counting_rules(cells: CellRules | None, kind: str) -> None:
@@ -273,13 +323,13 @@ def _need_counting_rules(cells: CellRules | None, kind: str) -> None:
                       ["inclusion_floors", "gates_to_count", "fields", "quality"])
 
 
-def view_to_list(params: ListSettings, views: Iterable[str]) -> tuple[str, dict]:
-    """The view whose settings are listed, which is given as a setting named ``view``, and the settings beside it."""
+def view_to_list(params: ListSettings, views: Iterable[str]) -> tuple[str | None, dict]:
+    """The view whose settings are listed, which is given as a setting named ``view``, and the settings beside it; ``None`` is the page's."""
     if params.channel is not None:
         raise Refused(f"{params.kind} does not depend on a channel. Leave it out.")
     offered = list(views)
     given = dict(params.settings)
-    return need(given.pop("view", offered[0]), offered, "view"), given
+    return need(given.pop("view"), offered, "view") if "view" in given else None, given
 
 
 #: Said with a page's list: what it offers depends on the view.
@@ -299,19 +349,14 @@ def need_page(ctx, kind: str) -> None:
         raise Refused(f"This build of All-Well has no {kind} page.")
 
 
-def check_groups(ctx, params, *, a_well_once: str = "") -> list[tuple[str, list[str]]]:
-    """The groups to draw. *a_well_once* says why a well cannot be in two of them, when it cannot."""
+def check_groups(ctx, params) -> None:
+    """The groups named and the resolution, or :class:`Refused`."""
     check_dpi(params.dpi)
     _check_groups(params.groups)
     wells = sorted(ctx.state.dataset.well_paths or {})
     for group in params.groups:
         for well in group.wells:
             need(well, wells, f"well in group {group.name!r}")
-    groups = groups_asked(ctx, params.groups)
-    every = [w for _name, ws in groups for w in ws]
-    if a_well_once and (twice := sorted({w for w in every if every.count(w) > 1})):
-        raise Refused(f"{', '.join(twice)} is in more than one group, {a_well_once}.")
-    return groups
 
 
 def the_timepoint(ctx, asked: float | None) -> float | None:
@@ -341,7 +386,7 @@ def common(page: PageFigure, view: str, timepoints: list[float], *, prints_corre
         notes.append(ONE_WELL_A_GROUP)
     return {"kind": page.about.kind, "view": view, "timepoints_h": timepoints, "time_correction": correction,
             "groups": [{"name": name, "wells": wells} for name, wells in page.groups],
-            "sample_is": "well", "notes": notes, "saved_view_settings_not_applied": page.taken_off,
+            "sample_is": "well", "notes": notes, "as_the_page_has_it": page.from_the_page,
             "cells_counted": that_count(ctx, _saved_gates(ctx))}
 
 

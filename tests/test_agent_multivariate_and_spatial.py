@@ -19,6 +19,8 @@ from tests._agent_worker import AgentProcess
 GROUPS = [{"name": "drug", "wells": ["B02", "B01"]}, {"name": "control", "wells": ["A02", "A01"]}]
 ONE = [{"name": "drug", "wells": ["B01"]}]
 AT = 24.0
+#: The view of a test that names none.
+VIEW = {"draw_multivariate": "Dimension reduction", "draw_spatial": "Nearest neighbour"}
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +36,7 @@ def worker(tmp_path_factory):
 @pytest.fixture
 def draw(worker):
     def _draw(method, **params):
-        reply = worker.ask(method, **{"groups": GROUPS, **params})
+        reply = worker.ask(method, **{"groups": GROUPS, "view": VIEW[method], **params})
         assert reply["ok"], reply
         return reply["result"]["drawn"]
     return _draw
@@ -43,7 +45,7 @@ def draw(worker):
 @pytest.fixture
 def refused(worker):
     def _refused(method, **params):
-        reply = worker.ask(method, **{"groups": GROUPS, **params})
+        reply = worker.ask(method, **{"groups": GROUPS, "view": VIEW[method], **params})
         assert not reply["ok"] and reply["error"]["kind"] == "refused", reply
         return reply["error"]["message"]
     return _refused
@@ -105,6 +107,32 @@ def test_a_family_is_all_its_features_and_the_timepoints_are_pooled_only_when_sa
     assert not any("pooled (" in n or "Each group has one well" in n for n in one["notes"])
 
 
+def test_a_well_in_two_groups_is_in_the_figure_once_for_each(draw):
+    drawn = draw("draw_multivariate", features=SHAPE[:2], timepoint_h=AT,
+                 groups=[{"name": "a", "wells": ["B01", "B02"]}, {"name": "b", "wells": ["B01"]}])
+    assert [(row["group"], row["well"], row["cells"]) for row in drawn["wells"]] == [("a", "B01", 28), ("a", "B02", 28), ("b", "B01", 28)]
+    assert drawn["cells"]["used"] == 84
+    assert "B01 is in more than one group, so each of its cells is in the figure once for each." in drawn["notes"]
+
+
+def test_what_is_left_out_is_as_the_page_opens_and_said(worker):
+    """Nobody has set anything on this dataset, so each page opens at its defaults."""
+    drawn = worker.ask("draw_spatial", groups=GROUPS)["result"]["drawn"]
+    assert drawn["view"] == "Cell map" and drawn["coloured_by"] == "nothing" and drawn["timepoints_h"] == [0.0]
+    assert drawn["as_the_page_has_it"] == ["view", "timepoint_h", "metric"]
+    assert "Each well is drawn at its first timepoint, as the page does when none is chosen." in drawn["notes"]
+    every = worker.ask("draw_multivariate", groups=GROUPS, features=SHAPE)["result"]["drawn"]
+    assert every["view"] == "Correlation" and every["timepoints_h"] == [0.0, 24.0] and every["as_the_page_has_it"] == ["view", "timepoint_h"]
+    assert every["cells"]["used"] == 222
+    pooled = worker.ask("draw_multivariate", groups=GROUPS, features=SHAPE, all_timepoints=True)["result"]["drawn"]
+    assert pooled["pairs"] == every["pairs"] and pooled["as_the_page_has_it"] == ["view"]
+    none = worker.ask("draw_multivariate", groups=GROUPS)["error"]["message"]
+    assert none.startswith("The page has no feature chosen for this dataset, and Correlation is of two or more. Name them in features. Families: Intensity")
+    # With no group and no well chosen the page draws the first well.
+    alone = worker.ask("draw_spatial")["result"]["drawn"]
+    assert alone["as_the_page_has_it"][0] == "groups" and [row["well"] for row in alone["wells"]] == ["A01"]
+
+
 def test_the_correlations_are_those_of_the_picture(draw):
     drawn = draw("draw_multivariate", features=SHAPE, view="Correlation", timepoint_h=AT)
     x, _wells = _matrix(SHAPE[:2])
@@ -156,8 +184,8 @@ def test_what_a_multivariate_request_cannot_have_is_refused_by_name(refused):
             ({"features": ["Area", "roundness"]}, "Unknown feature 'roundness'."),
             ({"features": ["Area"]}, "Dimension reduction is of two features or more, and features names 1. Families: Intensity, Shape."),
             ({"timepoint_h": 7}, "Unknown timepoint 7"),
+            ({"all_timepoints": True}, "Give one of them."),
             ({"groups": [{"name": "a", "wells": ["Z09"]}]}, "Z09"),
-            ({"groups": [{"name": "a", "wells": ["A01"]}, {"name": "b", "wells": ["A01"]}]}, "A01 is in more than one group"),
             ({"groups": [{"name": "few", "wells": ["B03"]}]}, "Not enough cells to project (need at least 3)."),
             ({"settings": {"features": ["x"]}}, "features is set by the request's own features"),
             ({"settings": {"timepoint": AT}}, "timepoint is set by the request's own timepoint_h"),
@@ -302,7 +330,6 @@ NO_POSITIONS = "Its table has no cell positions. They are measured with the shap
 
 def test_what_a_spatial_request_cannot_have_is_refused_by_name(refused):
     for change, said in (
-            ({"timepoint_h": None}, "Nearest neighbour is of one timepoint, so timepoint_h must name one. Available: 0, 24."),
             ({"metric": "gfp_mean_intensity"}, "Nearest neighbour does not use metric"),
             ({"view": "Intra-colony map", "metric": "gfp_mean_intensity"}, "it colors each cell by where in its colony it is"),
             ({"view": "Radial profile"}, "metric must name one. Available: gfp_mean_intensity"),
@@ -358,9 +385,9 @@ def test_what_can_be_set_is_listed_for_the_view_asked_for(worker, refused):
         return reply["result"]
 
     page = listed("Multivariate")
-    assert page["features"]["Shape"][:2] == SHAPE[:2] and page["view"] == "Dimension reduction"
+    assert page["features"]["Shape"][:2] == SHAPE[:2] and page["view"] == "Correlation"
     assert page["set_by_a_field"] == {"features": "features", "facet_value": "features", "timepoint": "timepoint_h"}
-    rows = {r["name"]: r for r in listed("Multivariate", group="What is plotted")["settings"]}
+    rows = {r["name"]: r for r in listed("Multivariate", group="What is plotted", settings={"view": "Dimension reduction"})["settings"]}
     assert "not_now" in rows["cluster_count"] and "not_now" not in rows["color_by"] and rows["color_by"]["value"] == "group"
     there = {r["name"]: r for r in listed("Multivariate", group="What is plotted", settings={"view": "Clustering"})["settings"]}
     assert "not_now" not in there["cluster_count"] and there["cluster_count"]["default"] == 4
@@ -386,7 +413,7 @@ def test_every_view_is_a_picture_that_save_plot_keeps(worker):
         assert Image.open(io.BytesIO(picture)).width > 300
         seen.add(picture)
     assert len(seen) == 10                  # ten views, ten pictures
-    drawn = worker.ask("draw_multivariate", features=SHAPE, groups=GROUPS, timepoint_h=AT, settings={"color_by": "well"})["result"]
+    drawn = worker.ask("draw_multivariate", features=SHAPE, groups=GROUPS, view="Dimension reduction", timepoint_h=AT, settings={"color_by": "well"})["result"]
     saved = worker.ask("save_plot", figure_id=drawn["figure_id"], title="Shapes")
     assert saved["ok"], saved
     caption = saved["result"].get("caption") or str(saved["result"])

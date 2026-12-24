@@ -418,10 +418,10 @@ PageGroups = Annotated[list[Group], Field(description="Wells to take together, e
                                                        "dataset's own.")]
 PageSettings = Annotated[dict[str, SettingValue], Field(
     description="Any other setting of the page, by the names list_settings gives. They apply to this figure alone.")]
-MULTIVARIATE_VIEWS = ("What to draw. Dimension reduction: each cell on two axes, by PCA unless settings say another method. Correlation: which "
+MULTIVARIATE_VIEWS = ("What to draw; left out, the page's own view. Dimension reduction: each cell on two axes (method: dimred_method). Correlation: which "
                       "features go together. Clustering: kinds of cells, and each group's share of them. Faceting: one feature by well, "
                       "group or timepoint.")
-SPATIAL_VIEWS = ("What to draw. Of cells: Cell map, Nearest neighbour (the distance to the nearest other cell), Ripley (clustered or spread out, "
+SPATIAL_VIEWS = ("What to draw; left out, the page's own view. Of cells: Cell map, Nearest neighbour (the distance to the nearest other cell), Ripley (clustered or spread out, "
                  "by distance). Of colonies: Colony map, Colony size, Colony distribution (metric by colony). Within colonies: Intra-colony "
                  "map, Radial profile and Boundary vs interior (metric from the middle to the edge). Summary: one number a well over time.")
 Cells = Annotated[CellRules | None, Field(description="Which cells count and are ON, for this request alone. Leave out for the "
@@ -1150,11 +1150,12 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def draw_multivariate(
         features: Annotated[list[str], Field(description='What to compare the cells by: features by name, or a family: "Intensity", "Shape", '
                                                          '"Ratios". Two or more; one for Faceting. An unknown name is refused with the '
-                                                         "dataset's list.")],
+                                                         "dataset's list. Left out, those the page has saved.")] = [],
         groups: PageGroups = [],
-        view: Annotated[MultivariateView, Field(description=MULTIVARIATE_VIEWS)] = "Dimension reduction",
-        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out, the cells of every timepoint are "
-                                                               "pooled.")] = None,
+        view: Annotated[MultivariateView | None, Field(description=MULTIVARIATE_VIEWS)] = None,
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out, what the page has saved, or else every "
+                                                               "timepoint pooled.")] = None,
+        all_timepoints: Annotated[bool, Field(description="Pool the cells of every timepoint, whatever the page has saved.")] = False,
         settings: PageSettings = {},
         cells: Cells = None,
         dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
@@ -1164,17 +1165,18 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
         "drawn" has the numbers of the picture: for a PCA each axis's share of the variance, every feature's loading, and where each
         well and group lies. Compare the wells' values: a cell is no independent sample, and this tests nothing (compare_groups does).
-        Say what "notes" and "cells" state was left out. save_plot takes "figure_id". Needs an open dataset.
+        Say what "notes" and "cells" state was left out. Whatever you leave out is as the page has it saved for the dataset; "as_the_page_has_it"
+        names it. save_plot takes "figure_id". Needs an open dataset.
         """
         return await picture("draw_multivariate", features=features, groups=[g.model_dump() for g in groups], view=view,
-                             timepoint_h=timepoint_h, settings=settings, cells=rules(cells), dpi=dpi)
+                             timepoint_h=timepoint_h, all_timepoints=all_timepoints, settings=settings, cells=rules(cells), dpi=dpi)
 
     @tool
     async def draw_spatial(
         groups: PageGroups = [],
-        view: Annotated[SpatialView, Field(description=SPATIAL_VIEWS)] = "Nearest neighbour",
-        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Needed unless the dataset has one; Summary draws "
-                                                               "them all and takes none.")] = None,
+        view: Annotated[SpatialView | None, Field(description=SPATIAL_VIEWS)] = None,
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out, each well's first, as the page opens; "
+                                                               "Summary draws them all and takes none.")] = None,
         metric: Annotated[str | None, Field(description="The measurement of a cell to color or compare by, such as a channel's intensity. An "
                                                         "unknown name is refused with the dataset's list.")] = None,
         settings: PageSettings = {},
@@ -1185,7 +1187,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
         A picture has a panel a well, twelve at most; "wells_not_drawn" names the others and why. "drawn" has each well's numbers and each
         group's over its wells. Compare the wells' values: a cell is no independent sample, and this tests nothing. Pass on what "notes"
-        says. save_plot takes "figure_id". Needs an open dataset measured with shape features.
+        says. Whatever you leave out is as the page opens. save_plot takes "figure_id". Needs an open dataset measured with shape features.
         """
         return await picture("draw_spatial", groups=[g.model_dump() for g in groups], view=view, timepoint_h=timepoint_h, metric=metric,
                              settings=settings, cells=rules(cells), dpi=dpi)

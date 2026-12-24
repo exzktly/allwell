@@ -17,12 +17,14 @@ from review.core.timepoint_sync import plottable_timepoints
 from review.domain import multivariate_compute as mvc
 from util.timepoint import hours_label
 
+from ._draw_groups import groups_asked
 from ._page_figure import (
     VIEW_NOTE, About, PageFigure, a_few_wells, check_groups, common, message_on, need_page, over_wells, page_figure, the_timepoint,
     view_to_list,
 )
 
 _recompute, _refresh = lazy_names("review.features.multivariate.controller", "mv_recompute", "mv_refresh_inputs")
+_render = lazy("review.features.multivariate.renderer", "render_multivariate")
 _families = lazy("review.features.multivariate.collect", "available_feature_columns")
 _label = lazy("review.features.multivariate.collect", "column_display_label")
 _collect = lazy("review.features.multivariate.collect", "collect_feature_matrix")
@@ -38,7 +40,6 @@ MAX_CELLS, MAX_PAIRED = 300_000, 60_000
 #: The page colours clusters from a list of ten.
 _CLUSTER_COLOURS = 10
 NO_CHANCE = "None: the same request gives the same answer."
-_ONCE = "and its cells would be counted twice: every cell of the figure is one point"
 
 
 def _why_hidden(state, spec) -> str:
@@ -60,36 +61,50 @@ def _why_hidden(state, spec) -> str:
     return said
 
 
+def _load(ctx) -> None:
+    """What is saved for the page, when nobody has opened it yet; once it is open its state is what it shows."""
+    if not ctx.runtime.multivariate.config_loaded:
+        ctx.persistence.load("multivariate")
+
+
 ABOUT = About(
     kind="Multivariate", slice="multivariate", prefix="_mv", style="multivariate",
-    controls="review.features.multivariate.controls", store="MultivariateStore", recompute=_recompute, refresh_inputs=_refresh,
-    fields={"features": "features", "facet_value": "features", "timepoint": "timepoint_h"}, why_hidden=_why_hidden)
+    controls="review.features.multivariate.controls", store="MultivariateStore", recompute=_recompute, render=_render, refresh_inputs=_refresh,
+    fields={"features": "features", "facet_value": "features", "timepoint": "timepoint_h"}, load=_load, why_hidden=_why_hidden)
 
 
 def draw_multivariate(ctx, params: DrawMultivariate) -> dict:
     """The view as ``png`` (base64), ``drawn`` and the ``figure_id`` it can be saved by, or :class:`Refused`."""
     need_page(ctx, ABOUT.kind)
-    groups = check_groups(ctx, params, a_well_once=_ONCE)
+    check_groups(ctx, params)
+    if params.all_timepoints and params.timepoint_h is not None:
+        raise Refused("all_timepoints pools every timepoint and timepoint_h names one. Give one of them.")
     timepoint = the_timepoint(ctx, params.timepoint_h)
-    columns = features_asked(ctx, params.features, params.view)
-    _need_few_enough(ctx, groups, timepoint)
-    with page_figure(ctx, ABOUT, params, lambda st: _put(st, params.view, columns, timepoint), groups,
-                     lambda st: _need_few_enough(ctx, groups, timepoint, st)) as page:
+    with page_figure(ctx, ABOUT, params, params.groups) as page:
+        page.groups = groups_asked(ctx, params.groups)
+        view = _begin(ctx, page, params, timepoint)
+        columns = _columns(page.state, view)
+        hours_asked = list(page.state.timepoints)
+        page.allow = lambda st: _need_few_enough(ctx, page.groups, st)
         page.draw(params.settings)
         state = page.state
         if state.last_error or message_on(page.figure):
             raise Refused(_why_nothing(ctx, page, columns, state.last_error or message_on(page.figure)))
-        _need_as_asked(page, columns, timepoint)
+        _need_as_asked(page, columns, hours_asked)
         result = state.last_result
         data = result["data"]
         hours = sorted({float(t) for t in data["timepoint"]})
-        drawn = common(page, params.view, hours)
-        if len(hours) > 1 and not (params.view == "Faceting" and "timepoint" in (state.facet_row, state.facet_col)):
+        drawn = common(page, view, hours)
+        if len(hours) > 1 and not (view == "Faceting" and "timepoint" in (state.facet_row, state.facet_col)):
             drawn["notes"].append(f"The cells of {len(hours)} timepoints are pooled ({', '.join(map(hours_label, hours))}), so a cell "
                                   "followed over time is in it once for each. Give timepoint_h for one.")
+        every = [w for _name, wells in page.groups for w in wells]
+        if twice := sorted({w for w in every if every.count(w) > 1}):
+            drawn["notes"].append(f"{', '.join(twice)} {'is' if len(twice) == 1 else 'are'} in more than one group, so each of its cells is in "
+                                  "the figure once for each.")
         drawn["features"] = [{"column": c, "name": n} for c, n in zip(data["feature_cols"], data["feature_labels"], strict=True)]
         drawn["cells"] = _cells(ctx, page, data, result.get("n_total") or data["n_cells"])
-        numbers, said = _READ[params.view](page, result, drawn["notes"])
+        numbers, said = _READ[view](page, result, drawn["notes"])
         return page.answer(params.dpi, drawn | numbers, said)
 
 
@@ -99,23 +114,48 @@ def settings_of(ctx, params: ListSettings) -> dict:
     view, given = view_to_list(params, MODES)
     families = {name: columns for name, columns in _families(ctx).items() if columns}
     every = [c for columns in families.values() for c in columns]
-    timepoint = the_timepoint(ctx, None) or plottable_timepoints(ctx)[0]
+    the_timepoint(ctx, None)
     if len(every) < 2:
         raise Refused("This dataset has too few measurements for the Multivariate page.", every)
-    few = DrawMultivariate(features=[], groups=a_few_wells(ctx, ctx.state.dataset.well_paths))
-    groups = [(g.name, g.wells) for g in few.groups]
-    with page_figure(ctx, ABOUT, few, lambda st: _put(st, view, every[:2], timepoint), groups) as page:
+    few = DrawMultivariate(groups=a_few_wells(ctx, ctx.state.dataset.well_paths), view=view)
+    with page_figure(ctx, ABOUT, few, few.groups) as page:
+        page.groups = groups_asked(ctx, few.groups)
+        # What can be set does not depend on which features and hour, so the ones the page has are drawn if it can, or else the first.
+        columns = [] if len(page.state.feature_cols) > 1 else every[:2]
+        view = _begin(ctx, page, few, plottable_timepoints(ctx)[0], columns)
         out = {"kind": params.kind, "view": view, **page.listed(params.group, given), "view_note": VIEW_NOTE}
     return out if params.group else out | {"features": families}
 
 
-def _put(st, view: str, columns: list[str], timepoint: float | None) -> None:
-    st.mode = MODES[view]
-    st.timepoints = [] if timepoint is None else [timepoint]
-    if view == "Faceting":
-        st.facet_value_col = columns[0]
-    else:
-        st.feature_cols = list(columns)
+def _begin(ctx, page: PageFigure, params: DrawMultivariate, timepoint: float | None, columns: list[str] | None = None) -> str:
+    """The request's fields on the page, each left out staying as the page has it; and the view that makes."""
+    state = page.state
+    view = params.view or _VIEW_OF[state.mode]
+    if columns is None:
+        columns = features_asked(ctx, params.features, view) if params.features else []
+        if not columns:
+            _need_chosen(ctx, state, view)
+    page.from_the_page = [name for name, left in (
+        ("groups", not params.groups), ("view", params.view is None), ("features", not columns),
+        ("timepoint_h", timepoint is None and not params.all_timepoints)) if left]
+
+    def put(st) -> None:
+        st.mode = MODES[view]
+        if timepoint is not None or params.all_timepoints:
+            st.timepoints = [] if timepoint is None else [timepoint]
+        if columns and view == "Faceting":
+            st.facet_value_col = columns[0]
+        elif columns:
+            st.feature_cols = list(columns)
+
+    page.put = put
+    with page.quiet():
+        page.start()
+    return view
+
+
+def _columns(state, view: str) -> list[str]:
+    return [state.facet_value_col] if view == "Faceting" else list(state.feature_cols)
 
 
 # ── checking ───────────────────────────────────────────────────────────────
@@ -137,8 +177,7 @@ def features_asked(ctx, asked: list[str], view: str) -> list[str]:
         if not family and len(hits) > 1:
             raise Refused(f"{name!r} is the name of {len(hits)} features. Give the column: {', '.join(hits)}.", hits)
         chosen |= set(hits)
-    listed = (f"Families: {', '.join(families)}. Features: {', '.join(every[:MAX_CHOICES])}"
-              f"{f' and {len(every) - MAX_CHOICES} more' if len(every) > MAX_CHOICES else ''}.")
+    listed = _listed(families)
     if view == "Faceting" and len(chosen) != 1:
         raise Refused(f"Faceting shows one feature, and features names {len(chosen)}. {listed}", every[:MAX_CHOICES])
     if view != "Faceting" and len(chosen) < 2:
@@ -146,16 +185,33 @@ def features_asked(ctx, asked: list[str], view: str) -> list[str]:
     return [c for c in every if c in chosen]
 
 
-def _need_few_enough(ctx, groups, timepoint: float | None, state=None) -> None:
-    """The table's rows say how many cells there can be, before any is read. With *state*, for the figure it describes."""
-    pairs = state is not None and state.mode == MODES["Correlation"] and state.corr_view != "heatmap"
+def _listed(families: dict[str, list[str]]) -> str:
+    every = [c for columns in families.values() for c in columns]
+    return (f"Families: {', '.join(families)}. Features: {', '.join(every[:MAX_CHOICES])}"
+            f"{f' and {len(every) - MAX_CHOICES} more' if len(every) > MAX_CHOICES else ''}.")
+
+
+def _need_chosen(ctx, state, view: str) -> None:
+    """The page has features enough of its own for *view*, or the request must name some."""
+    have, least = [c for c in _columns(state, view) if c], 1 if view == "Faceting" else 2
+    if len(have) < least:
+        families = {name: columns for name, columns in _families(ctx).items() if columns}
+        raise Refused(f"The page has {'no feature' if not have else 'one feature'} chosen for this dataset, and {view} is of "
+                      f"{'one' if least == 1 else 'two or more'}. Name them in features. {_listed(families)}",
+                      [c for columns in families.values() for c in columns][:MAX_CHOICES])
+
+
+def _need_few_enough(ctx, groups, state) -> None:
+    """The table's rows say how many cells there can be, before any is read."""
+    pairs = state.mode == MODES["Correlation"] and state.corr_view != "heatmap"
     most = MAX_PAIRED if pairs else MAX_CELLS
     rows = sum(ctx.state.dataset.summaries[w].n_rows for _name, wells in groups for w in wells)
-    about = rows if timepoint is None else rows / max(1, len(plottable_timepoints(ctx)))
+    hours = len(state.timepoints)
+    about = rows * min(1.0, hours / max(1, len(plottable_timepoints(ctx)))) if hours else rows
     if about > most:
-        raise Refused(f"These wells have about {about:,.0f} cells{'' if timepoint is None else ' at that timepoint'}, and at most "
+        raise Refused(f"These wells have about {about:,.0f} cells{' at that timepoint' if hours == 1 else ''}, and at most "
                       f"{most:,} can be drawn {'as pair plots ' if pairs else ''}in one request. Name fewer wells"
-                      f"{', or one timepoint' if timepoint is None else ''}.")
+                      f"{'' if hours == 1 else ', or one timepoint'}.")
 
 
 def _why_nothing(ctx, page: PageFigure, columns: list[str], said: str) -> str:
@@ -167,18 +223,18 @@ def _why_nothing(ctx, page: PageFigure, columns: list[str], said: str) -> str:
     return f"{said} No counted cell has a value of {', '.join(without)}." if without and len(without) < len(columns) else said
 
 
-def _need_as_asked(page: PageFigure, columns: list[str], timepoint: float | None) -> None:
+def _need_as_asked(page: PageFigure, columns: list[str], hours: list[float]) -> None:
     from domain.tp_match import tp_close
 
     data, result = page.state.last_result["data"], page.state.last_result
     if _VIEW_OF[result["kind"]] != _VIEW_OF[page.state.mode] or list(data["feature_cols"]) != columns:
         raise Refused(f"The app drew something else: asked for {', '.join(columns)}, drew {', '.join(data['feature_cols'])}.")
-    of = {w: name for name, wells in page.groups for w in wells}
+    of = {(w, name) for name, wells in page.groups for w in wells}
     drawn = {(str(w), str(g)) for w, g in zip(data["well"], data["group"], strict=True)}
-    if any(of.get(w) != g for w, g in drawn):
+    if not drawn <= of:
         raise Refused(f"The app drew other groups: asked for {page.groups}, drew {sorted(drawn)}.")
-    if timepoint is not None and not all(tp_close(t, timepoint) for t in set(data["timepoint"].tolist())):
-        raise Refused(f"The app drew another timepoint than {hours_label(timepoint)}.")
+    if hours and not all(any(tp_close(t, h) for h in hours) for t in set(data["timepoint"].tolist())):
+        raise Refused(f"The app drew another timepoint than {', '.join(map(hours_label, hours))}.")
 
 
 # ── reading back ───────────────────────────────────────────────────────────
@@ -198,14 +254,14 @@ def _cells(ctx, page: PageFigure, data: dict, counted: int) -> dict:
     return out
 
 
-def _points(page: PageFigure, result: dict) -> tuple[np.ndarray, np.ndarray]:
-    """The projection's points as they are on the figure, and the well of each."""
+def _points(page: PageFigure, result: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The projection's points as they are on the figure, and the well and the group of each."""
     ax = page.figure.axes[0]
     points = np.ma.getdata(ax.collections[0].get_offsets())
     cells = cells_of(ax)
     if cells is None or len(points) != len(cells.wells) or not np.allclose(points, result["coords"], equal_nan=True):
         raise RuntimeError("the projection's points are not the cells it was made of")
-    return points, np.asarray(cells.wells, dtype=str)
+    return points, np.asarray(cells.wells, dtype=str), np.asarray(result["data"]["group"], dtype=str)
 
 
 def _panel(page: PageFigure, title: str):
@@ -217,12 +273,12 @@ def _matrix(ax) -> np.ndarray:
 
 
 def _projection(page: PageFigure, result: dict) -> dict:
-    points, of = _points(page, result)
+    points, of, in_group = _points(page, result)
     rows, groups = [], []
     for name, wells in page.groups:
         mine = []
         for well in wells:
-            here = points[of == well]
+            here = points[(of == well) & (in_group == name)]
             if len(here):
                 mine.append(here.mean(axis=0))
                 rows.append({"group": name, "well": well, "cells": len(here), "mean": mine[-1].tolist(),

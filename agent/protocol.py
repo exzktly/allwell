@@ -211,14 +211,16 @@ class DrawMultivariate:
     """One view of the Multivariate page, over the counted cells of the groups.
 
     ``features`` are measurements by their column or the name the page shows, or a whole family ("Intensity", "Shape",
-    "Ratios"); Faceting takes one. ``timepoint_h`` ``None`` pools the cells of every timepoint, as the page does.
+    "Ratios"); Faceting takes one. ``all_timepoints`` pools the cells of every timepoint. Whatever is left out is as the page has it for
+    the dataset: its saved view, features, timepoint and settings.
     ``settings`` is ``{name: value}`` for the page's other controls, by the names ``list_settings`` gives.
     """
 
-    features: list[str]
+    features: list[str] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
-    view: MultivariateView = "Dimension reduction"
+    view: MultivariateView | None = None
     timepoint_h: float | None = None
+    all_timepoints: bool = False
     settings: dict = field(default_factory=dict)
     cells: CellRules | None = None
     dpi: int = 80
@@ -227,10 +229,10 @@ class DrawMultivariate:
 @dataclass(frozen=True)
 class DrawSpatial:
     """One view of the Spatial page, a panel a well. ``metric`` is the measurement coloured or compared, where the view has
-    one. Every view but Summary, which draws them all, is of one timepoint."""
+    one. Every view but Summary, which draws them all, is of one timepoint. Whatever is left out is as the page has it."""
 
     groups: list[Group] = field(default_factory=list)
-    view: SpatialView = "Nearest neighbour"
+    view: SpatialView | None = None
     timepoint_h: float | None = None
     metric: str | None = None
     settings: dict = field(default_factory=dict)

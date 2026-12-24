@@ -5559,13 +5559,16 @@ times and channels all differ; `test_agent_field_image_app.py` (slow lane) goes 
 Two requests, one a page. `draw_multivariate` takes `features` (a column, the name the page shows, or a family for all of its columns), and draws
 Dimension reduction, Correlation, Clustering or Faceting. `draw_spatial` draws one of ten views, each a level of the page with what it
 shows there (`draw_spatial.VIEWS`), of one timepoint and, where the view has one, a `metric`; Summary is of every timepoint and takes
-none. Both take groups, `settings`, `cells` and a resolution as `draw_plot` does, and what they draw is kept for `save_plot` as a picture.
+none. **Whatever a request leaves out is as the page has it** for the dataset: its view, features, timepoint, metric, the wells it has on
+it, and every setting saved for it, so the empty request is the page's own figure. `as_the_page_has_it` names the fields left to it, and
+`settings_in_force` says whose each choice was. Both take groups, `settings`, `cells` and a resolution as `draw_plot` does, and what they draw is kept for `save_plot` as a picture.
 
 **The page computes and draws; `_page_figure` puts a request on it and takes it off.** Neither page has a saved plot that draws it again, so the
 request is described on the page's own state slice. `page_figure` opens `held_view` and `for_this_request`, keeps the slice of the page and
 what it last computed, builds the page without showing it (showing it would load and compute the saved choices of a person), and
-puts everything back however the request ends. `PageFigure.start` begins from the page's defaults, not from what a person left there: a
-person's saved choices are named in `saved_view_settings_not_applied`. The page computes at each write of a control, so `quiet()` leaves it
+puts everything back however the request ends. `About.load` puts on the slice what showing the page the first time would (the Spatial page
+saves nothing, and opens at its defaults), and `PageFigure.start` begins each drawing from that. What a setting's default is, is read
+beside it from the same page with nothing set. Groups that a request names take the place of a grouping by variable. The page computes at each write of a control, so `quiet()` leaves it
 no canvas while several are written, and it computes once. The figure is drawn at `SIZE_INCHES` whatever the window's size, and gets its own back. `settings` go through the page's own `ControlSpec`s and Appearance panel (*Every
 setting, for an agent*), a control of another view is refused with the view it is of, and a setting without which the picture is the same
 says `changed_nothing`, or `not_checked` when drawing again would take past `RECHECK_SECONDS`.
@@ -5579,7 +5582,7 @@ how many of its wells are in its number. A number that could not be worked out i
 **The well is the sample.** Every answer has a number for each well, and a group's is the average of its wells' with their spread, so a well
 counts once however many cells it has; `notes` says that cells of a well are not independent, that nothing here is a test, and when each
 group is one well. Where the picture pools a group's cells (the bars of Clustering), `bar` has the picture's number beside `share`, the
-average over wells. A well may not be in two groups of a Multivariate request, whose cells are one point each. `randomness` says what is random
+average over wells. A well in two groups of a Multivariate request is in the figure once for each, as on the page, and `notes` says so. `randomness` says what is random
 and that its seed is fixed.
 
 **What a request can take was measured**, and past it the request is refused with what to give instead, before anything is computed:
@@ -5590,7 +5593,7 @@ cells of a figure, cells of the pair plots, pairs of cells for Ripley's L, cells
 is ON. `list_settings` lists either page; what it offers depends on the view, which is given to it as a setting named `view`.
 
 `tests/test_agent_multivariate_and_spatial.py` holds each number on cells planted by hand (`tests/_planted_cells.py`), through the worker;
-`test_agent_multivariate_and_spatial_app.py` (slow lane) holds the limits and what a request leaves of a person's own pages.
+`test_agent_multivariate_and_spatial_app.py` (slow lane) holds the limits and what a request leaves of a person's own pages, and compares the empty request with the page on a dataset with settings saved.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 

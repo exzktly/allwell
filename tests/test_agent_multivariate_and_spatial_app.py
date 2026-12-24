@@ -7,13 +7,16 @@ from __future__ import annotations
 import base64
 import copy
 import io
+import shutil
 from dataclasses import fields
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from agent.protocol import DrawMultivariate, DrawPlot, DrawSpatial, Group, ListSettings, Refused
 from tests import _planted_cells as planted
+from tests._agent_worker import AgentProcess
 from tests.test_agent_draw_plot_app import _assert_same, _files, _let_saves_run_out, _live
 
 GROUPS = [Group("drug", ["B02", "B01"]), Group("control", ["A02", "A01"])]
@@ -47,10 +50,10 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
         return ctx.features.query(f"agent.{method}", ctx, params)
 
     def multivariate(**params):
-        return ask("draw_multivariate", DrawMultivariate(**{"features": SHAPE, "groups": GROUPS, "timepoint_h": AT, **params}))["drawn"]
+        return ask("draw_multivariate", DrawMultivariate(**{"features": SHAPE, "groups": GROUPS, "view": "Dimension reduction", "timepoint_h": AT, **params}))["drawn"]
 
     def spatial(**params):
-        return ask("draw_spatial", DrawSpatial(**{"groups": GROUPS, "timepoint_h": AT, **params}))["drawn"]
+        return ask("draw_spatial", DrawSpatial(**{"groups": GROUPS, "view": "Nearest neighbour", "timepoint_h": AT, **params}))["drawn"]
 
     def refused(call, said, **params):
         with pytest.raises(Refused, match=said):
@@ -68,22 +71,27 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     mv.mv_set_standardize(ctx, False)
     mv.mv_set_color_by(ctx, "well")
     ctx.window._notebook.setCurrentByName("Bar Plots")
+    ctx.window._notebook.setCurrentByName("Plotting")
+    front = current_centre_tab(ctx)
+    assert front not in ("Multivariate", "Spatial")
     figure = ctx.widgets.get("_mv_fig")
     figure.set_size_inches(4.0, 3.0, forward=False)             # a small window
     _let_saves_run_out()
     before, pages, files = _live(ctx), _pages(ctx), _files(data)
     plot = ask("draw_plot", DrawPlot(kind="Bar Plots", channel="gfp", groups=GROUPS, timepoints_h=[AT]))["drawn"]
+    assert current_centre_tab(ctx) == front
 
-    answer = ask("draw_multivariate", DrawMultivariate(features=SHAPE, groups=GROUPS, timepoint_h=AT))
+    answer = ask("draw_multivariate", DrawMultivariate(features=SHAPE, groups=GROUPS, view="Dimension reduction", timepoint_h=AT))
     drawn = answer["drawn"]
+    assert current_centre_tab(ctx) == front
     # The person's window does not decide the picture, and is as it was.
     width, height = Image.open(io.BytesIO(base64.b64decode(answer["png"]))).size
     assert width > 700 and height > 450 and tuple(figure.get_size_inches()) == (4.0, 3.0)
-    # What the person chose is not in it, and it is said.
-    assert drawn["standardized"] is True and drawn["coloured_by"] == "group"
-    assert drawn["saved_view_settings_not_applied"] == ["the Multivariate page's saved choices"]
+    # What the person chose is in it, and it is said whose choice it was.
+    assert drawn["standardized"] is False and drawn["coloured_by"] == "well"
+    assert [(s["name"], s["value"], s["default"], s["from"]) for s in drawn["settings_in_force"]] == [
+        ("color_by", "well", "group", "the dataset"), ("standardize", False, True, "the dataset")]
     assert spatial(view="Colony size", settings={"eps": 5.0})["wells"][0]["joined_within"] == 100.0
-    assert spatial()["saved_view_settings_not_applied"] == []
     refused(multivariate, "cluster_count", settings={"cluster_count": 9})
     ask("list_settings", ListSettings(kind="Spatial"))
     ask("list_settings", ListSettings(kind="Multivariate", settings={"view": "Clustering", "cluster_count": 7}))
@@ -94,7 +102,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     _assert_same(ctx, before)
     assert _pages(ctx) == pages and _files(data) == files
     assert ask("draw_plot", DrawPlot(kind="Bar Plots", channel="gfp", groups=GROUPS, timepoints_h=[AT]))["drawn"] == plot
-    assert current_centre_tab(ctx) == "Bar Plots"
+    assert current_centre_tab(ctx) == front
     # The controls of the pages show the person's choices again.
     assert ctx.widgets.get("_mv_binder").store.read("multivariate.color_by") == "well"
 
@@ -108,7 +116,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     # Too much for a request, said before it is computed.
     for module, limit, value, call, params, said in (
             (draw_multivariate, "MAX_CELLS", 100, multivariate, {}, "about 112 cells at that timepoint, and at most 100 can be drawn in one"),
-            (draw_multivariate, "MAX_CELLS", 200, multivariate, {"timepoint_h": None}, "about 224 cells, .* or one timepoint."),
+            (draw_multivariate, "MAX_CELLS", 200, multivariate, {"timepoint_h": None, "all_timepoints": True}, "about 224 cells, .* or one timepoint."),
             (draw_multivariate, "MAX_PAIRED", 100, multivariate, {"view": "Correlation", "settings": {"corr_view": "splom"}}, "as pair plots"),
             (draw_spatial, "MAX_CELLS", 100, spatial, {}, "about 112 cells at that timepoint"),
             (draw_spatial, "MAX_CELLS", 200, spatial, {"view": "Summary", "timepoint_h": None}, "about 224 cells, "),
@@ -131,7 +139,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     # A figure slow to draw is not drawn again for each setting, and the answer says what was not looked at.
     with monkeypatch.context() as patch:
         patch.setattr(_page_figure, "RECHECK_SECONDS", 0.0)
-        row = multivariate(settings={"color_by": "well"})["settings_in_force"][0]
+        row = multivariate(settings={"color_by": "timepoint"})["settings_in_force"][0]
     assert row["not_checked"].startswith("Whether the figure is the same without it was not checked")
 
     # A figure of other cells than were asked for is refused.
@@ -150,3 +158,86 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
         real_payload = spatial_controller._compute_frame_payload
         patch.setattr(spatial_controller, "_compute_frame_payload", lambda *a: {**real_payload(*a), "timepoint": 0.0})
         refused(spatial, "The app drew something else: A01 at 0 h")
+
+
+_LOOK = ("title", "x label", "y label", "size of tick labels", "points", "images", "bars")
+
+
+def _look(fig):
+    """What a figure shows, but for what depends on how large it is drawn."""
+    panels = [ax for ax in fig.axes if not getattr(ax, "_aw_colorbar", False)]
+    return [(ax.get_title() or ax.get_title(loc="left"), ax.get_xlabel(), ax.get_ylabel(), [t.get_fontsize() for t in ax.get_xticklabels()[:1]],
+             [(np.ma.getdata(c.get_offsets()).tolist(), c.get_facecolors().tolist()) for c in ax.collections],
+             [np.ma.filled(image.get_array().astype(float), -9.0).tolist() for image in ax.images],
+             [(b.get_x(), b.get_height(), b.get_facecolor()) for b in ax.patches if hasattr(b, "get_height")]) for ax in panels]
+
+
+@pytest.mark.timeout(300)
+def test_with_nothing_asked_for_the_figure_is_the_pages_own(viewer_app, tmp_path, monkeypatch):
+    """Ruling R17, on a dataset with settings saved that are not the defaults: the page as a person opens it, and the request."""
+    from review.features.agent import _page_figure
+    from review.features.multivariate import controller as mv
+    from review.features.spatial import controller as sp
+
+    data = planted.build(tmp_path / "data")
+    ctx = viewer_app._ctx
+    viewer_app._load_path(data)
+    notebook = ctx.window._notebook
+    for name, wells in (("drug", ["B02", "B01"]), ("control", ["A02", "A01"])):
+        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+    notebook.setCurrentByName("Multivariate")
+    mv.mv_set_features(ctx, ["shape_eccentricity", "gfp_mean_intensity", "shape_area"])
+    mv.mv_set_mode(ctx, "clustering")
+    mv.mv_set_cluster_count(ctx, 3)
+    mv.mv_set_standardize(ctx, False)
+    mv.mv_set_timepoints(ctx, [AT])
+    # Its window as large as a request is drawn, since sizes of text follow it.
+    ctx.widgets.get("_mv_fig").set_size_inches(*_page_figure.SIZE_INCHES, forward=False)
+    ctx.state.export_prefs.axis_prefs = {"multivariate": {"tick_label_size": 15}, "spatial": {"tick_label_size": 13}}
+    mv.mv_recompute(ctx)
+    ctx.persistence.save("multivariate")
+    ctx.persistence.save("view_state")
+    page = _look(ctx.widgets.get("_mv_fig"))
+    assert ctx.state.feature_slice("multivariate").last_result["kind"] == "clustering" and len(page) == 3
+
+    seen = []
+    answer = _page_figure.PageFigure.answer
+    monkeypatch.setattr(_page_figure.PageFigure, "answer", lambda self, *a: seen.append(_look(self.figure)) or answer(self, *a))
+    drawn = ctx.features.query("agent.draw_multivariate", ctx, DrawMultivariate())["drawn"]
+    made = seen.pop()
+    for mine, theirs in zip(made, page, strict=True):
+        assert mine == theirs, [what for what, a, b in zip(_LOOK, mine, theirs, strict=True) if a != b]
+    assert drawn["view"] == "Clustering" and [f["column"] for f in drawn["features"]] == ["shape_eccentricity", "gfp_mean_intensity", "shape_area"]
+    assert drawn["timepoints_h"] == [AT] and drawn["groups"] == [{"name": "drug", "wells": ["B02", "B01"]}, {"name": "control", "wells": ["A02", "A01"]}]
+    assert drawn["as_the_page_has_it"] == ["groups", "view", "features", "timepoint_h"]
+    said = {s["name"]: (s["value"], s["from"]) for s in drawn["settings_in_force"]}
+    assert said == {"cluster_count": (3, "the dataset"), "standardize": (False, "the dataset"), "tick_label_size": (15, "the dataset")}
+    # A setting named is the page's setting, over what is saved; the rest stays.
+    changed = ctx.features.query("agent.draw_multivariate", ctx, DrawMultivariate(settings={"cluster_count": 2}))["drawn"]
+    assert changed["asked_for"] == 2 and changed["standardized"] is False
+    seen.clear()
+
+    notebook.setCurrentByName("Spatial")
+    sp.sp_set_level(ctx, "colony")
+    sp.sp_set_viz(ctx, "colony_size")
+    ctx.state.feature_slice("spatial").colony_eps_mult = 5.0
+    ctx.widgets.get("_sp_fig").set_size_inches(*_page_figure.SIZE_INCHES, forward=False)
+    sp.sp_recompute(ctx)
+    page = _look(ctx.widgets.get("_sp_fig"))
+    assert len(page) == 4 and "Colony size" in page[0][0]
+    spatial = ctx.features.query("agent.draw_spatial", ctx, DrawSpatial())["drawn"]
+    made = seen.pop()
+    for mine, theirs in zip(made, page, strict=True):
+        assert mine == theirs, [what for what, a, b in zip(_LOOK, mine, theirs, strict=True) if a != b]
+    assert spatial["view"] == "Colony size" and {row["joined_within"] for row in spatial["wells"]} == {50.0, 100.0}
+
+    # The same dataset in the worker, where nobody has opened the page.
+    _let_saves_run_out()
+    with AgentProcess(tmp_path) as worker:
+        assert worker.ask("open_dataset", path=str(shutil.copytree(data, tmp_path / "copy")))["ok"]
+        reply = worker.ask("draw_multivariate")
+        assert reply["ok"], reply
+        assert reply["result"]["drawn"] == drawn
+        # The same request is the same picture, the first time too.
+        first, second = (worker.ask("draw_spatial", view="Cell map", timepoint_h=AT)["result"]["png"] for _ in range(2))
+        assert first == second

@@ -971,6 +971,24 @@ class TestConnection:
 
 
 @dataclass(frozen=True)
+class HostStorage:
+    """What All-Well keeps on a saved connection's host."""
+
+    run_on: str
+
+
+@dataclass(frozen=True)
+class DeleteStorage:
+    """Delete these folders of it, by the names :class:`HostStorage` gives. ``approved`` and ``plan_id`` are as in
+    :class:`RequestNode`."""
+
+    run_on: str
+    folders: list[str]
+    plan_id: str | None = None
+    approved: bool = False
+
+
+@dataclass(frozen=True)
 class NodeStatus:
     """The node a saved connection's host keeps between runs, whoever asked for it."""
 
@@ -1375,6 +1393,8 @@ METHODS: dict[str, type] = {
     "suspend_job": SuspendJob,
     "plan_resume": PlanResume,
     "test_connection": TestConnection,
+    "list_host_storage": HostStorage,
+    "delete_host_storage": DeleteStorage,
     "node_status": NodeStatus,
     "request_node": RequestNode,
     "release_node": ReleaseNode,

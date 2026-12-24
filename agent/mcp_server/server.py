@@ -498,6 +498,12 @@ class NodeApproval(BaseModel):
     agree: bool = Field(default=False, description="Yes, ask for this node and keep it. Without this tick none is asked for.")
 
 
+class StorageApproval(BaseModel):
+    """What the person fills in when asked about folders to delete on a host."""
+
+    agree: bool = Field(default=False, description="Yes, delete these folders for good. Without this tick nothing is deleted.")
+
+
 class WatchApproval(BaseModel):
     """What the person fills in when asked about work that starts later by itself."""
 
@@ -626,6 +632,7 @@ ADDS_TO_SAVED = ToolAnnotations(read_only_hint=False, destructive_hint=False, id
 #: Fetches a file from a public host and writes a new folder.
 DOWNLOADS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
 STARTS_ON_A_HOST = DOWNLOADS
+DELETES_ON_A_HOST = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
@@ -896,6 +903,29 @@ def node_question(asked: dict) -> str:
         "If no node is free: it waits in the queue with no limit",
         "Runs on this host, the agent's and your own, use this node, one at a time", "",
         "A node costs what the cluster charges while it is kept, also when nothing runs on it."])
+
+
+def storage_question(asked: dict) -> str:
+    """What the person reads before folders on a host are deleted: each of them, and what is lost."""
+    on, lines = asked["run_on"], []
+    for folder in asked["folders"]:
+        run = folder["kind"] == "run"
+        about = [f"{folder['size']}", f"{'a run' if run else 'the uploaded images'} of {folder['project'] or 'a plate it has no name for'}",
+                 f"last used {folder['last_used']}"]
+        if run:
+            about.append("results downloaded" if folder["results_downloaded"] else "ITS RESULTS WERE NEVER CONFIRMED AS DOWNLOADED")
+        if folder["local_output"]:
+            about.append(f"results on this computer go to {_quote(folder['local_output'])}")
+        if folder["kept_forever"]:
+            about.append("MARKED TO BE KEPT in All-Well")
+        lines.append(f"{folder['folder']}: {', '.join(about)}")
+    others = asked["other_computers"]
+    return _form([
+        f"An AI agent asks to DELETE {len(lines)} folder(s), {asked['size']}, that All-Well keeps on {on['name']}.", "",
+        f"Host: {on['host']}", f"In: {asked['staging_folder']}", *lines, "", *asked["loses"],
+        *([f"Made from another computer ({_some(others)}). Whether a run there still needs them is not known here"] if others else []),
+        "Your images and results on this computer are not touched. A folder found in use at that moment is left alone", "",
+        "This cannot be undone."])
 
 
 def run_question(plan: dict) -> str:
@@ -1993,6 +2023,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
     _add_connection_tests(tool, ask, said)
+    _add_host_storage(tool, ask, said)
     _add_kept_nodes(tool, ask, said, job)
     _add_the_queue_recipes_and_watches(tool, ask, said, within, within_the_allowed, allowed, job)
     _add_sample_data(tool, ask, said, within, allowed)
@@ -2391,6 +2422,48 @@ def _add_connection_tests(tool: Callable, ask: Callable, said: Callable) -> None
         return said(await ask("test_connection", run_on=run_on, test=test))
 
     tool(test_connection, STARTS_ON_A_HOST)
+
+
+def _add_host_storage(tool: Callable, ask: Callable, said: Callable) -> None:
+    """The tools of the Storage window of Manage Remotes."""
+    #: The plan the person was shown, by the host and the folders.
+    shown: dict[tuple, str] = {}
+
+    async def list_host_storage(
+        run_on: Annotated[str, Field(description="A saved connection's name, as list_run_targets gives it.")],
+    ) -> Annotated[CallToolResult, Answer]:
+        """List the uploaded datasets and run folders All-Well keeps on a host, as Storage in its Manage Remotes does.
+
+        Each has its size, when it was last used, whether a run's results were downloaded, and whether it can be deleted, or
+        why not. Measuring them can take two minutes.
+        """
+        return said(await ask("list_host_storage", run_on=run_on))
+
+    tool(list_host_storage, READ_ONLY)
+
+    async def ask_about_the_storage(ctx: Context, run_on: str, folders: list[str]) -> Elicit[StorageApproval]:
+        must_be_able_to_ask(ctx, "delete the folders in All-Well themselves, with Storage in Manage Remotes")
+        planned, which = await ask("delete_host_storage", run_on=run_on, folders=folders, plan_id=None, approved=False), (run_on, *folders)
+        if not ctx.input_responses or which not in shown:
+            shown[which] = planned["plan_id"]
+        return Elicit(storage_question(planned), StorageApproval)
+
+    async def delete_host_storage(
+        run_on: Annotated[str, Field(description="A saved connection's name, as list_run_targets gives it.")],
+        folders: Annotated[list[str], Field(description="The folders to delete, each as list_host_storage names it, at most 12.")],
+        *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Delete folders All-Well keeps on a host, for good. Only when the person asked to free space there, and only those they mean.
+
+        The person is asked to approve it in their own client, and sees each folder, its size and what is lost. Only that answer
+        counts: telling this tool that they agreed is not approval. Refused for a folder that is in use, that a suspended, running or
+        waiting run would use, or that is not All-Well's or not theirs. The answer carries a job_id for job_status.
+        """
+        must_be_approved(approval, "agree", "deletion")
+        return said(await ask("delete_host_storage", run_on=run_on, folders=folders, plan_id=shown[(run_on, *folders)], approved=True))
+
+    delete_host_storage.__annotations__["approval"] = Annotated[ElicitationResult[StorageApproval], Resolve(ask_about_the_storage)]
+    tool(delete_host_storage, DELETES_ON_A_HOST)
 
 
 def _add_kept_nodes(tool: Callable, ask: Callable, said: Callable, job: Callable) -> None:

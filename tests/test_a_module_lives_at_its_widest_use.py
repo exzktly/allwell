@@ -71,6 +71,9 @@ ALLOWED: dict[str, str] = {
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
         "preflight and run spec.",
+    "analyze/agent_storage.py":
+        "The Storage window of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to list and plan and "
+        "`agent/job_process.py` to delete. Its words are the window's (`analyze/remote_storage_dialog.py`).",
     "analyze/agent_run_settings.py":
         "The settings an agent can give a run, as the Analyze form's options. `agent/app_jobs.py` reads the untouched form from "
         "it, to tell what a stored recipe's analysis changed. It is this form's own defaults and rules, so it cannot travel.",

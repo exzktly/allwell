@@ -838,15 +838,16 @@ def _index_upsert(
     return _atomic_write_json(index_path(), [entry, *keep][:_INDEX_MAX])
 
 
-def _load_other_index() -> list[dict]:
+def _load_other_index(*, going_on: bool = False) -> list[dict]:
     """The entries of the index beside this one. The app and the agent worker keep one each, and either may go on with a
-    run the other began. A run that the other is at work on now is left out: it is not unfinished, it is going on."""
+    run the other began. A run that the other is at work on now is left out: it is not unfinished, it is going on,
+    unless *going_on* asks for those too."""
     try:
         raw = json.loads((other_state_dir() / INDEX_FILENAME).read_text())
     except (OSError, ValueError):
         return []
     entries = [e for e in raw if isinstance(e, dict) and e.get("output_dir")] if isinstance(raw, list) else []
-    return [e for e in entries if not (e.get("closed_at") is None and _is_at_work(e.get("by")))]
+    return entries if going_on else [e for e in entries if not (e.get("closed_at") is None and _is_at_work(e.get("by")))]
 
 
 def _is_at_work(by: object) -> bool:
@@ -907,6 +908,13 @@ def unfinished_runs() -> list[dict]:
     ]
     entries.sort(key=lambda e: float(e.get("opened_at") or 0.0), reverse=True)
     return entries
+
+
+def suspended_or_going_on() -> list[dict]:
+    """Index entries, of the app and of the agent worker, of runs that would still use what was made for them elsewhere: those
+    suspended, and those with no end on record, the ones at work now among them. Not one whose offer the user dismissed."""
+    return [e for e in _load_index() + _load_other_index(going_on=True)
+            if not e.get("dismissed") and (e.get("closed_at") is None or e.get("outcome") == "suspended")]
 
 
 def forget(output_dir: Path | str) -> bool:

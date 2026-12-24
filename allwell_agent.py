@@ -416,6 +416,18 @@ def _test_connection(_worker: Worker, params) -> dict:
     return test(params)
 
 
+def _list_host_storage(_worker: Worker, params) -> dict:
+    from analyze.agent_storage import show
+
+    return show(params)
+
+
+def _delete_host_storage(_worker: Worker, params) -> dict:
+    from analyze.agent_storage import delete
+
+    return delete(params)
+
+
 def _node_status(_worker: Worker, params) -> dict:
     from analyze.agent_node import status
 
@@ -559,6 +571,8 @@ METHODS_HERE: dict[str, Callable | str] = {
     "suspend_job": _suspend_job,
     "plan_resume": _plan_resume,
     "test_connection": _test_connection,
+    "list_host_storage": _list_host_storage,
+    "delete_host_storage": _delete_host_storage,
     "node_status": _node_status,
     "request_node": _request_node,
     "release_node": _release_node,

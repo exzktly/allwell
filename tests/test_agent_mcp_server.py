@@ -56,7 +56,8 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
-            "suspend_job": (False, True), "test_connection": (False, False), "request_node": (False, False), "release_node": (False, True),
+            "suspend_job": (False, True), "test_connection": (False, False), "delete_host_storage": (True, False),
+            "request_node": (False, False), "release_node": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
@@ -64,7 +65,8 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
             "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
-NOT_OFFERED = {("request_node", "approved"), ("request_node", "plan_id"),
+NOT_OFFERED = {("delete_host_storage", "approved"), ("delete_host_storage", "plan_id"),
+               ("request_node", "approved"), ("request_node", "plan_id"),
                ("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
                ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved"),
@@ -290,6 +292,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "suspend_job": {"job_id": str(tmp_path / "data" / "one")},
         "plan_resume": {"path": str(tmp_path / "data" / "plate")},
         "test_connection": {"run_on": "hpc", "test": "node"},
+        "list_host_storage": {"run_on": "hpc"},
+        "delete_host_storage": {"run_on": "hpc", "folders": ["runs/run-0123456789abcdef"]},
         "node_status": {"run_on": "hpc"},
         "request_node": {"run_on": "hpc"},
         "release_node": {"job_id": str(tmp_path / "data" / "one")},
@@ -350,12 +354,13 @@ def test_every_argument_reaches_the_worker(tmp_path):
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
     for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "continue_recipe",
-                   "start_watch", "start_sample", "request_node"):
+                   "start_watch", "start_sample", "request_node", "delete_host_storage"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
     # Which plan the approval is for is the server's to say: the one whose form the person saw.
     assert [p.pop("plan_id", None) for m, p in got if m == "continue_recipe"][-1] == _change("cut")["plan_id"]
     assert [p.pop("plan_id", None) for m, p in got if m == "request_node"][-1] == _asked_node()["plan_id"]
+    assert [p.pop("plan_id", None) for m, p in got if m == "delete_host_storage"][-1] == _asked_storage()["plan_id"]
     names = [m for m, _p in got]
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
         "plan_concatenate", "suspend_job", "move_job", "save_recipe", "release_node"))]
@@ -585,6 +590,10 @@ def _start_args(tmp_path, **more) -> dict:
 
 def _asked_node() -> dict:
     return json.loads(Path(__file__).with_name("_agent_node_asked.json").read_text())
+
+
+def _asked_storage() -> dict:
+    return json.loads(Path(__file__).with_name("_agent_storage_asked.json").read_text())
 
 
 def _starts(tmp_path, method="start_conversion") -> list[bool]:
@@ -986,6 +995,8 @@ def _every_form() -> dict[str, tuple[dict, str]]:
         "not_asked_yet": True, "in_place": True, "dataset": ODD, "asks": "It is to DELETE raw images from a dataset for good, without a copy.",
         "told": ["Wells kept (1): A01"], "warnings": []}}]}
     step = {"recipe": "mine", "source": ODD, "step": 2, "steps_in_all": 3, "plan": changes["cut"], "then": [], "stops_again_before": 3}
+    odd_storage = _asked_storage()
+    odd_storage["folders"][0]["local_output"] = ODD
     return {"conversion": (conversion, approval_question(conversion)), "conversion, new": (new, approval_question(new)),
             **{name: (plan, run_question(plan)) for name, plan in runs.items()},
             **{name: (plan, change_question(plan)) for name, plan in changes.items()},
@@ -993,6 +1004,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
             "recipe that stops": (stops, server.recipe_question(stops)), "step of a recipe": (step, server.step_question(step)),
             "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
             "node": (_asked_node(), server.node_question(_asked_node())),
+            "storage": (odd_storage, server.storage_question(odd_storage)),
             "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
 
 
@@ -1001,7 +1013,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "step_question", "watch_question", "changed_question", "sample_question", "node_question"}, "a new form belongs in this test"
+                          "step_question", "watch_question", "changed_question", "sample_question", "node_question", "storage_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -2098,6 +2110,47 @@ def test_a_client_that_cannot_ask_gets_no_node_and_is_told_where_the_person_can(
 
     talk(tmp_path, scenario)
     assert _starts(tmp_path, "request_node") == []
+
+
+RUN_THERE = {"run_on": "hpc", "folders": ["runs/run-0123456789abcdef", "datasets/0123456789abcdef"]}
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_reads_what_is_deleted_on_a_host_and_only_they_say_yes(tmp_path, mode):
+    seen, agrees = [], _person()
+
+    async def answers(context, params):
+        # Changed while the form is open: what they approved is what they saw, and All-Well refuses the rest by its id.
+        seen.append(params)
+        (tmp_path / "storage.json").write_text(json.dumps({"plan_id": "another"}))
+        return await agrees(context, params)
+
+    async def scenario(client):
+        await client.call_tool("delete_host_storage", RUN_THERE)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": answers})
+    assert seen[0].message.splitlines() == [
+        "An AI agent asks to DELETE 2 folder(s), 1.2 GB, that All-Well keeps on hpc.", "",
+        "Host: login.example.org.", "In: ~/allwell-staging.",
+        "runs/run-0123456789abcdef: 1.2 GB, a run of plate 7, last used 2026-10-02 11:00, ITS RESULTS WERE NEVER CONFIRMED AS "
+        'DOWNLOADED, results on this computer go to "/data/plate 7/out", MARKED TO BE KEPT in All-Well.',
+        "datasets/0123456789abcdef: 2 B, the uploaded images of a plate it has no name for, last used 2026-10-02 11:00.", "",
+        "1 run folder(s) hold results All-Well never confirmed as downloaded.",
+        "Made from another computer (bench-pc). Whether a run there still needs them is not known here.",
+        "Your images and results on this computer are not touched. A folder found in use at that moment is left alone.", "",
+        "This cannot be undone."]
+    last = [r["params"] for r in asked(tmp_path) if r["method"] == "delete_host_storage"][-1]
+    assert last == {**RUN_THERE, "plan_id": _asked_storage()["plan_id"], "approved": True}
+
+
+@pytest.mark.parametrize("person", [("decline",), ("cancel",), ("accept", {"agree": False}), ("accept", {}), None])
+def test_nothing_is_deleted_on_a_host_without_the_persons_yes(tmp_path, person):
+    async def scenario(client):
+        result = await client.call_tool("delete_host_storage", RUN_THERE)
+        assert result.is_error and ("Nothing was started" if person else "with Storage in Manage Remotes") in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)} if person else {})
+    assert set(_starts(tmp_path, "delete_host_storage")) == ({False} if person else set())
 
 
 def test_a_job_about_no_folder_is_one_this_server_may_use(tmp_path):

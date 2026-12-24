@@ -1,0 +1,47 @@
+{
+  "run_on": {
+    "name": "hpc",
+    "kind": "slurm",
+    "host": "login.example.org",
+    "partition": "gpu",
+    "cpus": 8,
+    "gpus": 1
+  },
+  "staging_folder": "~/allwell-staging",
+  "folders": [
+    {
+      "folder": "runs/run-0123456789abcdef",
+      "kind": "run",
+      "project": "plate 7",
+      "bytes": 1200000000,
+      "size": "1.2 GB",
+      "created": "2026-10-01 10:00",
+      "last_used": "2026-10-02 11:00",
+      "results_downloaded": false,
+      "local_output": "/data/plate 7/out",
+      "run_from": "bench-pc",
+      "kept_forever": true
+    },
+    {
+      "folder": "datasets/0123456789abcdef",
+      "kind": "dataset",
+      "project": null,
+      "bytes": 2,
+      "size": "2 B",
+      "created": "2026-10-01 10:00",
+      "last_used": "2026-10-02 11:00",
+      "results_downloaded": null,
+      "local_output": null,
+      "run_from": null,
+      "kept_forever": false
+    }
+  ],
+  "size": "1.2 GB",
+  "other_computers": [
+    "bench-pc"
+  ],
+  "loses": [
+    "1 run folder(s) hold results All-Well never confirmed as downloaded."
+  ],
+  "plan_id": "77aa0f2b7a9e5533"
+}

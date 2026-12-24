@@ -467,6 +467,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_a_stuck_heartbeat_says_where_it_is_stuck.py": "A beat that never returns, and an app that was not running, each leave a line in the run log",
     "test_a_control_command_returns_at_its_timeout_on_windows.py": "A timed-out ssh control command returns at its timeout on Windows, though a process it started holds its pipes",
     "test_agent_node.py": "A node an agent keeps: asking, waiting, ending, giving back, against the stand-in scheduler",
+    "test_agent_storage.py": "What All-Well keeps on a host, listed and deleted for an agent, with the real scripts",
     "test_agent_connection.py": "The tests of a saved connection for an agent: ssh, the scheduler and the kept node, against stand-ins",
     "test_agent_node_runs.py": "Which node an agent's run goes to: the one the agent keeps, or the person's, with a run on it",
     "test_agent_run_remote.py": "An agent's run on a saved connection: which there are, a host that wants a sign-in, and a Slurm run on the stand-in cluster",

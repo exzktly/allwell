@@ -13822,6 +13822,12 @@ and All-Well offers the ones Claude left. You approve a resumed run on the same 
 started in All-Well's window, a conversion or another job, or, on Windows, a run on this computer. When you
 chose a setting of the interrupted run that Claude cannot take over by itself, it names the setting, and you can press Resume in All-Well instead.
 
+**What All-Well keeps on a host.** *"What is All-Well keeping on the cluster?"* lists the uploaded plates and run folders, as **Storage…** in Manage
+Remotes does. Claude can delete the ones you choose. You see a form that names each folder, its size and what is lost, and a deletion
+cannot be undone. Folders that are in use, that a running, waiting or suspended run would go on with, that are another user's or that All-Well
+did not make are refused. If anything about a folder changed after you read the form, nothing is deleted. Your images and results on
+your own computer are never touched. Expiry dates, *Keep* and the host's clean-up rule are yours to set, in Manage Remotes.
+
 **A node kept between runs.** On a Slurm connection Claude can ask for a node and keep it, as *Request a node* in Manage
 Remotes does, so that several runs do not each wait in the queue. You approve a form that says the host, the partition, what is
 asked for, the time limit and what releases the node. Then:
@@ -13950,7 +13956,7 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 ### What Claude cannot do
 
 - Add, change or delete a remote connection, install All-Well on a host, or handle a password or key.
-- Clean up what All-Well keeps on a host.
+- Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
 - Edit tracks by hand, or delete loose images after zipping them.
 - Use the smFISH, 3-D view, QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
   on the Ratios page.

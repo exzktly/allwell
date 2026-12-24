@@ -242,7 +242,8 @@ rules 7–11 explain each.
 **A run says what it will cost.** Before pytest starts, `scripts/test.sh` prints an estimate from the lane's recorded
 runs, with a second line past 45 minutes (`scripts/run_estimate.py`). On a branch that changes the harness together
 with feature code it also warns that every lane runs whole, and `scripts/preflight.sh` fails there unless
-`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request.
+`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request. CI fails such
+a pull request too (§6.4 rule 2).
 
 **How long it actually takes**, so a run that is merely slow is not mistaken for
 one that is wedged:
@@ -571,10 +572,19 @@ result was worthless and nothing in it said so. Three rules follow:
 Agents and a coordinator once ran lanes at the same time and the kernel killed
 workers of runs that had done nothing wrong, more than once in one night.
 `scripts/test.sh` takes slots before it starts pytest: four container-wide, one per
-xdist worker (the CPU count for `auto`, two for the every-page tour), and a run
-starts only with 4 GB plus 1.5 GB per slot free; it says on stderr when it is
-waiting. Taking both slots for every heavy run serialised the agents behind one
-25-minute page tour while 14 GB sat free, so the weight follows what a run uses. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+xdist worker, and only with 4 GB plus 1.5 GB per slot free. What a run takes follows
+its size (`scripts/run_estimate.py --size`):
+
+- **Heavy**, the whole fast lane or over 5,000 tests: one heavy run at a time. It
+  waits its turn, then takes every free slot (two at least) and runs a worker for each.
+- **Light**, up to three test files: one slot, one worker. When every slot is taken
+  and a heavy run is going, it takes a fifth, spare slot instead of waiting.
+- **Ordinary**, anything else: one slot per worker, the CPU count by default.
+
+So leave `ALLWELL_TEST_WORKERS` unset for a whole lane: a count set by hand wins over
+the free slots, and a lane started with one worker takes an hour alone. The every-page
+tour takes two. The script says on stderr why a run is waiting and what it will get. A
+run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
 So never start pytest except through `scripts/test.sh`, and never set
 `ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
 mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
@@ -1134,8 +1144,8 @@ a migration, a sweep:
    and a failure the run then finds is fixed on the branch the next round
    merges into. Hold a round back only when the rows left all depend on what
    the run is checking, or when the container cannot take another test run
-   (§2: workers share its CPUs, so each runs its own tests with
-   `ALLWELL_TEST_WORKERS=1` and none runs the whole lane). Say which rows each
+   (§2: workers share its CPUs, so each runs its own selection, the gate
+   queues the heavy ones, and none runs the whole lane). Say which rows each
    worker has, and why the rest wait. This is the exception §7.2's "default to
    inline" makes room for: the user chose the spend, so idling the workers
    saves nothing they asked to save, and costs them the time.
@@ -1264,7 +1274,9 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    `slow-lane.yml` and `tests/_lanes.py` (cache keys and a lane trigger). `scripts/lane_needed.py` answers ALL for a
    harness file, so from then on every row branched from it ran the whole fast lane, about 23,000 tests, on every
    round, and test selection saved nothing for the rest of the night. Land that kind of edit on `main` by itself
-   before the feature branches start, so the feature's rows are selected normally.
+   before the feature branches start, so the feature's rows are selected normally. `scripts/preflight.sh` and CI's ruff
+   job both fail a branch that mixes the two (`scripts/change_scope.py --harness-gate`); where they must land together,
+   set `ALLWELL_HARNESS_WITH_FEATURE=1` for preflight and give the pull request the `harness-with-feature` label for CI.
 3. **Count what a test round costs before choosing who runs it.** With `ALLWELL_TEST_WORKERS=1`, which keeps several
    workers from running the container out of memory, a whole fast lane took 60 to 100 minutes. Several hit an agent's
    90-minute shell limit and needed `ALLWELL_RESUME=1`. With four rows each taking a build round and a fix round, that
@@ -1275,7 +1287,8 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    **On a shared container, run one heavy lane at a time with several workers, not several lanes with one each.**
    The same fast lane takes about four minutes with four workers on a quiet container (§2's timing table) and took
    60 to 100 minutes tonight, each with one worker beside two or three other lanes. Several lanes at once do not
-   finish sooner than the same lanes one after another, and each one waits longer for its result. Queue them.
+   finish sooner than the same lanes one after another, and each one waits longer for its result. `scripts/test.sh`
+   queues them now (§2).
 4. **Find out whether the data is fit before building around it.** The worm-embryo sample was downloaded, converted,
    given a preset and wired to the page by three rows before a measurement showed it has no nuclei to count. The best
    settings found the polar body. The replacement then took a research row and a build row of its own. For anything

@@ -30841,12 +30841,21 @@ help while `qtbot` still holds the app).
    the container past its memory and the kernel killed their workers. There are
    four slots (flock locks on files under
    `${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}`, kept on file
-   descriptors 5 to 8, which survive the `exec`, so they are freed exactly when
-   the run's pytest ends). A run takes one per xdist worker, the CPU count for
-   `auto`, and two for the every-page tour, which renders three cases at a time
-   in subprocesses; it starts only when its slots are free and
+   descriptors 4 to 9, which survive the `exec`, so they are freed exactly when
+   the run's pytest ends; the memory sampler, which outlives it, closes them). A
+   slot is one xdist worker, and a run starts only when
    `ALLWELL_TEST_GATE_MIN_MB` (4,000) plus 1,500 MB per slot is free, against a
-   measured lane-worker peak of about 2.7 GB. A run started by another run
+   measured lane-worker peak of about 2.7 GB. `scripts/run_estimate.py --size`
+   calls a run heavy (the whole fast lane, or over 5,000 tests, counted from the
+   recorded `.collected` lists), light (up to three test files) or ordinary. Heavy
+   runs hold the `heavy` lock and so go one at a time; each then takes every free
+   slot, at least two and no more than the CPUs or the memory allow, and runs that
+   many workers. A light run takes one slot and one worker; an ordinary one takes a
+   slot per worker, the CPU count by default. A worker count set by hand
+   (`ALLWELL_TEST_WORKERS` or `-n`) wins in all three. The every-page tour takes
+   two slots, since it renders three cases at a time in subprocesses. When every
+   slot is taken and the `heavy` lock is held, a one-slot run takes the `spare`
+   lock instead of waiting out the lane. A run started by another run
    inherits `ALLWELL_TEST_GATE_HELD` and passes through, since waiting for its
    parent's slot would never end; `ALLWELL_TEST_GATE=0` turns the gate off. `tests/test_test_runs_share_a_gate.py` drives it.
 
@@ -30939,8 +30948,11 @@ help while `qtbot` still holds the app).
    is nothing to go on, and never stops a run. On a branch that changes the
    harness together with feature code, `scripts/change_scope.py
    --harness-warning` (exit 4) warns at the start of every run that every lane
-   runs whole, and `scripts/preflight.sh` fails unless
-   `ALLWELL_HARNESS_WITH_FEATURE=1`. Harness means what `lane_needed.py` runs a
+   runs whole, and the same decision as a check, `--harness-gate`, fails both
+   `scripts/preflight.sh` and CI's ruff job, unless
+   `ALLWELL_HARNESS_WITH_FEATURE=1` is set (CI's step sets it when the pull request
+   carries the `harness-with-feature` label, read from the API so that a re-run
+   sees a label added since). Harness means what `lane_needed.py` runs a
    lane whole for; `scripts/`, `tests/`, `.github/`, `.claude/`, documents,
    `version.py` and `pyproject.toml` are not feature code.
    `tests/test_runs_state_their_cost_first.py` holds both.

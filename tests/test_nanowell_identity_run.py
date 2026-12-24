@@ -26,7 +26,6 @@ from pipeline import nanowell_detect as nd
 from pipeline import nanowell_identity as ni
 from pipeline import nanowell_run as nr
 from tests._nanowell_run_fixture import build_well, threshold_segmenter
-from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 pytestmark = pytest.mark.filterwarnings("ignore::RuntimeWarning")
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from pipeline import nanowell_detect, nanowell_measure, nanowell_run, tile_register
+from pipeline import nanowell_detect, nanowell_measure, nanowell_run, suspend, tile_register
 from tests import _located_once
 from tests._repo_scan import REPO_ROOT, parse_source
 
@@ -87,15 +87,16 @@ def test_no_more_results_are_held_than_the_limit(counted):
     assert len(_located_once._RESULTS) == _located_once._KEPT
 
 
-def test_a_stand_in_segmenter_is_no_input_of_a_detection(counted, monkeypatch):
+@pytest.mark.parametrize("module, name", [(nanowell_measure, "cellpose_segmenter"), (suspend, "install_handlers")])
+def test_a_stand_in_for_what_a_detection_does_not_use_is_no_input_of_it(counted, monkeypatch, module, name):
     locate, calls = counted
     locate(*_args())
-    monkeypatch.setattr(nanowell_measure, "cellpose_segmenter", lambda *a, **k: None)
+    monkeypatch.setattr(module, name, lambda *a, **k: None)
     locate(*_args())
     assert len(calls) == 1
 
 
-def test_nothing_a_detection_uses_imports_what_comes_after_it():
+def test_nothing_a_detection_uses_imports_a_module_left_out_of_the_check():
     """``locate_timepoint``'s own imports, followed: what makes leaving the measuring modules out of the key safe."""
     tree = parse_source(REPO_ROOT / "pipeline" / "nanowell_run.py")
     locate = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "locate_timepoint")
@@ -107,7 +108,7 @@ def test_nothing_a_detection_uses_imports_what_comes_after_it():
         if name not in seen and path.is_file() and name != "pipeline.nanowell_run":
             seen.add(name)
             todo |= _pipeline_imports(parse_source(path))
-    assert seen and not seen & set(_located_once._AFTER_LOCATING), sorted(seen)
+    assert seen and not seen & set(_located_once._NOT_LOCATING), sorted(seen)
 
 
 def _pipeline_imports(node: ast.AST) -> set[str]:

@@ -19,7 +19,6 @@ import tests.test_nanowell_manual_anchor_run as anchor_run
 from pipeline.nanowell_outlines import outlines_path, read_outlines
 from tests.test_nanowell_mask_reuse_run import CELLS, _counting_segmenter
 from tests.test_nanowell_reanchor import _write_plate
-from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 
 def _cells(out, well):

@@ -16,7 +16,6 @@ import pytest
 
 from pipeline import nanowell_run as nr
 from tests.test_nanowell_timepoint_frames import PAINT, _cells_at, _off_by, _painted_well
-from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 pytestmark = pytest.mark.filterwarnings("ignore::RuntimeWarning")
 

@@ -40,17 +40,17 @@ _NAME = "locate_timepoint"
 #: ``pipeline.nanowell_parallel`` makes its thread pools on first use, which is no patch and changes no result.
 _POOLS = ("_POOL", "_POOL_SIZE", "_AHEAD")
 
-#: The modules that measure and write a well once it is located. No module locating uses imports them
-#: (``test_nothing_a_detection_uses_imports_what_comes_after_it``), so a stand-in segmenter patched into one, which most
-#: end-to-end tests have, is no input of a detection.
-_AFTER_LOCATING = ("pipeline.nanowell_measure", "pipeline.nanowell_task")
+#: Modules no locating uses (``test_nothing_a_detection_uses_imports_a_module_left_out_of_the_check``): the two that
+#: measure and write a well once it is located, and the run's stop handling. Most end-to-end tests put a stand-in
+#: segmenter or a stand-in signal handler into one of these, and neither is an input of a detection.
+_NOT_LOCATING = ("pipeline.nanowell_measure", "pipeline.nanowell_task", "pipeline.suspend")
 
 
 def _pipeline_state() -> dict[tuple[str, str], int]:
     """What every name in the loaded ``pipeline`` modules, and every attribute of their classes, is bound to."""
     state = {}
     for module_name, module in list(sys.modules.items()):
-        if module is None or not module_name.startswith("pipeline.") or module_name in _AFTER_LOCATING:
+        if module is None or not module_name.startswith("pipeline.") or module_name in _NOT_LOCATING:
             continue
         for name, value in list(vars(module).items()):
             if name == _NAME or name in _POOLS:

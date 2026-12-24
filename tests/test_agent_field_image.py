@@ -113,6 +113,14 @@ def test_each_name_picks_its_own_image(ctx, asked):
     assert drawn["outlines"] is None
 
 
+@pytest.mark.parametrize("name", ["GFP", "Gfp", " gfp "])
+def test_a_channel_is_found_whatever_its_case(ctx, name):
+    rgb, drawn = ask(ctx, **{**AS_IS, "channel": name})
+    want, plain = ask(ctx, **AS_IS)
+    np.testing.assert_array_equal(rgb, want)
+    assert drawn == plain and drawn["channel"] == "gfp"
+
+
 def test_a_field_is_drawn_with_its_own_cells(ctx):
     rgb, drawn = ask(ctx, **{**AS_IS, "fov": "2"})
     np.testing.assert_array_equal(rgb, framed(gray(corrected_of("A01", "GFP", "2", 24.0)), "2", {1: RED, 2: RED}))
@@ -285,6 +293,7 @@ def test_a_ratio_has_no_image(ctx):
     ctx.state.channel.ratio_metrics.append(ratio)
     assert "is calculated from the measurements and has no image of its own. Available: dapi, gfp." in str(
         refusal(ctx, **{**PLAIN, "channel": ratio.key()}))
+    assert "has no image of its own" in str(refusal(ctx, **{**PLAIN, "channel": ratio.key().upper()}))
 
 
 def test_a_field_with_no_image_in_this_channel_names_the_ones_there_are(qtbot, tmp_path):
@@ -552,7 +561,7 @@ def test_a_nanowell_tile_has_points_and_rings_and_says_so(qtbot, nanowells):
     assert F.NANOWELL_POINTS in drawn["notes"] and "label_map" not in cells
 
     def at(x_um, y_um):
-        return tuple(rgb[round((y_um / PX_UM + 0.5) * 10), round((x_um / PX_UM + 0.5) * 10)])
+        return tuple(rgb[round(y_um / PX_UM * 10), round(x_um / PX_UM * 10)])
     assert at(100, 100) == TURQUOISE and at(120, 100) == TURQUOISE and at(80, 120) == RED and at(80, 100) == RED
     ring = tuple(bytes.fromhex(cells["colors"]["nanowell"][1:]))
     assert at(100 + 8.1, 100) == ring
@@ -574,6 +583,29 @@ def test_a_nanowell_tile_says_which_nanowells_it_shows_and_where(qtbot, tmp_path
         assert (shown["nanowells"], shown["without_an_address"], shown["not_listed"]) == (len(found), 0, 0)
     late = ask(ctx, **{**asked, "timepoint_h": 48}, fov="F1")[1]["nanowells_shown"]
     assert (late["nanowells"], late["without_an_address"], late["listed"]) == (2, 2, [])
+
+
+@pytest.mark.parametrize("scale", [1, 3, 5])       # at an odd one half a picture pixel moves a dot by one
+def test_a_nanowells_cells_and_rim_are_drawn_on_the_pixels_they_are_on(qtbot, tmp_path, scale):
+    """Each painted cell is one bright pixel of the tile, so its dot must be about that pixel's own square, and the rim about
+    the painted disk. Wrong implementation: a place in micrometers over the pixel size taken for a pixel index."""
+    from tests.fixtures import nanowell_address_dataset as painted
+
+    ctx = opened(qtbot, painted.build(tmp_path))
+    rgb, drawn = ask(ctx, well="A01", fov="F0", timepoint_h=0, channel="gfp", max_px=max(100, 80 * scale))
+    first, last = (painted.cell_pixels(painted.INSIDE, "F0", 6)[k] for k in (0, 4))
+    red = (rgb == RED).all(axis=-1)
+    rows, cols = np.nonzero(red[20 * scale:(first[1] + 1) * scale, :45 * scale])       # down to the first row of its cells
+    # A dot reaches two picture pixels past its middle, which is in the cell's square: at five to one, exactly its middle.
+    middle = scale // 2
+    assert (cols.min(), cols.max()) == (first[0] * scale + middle - 2, last[0] * scale + middle + 2)
+    assert rows.min() + 20 * scale == first[1] * scale + middle - 2
+    ring = tuple(bytes.fromhex(drawn["outlines"]["colors"]["nanowell"][1:]))
+    rim = (rgb == ring).all(axis=-1)
+    across, down = rim[29 * scale:31 * scale, :42 * scale], rim[:42 * scale, 29 * scale:31 * scale]     # through its middle alone
+    # Two pixels wide outside a radius of 8, about image pixel 29.5 in both directions: its outer edge ends on half a pixel.
+    edge = 30 * scale - 0.5 + 8 * scale + 1
+    assert (np.nonzero(across)[1].max(), np.nonzero(down)[0].max()) == (int(edge), int(edge))
 
 
 def test_a_long_list_of_nanowells_is_cut_and_says_so(qtbot, nanowells, monkeypatch):

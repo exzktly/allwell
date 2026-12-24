@@ -19,19 +19,18 @@ from dataclasses import dataclass
 from functools import partial
 
 from agent.protocol import DrawPlot, Refused, jsonable
-from domain.selections_format import make_selection
 from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.column_histogram import counts_drawn
 from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK
-from review.domain.plot_members import plot_replicate_sets
 from review.domain.time_rescale import figure_timepoints_label, rescale_for, stated, why_not_a_filename_hour
 from util.timepoint import hours_label
 
 from ._cell_rules import for_this_request
 from ._cutoffs import leave_out_starting_cutoffs, with_given_cutoffs
 from ._draw_filters import in_force
+from ._draw_groups import groups_asked, put_groups
 from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
 from ._draw_values import METRIC, READERS, Shown
@@ -157,35 +156,17 @@ def _need_kind(ctx, kind: str) -> None:
 
 def _groups(ctx, params: DrawPlot) -> list[tuple[str, list[str]]]:
     """The groups asked for, or with none asked for the ones the app would plot now."""
-    if params.groups:
-        return [(g.name, list(g.wells)) for g in params.groups]
-    shown = [(rs.name, [w for w in rs.wells if w in ctx.state.dataset.well_paths]) for rs in plot_replicate_sets(ctx)]
-    shown = [(name, wells) for name, wells in shown if wells]
-    if not shown:
-        # The app draws one member per lit well when there is no group.
-        shown = [(w, [w]) for w in sorted(ctx.state.selection.selected_wells) if w in ctx.state.dataset.well_paths]
-    if not shown:
-        raise Refused(f"{_placeholder(ctx, params.kind) or 'Nothing is selected.'} The dataset has no group or selected well; name groups.")
-    return shown
+    return groups_asked(ctx, params.groups, _placeholder(ctx, params.kind) if not params.groups else "")
 
 
 def _describe(ctx, plan: _Plan) -> None:
     """Put the request where the plots read it."""
-    params, sel = plan.params, ctx.state.selection
+    params = plan.params
     if params.replicate_unit is not None:
         ctx.state.plot.use_fov_replicates = params.replicate_unit == "field"
     leave_out_starting_cutoffs(ctx)
-    names: set[str] = set()
-    ids: set[str] = set()
-    colors: set[str] = set()
-    if not KINDS[params.kind].no_groups:        # the plate takes none from a request, and can average the dataset's own
-        sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
-                                         used_colors=colors, fallback_color_idx=i)
-                          for i, (name, wells) in enumerate(plan.groups)]
-    sel.active_solo_wells, sel.current_selection_id = set(), None
-    # The figure's footers count over the selected wells, so they are the wells drawn.
-    sel.selected_wells = {w for _name, wells in plan.groups for w in wells}
-    ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
+    # The plate takes no groups from a request, and can average the dataset's own.
+    put_groups(ctx, plan.groups, keep_the_selections=bool(KINDS[params.kind].no_groups))
     if params.kind == "Bar Plots":
         _bar_timepoints(ctx)
     elif params.kind == "Distribution":

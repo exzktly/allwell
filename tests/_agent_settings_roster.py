@@ -128,10 +128,6 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "background bgwell binary channel colors fft_small flatfield fov lut_max lut_min mesh_ratio "
         "mesh_sigma overlay qc_max qc_min radius seg_live seg_nms seg_prob side_mode side_views stage "
         "threshold timepoint"),
-    "review.features.multivariate.controls": (
-        "the Multivariate page, which no request draws.",
-        "cluster_count cluster_method color_by corr_view dimred_method facet_agg facet_col facet_row "
-        "facet_value features linkage standardize timepoint"),
     "review.features.preview._frame_scope_controls": (
         "which images are shown.",
         "*_*"),
@@ -144,9 +140,6 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "review.features.smfish.controls": (
         "the smFISH page, which no request draws.",
         "channel fov lut_max lut_min overlays threshold timepoint"),
-    "review.features.spatial.controls": (
-        "the Spatial page, which no request draws.",
-        "boundary distances eps level method metric min_samples summary_display summary_metric timepoint viz"),
     "review.features.tracking._film_side_view": (
         "how the tracking film is shown.",
         "film_side_mode film_side_views"),

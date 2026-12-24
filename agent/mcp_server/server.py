@@ -29,7 +29,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic
+from agent.protocol import (
+    METHODS, MultivariateView, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, SpatialView,
+    Statistic,
+)
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
@@ -411,6 +414,16 @@ Metric = Annotated[str, Field(description='What is measured in each nanowell: "n
 NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
 At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Needed unless the metric is "
                                                "one value per nanowell, such as growth_rate.")]
+PageGroups = Annotated[list[Group], Field(description="Wells to take together, each group under one name. Leave empty to use the "
+                                                       "dataset's own.")]
+PageSettings = Annotated[dict[str, SettingValue], Field(
+    description="Any other setting of the page, by the names list_settings gives. They apply to this figure alone.")]
+MULTIVARIATE_VIEWS = ("What to draw. Dimension reduction: each cell on two axes, by PCA unless settings say another method. Correlation: which "
+                      "features go together. Clustering: kinds of cells, and each group's share of them. Faceting: one feature by well, "
+                      "group or timepoint.")
+SPATIAL_VIEWS = ("What to draw. Of cells: Cell map, Nearest neighbour (the distance to the nearest other cell), Ripley (clustered or spread out, "
+                 "by distance). Of colonies: Colony map, Colony size, Colony distribution (metric by colony). Within colonies: Intra-colony "
+                 "map, Radial profile and Boundary vs interior (metric from the middle to the edge). Summary: one number a well over time.")
 Cells = Annotated[CellRules | None, Field(description="Which cells count and are ON, for this request alone. Leave out for the "
                                                       "dataset's own gates and cutoffs.")]
 First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
@@ -1134,9 +1147,54 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                              variable=variable, dpi=dpi, timepoint_h=timepoint_h, settings=settings, cells=rules(cells))
 
     @tool
+    async def draw_multivariate(
+        features: Annotated[list[str], Field(description='What to compare the cells by: features by name, or a family: "Intensity", "Shape", '
+                                                         '"Ratios". Two or more; one for Faceting. An unknown name is refused with the '
+                                                         "dataset's list.")],
+        groups: PageGroups = [],
+        view: Annotated[MultivariateView, Field(description=MULTIVARIATE_VIEWS)] = "Dimension reduction",
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out, the cells of every timepoint are "
+                                                               "pooled.")] = None,
+        settings: PageSettings = {},
+        cells: Cells = None,
+        dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Draw how cells differ in many features at once, as All-Well's Multivariate page draws it: do the treatments separate, and which
+        features drive it.
+
+        "drawn" has the numbers of the picture: for a PCA each axis's share of the variance, every feature's loading, and where each
+        well and group lies. Compare the wells' values: a cell is no independent sample, and this tests nothing (compare_groups does).
+        Say what "notes" and "cells" state was left out. save_plot takes "figure_id". Needs an open dataset.
+        """
+        return await picture("draw_multivariate", features=features, groups=[g.model_dump() for g in groups], view=view,
+                             timepoint_h=timepoint_h, settings=settings, cells=rules(cells), dpi=dpi)
+
+    @tool
+    async def draw_spatial(
+        groups: PageGroups = [],
+        view: Annotated[SpatialView, Field(description=SPATIAL_VIEWS)] = "Nearest neighbour",
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Needed unless the dataset has one; Summary draws "
+                                                               "them all and takes none.")] = None,
+        metric: Annotated[str | None, Field(description="The measurement of a cell to color or compare by, such as a channel's intensity. An "
+                                                        "unknown name is refused with the dataset's list.")] = None,
+        settings: PageSettings = {},
+        cells: Cells = None,
+        dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Draw where cells lie, as All-Well's Spatial page draws it: do they cluster, how far apart are they, what are their colonies like.
+
+        A picture has a panel a well, twelve at most; "wells_not_drawn" names the others and why. "drawn" has each well's numbers and each
+        group's over its wells. Compare the wells' values: a cell is no independent sample, and this tests nothing. Pass on what "notes"
+        says. save_plot takes "figure_id". Needs an open dataset measured with shape features.
+        """
+        return await picture("draw_spatial", groups=[g.model_dump() for g in groups], view=view, timepoint_h=timepoint_h, metric=metric,
+                             settings=settings, cells=rules(cells), dpi=dpi)
+
+    @tool
     async def list_settings(
         kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of (\"Nanowells\" is draw_nanowells, "
-                                                        "\"Nanowell test\" test_nanowells, the other three nanowell_view), or "
+                                                        "\"Nanowell test\" test_nanowells, the other three nanowell_view; "
+                                                        "\"Multivariate\" and \"Spatial\" also list features and metrics), or "
                                                         "\"Statistics\", \"Cell Gating\" (gates, cutoffs) or \"Quality filters\".")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,

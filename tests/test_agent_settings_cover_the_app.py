@@ -41,8 +41,8 @@ PAGES = {
     "Ratios": "adds a calculated channel to the dataset, which no request does",
     "Pipeline Info": "shows what a run was given and sets nothing",
     "QC Triage": "a person's judgement of images",
-    "Multivariate": "no request draws it",
-    "Spatial": "no request draws it",
+    "Multivariate": "draw_multivariate draws it, with its settings",
+    "Spatial": "draw_spatial draws it, with its settings",
     "Tracking": "no request draws it",
     "smFISH": "no request draws it",
     "Review CSV": "a table to read",
@@ -101,11 +101,14 @@ def _offered_or_said() -> set[str]:
     from review.features.barplot import ratio_baseline_view
     from review.features.export import _pref_controls, controls
     from review.features.heatmap.labels_view import label_specs
+    from review.features.multivariate import controls as multivariate_controls
     from review.features.qc import controls as qc_controls
+    from review.features.spatial import controls as spatial_controls
     from review.features.stats import controls as stats_controls
 
     specs = [*controls.SPECS, *_pref_controls.SPECS, *statistics_specs.specs(), *ratio_baseline_view.specs().values(),
-             *label_specs("row", 1), *label_specs("col", 1), *stats_controls.SPECS, *qc_controls.specs(), *_quality_page._specs()]
+             *label_specs("row", 1), *label_specs("col", 1), *stats_controls.SPECS, *qc_controls.specs(), *_quality_page._specs(),
+             *multivariate_controls.SPECS, *spatial_controls.SPECS]
     for kind in pages.KINDS_WITH_SETTINGS:
         specs += pages._band_specs(kind)
         if kind in pages._OWN:

@@ -249,7 +249,6 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     store = controls.PlaygroundStore(ctx)
     binder = ctx.widgets.register("_playground_binder", Binder(store))
     specs = {spec.id: spec for spec in controls.SPECS}
-    st = ctx.state.playground
     settle_opening_correction(ctx)
 
     def _form(*ids: str) -> None:

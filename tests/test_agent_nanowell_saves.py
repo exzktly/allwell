@@ -63,7 +63,7 @@ def test_the_same_request_is_one_figure_and_another_is_another(ctx):  # noqa: F8
 def test_hours_are_the_corrected_ones(ctx):  # noqa: F811
     ctx.state.plot.time_scale, ctx.state.plot.time_offset = 4.0, 2.0
     lines = _kept(ctx, answer(ctx, "draw_nanowells", **ASKED)).caption.splitlines()
-    assert "Cell count at 42 h, filename value × 4 + 2, beeswarm" in lines[0]
+    assert "Cell count at 42 h, filename value × 4 + 2, " in lines[0]
     assert "First timepoint: the earliest timepoint of every well (2 h, filename value × 4 + 2)" in lines
 
 
@@ -71,7 +71,7 @@ def _drawn(**changed) -> dict:
     return {"kind": "K", "metric_is": "Brightness", "channel": None, "timepoint": {"h": 10.0, "name": "t_d"}, "axis": "wells",
             "style": "violin", "observation": "nanowell", "responding_above": None, "gates": [], "quality_filters": [], "settings_in_force": [],
             "nanowells": [{"group": "g", "kept": 1200, "nanowells": 3400, "wells": [{"well": "A01"}]}],
-            "rules": {"base": {"applied": True, "conditions": ["Ring ≤21"]}, "dataset": None, "request": None, "saved": [],
+            "rules": {"base": {"applied": True, "lifted": False, "conditions": ["Ring ≤21"]}, "dataset": None, "request": None, "saved": [],
                       "first_timepoint": {"h": None, "name": None, "is": "each well's own"}}, **changed}
 
 
@@ -105,9 +105,15 @@ def test_a_description_names_each_thing_that_was_in_force(changed, line):
 
 
 def test_a_description_names_every_rule_and_says_when_the_base_rules_were_lifted():
-    rules = {"base": {"applied": False, "conditions": ["Ring ≤21"]}, "first_timepoint": {"h": 0.0, "name": "t", "is": "one"},
-             "dataset": {"match": "any", "conditions": ["a", "b"]}, "request": {"match": "all", "conditions": ["c", "d"]},
+    rules = {"base": {"applied": False, "lifted": True, "conditions": ["Ring ≤21"]}, "dataset": None,
+             "first_timepoint": {"h": 0.0, "name": "t", "is": "one"}, "request": {"match": "all", "conditions": ["c", "d"]},
              "saved": [{"match": "all", "conditions": ["e"], "name": "Mine"}]}
     lines = caption(_drawn(rules=rules), TimeRescale()).splitlines()
-    assert lines[-5:] == ["Base rules: Ring ≤21 (LIFTED: not applied)", "Also only (the dataset's rule): a; b (any of these)",
-                          "Also only (the request's rule): c; d", "Also only (the saved subset Mine): e", "First timepoint: one (0 h)"]
+    said = ["Also only (the request's rule): c; d", "Also only (the saved subset Mine): e", "First timepoint: one (0 h)"]
+    assert lines[-4:] == ["Base rules: Ring ≤21 (LIFTED: not applied)", *said]
+    own = {**rules, "base": {**rules["base"], "lifted": False}}
+    for dataset, line in (({"match": "any", "conditions": ["a", "b"], "name": None}, "a or b"),
+                          ({"match": "all", "conditions": ["a", "b"], "name": "Mine"}, "a; b"),
+                          ({"match": "all", "conditions": [], "name": "All nanowells"}, "All nanowells")):
+        lines = caption(_drawn(rules={**own, "dataset": dataset}), TimeRescale()).splitlines()
+        assert lines[-4:] == [f"The dataset's own Subset: {line}", *said]

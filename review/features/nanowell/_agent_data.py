@@ -169,7 +169,8 @@ def judged(ctx, params, groups: dict[str, list[str]], view: str = "distribution"
     page = ap.AskedPage(ctx, ap.saved_state(ctx, data, groups, view), view)
     named = _put(page, ctx, params, rescale)
     force = ap.InForce.put(page, getattr(params, "settings", {}), named)
-    groups = _groups_left(page, groups)
+    page.names_groups = bool(getattr(params, "groups", True))
+    groups = _groups_left(page, groups, page.names_groups)
     params = _filled(page, params)
     baseline, focus = page.st.baseline, nwc.focus_rule(page)
     first = baseline_timepoint(baseline)
@@ -267,10 +268,11 @@ def tables_said(page: ap.AskedPage) -> list[str]:
     return [text for text in (page.metric_note, guessed and rc.guessed_note(guessed)) if text]
 
 
-def _groups_left(page: ap.AskedPage, groups: dict[str, list[str]]) -> dict[str, list[str]]:
-    """*groups* without the wells excluded on the page, in the order they came."""
+def _groups_left(page: ap.AskedPage, groups: dict[str, list[str]], named: bool) -> dict[str, list[str]]:
+    """*groups* without the wells excluded on the page, in the order they came. One *named* in the request that has none
+    left is refused; one of the page's own is not shown there either."""
     left = nwc.page_groups(page)
-    if gone := [name for name in groups if name not in left]:
+    if (gone := [name for name in groups if name not in left]) and named:
         raise Refused(f"Every well of {', '.join(map(repr, gone))} is excluded on the Nanowells page (excluded_wells). Leave the "
                       "group out, or give excluded_wells in settings.")
     return left
@@ -284,12 +286,14 @@ def _excluded_note(plate: Plate) -> str:
 
 
 def _need_nanowells(plate: Plate, rows: pd.DataFrame, which: str) -> None:
-    """Refuse a group with no nanowell in *rows*, and note a well with none: the page draws neither and says nothing."""
-    have = set(rows["well"])
-    for name, wells in plate.groups.items():
-        if not have & set(wells):
-            raise Refused(f"Group {name!r} has no nanowell {which}. {_all_rules_text(plate)}")
-    without = [w for w in plate.wells if w not in have]
+    """Refuse a group of the request with no nanowell in *rows*, and note a well with none: the page draws neither and says
+    nothing. A group of the page's own that has none is left out with its wells, unless nothing is left."""
+    have, without = set(rows["well"]), plate.wells
+    empty = [name for name, wells in plate.groups.items() if not have & set(wells)]
+    if empty and (plate.page.names_groups or len(empty) == len(plate.groups)):
+        raise Refused(f"Group {empty[0]!r} has no nanowell {which}. {_all_rules_text(plate)}")
+    plate.groups = {name: wells for name, wells in plate.groups.items() if name not in empty}
+    without = [w for w in without if w not in have]
     note = f"No nanowell {which} in {', '.join(without)}, so {'it is' if len(without) == 1 else 'they are'} not in the result."
     if without and note not in plate.notes:
         plate.notes.append(note)
@@ -361,10 +365,12 @@ def timepoint_said(data, timepoint: str) -> dict:
 
 
 def first_said(plate: Plate) -> dict:
-    """The first timepoint as it was used: one, or with none asked for each well's own earliest."""
+    """The first timepoint as it was used, and who chose it."""
     named = baseline_timepoint(plate.baseline)
     if named is not None:
-        return {**timepoint_said(plate.data, named), "is": "the first timepoint asked for"}
+        asked = getattr(plate.params, "first_timepoint_h", None) is not None or "baseline" in plate.force.given
+        return {**timepoint_said(plate.data, named),
+                "is": "the first timepoint asked for" if asked else "the Baseline saved on the Nanowells page"}
     if words := ap.baseline_words(plate.baseline):
         return {"h": None, "name": None, "is": words}
     earliest = {w: (plate.data.timepoints(w) or [None])[0] for w in plate.wells}

@@ -143,6 +143,8 @@ class AskedPage:
     window_is = ""
     #: What the page says where it could not draw the metric it was saved with.
     metric_note = ""
+    #: Whether the groups are the request's, not the ones the page shows.
+    names_groups = True
     #: Whether the request asked to lift the base rules.
     lift_asked = False
 

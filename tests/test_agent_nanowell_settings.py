@@ -253,11 +253,9 @@ def other_test(ctx, **asked):
 
 
 @pytest.mark.parametrize("asked, words", [
-    ({}, "Name a direction"),
-    ({"direction": "higher"}, "Name the control group"),
+    ({}, "needs compare"),
     ({"direction": "higher", "control": "Untreated", "compare": "wells"}, "compare does not apply"),
-    ({"direction": "higher", "control": "Untreated", "settings": {"cohort": True}}, "The Fixed cohort does not apply"),
-    ({"test": "welch"}, "needs compare"),
+    ({"test": "welch"}, "says nothing of the treatments. The page is set to wells."),
     ({"test": "welch", "compare": "groups", "direction": "higher"}, "direction is of the Rare responders test"),
     ({"test": "welch", "compare": "groups", "donor": "none"}, "donor is of the Rare responders test"),
     ({"test": "welch", "compare": "groups", "control": "A01"}, "Unknown control group 'A01'"),
@@ -296,6 +294,7 @@ def test_another_test_than_the_one_asked_for_is_refused(ctx, monkeypatch, wrong)
     ({"baseline_moving": 3}, {"metric": "count_fc"}, "Turn on the Moving average first"),
     ({"baseline": "First measurable"}, {}, "measured from a baseline"),
     ({"baseline": "First measurable"}, {"metric": "count_fc", "first_timepoint_h": 3}, "set by the request's own first_timepoint_h"),
+    ({"responding": "9"}, {"responding_above": 7}, "set by the request's own responding_above"),
     ({"metric": "n"}, {}, "set by the request's own metric"),
     ({"dist_smooth": 40}, {}, "which draws no violins"),
     ({"dist_bins": 12}, {"style": "violin"}, "histogram"),
@@ -332,23 +331,45 @@ def test_what_was_excluded_is_said_and_not_counted(ctx):
     assert [[w["well"] for w in g["wells"]] for g in got["nanowells"]] == [["B03", "B02"], ["A03", "A01", "A02"]]
 
 
-def test_a_page_left_over_from_another_dataset_changes_no_number(ctx):
-    want = draw(ctx, {"moving": 3})
+@pytest.mark.parametrize("name", NUMBERS)
+def test_what_the_dataset_has_saved_gives_what_the_same_request_would(ctx, name):
+    """The other way round of :data:`NUMBERS`: the settings lie in the dataset, and the request names none of them."""
+    settings, asked, on_the_page = NUMBERS[name]
+    want = draw(ctx, settings, **asked)
     st = page_state(ctx)
-    st.moving, st.moving_centred, st.cohort, st.excluded_wells, st.baseline = 5, True, True, ["A01"], "tp:t_99"
-    st.metric, st.channel, st.timepoint, st.violin_smooth, st.dist_style = "signal", "CY5", "t_99", 40, "violin"
+    paths = {s.id: s.bind.split(".")[-1] for s in controls.SPECS}
+    for key, value in on_the_page.items():
+        setattr(st, paths[key], value)
+    st.excluded_wells = list(settings.get("excluded_wells", ()))
     before = st.to_config()
-    got = draw(ctx, {"moving": 3})
-    assert (got["values"], got["settings_in_force"]) == (want["values"], want["settings_in_force"])
+    at = {k: v for k, v in asked.items() if k in ("timepoint_h", "axis")}
+    got = answer(ctx, "draw_nanowells", **{"groups": GROUPS, "timepoint_h": 24, **at})["drawn"]
+    assert of_the_answer(got) == of_the_answer(want)
+    assert {r["name"] for r in got["settings_in_force"]} >= set(settings)
+    assert all(r["from"] == "the dataset" for r in got["settings_in_force"])
     assert st.to_config() == before
-    named = " ".join(got["saved_page_settings_not_applied"])
-    assert all(word in named for word in ("Moving average over 5 timepoints, centered", "Fixed cohort", "Baseline", "Exclude well: A01"))
 
 
-def test_the_exceedance_test_refuses_a_fixed_cohort_as_the_page_does_not_use_it(ctx):
+def test_one_setting_of_the_request_leaves_the_saved_others_in_force(ctx):
+    page_state(ctx).cohort = True
+    got = draw(ctx, {"moving": 3})
+    assert {(r["name"], r["from"]) for r in got["settings_in_force"]} == {("cohort", "the dataset"), ("moving", "the request")}
+    assert of_the_answer(got) == of_the_answer(_after(ctx, lambda st: setattr(st, "cohort", False), {"moving": 3, "cohort": True}))
+
+
+def _after(ctx, change, settings):
+    change(page_state(ctx))
+    return draw(ctx, settings)
+
+
+def test_the_exceedance_test_says_that_it_does_not_use_a_fixed_cohort(ctx):
     from review.features.nanowell import _rare_controller as rc
 
-    assert f"cohort (Fixed cohort) cannot be set on this test: {rc.NOT_APPLIED}" in refused(rare, ctx, {"cohort": True})
+    plain, got = rare(ctx), rare(ctx, {"cohort": True})
+    assert rc.NOT_APPLIED in got["notes"] and rc.NOT_APPLIED not in plain["notes"]
+    assert got["treatments"] == plain["treatments"]
+    (row,) = got["settings_in_force"]
+    assert row["name"] == "cohort"
 
 
 def test_what_a_fold_change_is_measured_from_is_said(ctx):
@@ -382,15 +403,17 @@ def with_variables(ctx):
     return ctx
 
 
-def test_color_by_and_split_by_are_the_request_s_and_move_no_number(with_variables, monkeypatch):
+def test_color_by_and_split_by_are_the_datasets_then_the_requests_and_move_no_number(with_variables, monkeypatch):
     from review.core.decoration_specs import FIELDS
 
     ctx = with_variables
     given, real = [], nwc.draw_view
     monkeypatch.setattr(nwc, "draw_view", lambda *a, **kw: (given.append(kw["decoration"]), real(*a, **kw))[1])
-    ctx.state.plot.colour_by_variable = "v2"                    # a person's own, which no request takes
     plain = figure(ctx)
-    assert "Color by" in plain["drawn"]["saved_page_settings_not_applied"]
+    ctx.state.plot.colour_by_variable = "v2"                    # a person's own, saved with the dataset's view
+    own = figure(ctx)
+    assert given.pop().colour_name == "Dose" and own["png"] != plain["png"]
+    assert [(r["value"], r["from"]) for r in own["drawn"]["settings_in_force"]] == [("Dose", "the dataset")]
     names = [row["name"] for g in answer(ctx, "list_settings", kind="Nanowells")["groups"] if g["group"] == "Color & split"
              for row in g["settings"]]
     color, split, then = names

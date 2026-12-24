@@ -125,8 +125,36 @@ def test_an_old_python_is_passed_over_for_a_new_one(tmp_path, monkeypatch):
     versions["python3.12"] = (3, 10)
     assert C.how_to_make(tmp_path)[:2] == ["uv", "venv"]
     monkeypatch.setattr(C.shutil, "which", lambda name: None)
-    with pytest.raises(C.CannotConnect, match="3.11 or newer"):
-        C.how_to_make(tmp_path)
+    assert C.how_to_make(tmp_path) is None
+
+
+def _only_an_old_python(monkeypatch, says=lambda command: ""):
+    ran = []
+    monkeypatch.setattr(C.shutil, "which", lambda name: name if name == sys.executable else None)
+    monkeypatch.setattr(C, "_version", lambda command: (3, 10))
+    monkeypatch.setattr(C, "_run", lambda command, otherwise, env=None: (ran.append((command, otherwise)), says(command))[1])
+    return ran
+
+
+def test_with_only_an_old_python_a_newer_one_is_fetched_beside_all_well_s_own(tmp_path, monkeypatch):
+    ran, told, env = _only_an_old_python(monkeypatch), [], tmp_path / "agent-env"
+    C.make_environment(env, told.append)
+    place = tmp_path / "agent-env-uv"
+    uv = str(C.python_in(place).with_name("uv.exe" if C.os.name == "nt" else "uv"))
+    assert [command[:1] + command[1:4] for command, _ in ran] == [
+        [sys.executable, "-m", "venv", str(place)], [str(C.python_in(place)), "-m", "pip", "install"],
+        [uv, "venv", "--seed", "--python"], [str(C.python_in(env)), "-m", "pip", "install"]]
+    assert ran[1][0][-1] == "uv" and ran[2][0][-1] == str(env)
+    assert "Fetching Python 3.12" in told[1]
+
+
+def test_where_a_newer_python_cannot_be_fetched_it_says_what_to_install(tmp_path, monkeypatch):
+    def fails(command):
+        raise C.CannotConnect(ran[-1][1])
+
+    ran = _only_an_old_python(monkeypatch, fails)
+    with pytest.raises(C.CannotConnect, match="3.11 or newer.*python.org"):
+        C.make_environment(tmp_path / "agent-env", lambda _text: None)
 
 
 def test_a_folder_that_is_something_else_is_not_made_into_an_environment(tmp_path):

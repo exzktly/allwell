@@ -72,11 +72,11 @@ def _version(command: list[str]) -> tuple[int, int] | None:
         return None
 
 
-def how_to_make(env: Path) -> list[str]:
+def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
     """The command that makes an empty environment at *env* with a Python that is new enough.
 
     All-Well's own is often 3.10. Then another one on this computer is looked for, and then uv, which
-    fetches one.
+    fetches one. ``None``: there is neither, and :func:`fetch_uv` comes first.
     """
     candidates = [[sys.executable], *([["py", "-3"]] if os.name == "nt" else []),
                   *([name] for name in ("python3", "python3.13", "python3.12", "python3.11", "python"))]
@@ -84,11 +84,19 @@ def how_to_make(env: Path) -> list[str]:
         found = shutil.which(command[0])
         if found and (_version([found, *command[1:]]) or (0, 0)) >= LEAST:
             return [found, *command[1:], "-m", "venv", str(env)]
-    uv = shutil.which("uv")
-    if uv:
-        return [uv, "venv", "--seed", "--python", "3.12", str(env)]
-    raise CannotConnect("The part that talks to Claude needs Python 3.11 or newer, and none was found. Install one from "
-                        "python.org, which can stand beside the Python that All-Well uses, and run this again.")
+    uv = uv or shutil.which("uv")
+    return [uv, "venv", "--seed", "--python", "3.12", str(env)] if uv else None
+
+
+def fetch_uv(env: Path) -> str:
+    """uv, installed beside *env* in a folder of its own, so that nothing is added to All-Well's environment."""
+    place = env.with_name(env.name + "-uv")
+    otherwise = ("The part that talks to Claude needs Python 3.11 or newer. None was found, and one could not be fetched. Install "
+                 "one from python.org, which can stand beside the Python that All-Well uses, and run this again")
+    if not python_in(place).is_file():
+        _run([sys.executable, "-m", "venv", str(place)], otherwise)
+    _run([str(python_in(place)), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "uv"], otherwise)
+    return str(python_in(place).with_name("uv.exe" if os.name == "nt" else "uv"))
 
 
 def make_environment(env: Path, tell=print) -> Path:
@@ -99,7 +107,11 @@ def make_environment(env: Path, tell=print) -> Path:
             raise CannotConnect(f"{env} is there, but is not an environment that works. Delete it, or give another place with "
                                 "--env, and run this again.")
         tell(f"Making the environment {env}")
-        _run(how_to_make(env), "The environment could not be made")
+        command = how_to_make(env)
+        if command is None:
+            tell("Fetching Python 3.12 for it, since this one is older than it needs. All-Well's own stays as it is")
+            command = how_to_make(env, fetch_uv(env))
+        _run(command, "The environment could not be made")
     tell("Installing what the server needs")
     _run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(REQUIREMENTS)],
          "What the server needs could not be installed")

@@ -13749,6 +13749,16 @@ with 5 cells or fewer, are left out unless you ask for them, and every answer sa
 Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
 
+**Images side by side, movies and single cells.** *"Show me GFP in A01, B01 and C01 over time"*: Claude gets one picture laid
+out as on the Image Table page, wells against timepoints, fields or channels, every image in the same brightness window. *"Make a
+movie of B03"* writes an MP4, AVI, GIF or ImageJ TIFF to a new file in a folder you allow, never over one that is there. *"Show
+me the brightest cells of the drug wells"* gives the cells cut out of their images as in the Cell Browser, each with its number
+and values, without the cells your gates and quality filters leave out unless you ask for them. In a tracked dataset Claude can
+follow one cell over time, and says when its track ends before the images do. An image that is missing is named with the reason
+and left empty in the picture; in a movie it is a gray box. Claude can also read your lists of Saved Cells and, when you ask, put
+cells on one or take them off, which it can undo until the list is changed again. Which list is left out of every analysis stays your choice on the Saved Cells page.
+The Cell Inspector's turning 3-D view is only in your window. Cells of a nanowell plate are shown with their nanowell.
+
 **You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
 without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,
 choice of your gates, fields and quality filters. The answer has the exact counts and says what your dataset has saved instead,

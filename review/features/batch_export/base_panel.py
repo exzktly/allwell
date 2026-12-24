@@ -2577,17 +2577,18 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         if spool is not None and spool.wanted:
             # On the GUI thread, for the worker that is drawing: the capture is a snapshot of the window's view state,
             # which reads widgets. It runs under this thread's group and column (``thread_scoped.adopted``).
-            params, thresholds = self._on_gui_thread(lambda: self._capture_group_params(group, val_col))
+            said = self.describe(group.name) if self.describe is not None else ""
+            params, thresholds = ({}, {}) if said else self._on_gui_thread(lambda: self._capture_group_params(group, val_col))
             # A figure whose parameters could not be captured still reaches the
             # gallery — the picture is worth having — but it reaches it with
             # nothing to restore, and in the gallery that is indistinguishable
             # from a record whose Restore works. Counted here so the run's own
             # shortfall says how many.
-            if group is not None and not params:
+            if group is not None and not params and not said:
                 spool.undescribed += 1
 
-            def on_saved(saved_fig, _t=title, _p=params, _th=thresholds):
-                spool.capture(saved_fig, title=_t, params=_p, thresholds=_th)
+            def on_saved(saved_fig, _t=title, _p=params, _th=thresholds, _s=said):
+                spool.capture(saved_fig, title=_t, params=_p, thresholds=_th, summary=_s)
 
         save_export_figure(
             fig, fig_path, fmt,

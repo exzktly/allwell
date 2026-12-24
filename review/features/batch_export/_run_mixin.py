@@ -101,6 +101,12 @@ class BatchRunMixin:
     #: puts the jobs in :attr:`planned` and starts nothing.
     plan_only = False
     planned: list | None = None
+    #: Set by a caller that files the gallery's records itself: handed each figure's capture once the run has committed,
+    #: while the captures are still on the disk.
+    take_captures = None
+    #: Set by a caller whose figures are not described by the plotting tab's view: ``(name of the group) -> str`` is then
+    #: what the deck and the captures say of a figure, in place of that view's settings.
+    describe = None
 
     # ── starting ─────────────────────────────────────────────────────────────────────────────────────────
     def _active_run(self):
@@ -308,7 +314,10 @@ class BatchRunMixin:
                     and self._ctx.state.dataset.data_dir == self._run_dataset):
                 if spool.to_gallery:
                     self._prog_lbl.setText("Filing figures in Saved Plots\u2026")
-                spool.file_in_gallery(self._ctx)
+                if self.take_captures is not None and spool.to_gallery:
+                    self.take_captures(spool.captures())
+                else:
+                    spool.file_in_gallery(self._ctx)
         finally:
             if spool is not None:
                 spool.discard()

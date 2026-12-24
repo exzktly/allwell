@@ -49,7 +49,7 @@ def suggest_cutoff(ctx, params: SuggestCutoff) -> dict:
         "positive_well": _arm(wells[0], result.k_a, result.n_a, result.frac_a, normalized),
         "negative_well": _arm(wells[1], result.k_b, result.n_b, result.frac_b, normalized),
         "separation": {"value": result.difference, "is": (
-            "how far apart the two normalized shares are, from 0 to 1" if normalized else
+            "the difference of the two normalized shares, over the larger of them" if normalized else
             "the least difference between the two wells' shares ON that these cells support, at 95% confidence")},
         "cutoffs_that_do_as_well": {"number": result.tie_count, "from_lowest_to_highest": result.tie_span},
         "computed_from": {
@@ -58,8 +58,14 @@ def suggest_cutoff(ctx, params: SuggestCutoff) -> dict:
             "max_points": params.max_points, "normalized": note.strip(" ()") or None},
         "in_words": [f"A cell would be ON when its {channel} is {CUT_SYMBOL} {cutoff:g}.",
                      _in_words(result, *wells, taken="suggested")],
-        "notes": _notes(ctx, params),
+        "notes": [*_swapped(result, wells), *_notes(ctx, params)],
     }
+
+
+def _swapped(result, wells) -> list[str]:
+    """The optimizer refuses wells given the wrong way round, but not once their shares are normalized."""
+    return [] if result.frac_a > result.frac_b else [
+        f"At this cutoff {wells[0]}, the positive well, has the smaller share ON, so the two wells may be the wrong way round."]
 
 
 def _notes(ctx, params: SuggestCutoff) -> list[str]:

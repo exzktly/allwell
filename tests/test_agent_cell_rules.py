@@ -162,6 +162,19 @@ def _with_gates(ctx, **on):
     assert cell_gating_recompute_now(ctx)
 
 
+def test_a_cutoff_taken_away_for_one_request_is_nobodys_there(ctx):
+    """Cell Gating writes 50 for a channel with none when it is built, and in this request that must not read as set."""
+    from review.features.agent._cell_rules import for_this_request
+    from review.features.agent._cutoffs import own_cutoff
+
+    gating = ctx.state.cell_gating
+    gating.thresh_frac_on["gfp"], gating.own_cutoffs = 50.0, {"gfp"}
+    with for_this_request(ctx, CellRules(on_cutoffs={"gfp": None}), ["gfp"]):
+        gating.thresh_frac_on["gfp"] = 50.0
+        assert own_cutoff(ctx, "gfp") is None
+    assert own_cutoff(ctx, "gfp") == 50.0
+
+
 def test_gates_that_nothing_uses_are_named(ctx):
     from review.features.agent._cell_rules import _has_any
     from review.features.agent.describe import _unused_gates

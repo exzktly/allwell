@@ -149,11 +149,17 @@ def test_the_shares_can_be_normalized(ctx):
     got = ask(ctx, baseline_first=True, baseline_operator="subtract")
     assert got["computed_from"]["normalized"] == "fold change vs t0" and set(got["positive_well"]) == {
         "well", "cells", "normalized_share_on"}
-    assert got["separation"]["is"] == "how far apart the two normalized shares are, from 0 to 1"
+    assert got["separation"]["is"] == "the difference of the two normalized shares, over the larger of them"
+    a, b = (got[arm]["normalized_share_on"] for arm in ("positive_well", "negative_well"))
+    assert got["separation"]["value"] == pytest.approx(abs(a - b) / max(abs(a), abs(b)))
     assert ask(ctx, baseline_h=0, baseline_operator="subtract")["suggested_cutoff"] == got["suggested_cutoff"]
     late = ask(ctx, baseline_h=48, baseline_operator="subtract")
     assert late["computed_from"]["normalized"] == "fold change vs 48 h"
     assert got["cutoffs_that_do_as_well"]["number"] > 1 and got["in_words"][1].endswith("the lowest of them is what was suggested.")
+    turned = ask(ctx, baseline_first=True, baseline_operator="subtract", positive_well=DIM, negative_well=BRIGHT)
+    assert turned["suggested_cutoff"] == got["suggested_cutoff"] and turned["notes"][0] == (
+        f"At this cutoff {DIM}, the positive well, has the smaller share ON, so the two wells may be the wrong way round.")
+    assert got["notes"][0].startswith("The dataset has no ON cutoff")
     beside, over = (ask(ctx, control="C01", control_operator=how) for how in ("subtract", "ratio"))
     assert beside["positive_well"] != over["positive_well"]
     both = {"control": "C01", "control_operator": "subtract", "baseline_first": True}

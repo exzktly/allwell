@@ -29955,11 +29955,11 @@ you're in before you type the command.
   prints the split in a few seconds.
 - **Gated lanes** (`tests/_lanes.py`). Four rosters run outside the fast lane,
   each as a lane of its own, and only when a change can reach them:
-  - **Nanowell end-to-end** (`NANOWELL_E2E_FILES`, ~410 tests; `conftest.py`
+  - **Nanowell end-to-end** (`NANOWELL_E2E_FILES`, ~490 tests; `conftest.py`
     re-exports the roster). Each renders synthetic tiles and runs the real
     lattice and site detection, so a test body is seconds to a minute;
-    together about 2,400 s of work on a 4-CPU container (10 min 22 s wall),
-    with `test_nanowell_run.py` the largest file at about 460 s. Marked
+    together about 1,900 s of work on a 4-CPU container (8 min 21 s wall),
+    with `test_nanowell_run.py` the largest file at about 270 s. Marked
     `nanowell_e2e`; **`scripts/test.sh --nanowell`** runs them, distributed by
     test rather than by file so the largest file does not set the wall time.
     The rendering helpers are part of that cost and are kept cheap on purpose:
@@ -29973,6 +29973,18 @@ you're in before you type the command.
     for byte, and a remembered render against a fresh one, with each caller
     handed its own arrays; then each against a time bound its slow form
     overshoots several times over.
+    A detection takes seconds and many tests need one only to have a located
+    well to check something else on, so seven files import `located_once`
+    (`tests/_located_once.py`): it hands out a deep copy of a worker's earlier
+    `nanowell_run.locate_timepoint` result when the images' bytes, the record,
+    the settings and every argument are the same, and runs the detection
+    whenever a test has patched anything in `pipeline` that a detection could use.
+    A file whose subject is the detection, its threads, its reads or a resumed
+    run does not import it.
+    `tests/test_a_detection_is_remembered_by_its_whole_input.py` holds the key
+    and the list of modules left out of the patch check. `tests/_rare_once.py`
+    does the same for the Rare responders analysis on six Nanowells page files,
+    held by `tests/test_the_rare_analysis_is_remembered_by_its_whole_input.py`.
     The Z-stack work's stacks have a 3-D painter held the same way:
     `tests/_nanowell_stack.paint_cell_3d` adds an ellipsoid (an XY radius in
     pixels, a Z radius in planes, a centre between planes if need be) to every
@@ -29998,11 +30010,10 @@ you're in before you type the command.
     the bar's opening plane (about 20 s on top of the runs it shares). A painted cell adds only 1.0 to the phase stack because a stronger
     one, painted on a blurred plane, has sharp edges that move a tile's best
     focus off the real focus plane.
-  - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~1,030 tests in sixty-three
+  - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~2,780 tests in 174
     files). Every other nanowell test: the Analyze form's Nanowells section, the
     Nanowells page and its views, the Playground's array search, Review's
-    nanowell data, tile registration. About 530 s of work — a third of what the
-    fast lane spent before the split. Marked `nanowell_feature`;
+    nanowell data, tile registration. About 1,770 s of work. Marked `nanowell_feature`;
     **`scripts/test.sh --nanowell-features`**, by file.
   - **Remote / HPC** (`REMOTE_FILES`, ~800 tests in sixty-eight files): ssh,
     rsync, the remote runner and its batches, Slurm, the bootstrap, the Remotes
@@ -30200,7 +30211,13 @@ you're in before you type the command.
     every change are about a third of the lane's test time, and selection leaves
     about 41% of it out on average after about 40 s of selecting; eight of the
     61 ran whole. An unanswerable question runs everything.
-  - **How a selection reaches pytest**, for this lane and the gated ones alike:
+  - **One BLAS thread per process.** `scripts/test.sh` sets
+    `OPENBLAS_NUM_THREADS=1` unless the caller set it, because numpy otherwise
+    starts one thread per CPU in every xdist worker: three detection files run
+    side by side took 247 s of CPU with it and 409 s without.
+  - **How a selection reaches pytest**, for this lane and the gated ones alike
+    (a gated lane that runs whole hands over its roster the same way, so its
+    workers do not import the rest of `tests/`):
     `scripts/test.sh` writes the selected files to a temporary file and runs
     `pytest -p tests._lane_files --lane-files=<path>` with no test arguments.
     pytest walks `tests/` once, and the plugin's `pytest_ignore_collect` skips

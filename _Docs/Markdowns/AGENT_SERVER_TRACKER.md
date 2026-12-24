@@ -475,6 +475,32 @@ who made it, and the evidence for it is two cells compared by eye. An agent show
 **Ruling R17** (an agent's figure never differs from what the app shows) binds each: with nothing else asked for, the answer
 is what the Tracking page draws for that dataset.
 
+#### AG49: the smFISH page and the 3-D view
+
+**What the smFISH page offers.** One field at one timepoint in an smFISH channel: the run's filtered image with the outline of every
+cell of the label map in red and a circle on every pixel above the Threshold, the number of them as its title, and *This frame CDF*,
+the distribution of the filtered values inside cells. In a whole-volume run the title also counts the whole 3-D cells (voxels above the
+threshold, and connected spots). On a dataset of Z stacks the Z bar shows a plane or a projection of the raw input, without spots, because the
+run's threshold belongs to the filtered image. Its controls are Channel, FOV, Timepoint, Threshold, LUT min and max and Show overlays.
+Its one command that writes is *Apply global threshold*: it counts every field of every well and writes the counts into the run's own
+table of each well, and the threshold into `pipeline_info.json`. The page exports nothing else.
+
+**What the 3-D view offers.** A window on the field the Segmentation page shows: the stack as a maximum projection that can be turned, and the
+surfaces of the included cells, with Channel, Show (image, masks, both) and Z stretch. It keeps no angle and saves no picture.
+
+**The order it is built in**, with the smallest useful version first:
+
+1. `smfish_image`, about 2 h: the picture of one field with its spots, the counts of the field and of each cell, the threshold in force and
+   where it came from, the CDF, a plane or projection of the input.
+2. `save_spot_counts`, about 1.5 h: *Apply global threshold* through the page's own worker, refused beside an open window, and stopped before it writes
+   anything when the counting does not end in time.
+3. `volume_image`, about 2.5 h: a still of the 3-D view from a given angle, drawn by the window's own canvas in a process of its own.
+
+**What works without a window** (measured 2026-12-24 with vispy 0.17 and Mesa's llvmpipe). In the worker's own process nothing can be drawn: it runs on
+Qt's offscreen platform, which has no OpenGL without a display. A child process on the computer's own display platform draws the window's
+canvas (`canvas_view.VolumeCanvas`) without showing a window, and so does the app's graphics check, which already runs that way. On Linux without
+a display there is no OpenGL, and the request is refused in the check's words.
+
 ## 5. How the rows are built
 
 How the rows left are tested and planned, under CLAUDE.md section 6.4 and section 2:

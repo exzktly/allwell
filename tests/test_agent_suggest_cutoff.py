@@ -105,13 +105,14 @@ def test_the_fewest_cutoffs_to_try(ctx, plate):
     assert ask(ctx, max_points=10, specificity_weight=5.0)["suggested_cutoff"] == pytest.approx(few) != pytest.approx(every)
 
 
-def test_a_ratio_and_who_can_save_its_cutoff(ctx, plate):
+def test_a_ratios_cutoff_is_suggested_as_a_channels_is(ctx, plate):
     ctx.state.channel.set_ratio_metrics([RatioMetric("G/D", "gfp", "mean_intensity", "dapi", "mean_intensity")])
     got = ask(ctx, channel="ratio:G/D")
     a = cells(plate, BRIGHT) / cells(plate, BRIGHT, channel="dapi")
     assert got["positive_well"]["cells_on"] == int((a > got["suggested_cutoff"]).sum())
-    said = "A ratio's cutoff can be saved only by the person, on Cell Gating."
-    assert said in got["notes"] and said not in ask(ctx)["notes"]
+    assert not any("only by the person" in said for said in got["notes"]), "save_cell_rules takes a ratio's too"
+    ctx.state.cell_gating.thresh_frac_on["ratio:G/D"] = 0.25
+    assert ask(ctx, channel="ratio:G/D")["notes"][0] == "The dataset's saved ON cutoff for ratio:G/D is 0.25, and it is unchanged."
 
 
 def test_wells_with_no_value_at_all(ctx, monkeypatch):

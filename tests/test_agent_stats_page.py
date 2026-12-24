@@ -7,7 +7,6 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
-import math
 import statistics
 
 import pytest
@@ -65,7 +64,14 @@ def _page(ctx) -> tuple:
     return copy.deepcopy(dataclasses.asdict(ctx.state.stats)), ctx.state.channel.active_metric
 
 
+def lit(cell) -> bool:
+    """ON for GFP where no cutoff is saved: All-Well starts a readout channel at 50."""
+    return cell[GFP] > 50
+
+
 def well_means(plate, wells, value=GFP, **how) -> list[float]:
+    """Of GFP, the ON cells, unless a test says which it keeps; of anything else, every counted cell."""
+    how.setdefault("keep", lit if value == GFP else lambda _c: True)
     return [mean(v) for v in per_well(plate, wells, value, **how).values()]
 
 
@@ -77,8 +83,8 @@ def label_of(kind: str, **more) -> str:
 
 # ── the tests that need more than their groups ───────────────────────────────
 def test_dunnett_compares_each_group_with_the_control_that_was_named(ctx, plate):
-    # What a person last picked, or looked at on another plot, decides nothing here.
-    ctx.state.stats.control, ctx.state.channel.active_metric = "Ctrl", "max_intensity"
+    # The page's picker starts on the first group, which nobody chose, so what it holds decides nothing.
+    ctx.state.stats.control = "Ctrl"
     before = _page(ctx)
     got = ask(ctx, test=label_of("dunnett"), settings={"control": "Drug"})
     ctrl, drug, mid = (well_means(plate, w) for w in (CTRL, DRUG, MID))
@@ -95,7 +101,7 @@ def test_dunnett_compares_each_group_with_the_control_that_was_named(ctx, plate)
 def test_a_paired_test_matches_wells_by_the_variable_and_not_by_their_order(ctx, plate, parametric):
     got = ask(ctx, groups=GROUPS[:2], test=label_of("paired", parametric=parametric), settings={"var_a": "Donor"})
     (row,) = got["comparisons"]
-    by_donor = [{DONOR[w]: mean(v) for w, v in per_well(plate, wells, GFP).items()} for wells in (CTRL, DRUG)]
+    by_donor = [{DONOR[w]: mean(v) for w, v in per_well(plate, wells, GFP, keep=lit).items()} for wells in (CTRL, DRUG)]
     both = sorted(set(by_donor[0]) & set(by_donor[1]))
     assert (both, row["pairs"], got["paired_by"], row["not_paired"]) == (["x", "y"], 2, "Donor", ["z"])
     if parametric:
@@ -121,7 +127,7 @@ def test_the_two_way_anova_is_the_pages(ctx, log):
     ids = {v.name: v.id for v in ctx.state.selection.variables.variables}
     want = other_test(ctx, spec=test_spec(label), groups=[BarGroup(g["name"], solo_wells=g["wells"]) for g in GROUPS[:2]],
                       group_vals=[], control="", var_a=ids["Dose"], var_b=ids["Donor"], target_t=24.0, val_col=GFP,
-                      threshold=-math.inf, statistic="mean_all", use_fov=False).two_way
+                      threshold=50.0, statistic="mean", use_fov=False).two_way
     table = got["two_way"]
     assert table["factors"] == ["Dose", "Donor"] and got["comparisons"] == []
     assert [(t["term"], t["sum_of_squares"], t["p"]) for t in table["terms"]] == [(t.name, t.ss, t.p) for t in want.terms]
@@ -138,13 +144,13 @@ def test_the_two_way_anova_on_fields_warns_and_names_what_is_left_out(ctx):
 def test_the_test_of_two_wells_cells(ctx, plate):
     ks = label_of("ks")
     groups = [{"name": "one", "wells": ["A01"]}, {"name": "two", "wells": ["C02"]}]
-    a, b = (per_well(plate, [w], GFP)[w] for w in ("A01", "C02"))
+    a, b = (per_well(plate, [w], GFP, keep=lit)[w] for w in ("A01", "C02"))
     got = ask(ctx, groups=groups, test=ks)
     want = scipy.stats.ks_2samp(a, b)
     assert (got["comparisons"][0]["statistic"], got["comparisons"][0]["p"]) == pytest.approx((want.statistic, want.pvalue))
     assert [(g["n_cells"], g["median"]) for g in got["groups"]] == [(len(v), pytest.approx(statistics.median(v))) for v in (a, b)]
     assert C.CELLS_ARE_NOT_SAMPLES in got["notes"] and got["replicate_unit"] is None
-    assert got["statistic_is"] == "the gfp of each counted cell"
+    assert got["statistic_is"] == "the gfp of each ON cell" and got["cutoff"]["on_above"] == 50.0
     got = ask(ctx, groups=groups, test=ks, cells={"on_cutoffs": {"gfp": 55.0}})
     assert [g["n_cells"] for g in got["groups"]] == [sum(v > 55 for v in x) for x in (a, b)]
     assert got["statistic_is"] == "the gfp of each ON cell"
@@ -200,21 +206,26 @@ def test_what_a_test_needs_has_to_be_given(ctx):
 
 # ── the values that can be tested ────────────────────────────────────────────
 def test_another_property_of_the_channel(ctx, plate):
-    ctx.state.channel.active_metric = "smfish_count"       # what a plot last showed is not what is tested
     got = ask(ctx, groups=GROUPS[:2], settings={"property": "Max Intensity"})
     assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL, "gfp_max_intensity"))
-    assert (got["metric"], got["statistic_is"]) == ("max_intensity", "the mean gfp (Max Intensity) of each well's counted cells")
+    assert (got["metric"], got["statistic_is"]) == ("max_intensity", "the mean gfp (Max Intensity) of each well's ON cells")
     plain = ask(ctx, groups=GROUPS[:2])
     assert plain["metric"] == "mean_intensity" and plain["settings_in_force"] == []
-    assert ctx.state.channel.active_metric == "smfish_count"
+    # The property a dataset's view is saved with is the one its Statistics page opens on.
+    ctx.state.channel.active_metric = "max_intensity"
+    own = ask(ctx, groups=GROUPS[:2])
+    assert (own["groups"], own["metric"]) == (got["groups"], "max_intensity") and plain["groups"] != got["groups"]
+    assert [(s["name"], s["value"], s["from"]) for s in own["settings_in_force"]] == [("property", "Max Intensity", "the dataset")]
+    assert ask(ctx, groups=GROUPS[:2], settings={"property": "Mean Intensity"})["groups"] == plain["groups"]
+    assert ctx.state.channel.active_metric == "max_intensity"
     assert "property" in str(refusal(ctx, settings={"property": "Nope"}))
 
 
 def test_every_counted_cell_beside_a_cutoff(ctx, plate):
     ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
     got = ask(ctx, groups=GROUPS[:2], statistic="mean_all")
-    assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL))
-    assert well_means(plate, CTRL) != pytest.approx(well_means(plate, CTRL, keep=lambda c: c[GFP] > 60))
+    assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL, keep=lambda _c: True))
+    assert well_means(plate, CTRL, keep=lambda _c: True) != pytest.approx(well_means(plate, CTRL, keep=lambda c: c[GFP] > 60))
     assert got["statistics_page_setting"] == "Mean (all cells)"
 
 
@@ -225,12 +236,13 @@ def test_the_spot_count_has_a_cutoff_of_its_own(ctx, plate):
     want = [mean([v > 4 for v in vs]) for vs in per_well(plate, CTRL, count).values()]
     assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(want)
     assert got["cutoff"]["on_above"] == 4 and want != [mean([v >= 4 for v in vs]) for vs in per_well(plate, CTRL, count).values()]
-    assert ask(ctx, **how)["cutoff"]["is"] == ("This dataset has no cutoff of its own for gfp (smFISH Count), so none was applied: "
-                                               "every counted cell is used."), "50 is where an intensity starts, not a count"
+    none = ask(ctx, **how)
+    assert none["cutoff"] == {"on_above": None, "is": "No cutoff of gfp (smFISH Count) is set: every counted cell is used."}
+    assert [r["value"] for r in none["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL, count)), "50 is no count"
     said = str(refusal(ctx, **how, cells={"on_cutoffs": {"gfp": 4}}))
     assert said == ("on_cutoffs changes nothing in a test of gfp_smfish_count: spot_cutoffs says which of its cells are ON.")
-    said = str(refusal(ctx, **how, statistic="fraction_on"))
-    assert "Give one in cells as spot_cutoffs, or ask for another statistic." in said
+    assert "No ON cutoff of gfp (smFISH Count) is set that leaves a cell out, so each fraction only says that every cell is ON." in ask(
+        ctx, **how, statistic="fraction_on")["notes"]
 
 
 def test_a_shape_is_tested_on_every_counted_cell(ctx, plate):
@@ -240,14 +252,16 @@ def test_a_shape_is_tested_on_every_counted_cell(ctx, plate):
     got = ask(ctx, groups=GROUPS[:2], channel="shape_solidity")
     assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(well_means(plate, CTRL, "shape_solidity"))
     assert got["cutoff"] == {"on_above": None, "is": "shape_solidity has no ON cutoff: every counted cell is used."}
-    assert "Ask for another statistic" in str(refusal(ctx, channel="shape_solidity", statistic="fraction_on"))
+    share = ask(ctx, groups=GROUPS[:2], channel="shape_solidity", statistic="fraction_on")
+    assert {r["value"] for g in share["groups"] for r in g["replicates"]} == {1.0}, "as the page has it"
+    assert any(n.startswith("No ON cutoff of shape_solidity is set") for n in share["notes"])
     said = str(refusal(ctx, channel="shape_solidity", cells={"on_cutoffs": {"shape_solidity": 0.5}}))
     assert "on_cutoffs" in said
 
 
-#: Peak brightness for each spot runs from about 10 to 400, so the page's 50 leaves cells of every well out. No spot, no ratio.
+#: Peak brightness for each spot runs from about 10 to 400, so 50 and 40 each leave cells of every well out. No spot, no ratio.
 PER_SPOT = "ratio:per spot"
-FIXED = ("The Statistics page tests a ratio on the cells where it is above 50, a fixed number and not a cutoff of either channel.")
+NONE_SAVED = f"This dataset has no ON cutoff saved for {PER_SPOT}, so the one All-Well starts it at, 50, is in force."
 
 
 def per_spot(cell) -> float:
@@ -266,12 +280,13 @@ def ratio(ctx):
 @pytest.mark.parametrize("statistic, page_word", [("mean", "Mean (above threshold)"), ("median", "Median (above threshold)"),
                                                   ("fraction_on", "Fraction above threshold"), ("mean_all", "Mean (all cells)")])
 @pytest.mark.parametrize("unit", ["well", "field"])
-def test_a_ratio_is_tested_with_the_cutoff_the_page_tests_it_with(ctx, plate, ratio, statistic, page_word, unit):
+@pytest.mark.parametrize("saved", [None, 40.0])
+def test_a_ratio_is_tested_with_the_cutoff_the_page_tests_it_with(ctx, plate, ratio, statistic, page_word, unit, saved):
     from review.domain.batch_models import BarGroup
     from review.features.stats import controller as page
 
-    # Neither the channels' cutoffs nor the one Cell Gating has for the ratio is the page's.
-    ctx.state.cell_gating.thresh_frac_on.update({"gfp": 60.0, "mcherry": 40.0, ratio: 90.0})
+    # The ratio's own cutoff is the one, and not those of its channels.
+    ctx.state.cell_gating.thresh_frac_on.update({"gfp": 60.0, "mcherry": 45.0, **({ratio: saved} if saved else {})})
     # A01 has no cell above 50.
     groups = [{"name": "Ctrl", "wells": ["A03", "A02"]}, {"name": "Drug", "wells": ["B02", "B01"]}]
     got = ask(ctx, groups=groups, channel=ratio, statistic=statistic, replicate_unit=unit)
@@ -288,8 +303,15 @@ def test_a_ratio_is_tested_with_the_cutoff_the_page_tests_it_with(ctx, plate, ra
                                          val_col=page.stats_active_val_col(ctx), threshold=page.stats_active_threshold(ctx),
                                          statistic=page.stats_active_statistic(ctx), use_fov=unit == "field")
         assert [r["value"] for r in said["replicates"]] == want and len(want) >= 2
+        if unit == "well":
+            has = lambda c: c["gfp_smfish_count"] > 0  # noqa: E731
+            cells = per_well(plate, group["wells"], per_spot, keep=has).values()
+            above = [[v for v in vs if v > (saved or 50.0)] for vs in cells]
+            assert want == pytest.approx({"mean": [mean(a) for a in above], "median": [statistics.median(a) for a in above],
+                                          "fraction_on": [len(a) / len(vs) for a, vs in zip(above, cells, strict=True)],
+                                          "mean_all": [mean(vs) for vs in cells]}[statistic])
         assert unit == "field" or all(0 < r["cells_on"] < r["cells"] for r in said["replicates"]), "it leaves out some of each"
-    assert got["cutoff"]["on_above"] == 50.0
+    assert got["cutoff"]["on_above"] == (saved or 50.0)
 
 
 def test_a_ratios_cutoff_is_stated_and_is_by_hand_the_cells_above_it(ctx, plate, ratio):
@@ -298,29 +320,33 @@ def test_a_ratios_cutoff_is_stated_and_is_by_hand_the_cells_above_it(ctx, plate,
     want = well_means(plate, CTRL, per_spot, keep=lambda c: has(c) and per_spot(c) > 50)
     assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(want)
     assert want != pytest.approx(well_means(plate, CTRL, per_spot, keep=has))
-    assert got["cutoff"] == {"on_above": 50.0, "is": f"A cell is ON when its ratio:per spot is above 50. {FIXED}"}
-    ctx.state.cell_gating.thresh_frac_on[ratio] = 90.0
-    assert ask(ctx, groups=GROUPS[:2], channel=ratio)["cutoff"]["is"].endswith(
-        f"{FIXED} The cutoff that Cell Gating has saved for this ratio, 90, is not used here.")
+    assert got["cutoff"] == {"on_above": 50.0, "is": f"A cell is ON when its ratio:per spot is above 50. {NONE_SAVED}"}
+    ctx.state.cell_gating.thresh_frac_on[ratio] = 40.0
+    assert ask(ctx, groups=GROUPS[:2], channel=ratio)["cutoff"] == {"on_above": 40.0, "is": "A cell is ON when its ratio:per spot is above 40."}
 
 
-def test_a_ratio_whose_cells_are_all_below_the_pages_cutoff_says_what_to_ask_for(ctx, ratio):
+def test_a_value_whose_cells_are_all_below_the_starting_cutoff_says_what_to_ask_for(ctx, ratio):
     said = str(refusal(ctx, groups=GROUPS[:2], channel="ratio:small"))
     assert "'Ctrl' n = 0" in said and "none of its 10 counted cells at 24 h is ON" in said.replace("24h", "24 h")
-    assert said.endswith(f"{FIXED} Ask for mean_all to use every counted cell.")
+    assert said.endswith(f"{NONE_SAVED.replace(PER_SPOT, 'ratio:small')} Ask for mean_all to use every counted cell.")
     assert ask(ctx, groups=GROUPS[:2], channel="ratio:small", statistic="mean_all")["groups"][0]["n"] == 3
     one = [{"name": "a", "wells": ["B03"]}, {"name": "b", "wells": ["A01", "A02"]}]
     assert "mean_all" not in str(refusal(ctx, groups=one, channel="ratio:small", statistic="mean_all"))
-    assert "mean_all" not in str(refusal(ctx, groups=one)), "only a ratio is tested so"
-    ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
-    assert "mean_all" not in str(refusal(ctx, groups=one)), "nor a channel with a cutoff of its own"
+    assert "mean_all" not in str(refusal(ctx, groups=one)), "B03 has no cell at all, so no statistic of them helps"
+    ctx.state.cell_gating.thresh_frac_on["ratio:small"] = 60.0
+    said = str(refusal(ctx, groups=GROUPS[:2], channel="ratio:small"))
+    assert "is ON" in said and "mean_all" not in said, "a cutoff somebody set is theirs to change"
 
 
-def test_no_cutoff_can_be_given_for_a_ratio(ctx, ratio):
+def test_a_ratios_cutoff_can_be_given_with_the_request(ctx, plate, ratio):
     said = str(refusal(ctx, groups=GROUPS[:2], channel=ratio, cells={"spot_cutoffs": {"gfp": 4}}))
     assert said.startswith(f"spot_cutoffs names gfp, and this request is of {ratio}: whether a cell is ON for gfp changes nothing in it.")
-    said = str(refusal(ctx, groups=GROUPS[:2], channel=ratio, cells={"on_cutoffs": {ratio: 40}}))
-    assert said.startswith(f"Unknown channel in on_cutoffs '{ratio}'.")
+    got = ask(ctx, groups=GROUPS[:2], channel=ratio, cells={"on_cutoffs": {ratio: 40}})
+    assert [r["value"] for r in got["groups"][0]["replicates"]] == pytest.approx(
+        well_means(plate, CTRL, per_spot, keep=lambda c: c["gfp_smfish_count"] > 0 and per_spot(c) > 40))
+    assert got["cutoff"]["on_above"] == 40.0 and ratio not in ctx.state.cell_gating.thresh_frac_on
+    said = str(refusal(ctx, groups=GROUPS[:2], channel="gfp", cells={"on_cutoffs": {ratio: 40}}))
+    assert said.startswith(f"on_cutoffs names {ratio}, and this request is of gfp")
     assert refusal(ctx, channel="cy5").available[:3] == ["gfp", "mcherry", "dapi"]
 
 

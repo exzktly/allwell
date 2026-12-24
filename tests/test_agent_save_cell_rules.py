@@ -90,8 +90,9 @@ def measured(ctx, statistic="mean", **asked) -> list[float]:
     return [r["value"] for r in got["groups"][0]["replicates"]]
 
 
-def by_hand(plate, value=GFP, **how) -> list[float]:
-    return [mean(v) for v in per_well(plate, CTRL, value, **how).values()]
+def by_hand(plate, value=GFP, *, keep=lambda _c: True, on=50.0, **how) -> list[float]:
+    """Of the cells that are ON: above 50, where All-Well starts a channel with no cutoff saved, unless a test says otherwise."""
+    return [mean(v) for v in per_well(plate, CTRL, value, keep=lambda c: keep(c) and c[GFP] > on, **how).values()]
 
 
 # ── cutoffs and floors ───────────────────────────────────────────────────────
@@ -133,7 +134,8 @@ def test_a_cutoff_is_taken_away_with_null(opened, plate):
     save(ctx, cells={"on_cutoffs": {"gfp": 60, "mcherry": 33}})
     got = save(ctx, cells={"on_cutoffs": {"gfp": None}})
     assert info(plate)["cell_gating"]["thresh_frac_on"] == {"mcherry": 33} and got["changes"][0]["saved"] == 60
-    assert got["in_words"] == ["No ON cutoff was applied for gfp."]
+    assert got["in_words"] == ["The ON cutoff saved for gfp was taken off, so the one All-Well starts it at, 50, is in force."]
+    assert measured(ctx) == pytest.approx(by_hand(plate)) != pytest.approx(by_hand(plate, on=60))
 
 
 @pytest.mark.parametrize(("channel", "start"), [("gfp", 50.0), ("dapi", 0.0)])
@@ -241,6 +243,35 @@ def test_a_gate_is_moved_and_renamed_and_keeps_its_use(opened, plate):
     assert got["in_words"] == ["Gate 'Bright' is now called 'Mid'. A cell is inside gate 'Mid' when its gfp is from 52 to 78 and "
                                "its mcherry is from 30 to 70."]
     assert measured(ctx) == pytest.approx(by_hand(plate, keep=lambda c: 52 <= c[GFP] <= 78 and 30 <= c[RED] <= 70))
+
+
+def test_a_ratios_cutoff_is_saved_and_put_back(opened, plate):
+    """Saved under the name Cell Gating keeps it by, in force in a test of the ratio at once, and put back exactly."""
+    from review.domain.ratio_models import RatioMetric
+
+    def with_ratio():
+        ctx = opened(plate)
+        ctx.state.channel.set_ratio_metrics([RatioMetric("per spot", "gfp", "max_intensity", "gfp", "smfish_count")])
+        return ctx
+
+    def the_cutoff(ctx):
+        return ctx.features.query("agent.compare_groups", ctx, read_params(CompareGroups, {
+            "groups": [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}], "channel": "ratio:per spot",
+            "timepoint_h": 24, "test": "t-test (Welch, unequal var)", "replicate_unit": "well"}))["cutoff"]["on_above"]
+
+    ctx = with_ratio()
+    assert the_cutoff(ctx) == 50.0
+    first = save(ctx, cells={"on_cutoffs": {"ratio:per spot": 40}})
+    assert info(plate)["cell_gating"]["thresh_frac_on"] == {"ratio:per spot": 40}
+    assert first["changes"] == [{"rule": "on_cutoffs", "channel": "ratio:per spot", "saved": None, "value": 40.0}]
+    assert first["in_words"] == ["A cell is ON when its ratio:per spot is > 40."]
+    second = save(ctx, cells={"on_cutoffs": {"ratio:per spot": 45}})
+    assert second["changes"][0]["saved"] == 40 and the_cutoff(ctx) == 45.0 == the_cutoff(with_ratio())
+    save(ctx, restore=second["before"])
+    assert the_cutoff(ctx) == 40.0 == the_cutoff(with_ratio())
+    save(ctx, restore=first["before"])
+    assert the_cutoff(ctx) == 50.0 and "cell_gating" not in info(plate)
+    assert refusal(ctx, plate, cells={"spot_cutoffs": {"ratio:per spot": 4}}).startswith("Unknown channel in spot_cutoffs 'ratio:per spot'")
 
 
 def test_a_gate_is_removed_and_with_the_last_one_a_layer_uses_the_layer(opened, plate):

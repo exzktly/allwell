@@ -17,7 +17,8 @@ import scipy.stats
 from agent.protocol import CompareGroups, Refused, encode_result, read_params
 from review.features.agent import compare as C
 from tests._minimal_shell import build_page, load_dataset, minimal_shell
-from tests.fixtures.compare_dataset import CTRL, DRUG, MID, build_compare_dataset, by_hand
+from tests.fixtures.compare_dataset import CTRL, DRUG, MID, build_compare_dataset
+from tests.fixtures.compare_dataset import by_hand as in_the_files
 
 WELCH, STUDENT = "t-test (Welch, unequal var)", "t-test (Student, pooled var)"
 GROUPS = [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}, {"name": "Mid", "wells": MID}]
@@ -51,6 +52,11 @@ def refusal(ctx, **asked) -> Refused:
 
 def values(group: dict) -> dict:
     return {(r["well"], r.get("field")): r["value"] for r in group["replicates"]}
+
+
+def by_hand(folder, wells, *, above=50.0, **how) -> dict:
+    """The files' own values, of the cells above 50 unless a test says otherwise: where the page starts every readout channel."""
+    return in_the_files(folder, wells, above=above, **how)
 
 
 # ── the numbers, against the CSVs and scipy ──────────────────────────────────
@@ -107,25 +113,38 @@ def test_what_was_done_is_stated(ctx):
 
 
 # ── cutoffs and gates ────────────────────────────────────────────────────────
-def test_a_dataset_with_no_cutoff_uses_every_cell(ctx, plate):
+@pytest.mark.parametrize("built", [True, False])
+def test_a_dataset_with_no_cutoff_is_tested_at_the_one_the_page_starts_at(ctx, plate, built):
     """The state holds the app's starting 50 once Cell Gating is built, which is what the load does."""
-    ctx.state.cell_gating.thresh_frac_on.update(gfp=50.0, dapi=0.0)
+    if built:
+        ctx.state.cell_gating.thresh_frac_on.update(gfp=50.0, dapi=0.0)
     got = ask(ctx)
-    assert values(got["groups"][0]) == pytest.approx(by_hand(plate, CTRL))
-    assert by_hand(plate, CTRL) != pytest.approx(by_hand(plate, CTRL, above=50.0)), "50 would have changed the values"
-    assert got["cutoff"] == {"on_above": None, "is": (
-        "This dataset has no cutoff of its own for gfp, so none was applied: every counted cell is used. All-Well's starting "
-        "cutoff (50) was not applied either.")}
-    assert (got["statistic_is"], got["statistics_page_setting"]) == ("the mean gfp of each well's counted cells", "Mean (all cells)")
-    assert "cells_on" not in got["groups"][0]["replicates"][0]
+    assert values(got["groups"][0]) == pytest.approx(by_hand(plate, CTRL)) != pytest.approx(by_hand(plate, CTRL, above=None))
+    assert got["cutoff"] == {"on_above": 50.0, "is": (
+        "A cell is ON when its gfp is above 50. This dataset has no ON cutoff saved for gfp, so the one All-Well starts it at, 50, "
+        "is in force.")}
+    assert (got["statistic_is"], got["statistics_page_setting"]) == ("the mean gfp of each well's ON cells", "Mean (above threshold)")
+    on = by_hand(plate, CTRL, reduce=len)
+    assert {(r["well"], None): r["cells_on"] for r in got["groups"][0]["replicates"]} == on
+    assert all(on[r["well"], None] < r["cells"] for r in got["groups"][0]["replicates"][1:]), "50 leaves some of them out"
     medians = ask(ctx, statistic="median")
     assert values(medians["groups"][0]) == pytest.approx(by_hand(plate, CTRL, reduce=statistics.median))
-    assert (medians["statistic_is"], medians["statistics_page_setting"]) == ("the median gfp of each well's counted cells", None)
-    assert "(0) was not applied" in ask(ctx, channel="dapi")["cutoff"]["is"], "the segmentation channel starts at 0"
-    said = refusal(ctx, statistic="fraction_on")
-    assert str(said) == ("fraction_on needs a cutoff that says when a cell is ON, and this dataset has none saved for gfp. Give one "
-                         "in cells as on_cutoffs, or ask for another statistic. Available: mean, median, mean_all.")
-    assert said.available == ["mean", "median", "mean_all"]
+    share = ask(ctx, statistic="fraction_on")
+    assert values(share["groups"][0]) == pytest.approx(
+        by_hand(plate, CTRL, above=None, reduce=lambda cells: sum(v > 50.0 for v in cells) / len(cells)))
+    every = ask(ctx, statistic="mean_all")
+    assert values(every["groups"][0]) == pytest.approx(by_hand(plate, CTRL, above=None))
+    assert (every["statistic_is"], every["statistics_page_setting"]) == ("the mean gfp of each well's counted cells", "Mean (all cells)")
+    dapi = ask(ctx, channel="dapi")
+    assert dapi["cutoff"]["on_above"] == 0.0, "the segmentation channel starts at 0"
+    assert values(dapi["groups"][0]) == pytest.approx(by_hand(plate, CTRL, channel="dapi", above=0.0))
+
+
+def test_the_answer_says_which_replicate_unit_the_page_is_set_to(ctx):
+    assert ask(ctx, replicate_unit="field")["statistics_page_replicate_unit"] == "well"
+    ctx.state.plot.use_fov_replicates = True
+    got = ask(ctx)
+    assert (got["replicate_unit"], got["statistics_page_replicate_unit"]) == ("well", "field")
 
 
 def test_the_datasets_own_cutoff_decides_which_cells_are_on(ctx, plate):
@@ -138,8 +157,8 @@ def test_the_datasets_own_cutoff_decides_which_cells_are_on(ctx, plate):
         assert (got["statistics_page_setting"], got["statistic_is"]) == (label, words)
         assert got["cutoff"] == {"on_above": 60.0, "is": "A cell is ON when its gfp is above 60."}
     got = ask(ctx, statistic="fraction_on")
-    on = by_hand(plate, CTRL, reduce=lambda cells: sum(v > 60.0 for v in cells) / len(cells))
-    count = by_hand(plate, CTRL, reduce=lambda cells: sum(v > 60.0 for v in cells))
+    on = by_hand(plate, CTRL, above=None, reduce=lambda cells: sum(v > 60.0 for v in cells) / len(cells))
+    count = by_hand(plate, CTRL, above=60.0, reduce=len)
     assert values(got["groups"][0]) == pytest.approx(on)
     assert {(r["well"], None): r["cells_on"] for r in got["groups"][0]["replicates"]} == count
     assert got["statistics_page_setting"] == "Fraction above threshold"
@@ -183,7 +202,7 @@ def test_scatter_gates_can_say_which_cells_are_on(ctx, plate):
         if own:
             gating.thresh_frac_on["gfp"] = own
         got = ask(ctx)
-        assert values(got["groups"][0]) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 50.0)))
+        assert values(got["groups"][0]) == pytest.approx(by_hand(plate, CTRL, above=None, floor=("mcherry", 50.0)))
         assert got["cutoff"] == {"on_above": None, "on_inside_gates": ["High"],
                                  "is": "A cell is ON when it lies inside a scatter gate: High."}
         assert got["statistic_is"] == "the mean gfp of each well's ON cells"
@@ -337,7 +356,7 @@ def _state(ctx) -> dict:
 
 
 def test_nothing_of_the_app_is_read_or_changed(ctx, monkeypatch):
-    """The page's own choices neither reach the answer nor move, answered, refused or crashed."""
+    """The page's own choices neither reach what the request names nor move, answered, refused or crashed."""
     from review.domain.batch_models import BarGroup
 
     plain = ask(ctx)
@@ -347,10 +366,10 @@ def test_nothing_of_the_app_is_read_or_changed(ctx, monkeypatch):
     stats.tp_options = ["0", "24", "48"]
     stats.record_run([{"a": "Mine", "b": "Other", "p": 0.5, "val_col": "gfp_mean_intensity", "target_t": 24.0, "stat": "mean"}])
     ctx.state.plot.use_fov_replicates = True
-    channel.active_channel, channel.active_metric = "mcherry", "total_intensity"
+    channel.active_channel = "mcherry"
     channel.sync_val_col()
     before = _state(ctx)
-    assert ask(ctx) == plain
+    assert ask(ctx) == {**plain, "statistics_page_replicate_unit": "field"}
     assert _state(ctx) == before
     refusal(ctx, timepoint_h=5)
     refusal(ctx, groups=[GROUPS[0], {"name": "One", "wells": ["B01"]}])

@@ -181,7 +181,9 @@ def test_an_approved_node_is_a_job_that_holds_up_no_other(cluster, monkeypatch):
     assert jobs.listing()["jobs"][0]["folder"] is None and turns.listed()["jobs"][0]["job_id"] == begun["job_id"]
     (jobs.jobs_dir() / begun["job_id"] / "began.json").write_text("{}")
     run = jobs.start("run", {}, title="r", writes=cluster.root / "out", if_it_stops="", lane="remote")
-    assert turns.waits_for(run["job_id"]) is None, "a run waits for no node: it is the one that uses it"
+    here = jobs.start("run", {}, title="r", writes=cluster.root / "out2", if_it_stops="", lane="local")
+    for a_run in (run, here):
+        assert turns.waits_for(a_run["job_id"]) is None, "no run waits for a node to end"
     with pytest.raises(P.Refused, match=f"Job {begun['job_id']} keeps a node on gpu already"):
         N.request(P.RequestNode(run_on="gpu"))
 
@@ -232,6 +234,26 @@ def test_a_request_is_given_up_while_it_is_in_the_queue(cluster, keeping, monkey
     assert not (cluster.hold_dir(host) / "release").exists() or (cluster.fake / "jobs" / "5001").read_text().startswith("PENDING")
 
 
+def test_a_job_stopped_as_it_begins_leaves_no_node_and_takes_nobodys(cluster, keeping):
+    """Before the scheduler has answered with a number there is none to cancel by. Without one, the script cancels whatever
+    node the host has."""
+    host = _save()
+    _node_there(cluster, host, job=5001)
+    job, ended, thread = keeping(host)
+    job.stop = True
+    thread.join(30)
+    assert isinstance(ended[0], Exception) and cluster.scancels() == [] and cluster.sbatch_calls() == []
+    (cluster.hold_dir(host) / "job").unlink()
+    (cluster.hold_dir(host) / "granted").unlink()
+    slow = cluster.bin / "sbatch"
+    slow.write_text(slow.read_text().replace("\n", "\nsleep 0.7\n", 1))
+    job, ended, thread = keeping(host)
+    job.stop = True
+    thread.join(30)
+    assert str(ended[0]) == "The node was released." and len(cluster.sbatch_calls()) == 1
+    assert {line.split()[-1] for line in cluster.scancels()} == {"4001"}
+
+
 def test_a_refused_request_fails_with_the_schedulers_words(cluster, keeping):
     (cluster.fake / "sbatch.refuse").touch()
     job, ended, thread = keeping(_save())
@@ -239,9 +261,14 @@ def test_a_refused_request_fails_with_the_schedulers_words(cluster, keeping):
     assert type(ended[0]) is Failed and "Requested node configuration is not available" in str(ended[0])
 
 
+def _another_windows(cluster, host):
+    (cluster.hold_dir(host) / "job").write_text("5001")
+    cluster.set_job(5001, "RUNNING", "None", "gpu-node-2")
+
+
 @pytest.mark.parametrize("how, why", [
     (lambda c, h: (c.hold_dir(h) / "ended").write_text("idle 30 min\n"), "idle 30 min"),
-    (lambda c, h: (c.hold_dir(h) / "job").write_text("5001"), "the host has no more of it")])
+    (_another_windows, "the host has no more of it")])
 def test_a_node_that_ends_by_itself_ends_the_job(cluster, keeping, how, why):
     host = _save()
     job, ended, thread = keeping(host)
@@ -271,6 +298,21 @@ def test_a_host_that_goes_quiet_does_not_end_a_node(cluster, keeping, monkeypatc
     seen = len(job.phases)
     _until(lambda: len(job.phases) > seen + 1)
     assert ended == [] and sum("did not answer about the node" in line for line in job.lines) == 1
+
+
+def test_a_job_that_breaks_gives_its_node_back(cluster, keeping, monkeypatch):
+    """Nobody is left to use it, and it would cost until it noticed."""
+    host = _save()
+    job, ended, thread = keeping(host)
+    _until(lambda: "queued" in job.phases)
+    _grant(cluster, host)
+    _until(lambda: "granted" in job.phases)
+
+    def breaks(_node):
+        raise RuntimeError("a bug")
+    monkeypatch.setattr(N.GrantedNode, "state", breaks)
+    thread.join(30)
+    assert str(ended[0]) == "a bug" and [line.split()[-1] for line in cluster.scancels()] == ["4001"]
 
 
 def test_a_release_the_host_does_not_confirm_is_said_so(cluster, keeping, monkeypatch):
@@ -378,6 +420,16 @@ def test_another_nodes_run_is_no_reason_to_keep_this_job(cluster, stopped):
     _kept(host, slurm="4001")
     N.release("node-1")
     assert stopped == [("node-1", False)]
+
+
+def test_a_job_that_has_ended_answers_how_it_ended(cluster, stopped, monkeypatch):
+    host = _save()
+    _node_there(cluster, host)
+    (cluster.hold_dir(host) / "status").write_text("state=busy\nidle_s=0\n")
+    _kept(host)
+    monkeypatch.setattr(jobs, "state", lambda _job_id: jobs.DONE)
+    assert N.release("node-1")["state"] == "stopped"
+    assert N.status(P.NodeStatus(run_on="gpu"))["job_id"] is None, "a job that ended keeps nothing, whatever it said last"
 
 
 def test_only_a_node_an_agent_asked_for_can_be_released(cluster, stopped):

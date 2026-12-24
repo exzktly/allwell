@@ -139,9 +139,8 @@ def keep(instructions: dict, job: Job) -> dict:
     given_up = threading.Event()
 
     def tell(state: HoldState) -> None:
-        if state.job_id == node.job_id:
-            job.progress(stage=" ".join(describe_state(state, int(host.granted_idle_release_min))), phase=state.phase,
-                         node=state.node or None, scheduler_job=state.job_id)
+        job.progress(stage=" ".join(describe_state(state, int(host.granted_idle_release_min))), phase=state.phase,
+                     node=state.node or None, scheduler_job=state.job_id)
 
     node = GrantedNode(host, DatasetCache(host), log_fn=job.log, on_state=tell, sleep=given_up.wait)
     outcome: list = []
@@ -198,10 +197,18 @@ def _until_it_ends(node: GrantedNode, state: HoldState, job: Job, asking: thread
 
 def _give_back(node: GrantedNode, asking: threading.Thread, given_up: threading.Event) -> None:
     """Release the node, or give up the request for it, and raise what the job ends with."""
-    mine = node.job_id
-    node.release("asked by the agent")
-    given_up.set()
-    asking.join(3 * 60)         # it ends within the host's answers it is waiting for
+    mine, until = "", time.monotonic() + 3 * 60         # the request ends within the host's answers it is waiting for
+    while True:
+        # Never without the number: a release that names no job cancels whatever node the host has, and that may be the
+        # person's. A request that is on its way to the scheduler is let through, and released once it has its number.
+        still_asking = asking.is_alive()
+        if node.job_id:
+            mine = node.job_id
+            node.release("asked by the agent")
+            given_up.set()          # the request looks up from its nap, and finds that it was released
+        if not still_asking or time.monotonic() > until:
+            break
+        asking.join(_LOOK_EVERY_S)
     if mine and not _is_gone(node, mine):
         raise Stopped(f"The release was asked for, and {node.host.name} did not confirm that job {mine} has ended. The node ends "
                       "itself within a few minutes. Look with node_status.")

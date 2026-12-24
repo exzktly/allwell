@@ -228,6 +228,18 @@ def test_the_oldest_ended_jobs_are_forgotten_and_a_running_one_is_not(tmp_path, 
     assert set(jobs.every()) == {"oldest-running", "waits", "ended-2", "ended-4", "ended-5", new}
 
 
+def test_brief_jobs_are_counted_apart_so_that_many_push_no_run_off_the_record(tmp_path, monkeypatch, own_jobs):
+    monkeypatch.setattr(jobs, "KEEP", 1)
+    monkeypatch.setattr(jobs, "KEEP_BRIEF", 2)
+    _record(tmp_path, "run", created=1, result={"state": "done"})
+    for age in (2, 3, 4):
+        folder = _record(tmp_path, f"try-{age}", created=age, result={"state": "done"})
+        (folder / "job.json").write_text(json.dumps(json.loads((folder / "job.json").read_text()) | {"brief": True}))
+    new = jobs.start("quick", {"n": 1}, title="t", writes=None, if_it_stops=".", reads=[tmp_path], brief=True)["job_id"]
+    assert set(jobs.every()) == {"run", "try-3", "try-4", new}
+    assert jobs.read(jobs.jobs_dir() / new / "job.json")["brief"] is True
+
+
 def test_a_long_log_is_answered_with_its_end(tmp_path):
     folder = _record(tmp_path, result={"state": "done"})
     (folder / "log.txt").write_text("\n\n".join(f"line {n} " + "x" * 600 for n in range(400)))

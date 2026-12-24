@@ -15,10 +15,12 @@ from __future__ import annotations
 import base64
 import io
 import math
+from dataclasses import dataclass, replace
 
 from agent.protocol import NanowellTest, Refused, jsonable, need
 
 from . import _agent_data as nd
+from . import _rare_controller as rc
 from . import controller as nwc
 from . import rare_donor_compute as donors
 from . import rare_export_compute as rx
@@ -47,10 +49,13 @@ DIRECTION_IS = {one: f"Only nanowells {one} than the control's cutoff were count
 def rare_responders(ctx, params: NanowellTest) -> dict:
     """The test *params* asks for as ``png``, ``more_png``, ``drawn`` and ``figure_id``, or :class:`Refused`."""
     _need_control(params)
-    plate = nd.read_plate(ctx, params)
-    channel, timepoint = nd.check_metric(plate, params)
-    donor, donor_said = _donor(ctx, params, plate)
-    fig, result = _run(ctx, plate, params, channel, timepoint, donor)
+    tables = nd.Tables()
+    asked = _asked(ctx, params, tables)
+    plate, channel, timepoint, donor_said = asked.plate, asked.channel, asked.timepoint, asked.donor_said
+    # What a result is computed from is known before it is computed, so a setting without effect costs no second test.
+    key = _key(ctx, asked)
+    plate.force.find_idle(lambda settings: _key(ctx, _asked(ctx, replace(params, settings=settings), tables)), key)
+    fig, result = _run(ctx, asked)
     column = metric_column(params.metric, channel)
     _compare(plate, params, timepoint, result, column)
     pictures, shows = _pictures(fig, params.dpi)
@@ -61,7 +66,7 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
         "direction": result.prepared.params.direction, "direction_is": DIRECTION_IS[result.prepared.params.direction],
         "control": result.prepared.params.control,
-        "replicate_unit": "well", "donor": donor_said,
+        "replicate_unit": "well", "donor": donor_said, "values_are": result.page_notes[0],
         "treatments": [_treatment(plate, result, unit, timepoint) for unit in result.units],
         "nanowells_tested": _tested(plate, result),
         "warnings": list(result.warnings), "report": rx.report_lines(result), "pictures": shows,
@@ -102,17 +107,50 @@ def _donor(ctx, params: NanowellTest, plate) -> tuple[str, dict]:
     return choice, {"variable": plan.variable or None, "is": said or "Not split by donor, as asked."}
 
 
-def _run(ctx, plate, params: NanowellTest, channel, timepoint, donor: str):
+@dataclass
+class _Asked:
+    """One test, as the page would be given it."""
+
+    params: NanowellTest
+    plate: object
+    channel: str | None
+    timepoint: str | None
+    donor: str
+    donor_said: dict
+
+
+def _asked(ctx, params: NanowellTest, tables) -> _Asked:
+    plate = nd.read_plate(ctx, params, "statistics", tables)
+    if plate.asked.cohort:
+        # The page takes the box and says in Details that this test does not use it.
+        raise Refused(f"cohort (Fixed cohort) cannot be set on this test: {rc.NOT_APPLIED}")
+    channel, timepoint = nd.check_metric(plate, params)
+    return _Asked(params, plate, channel, timepoint, *_donor(ctx, params, plate))
+
+
+def _on_the_page(ctx, asked: _Asked, fig, store: dict, request):
+    plate, params = asked.plate, asked.params
+    rare = {"store": store, "request": request, "direction": params.direction,
+            "variables": ctx.state.selection.variables, "donor": asked.donor}
+    return nwc.draw_view(fig, "statistics", plate.added, plate.data, axis="wells", control=params.control, stats_test="rare",
+                         rare=rare, **nd.draw_arguments(plate, params, asked.channel, asked.timepoint))[1]
+
+
+def _key(ctx, asked: _Asked):
+    """What the page would know this result by: a digest of every value tested, and the test's parameters."""
+    keys: list = []
+    fig = nd.page_figure(_WIDTH_IN, _PART_IN)
+    _on_the_page(ctx, asked, fig, {}, lambda key, _job: keys.append(key))
+    return keys[0] if keys else nd.said_instead(fig)
+
+
+def _run(ctx, asked: _Asked):
     """The page's figure of the result, as tall as it asks to be, and the result."""
     store: dict = {}
-    rare = {"store": store, "request": lambda key, job: store.setdefault(key, job()), "direction": params.direction,
-            "variables": ctx.state.selection.variables, "donor": donor}
     fig = nd.page_figure(_WIDTH_IN, _PART_IN)
 
     def draw():
-        return nwc.draw_view(fig, "statistics", plate.added, plate.data, axis="wells", control=params.control,
-                             stats_test="rare", rare=rare,
-                             **nd.draw_arguments(plate, params, channel, timepoint))[1]
+        return _on_the_page(ctx, asked, fig, store, lambda key, job: store.setdefault(key, job()))
 
     draw()                      # computes into the store
     result = draw()
@@ -156,6 +194,11 @@ def _rows_at(plate, timepoint):
 def _values(plate, timepoint, column: str) -> dict:
     """Per well: the kept nanowells' values of the metric at *timepoint*, in order of size."""
     rows = _rows_at(plate, timepoint)
+    if timepoint is not None:
+        how = nd.averaging(plate)
+        averaged = rc.windowed(plate.kept, plate.wells, column, moving=how["moving"], baseline_moving=how["baseline_moving"],
+                               moving_centred=how["moving_centred"])[0]
+        rows = averaged[averaged["timepoint"] == timepoint]
     rows = rows[rows[column].notna()]
     return {str(w): sorted(map(float, mine[column])) for w, mine in rows.groupby("well")}
 

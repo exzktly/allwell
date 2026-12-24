@@ -93,8 +93,8 @@ def test_the_hello_says_what_the_worker_answers(tmp_path):
     ("knows-less", "it is All-Well 1.0.0, which is older than this server: it does not know draw_plot.groups.wells, "
                    "start_run. Install the newest All-Well, or use the server that came with 1.0.0."),
     ("says-no-params", "it is All-Well 0.9.0, which is older than this server: it does not know compare_groups, "
-                       "compare_groups.channel, compare_groups.groups, compare_groups.groups.name, "
-                       "compare_groups.groups.wells and more. Install"),
+                       "compare_groups.cells, compare_groups.cells.fields, compare_groups.cells.gates_to_be_on, "
+                       "compare_groups.cells.gates_to_count and more. Install"),
     ("no-hello", "it did not say hello first"),
 ])
 def test_a_worker_that_does_not_greet_is_ended_and_reported(tmp_path, how, said):
@@ -205,8 +205,8 @@ def test_a_request_past_its_limit_ends_the_worker(tmp_path):
 
 
 def test_opening_has_the_longest_limit_but_for_reading_a_plate_of_czi_files():
-    """Those two read every source file's directory, and keep nothing of it when they are stopped short."""
-    reads_every_file = {"plan_conversion", "start_conversion"}
+    """Those, and a recipe that has one as a step, read every source file's directory, and keep nothing of it when they are stopped short."""
+    reads_every_file = {"plan_conversion", "start_conversion", "plan_recipe", "start_recipe"}
     rest = {m: s for m, s in LIMITS_S.items() if m not in reads_every_file}
     assert LIMITS_S["open_dataset"] == max([DEFAULT_LIMIT_S, *rest.values()])
     assert all(LIMITS_S[m] >= 3600 for m in reads_every_file)

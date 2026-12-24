@@ -270,8 +270,8 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
 def absent_wells(ctx, rec) -> list[str]:
     """Wells *rec* was drawn with that the open dataset does not have, sorted.
 
-    Read from the three places a record names wells — the selected wells, the
-    soloed wells and the replicate sets. A plot copied from another plate is
+    Read from the places a record names wells — the selected wells, the
+    soloed wells, the replicate sets and a Heat Map's grid. A plot copied from another plate is
     the usual source (``copied_from``), but a well deleted from this plate's
     own folder since the plot was saved is the same fact. The restore draws
     from the wells that are here and drops the rest without a word, so the
@@ -284,6 +284,9 @@ def absent_wells(ctx, rec) -> list[str]:
     for sel in params.get("selections") or []:
         if isinstance(sel, dict):
             named.update(str(w) for w in (sel.get("wells") or []) if w)
+    grid = ((params.get("tabs") or {}).get(rec.tab) or {}).get("layout")
+    for square in (grid.get("cells") or []) if isinstance(grid, dict) else []:
+        named.update(str(w) for w in (square.get("wells") or []) if w)
     loaded = set(getattr(ctx.state.dataset, "well_paths", {}) or {})
     return sorted(named - loaded)
 

@@ -36,8 +36,9 @@ import math
 
 from review.core.plot_annotations import LABEL_SPAN_HEADROOM, annotate_point
 from review.core.plot_style import style_legend
+from review.domain.time_rescale import OFF
 from ui import theme
-from util.timepoint import label as timepoint_label
+from review.features.scatter._hours import hours
 
 #: Marks the per-cell view's "the overlay draws nothing here" note, so a later
 #: pass — or a test — can find it among the panel's other texts.
@@ -172,7 +173,7 @@ def note_sampled(scatter_data, ax) -> None:
     setattr(note, SAMPLED_NOTE_TAG, True)
 
 
-def draw_scatter_agg_legends(ax_agg, scatter_data, marker_fg) -> None:
+def draw_scatter_agg_legends(ax_agg, scatter_data, marker_fg, rescale=OFF) -> None:
     """Build the aggregate scatter's two compact legends from proxy handles.
 
     The aggregate encodes **well/group identity as marker shape** and
@@ -223,7 +224,7 @@ def draw_scatter_agg_legends(ax_agg, scatter_data, marker_fg) -> None:
     if len(tps) > 1:
         _add(
             [Line2D([], [], linestyle='none', marker='o', markersize=8,
-                    color=color, label=timepoint_label(tp))
+                    color=color, label=hours(tp, rescale))
              for tp, color in sorted(tps.items())],
             'lower right', "Timepoint",
         )

@@ -30,7 +30,6 @@ MAX_CHOICES = 60
 #: Where a value came from.
 REQUEST, DATASET, APP = "the request", "the dataset", "the app"
 #: What a listing by names alone says of the rest.
-ASK_BY_GROUP = "Ask again with one of these groups for its settings' values, choices, ranges and help."
 _PLAIN = (str, int, float, bool)
 
 
@@ -91,14 +90,17 @@ class Setting:
             return [token for token, _label in held]
         if spec.kind == k.TEXT:
             return spec.to_text(held) if spec.to_text is not None else str(held if held is not None else "")
+        if spec.kind == k.RANGE and self._bounds():
+            return None if held is None else list(held)
+        if spec.kind == k.RANGE:
+            return [float(end) for end in held] if all(map(_finite, held)) else []
         if spec.kind == k.NUMBER and not self.spec.decimals_for(self.store):
             return int(held) if _finite(held) else None
-        if spec.kind == k.RANGE:
-            return None if held is None else list(held)
         return (float(held) if _finite(held) else None) if spec.kind == k.NUMBER else held
 
-    def _bounds(self) -> tuple[int, int]:
-        return self.source.bounds(self.spec) or (self.spec.minimum_for(self.store), self.spec.maximum)
+    def _bounds(self) -> tuple[int, int] | None:
+        """The first and the last there are of what a range counts; ``None`` for a range of measured values."""
+        return self.source.bounds(self.spec)
 
     def reads(self, said: Any) -> dict:
         """``{"reads": the label}`` for a choice whose value is not the words the app shows for it."""
@@ -144,14 +146,7 @@ class Setting:
         if spec.kind == k.NUMBER:
             return self._number(given)
         if spec.kind == k.RANGE:
-            low, high = self._bounds()
-            if isinstance(given, list):         # a client may write a whole number as 2.0
-                given = [int(v) if isinstance(v, float) and v.is_integer() else v for v in given]
-            if not (isinstance(given, list) and len(given) == 2 and all(type(v) is int for v in given)):
-                raise self._takes("the first and the last, as two whole numbers", given)
-            if not low <= given[0] <= given[1] <= high:
-                raise Refused(f"{self.name} must run from a first to a last between {low} and {high}, not {given!r}.")
-            return tuple(given)
+            return self._whole_range(given) if self._bounds() else self._open_range(given)
         if spec.kind == k.TEXT:
             if isinstance(given, bool) or not isinstance(given, (str, int, float)):
                 raise self._takes("text", given)
@@ -164,6 +159,25 @@ class Setting:
                 raise Refused(f"{self.name} cannot be {given!r}: All-Well reads nothing from it.")
             return value
         raise NotImplementedError(f"{self.name}: a {spec.kind} has no form an agent can give")
+
+    def _whole_range(self, given: Any) -> tuple[int, int]:
+        """The first and the last of what is counted, such as planes."""
+        low, high = self._bounds()
+        if isinstance(given, list):         # a client may write a whole number as 2.0
+            given = [int(v) if isinstance(v, float) and v.is_integer() else v for v in given]
+        if not (isinstance(given, list) and len(given) == 2 and all(type(v) is int for v in given)):
+            raise self._takes("the first and the last, as two whole numbers", given)
+        if not low <= given[0] <= given[1] <= high:
+            raise Refused(f"{self.name} must run from a first to a last between {low} and {high}, not {given!r}.")
+        return tuple(given)
+
+    def _open_range(self, given: Any) -> tuple:
+        if given == []:
+            return None, None
+        if not (isinstance(given, list) and len(given) == 2 and all(_finite(v) and not isinstance(v, bool) for v in given)
+                and given[0] < given[1]):
+            raise self._takes("two rising numbers, [low, high], or [] for automatic", given)
+        return tuple(map(float, given))
 
     def _takes(self, what: str, given: Any) -> Refused:
         return Refused(f"{self.name} takes {what}, not {given!r}.")
@@ -229,7 +243,7 @@ class Setting:
         if self.spec.kind == k.MULTI:
             return {_key(v) for v in held or ()} == {_key(v) for v in value}
         if self.spec.kind == k.RANGE:
-            return tuple(held or self._bounds()) == value
+            return self.said(held or self._bounds()) == self.said(value)
         if self.spec.kind == k.TEXT and not _is_order(held):
             return _same_text(self.said(held), self.said(value))
         return _is_same(held, value)
@@ -250,7 +264,8 @@ class Setting:
         if spec.kind == k.NUMBER:
             out |= {"minimum": spec.minimum_for(store), "maximum": spec.maximum, "decimals": spec.decimals_for(store)}
         if spec.kind == k.RANGE:
-            out["minimum"], out["maximum"] = self._bounds()
+            if bounds := self._bounds():
+                out["minimum"], out["maximum"] = bounds
         if len(panels := self.panels()) > 1:
             out["panels"] = panels
         if why := self.why_not():
@@ -340,8 +355,8 @@ class Settings:
     fields: Mapping[str, str] = field(default_factory=dict)
     #: ``{spec id: why an agent does not set it}``.
     withheld: Mapping[str, str] = field(default_factory=dict)
-    #: What a setting is refused on.
-    subject: str = "this figure"
+    #: What a setting that has no use now is refused for.
+    where: str = "on this figure"
 
     def every(self) -> dict[str, Setting]:
         """Every control of the page that holds a value, offered or not, in the page's order."""
@@ -379,6 +394,14 @@ class Settings:
         if hit is None:
             raise _unknown(f"group of {self.page} settings", group, names)
         return [s.described(defaults.get(n)) for n, s in offered.items() if s.group == hit]
+
+    def listed(self, group: str | None, defaults: Mapping[str, Any]) -> dict:
+        """The names of every group, or with *group* everything about the settings of that one."""
+        if group is not None:
+            return {"settings": self.in_group(group, defaults)}
+        every = self.every()
+        return {"groups": self.groups(), "set_by_a_field": {n: said for n, said in self.fields.items() if n in every},
+                "note": "Ask again with one of these groups for its settings' values, choices, ranges and help."}
 
     # ── applying ───────────────────────────────────────────────────────────
 
@@ -427,7 +450,7 @@ class Settings:
         for name, asked in given.items():
             setting = offered[name]
             if why := setting.why_not():
-                raise Refused(f"{name} ({setting.label()}) cannot be set on {self.subject}: {why}")
+                raise Refused(f"{name} ({setting.label()}) cannot be set {self.where}: {why}")
             for panel, value in _parts(setting, asked):
                 if not _on(setting, panel, lambda s=setting, v=value: s.holds(v)):
                     reads = _on(setting, panel, setting.said)

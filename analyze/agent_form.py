@@ -326,4 +326,4 @@ def settings_of(form: WindowlessForm, *, whole: bool = False) -> Settings:
         yield Source(lambda: [*rows, *_specs()], store, no_use=form.unused, refuses=form.refuses,
                      bounds=lambda _spec: z_stack_controls.z_bounds(store))
 
-    return Settings("the Analyze form", sources, {} if whole else FIELDS, WITHHELD, subject="this run")
+    return Settings("the Analyze form", sources, {} if whole else FIELDS, WITHHELD, where="on this run")

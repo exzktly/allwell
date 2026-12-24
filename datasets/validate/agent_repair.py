@@ -19,9 +19,9 @@ from agent import open_windows, plans
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import PlanRepair, Refused
 from agent.unfinished import refuse_unfinished_copy
-from datasets.core.agent_change import Change, files_of, listed, paths_of
+from datasets.core.agent_change import Change, files_of, listed
 from datasets.validate.agent_validate import told
-from datasets.validate.apply import apply_repairs, staging_files
+from datasets.validate.apply import apply_repairs
 from datasets.validate.nanowell_relabel import BACKUP_DIRNAME
 from datasets.validate.record import write_record
 from datasets.validate.validate_compute import DatasetReport, ValidateError, build_report
@@ -70,11 +70,12 @@ class Repair(Change):
         refuse_unfinished_copy(self.dataset)
         self.report = self._scan()
         self.repairs = _repairs(self.report)
-        raw, results = staging_files(paths_of(self.dataset))
-        self.left_alone = [p.name for p in raw]
-        if self.repairs and results:
-            self.repairs.append(_repair("leftover_files", [f"out/{p.name}" for p in results], (
-                f"Removes {len(results)} unfinished file(s) that a killed process left in out: {listed(p.name for p in results)}.")))
+        results = [name for name in self.report.leftover_files if name.startswith("out/")]
+        self.left_alone = [name.partition("/")[2] for name in self.report.leftover_files if name not in results]
+        if results:
+            self.repairs.append(_repair("leftover_files", results, (
+                f"Removes {len(results)} unfinished file(s) that a killed process left in out: "
+                f"{listed(name.partition('/')[2] for name in results)}.")))
 
     def _scan(self) -> DatasetReport:
         try:

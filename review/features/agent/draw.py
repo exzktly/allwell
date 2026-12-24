@@ -23,11 +23,14 @@ from domain.selections_format import make_selection
 from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
 from review.core.timepoint_sync import plottable_timepoints
+from review.domain.column_histogram import counts_drawn
+from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.time_rescale import figure_timepoints_label, rescale_for, stated, why_not_a_filename_hour
 from util.timepoint import hours_label
 
-from ._cutoffs import leave_out_starting_cutoffs
+from ._cell_rules import for_this_request
+from ._cutoffs import leave_out_starting_cutoffs, with_given_cutoffs
 from ._draw_filters import in_force
 from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral
@@ -37,6 +40,7 @@ from ._settings import InForce
 from ._settings_pages import Page, page_for
 from .state import DrawnFigure
 
+_keep_the_grid = lazy("review.features.saved_plots.collect", "keep_the_grid")
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
 _store, _record = lazy_names("review.features.saved_plots.state", "get_store", "SavedPlot")
 _numeric_variables = lazy("review.features.response.controller", "numeric_variables")
@@ -95,10 +99,11 @@ def drawing(ctx, params: DrawPlot) -> Iterator[Drawing]:
         channels=list(ctx.state.channel.fluor_channels), wells=sorted(ctx.state.dataset.well_paths or {}),
         timepoints=plottable_timepoints(ctx), variables=sorted(variables),
         known_hour=lambda h: why_not_a_filename_hour(h, plottable_timepoints(ctx), rescale_for(ctx.state.plot))))
-    with held_view(ctx, params.kind):
+    # The rules go on first and come off last, so the held view is of a dataset that has them.
+    with for_this_request(ctx, params.cells, [c for c in (params.channel, params.channel_y) if c]), held_view(ctx, params.kind):
         groups = [] if spec.no_groups else _groups(ctx, params)
         plan = _Plan(params, timepoints, groups, variables.get(params.variable, ""))
-        block = _saved_gates(ctx)
+        block = with_given_cutoffs(ctx, _saved_gates(ctx))
         taken_off = make_neutral(ctx)
         _describe(ctx, plan)
         record = _made_up_record(ctx, plan, block)
@@ -114,6 +119,7 @@ def draw_plot(ctx, params: DrawPlot) -> dict:
             force = InForce.on(d.page, params.settings)
             record, saved = force.draw(d.plain.png, d.record_as_set, d.render)
         shown = READERS[params.kind](ctx)
+        _need_the_cutoff_of(params, shown)
         _compare(d.plan, shown, params.settings)
         _refuse_empty(ctx, params.kind, shown)
         png = _picture(ctx, params)
@@ -226,19 +232,17 @@ def _made_up_record(ctx, plan: _Plan, block: dict, page: Page | None = None):
     """A saved plot of the request: as its named fields alone ask, or with *page* as the page's settings now are."""
     from review.persistence import view_state
 
-    kind, plot = plan.params.kind, ctx.state.plot
+    kind = plan.params.kind
     snap = copy.deepcopy(view_state.snapshot(ctx))
     snap.update(active_channel=plan.params.channel,
                 active_metric=METRIC if page is None else ctx.state.channel.active_metric, active_centre_tab=kind,
                 active_solo_wells=[], selections=copy.deepcopy(ctx.state.selection.selections),
                 # Not in a view's snapshot, and read by every plot.
-                observations="cells", pool_replicates=page is None or bool(plot.bar_pool_replicates),
-                err_kind=str(plot.bar_err_kind or "sem"))
+                observations="cells", pool_replicates=page is None or bool(ctx.state.plot.bar_pool_replicates))
     if KINDS[kind].one_timepoint:
         snap["focus_timepoint"] = plan.timepoints[0]
     snap["tabs"] = {kind: _tab_block(plan, snap["tabs"].get(kind) or {}, as_set=page is not None)}
-    if kind == "Heat Map":
-        snap["tabs"][kind]["aggregation"] = ctx.state.heatmap.aggregation       # not in the page's own block either
+    _keep_the_grid(ctx, snap, kind)
     # The gates are the dataset's, and the figure leaves the app's starting ON cutoff out; its record has to say so.
     return _record(id=RECORD_ID, created_at="", tab=kind, title="", png_filename="", params=snap,
                    thresholds={**block, "starting_cutoffs": False}, panel_only=False)
@@ -287,6 +291,23 @@ def _compare(plan: _Plan, shown: Shown, settings: dict | None = None) -> None:
     tps = shown.timepoints
     if len(tps) != len(plan.timepoints) or not all(map(tp_close, tps, plan.timepoints)):
         raise Refused(f"The app drew other timepoints: asked for {_hours(plan.timepoints)}, drew {_hours(tps)}.")
+
+
+def _need_the_cutoff_of(params: DrawPlot, shown: Shown) -> None:
+    """Refuse an ON cutoff of intensity on a figure of spot counts, and the other way round: neither says anything there. Nor is
+    a cutoff given twice."""
+    if params.cells is None:
+        return
+    cut = [name for name in ("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d") if getattr(params.cells, name)]
+    if cut and "plotting_on_cutoff" in params.settings:
+        raise Refused(f"plotting_on_cutoff in settings and {cut[0]} in cells both give the ON cutoff. Give one of them.")
+    if params.kind == "Scatter Plot":
+        return
+    counted = {bank.metric_key: name for name, bank in (("spot_cutoffs", COUNT_BANK), ("spot_cutoffs_3d", SPOTS3D_BANK))}
+    use = counted.get(shown.metric, "on_cutoffs")
+    for name in ("on_cutoffs", *counted.values()):
+        if name != use and getattr(params.cells, name):
+            raise Refused(f"{name} changes nothing on a figure of {shown.metric}: whether a cell is ON is decided by {use} there.")
 
 
 def _hours(tps: list[float]) -> str:
@@ -346,21 +367,21 @@ def _picture(ctx, params: DrawPlot) -> bytes:
     return buf.getvalue()
 
 
-def _time_correction(ctx, kind: str, timepoints: list[float]) -> dict | None:
+def _time_correction(ctx, timepoints: list[float]) -> dict | None:
     """The correction in force on the figure, both hours of each timepoint, and which of them the figure prints."""
     rescale = rescale_for(ctx.state.plot)
     said = stated(timepoints, rescale)
     if said is None:
         return None
     return {**said, "words_for_a_person": figure_timepoints_label(timepoints, rescale),
-            "figure_prints": "timepoint_h" if kind == "Scatter Plot" else "corrected_h"}
+            "figure_prints": "corrected_h"}
 
 
 def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> dict:
     rows = shown.values
     drawn = {
         "kind": kind, "channel": shown.channel, "metric": shown.metric, "observation": "cell", "nanowell_subset": None,
-        "timepoints_h": shown.timepoints, "time_correction": _time_correction(ctx, kind, shown.timepoints),
+        "timepoints_h": shown.timepoints, "time_correction": _time_correction(ctx, shown.timepoints),
         "groups": None if shown.groups is None else [{"name": n, "wells": w} for n, w in shown.groups],
         "replicate_unit": shown.replicate_unit,
         "spread": shown.spread, "normalization": shown.normalization, "saved_view_settings_not_applied": taken_off,
@@ -372,4 +393,33 @@ def _drawn(ctx, kind: str, shown: Shown, block: dict, taken_off: list[str]) -> d
         drawn["cells_counted_y"] = in_force(ctx, block, shown.channel_y)
     if shown.variable is not None:
         drawn["variable"] = shown.variable
+    if histograms := _histograms(_card(ctx, kind), shown):
+        drawn["histograms"] = histograms
     return {**drawn, **shown.extra}
+
+
+#: More counts than this are not sent: a figure of five thousand bins has them in its picture only.
+MAX_COUNTS = 2000
+
+
+def _histograms(card, shown: Shown) -> list[dict]:
+    """The bars of a figure's histograms as numbers: for each panel's set of bins, how many cells each group has in each. A renderer
+    of one timepoint does not say it with its bars, and it is the figure's own. A group with no bars is named: it has too few cells."""
+    found = counts_drawn(card.figure) if card is not None else []
+    if sum(len(h["counts"]) for h in found) > MAX_COUNTS:
+        return [{"not_listed": f"The figure has {sum(len(h['counts']) for h in found)} bars; ask for fewer bins to get their counts."}]
+    out: list[dict] = []
+    for h in found:
+        if h["timepoint"] is None:
+            h = {**h, "timepoint": shown.timepoints[0]}
+        # The same bins on two panels are two sets when their timepoints differ.
+        same = next((o for o in out if (o["timepoint_h"], o["bin_edges"]) == (h["timepoint"], h["edges"])), None)
+        if same is None:
+            out.append(same := {"timepoint_h": h["timepoint"], "bin_edges": h["edges"], "cells_in_bin": {}})
+        same["cells_in_bin"][h["group"]] = h["counts"]
+        if h["sampled"]:
+            same["counted_in_a_sample"] = True
+    for o in out:
+        if without := [name for name, _wells in shown.groups or () if name not in o["cells_in_bin"]]:
+            o["no_bars_for"] = without
+    return out

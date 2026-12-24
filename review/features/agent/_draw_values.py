@@ -112,13 +112,23 @@ class _Replicates:
         """How many replicates the mean and its spread are over."""
         return sum(1 for r in self.at(wells, tp) if math.isfinite(r.mean))
 
+    def on(self, wells, tp: float) -> dict:
+        """How many of all these wells' cells are ON, and that as a share: whole counts, where ``fraction_on`` and
+        ``cells_on`` are means over the replicates. By well whatever the replicate unit: a cell is counted once."""
+        if not self.has_cut:
+            return {"n_cells_on": None, "share_of_cells_on": None}
+        reps = group_replicate_stats(self.ctx, wells, tp, use_fov=False, val_col=self.col, threshold=self.cutoff,
+                                     fluor_gates=self.gates)
+        cells, on = sum(r.n_total for r in reps), sum(r.n_above for r in reps)
+        return {"n_cells_on": int(on), "share_of_cells_on": on / cells if cells else None}
+
     def row(self, group: str, wells, tp: float, item) -> dict:
         """One value row; *item* is what the renderer drew there, or ``None`` when it drew nothing."""
         reps = self.at(wells, tp)
         n = sum(1 for r in reps if math.isfinite(r.mean))
         row = {"group": group, "timepoint_h": tp, "n": n, "n_cells": sum(r.n_total for r in reps),
                "value": None, "spread": None, "fraction_on": None, "fraction_on_spread": None,
-               "cells_on": None, "cells_on_spread": None}
+               "cells_on": None, "cells_on_spread": None, **self.on(wells, tp)}
         if item is None:
             return row
         if item.has_mean:
@@ -176,14 +186,15 @@ def distribution(ctx) -> Shown:
     try:
         # The figure leaves a group with no cells out, so rows are matched by the label it draws.
         labels = [label for label, _color, _vals in groups]
-        members, rows = _members(ctx), []
+        members, rows, reps = _members(ctx), [], _Replicates(ctx, "Distribution")
         if not (pooled := _dist_pooled(ctx)):
             members = [(w, [w]) for w in dict.fromkeys(w for _name, wells in members for w in wells)]
-        for name, _wells in members:
+        for name, wells in members:
             label = _dist_label(ctx, name)
             i = labels.index(label) if label in labels else None
             rows.append({"group": name, "timepoint_h": tp,
-                         **_spread_of_cells(groups[i][2] if i is not None else (), exact[i] if exact and i is not None else None)})
+                         **_spread_of_cells(groups[i][2] if i is not None else (), exact[i] if exact and i is not None else None),
+                         **reps.on(wells, tp)})
     finally:
         if pool is not None:
             pool.close()

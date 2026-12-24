@@ -356,10 +356,13 @@ def test_a_check_that_was_turned_off_is_no_finding_of_whole_wells(plate):
 
 def test_a_job_that_writes_there_now_is_named(plate, monkeypatch):
     plate.check()
-    monkeypatch.setattr(jobs, "_all", lambda: ["job-1"])
+    monkeypatch.setattr(jobs, "every", lambda: ["job-1"])
     monkeypatch.setattr(jobs, "read", lambda _path: {"writes": str(plate.out)})
     monkeypatch.setattr(jobs, "state", lambda _job: "running")
     assert _ask(plate.root)["latest_run"]["going_on_now"] == "job-1"
+    monkeypatch.setattr(jobs, "state", lambda _job: "waiting")
+    assert _ask(plate.root)["latest_run"]["going_on_now"] is None, "one that waits for its turn writes nothing yet"
+    assert jobs.writing_in(plate.root) == "job-1"
 
 
 # ── the folder ──────────────────────────────────────────────────────────────

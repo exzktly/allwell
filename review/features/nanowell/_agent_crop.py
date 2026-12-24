@@ -12,19 +12,21 @@ what lies beyond the edge of the image left blank, so that a nanowell is in the 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from agent.protocol import NanowellImage, Refused, jsonable, need
 from review.core.frame_render import lut_to_u8
 from review.core.lazy import lazy_names
+from review.domain.size_classes import SizeClassRule, classify_rows
 from review.domain.z_view import is_look_only
 from startup.app_fonts import fonts_dir
 from ui import theme
 from util.timepoint import hours_label
 
 from . import _agent_data as nd
+from . import _agent_look as look
 from . import cell_gate_compute as cg
 from . import controller as nwc
 from ._array_key import state_word
@@ -34,7 +36,7 @@ from .distribution_compute import match_channel
 from .identity_focus_compute import address_text
 from .image_compute import CROP_PAD, Crop, crops_for_sites
 from .renderer import crop_scale, site_name
-from .series_compute import site_series
+from .series_compute import crop_metric_lines, site_series
 from .views_compute import lattice_kind
 
 _compose, _fit_gray, _fitted, _png_base64 = lazy_names("review.features.agent._field_picture", "compose", "fit_gray", "fitted",
@@ -47,8 +49,7 @@ MAX_NANOWELLS, MAX_PANELS, PANEL_PX_RANGE = 8, 48, (120, 600)
 #: In pixels of the finished picture, which no widget holds: the widest it may be before a nanowell's timepoints go on in
 #: the next row, the space around a panel, and the size of its text.
 _WIDEST, _GAP, _TEXT_SIZE = 1500, 8, 13
-_CAPTION = 2 * (_TEXT_SIZE + 4)
-PHASE = "phase"
+PHASE = look.PHASE
 
 SEAM = ("No single tile holds the whole nanowell with room around it: it lies at the edge of a tile or where tiles overlap, so "
         "the count was made on the tiles joined together or close to an edge. The picture is from the one tile that holds most "
@@ -66,40 +67,60 @@ class _Panel:
     #: For each cell of the crop, whether it is left out of the count, and how many are for each reason.
     hidden: np.ndarray
     excluded_by: dict[str, int]
+    #: ``""`` for the phase image.
+    channel: str = ""
+    #: For each cell of the crop its size class's place in the rule, -1 for neither; ``None`` when not asked for.
+    classes: np.ndarray | None = None
+    #: Its other measurements as written under it, when asked for.
+    values: list[str] = field(default_factory=list)
 
 
 def nanowell_image(ctx, params: NanowellImage) -> dict:
     """The picture *params* asks for as ``png`` (base64) and what is in it as ``drawn``, or :class:`Refused`."""
     nd.need_nanowell_run(ctx, "field_image")
     sites = _sites(ctx, params)
-    plate = nd.judged(ctx, params, {"asked": list(dict.fromkeys(well for well, _q, _r in sites))})
-    channel = _channel(plate.data, params.channel)
+    plate = nd.judged(ctx, params, {"asked": list(dict.fromkeys(well for well, _q, _r in sites))}, "crops")
+    channels = _channels(plate.data, params)
+    classes = _size_classes(plate, params)
     rows = {site: _rows(plate, site) for site in sites}
     times = _times(plate, params, rows)
-    if (n := sum(map(len, times.values()))) > MAX_PANELS:
+    if (n := len(channels) * sum(map(len, times.values()))) > MAX_PANELS:
         raise Refused(f"That is {n} panels and a picture holds {MAX_PANELS}. Name fewer nanowells, or timepoints_h.")
+    if params.columns is not None and not 1 <= params.columns <= MAX_PANELS:
+        raise Refused(f"columns must be from 1 to {MAX_PANELS}, not {params.columns}.")
+    st = plate.asked
+    st.metrics = plate.metrics
+    st.z_view = look.plane_view(plate.data, params, sites[0][0], times[sites[0]][0], channels[0])
     # Each timepoint is read on its own rows, so a nanowell is never shown at another's.
-    crops = crops_for_sites(plate.data, plate.metrics, sites, channel=channel, timepoints={tp for of in times.values() for tp in of})
-    panels = [_panel(plate, site, tp, rows[site], crops[site]) for site in sites for tp in times[site]]
-    _need_pictures(plate, panels, params, channel)
-    scale = _scale(panels, params)
-    rgb, placed = _drawn(ctx, plate, panels, scale, params)
-    st = ctx.state.feature_slice("nanowell")
-    saved = st.display_ranges.get(channel.lower() or (plate.data.phase_token or PHASE).lower())
+    crops = {channel: crops_for_sites(plate.data, plate.metrics, sites, channel=channel, view=st.z_view,
+                                      timepoints={tp for of in times.values() for tp in of}) for channel in channels}
+    panels = [_panel(plate, site, tp, rows[site], crops[channel][site], channel, classes)
+              for site in sites for channel in channels for tp in times[site]]
+    if params.values:
+        for p in panels:
+            p.values = _values(plate, p)
+    scales = {}
+    for channel in channels:
+        mine = [p for p in panels if p.channel == channel]
+        _need_pictures(plate, mine, params, channel)
+        scales[channel] = _scale(ctx, plate, mine, params, channel)
+    rgb, placed = _drawn(ctx, plate, panels, {channel: scale for channel, (scale, _is) in scales.items()}, params)
+    windows = [{"image_of": channel or PHASE, "low": scale.lo, "high": scale.hi, "is": _window_said(scale, said)}
+               for channel, (scale, said) in scales.items()]
     drawn = {
-        "image_of": channel or PHASE,
+        "image_of": channels[0] or PHASE if len(channels) == 1 else [channel or PHASE for channel in channels],
         "time_correction": nd.time_correction(plate),
         "nanowells": [_nanowell(plate, site, rows[site], [(p, at) for p, at in placed if p.site == site]) for site in sites],
-        "window": {"low": scale.lo, "high": scale.hi, "is": _window_said(scale, params)},
-        "marks": _marks_said(ctx, panels) if params.marks else None,
+        "window": {k: v for k, v in windows[0].items() if k != "image_of"} if len(windows) == 1 else windows,
+        "marks": _marks_said(ctx, panels, classes) if params.marks else None,
         "picture": {"size_px": [rgb.shape[1], rgb.shape[0]], "panels": len(panels),
                     "is": "A panel is a square of the image around the nanowell's middle, captioned with its address, timepoint "
                           "and cell count. Blank beside a panel is margin, except on the sides cut_off_at names: there the image ends."},
-        "z": nwc.z_sentence(plate.data, channel) or None,
+        "z": " ".join(dict.fromkeys(filter(None, (nwc.crop_z_sentence(st, c, crops[c]) for c in channels)))) or None,
         "rules": nd.rules_said(plate), "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
         "saved_page_settings_not_applied": [text for on, text in (
-            (saved is not None and tuple(saved) != (scale.lo, scale.hi), f"Display range: {saved[0]:g} to {saved[1]:g}" if saved else ""),
-            (is_look_only(st.z_view), "The plane or projection chosen on the page's Z bar")) if on],
+            (is_look_only(ctx.state.feature_slice("nanowell").z_view), "The plane or projection chosen on the page's Z bar"),) if on]
+        + [text for channel, (scale, _is) in scales.items() for text in look.saved_not_used(ctx, plate.data, channel, (scale.lo, scale.hi))],
         "notes": _notices(ctx.state.dataset),
     }
     return jsonable({"png": _png_base64(rgb), "drawn": drawn})
@@ -122,14 +143,27 @@ def _sites(ctx, params: NanowellImage) -> list[tuple[str, int, int]]:
     return sites
 
 
-def _channel(data, asked: str) -> str:
-    """The channel as ``crops_for_sites`` takes it: ``""`` for the phase image."""
-    if asked.strip().lower() in {PHASE, (data.phase_token or PHASE).lower()}:
-        return ""
-    found = match_channel(asked, data.image_channels)
-    if not found:
-        need(asked, [PHASE, *data.image_channels], "image channel")
-    return found
+def _channels(data, params: NanowellImage) -> list[str]:
+    """The image channels as ``crops_for_sites`` takes them, the first first."""
+    channels = [look.image_channel(data, asked) for asked in (params.channel, *params.more_channels)]
+    if twice := [c or PHASE for c in dict.fromkeys(channels) if channels.count(c) > 1]:
+        raise Refused(f"An image channel is named more than once: {', '.join(twice)}.")
+    if len(channels) > 1 and (params.window_low, params.window_high) != (None, None):
+        raise Refused("window_low and window_high are of one image channel, and this picture has several, each with its own. "
+                      "Ask for one channel at a time, or use saved_window.")
+    return channels
+
+
+def _size_classes(plate, params: NanowellImage) -> SizeClassRule | None:
+    """The dataset's size-class rule when its cells are to be drawn by it, or ``None``."""
+    if not params.size_classes:
+        return None
+    if not params.marks:
+        raise Refused("size_classes colors the cells' marks, and marks is off.")
+    if not isinstance(plate.sizes, SizeClassRule) or not plate.sizes.active():
+        raise Refused("No size classes are set on this dataset, so cells cannot be drawn by them. They are set on the app's Cell "
+                      "Gating page.")
+    return plate.sizes
 
 
 def _rows(plate, site):
@@ -170,7 +204,7 @@ def _time(data, timepoint: str) -> str:
 
 
 # ── the panels ───────────────────────────────────────────────────────────────
-def _panel(plate, site, timepoint: str, rows, crops: dict) -> _Panel:
+def _panel(plate, site, timepoint: str, rows, crops: dict, channel: str, rule) -> _Panel:
     crop = crops.get(timepoint) or Crop(None, "", "It has no row at this timepoint.")
     here = plate.metrics[(plate.metrics["well"] == site[0]) & (plate.metrics["timepoint"] == timepoint)]
     hidden, gated, in_fields = cg.hidden_cells(crop.cell_rows, plate.gate, site[0], timepoint, field_sites(here))
@@ -178,7 +212,12 @@ def _panel(plate, site, timepoint: str, rows, crops: dict) -> _Panel:
     by = {"the dataset's cell gates and filters": gated, "a field left out whole": in_fields}
     if len(hidden) and not _known(row["n"]):       # a nanowell with no count here has no counted cell
         by, hidden = {f"the nanowell's state here: {state_word(str(row['state']))}": len(hidden)}, np.ones(len(hidden), dtype=bool)
-    return _Panel(site, timepoint, row, crop, hidden, {why: n for why, n in by.items() if n})
+    classes = None
+    if rule is not None and crop.cell_rows is not None and len(crop.cell_rows):
+        classes = classify_rows(crop.cell_rows, rule)
+        if classes is None:
+            raise Refused("The size classes of this dataset are in another unit than its cells' areas, so no cell has a class.")
+    return _Panel(site, timepoint, row, crop, hidden, {why: n for why, n in by.items() if n}, channel, classes)
 
 
 def _why_none(panel: _Panel) -> str:
@@ -203,18 +242,18 @@ def _need_pictures(plate, panels: list[_Panel], params: NanowellImage, channel: 
         raise Refused(f"There is no {channel or PHASE} picture of {' '.join(said)}{more}")
 
 
-def _scale(panels: list[_Panel], params: NanowellImage):
-    """One brightness window over every panel, so that they compare (``renderer.crop_scale``, the page's rule)."""
+def _scale(ctx, plate, panels: list[_Panel], params: NanowellImage, channel: str) -> tuple:
+    """``(one brightness window over every panel of *channel*, so that they compare; what it is)``."""
     crops = [p.crop for p in panels]
-    scale = crop_scale(crops)
-    if params.window_low is None and params.window_high is None:
-        return scale
-    low = scale.lo if params.window_low is None else float(params.window_low)
-    high = scale.hi if params.window_high is None else float(params.window_high)
-    if not high > low:
-        raise Refused(f"The brightness window must rise, and {low:g} to {high:g} does not. The window over these images would "
-                      f"be {scale.lo:g} to {scale.hi:g}.")
-    return crop_scale(crops, (low, high))
+    own = crop_scale(crops)
+    if not params.saved_window and (params.window_low is None) != (params.window_high is None):      # the other end is the images'
+        params = replace(params, window_low=own.lo if params.window_low is None else params.window_low,
+                         window_high=own.hi if params.window_high is None else params.window_high)
+    try:
+        chosen, said = look.window(ctx, plate.data, params, channel)
+    except Refused as exc:
+        raise Refused(f"{exc} The window over these images would be {own.lo:g} to {own.hi:g}.") from exc
+    return crop_scale(crops, chosen), said
 
 
 # ── the picture ──────────────────────────────────────────────────────────────
@@ -244,7 +283,7 @@ def _square(crop: Crop) -> _Square:
     return _Square(-left, -top, right - left, bottom - top, [side for side, cut in sides.items() if cut])
 
 
-def _drawn(ctx, plate, panels: list[_Panel], scale, params: NanowellImage) -> tuple[np.ndarray, list]:
+def _drawn(ctx, plate, panels: list[_Panel], scales: dict, params: NanowellImage) -> tuple[np.ndarray, list]:
     """The whole picture, and each panel with what is stated of its place in it."""
     from PIL import Image, ImageDraw, ImageFont
 
@@ -257,15 +296,20 @@ def _drawn(ctx, plate, panels: list[_Panel], scale, params: NanowellImage) -> tu
     # An image is enlarged a whole number of times, so a panel can be smaller than asked. A caption needs its own width.
     widest = max(_fitted((side, side), params.panel_px)[0][1] for side in sides.values())
     font = ImageFont.truetype(str(fonts_dir() / "Inter-SemiBold.ttf"), _TEXT_SIZE)
-    captions = ["\n".join(_caption(plate, p)) for p in panels]
+    captions = ["\n".join(_caption(plate, p, several=len(scales) > 1)) for p in panels]
+    above = max(said.count("\n") + 1 for said in captions) * (_TEXT_SIZE + 4)
     step = max(widest, *(math.ceil(ImageDraw.Draw(Image.new("L", (1, 1))).multiline_textbbox((0, 0), said, font=font)[2])
                          for said in captions)) + _GAP
-    pitch = widest + _CAPTION + _GAP
+    pitch = widest + above + _GAP
     columns = max(1, (_WIDEST - _GAP) // step)
+    if params.columns is not None:
+        if params.columns > columns:
+            raise Refused(f"{params.columns} columns do not fit: at this panel_px a picture holds {columns} side by side.")
+        columns = params.columns
     cells, row, column = [], 0, 0
     one_each = len({p.timepoint for p in panels}) == 1
     for k, p in enumerate(panels):
-        if k and (column == columns or (p.site != panels[k - 1].site and not one_each)):
+        if k and (column == columns or ((p.site, p.channel) != (panels[k - 1].site, panels[k - 1].channel) and not one_each)):
             row, column = row + 1, 0
         cells.append((row, column))
         column += 1
@@ -275,10 +319,10 @@ def _drawn(ctx, plate, panels: list[_Panel], scale, params: NanowellImage) -> tu
     corners = [(_GAP + c * step, _GAP + r * pitch) for r, c in cells]
     placed = []
     for p, sq, (r, c), (x, y) in zip(panels, squares, cells, corners):
-        at = {"row": r + 1, "column": c + 1, "x": x, "y": y + _CAPTION, "scale": None, "cut_off": [], "outlined": 0}
+        at = {"row": r + 1, "column": c + 1, "x": x, "y": y + above, "scale": None, "cut_off": [], "outlined": 0}
         if sq is not None:
-            rgb, at["scale"], at["outlined"] = _painted(ctx, p, sq, sides[p.crop.um_per_px], scale, params)
-            canvas[y + _CAPTION:y + _CAPTION + rgb.shape[0], x:x + rgb.shape[1]] = rgb
+            rgb, at["scale"], at["outlined"] = _painted(ctx, p, sq, sides[p.crop.um_per_px], scales[p.channel], params)
+            canvas[y + above:y + above + rgb.shape[0], x:x + rgb.shape[1]] = rgb
             at["cut_off"] = sq.cut_off
         placed.append((p, at))
     image = Image.fromarray(canvas)
@@ -288,11 +332,17 @@ def _drawn(ctx, plate, panels: list[_Panel], scale, params: NanowellImage) -> tu
     return np.asarray(image), placed
 
 
-def _caption(plate, panel: _Panel) -> list[str]:
+def _caption(plate, panel: _Panel, *, several: bool) -> list[str]:
     count = panel.row.get("n")
     said = f"{count:g} cell{'' if count == 1 else 's'}" if _known(count) else state_word(str(panel.row.get("state")))
-    lines = [site_name(panel.site), f"{_time(plate.data, panel.timepoint)} · {said}"]
+    lines = [site_name(panel.site) + (f" · {panel.channel or PHASE}" if several else ""), f"{_time(plate.data, panel.timepoint)} · {said}"]
+    lines += panel.values
     return lines if panel.crop.image is not None else [*lines, "No picture"]
+
+
+def _values(plate, panel: _Panel) -> list[str]:
+    """The nanowell's other measurements, as the page writes them under a crop. The line above holds its count or state."""
+    return crop_metric_lines(panel.row, match_channel(panel.channel, plate.data.channels) if panel.channel else None, plate.sizes)[1:]
 
 
 def _painted(ctx, panel: _Panel, sq: _Square, side: int, scale, params: NanowellImage) -> tuple[np.ndarray, float, int]:
@@ -306,9 +356,13 @@ def _painted(ctx, panel: _Panel, sq: _Square, side: int, scale, params: Nanowell
     layers, rings, points, outlined = [], [], [], 0
     if params.marks:
         inks = _inks(ctx)
-        masks = {kind: np.zeros(size, dtype=bool) for kind in ("excluded", "counted")}
+        by_class = [ink for ink, _name in theme.size_class_inks()] if panel.classes is not None else []
+        inks |= {f"class {k}": ink for k, ink in enumerate(by_class)}
+        masks = {kind: np.zeros(size, dtype=bool) for kind in inks if kind != "nanowell"}
         for k, (x, y) in enumerate(crop.cells if crop.cells is not None else ()):
             kind = "excluded" if panel.hidden[k] else "counted"
+            if by_class and kind == "counted" and (which := int(panel.classes[k])) >= 0:
+                kind = f"class {which}"
             outline = crop.outlines[k] if crop.outlines is not None else None
             if outline:
                 outlined += 1
@@ -349,20 +403,19 @@ def _inks(ctx) -> dict:
             "nanowell": theme.Colors.accent}
 
 
-def _marks_said(ctx, panels: list[_Panel]) -> dict:
+def _marks_said(ctx, panels: list[_Panel], rule) -> dict:
     footprint = any(p.crop.footprint for p in panels)
-    return {"colors": {name: _hex(ink) for name, ink in _inks(ctx).items()},
+    colors = {name: _hex(ink) for name, ink in _inks(ctx).items()}
+    if rule is not None:
+        colors = {"counted, in neither size class": colors.pop("counted"),
+                  **{label: _hex(ink) for label, (ink, _name) in zip(rule.labels, theme.size_class_inks())}, **colors}
+    return {"colors": colors,
             "is": "A ring is the nanowell's rim as the run placed it. A cell is outlined where the run kept its outline, and is a "
                   "dot where it did not. Only this nanowell's own cells are marked: one in a neighbor beside it is not."
                   + (" A dashed outline is the cell's whole extent through the planes." if footprint else "")}
 
 
-def _window_said(scale, params: NanowellImage) -> str:
-    if scale.chosen:
-        said = "The window asked for, the same for every panel, so panels can be compared."
-    else:
-        said = ("The 1st to the 99th percentile of all panels together, the same for every panel, so panels can be compared. "
-                "Another answer has another window: give window_low and window_high to compare with it.")
+def _window_said(scale, said: str) -> str:
     if scale.montage is not None:
         said += f" Panels from the run's montage are drawn from {scale.montage[0]:g} to {scale.montage[1]:g} and do not compare."
     return said
@@ -391,9 +444,9 @@ def _timepoint(plate, panel: _Panel, at: dict) -> dict:
     state = str(row.get("state"))
     reason = row.get("reason")
     said = {**nd.timepoint_said(plate.data, panel.timepoint), "panel": {k: at[k] for k in ("row", "column", "x", "y")},
-            "state": state_word(state), "reason": reason if isinstance(reason, str) and reason else None,
+            "image_of": panel.channel or PHASE, "state": state_word(state), "reason": reason if isinstance(reason, str) and reason else None,
             "cells_counted": _whole(row.get("n")),
-            "tile": nd.tile_named(row.get("owner")),
+            **({"measurements": panel.values} if panel.values else {}), "tile": nd.tile_named(row.get("owner")),
             "on_a_seam": bool(row["fused"]) if isinstance(row.get("fused"), (bool, np.bool_)) else None,
             "rim_focus": focus_line(row, plate.focus), "rim_in_focus": _in_focus(row, plate.focus)}
     if row.get("identity_ok") is False:
@@ -411,7 +464,15 @@ def _timepoint(plate, panel: _Panel, at: dict) -> dict:
         "um_per_image_px": crop.um_per_px, "um_per_picture_px": crop.um_per_px / at["scale"],
         "rim_diameter_um": None if crop.rim is None else 2 * crop.rim[2] * crop.um_per_px, "cut_off_at": at["cut_off"],
         "cells_in_the_picture": None if crop.cells is None else {
-            "counted": marked, "excluded": left_out, "excluded_by": panel.excluded_by, "outlined": at["outlined"]}}}
+            "counted": marked, **_by_class(plate, panel), "excluded": left_out, "excluded_by": panel.excluded_by, "outlined": at["outlined"]}}}
+
+
+def _by_class(plate, panel: _Panel) -> dict:
+    if panel.classes is None:
+        return {}
+    counted = panel.classes[~panel.hidden]
+    return {"by_size_class": {**{label: int((counted == k).sum()) for k, label in enumerate(plate.sizes.labels)},
+                              "neither": int((counted < 0).sum())}}
 
 
 def _in_focus(row: dict, rule) -> bool | None:

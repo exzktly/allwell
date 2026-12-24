@@ -4,19 +4,22 @@
 (``analyze.agent_form``), so an agent's run and a person's with the same values are the same command, stopped by the same
 checks. What the request has a field for is put there first; every other setting is then set by the control's own name. It never
 reads a form that is open, a preset, a sidecar or ``QSettings``: the state starts from :func:`fresh_state`, and each
-option that then differs has an origin, which is one of the three below. What decides which images are measured and how,
+option that then differs has an origin, which is one of those below. What decides which images are measured and how,
 and is neither said nor written in the dataset, is a question and never a default.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from types import SimpleNamespace
 
 from agent import plans
 from agent.protocol import Refused, RunSettings, need
-from agent.settings import Setting
+from agent.settings import REQUEST, Setting
 from analyze.advanced_controls import EXISTING_OUTPUT_OPTIONS
 from analyze.agent_form import CHANGES_NO_RESULT, FIELDS, WindowlessForm, role_name, settings_of
+from analyze.domain.job_edit import _opts_as_pinfo_keys
+from analyze.domain.run_options import same_setting
 from analyze.form_controls import (
     CELLPOSE_MODEL_OPTIONS,
     CLASSICAL_FOREGROUND_OPTIONS,
@@ -31,8 +34,8 @@ from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
 from util.channel_roles import LABELFREE_METHODS, guess_channel_role
 from util.well_token import blank_wells_for_run, canonical_well_label
 
-#: The three origins a setting can have, by the name the answer lists it under.
-SAID, READ, DEFAULT = "said", "read_from_the_dataset", "app_defaults"
+#: The origins a setting can have, by the name the answer lists it under. The last is there only for a sample's own settings.
+SAID, READ, DEFAULT, SAMPLE = "said", "read_from_the_dataset", "app_defaults", "from_the_sample"
 
 LABELFREE = LABELFREE_METHODS[0]
 WATERSHED = "stardist_seeded_watershed_cell"
@@ -58,6 +61,10 @@ class Dataset:
     #: A nanowell run has to be told how a well's tiles lie.
     tiles_need_describing: bool
     shortfall: str = ""
+    #: The run options the Sample Data page suggests for this dataset (argparse keys), when it is a sample that has some.
+    suggested: dict | None = None
+    #: The acquisition record, which decides whether a volume can be measured in 3-D.
+    record: dict | None = None
     #: What the scan of the images says of their stacks (``analyze.z_stack_controls.scan_facts``).
     z: dict = field(default_factory=dict)
     #: Whether the images are still being made, so that nothing can be asked of them.
@@ -92,6 +99,11 @@ def fresh_state() -> AnalyzeFormState:
     if nanowells is not None:
         state.nanowell = nanowells[0].default_values()
     return state
+
+
+def options_of(state: AnalyzeFormState, z_planes: int) -> dict:
+    """The run options the form would collect from *state* over images of *z_planes* planes."""
+    return WindowlessForm(state, probe=SimpleNamespace(planes=z_planes, has_stacks=z_planes > 1))._collect_run_options()
 
 
 class _Filling:
@@ -262,8 +274,59 @@ class _Filling:
                           "micrometres has no meaning for them.")
 
 
+#: The form's field each of a sample's settings is typed into. The others are choices :func:`_as_the_sample` makes.
+_TYPED = {"csv_prefix": "csv_prefix", "nuclear_token": "nuclear_token", "cytoplasm_token": "cytoplasm_token",
+          "expected_nucleus_um": "expected_nucleus_um", "min_nucleus_area_px": "min_nucleus_area",
+          "tophat_radius_nir": "tophat_radius_nir", "tophat_radius_fluor": "tophat_radius_fluor",
+          "fft_small_nir": "fft_small_nir", "fft_small_fluor": "fft_small_fluor", "track_interval_min": "track_interval_min"}
+_CHOSEN = {"segmentation_method": "seg_method", "classical_foreground": "classical_foreground",
+           "classical_seeds": "classical_seeds", "background": "background", "flatfield": "flatfield",
+           "no_tophat_nir": "no_tophat_nir", "no_tophat_fluor": "no_tophat_fluor", "qc_remove_debris": "qc_remove_debris",
+           "z_handling": "z_handling", "z_volume_method": "z_volume_method", "track_model": "track_model"}
+
+
+def _as_the_sample(said: RunSettings, data: Dataset, folder: str, remote: str | None) -> Settled:
+    """The run options of the Sample Data page's suggestion for *data*, as the form has them once the page has filled it.
+
+    Whatever of the suggestion the form then does not hold is a refusal: a sample has a known result under its own settings
+    and no other."""
+    if data.suggested is None:
+        raise Refused("sample_settings is for a dataset that list_samples or start_sample names as a sample with settings of its "
+                      "own, and this is none. Leave it out and give the settings.")
+    given = [f.name for f in fields(said) if f.name not in ("sample_settings", "wells") and getattr(said, f.name) not in (None, {})
+             and (f.name, getattr(said, f.name)) != ("plate", "ordinary")]
+    if given:
+        raise Refused(f"{', '.join(given)} cannot be combined with sample_settings, which sets everything but wells. Give one or "
+                      "the other.")
+    filling, wanted = _Filling(said, data, folder, remote), data.suggested
+    state = filling.form_state
+    state.filename_schema, state.filename_sep = data.schema, data.separator
+    for key, name in {**_TYPED, **_CHOSEN}.items():
+        if key in wanted:
+            setattr(state, name, str(wanted[key]) if key in _TYPED else wanted[key])
+    state.channels = [ChannelState(name=n) for n in wanted["fluor_tokens"]]
+    state.auto_threshold, state.run_check = not wanted["no_auto_threshold"], not wanted["no_run_check"]
+    state.track_on, state.track_mode = bool(wanted["track"]), wanted["track"] or state.track_mode
+    state.track_drift = not wanted["track_no_drift"]
+    state.z_record, state.z_stacks = data.record, data.z_planes
+    filling.wells()
+    form = WindowlessForm(state, waiting=data.waiting)
+    opts = form._collect_run_options()
+    spelled = _opts_as_pinfo_keys(opts)
+    lost = [f"{key} {value}" for key, value in wanted.items() if not same_setting(spelled.get(key), value)]
+    if lost:
+        raise Refused(f"The sample's own settings cannot be used on this dataset: {', '.join(lost)} would not be in force. The "
+                      "dataset or this build of All-Well is not what they were made for.")
+    filling.origin |= {key: SAMPLE for key in opts if key in wanted}
+    filling.origin |= {name: SAMPLE for name in ("auto_threshold", "run_check")}
+    in_force = [one if one["from"] == REQUEST else {**one, "from": "the sample"} for one in _not_default(form, said, filling.origin)]
+    return Settled(opts, filling.origin, [], [], form, in_force)
+
+
 def settle(said: RunSettings, data: Dataset, folder: str, *, remote: str | None = None, replace: bool = False) -> Settled:
     """The run options for *said* over *data*, the dataset in *folder*, on the connection *remote* or this computer."""
+    if said.sample_settings:
+        return _as_the_sample(said, data, folder, remote)
     filling = _Filling(said, data, folder, remote)
     filling.form_state.filename_schema, filling.form_state.filename_sep = data.schema, data.separator
     filling.plate()
@@ -400,7 +463,7 @@ def by_origin(settled: Settled, data: Dataset, *, remote: bool) -> dict:
     out: dict = {SAID: {}, READ: {}, DEFAULT: {}}
     for name, value in settled.opts.items():
         if name not in _NOT_SETTINGS and value not in ("", None, []) and _in_use(name, settled.opts, data, remote):
-            out[settled.origin.get(name, DEFAULT)][name] = value
+            out.setdefault(settled.origin.get(name, DEFAULT), {})[name] = value
     if data.pixel_size_um is not None:
         out[READ]["pixel_size_um"] = data.pixel_size_um
     return out

@@ -1,9 +1,8 @@
 """The settings of the six plots that no control spec describes, described as specs here so an agent gets them the same way.
 
 A page's own specs come first: a control that has one is never repeated here. What is left is what a person sets with a
-gesture or a hand-built widget: the band's *Group by*, the page of controls per sample, bars dragged into an order, and
-the grid the Heat Map is laid out on. A right-click on a Line Graphs panel, which hides its legend, is not here: the style
-pass shows the legend again at the next draw (``plot_style``), and ``legend_show`` of that panel hides it for good.
+gesture or a hand-built widget: the band's *Group by*, the page of controls per sample, a right-click
+that shows or hides the key of one Line Graphs panel, and the grid the Heat Map is laid out on.
 """
 
 from __future__ import annotations
@@ -21,8 +20,8 @@ from ui.controls.spec import ControlSpec, Option
 _set_fold_change, _control_entries = lazy_names(
     "review.core.fold_change_controls_view", "set_fold_change_state", "_all_member_entries")
 _set_group_by = lazy("review.core.group_by_controller", "set_group_by_variable")
-_redraw_bars = lazy("review.features.barplot.renderer", "redraw_bars")
 _active_layout, _redraw_heat = lazy_names("review.features.heatmap.controller", "active_layout", "redraw_heatmap")
+_set_panel_key, _key_panels = lazy_names("review.features.lineplot.controller", "set_panel_key", "panels_with_a_key")
 _plate_layout = lazy("review.features.heatmap.models", "make_plate_layout")
 
 #: The fold-change scope of each plot that has one.
@@ -44,8 +43,8 @@ class ExtraStore:
             return str(plot.group_by_variable or "")
         if what == "control_of":
             return (plot.fc_control_map or {}).get(name) if self._per_member() else None
-        if what == "bar_order":
-            return [(key, key) for key in self.ctx.runtime.barplot.current_keys() or []]
+        if what == "panel_keys":
+            return [o.value for o in self.key_panels() if plot.legend_visible.get(o.value, True)]
         raise KeyError(path)
 
     def write(self, path: str, value: Any) -> None:
@@ -60,9 +59,9 @@ class ExtraStore:
             # With no member left that has a control, the page says no control rather than "each its own: none".
             _set_fold_change(ctx, vs_control_on=bool(held), control_mode="per_member" if held else "single",
                              control_map=held, initiating_scope=SCOPES[self.kind])
-        elif what == "bar_order":
-            plot.bar_order = [key for key, _label in value]
-            _redraw_bars(ctx)
+        elif what == "panel_keys":
+            for option in self.key_panels():
+                _set_panel_key(ctx, option.value, option.value in value)
         else:
             raise KeyError(path)
 
@@ -76,6 +75,9 @@ class ExtraStore:
         vset = self.ctx.state.selection.variables
         return [Option("", NO_VARIABLE_LABEL), *[Option(v.id, v.name) for v in vset.variables]]
 
+    def key_panels(self) -> list[Option]:
+        return [Option(panel, words) for panel, words in _key_panels()]
+
     def controls(self) -> list[Option]:
         return [Option(None, "None of its own"), *[Option(ref, text) for text, ref in _control_entries(self.ctx)]]
 
@@ -88,10 +90,11 @@ def specs(store: ExtraStore) -> list[ControlSpec]:
         options=lambda s: s.variables(), disabled=lambda s: None if len(s.variables()) > 1 else
         "The dataset has no sample variable to group by.",
         tooltip="Pool the wells that share a value of this sample variable, instead of the dataset's own groups.")]
-    if kind == "Bar Plots":
+    if kind == "Line Graphs":
         out.append(ControlSpec(
-            id="bar_order", kind=k.TEXT, label="Bar order", place=k.appearance("Display"), bind="bar_order",
-            tooltip="The groups in the order they are drawn, as dragging a bar sets it. Name some to put them first."))
+            id="panel_keys", kind=k.MULTI, label="Panels with a key", place=k.appearance("Legend"), bind="panel_keys",
+            options=lambda s: s.key_panels(),
+            tooltip="Which panels draw a key of their own, as a right-click on a panel sets it. Show legend off hides them all."))
     if kind in SCOPES:
         out += [ControlSpec(id=f"{CONTROL_OF}{name}", kind=k.CHOICE, label=f"Control of {name}",
                             place=k.card("Fold change"), bind=f"control_of:{name}", options=lambda s: s.controls(),
@@ -124,9 +127,10 @@ class HeatGrid:
         heat = self.ctx.runtime.heatmap
         heat.layouts = [*(lay for lay in heat.layouts or [] if lay.name != SIDEBAR_LAYOUT_NAME), mine]
         self.ctx.state.heatmap.active_layout_name = SIDEBAR_LAYOUT_NAME
+        self.ctx.state.heatmap.restored_layout = None       # a replay of the figure's record may have left one drawn
 
     def layout(self):
-        """The grid as it is now, to be put back with :meth:`put`: a figure's record does not hold it."""
+        """The grid as it is now, to be put back with :meth:`put`."""
         return copy.deepcopy(_active_layout(self.ctx))
 
     def put(self, layout) -> None:

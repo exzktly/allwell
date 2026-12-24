@@ -273,6 +273,9 @@ class NanowellState:
     #: The wells left out of every figure on the page by hand (the band's *Exclude*), sorted; the rest of Review is
     #: untouched. Kept with the page's settings.
     excluded_wells: list = field(default_factory=list)
+    #: ``group name -> wells`` named outright, for a page state made for one request (``_agent_page``): the page then
+    #: draws these groups whatever is selected on the plate, and loads nothing itself. ``None`` on a person's page.
+    given_groups: dict | None = None
     #: The Statistics view's unit (``statistics_compute.UNITS``): ``nanowells`` compares wells with their nanowells as
     #: the values; ``wells`` compares groups with one median per well as the values.
     stats_unit: str = "nanowells"

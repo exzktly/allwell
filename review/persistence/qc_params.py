@@ -2,7 +2,7 @@
 
 Stores the live debris-gating thresholds edited in the QC sidebar view so the
 curation survives between sessions. When no persisted edits exist, this loader
-clears ``app._app_state.qc.params`` and the QC controller's accessor lazily seeds it from
+clears ``ctx.state.qc.params`` and the QC controller's accessor lazily seeds it from
 the dataset's ``pipeline_info.json`` (the thresholds used at run time) — so a
 freshly-processed dataset opens with the run's QC settings already in place,
 without this data-only module importing feature code.
@@ -43,13 +43,16 @@ def run_recorded_cut(ctx) -> float | None:
 
 
 def save_to_data_dir(ctx) -> None:
-    app = ctx.window  # transitional bridge (B4)
-    if not app._app_state.dataset.data_dir:
+    if not ctx.state.dataset.data_dir:
         return
-    params = app._app_state.qc.params
-    if params is None:
+    if ctx.state.qc.params is None:
         return
-    payload = params.to_dict()
+    _doc.set_section(ctx, _SECTION, payload(ctx))
+
+
+def payload(ctx) -> dict:
+    """The section as a save writes it, from the parameters in force."""
+    out = ctx.state.qc.params.to_dict()
     # **The focus cut is stored only when the user's number differs from the
     # run's.** Every other threshold on this panel is the user's own from the
     # moment they touch anything; the focus cut is the one that also has an
@@ -70,12 +73,12 @@ def save_to_data_dir(ctx) -> None:
     # run's own number loses nothing by it: the value is identical until the
     # run's number changes, and at that point adopting the new one is what
     # they would have wanted anyway.
-    if payload.get("focus_min") == run_recorded_cut(ctx):
-        payload.pop("focus_min", None)
-    if payload.get("focus_min") is not None:
+    if out.get("focus_min") == run_recorded_cut(ctx):
+        out.pop("focus_min", None)
+    if out.get("focus_min") is not None:
         # The Z setting the cut was set against: the loader drops it once the output is measured on another.
-        payload[FOCUS_CUT_STAMP_KEY] = z_setting(block=(ctx.state.dataset.pipeline_info or {}).get("z") or {})
-    _doc.set_section(ctx, _SECTION, payload)
+        out[FOCUS_CUT_STAMP_KEY] = z_setting(block=(ctx.state.dataset.pipeline_info or {}).get("z") or {})
+    return out
 
 
 def _drop_a_stale_focus_cut(ctx, data: dict) -> None:
@@ -112,14 +115,13 @@ def _note_a_recorded_cut_not_seeded(ctx) -> None:
 
 
 def load_from_data_dir(ctx) -> None:
-    app = ctx.window  # transitional bridge (B4)
-    if not app._app_state.dataset.data_dir:
+    if not ctx.state.dataset.data_dir:
         return
     ctx.state.qc.focus_cut_reset_from = None
     _note_a_recorded_cut_not_seeded(ctx)
     data = _doc.get_section(ctx, _SECTION)
     if data is None:
-        data = _absorb_legacy_sidecar(app)
+        data = _absorb_legacy_sidecar(ctx)
     if data is None:
         # No persisted edits — clear any stale params from a previously open
         # dataset. The QC controller's accessor (``get_qc_params``) lazily
@@ -128,7 +130,7 @@ def load_from_data_dir(ctx) -> None:
         # which reads through that accessor). Keeping the seed there — rather
         # than calling a *feature* function from this persistence module —
         # is what lets ``persistence`` stay data-only (see test_layering).
-        app._app_state.qc.params = None
+        ctx.state.qc.params = None
         return
     _drop_a_stale_focus_cut(ctx, data)
     params = QCParams.from_dict(data)
@@ -146,15 +148,15 @@ def load_from_data_dir(ctx) -> None:
         # A section saved before the nanowell focus switch existed: the same reasoning as the border switch above.
         params = params.with_updates(exclude_soft_nanowells=default_exclude_soft_nanowells(
             ctx.state.dataset.pipeline_info))
-    app._app_state.qc.params = params
+    ctx.state.qc.params = params
 
 
-def _legacy_path(app) -> Path | None:
-    d = app._app_state.dataset.data_dir
+def _legacy_path(ctx) -> Path | None:
+    d = ctx.state.dataset.data_dir
     return Path(d) / _LEGACY_FILENAME if d else None
 
 
-def _absorb_legacy_sidecar(app) -> dict | None:
+def _absorb_legacy_sidecar(ctx) -> dict | None:
     """Migrate a legacy standalone ``qc_params.json`` into the persistence doc.
 
     The old sidecar wrapped the params as ``{"schema_version": …, "qc_params":
@@ -164,7 +166,7 @@ def _absorb_legacy_sidecar(app) -> dict | None:
     so a crash mid-migration leaves it for a retry. Returns the inner dict, or
     None when the legacy file is absent / unreadable.
     """
-    legacy = _legacy_path(app)
+    legacy = _legacy_path(ctx)
     if legacy is None or not legacy.exists():
         return None
     try:
@@ -174,7 +176,7 @@ def _absorb_legacy_sidecar(app) -> dict | None:
         return None
     if not isinstance(inner, dict):
         return None
-    if not _doc.set_section(app._ctx, _SECTION, inner):   # absorb into persistence.json
+    if not _doc.set_section(ctx, _SECTION, inner):   # absorb into persistence.json
         # The section did not land (a refused or failed write), so the legacy
         # file is still the only copy and stays for the next attempt.
         _logger.warning("Kept legacy %s: its contents could not be written into "

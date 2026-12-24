@@ -13,6 +13,7 @@ from typing import Any
 
 from review.features.distribution import controller as dc
 from review.features.distribution._pooled import pool_replicates
+from review.features.distribution.state import MAX_BINS, MIN_BINS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from ui.text_roles import NOT_SET
@@ -22,10 +23,8 @@ MODES = ("Histogram", "Histogram + KDE", "KDE only", "CDF", "Violin (per group)"
 #: Histogram layout: every group overlaid on one axis, or one axis per group stacked. Only the two histogram modes
 #: read it; the renderer ignores it for KDE only, CDF and the violins.
 LAYOUTS = ("Overlay", "Faceted (one per group)")
-#: Qt's spin box tops out at ``INT_MAX``, which is as close to "no upper limit" as it goes: a fine-grained histogram
-#: is a fair request when a distribution sits in a narrow part of the channel's range.
-MAX_BINS = 2_147_483_647
-
+BINS_TIP = (f"How many bins the histogram splits the figure's range into, from {MIN_BINS} to {MAX_BINS:,}. "
+            "More would be finer than the figure has pixels.")
 POOL_TIP = ("On: each replicate set is one series of its wells' pooled values.\n"
             "Off: each well of a replicate set is drawn as its own series.")
 NO_REPLICATE_SET = "No replicate set is on the plate, so every series is already one well."
@@ -109,7 +108,7 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="mode", kind=k.CHOICE, label="Mode", place=k.appearance("Display"), bind="distribution.mode",
                 options=tuple(Option(m, m) for m in MODES), registry="_distribution_mode_cb"),
     ControlSpec(id="bins", kind=k.NUMBER, label="Bins", place=k.appearance("Display"), bind="distribution.bins",
-                minimum=2, maximum=MAX_BINS, registry="_distribution_bins_spin"),
+                minimum=MIN_BINS, maximum=MAX_BINS, tooltip=BINS_TIP, registry="_distribution_bins_spin"),
     ControlSpec(id="layout", kind=k.CHOICE, label="Layout", place=k.appearance("Display"), bind="distribution.layout",
                 options=tuple(Option(m, m) for m in LAYOUTS), registry="_distribution_layout_cb"),
     # Switches, not checkboxes: a row of the inspector that takes effect at once (design language, choosing a

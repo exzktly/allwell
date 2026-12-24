@@ -385,7 +385,7 @@ def run_errors(request: RunErrors) -> dict:
     return {
         "dataset": str(root),
         "errors_folder": {"state": state, "says": says, "unreadable_files": named(unread)},
-        "latest_run": {**last.answer(), "going_on_now": jobs.writing_in(root),
+        "latest_run": {**last.answer(), "going_on_now": jobs.writing_in(root, waiting=False),
                        **({"stopped_with": _cut(shorten(last.said), MESSAGE_CHARS)} if last.said else {}),
                        **({"note": problem} if problem else {})},
         "records": {each: counts[each] for each in order},

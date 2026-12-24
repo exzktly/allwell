@@ -268,6 +268,7 @@ def test_it_keeps_its_own_state_folder_with_the_persons_settings(tmp_path, monke
     monkeypatch.setenv("ALLWELL_STATE_DIR", str(shared))
     monkeypatch.setenv("ALLWELL_DESKTOP", "")
     monkeypatch.setenv("ALLWELL_OPEN_DATASETS_DIR", "")
+    monkeypatch.setenv("ALLWELL_APP_STATE_DIR", "")
     # Set by the call below. Named here so that it is put back: every later test in this process would read it.
     monkeypatch.setenv("ALLWELL_REMOTES", "")
     A.use_own_state_folder()

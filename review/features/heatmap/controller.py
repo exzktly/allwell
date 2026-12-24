@@ -176,9 +176,12 @@ def _contrast_ink(rgba: tuple[float, float, float, float]) -> str:
 def active_layout(ctx) -> HeatmapLayout:
     """Return the active layout, synthesizing the plate default when there is none or when it is the one named.
 
-    A saved view can name the plate default although no layout of that name is in the list: a figure drawn of the whole
-    plate, replayed on a dataset whose own layouts are others.
+    A restored view's own grid comes first (``HeatmapState.restored_layout``). A saved view can also name the plate
+    default although no layout of that name is in the list: a figure drawn of the whole plate, replayed on a dataset
+    whose own layouts are others.
     """
+    if ctx.state.heatmap.restored_layout is not None:
+        return ctx.state.heatmap.restored_layout
     layouts = list(ctx.runtime.heatmap.layouts or [])
     name = ctx.state.heatmap.active_layout_name
     if name:

@@ -153,6 +153,19 @@ def test_a_long_list_of_choices_is_cut_and_counted_and_every_one_is_taken():
     assert page.held["style"] == f"s{MAX_CHOICES + 6}"
 
 
+def test_a_range_takes_two_rising_numbers_or_none_for_automatic():
+    page, settings = _page([ControlSpec(id="lut", kind=k.RANGE, label="Brightness", place=k.appearance("Pictures"), bind="lut")])
+    page.held["lut"] = (None, None)
+    assert settings.values() == {"lut": []}
+    settings.apply({"lut": [5, 900]})
+    assert page.held["lut"] == (5.0, 900.0) and settings.values() == {"lut": [5.0, 900.0]}
+    assert settings.in_group("Pictures", {"lut": []})[0]["value"] == [5.0, 900.0]
+    for wrong in ([9, 9], [900, 5], [1], [1, 2, 3], ["1", "2"], [False, True], [1, float("inf")], 5, "1-2", None):
+        assert "two rising numbers, [low, high], or [] for automatic" in _refusal(settings, {"lut": wrong}), wrong
+    settings.apply({"lut": []})
+    assert page.held["lut"] == (None, None)
+
+
 # ── order ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("order", list(permutations(("bins", "method", "mode"))))
@@ -279,14 +292,12 @@ def test_a_range_is_a_first_and_a_last_within_what_the_page_says():
             self.held = value
 
     def settings(store, bounds):
-        spec = ControlSpec(id="planes", kind=k.RANGE, label="Planes", place=k.appearance("Display"), bind="planes", minimum=1,
-                           maximum=99)
+        spec = ControlSpec(id="planes", kind=k.RANGE, label="Planes", place=k.appearance("Display"), bind="planes")
         return Settings("Test Plot", lambda: [Source(lambda: [spec], store, bounds=lambda _spec: bounds)])
 
     store = Store()
     told = settings(store, (1, 5)).every()["planes"].described(None)
     assert (told["value"], told["minimum"], told["maximum"]) == (None, 1, 5)
-    assert settings(store, None).every()["planes"].described(None)["maximum"] == 99
     settings(store, (1, 5)).apply({"planes": [2.0, 4]})
     assert store.held == (2, 4) and settings(store, (1, 5)).every()["planes"].described(None)["value"] == [2, 4]
     for wrong, says in (([4, 2], "between 1 and 5"), ([0, 3], "between 1 and 5"), ([2, 6], "between 1 and 5"),

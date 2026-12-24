@@ -144,7 +144,10 @@ class CziConversion(PackedConversion):
 
     def makes(self) -> dict:
         sizes = {lay.pixel_size_um["x"] for lay in self.czi.layouts}
-        return self.promise(self.planes(self._depth()), sizes.pop() if len(sizes) == 1 else None)
+        # The files are published under names worked out from the times of every image (``shared_timepoint_tokens``), and the
+        # plan has read one file's. One timepoint alone is called 0h by rule.
+        names = {"timepoints": ["0h"]} if len(self.timepoints()) == 1 else {"names_timepoints": False}
+        return self.promise(self.planes(self._depth()), sizes.pop() if len(sizes) == 1 else None, **names)
 
     def convert(self, job: Job, on_well: Callable[[str, int, int], None]) -> dict:
         summary, result = self.through(convert_with_result, job, on_well, status=lambda text: job.progress(stage=text))

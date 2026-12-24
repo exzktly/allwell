@@ -32,31 +32,34 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent import jobs, open_windows, plans
+from agent import app_jobs, jobs, links, open_windows, plans, samples
 from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import ListRunSettings, PlanRun, Refused, RunSettings, StartRun, need, read_params
-from agent.settings import ASK_BY_GROUP
-from agent.unfinished import refuse_unfinished_copy
+from agent.unfinished import refuse_unfinished_copy, unfinished_addition
+from analyze import tracking_hook
 from analyze.agent_form import FOLDERS, settings_of
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
-from analyze.agent_run_settings import SAID, Dataset, Settled, by_origin, defaults_of, settle
+from analyze.agent_run_settings import GRID, SAID, Dataset, Settled, by_origin, defaults_of, settle
 from analyze.nanowell_hook import nanowell_modules
 from analyze.run_spec import _earlier_run_still_alive
 from analyze.z_stack_controls import scan_facts
 from pipeline.completeness import wells_with_output
 from pipeline.czi_set import natural_key
+from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.well_skip import finished_output, skip_wells_scope
 from services.input_resolution_service import probe_z_stacks, resolve_input_output, unfinished_dataset_note
 from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
+from services.job_lanes import LOCAL, REMOTE
 from services.remote_config import RemoteHost, launcher_time_seconds, load_remotes, render_slurm_time
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
-from util.acquisition_record import AcquisitionRecordError
-from util.schema import SCHEMA_FIELDS, parse_schema, validate_schema
+from services.tracking_env import refusal, static_problem
+from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError, new_record, new_timepoint
+from util.channel_roles import quantified_channel_tokens
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema, validate_schema
 from util.well_token import canonical_well_label
-from util.zip_append import pending_refusal
 
 #: What the agent calls a run that goes to no connection.
 HERE = "this computer"
@@ -80,10 +83,8 @@ class _Worked:
     #: ``None`` for this computer.
     host: RemoteHost | None
     questions: list[dict]
-    #: The job whose dataset this is, as asked.
-    after_job: str | None = None
-    #: ... and whether it is still making it.
-    waiting: bool = False
+    #: The job whose dataset this is, when it was asked for by one.
+    link: links.Link | None = None
     files: list[Path] = field(default_factory=list)
     to_run: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
@@ -91,6 +92,15 @@ class _Worked:
     #: Wells whose missing images are measured and added to the results that are there.
     added_to: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+    @property
+    def waiting(self) -> bool:
+        """The dataset is still being made."""
+        return self.link is not None and self.link.waiting
+
+    @property
+    def after_job(self) -> str | None:
+        return self.link.job_id if self.link else None
 
     @property
     def spec(self) -> RunSpec:
@@ -101,13 +111,18 @@ class _Worked:
 
     def record(self) -> dict:
         """What the plan's id is a digest of."""
-        spec = self.spec
-        return {"work": "run", "output": str(self.output),
+        data, spec = self.data, self.spec
+        found = {} if self.link is None else {"found": {
+            "the wells": sorted(data.wells), "the timepoints": links.held_to(self.link.makes, data.timepoints),
+            "the channels": sorted(data.channels),
+            "the planes of each Z stack": data.z_planes,
+            "the pixel size in µm": data.pixel_size_um and round(data.pixel_size_um, 6)}}
+        return {"work": "run", **found, "output": str(self.output),
                 "output_is_really": str(self.output.resolve()), "run_on": _target(self.host), "to_run": self.to_run,
                 "settings": {**spec.to_json()["opts"], "cleanup_remote": spec.cleanup_remote,
                              "dry_run_cleanup": spec.dry_run_cleanup},
                 "kept": self.kept, "replaced": self.replaced, "added_to": self.added_to,
-                # The files of a dataset still being made are the conversion's to answer for: it has a plan of its own.
+                # The files of a dataset still being made are for the job that makes it to answer for: it has its own plan.
                 "files": {"after": self.after_job} if self.after_job else plans.identities(self.files)}
 
     @property
@@ -187,8 +202,8 @@ def _raw_places(input_dir: Path) -> tuple[dict[Path, object], set, set]:
     each, because a link and a second mount give one two names. A folder of the input that is a link counts as the folder
     it leads to, and each folder is read once, so a loop of links ends.
 
-    A conversion that is still running renames each archive once it is whole, so a file listed a moment ago may be gone.
-    It is no image to keep off, and the run looks again when the conversion has ended.
+    A job that is still making the dataset renames each archive once it is whole, so a file listed a moment ago may be gone.
+    It is no image to keep off, and the run looks again when that job has ended.
     """
     raw, folders, holders = {}, set(), set()
     for at, dirs, names in os.walk(input_dir, followlinks=True):
@@ -256,11 +271,11 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         input_dir, output_dir = resolve_input_output(folder)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
-    pending = pending_refusal(input_dir)
+    pending = unfinished_addition(input_dir)
     if pending:
         raise Refused(pending)
     try:
-        names = read_names(folder, schema)
+        names = read_names(folder, schema or samples.names_in(folder))
         # Judged again now that the names can be read: a stack kept as one file per plane is refused.
         resolve_input_output(folder, schema=names.schema, sep=names.separator)
     except (DetectionError, ValueError) as exc:
@@ -282,34 +297,26 @@ def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Datase
         wells={well: len(fields[well]) for well in sorted(fields, key=_well_order)},
         timepoints=sorted(timepoints, key=natural_key), z_planes=probe.planes if probe.has_stacks else 1,
         pixel_size_um=pixel,
-        tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall, z=scan_facts(probe))
-
-
-def _followed(job_id: str) -> tuple[Path, dict, bool]:
-    """The dataset the conversion *job_id* makes: its folder, what it was to hold, and whether it is still being made."""
-    begun = jobs.asked(job_id)
-    if begun["kind"] != "conversion":
-        raise Refused(f"Job {job_id} is not a conversion, so there is no dataset to wait for.")
-    folder, state = Path(begun["writes"]), jobs.state(job_id)
-    if state in jobs.LIVE:
-        return folder, begun["makes"], True
-    ended = jobs.status(job_id)
-    if state != jobs.DONE:
-        raise Refused(f"The conversion {job_id} did not finish ({state}), so its dataset is not analysed. "
-                      f"{ended.get('error') or ''} {ended.get('what_next') or ''}".strip())
-    if ended["result"]["shortfall"]:
-        raise Refused(f"The conversion {job_id} ended short of some images, so its dataset is not analysed by itself. Show the "
-                      "person what is missing (job_status); if they want it analysed as it is, plan the run with the "
-                      f"folder's path, {folder}.")
-    return folder, begun["makes"], False
+        tiles_need_describing=tiles_need_describing(folder), shortfall=names.shortfall,
+        suggested=samples.suggested(samples.sample_in(folder)), record=probe.record, z=scan_facts(probe))
 
 
 def _promised(makes: dict) -> Dataset:
-    # The converter writes the acquisition record; whether it places a nanowell plate's tiles is seen when it is there.
+    # The job writes the acquisition record; whether it places a nanowell plate's tiles is seen when it is there.
     return Dataset(
         schema=makes["schema"], separator=makes["separator"], channels=makes["channels"], wells=makes["wells"],
         timepoints=makes["timepoints"], z_planes=makes["z_planes"], pixel_size_um=makes["pixel_size_um"],
-        tiles_need_describing=makes["pixel_size_um"] is None, waiting=True)
+        tiles_need_describing=makes["pixel_size_um"] is None, suggested=samples.suggested(makes.get("sample")),
+        record=_promised_record(makes), waiting=True)
+
+
+def _promised_record(makes: dict) -> dict:
+    """What the acquisition record will say of the scale, for the rules that ask it."""
+    record, pixel = new_record(), makes["pixel_size_um"]
+    for token in makes["timepoints"]:
+        record["timepoints"][token] = {**new_timepoint(), "pixel_size_um": {"x": pixel, "y": pixel},
+                                       "z_planes": makes["z_planes"], "z_step_um": makes.get("z_step_um")}
+    return record
 
 
 def _names_as_said(said: RunSettings) -> dict | None:
@@ -333,26 +340,25 @@ def _names_as_said(said: RunSettings) -> dict | None:
 
 def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _Worked:
     if (request.path is None) == (request.after_job is None):
-        raise Refused("Give either path, the folder of the dataset, or after_job, the conversion that is making it.")
-    makes, schema = None, _names_as_said(request.settings)
-    if request.after_job is not None:
-        folder, made, waiting = _followed(request.after_job)
+        raise Refused("Give either path, the folder of the dataset, or after_job, the job that is making it.")
+    schema = _names_as_said(request.settings)
+    link = links.follow(request.after_job) if request.after_job is not None else None
+    if link:
         if schema is not None:
-            raise Refused("filename_schema is not for after_job: the conversion names the images and says how they are read.")
+            raise Refused("filename_schema is not for after_job: that job names the images and says how they are read.")
         # A packed file's images get All-Well's own names. Loose images keep theirs, read as the person said.
-        schema = {"schema": made["schema"], "separator": made["separator"]}
-        makes = made if waiting else None
-    else:
-        folder = plans.absolute(request.path, "path")
+        schema = {"schema": link.makes["schema"], "separator": link.makes["separator"]}
+    folder = link.folder if link else plans.absolute(request.path, "path")
+    if link is None or not link.waiting:
         refuse_unfinished_copy(folder)
-    if makes is not None:
-        input_dir, output_dir, data = folder / "in", folder / "out", _promised(makes)
+    if link and link.waiting:
+        input_dir, output_dir, data = folder / "in", folder / "out", _promised(link.makes)
     else:
         input_dir, output_dir, data = _read_dataset(folder, schema)
     host, where = _where(request.run_on)
     settled = settle(request.settings, data, str(folder), remote=host.name if host else None, replace=request.replace)
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
-                     after_job=request.after_job, waiting=makes is not None, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
+                     link=link, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
     if only_settings:
         return worked
     unfinished = "" if worked.waiting else unfinished_dataset_note(input_dir)
@@ -382,14 +388,16 @@ def _judge_the_wells(worked: _Worked, replace: bool) -> None:
         raise Refused(f"analyze_force_wells names {', '.join(outside)}, which this run leaves out.")
     chosen = [w for w in plate if w in chosen]
     there = {canonical_well_label(w) for w in wells_with_output(out, opts["csv_prefix"])} if out.is_dir() else set()
+    if worked.waiting:
+        there |= set(worked.link.makes["analysed"])
     results = [w for w in chosen if w in there]
     forced = {canonical_well_label(w) for w in opts["force_wells"]}
     unforced = [w for w in results if w not in forced]
     if replace:
         opts["force"], worked.settled.origin["force"] = True, SAID
     elif unforced and worked.after_job:
-        raise Refused(f"{out} already holds results of {', '.join(unforced)}, made from what was there before the conversion. "
-                      "They can only be replaced: plan it with replace, if the person wants that.")
+        raise Refused(f"{out} holds results of {', '.join(unforced)} already, or will when job {worked.after_job} has ended. A run "
+                      "that follows a job can only replace them: plan it with replace, if the person wants that.")
     elif unforced:
         worked.kept = _finished(worked, unforced)
     if opts["incremental"]:
@@ -482,6 +490,11 @@ def _said_once(warnings: list[str]) -> list[str]:
     return [first if what is None else f"{first}{', '.join(ones)}: {what}" for (first, what), ones in said.items()]
 
 
+def _tracking_python(worked: _Worked) -> str:
+    """What links cells on this computer, which the form hands every run here. One that tracks nothing does not ask for it."""
+    return tracking_hook.tracking_python() if worked.host is None else ""
+
+
 def _preflight(worked: _Worked) -> None:
     """What the form checks of a run's input before it lets it start, and what this computer lacks for it."""
     opts, method = worked.settled.opts, worked.settled.opts["segmentation_method"]
@@ -490,9 +503,14 @@ def _preflight(worked: _Worked) -> None:
         if problems:
             raise Refused(" ".join(problems))
         worked.warnings += _said_once(warnings)
+    if opts.get("track") and worked.host is None:
+        problem = static_problem(_tracking_python(worked))
+        if problem is not None:
+            raise Refused(f"{refusal(problem)} Only the person can do that, in All-Well; list_run_targets names the hosts.")
     if worked.waiting:
-        worked.warnings.append("The dataset is still being converted. The run waits for that and starts only if it ends whole; "
+        worked.warnings.append("The dataset is still being made. The run waits for that and starts only if it ends whole; "
                                "everything here is checked again against the real files then.")
+        worked.warnings += links.warning(worked.link.makes)
     engine = "cellpose" if method.startswith("cellpose") else "stardist" if method.startswith("stardist") else None
     if worked.host is None and engine and importlib.util.find_spec(engine) is None:
         worked.warnings.append(f"The {engine} package, which this method needs, is not installed on this computer, so every well "
@@ -509,6 +527,25 @@ def _folders(worked: _Worked) -> dict:
     every = settings_of(worked.settled.form).every()
     named = {use: every[name].said() for name, use in FOLDERS.items() if name in every}
     return {use: folder for use, folder in named.items() if folder}
+
+
+_ANOTHER = "another channel"
+
+
+def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict | None, list[dict]]:
+    """Where a run on images nobody has yet would go, and what no image will answer: for a watch, which begins one with
+    nobody there. Settings that cannot go together are refused. What the images decide is judged when they are there."""
+    host, where = _where(run_on)
+    channels = [settings.segmentation_channel, settings.cytoplasm_channel, *(settings.channels or []), _ANOTHER]
+    stands_for = Dataset(
+        schema=DEFAULT_SCHEMA, separator=DEFAULT_SEP, channels=list(dict.fromkeys(filter(None, channels))),
+        wells=dict.fromkeys(settings.wells or ["A01"], 1), timepoints=["0h"], z_planes=1 if settings.z_handling is None else 2,
+        pixel_size_um=1.0, tiles_need_describing=any(getattr(settings, name) is not None for name in GRID), waiting=True)
+    asked = settle(settings, stands_for, "", remote=host.name if host else None).questions
+    for q in asked:
+        if q["settings"] == ["segmentation_channel"]:       # its reason is about the names of channels that are not there
+            q |= {"question": f"{q['question'].partition('?')[0]}? There is no image yet to read it from.", "options": []}
+    return None if where else _target(host), [*asked, *([where] if where else [])]
 
 
 # ── the answer ──────────────────────────────────────────────────────────────
@@ -541,12 +578,19 @@ def _answer(worked: _Worked) -> dict:
 
 # ── the questions ───────────────────────────────────────────────────────────
 
-def plan(request: PlanRun) -> dict:
-    """What *request* would do. Nothing is written but the note of what this plan's id stands for."""
+def plan_with_promise(request: PlanRun) -> tuple[dict, dict | None]:
+    """What *request* would do, and what the dataset will hold for a step that follows. Nothing is written but the note of
+    what this plan's id stands for."""
     worked = _work_out(request)
-    if not worked.questions:
-        plans.remember(worked.record())
-    return _answer(worked)
+    if worked.questions:
+        return _answer(worked), None
+    plans.remember(worked.record())
+    return _answer(worked), _promise(worked)
+
+
+def plan(request: PlanRun) -> dict:
+    """What *request* would do."""
+    return plan_with_promise(request)[0]
 
 
 _PLACES = ("output", "output_is_really", "run_on")
@@ -555,7 +599,7 @@ _PLACES = ("output", "output_is_really", "run_on")
 def _what_changed(was: dict, now: dict) -> str:
     said = plans.settings_changed(was["settings"], now["settings"])
     said += plans.settings_changed({k: was[k] for k in _PLACES}, {k: now[k] for k in _PLACES})
-    said += plans.files_changed(was["files"], now["files"])
+    said += plans.settings_changed(was.get("found", {}), now.get("found", {})) + plans.files_changed(was["files"], now["files"])
     for key, what in (("to_run", "the wells it would run"), ("kept", "the wells it would leave alone"),
                       ("replaced", "the wells whose results it would replace"),
                       ("added_to", "the wells whose results it would add to")):
@@ -581,15 +625,37 @@ def list_settings(request: ListRunSettings) -> dict:
     del asked["group"]
     worked = _work_out(read_params(PlanRun, asked), only_settings=True)
     settled, settings = worked.settled, settings_of(worked.settled.form)
-    answer = {"dataset": _places(worked), "folders": _folders(worked), "needs_an_answer": worked.questions,
-              "settings_in_force": None if settled.questions else settled.in_force}
-    if group is None:
-        return {"groups": settings.groups(), "set_by_a_field": dict(settings.fields), "note": ASK_BY_GROUP, **answer}
-    return {"settings": settings.in_group(group, defaults_of(settled.form)), **answer}
+    return {**settings.listed(group, defaults_of(settled.form)), "dataset": _places(worked), "folders": _folders(worked),
+            "needs_an_answer": worked.questions, "settings_in_force": None if settled.questions else settled.in_force}
 
 
-def start(request: StartRun) -> dict:
-    """Begin the run *request* names, as a job. Without the person's approval, the checked plan and no job."""
+def _promise(worked: _Worked) -> dict | None:
+    """What the dataset will hold when the run has ended whole. ``None`` for a nanowell plate, whose tables decide what can be
+    done with it next."""
+    opts, data = worked.settled.opts, worked.data
+    if opts.get("nanowell_format"):
+        return None
+    info = {**schema_index_block(data.schema), "schema": data.schema, "separator": data.separator,
+            "nuclear_token": opts["nuclear_token"], "segmentation_method": opts["segmentation_method"],
+            "fluor_tokens": quantified_channel_tokens(
+                opts["fluor_tokens"], nuclear_token=opts["nuclear_token"], segmentation_method=opts["segmentation_method"],
+                cytoplasm_token=opts["cytoplasm_token"])}
+    if data.z_planes > 1:
+        info["z"] = {"handling": opts["z_handling"]}
+    measured = {*worked.to_run, *worked.kept}
+    if set(data.wells) - measured:
+        return None         # the rest have no results, or some of another run's settings
+    return links.makes(
+        worked.folder, wells=data.wells, channels=data.channels, timepoints=data.timepoints, z_planes=data.z_planes,
+        pixel_size_um=data.pixel_size_um, schema=data.schema, separator=data.separator,
+        recorded=worked.link.makes["recorded"] if worked.waiting else (worked.input / RECORD_FILENAME).is_file(),
+        analysed=list(data.wells), info=info,
+        names_timepoints=worked.link is None or worked.link.makes.get("names_timepoints", True))
+
+
+def start(request: StartRun, job_id: str | None = None) -> dict:
+    """Begin the run *request* names, as a job, which may have to be *job_id*. Without the person's approval, the checked plan
+    and no job."""
     worked = _checked(request)
     if not request.approved:
         return _answer(worked)
@@ -599,7 +665,10 @@ def start(request: StartRun) -> dict:
                "again finds it and carries on from there. If it is not wanted, the person should look at the host's own "
                "queue (squeue) for it.")
     begun = jobs.start(
-        "run", dataclasses.asdict(request), writes=worked.output, after=worked.after_job if worked.waiting else None,
+        "run", dataclasses.asdict(request), writes=worked.output, reads=[worked.input],
+        lane=REMOTE if worked.host else LOCAL, after=[worked.after_job] if worked.link else [], makes=_promise(worked),
+        # A sample's settings fit that sample alone, and a recipe is for other files.
+        app_job=None if request.settings.sample_settings else app_jobs.of_run(worked.spec), job_id=job_id,
         title=f"Analyse {n} well{'' if n == 1 else 's'} of {worked.folder.name}{where}",
         if_it_stops="Wells already measured are whole and are kept. Look at the result and at run_errors for what is missing, "
                     "then call plan_run with the same settings: it keeps the finished wells and runs the rest." + goes_on)
@@ -610,17 +679,9 @@ def start(request: StartRun) -> dict:
 # ── the job ─────────────────────────────────────────────────────────────────
 
 def run(instructions: dict, job: Job) -> dict:
-    """The job: wait for the conversion if there is one, check once more, run, and say what was measured."""
-    request = read_params(StartRun, instructions)
-    if request.after_job is not None:
-        job.progress(stage=f"Waiting for the conversion {request.after_job}")
-        jobs.wait_for(request.after_job, job.stop_asked)
-        if job.stop_asked():
-            raise Stopped("It was stopped before the analysis began.")
+    """The job, once its turn has come: check once more, run, and say what was measured."""
     job.progress(stage="Checking the plan")
-    worked = _checked(request)
-    if worked.waiting:
-        raise Refused("The conversion is still running.")
+    worked = _checked(read_params(StartRun, instructions))
     before = _recorded(worked.output)
     job.progress(stage="Running", done=0, total=len(worked.to_run), unit="wells")
     runner = PipelineRunner()
@@ -629,7 +690,8 @@ def run(instructions: dict, job: Job) -> dict:
         _pipeline_script(), spec.runner_opts(), resolve_dirs=lambda _opts, _log: (worked.input, worked.output),
         remote=worked.host, output_filter=spec.output_filter, cleanup_remote=spec.cleanup_remote,
         dry_run_cleanup=spec.dry_run_cleanup, selective_channels=spec.selective_channels, journal_spec=spec.to_json(),
-        local_track_python=worked.settled.form._local_tracking_python() if worked.host is None else "")
+        # What links cells on this computer. The runner checks it before anything is written.
+        local_track_python=_tracking_python(worked))
     reasons = _follow(runner, job)
     result = _measured(worked, before)
     if runner.was_stopped:

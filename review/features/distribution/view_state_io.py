@@ -10,11 +10,14 @@ The block's keys and spellings are the ones saved views have always carried: the
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from review.features.distribution import controller as dc
 from review.features.distribution.controls import LAYOUTS, MODES
-from review.features.distribution.state import DistributionState
+from review.features.distribution.state import MAX_BINS, MIN_BINS, DistributionState
+
+_logger = logging.getLogger(__name__)
 
 
 def snapshot_distribution(ctx) -> dict:
@@ -55,7 +58,10 @@ def apply_distribution(ctx, state: dict) -> None:
     if "bins" in state:
         bins = state["bins"]
         if isinstance(bins, (int, float)) and not isinstance(bins, bool) or str(bins).isdigit():
-            dist.bins = max(2, int(bins))
+            dist.bins = int(min(max(MIN_BINS, float(bins)), MAX_BINS))
+            if float(bins) > MAX_BINS:
+                _logger.warning("Distribution: the saved view asks for %s bins, and the figure is drawn with %d, the most it takes.",
+                                bins, MAX_BINS)
     for axis in ("x", "y"):
         if f"log_{axis}" in state:
             dc.set_distribution_axis_log(ctx, axis, bool(state[f"log_{axis}"]))

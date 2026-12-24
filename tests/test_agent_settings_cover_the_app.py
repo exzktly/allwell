@@ -27,9 +27,9 @@ pytest.importorskip("PySide6")
 #: Every page of the feature registry: the row that gives an agent its settings, or why no row does.
 PAGES = {
     **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"), "offered"),
-    "Nanowells": "AG26",
-    "Statistics": "AG27",
-    "Cell Gating": "AG27",
+    "Nanowells": "offered by the nanowell requests",
+    "Statistics": "compare_groups takes its settings, and list_settings lists them",
+    "Cell Gating": "cells of a request, save_cell_rules for good; list_settings lists its gates, cutoffs and quality filters",
     "Home": "its settings are its sub-pages'",
     "Plotting": "its settings are the six plots'",
     "Image Browser": "its settings are its sub-pages'",
@@ -60,9 +60,9 @@ WITHOUT_A_SPEC = {
         ("build_variable_pairing_row", "QComboBox"): "fills in the controls of every sample at once; fc_control_of gives them",
         ("_fill_within", "QCheckBox"): "the same"},
     "review.core.inspector_pages": {("_picker_for", "MultiSelect"): "adopted: a page's timepoints"},
-    "review.core.observation_band": {("build_observation_controls", "unlabelled"): "owed to AG26: a nanowell's Metric"},
+    "review.core.observation_band": {("build_observation_controls", "unlabelled"): "a nanowell's Metric, for a plot that counts nanowells: draw_nanowells takes it"},
     "review.core.population_band": {("build_population_controls", "unlabelled"):
-                                    "owed to AG27: which size class counts, a quality filter (qc.set_population)"},
+                                    "which size class counts, offered as population among the quality filters"},
     "review.core.z_bar_view": {("add_phone_show", "unlabelled"): "which plane an image page shows"},
     "review.core.plotting_band": {("build", "Stepper"): "adopted: plotting_on_cutoff"},
     "review.core.saved_selections": {("build_plot_groups_drawer", "QLineEdit"): "a group's name, which save_groups gives"},
@@ -88,6 +88,9 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
                                  ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
 
 
+_NANOWELLS = "review.features.nanowell."
+
+
 def _offered_or_said() -> set[str]:
     """Every id a page of ``draw_plot`` or the Analyze form takes its settings from; what is not offered of them has its
     reason there."""
@@ -95,13 +98,16 @@ def _offered_or_said() -> set[str]:
 
     from analyze import agent_form, form_controls
     from review.core import fold_change_specs, statistics_specs
+    from review.features.agent import _quality_page
     from review.features.agent import _settings_pages as pages
     from review.features.barplot import ratio_baseline_view
     from review.features.export import _pref_controls, controls
     from review.features.heatmap.labels_view import label_specs
+    from review.features.qc import controls as qc_controls
+    from review.features.stats import controls as stats_controls
 
     specs = [*controls.SPECS, *_pref_controls.SPECS, *statistics_specs.specs(), *ratio_baseline_view.specs().values(),
-             *label_specs("row", 1), *label_specs("col", 1),
+             *label_specs("row", 1), *label_specs("col", 1), *stats_controls.SPECS, *qc_controls.specs(), *_quality_page._specs(),
              # A channel's row: its role is a setting, and its name says which channels a run measures (``channels``).
              *agent_form._specs(), *form_controls.channel_specs(0)]
     for kind in pages.KINDS_WITH_SETTINGS:
@@ -113,8 +119,19 @@ def _offered_or_said() -> set[str]:
     return {spec.id for spec in specs if spec.valued}
 
 
+def _offered_on_nanowells() -> set[str]:
+    """Every id a nanowell request takes as a setting or by a field, and those it says a reason for withholding."""
+    from review.features.nanowell import _agent_page as asked
+    from review.features.nanowell import controls, display_range_view
+    from review.features.nanowell._layers_controls import colour_spec, layer_spec
+
+    specs = [*controls.SPECS, *(layer_spec(*layer) for layer in asked.tab_layers()), colour_spec(), display_range_view.DISPLAY_RANGE]
+    return {s.id for s in specs if s.valued and any(not asked.absent_from(view, s) for view in asked.KINDS.values())} | {
+        *asked.WITHHELD, asked.EXCLUDED.id}
+
+
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The modules that no roster names: those the six plots and a run take their settings from."""
+    """The modules that no roster names: those the six plots, the nanowell pictures and a run take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
     return {m: ids for m, ids in modules.items() if m not in listed}
 
@@ -125,11 +142,13 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
-    out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]]
-    offered = _offered_or_said()
+    offered, on_nanowells = _offered_or_said(), _offered_on_nanowells()
+    out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]
+           if not (m.startswith(_NANOWELLS) and i in on_nanowells)]
     for module, ids in _covered(modules).items():
         if module != "review.features.agent._settings_extra":      # an agent's own, offered by being there
-            out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in offered)]
+            by = on_nanowells if module.startswith(_NANOWELLS) else offered
+            out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in by)]
     return sorted(out)
 
 
@@ -158,13 +177,21 @@ def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobod
         assert _undecided({module: ids}) == sorted(f"{module}: {i}" for i in ids)
 
 
-def test_what_a_page_withholds_or_owes_is_a_control_it_has():
+def test_what_a_page_withholds_or_sets_by_a_field_is_a_control_it_has():
     from review.features.agent import _settings_pages as pages
 
     has = _offered_or_said()
-    named = {*pages.WITHHELD, *pages.OWED, *(name for said in pages.FIELDS.values() for name in said)}
+    named = {*pages.WITHHELD, *(name for said in pages.FIELDS.values() for name in said)}
     assert named - has == set()
-    assert {row for row, _why in pages.OWED.values()} <= {"AG26", "AG27", "AG28"}
+
+
+def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
+    from review.features.nanowell import _agent_page as asked
+    from review.features.nanowell import controls
+
+    has = {s.id for s in controls.SPECS} | {"display_range_value"}
+    assert {*asked.WITHHELD, *(name for said in asked.FIELDS.values() for name in said)} - has == set()
+    assert {s.place.section for s in controls.SPECS} >= set().union(*asked.SECTIONS.values()) - {"Layers", "Wells", "Color & split"}
 
 
 def test_every_page_of_the_app_has_an_answer():
@@ -204,3 +231,14 @@ def test_an_input_a_plot_page_builds_without_a_spec_is_known():
 def test_the_scan_sees_an_input_however_it_is_named(source):
     assert [where for where, _name in scan.inputs_built(ast.parse(source), scan.input_classes())] == ["page"]
     assert scan.inputs_built(ast.parse("def page():\n    QPushButton('Go')\n    b.setCheckable(False)"), scan.input_classes()) == set()
+
+
+def test_every_plot_has_a_file_that_tries_each_of_its_settings():
+    """One a plot, so that the slow lane can deal them out: a plot added to the cases without its file would be tried by none."""
+    from pathlib import Path
+
+    from tests._agent_settings_cases import REQUESTS
+
+    kinds = [node.value.value for path in Path(__file__).parent.glob("test_agent_settings_of_*_app.py")
+             for node in parse_source(path).body if isinstance(node, ast.Assign) and node.targets[0].id == "KIND"]
+    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if how == "offered")

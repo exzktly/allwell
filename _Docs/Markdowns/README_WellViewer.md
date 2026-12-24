@@ -5822,13 +5822,16 @@ and what you picked from the timepoint list, so a downstream script reads the
 same numbers whatever these are set to.
 
 **A figure with no time axis names the corrected hour in its title.** The Heat
-Map, the Distribution tab, Response Curves and the Batch Export scatter figures
-all name their timepoints rather than drawing an axis of them, so the title is
+Map, the Distribution tab, Response Curves and the Scatter figures (the tab's and
+Batch Export's) all name their timepoints rather than drawing an axis of them, so the title is
 the only place the hour appears — which makes it the only place the correction
 can be stated, not a reason to leave it out. Each of those titles carries the
 whole correction beside the number, the way a corrected axis carries it in its
 axis label: `24 h, filename value × 4`. Set nothing and they read the
-plain `6 h` they always read.
+plain `6 h`. The key of a Scatter figure colored by time, the key of its per-well
+points and the percentages a gate shows per timepoint are in the same corrected
+hours. With one panel per group the figure has no title, so the correction stands
+at its foot, after the X label: `· hours: filename value × 4`.
 
 **Response Curves names its hours in four places, and all four move together.**
 That tab draws a curve per timepoint, so the hour appears in the title, in every
@@ -5878,6 +5881,10 @@ Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value
 normalized to the control at the same timepoint, then re-normalized to
 its own pre-control baseline at t0.
+
+**Order** says which of the two is applied first (*Control first* or *Baseline first*), on Bar Plots, Line Graphs and
+Response Curves alike. It changes a value only when one of them divides and the other subtracts; with two ratios, or two
+differences, both orders give the same number.
 
 On Line Graphs the normalization applies to all three stacked panels —
 **mean**, **fraction-on**, and **N-events** — each divided by the
@@ -6018,7 +6025,8 @@ Curves and Batch Export show the per-sample ratio without it.
 
 A sample that is itself another sample's control draws as a flat 1.0 (0 for
 subtract) with a propagated error bar, which is the ΔΔCt convention; the
-**Controls: hide from plot** toggle leaves it out instead. There is no
+**Controls: hide from plot** toggle leaves it out instead, on Bar Plots, Line Graphs
+and Response Curves. There is no
 option to draw it raw, because a raw control beside ratio bars would put two
 units on one axis.
 
@@ -6275,7 +6283,10 @@ per-cell distribution, or a **histogram** of it.
     top-left corner. Nothing is dropped but the precision, and you are told it
     was — compare fewer groups, or make the plot taller, to read the numbers.
   - **Order** ▸ **Reset** — restore the default order after you **drag bars to
-    reorder** them.
+    reorder** them. The Appearance tab's order list (**Replicate set order**, or
+    **Well order** when wells are drawn) shows the same order and sets it too:
+    move a row and press **Apply**. The bars' order is their own, apart from
+    the one Line Graphs and the other plots share.
   - The shared [Fold-change](#fold-change-normalization) dropdowns, applied in
     all three view modes.
 - **Optimal use** — reorder so your control condition reads first; switch to
@@ -6316,7 +6327,8 @@ average intensity of the ON cells and there are none to average.
 - **Keys.** The Mean panel's key names every trace, and the CDF panel's names its
   traces and the threshold line. The Fraction and N panels draw the same traces in
   the same colors, so they draw no key of their own until you right-click the
-  panel, which shows or hides its key (right-click again to hide it).
+  panel, which shows or hides its key (right-click again to hide it). A key you
+  hid stays hidden when the plot is drawn again.
 - **What the screen draws, and what a file gets.** Two shortcuts keep a
   full-plate selection responsive, and both are screen-only. Each panel's key
   names the first twelve traces and ends with a row saying how many it did not
@@ -6877,7 +6889,9 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Needs** — a well selection, a channel, and a timepoint (**t (h)**).
 - **Controls** — **Mode** (*Histogram*, *Histogram + KDE*, *KDE only*, *CDF*,
   *Violin (per group)*, or *Histogram (per group)*); **Layout** (*Overlay* all
-  wells, or *Faceted (one per group)*); **Bins** count; the **Log x axis** / **Log y axis**
+  wells, or *Faceted (one per group)*); **Bins** count (2–5,000, default 40;
+  a saved view that asks for more is drawn with 5,000, and the log drawer says
+  so); the **Log x axis** / **Log y axis**
   switches; **Pool replicates**; the timepoint picker; the channel-wide
   threshold reference line.
 - **A log x axis and values at or below zero** — a logarithmic axis cannot show a value
@@ -6961,7 +6975,11 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     Intensity (ThreshFracOn) and smFISH Count (ThreshCountOn). They grey out for
     Total / Max / Min / Std intensity, because the cutoff is a *mean* intensity
     and cutting a total with it would compare two different scales; those fall
-    back to *Mean (all cells)*.
+    back to *Mean (all cells)*. A saved view and a saved plot keep the
+    aggregation, and a saved plot keeps the grid it was drawn on too. When that
+    grid is not the one you have now, the summary says *restored* and
+    **Back to my own grid** leaves it; your own grid is never changed by a
+    restore.
   - **Timepoint** dropdown (reads e.g. `Timepoint: 4 h`). The timepoint you
     were on is remembered with the dataset and comes back as *the same hour*, not
     the same position in the list — so extending a plate with more timepoints
@@ -10460,7 +10478,7 @@ rather than a single panel.
   under it name only what that figure used, so a figure of cell counts lists no
   channel. Timepoints are written as **Interval per timepoint** and **Offset**
   correct them, with the correction beside them (*98 h, filename value × 4 + 2*);
-  Nanowells, Scatter and Image Table figures print the filename's own hour, so
+  Nanowells and Image Table figures print the filename's own hour, so
   there the two differ and the note says why. Plots saved by earlier versions
   are described the same way.
 - **Clear all** asks first, and only clears if you say yes. If the
@@ -12225,6 +12243,23 @@ Like the OME-TIFF converter, an ND2 conversion writes `in/acquisition.json` with
 each position's stage coordinates, the pixel size when the file was calibrated,
 and the tile size — see the end of [Convert OME-TIFF](#convert-ome-tiff).
 
+### A dataset that a tool did not finish
+
+Cancelling a tool, or closing All-Well while one runs, can leave a dataset that
+holds some of its wells and not the others. All-Well says so wherever you use it:
+under the folder's field in Concatenate, Merge Plates and Subset, which do not take
+it as a source; as the first finding of **Validate & Repair**; under Analyze's input
+field; and when Review opens it. The sentence names the page that was writing it.
+
+- **To finish it**, go to that page and start the same work again with the same
+  destination.
+- **To make it again from nothing**, delete the folder, or choose another destination.
+- **If you know that every well is there** and can no longer run the tool, for example because the
+  source files are gone, delete the hidden file that the message names (it begins with
+  `.aw_`).
+
+A destination inside a source's `in` or `out` folder is refused by the same three tools.
+
 ### Concatenate datasets
 
 Use this when the *same plate* was imaged in two separate sessions and you want a
@@ -12564,7 +12599,9 @@ say — the raw log says so and the findings are unaffected.
    re-zip the source, because Validate does not invent planes.
 2. If any findings are metadata-only (the sidecar's timepoint/FOV lists don't
    match what's on disk, or stale cell overrides), **Apply repairs** fixes
-   just that metadata. It never touches measurement CSVs or images — gating
+   just that metadata. It also removes unfinished files that a killed run left
+   behind (named `__aw_tmp_…`): Validate lists them first, and one that may still
+   be being written is listed apart and kept. It never touches measurement CSVs or images — gating
    thresholds, sample definitions, and every other saved setting are
    preserved untouched. If it's greyed out despite findings being listed,
    hover it — the tooltip explains when a finding genuinely can't be
@@ -12698,8 +12735,9 @@ Analyze has run on it. The page then shows three more things:
   what you untick from this dataset's own archives — for example to delete a
   timepoint or a channel you don't need. There is no destination, and the
   button reads **Remove from dataset**. Each well's archive is rewritten on its
-  own and then swapped in, so the edit needs only that much free space, never
-  room for a second copy. Nothing removed is kept anywhere, and it cannot be
+  own, read back to its last image and then swapped in, so the edit needs only that much free space, never
+  room for a second copy. If what was written does not read back whole, the well keeps its old archive and the edit
+  stops; run it again to finish it. Nothing removed is kept anywhere, and it cannot be
   undone. A well left with no images, and any well you untick, is deleted. If
   the edit is interrupted (cancelled, or the app closed part-way), choosing the
   folder again shows a warning naming what that edit keeps, with its choices
@@ -12708,6 +12746,11 @@ Analyze has run on it. The page then shows three more things:
   refuses to copy from the half-edited folder. Edit in place is not
   offered for an analysed dataset, whose results would go on describing the
   images removed.
+
+Two things are refused before anything is written, for a new folder as for an edit in place. An archive that holds two
+different images under one name: only one of them would be kept, so take the wrong one out of the archive first. And a
+choice of Z-planes that would leave some well's stack with no image, because that well was imaged at another depth: the
+message names the wells.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has
@@ -12884,7 +12927,8 @@ differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run o
 different plane ranges are not refused.
 
 The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
-so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
+so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Two plates that share no timepoint may have been imaged at different pixel sizes: they are merged, and
+the page and the log say so (*The two datasets were imaged at different pixel sizes (x: 0.5 and 1.3 µm per pixel). …*). Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
@@ -13625,7 +13669,8 @@ standard way of giving an assistant such as Claude a tool on your computer.
 
 **Before you start**
 
-- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app.
+- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app. If you run All-Well from
+  its source, skip the extension: *From a copy of the source* below is all you need.
 - Get All-Well's extension, one file named `AllWell-<version>.mcpb`, from wherever you got All-Well. It must be of your
   app's version or older. From a copy of the source,
   `python scripts/build_mcpb.py` makes it in the folder `dist`.
@@ -13661,6 +13706,35 @@ standard way of giving an assistant such as Claude a tool on your computer.
    Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
    again.
 
+**From a copy of the source, without a built app** (Windows, macOS and Linux)
+
+If you start All-Well with `python allwell.py`, one command connects it to Claude Desktop. No extension file and no built app
+are needed. In the terminal where you start All-Well, in its folder and with its environment active, run it with the folder
+Claude may work in:
+
+```
+python scripts/connect_claude.py --allow C:\Users\me\plates
+```
+
+It makes a small Python environment for the connecting program, starts All-Well once to try it, and then adds All-Well to
+Claude Desktop's settings. Everything else in those settings stays, and the file as it was is kept beside it. Then quit
+Claude Desktop completely, from its icon in the system tray or menu bar, and open it again.
+
+On Windows, do not add All-Well by hand through *Settings*, *Developer*, *Edit Config*: that button has been reported to open a
+file that Claude Desktop does not read. The command writes to every place it may read.
+
+- **The folder after `--allow`** is your own, usually the one that holds your datasets; `plates` is only an example. Claude
+  can read everything in it and in the folders inside it. What a task reads and what it makes must both lie there: to go
+  from CZI files to a PDF, that is the CZI files, the plate map, the new dataset and the report.
+- Name more folders after the first, separated by spaces, with quotation marks around one whose name holds a space:
+  `--allow D:\Microscopy "D:\Plate maps"`. Choose the narrowest folders that cover the work, not a whole drive.
+- To change the folders, run the command again with the whole new list, and open Claude Desktop again.
+- `--claude-code` connects Claude Code instead, `--dry-run` only shows what would be done, and `--remove` takes All-Well out
+  again.
+- The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or uv
+  fetches one. If there is neither, the command says so.
+- Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
+
 **You can ask for a figure as you would set it up yourself.** On Bar Plots, Line Graphs, Distribution, Scatter Plot, Heat Map
 and Response Curves, Claude can set what the page's own controls and its Appearance tab set: *"as a violin plot"*, *"divide by
 the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for that one figure. It changes nothing in your
@@ -13674,17 +13748,51 @@ every well whose results would be replaced or added to. A setting that would cha
 covers every timepoint: to analyse some of them, ask for a copy with those timepoints first. Claude cannot see or change your saved
 connections, only choose one of them.
 
-If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
-and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
+**Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
+array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),
+or single nanowells by their addresses. It can set what those views' controls set: *"with a centered moving average over 3
+timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written on"*. Nanowells beyond ring 21, or that started
+with 5 cells or fewer, are left out unless you ask for them, and every answer says how many nanowells were used. The Trajectories,
+Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
+changed, and can put it back. It cannot do that while the dataset is open in a window.
 
-**Converting files and starting an analysis need your approval.** All-Well shows you a form with what would be read, made
-and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
+**You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
+without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,
+choice of your gates, fields and quality filters. The answer has the exact counts and says what your dataset has saved instead,
+which stays as it is. Every test of the Statistics page can be asked for; for Dunnett's test, a paired test and the two-way ANOVA
+Claude has to say which group is the control, or which sample variables to use.
+
+**Claude can also save them, when you ask it to.** It can set or remove the dataset's ON cutoffs and inclusion floors, choose the
+fields and quality filters, and add, move, rename, use or remove the gates of the Scatter Plot. Your figures use them from then on.
+Ask Claude to undo it and everything is put back as it was. It is refused while the dataset is open in an All-Well window on this
+computer. Gates and cutoffs are never copied from one dataset to another. All-Well keeps a drawn gate only while it is used, so
+Claude is refused when no gate would be used any more, and has to remove them instead.
+
+If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
+and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.
+
+**Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
+be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
-everything that would be replaced, deleted or written over. When it would be too long for Claude to show, it leaves out other
+everything that would be replaced, deleted or written over. Folders and files are in quotation marks, because Claude shows a
+form as one paragraph. When it would be too long for Claude to show, it leaves out other
 things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
 named. Whether Claude Desktop shows them for an extension is not documented, and people have
 reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**Your raw images are changed only by two requests, and each is asked about by itself.** *Edit in place* of Subset / Split
+deletes the images you do not keep from the dataset, for good and with no copy: its form says so first, and names every well,
+timepoint, field, channel and Z plane that goes. *Add dataset 2 to dataset 1 in place* of Concatenate adds images to dataset 1's
+archives and leaves those that are there. Read these two forms before you accept them. Close the dataset in All-Well first;
+nothing starts while it is open there, while it is being analysed, or while another of Claude's jobs has not ended. If an
+addition is cut short by a crash, Claude can ask you to undo it, which gives the archives back as they were. If an edit is cut
+short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a recipe
+or of a watched folder.
+
+**No images of your own yet?** Ask Claude for one of the sample datasets of *Datasets ▸ Sample Data*. It lists them with their
+terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which
+keeps its own copies. Claude can then analyse it with the settings that page suggests.
 
 **If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
 `mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of

@@ -36,8 +36,14 @@ FAILED = "failed"
 
 #: The plot tabs an agent can draw, by the names the app shows.
 PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"]
+#: The tests of the Nanowells page's Statistics view (``statistics_compute.TESTS``).
+NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
+#: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
+NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells page.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind]
 ReplicateUnit = Literal["well", "field"]
-Statistic = Literal["mean", "median", "fraction_on"]
+Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
 NanowellAt = Literal["first", "earliest", "latest", "any", "every"]
 
@@ -50,11 +56,12 @@ class Refused(Exception):
         self.available = available
 
 
-def need(value, allowed, what: str) -> None:
-    """Refuse *value* unless it is one of *allowed*, saying what is."""
+def need(value, allowed, what: str) -> Any:
+    """*value*, or a refusal that says what is allowed unless it is one of *allowed*."""
     allowed = list(allowed)
     if value not in allowed:
         raise Refused(f"Unknown {what} {value!r}. Available: {', '.join(map(str, allowed)) or 'none'}.", allowed)
+    return value
 
 
 @dataclass(frozen=True)
@@ -92,13 +99,85 @@ class InspectInput:
 
 
 @dataclass(frozen=True)
+class CellRules:
+    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
+
+    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
+    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    that count, ``[]`` all of them. ``quality`` is ``{name: value}`` for the quality filters, by the names
+    ``list_settings`` gives for them.
+    """
+
+    on_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs_3d: dict = field(default_factory=dict)
+    inclusion_floors: dict = field(default_factory=dict)
+    gates_to_count: list[str] | None = None
+    gates_to_be_on: list[str] | None = None
+    fields: list[str] | None = None
+    quality: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Gate:
+    """A gate drawn on two measured values of a cell: a box, its edges inside."""
+
+    name: str
+    x: str
+    y: str
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    x_property: str = "Mean Intensity"
+    y_property: str = "Mean Intensity"
+
+
+@dataclass(frozen=True)
+class GateChange:
+    """Another name or other edges for the saved gate ``name``. What is left out stays."""
+
+    name: str
+    new_name: str | None = None
+    x_min: float | None = None
+    x_max: float | None = None
+    y_min: float | None = None
+    y_max: float | None = None
+
+
+@dataclass(frozen=True)
+class SavedCellRules:
+    """What a dataset has saved on Cell Gating, as its files hold it: ``save_cell_rules``' ``before`` and ``after``."""
+
+    dataset: str
+    gating: dict | None = None
+    quality: dict | None = None
+
+
+@dataclass(frozen=True)
+class SaveCellRules:
+    """Changes to the gates, cutoffs and quality filters saved with the dataset, all of them made or none.
+
+    ``cells`` holds rules as a request gives them to one figure, saved here instead. ``restore`` is the ``before`` of an
+    earlier answer, alone.
+    """
+
+    cells: CellRules | None = None
+    add_gates: list[Gate] = field(default_factory=list)
+    change_gates: list[GateChange] = field(default_factory=list)
+    remove_gates: list[str] = field(default_factory=list)
+    restore: SavedCellRules | None = None
+
+
+@dataclass(frozen=True)
 class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
     ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
     dataset's own setting, which the answer states. ``settings`` is ``{name: value}`` for any of the plot's other
     settings, by the names ``list_settings`` gives. ``timepoint_h`` is one timepoint, under the name the other methods
-    have for it, and goes into ``timepoints_h``.
+    have for it, and goes into ``timepoints_h``. ``cells`` says which cells count, for this figure alone.
     """
 
     kind: PlotKind
@@ -111,6 +190,7 @@ class DrawPlot:
     dpi: int = 80
     settings: dict = field(default_factory=dict)
     timepoint_h: float | None = None
+    cells: CellRules | None = None
 
     def __post_init__(self) -> None:
         if self.timepoint_h is not None:
@@ -122,13 +202,13 @@ class DrawPlot:
 
 @dataclass(frozen=True)
 class ListSettings:
-    """The settings of one plot: their names by group, or with ``group`` everything about those of one group.
+    """The settings of one plot, of the tests or of the quality filters: their names by group, or with ``group`` everything about those of one group.
 
     They are read off the plot drawn on ``channel`` (``None``: the dataset's first) with ``settings`` in force, because
     what a plot offers can depend on both.
     """
 
-    kind: PlotKind
+    kind: SettingsPage
     group: str | None = None
     channel: str | None = None
     settings: dict = field(default_factory=dict)
@@ -136,7 +216,11 @@ class ListSettings:
 
 @dataclass(frozen=True)
 class CompareGroups:
-    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose."""
+    """``replicate_unit`` has no default: fields of one well are not independent samples, so the caller must choose.
+
+    ``settings`` is ``{name: value}`` for the Statistics page's other controls, by the names ``list_settings`` gives.
+    ``statistic`` ``mean`` is of the ON cells where there is a cutoff, ``mean_all`` of every counted cell.
+    """
 
     groups: list[Group]
     channel: str
@@ -144,6 +228,8 @@ class CompareGroups:
     test: str
     replicate_unit: ReplicateUnit
     statistic: Statistic = "mean"
+    cells: CellRules | None = None
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -172,12 +258,15 @@ class NanowellRules:
     conditions: list[NanowellCondition] = field(default_factory=list)
     match: Literal["all", "any"] = "all"
     lift_base_rules: bool = False
+    #: Names of subsets saved on the Nanowells page, each added as a rule of its own.
+    saved: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class DrawNanowells:
     """Each group's nanowells, well by well, in one metric. ``first_timepoint_h`` ``None`` is each well's earliest: where
-    the starting cells are counted and what a fold change is measured from."""
+    the starting cells are counted and what a fold change is measured from. ``settings`` is ``{name: value}`` for the
+    page's other settings, by the names ``list_settings`` gives for the kind "Nanowells"."""
 
     groups: list[Group]
     metric: str
@@ -189,27 +278,33 @@ class DrawNanowells:
     responding_above: float | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 100
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class NanowellTest:
-    """The Nanowells page's Rare responders test. ``control`` and ``direction`` have no default: which group is the control,
-    and whether a responding nanowell is higher or lower than it, is never guessed.
+    """A test of the Nanowells page's Statistics view.
 
-    ``donor`` names the sample variable that splits the groups by donor, or is ``"none"``; left out, it is the variable
-    named Donor when the dataset has one.
+    ``test`` ``"rare"`` is Rare responders, which needs ``control`` and ``direction``: which group is the control, and whether
+    a responding nanowell is higher or lower than it, is never guessed. ``donor`` names the sample variable that splits its
+    groups by donor, or is ``"none"``; left out, it is the variable named Donor when the dataset has one. The other tests
+    need ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what
+    is compared, or ``None`` for every pair.
     """
 
     groups: list[Group]
-    control: str
     metric: str
-    direction: Literal["higher", "lower"]
+    test: NanowellTestName = "rare"
+    control: str | None = None
+    direction: Literal["higher", "lower"] | None = None
+    compare: Literal["groups", "wells"] | None = None
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
     donor: str | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 110
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -234,8 +329,58 @@ class NanowellImage:
     #: The brightness window of every panel, in the image's own units. ``None`` is the page's: the 1st and 99th percentile.
     window_low: float | None = None
     window_high: float | None = None
+    saved_window: bool = False
     first_timepoint_h: float | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
+    #: More channels of the same nanowells, a row each; and the plane, or projection, of a Z stack.
+    more_channels: list[str] = field(default_factory=list)
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    #: Write each nanowell's measurements under its panel; draw its cells in the colors of the dataset's size classes.
+    values: bool = False
+    size_classes: bool = False
+    #: Panels in a row; ``None`` as many as fit.
+    columns: int | None = None
+
+
+@dataclass(frozen=True)
+class ArrayPlace:
+    """A nanowell's place in its well's array, ``q,r``."""
+
+    q: int
+    r: int
+
+
+@dataclass(frozen=True)
+class NanowellView:
+    """A picture the Nanowells page makes of many nanowells: ``well``'s array at one timepoint, its largest and smallest fold
+    changes, or the nanowells of ``groups`` whose ``metric`` lies from ``value_low`` to ``value_high``.
+
+    ``timepoints_h`` are the columns of crops. The brightness is ``window_low`` to ``window_high``, or with
+    ``saved_window`` the Display range saved on the page, else taken from the picture itself.
+    """
+
+    view: Literal["array", "extremes", "gallery"]
+    metric: str
+    well: str | None = None
+    groups: list[Group] = field(default_factory=list)
+    channel: str | None = None
+    timepoint_h: float | None = None
+    first_timepoint_h: float | None = None
+    image_channel: str = "phase"
+    timepoints_h: list[float] = field(default_factory=list)
+    value_low: float | None = None
+    value_high: float | None = None
+    page: int = 1
+    center_on: ArrayPlace | None = None
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    window_low: float | None = None
+    window_high: float | None = None
+    saved_window: bool = False
+    rules: NanowellRules = field(default_factory=NanowellRules)
+    dpi: int = 110
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -344,7 +489,7 @@ class PlanConcatenate:
     """What joining *dataset2* after *dataset1* in time, in a new dataset at *destination*, would do. Writes neither.
 
     *gap* is the time from the last timepoint of the first to the first of the second, as a person writes it ("24h",
-    "1d 6h"). *in_place* is here to be refused by name.
+    "1d 6h"). With *in_place* and no destination, dataset 2's images are added to dataset 1's own raw archives instead.
     """
 
     dataset1: str
@@ -352,11 +497,17 @@ class PlanConcatenate:
     destination: str | None = None
     gap: str | None = None
     in_place: bool = False
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PlanSubset:
-    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind."""
+    """What copying part of the dataset at *source* into *destination* would do. ``None`` keeps all of that kind.
+
+    With *in_place* and no destination, what is not kept is deleted from the source's own raw archives instead. With nothing
+    chosen as well, it goes on with such an edit that was interrupted.
+    """
 
     source: str
     destination: str | None = None
@@ -370,6 +521,8 @@ class PlanSubset:
     filename_schema: str | None = None
     filename_separator: str | None = None
     in_place: bool = False
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -383,6 +536,8 @@ class PlanMergePlates:
     dataset2: str
     destination: str
     dataset2_first_well: str | None = None
+    #: Jobs still making one of the datasets named above. This waits for them.
+    after_jobs: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -393,8 +548,15 @@ class PlanRepair:
 
 
 @dataclass(frozen=True)
+class PlanUndoAddition:
+    """What undoing an addition in place that did not finish would do to the dataset at *path*."""
+
+    path: str
+
+
+@dataclass(frozen=True)
 class StartDatasetChange:
-    """The ``plan_id`` one of the four requests above answered with, which stands for the whole request.
+    """The ``plan_id`` one of the five requests above answered with, which stands for the whole request.
 
     ``approved`` is what it is in :class:`StartConversion`.
     """
@@ -411,6 +573,9 @@ class RunSettings:
     only the person knows it, and is All-Well's own default otherwise. The answer says which of the three each setting is.
     """
 
+    #: The settings the Sample Data page suggests for the dataset, which is one it made. They are whole: only *wells* goes
+    #: with them.
+    sample_settings: bool = False
     #: ``nanowell``: every well holds an array of nanowells, whose cells are counted on the phase image.
     plate: Literal["ordinary", "nanowell"] | None = None
     nanowell_format: Literal["100um", "50um", "custom"] | None = None
@@ -459,7 +624,7 @@ class ListRunSettings:
 class PlanRun:
     """What analysing a dataset would do. Writes nothing in it.
 
-    The dataset is *path*, or what the conversion job *after_job* makes. *run_on* is a saved connection's name or
+    The dataset is *path*, or what the job *after_job* makes. *run_on* is a saved connection's name or
     ``this computer``. *replace* analyses wells again whose results are there and finished.
     """
 
@@ -505,6 +670,103 @@ class StopJob:
 
     job_id: str
     force: bool = False
+
+
+@dataclass(frozen=True)
+class ListJobs:
+    """The agent's own jobs, in the order they stand, and the person's Job Queue, which is only read."""
+
+
+@dataclass(frozen=True)
+class MoveJob:
+    """Put a job that waits ahead of *before*, or last."""
+
+    job_id: str
+    before: str | None = None
+
+
+@dataclass(frozen=True)
+class ListRecipes:
+    """The recipes the person saved in All-Well, and those the agent saved."""
+
+
+@dataclass(frozen=True)
+class ReadRecipe:
+    name: str
+
+
+@dataclass(frozen=True)
+class SaveRecipe:
+    """Keep the chain *job_id* belongs to as a recipe of the agent's own."""
+
+    name: str
+    job_id: str
+
+
+@dataclass(frozen=True)
+class PlanRecipe:
+    """What the recipe would do with *source*, the file or folder it is applied to."""
+
+    name: str
+    source: str
+
+
+@dataclass(frozen=True)
+class StartRecipe:
+    """Begin every step, as :class:`PlanRecipe` planned them. Without *approved* it answers with the checked plan."""
+
+    plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class PlanWatch:
+    """Wait until *folder* stops changing, and then do what is said here to it, once.
+
+    That is *recipe*, or a conversion into *destination* and, with *analyse*, a run on what it makes. How to watch is what
+    the recipe says, or else the Watch folder page's own, where it is left out."""
+
+    folder: str
+    recipe: str | None = None
+    destination: str | None = None
+    convert: ConversionSettings = field(default_factory=ConversionSettings)
+    analyse: RunSettings | None = None
+    run_on: str | None = None
+    #: No file may have changed for this long.
+    quiet_minutes: float | None = None
+    #: What is in the folder now is not taken for the acquisition that is waited for.
+    require_change: bool | None = None
+    #: ``None`` waits for as long as it takes.
+    give_up_hours: float | None = None
+
+
+@dataclass(frozen=True)
+class StartWatch:
+    """Begin the watch, as :class:`PlanWatch` planned it. *approved* covers what it will start. Without it, the checked plan."""
+
+    plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class ListSamples:
+    """The Sample Data page's catalogue, and which of it is on this computer."""
+
+
+@dataclass(frozen=True)
+class PlanSample:
+    """What making the dataset of *sample* (its id in the catalogue) in *destination* would download and write. Does neither."""
+
+    sample: str
+    destination: str
+
+
+@dataclass(frozen=True)
+class StartSample:
+    """Download and make it, as :class:`PlanSample` planned it. ``approved`` is as in :class:`StartConversion`."""
+
+    plan_id: str
+    approved: bool = False
 
 
 @dataclass(frozen=True)
@@ -600,6 +862,25 @@ class SaveGroups:
 
 
 @dataclass(frozen=True)
+class SavedNanowellSettings:
+    """What a dataset has saved of its Nanowells page: ``save_nanowell_settings``' ``before`` and ``after``. ``settings`` is
+    the block as the file holds it, ``None`` for none, and meant to be passed back unchanged."""
+
+    dataset: str
+    settings: dict | None
+
+
+@dataclass(frozen=True)
+class SaveNanowellSettings:
+    """Set the Nanowells page of the open dataset, as a person finds it when they open it. ``kind`` is the view the settings
+    are of, since what can be set depends on it. ``restore`` is an earlier answer's ``before`` and goes with nothing else."""
+
+    kind: NanowellKind = "Nanowells"
+    settings: dict = field(default_factory=dict)
+    restore: SavedNanowellSettings | None = None
+
+
+@dataclass(frozen=True)
 class SavePlot:
     """File a figure drawn earlier in Saved Plots. ``figure_id`` is the one the answer that drew it carried."""
 
@@ -633,6 +914,7 @@ METHODS: dict[str, type] = {
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
+    "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
     "list_conversion_settings": ListConversionSettings,
     "plan_conversion": PlanConversion,
@@ -641,6 +923,7 @@ METHODS: dict[str, type] = {
     "plan_subset": PlanSubset,
     "plan_merge_plates": PlanMergePlates,
     "plan_repair": PlanRepair,
+    "plan_undo_addition": PlanUndoAddition,
     "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
     "list_run_settings": ListRunSettings,
@@ -648,9 +931,23 @@ METHODS: dict[str, type] = {
     "start_run": StartRun,
     "job_status": JobStatus,
     "stop_job": StopJob,
+    "list_jobs": ListJobs,
+    "move_job": MoveJob,
+    "list_recipes": ListRecipes,
+    "read_recipe": ReadRecipe,
+    "save_recipe": SaveRecipe,
+    "plan_recipe": PlanRecipe,
+    "start_recipe": StartRecipe,
+    "plan_watch": PlanWatch,
+    "start_watch": StartWatch,
+    "list_samples": ListSamples,
+    "plan_sample": PlanSample,
+    "start_sample": StartSample,
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
     "save_groups": SaveGroups,
+    "save_cell_rules": SaveCellRules,
+    "save_nanowell_settings": SaveNanowellSettings,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
     "shutdown": Shutdown,
@@ -659,7 +956,8 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
+                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

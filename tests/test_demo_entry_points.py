@@ -16,7 +16,7 @@ from analyze.domain.job_edit import _opts_as_pinfo_keys
 from datasets.demo_data import catalogue
 from datasets.demo_data.check_compute import write_answer_key
 from tests.fixtures.zstack_plate import render_plate
-from tests.test_demo_handoff import _STAND_IN, _Notebook, _fake_fetch
+from tests.test_demo_handoff import _STAND_IN, _Notebook, _fake_fetch, _form_keys
 from util import public_data
 
 SAMPLES = [s.id for s in catalogue.CATALOGUE]
@@ -104,7 +104,7 @@ def _pick(form, label_start: str) -> None:
 
 
 def _settings(sample_id) -> dict:
-    return catalogue.entry(sample_id).preset["execution_options"]
+    return _form_keys(catalogue.entry(sample_id).preset["execution_options"])
 
 
 def _lead(form) -> str:
@@ -213,10 +213,10 @@ def test_a_re_ticked_detection_box_is_a_change_and_reset_unticks_it(qtbot, rig):
 
 
 def test_the_strip_reads_a_stated_number_and_its_text_as_one_setting():
-    from analyze.sample_strip import _same
+    from analyze.domain.run_options import same_setting as same
 
-    assert _same("10.0", 10.0) and _same("", None) and _same(None, False) and _same(["0"], [0.0])
-    assert not _same("10.0", 20.0) and not _same("", 0) and not _same("0", True)
+    assert same("10.0", 10.0) and same("", None) and same(None, False) and same(["0"], [0.0])
+    assert not same("10.0", 20.0) and not same("", 0) and not same("0", True)
 
 
 @pytest.mark.parametrize("sample_id", DOWNLOADED)
@@ -326,7 +326,7 @@ def test_the_strip_goes_when_another_dataset_is_loaded(qtbot, rig, tmp_path):
 
 
 def test_a_tracking_sample_says_before_the_run_that_it_needs_trackastra(qtbot, rig, monkeypatch):
-    UNSET = pytest.importorskip("analyze.tracking_section", reason="no Tracking in this build").UNSET_PROBLEM
+    UNSET = pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build").UNSET_PROBLEM
     datasets, form, _shell = rig
     monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
         dataclasses.replace(s, preset={"execution_options": {**s.preset["execution_options"], "track": "greedy"}})

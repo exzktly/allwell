@@ -1,9 +1,10 @@
 """The process one job runs in: ``python -m agent.job_process <the job's folder>``, started by ``agent.jobs`` alone. In the
 packaged app it is the app itself with ``agent.jobs.FROZEN_SENTINEL``, through ``all_well_launcher.py``.
 
-It says who it is, does what ``job.json`` asks, and leaves ``result.json``. A kind of job is a function here and a line in
-:data:`KINDS`. The function takes the job's instructions and a :class:`Job` to report through, returns its result, and
-raises :class:`Stopped` when it ended because it was asked to, or one of its kinds when it did less than its work.
+It says who it is, waits for its turn (``agent/turns.py``), does what ``job.json`` asks, and leaves ``result.json``. A kind
+of job is a function here and a line in :data:`KINDS`. The function takes the job's instructions and a :class:`Job` to
+report through, returns its result, and raises :class:`Stopped` when it ended because it was asked to, or one of its kinds
+when it did less than its work.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from agent import jobs
+from agent import jobs, turns
 from agent.protocol import Refused
 from util.json_write import try_write_json_atomic, write_json_atomic
 from util.process_identity import process_started
@@ -115,10 +116,24 @@ def _run_pipeline(instructions: dict, job: Job) -> dict:
     return run(instructions, job)
 
 
+def _watch(instructions: dict, job: Job) -> dict:
+    from agent.watches import run
+
+    return run(instructions, job)
+
+
+def _make_sample(instructions: dict, job: Job) -> dict:
+    from datasets.agent_sample import run
+
+    return run(instructions, job)
+
+
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert,
     "dataset-change": _change_dataset,
     "run": _run_pipeline,
+    "watch": _watch,
+    "sample": _make_sample,
 }
 
 
@@ -135,6 +150,7 @@ def main(folder: Path, kinds: dict[str, Callable[[dict, Job], dict]] = KINDS) ->
     job = Job(folder)
     end: dict = {}
     try:
+        turns.wait(folder.name, job)
         end = {"state": jobs.DONE, "result": kinds[asked["kind"]](asked["instructions"], job)}
     except Stopped as exc:
         end = {"state": exc.state, "result": exc.result, "error": str(exc) or None}

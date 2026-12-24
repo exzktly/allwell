@@ -7,6 +7,7 @@ ratio-aware (handled transparently by ``data_loading.resolve_value_series``).
 
 from __future__ import annotations
 
+from review.domain.column_histogram import note_counts
 from review.domain.fold_change_scopes import plots_held
 
 import math
@@ -631,7 +632,7 @@ def _n_of(exact, i: int, vals) -> int:
     return e.n if e is not None else int(np.asarray(vals).size)
 
 
-def _hist(ax, exact, i: int, vals, edges, **kw) -> None:
+def _hist(ax, exact, i: int, vals, edges, *, name: str, **kw) -> None:
     """``ax.hist`` of group *i* — counted over every value when it was sampled.
 
     A sampled group's bars are its whole histogram, drawn as weights on the bin
@@ -640,9 +641,11 @@ def _hist(ax, exact, i: int, vals, edges, **kw) -> None:
     """
     e = exact[i] if exact else None
     if e is None:
-        ax.hist(vals, bins=edges, **kw)
-        return
-    ax.hist(edges[:-1], bins=edges, weights=e.hist(edges).astype(float), **kw)
+        bars, counts = ax.hist(vals, bins=edges, **kw)[2], np.histogram(vals, edges)[0]
+    else:
+        counts = e.hist(edges)
+        bars = ax.hist(edges[:-1], bins=edges, weights=counts.astype(float), **kw)[2]
+    note_counts(bars, group=name, timepoint=None, edges=edges, counts=counts)
 
 
 def _state_every_value(parts, exact) -> None:
@@ -731,8 +734,9 @@ def _render_column_histograms(ax, groups, bins: int, log_y: bool, exact, rng) ->
     for i, (name, color, _vals) in enumerate(groups):
         bottoms, heights, lefts, widths = hist.bars(i, i + 1, half)
         if len(bottoms):
-            for patch in ax.barh(bottoms, widths, height=heights, left=lefts, align="edge", color=color, alpha=0.55,
-                                 linewidth=0):
+            bars = ax.barh(bottoms, widths, height=heights, left=lefts, align="edge", color=color, alpha=0.55, linewidth=0)
+            note_counts(bars, group=name, timepoint=None, edges=edges, counts=counts[i])
+            for patch in bars:
                 patch.set_gid(HISTOGRAM_GID)
         elif hist.as_dots(i) and finite[i].size:
             # Too few values for a histogram: its values as dots, as every histogram renderer draws them, and the
@@ -831,7 +835,7 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
                 # log-scaled bars/limits. Calling ``set_yscale("log")`` after
                 # drawing density bars from a 0 baseline (log(0) undefined) made
                 # the bar heights render wrong — this is the correct entry point.
-                _hist(ax, exact, i, vals, edges, density=True, alpha=0.45, log=log_y,
+                _hist(ax, exact, i, vals, edges, name=name, density=True, alpha=0.45, log=log_y,
                       color=color, label=f"{name} (n={_n_of(exact, i, vals)})")
             if mode in ("KDE only", "Histogram + KDE"):
                 kde = _gaussian_kde(vals, grid)
@@ -913,7 +917,7 @@ def _render_faceted_histograms(ctx, groups, mode, bins, log_x, tp_h, *, log_y=Fa
         if mode in ("Histogram", "Histogram + KDE"):
             # ``log=log_y`` — see the overlay renderer note: drawing density bars
             # from a 0 baseline then setting log-Y afterward renders wrong heights.
-            _hist(ax, exact, i, vals, edges, density=True, alpha=0.55, log=log_y, color=color)
+            _hist(ax, exact, i, vals, edges, name=name, density=True, alpha=0.55, log=log_y, color=color)
         if mode == "Histogram + KDE":
             kde = _gaussian_kde(vals, grid)
             if np.any(kde > 0):

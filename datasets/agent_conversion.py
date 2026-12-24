@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-from agent import jobs, plans
+from agent import app_jobs, jobs, plans
 from agent.job_process import Job
 from agent.protocol import ConversionSettings, ListConversionSettings, PlanConversion, Refused, StartConversion, read_params
 from datasets.core.agent_conversion import Conversion, ending, keep_off_the_raw_files
@@ -142,12 +142,19 @@ def _work_out(request: PlanConversion | StartConversion | ListConversionSettings
 
 # ── the questions, and the job ──────────────────────────────────────────────
 
-def plan(request: PlanConversion) -> dict:
-    """What *request* would do. Nothing is written but the note of what this plan's id stands for."""
+def plan_with_promise(request: PlanConversion) -> tuple[dict, dict | None]:
+    """What *request* would do, and what its dataset will hold for a step that follows. Nothing is written but the note of
+    what this plan's id stands for."""
     worked = _work_out(request)
-    if not worked.questions:
-        plans.remember(worked.record())
-    return worked.answer()
+    if worked.questions:
+        return worked.answer(), None
+    plans.remember(worked.record())
+    return worked.answer(), worked.makes()
+
+
+def plan(request: PlanConversion) -> dict:
+    """What *request* would do."""
+    return plan_with_promise(request)[0]
 
 
 def list_settings(request: ListConversionSettings) -> dict:
@@ -178,14 +185,17 @@ def _checked(request: StartConversion) -> Conversion:
     return worked
 
 
-def start(request: StartConversion) -> dict:
-    """Begin the conversion *request* names, as a job. Without the person's approval, the checked plan and no job."""
+def start(request: StartConversion, job_id: str | None = None) -> dict:
+    """Begin the conversion *request* names, as a job, which may have to be *job_id*. Without the person's approval, the checked
+    plan and no job."""
     worked = _checked(request)
     if not request.approved:
         return worked.answer()
     n = len(worked.writes)
     return jobs.start(
-        "conversion", dataclasses.asdict(request), writes=worked.dest, makes=worked.makes(),
+        "conversion", dataclasses.asdict(request), writes=worked.dest, reads=[worked.source],
+        makes=worked.makes(), app_job=app_jobs.of_conversion(worked.FORMAT, worked.source, worked.dest, worked.params),
+        job_id=job_id,
         title=f"Convert {n} well{'' if n == 1 else 's'} from {worked.source.name} into {worked.dest.name}",
         if_it_stops=worked.IF_IT_STOPS)
 

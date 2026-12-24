@@ -101,6 +101,13 @@ def local_tracking_module() -> ModuleType | None:
     return local
 
 
+def tracking_python() -> str:
+    """The interpreter that tracks on this computer, for an agent's run, which has no form; ``""`` in a build without the
+    feature, as the stand-in section answers."""
+    local = local_tracking_module()
+    return local.saved_python() if local is not None else ""
+
+
 def tracking_section_mixin() -> type:
     """The section mixin the form is built with: the real one, or :class:`NoTrackingSection`."""
     if not tracking_in_build():

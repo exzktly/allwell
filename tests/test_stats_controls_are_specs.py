@@ -100,4 +100,4 @@ def test_the_control_picker_offers_the_tabs_own_groups_and_its_pick_reaches_the_
     control = page.widgets.get("_stats_control_cb")
     assert _items(control) == ["Ctrl", "Drug"] and sc.selected_control(page) == "Ctrl"
     control.setCurrentIndex(control.findText("Drug"))
-    assert page.state.stats.control == "Drug" and sc._chosen_variable(page, "_stats_control_cb") == "Drug"
+    assert page.state.stats.control == "Drug" and sc.selected_control(page) == "Drug"

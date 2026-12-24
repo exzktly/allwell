@@ -62,10 +62,23 @@ ALLOWED: dict[str, str] = {
         "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
         "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
         "preflight and run spec.",
+    "analyze/agent_run_settings.py":
+        "The settings an agent can give a run, as the Analyze form's options. `agent/app_jobs.py` reads the untouched form from "
+        "it, to tell what a stored recipe's analysis changed. It is this form's own defaults and rules, so it cannot travel.",
+    "datasets/core/agent_conversion.py":
+        "What the converters' agent modules share. A watch (`agent/watches.py`) asks `can_be_made` whether its destination can be "
+        "made, as the conversion it starts will. The rest is this pane's own import plans and markers.",
+    "datasets/watch_folder/watch_folder_compute.py":
+        "The Watch Folder page's rule for when a folder has settled. `agent/watches.py` waits by the same rule in a job of its "
+        "own. It is that tool's logic, so removing the tool must take it along.",
     "datasets/agent_change.py":
         "The same half for the tools that work on datasets (Concatenate, Subset, Merge plates, Validate's repairs): "
         "`allwell_agent.py` calls it to plan and start one and `agent/job_process.py` to run it. Its imports are those tools' "
         "own planners and executors, by way of each tool's agent module, so in `agent/` it would reach into this pane for them.",
+    "datasets/agent_sample.py":
+        "The Sample Data page's half of the agent worker: `allwell_agent.py` calls it to list, plan and start a sample, "
+        "`agent/job_process.py` to make one, and `agent/samples.py` asks it which sample a folder is. It is made of that page's "
+        "catalogue, downloader and preparers and of Zip Loose Folder's converter, which are this pane's.",
     "datasets/agent_conversion.py":
         "The converters' half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
         "calls it to plan and start a conversion and `agent/job_process.py` to run one. It hands the work to each tool's "

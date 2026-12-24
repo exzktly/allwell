@@ -35,7 +35,7 @@ from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
 from agent.mcp_server.server import (  # noqa: E402
     Approval, ChangeApproval, ConversionSettings, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
-    RunApproval, RunSettings, _RunsAsked, approval_question, build_server, build_tools, change_question,
+    RunApproval, RunSettings, _QuestionsAsked, approval_question, build_server, build_tools, change_question,
     run_question,
 )
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
@@ -51,11 +51,14 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
-            "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
+            "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
-               ("start_dataset_change", "approved")}
+               ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
+               ("start_sample", "approved")}
 #: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
 SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -63,18 +66,18 @@ SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B0
             "z_plane_indices": [7], "experiment": "e", "well_subset": ["C03"], "workers": 8, "use_folder": True,
             "format": "ome_tiff", "frame_order": "pos_in_time", "well_order": ["B02", "A01"], "flip_x": True, "flip_y": True,
             "filename_schema": "well:channel", "filename_separator": "-", "leave_out_unmatched": True}
-RUN = {"plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
+RUN = {"sample_settings": True, "plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
        "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
        "pixel_size_um": 0.5, "filename_schema": "well:channel", "filename_separator": "-",
        "other": {"analyze_z_range": [2, 4], "analyze_track_on": True, "analyze_mesh_ratio": "5.5", "analyze_workers": 2}}
 #: One value of each type a setting takes: none may arrive as another (1.0 as true, "2" as 2).
-PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "bar_order": ["b", "a"],
+PLOT_SETTINGS = {"show": "violin", "smooth": 40, "bar_width": 0.5, "value_labels": True, "line_order_rsets": ["b", "a"],
                  "y_lim_max": {"1": "2", "2": 4}}
 GROUPS = [{"name": "Drug", "wells": ["B02", "B01"]}, {"name": "Ctrl", "wells": ["A01"]}]
 RULES = {"conditions": [{"field": "gate", "op": "in", "a": 1.5, "b": 2.5, "values": ["Mid"], "at": "every",
-                         "at_timepoint_h": 6.5}], "match": "any", "lift_base_rules": True}
+                         "at_timepoint_h": 6.5}], "match": "any", "saved": ["Responders"], "lift_base_rules": True}
 
 
 def journal(tmp_path) -> list[str]:
@@ -140,7 +143,9 @@ def test_one_tool_per_method_with_the_protocols_own_params():
 def test_a_plate_maps_proposal_and_a_before_are_the_protocols():
     for ours, theirs in ((server.PlateMapProposal, protocol.PlateMapProposal), (server.RenameGroup, protocol.RenameGroup),
                          (server.PlateMapVariable, protocol.PlateMapVariable), (server.PlateMapValue, protocol.PlateMapValue),
-                         (server.SavedDefinitions, protocol.SavedDefinitions)):
+                         (server.SavedDefinitions, protocol.SavedDefinitions),
+                         (server.ArrayPlace, protocol.ArrayPlace),
+                         (server.SavedNanowellSettings, protocol.SavedNanowellSettings)):
         assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
         assert all(f.is_required() for f in ours.model_fields.values()), "a part left out would be saved as its default"
 
@@ -169,6 +174,11 @@ def test_only_what_the_worker_answers_is_offered(tmp_path):
     assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
 
 
+CELLS = {"on_cutoffs": {"rfp": 40.0}, "spot_cutoffs": {"rfp": None}, "spot_cutoffs_3d": {"rfp": 3.0},
+         "inclusion_floors": {"gfp": 5.5}, "gates_to_count": [], "gates_to_be_on": ["Both"], "fields": ["3"],
+         "quality": {"qc_enabled": True, "qc_min_area": 80.5, "size_class_1_label": "T", "qc_max_area": None}}
+
+
 def test_every_argument_reaches_the_worker(tmp_path):
     """Each set away from its default, so one that is dropped or crossed with another shows."""
     calls = {
@@ -179,22 +189,30 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "inspect_input": {"path": str(tmp_path / "data")},
         "draw_plot": {"kind": "Scatter Plot", "channel": "gfp", "groups": GROUPS, "timepoints_h": [48.0, 6.5],
                       "replicate_unit": "field", "channel_y": "rfp", "variable": "Dose", "dpi": 120, "timepoint_h": None,
-                      "settings": PLOT_SETTINGS},
+                      "settings": PLOT_SETTINGS, "cells": CELLS},
         "list_settings": {"kind": "Line Graphs", "group": "Axes", "channel": "rfp", "settings": PLOT_SETTINGS},
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
-                           "replicate_unit": "field", "statistic": "fraction_on"},
+                           "replicate_unit": "field", "statistic": "fraction_on",
+                           "settings": {"control": "a"}, "cells": CELLS},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},
         "draw_nanowells": {"groups": GROUPS, "metric": "signal", "channel": "rfp", "timepoint_h": 48.0,
                            "first_timepoint_h": 6.5, "axis": "time", "style": "violin", "responding_above": 2.5,
-                           "rules": RULES, "dpi": 120},
+                           "rules": RULES, "dpi": 120, "settings": {"moving": 3, "excluded_wells": ["A02"]}},
         "test_nanowells": {"groups": GROUPS, "control": GROUPS[1]["name"], "metric": "signal", "channel": "rfp",
                            "timepoint_h": 48.0, "first_timepoint_h": 6.5, "direction": "lower", "donor": "Patient",
-                           "rules": RULES, "dpi": 120},
+                           "rules": RULES, "dpi": 120, "test": "dunnett", "compare": "wells", "settings": {"cohort": True}},
         "nanowell_image": {"nanowells": [{"well": "B02", "q": 3, "r": -5}, {"well": "A01", "q": 0, "r": 7}],
                            "channel": "phase", "timepoints_h": [48.0, 6.5], "marks": False, "panel_px": 333,
-                           "window_low": 1.5, "window_high": 90.0, "first_timepoint_h": 6.5, "rules": RULES},
+                           "window_low": 1.5, "window_high": 90.0, "first_timepoint_h": 6.5, "rules": RULES,
+                           "saved_window": True, "more_channels": ["rfp"], "plane": 3, "projection": "mean", "values": True,
+                           "size_classes": True, "columns": 4},
+        "nanowell_view": {"view": "gallery", "metric": "signal", "well": "A01", "groups": GROUPS, "channel": "rfp",
+                          "timepoint_h": 48.0, "first_timepoint_h": 6.5, "image_channel": "rfp", "timepoints_h": [6.5],
+                          "value_low": 1.5, "value_high": 2.5, "page": 2, "center_on": {"q": 3, "r": -5}, "plane": 3,
+                          "projection": "mean", "window_low": 1.5, "window_high": 90.0, "saved_window": True, "rules": RULES,
+                          "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
         "list_conversion_settings": {"source": str(tmp_path / "data" / "plate"), "settings": SETTINGS},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
@@ -202,13 +220,15 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                              "plan_id": "b0bc", "settings": SETTINGS},
         "plan_concatenate": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
-                             "destination": str(tmp_path / "data" / "new"), "gap": "6h", "in_place": True},
+                             "destination": str(tmp_path / "data" / "new"), "gap": "6h", "in_place": True,
+                             "after_jobs": [str(tmp_path / "data" / "one")]},
         "plan_subset": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                         "wells": ["A01"], "timepoints": ["6h"], "fovs": ["f2"], "channels": ["GFP"], "z_plane_indices": [3],
-                        "filename_schema": "well:fov", "filename_separator": "-", "in_place": True},
+                        "filename_schema": "well:fov", "filename_separator": "-", "in_place": True, "after_jobs": []},
         "plan_merge_plates": {"dataset1": str(tmp_path / "data" / "plate"), "dataset2": str(tmp_path / "data" / "later"),
-                              "destination": str(tmp_path / "data" / "new"), "dataset2_first_well": "E05"},
+                              "destination": str(tmp_path / "data" / "new"), "dataset2_first_well": "E05", "after_jobs": []},
         "plan_repair": {"path": str(tmp_path / "data" / "plate")},
+        "plan_undo_addition": {"path": str(tmp_path / "data" / "plate")},
         "start_dataset_change": {"plan_id": "9f3c"},
         "list_run_targets": {},
         "list_run_settings": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
@@ -219,6 +239,20 @@ def test_every_argument_reaches_the_worker(tmp_path):
                       "run_on": "hpc", "replace": True},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
+        "list_jobs": {},
+        "move_job": {"job_id": str(tmp_path / "data" / "one"), "before": str(tmp_path / "data" / "two")},
+        "list_recipes": {},
+        "read_recipe": {"name": "mine"},
+        "save_recipe": {"name": "mine", "job_id": str(tmp_path / "data" / "one")},
+        "plan_recipe": {"name": "mine", "source": str(tmp_path / "data" / "plate")},
+        "start_recipe": {"plan_id": str(tmp_path / "data" / "plate")},
+        "plan_watch": {"folder": str(tmp_path / "data" / "inbox"), "recipe": None, "destination": str(tmp_path / "data" / "new"),
+                       "convert": SETTINGS, "analyse": RUN, "run_on": "hpc", "quiet_minutes": 7.5, "require_change": False,
+                       "give_up_hours": 9.0},
+        "start_watch": {"plan_id": str(tmp_path / "data" / "inbox")},
+        "list_samples": {},
+        "plan_sample": {"sample": "cho", "destination": str(tmp_path / "data" / "new" / "cho")},
+        "start_sample": {"plan_id": str(tmp_path / "data" / "new" / "cho")},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
                            "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}]},
         "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
@@ -231,6 +265,14 @@ def test_every_argument_reaches_the_worker(tmp_path):
                 "groups": GROUPS},
             "restore": {"dataset": "/d", "groups": [{"id": "ab", "a key of a later version": [1.0]}],
                         "current_group_id": "ab", "variables": None}},
+        "save_cell_rules": {
+            "cells": CELLS, "add_gates": [{"name": "Both", "x": "gfp", "y": "rfp", "x_min": 1.0, "x_max": 2.0, "y_min": 3.0,
+                                           "y_max": 4.0, "x_property": "Max Intensity", "y_property": "Median Intensity"}],
+            "change_gates": [{"name": "Old", "new_name": "New", "x_min": 5.0, "x_max": 6.0, "y_min": 7.0, "y_max": 8.0}],
+            "remove_gates": ["Gone"],
+            "restore": {"dataset": "/d", "gating": {"thresh_frac_on": {"gfp": 60.0}}, "quality": None}},
+        "save_nanowell_settings": {"kind": "Nanowell array", "settings": {"layer_cells": True},
+                                   "restore": {"dataset": "/d", "settings": {"metric": "n", "layers": {"cells": False}}}},
         "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
         "remove_saved_plot": {"plot_id": "p7"},
     }
@@ -246,9 +288,13 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change"):
+    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "start_watch",
+                   "start_sample"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
+    names = [m for m, _p in got]
+    got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
+        "plan_concatenate", "move_job", "save_recipe"))]
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 
@@ -273,13 +319,14 @@ def test_one_timepoint_goes_by_the_name_it_has_elsewhere(tmp_path):
     assert (asked(tmp_path)[0]["params"]["timepoint_h"], asked(tmp_path)[0]["params"]["timepoints_h"]) == (48.0, [])
 
 
-def test_the_direction_of_a_nanowell_test_has_to_be_given(tmp_path):
+def test_a_nanowell_test_without_its_control_or_direction_reaches_the_worker_without_them(tmp_path):
+    """Which refuses it: neither is needed by every test, so the schema cannot. The server fills in nothing."""
     async def scenario(client):
-        result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n"})
-        assert result.is_error and "direction" in words(result) and "Field required" in words(result)
+        await client.call_tool("test_nanowells", {"groups": GROUPS, "metric": "n"})
 
     talk(tmp_path, scenario)
-    assert [r["method"] for r in asked(tmp_path)] == ["shutdown"]
+    sent = asked(tmp_path)[0]["params"]
+    assert (sent["test"], sent["control"], sent["direction"], sent["compare"]) == ("rare", None, None, None)
 
 
 def test_only_what_changes_nothing_is_asked_again_of_a_new_worker(tmp_path):
@@ -470,10 +517,10 @@ def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
     data = (tmp_path / "data").resolve()
     assert [p.message for p in seen] == ["\n".join([
         "An AI agent asks to convert CZI files into an All-Well dataset.", "",
-        f"From: {data}/plate (2 file(s), 41 GB)", f"To: {data}/new", "Wells to write (2): A10, A01",
+        f'From: "{data}/plate" (2 file(s), 41 GB).', f'To: "{data}/new".', "Wells to write (2): A10, A01.",
         "What it makes: 3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
-        "Size: about 3.4 GB", "Already there: .aw_converted, in, notes.txt and 27 more", "Kept as they are: B02",
-        "WILL BE WRITTEN OVER: A10", "Keep every nth timepoint: 2 (All-Well's default: 1)", "Note: Only 7 of 8 fields hold every channel.", "",
+        "Size: about 3.4 GB.", 'Already there: ".aw_converted", in, "notes.txt" and 27 more.', "Kept as they are: B02.",
+        "WILL BE WRITTEN OVER: A10.", "Keep every nth timepoint: 2 (All-Well's default: 1).", "Note: Only 7 of 8 fields hold every channel.", "",
         "The CZI files themselves are not changed."])]
     assert list(seen[0].requested_schema["properties"]) == ["convert"]
     assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]
@@ -536,7 +583,7 @@ def test_a_name_cannot_write_a_line_of_the_question(tmp_path):
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person("decline", seen=seen)})
     assert [line for line in seen[0].message.splitlines() if line.startswith("Already there")] == [
-        "Already there: .aw_converted, in, notes.txt and 27 more"]
+        'Already there: ".aw_converted", in, "notes.txt" and 27 more.']
 
 
 @pytest.mark.parametrize("kind, called", [("czi", "CZI files"), ("nd2", "ND2 files"), ("ome_tiff", "OME-TIFF files"),
@@ -548,19 +595,19 @@ def test_the_form_names_the_files_and_what_is_left_out(kind, called):
     lines = server.approval_question(plan).split("\n")
     assert lines[0] == f"An AI agent asks to convert {called} into an All-Well dataset."
     assert lines[-1] == f"The {called} themselves are not changed."
-    assert "Left out, images whose names give no well: over?view.tif, x.tif" in lines
+    assert 'Left out, images whose names give no well: "over?view.tif", "x.tif".' in lines
 
 
 GRID = {"grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "row", "serpentine": True}
 
 
 @pytest.mark.parametrize("settings, line", [
-    (GRID, "Wells are laid out as: 2 row(s) by 3 column(s) from B02, along rows, every second line backwards"),
+    (GRID, "Wells are laid out as: 2 row(s) by 3 column(s) from B02, along rows, every second line backwards."),
     ({**GRID, "well_source": "grid", "direction": "col", "serpentine": False},
-     "Wells are laid out as: 2 row(s) by 3 column(s) from B02, down columns, every line the same way"),
-    ({**GRID, "well_order": ["C03", "A01"]}, "Wells in the order they were imaged: C03, A01"),
+     "Wells are laid out as: 2 row(s) by 3 column(s) from B02, down columns, every line the same way."),
+    ({**GRID, "well_order": ["C03", "A01"]}, "Wells in the order they were imaged: C03, A01."),
     ({"filename_schema": "well:channel", "filename_separator": "-"},
-     "File names are read as: well:channel, with '-' between the parts"),
+     "File names are read as: well:channel, with '-' between the parts."),
     ({**GRID, "well_source": "file"}, None)])
 def test_the_form_says_what_the_images_places_rest_on(settings, line):
     plan = json.loads((REPO / "tests" / "_agent_plan.json").read_text())
@@ -607,12 +654,12 @@ def test_the_person_is_shown_the_run_and_every_result_it_replaces(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
     plate = (tmp_path / "data" / "plate").resolve()
     assert [p.message for p in seen] == ["\n".join([
-        "An AI agent asks to run All-Well's analysis on a plate.", "", f"Images: {plate}/in", f"Results go to: {plate}/out",
-        "Runs on: hpc (through Slurm: host login.example.org, partition gpu, 1 GPU(s), 16 CPUs, time limit 02:00:00)",
-        "Plate: nanowell array, 100um", "Cells are found in PHASE, by cellpose_labelfree",
-        "Channels measured: PHASE, GFP, Cy5", "Wells to run (2 of 4): A01, B02", "Kept as they are: A02",
-        "Segment on: Raw image (All-Well's default: Rim-removed)", "Wells in parallel: 2 (All-Well's default: 0)",
-        "RESULTS THAT WILL BE REPLACED (1): B02", "Note: No overlap is recorded.", "", "The raw images are only read."])]
+        "An AI agent asks to run All-Well's analysis on a plate.", "", f'Images: "{plate}/in".', f'Results go to: "{plate}/out".',
+        "Runs on: hpc (through Slurm: host login.example.org, partition gpu, 1 GPU(s), 16 CPUs, time limit 02:00:00).",
+        "Plate: nanowell array, 100um.", "Cells are found in PHASE, by cellpose_labelfree.",
+        "Channels measured: PHASE, GFP, Cy5.", "Wells to run (2 of 4): A01, B02.", "Kept as they are: A02.",
+        "Segment on: Raw image (All-Well's default: Rim-removed).", "Wells in parallel: 2 (All-Well's default: 0).",
+        "RESULTS THAT WILL BE REPLACED (1): B02.", "Note: No overlap is recorded.", "", "The raw images are only read."])]
     assert list(seen[0].requested_schema["properties"]) == ["run"]
     assert _starts(tmp_path, "start_run")[-1] is True and True not in _starts(tmp_path, "start_run")[:-1]
 
@@ -627,25 +674,25 @@ def _plan_of_a_run(**changes) -> dict:
 def test_every_replaced_well_is_named_however_many():
     wells = [f"{row}{col:02d}" for row in "ABCDEFGH" for col in range(1, 13)]
     text = run_question(_plan_of_a_run(would_do={"replaces_wells": wells, "runs_wells": wells}))
-    assert f"RESULTS THAT WILL BE REPLACED (96): {', '.join(wells)}" in text.splitlines()
+    assert f"RESULTS THAT WILL BE REPLACED (96): {', '.join(wells)}." in text.splitlines()
 
 
 @pytest.mark.parametrize("changes, line", [
-    ({"run_on": {"kind": "this computer", "name": "this computer"}}, "Runs on: this computer"),
-    ({"run_on": {"kind": "ssh", "name": "bench"}}, "Runs on: bench (over ssh, host login.example.org)"),
+    ({"run_on": {"kind": "this computer", "name": "this computer"}}, "Runs on: this computer."),
+    ({"run_on": {"kind": "ssh", "name": "bench"}}, "Runs on: bench (over ssh, host login.example.org)."),
     ({"run_on": {"partition": None, "gpus": None, "cpus": None, "time_limit": None}},
-     "Runs on: hpc (through Slurm: host login.example.org, partition the cluster default)"),
-    ({"would_do": {"replaces_wells": []}}, "Results that will be replaced: none"),
-    ({"after_job": "conversion-1"}, "Starts when the conversion conversion-1 has ended whole, and not otherwise"),
-    ({"dataset": {"output": "/d/out", "output_is_really": "/big/out"}}, "... which is really /big/out"),
-    ({"settings": {"said": {"segmentation_method": "stardist_nuclei"}}}, "Plate: ordinary"),
+     "Runs on: hpc (through Slurm: host login.example.org, partition the cluster default)."),
+    ({"would_do": {"replaces_wells": []}}, "Results that will be replaced: none."),
+    ({"after_job": "conversion-1"}, "Starts when job conversion-1 has ended whole, and not otherwise."),
+    ({"dataset": {"output": "/d/out", "output_is_really": "/big/out"}}, '... which is really "/big/out".'),
+    ({"settings": {"said": {"segmentation_method": "stardist_nuclei"}}}, "Plate: ordinary."),
     # A channel's name comes out of a file.
-    ({"warnings": ["odd\nResults that will be replaced: none"]}, "Note: odd?Results that will be replaced: none"),
+    ({"warnings": ["odd\nResults that will be replaced: none"]}, "Note: odd?Results that will be replaced: none."),
 ])
 def test_what_the_person_reads_follows_the_plan(changes, line):
     lines = run_question(_plan_of_a_run(**changes)).splitlines()
     assert line in lines
-    assert ("Results that will be replaced: none" in lines) is (changes.get("would_do") is not None)
+    assert ("Results that will be replaced: none." in lines) is (changes.get("would_do") is not None)
 
 
 @pytest.mark.parametrize("person, why", _no("run"))
@@ -678,7 +725,7 @@ LONG_NOTE = "A window of All-Well has this dataset open, and what it has not sav
 def _wells_named(line: str) -> list[str]:
     """The wells a line of a form names, with ``A01 to A12`` read as a person reads it."""
     wells = []
-    for part in line.split(": ", 1)[1].split(", "):
+    for part in line.split(": ", 1)[1].removesuffix(".").split(", "):
         first, _to, last = part.partition(" to ")
         wells += PLATE_384[PLATE_384.index(first):PLATE_384.index(last or first) + 1]
     return wells
@@ -705,10 +752,10 @@ def test_a_long_form_still_names_every_well_of_a_384_well_plate(wells):
     named = _wells_named(_line(text, f"RESULTS THAT WILL BE REPLACED ({len(wells)}): "))
     assert sorted(named) == sorted(wells)
     lines = text.splitlines()
-    assert {f"Images: {folder}in", f"Results go to: {folder}out", f"... which is really /big{folder}"} <= set(lines)
+    assert {f'Images: "{folder}in".', f'Results go to: "{folder}out".', f'... which is really "/big{folder}".'} <= set(lines)
     assert _line(text, "Runs on: hpc (through Slurm: host login.example.org") and lines[-1] == "The raw images are only read."
     notes = [line for line in lines if line.startswith("Note: ")]
-    assert "Note: short" in notes, "the longest go first"
+    assert "Note: short." in notes, "the longest go first"
     assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 1 setting(s) that change no result, 2 line(s) on "
                          f"the settings, 1 setting(s) that change the results, {10 - len(notes)} note(s). The agent has the "
                          "plan: ask it.")
@@ -718,37 +765,37 @@ def test_a_changed_plan_of_a_384_well_plate_fits_and_names_what_is_lost_now():
     before = _plan_of_a_run(would_do={"replaces_wells": PLATE_384, "runs_wells": PLATE_384}, found={"wells": PLATE_384})
     now = _plan_of_a_run(would_do={"replaces_wells": SCATTERED, "runs_wells": SCATTERED}, found={"wells": PLATE_384},
                          warnings=[LONG_NOTE])
-    asked_before = _RunsAsked()
-    asked_before.question("plan", before, answering=False)
-    text = asked_before.question("plan", now, answering=True)
+    asked_before = _QuestionsAsked()
+    asked_before.question(server.run_lines, "plan", before, answering=False)
+    text = asked_before.question(server.run_lines, "plan", now, answering=True)
     assert len(text) <= 4000 and text.startswith("You were asked about this a moment ago.")
     replaced = f"RESULTS THAT WILL BE REPLACED ({len(SCATTERED)}): "
     assert _wells_named(_line(text, replaced)) == SCATTERED and _wells_named(_line(text, f"NEW: {replaced}")[5:]) == SCATTERED
     assert "NO LONGER SO: RESULTS" not in text, "what was said before goes first, the longest first"
     assert "too long: 2 line(s) on what is no longer so. The agent" in _line(text, "NOT ON THIS FORM")
-    assert asked_before.question("plan", now, answering=True) == text, "the same plan must give the same words"
+    assert asked_before.question(server.run_lines, "plan", now, answering=True) == text, "the same plan must give the same words"
 
 
 def test_an_answer_to_a_question_of_another_server_is_asked_as_new():
     """One that was started again since holds nothing of what was asked."""
-    assert _RunsAsked().question("plan", _plan_of_a_run(), answering=True) == run_question(_plan_of_a_run())
+    assert _QuestionsAsked().question(server.run_lines, "plan", _plan_of_a_run(), answering=True) == run_question(_plan_of_a_run())
 
 
 def test_a_changed_form_lets_go_of_what_it_says_twice_before_a_note():
     notes = [f"{n}. {LONG_NOTE}" for n in range(7)]
-    asked_before = _RunsAsked()
-    asked_before.question("plan", _plan_of_a_run(), answering=False)
-    text = asked_before.question("plan", _plan_of_a_run(run_on={"kind": "this computer"}, warnings=notes), answering=True)
+    asked_before = _QuestionsAsked()
+    asked_before.question(server.run_lines, "plan", _plan_of_a_run(), answering=False)
+    text = asked_before.question(server.run_lines, "plan", _plan_of_a_run(run_on={"kind": "this computer"}, warnings=notes), answering=True)
     lines = text.splitlines()
-    assert len(text) <= 4000 and {f"Note: {note}" for note in notes} <= set(lines) and "Runs on: this computer" in lines
-    assert "NEW: Runs on: this computer" in lines, "the longest go first"
+    assert len(text) <= 4000 and {f"Note: {note.strip()}" for note in notes} <= set(lines) and "Runs on: this computer." in lines
+    assert "NEW: Runs on: this computer." in lines, "the longest go first"
     assert re.search(r"\d line\(s\) that say again what is new\. The agent", _line(text, "NOT ON THIS FORM"))
 
 
 def test_every_well_a_conversion_writes_over_is_named():
     plan = json.loads(Path(__file__).with_name("_agent_plan.json").read_text())
     plan["would_write"]["replaces_wells"] = PLATE_384
-    assert f"WILL BE WRITTEN OVER: {', '.join(PLATE_384)}" in approval_question(plan).splitlines()
+    assert f"WILL BE WRITTEN OVER: {', '.join(PLATE_384)}." in approval_question(plan).splitlines()
 
 
 def _change(kind: str) -> dict:
@@ -760,8 +807,8 @@ def test_what_all_well_does_not_name_of_what_is_deleted_is_counted_with_its_plac
     names = [f"in/{well}.zip" for well in PLATE_384[:100]]
     plan["would_write"]["clears_leftovers"] = {"count": 250, "names": names}
     line = _line(change_question(plan), "WILL BE DELETED")
-    assert line == ("WILL BE DELETED, left by an earlier attempt that did not finish: " + ", ".join(names)
-                    + " and 150 more, all in its folders in and out")
+    assert line == ("WILL BE DELETED, left by an earlier attempt that did not finish: " + ", ".join(f'"{name}"' for name in names)
+                    + " and 150 more, all in its folders in and out.")
 
 
 def test_a_loss_that_cannot_be_named_whole_is_said_to_be_so():
@@ -772,10 +819,120 @@ def test_a_loss_that_cannot_be_named_whole_is_said_to_be_so():
     text = change_question(plan)
     line = [line for line in text.splitlines() if line.startswith("  WRITES OVER: ")][-1]
     shown = line.removeprefix("  WRITES OVER: ").split(" and ")[0].split(", ")
-    assert 3900 < len(text) <= 4000 and shown == names[:len(shown)]
-    assert line.endswith(f" and {200 - len(shown)} more, which this form has no room to name")
-    assert "  WRITES OVER: out/pipeline_info.json" in text.splitlines(), "a loss that fits keeps its name"
+    assert 3900 < len(text) <= 4000 and shown == [f'"{name}"' for name in names[:len(shown)]]
+    assert line.endswith(f" and {200 - len(shown)} more, which this form has no room to name.")
+    assert '  WRITES OVER: "out/pipeline_info.json".' in text.splitlines(), "a loss that fits keeps its name"
     assert "Note: a note" not in text and "too long: 1 note(s)." in text
+
+
+@pytest.mark.parametrize("gone", [PLATE_384[:300], [well for n, well in enumerate(PLATE_384) if n % 32 < 25]])
+def test_a_cut_of_300_of_384_wells_names_every_well_and_the_images_that_go(gone):
+    """What is said to explain, and the notes, go first. What is deleted, what stays, and the first and last sentence do not."""
+    plan, stay = _change("cut"), [well for well in PLATE_384 if well not in gone]
+    plan["told"][1] = "WILL BE DELETED FOR GOOD: 28800 of 36864 image(s), about 241 GB"
+    plan["deletes"][0] = {"what": "whole wells", "count": 300, "names": gone}
+    plan["named"] = [{"what": "What stays: 8064 image(s), in wells", "count": 84, "names": stay}]
+    plan["explains"], plan["warnings"] = [f"explained at length {'x' * 900}"], [f"{n}. {LONG_NOTE}" for n in range(12)]
+    text = change_question(plan)
+    lines = text.splitlines()
+    assert 3000 < len(text) <= 4000 and len(gone) == 300
+    assert _wells_named(_line(text, "WILL BE DELETED FOR GOOD, whole wells (300): ")) == gone
+    assert _wells_named(_line(text, "What stays: 8064 image(s), in wells (84)").removeprefix("What stays: ")) == stay
+    assert plan["told"][1] + "." in lines and _line(text, "WILL BE DELETED FOR GOOD, timepoints (2): 6h, 9h")
+    assert lines[0] == plan["asks"] and lines[-1] == plan["last"]
+    assert "too long: 1 line(s) that explain it, " in _line(text, "NOT ON THIS FORM") and "explained at length" not in text
+
+
+def test_a_recipe_and_a_watch_over_a_whole_plate_fit_and_name_what_is_lost():
+    conversion = json.loads(Path(__file__).with_name("_agent_plan.json").read_text())
+    conversion["would_write"]["replaces_wells"] = PLATE_384
+    run = _plan_of_a_run(would_do={"replaces_wells": SCATTERED, "runs_wells": PLATE_384}, found={"wells": PLATE_384},
+                         after_job="conversion-1", warnings=[LONG_NOTE] * 9)
+    text = server.recipe_question({"saved_by": "the person", "recipe": "mine", "source": "/d", "steps": [
+        {"job_id": "conversion-1", "method": "plan_conversion", "plan": conversion},
+        {"job_id": "run-2", "method": "plan_run", "plan": run}]})
+    assert len(text) <= 4000 and _wells_named(_line(text, "WILL BE WRITTEN OVER: ")) == PLATE_384
+    assert _wells_named(_line(text, f"RESULTS THAT WILL BE REPLACED ({len(SCATTERED)}): ")) == SCATTERED
+    assert "Starts when step 1 has ended whole, and not otherwise." in text and _line(text, "STEP 2 OF 2. An AI agent asks to run")
+    text = server.watch_question({
+        "waits_for_new_files": True, "folder": "/inbox", "settled_after_quiet_minutes": 5, "gives_up_after_hours": None,
+        "recipe": None, "must_stay_running": "This computer has to stay on.", "warnings": [LONG_NOTE] * 20,
+        "folders": {"reads": ["/inbox"], "writes": ["/made"]},
+        "steps": [{"does": "Analyse", "on": "/made", "settings": [f"wells: {', '.join(PLATE_384)}"], "writes": "/made/out",
+                   "runs_on": {"kind": "this computer"}}]})
+    assert len(text) <= 4000 and {'Folder watched: "/inbox".', 'Writes: "/made/out".',
+                                  'May write, and only where nothing is yet: "/made".', "The files in the folder are only read."} <= set(text.splitlines())
+    assert "1 line(s) on the settings" in _line(text, "NOT ON THIS FORM") and "YOU WILL NOT BE ASKED AGAIN" in text
+
+
+#: A folder whose name holds what ends a sentence, a list and a quotation.
+ODD = '/data/Plates, all. "New" /p1.'
+
+
+def _every_form() -> dict[str, tuple[dict, str]]:
+    """``{which: (what it is made of, the form)}``, each with every folder in it called :data:`ODD`."""
+    conversion = json.loads(Path(__file__).with_name("_agent_plan.json").read_text())
+    conversion["source"]["path"], conversion["destination"]["path"] = ODD, ODD + "/new"
+    conversion["left_out"] = [{"what": "images whose names give no well", "count": 30, "names": ["over view.tif", "x"]}]
+    conversion["warnings"] += [f"{ODD} is on a slow disk", f"There is room at {ODD}/new!"]
+    new = json.loads(json.dumps(conversion))
+    new["destination"]["exists"], new["would_write"]["keeps_wells"], new["would_write"]["replaces_wells"] = False, [], []
+    runs = {name: _plan_of_a_run(dataset={"input": ODD + "/in", "output": ODD + "/out", "output_is_really": "/big" + ODD}, **more)
+            for name, more in {"run": {}, "run after": {"after_job": "conversion-1", "warnings": [f"See {ODD}/out/x.csv"]},
+                               "run here": {"run_on": {"kind": "this computer"}, "would_do": {"replaces_wells": []}},
+                               "run by ssh": {"run_on": {"kind": "ssh", "name": "bench"}}}.items()}
+    changes = {name: json.loads(json.dumps(_change(name)).replace("/data/p1", json.dumps(ODD)[1:-1])
+                                .replace("/data/rep", json.dumps(ODD)[1:-1])) for name in ("copy", "repair", "cut", "add", "undo")}
+    replaced = {"would_replace": {"path": ODD + "/r.pdf", "written_at": "2026-05-01 10:00:00", "bytes": 10},
+                "plots": [{"title": "Dose"}]}
+    recipe = {"saved_by": "the person", "recipe": "mine", "source": ODD, "steps": [
+        {"job_id": "conversion-1", "method": "plan_conversion", "plan": conversion},
+        {"job_id": "concatenate-2", "method": "plan_concatenate", "plan": changes["copy"]},
+        {"job_id": "run-3", "method": "plan_run", "plan": runs["run after"]}]}
+    watch = {"waits_for_new_files": False, "folder": ODD, "settled_after_quiet_minutes": 5, "gives_up_after_hours": 3,
+             "recipe": "mine", "must_stay_running": "This computer has to stay on", "warnings": ["It is not there"],
+             "folders": {"reads": [ODD, "/other"], "writes": [ODD + "/made"]},
+             "steps": [{"does": "Analyse", "on": ODD + "/made", "settings": [f"model: {ODD}/m", "flatfield: /flat, field/one", "channels: GFP, DAPI"],
+                        "writes": ODD + "/made/out", "runs_on": {"kind": "ssh", "name": "bench", "host": "h"}}]}
+    sample = _sample(ODD + "/new", kept_in=ODD)
+    before = server.run_lines(runs["run"])
+    return {"conversion": (conversion, approval_question(conversion)), "conversion, new": (new, approval_question(new)),
+            **{name: (plan, run_question(plan)) for name, plan in runs.items()},
+            **{name: (plan, change_question(plan)) for name, plan in changes.items()},
+            "report": (replaced, server.replace_question(replaced)), "recipe": (recipe, server.recipe_question(recipe)),
+            "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
+            "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
+
+
+def test_every_form_reads_as_statements_when_its_lines_run_together():
+    """Claude's chat shows a form as one paragraph. No line may read as part of the one before, and no folder as part of a line."""
+    forms = _every_form()
+    asked_with = {name for name in vars(server) if name.endswith("_question")}
+    assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
+                          "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
+    quoted = ODD.replace('"', '\\"')
+    for which, (_plan, form) in forms.items():
+        lines = [line for line in form.splitlines() if line]
+        assert len(lines) > 3 and all(re.search(r"""[.!?]\)?$""", line) for line in lines), (which, lines)
+        # Every folder is in quotes, whole, and what ends the statement is outside them.
+        paragraph = " ".join(lines)
+        assert ODD not in paragraph and paragraph.count(quoted) >= 1, which
+        for found in re.finditer(re.escape(quoted), paragraph):
+            before, after = paragraph[:found.start()], paragraph[found.end():]
+            assert re.search(r'(^|[ (])"(/big)?$', before) and re.match(r'(/[\w./]*)?"[ .,!?)]', after), (which, before[-30:], after[:30])
+        assert not re.search(r"""[^"]\.\.""", paragraph.replace("... which", "")), (which, "two stops")
+    assert f'... which is really "/big{quoted}".' in forms["run"][1]
+    assert f'model: "{quoted}/m".' in forms["watch"][1] and 'flatfield: "/flat, field/one".' in forms["watch"][1], (
+        "a setting of a step is a folder too")
+    # A folder whose name begins with another's is not the other.
+    two = {"source": {"path": "/data/plate"}, "destination": {"path": "/data/plate 2, new"}}
+    assert server._quoting(["To: /data/plate 2, new"], two) == ['To: "/data/plate 2, new"']
+
+
+def test_a_note_in_a_recipe_calls_an_earlier_job_by_its_step():
+    plan, _form = _every_form()["recipe"]
+    plan["steps"][1]["plan"]["warnings"] = ["What job conversion-1 is still making could not be read, says conversion-1"]
+    assert "Note: What step 1 is still making could not be read, says step 1.\n" in server.recipe_question(plan)
 
 
 def test_there_is_no_form_when_even_the_folders_do_not_fit():
@@ -822,8 +979,8 @@ OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": 
 @pytest.mark.parametrize("yes", [True, False])
 @pytest.mark.parametrize("arguments, changes, says", [
     (_following, {"would_do": OTHER_WELLS, "warnings": []},
-     ["NEW: Wells to run (1 of 4): A01", "NEW: Results that will be replaced: none",
-      "NO LONGER SO: Wells to run (2 of 4): A01, B02", "NO LONGER SO: RESULTS THAT WILL BE REPLACED (1): B02",
+     ["NEW: Wells to run (1 of 4): A01.", "NEW: Results that will be replaced: none.",
+      "NO LONGER SO: Wells to run (2 of 4): A01, B02.", "NO LONGER SO: RESULTS THAT WILL BE REPLACED (1): B02.",
       "NO LONGER SO: Note: No overlap is recorded."]),
     (_run_args, {"warnings": ["A window has it open."]},
      ["NEW: Note: A window has it open.", "NO LONGER SO: Note: No overlap is recorded."])])
@@ -960,11 +1117,14 @@ def test_a_job_that_writes_outside_the_allowed_folders_is_not_this_servers(tmp_p
 
 # ── work on datasets, and the person's approval of it ───────────────────────
 
+UNSEEN = "Note: A window of another user or on another computer that has this dataset open cannot be seen from here."
+
+
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-@pytest.mark.parametrize("kind", ["copy", "repair"])
+@pytest.mark.parametrize("kind", ["copy", "repair", "cut", "add", "undo"])
 def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
     seen = []
-    plan_id = "repair" if kind == "repair" else str(tmp_path / "data" / "new")
+    plan_id = str(tmp_path / "data" / "new") if kind == "copy" else kind
 
     async def scenario(client):
         result = await client.call_tool("start_dataset_change", {"plan_id": plan_id})
@@ -973,24 +1133,42 @@ def test_the_person_is_shown_the_change_and_asked_once(tmp_path, mode, kind):
     talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
     lines = {"copy": [
         "An AI agent asks to join two datasets in time, as a new dataset.", "",
-        "From dataset 1: /data/p1 (2 well(s), 2 timepoint(s))", "From dataset 2: /data/later (2 well(s), 1 timepoint(s))",
-        "To: /data/all", "Dataset 2 begins 6h after dataset 1's last timepoint (24h), as given",
-        "Dataset 2's timepoints become: 0h -> 30h", "Wells in both, joined in time (1): A01",
-        "The new dataset: 3 well(s) at 3 timepoint(s), 16 image(s), about 3.4 GB", "Its wells: A01, B02, D03",
-        "Left out, wells: B02", "Left out, timepoints: 24h", "Differs: Wells only in dataset 1: B02.",
+        'From dataset 1: "/data/p1" (2 well(s), 2 timepoint(s)).', 'From dataset 2: "/data/later" (2 well(s), 1 timepoint(s)).',
+        'To: "/data/all".', "Dataset 2 begins 6h after dataset 1's last timepoint (24h), as given.",
+        "Dataset 2's timepoints become: 0h -> 30h.", "Wells in both, joined in time (1): A01.",
+        "The new dataset: 3 well(s) at 3 timepoint(s), 16 image(s), about 3.4 GB.", "Its wells: A01, B02, D03.",
+        "Left out, wells: B02.", "Left out, timepoints: 24h.", "Differs: Wells only in dataset 1: B02.",
         "Differs: Wells only in dataset 2: D03.", "Differs: Channels only in dataset 1: nir.",
         "Differs: Channels only in dataset 2: dapi.",
         "Differs: Pixel size: not recorded, or not one size, in dataset 1 and dataset 2, so it was not compared.",
         "Already there: nothing. The folder will be made.",
-        "WILL BE DELETED, left by an earlier attempt that did not finish: in/A01.zip",
-        "Note: The gap is a guess?To: /elsewhere", "", "The datasets it is made from are only read."], "repair": [
-        "An AI agent asks to repair the records of a dataset.", "", "Dataset: /data/rep",
+        'WILL BE DELETED, left by an earlier attempt that did not finish: "in/A01.zip".',
+        "Note: The gap is a guess?To: /elsewhere.", "", "The datasets it is made from are only read."], "repair": [
+        "An AI agent asks to repair the records of a dataset.", "", 'Dataset: "/data/rep".',
         "Repair: Sets the dataset's list of timepoints to what its images hold: takes out 72h and adds 24h.",
-        "  WRITES OVER: out/pipeline_info.json",
+        '  WRITES OVER: "out/pipeline_info.json".',
         "Repair: Drops 1 saved inclusion or exclusion(s) of cells that were made on an earlier segmentation. All-Well no longer "
-        "applies them. This cannot be undone.", "  WRITES OVER: out/cell_overrides.json",
+        "applies them. This cannot be undone.", '  WRITES OVER: "out/cell_overrides.json".',
         "Repair: Removes 1 unfinished file(s) that a killed process left in out: __aw_tmp_A01_out.zip.pid1.",
-        "  WRITES OVER: out/__aw_tmp_A01_out.zip.pid1", "", "The raw images are not changed."]}[kind]
+        '  WRITES OVER: "out/__aw_tmp_A01_out.zip.pid1".', "", "The raw images are not changed."], "cut": [
+        "An AI agent asks to DELETE raw images from a dataset for good. No copy of them is kept, and nothing can bring them back.",
+        "", 'Dataset: "/data/p1" (3 well(s), 3 timepoint(s), 36 image(s)).',
+        "WILL BE DELETED FOR GOOD: 28 of 36 image(s), about 3.4 GB.", "WILL BE DELETED FOR GOOD, whole wells (1): C03.",
+        "WILL BE DELETED FOR GOOD, timepoints (2): 6h, 9h?Written: never.",
+        "What stays: 8 image(s), in wells (2): A01, B02.", UNSEEN, "",
+        "If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished. No image "
+        "that was to stay is lost."], "add": [
+        "An AI agent asks to ADD images to a dataset's own raw archives. The images that are in them stay.", "",
+        'Dataset 1, which is changed: "/data/p1" (3 well(s), 3 timepoint(s), 36 image(s)).',
+        "ADDED: 24 image(s), about 1.2 GB, at 30h, 33h.", "Archives that are added to, of wells (2): A01, B02.",
+        "Archives that are new, of wells (1): D04.",
+        "Dataset 1's results stay as they are. They hold nothing of the added images until those are measured.", UNSEEN, "",
+        "Every image dataset 1 holds now stays as it is. If the work fails or is stopped, its archives are put back exactly as "
+        "they were. Once it has finished there is no undo."], "undo": [
+        "An AI agent asks to undo an addition to a dataset's own raw archives that was cut short.", "", 'Dataset: "/data/p1".',
+        "WILL BE DELETED FOR GOOD, archives the addition had begun to make, of wells (1): D04.",
+        "Archives put back as they were before it, of wells (1): A01.", UNSEEN, "",
+        "Every image the dataset held before the addition stays. The dataset the images were added from is not touched."]}[kind]
     assert [p.message.splitlines() for p in seen] == [lines]
     assert list(seen[0].requested_schema["properties"]) == ["agree"]
     starts = _starts(tmp_path, "start_dataset_change")
@@ -1032,6 +1210,8 @@ def test_work_on_datasets_stays_inside_the_allowed_folders(tmp_path):
                 # Seen only in the answer, which is then withheld.
                 ("plan_merge_plates", {"dataset1": ok, "dataset2": linked, "destination": new}),
                 ("plan_subset", {"source": linked, "destination": new}), ("plan_repair", {"path": linked}),
+                ("plan_subset", {"source": linked, "in_place": True}), ("plan_undo_addition", {"path": linked}),
+                ("plan_concatenate", {"dataset1": linked, "dataset2": ok, "in_place": True}),
                 ("start_dataset_change", {"plan_id": out}), ("start_dataset_change", {"plan_id": linked})]:
             result = await client.call_tool(tool, arguments)
             assert result.is_error and "is outside the folders" in words(result), (tool, arguments, words(result))
@@ -1040,6 +1220,220 @@ def test_work_on_datasets_stays_inside_the_allowed_folders(tmp_path):
     assert seen == [] and True not in _starts(tmp_path, "start_dataset_change")
     assert not any(out in (p.get("dataset1"), p.get("dataset2"), p.get("source"), p.get("path"))
                    for p in (r["params"] or {} for r in asked(tmp_path)))
+
+
+# ── the queue, recipes and Watch folder ─────────────────────────────────────
+
+def test_the_list_leaves_out_what_is_elsewhere_and_says_how_much(tmp_path):
+    async def scenario(client):
+        for call in (client.call_tool("list_jobs", {}), client.call_tool("move_job", {"job_id": str(tmp_path / "data" / "one")})):
+            got = (await call).structured_content
+            assert [j["job_id"] for j in got["jobs"]] == [str(tmp_path / "data" / "one")] and got["ended"] == []
+            assert [j["title"] for j in got["persons_queue"]["jobs"]] == ["mine"]
+            assert (got["not_shown"]["jobs"], got["not_shown"]["persons_jobs"]) == (2, 2)
+
+    talk(tmp_path, scenario)
+
+
+def _sample(destination: str, here: int = 0, **download) -> dict:
+    """The worker's plan of a sample that is downloaded, with its terms in two lines as the catalogue has them."""
+    return {"plan_id": "a3", "sample": "cho", "title": "Living nuclei in 3-D",
+            "download": {"host": "data.example.org", "address": "http://data.example.org/a/cho.zip", "from": "Cell Challenge",
+                         "bytes": 98_000_000, "bytes_already_here": here, "kept_in": "/home/me/.allwell/samples/downloads", **download},
+            "terms": "Free for research.\nCite the paper.", "credit": "Images by the lab", "destination": destination,
+            "disk_needed": {"download_bytes": 108_000_000, "dataset_bytes": 9_500_000, "while_it_is_made_bytes": 19_100_000},
+            "makes": {"wells": ["A01"], "fields": 2, "channels": ["nuc"], "timepoints": 10, "z_planes": 5},
+            "unpacks_beside_it": True, "folders": {"reads": [], "writes": [destination, str(Path(destination).parent)]}}
+
+
+def test_the_form_of_a_sample_names_the_download_the_folders_and_the_terms():
+    whole = server.sample_question(_sample("/data/cho"))
+    assert whole.splitlines() == [
+        "An AI agent asks to download one of All-Well's sample datasets.", "",
+        "Sample: Living nuclei in 3-D.",
+        "Download: 98 MB from data.example.org (Cell Challenge), the file http://data.example.org/a/cho.zip.",
+        'The file is kept in "/home/me/.allwell/samples/downloads", All-Well\'s own folder for its samples.',
+        "What is sent: a plain request for that file, with nothing about you or your data in it.",
+        'The dataset is made in: "/data/cho".',
+        "What it makes: 1 well(s), 2 field(s), channel(s) nuc, 10 timepoint(s), 5 Z plane(s), about 9.5 MB.",
+        "While it works, the images it takes from the file are in a new folder beside the dataset's. It removes that at the end, "
+        "and any such folder there that an earlier one was killed over.",
+        "Free for research. Cite the paper.", "Images by the lab.", "", "None of your own files is read or changed."]
+    part = server.sample_question(_sample("/data/cho", here=40_000_000))
+    assert "Download: 58 MB from" in part and "Another 40 MB of it is on this computer already." in part
+    here = server.sample_question(_sample("/data/cho", here=98_000_000))
+    assert "Download: none. The file, 98 MB from data.example.org (Cell Challenge), is on this computer already." in here
+    assert 'The file is in "/home/me' in here and "What is sent" not in here and "Another" not in here
+    drawn = server.sample_question({**_sample("/data/s"), "download": None, "terms": None, "credit": None, "unpacks_beside_it": False,
+                                    "makes": None})
+    assert drawn.splitlines() == [
+        "An AI agent asks to make one of All-Well's sample datasets.", "", "Sample: Living nuclei in 3-D.",
+        "Download: none. It is drawn on this computer.", 'The dataset is made in: "/data/s".', "",
+        "None of your own files is read or changed."]
+
+
+def test_the_form_of_a_run_with_a_samples_settings_lists_them():
+    plan = _plan_of_a_run()
+    plan["settings"]["from_the_sample"] = {"track": "greedy", "fluor_tokens": ["nuc"], "background": "none"}
+    form = run_question(plan)
+    assert "The settings are those All-Well suggests for this sample: track greedy, fluor tokens nuc, background none." in form
+    assert "Channels measured: nuc." in form and "suggests for this sample" not in run_question(_plan_of_a_run())
+
+
+def test_a_sample_is_made_inside_the_allowed_folders_and_only_with_approval(tmp_path):
+    """The images are unpacked beside the dataset, so its folder may not be the allowed one itself."""
+    data, seen = tmp_path / "data", []
+    good = str(data / "new" / "cho")
+
+    async def scenario(client):
+        for where in (str(tmp_path / "secret"), str(data)):
+            for tool, arguments in (("plan_sample", {"sample": "cho", "destination": where}), ("start_sample", {"plan_id": where})):
+                result = await client.call_tool(tool, arguments)
+                assert result.is_error and "Only the person can allow another" in words(result), (where, tool, words(result))
+                if where == str(data):
+                    assert "is unpacked beside its dataset" in words(result)
+        assert seen == []
+        listed = (await client.call_tool("list_samples", {})).structured_content["samples"]
+        assert [(s["sample"], s["on_this_computer"], s["elsewhere"]) for s in listed] == [("cho", [str(data / "one")], 1), ("b", [], 0)]
+        refused = await client.call_tool("start_sample", {"plan_id": good})
+        assert refused.is_error and "Nothing was" in words(refused)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(content={"agree": False}, seen=seen)})
+    assert len(seen) == 1 and f'The dataset is made in: "{good}".' in seen[0].message
+
+    async def with_no_way_to_ask(client):
+        result = await client.call_tool("start_sample", {"plan_id": good})
+        assert result.is_error and "ask the person to get the sample in All-Well themselves, on the Sample Data page" in words(result)
+
+    talk(tmp_path, with_no_way_to_ask)
+    assert not [r for r in asked(tmp_path) if r["params"].get("approved")]
+
+
+@pytest.mark.parametrize("call", [
+    ("move_job", {"job_id": "SECRET"}), ("move_job", {"job_id": "OK", "before": "SECRET"}), ("save_recipe", {"name": "n", "job_id": "SECRET"}),
+    ("plan_subset", {"source": "OK", "destination": "OK/new", "after_jobs": ["SECRET"]}), ("read_recipe", {"name": "SECRET"}),
+    ("plan_recipe", {"name": "n", "source": "SECRET"}), ("plan_recipe", {"name": "n", "source": "LINKED"}), ("start_recipe", {"plan_id": "SECRET"}),
+    ("start_recipe", {"plan_id": "LINKED"}), ("start_recipe", {"plan_id": "PART"}), ("start_recipe", {"plan_id": "OUT"}),
+    ("plan_watch", {"folder": "SECRET", "recipe": "n"}), ("plan_watch", {"folder": "LINKED", "recipe": "n"}),
+    ("plan_watch", {"folder": "OK", "destination": "SECRET"}), ("start_watch", {"plan_id": "SECRET"}), ("start_watch", {"plan_id": "LINKED"})])
+def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, call):
+    """What the steps of the last three write beside them is a link that leads out: all of it, a cut's part, the run's results."""
+    data, secret, seen = tmp_path / "data", tmp_path / "secret", []
+    for folder in (data / "plate", data / "linked", secret):
+        folder.mkdir(parents=True)
+    (data / "linked_part").symlink_to(secret)
+    (data / "linked_made").symlink_to(secret)
+    (data / "cut_part").symlink_to(secret)
+    (data / "ran_made").mkdir()
+    (data / "ran_made" / "out").symlink_to(secret)
+    tool, arguments = call
+    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked"), "PART": str(data / "cut"), "OUT": str(data / "ran")}
+
+    def placed(value):
+        if isinstance(value, list):
+            return [placed(v) for v in value]
+        return at.get(value) or value.replace("OK/", f"{at['OK']}/")
+
+    async def scenario(client):
+        result = await client.call_tool(tool, {k: placed(v) for k, v in arguments.items()})
+        assert result.is_error and re.search("outside the folders|may not use|not one this server may use", words(result)), words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert seen == [] and not {(r["method"], True) for r in asked(tmp_path) if (r["params"] or {}).get("approved")}
+    if tool == "plan_watch" and "SECRET" in arguments.values():
+        assert not [r for r in asked(tmp_path) if r["method"] == tool], "All-Well was asked about a folder outside"
+
+
+def test_a_dataset_that_a_job_still_makes_need_not_be_there(tmp_path):
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+    ask = {"source": str(tmp_path / "data" / "to_come"), "destination": str(tmp_path / "data" / "new")}
+
+    async def scenario(client):
+        assert (await client.call_tool("plan_subset", ask)).is_error
+        result = await client.call_tool("plan_subset", {**ask, "after_jobs": [str(tmp_path / "data" / "plate")]})
+        assert not result.is_error, words(result)
+
+    talk(tmp_path, scenario)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_is_shown_every_step_of_a_recipe_and_asked_once(tmp_path, mode):
+    seen = []
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_recipe", {"plan_id": str(tmp_path / "data" / "plate")})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    (asked_once,), source = seen, tmp_path / "data" / "plate"
+    lines = asked_once.message.splitlines()
+    assert lines[:3] == ["An AI agent asks to run a recipe the person saved, with 3 step(s): mine.", f'On: "{source}".',
+                         "One answer is for all of it. A step starts only when the one before it ended whole."]
+    # Each step is its own form, whole, with the steps called by their number.
+    assert "STEP 1 OF 3. An AI agent asks to convert CZI files into an All-Well dataset." in lines and "WILL BE WRITTEN OVER: A10." in lines
+    assert f'From dataset 1: "{source}_made" (2 well(s), 2 timepoint(s)), which step 1 is still making.' in lines
+    assert "The new dataset: 3 well(s) at 3 timepoint(s), as many images as are there then." in lines
+    assert "Starts when step 2 has ended whole, and not otherwise." in lines and "RESULTS THAT WILL BE REPLACED (1): B02." in lines
+    assert "conversion-1" not in asked_once.message and list(asked_once.requested_schema["properties"]) == ["agree"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_watch_is_approved_once_with_all_it_may_do(tmp_path, mode):
+    seen = []
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_watch", {"plan_id": str(tmp_path / "data" / "inbox")})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    folder = tmp_path / "data" / "inbox"
+    assert [p.message for p in seen] == ["\n".join([
+        "An AI agent asks to watch a folder and to start work by itself when the files are there.", "", f'Folder watched: "{folder}".',
+        "Starts after something in it has changed and then nothing has changed for 5 minute(s), once.", "Gives up after 48 hour(s).",
+        "What it does is the recipe mine.", "", "Step 1: Convert the files into a dataset.", "z import: kept.",
+        f'Writes: "{folder}_made".', "", f'Step 2: Analyse ("{folder}_made").', "plate: ordinary.",
+        f'Writes: "{folder}_made/out".', "Runs on: this computer.", "",
+        "Every other setting is read from the files or is All-Well's default.", f'May read: "{folder}".',
+        f'May write, and only where nothing is yet: "{folder}_made", "{folder}_made/in".',
+        "YOU WILL NOT BE ASKED AGAIN. If anything would be otherwise, or needs an answer, nothing is started.",
+        "This computer has to stay on.", "Note: It does not exist yet.", "", "The files in the folder are only read."])]
+    assert list(seen[0].requested_schema["properties"]) == ["agree"]
+
+
+@pytest.mark.parametrize("tool", ["start_recipe", "start_watch"])
+@pytest.mark.parametrize("options, says", [
+    ({"elicitation_callback": _person("decline")}, f"Nothing was started: {DECLINED}"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, f"Nothing was started: {UNTICKED}"),
+    ({}, "this client has no way to ask")])
+def test_anything_but_a_yes_starts_no_recipe_and_no_watch(tmp_path, tool, options, says):
+    async def scenario(client):
+        ask = {"plan_id": str(tmp_path / "data" / "plate")}
+        result = await client.call_tool(tool, ask)
+        assert result.is_error and says in words(result)
+        assert (await client.call_tool(tool, {**ask, "approved": True})).is_error
+
+    talk(tmp_path, scenario, client_options=options)
+    assert True not in _starts(tmp_path, tool)
+
+
+@pytest.mark.parametrize("changes, times", [
+    ({"warnings": ["Notes of the images."]}, 1), ({"summary": "1 well(s) at 3 timepoint(s)"}, 2)])
+def test_a_job_that_ends_while_a_change_waits_for_an_answer_does_not_ask_again(tmp_path, changes, times):
+    """The number of images is then known. Anything else that differs is asked about."""
+    seen, plan = [], json.loads(Path(__file__).with_name("_agent_change_plans.json").read_text(encoding="utf-8"))["copy"]
+    waits = {"after_jobs": ["j"], "would_write": {**plan["would_write"], "images": None, "about_bytes": None},
+             "sources": [{**plan["sources"][0], "made_by_job": "j"}, plan["sources"][1]]}
+    place = tmp_path / "data" / "plate"
+    place.mkdir(parents=True)
+    (place / "plan").write_text(json.dumps(waits))
+
+    async def answer(context, params):
+        (place / "plan").write_text(json.dumps({"after_jobs": ["j"], **changes}))
+        return await _person(seen=seen)(context, params)
+
+    async def scenario(client):
+        assert not (await client.call_tool("start_dataset_change", {"plan_id": str(place)})).is_error
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": answer})
+    assert len(seen) == times and "which job j is still making" in seen[0].message
 
 
 # ── waiting for a job ───────────────────────────────────────────────────────
@@ -1191,7 +1585,7 @@ def test_the_instructions_are_whole_in_a_client_that_cuts_them_and_say_how_to_wa
     said = " ".join(INSTRUCTIONS.split())
     assert len(INSTRUCTIONS) < 4096, "Claude Code cuts them there"
     assert f"call job_status with its job_id and wait_s {server.LONGEST_WAIT_S}:" in said
-    assert "A job goes on when this session ends." in said and "job_status without a job_id lists every job" in said
+    assert "A job goes on when this session ends." in said and "list_jobs has every job, also of earlier sessions" in said
 
 
 # ── the report, and the person's approval to replace one ────────────────────
@@ -1226,8 +1620,8 @@ def test_the_person_is_asked_before_a_report_is_replaced(tmp_path, mode):
     result = _export(tmp_path, {"mode": mode, "elicitation_callback": _person(seen=seen)}, destination=str(path), replace=True)
     assert not result.is_error, words(result)
     assert [p.message for p in seen] == ["\n".join([
-        "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {path}",
-        "Written: 2026-05-01 10:00:00 (1.2 MB)", "With a report of 2 saved plot(s): GFP at 48 h, Dose?Written: never", "",
+        "An AI agent asks to write over an earlier report of All-Well's.", "", f'WILL BE WRITTEN OVER: "{path}".',
+        "Written: 2026-05-01 10:00:00 (1.2 MB).", "With a report of 2 saved plot(s): GFP at 48 h, Dose?Written: never.", "",
         "The dataset and its saved plots are not changed."])]
     assert _exports(tmp_path)[-1] == (True, True) and set(_exports(tmp_path)[:-1]) == {(True, False)}
 
@@ -1277,9 +1671,10 @@ def test_a_report_stays_inside_the_allowed_folders(tmp_path, replace):
 
 def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
-    assert "start_conversion and start_run write files, and only after the person has approved it" in said
-    assert "in their own client, and so does start_dataset_change." in said
-    assert "save_groups, save_plot and remove_saved_plot change what All-Well has saved with the open dataset" in said
+    assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
+            "their own client.") in said
+    assert ("save_groups, save_cell_rules, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
+            "open dataset") in said
     assert "They are refused while an All-Well window on this computer has the dataset open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 

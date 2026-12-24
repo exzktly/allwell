@@ -200,7 +200,8 @@ def _plots(worker, folder: Path) -> dict[str, tuple]:
     asked = {kind: ask(kind) for kind in kinds}
     for kind in kinds:
         _go_to(ctx, kind)
-        pages[kind] = jsonable(READERS[kind](ctx).values), on(draw._card(ctx, kind).figure)
+        shown = READERS[kind](ctx)
+        pages[kind] = jsonable(shown.values), on(draw._card(ctx, kind).figure), shown.empty or draw._nothing_shown(ctx, kind)
     # Again, with every page visited: nothing of a page or of a request before it is in the answer.
     for kind in reversed(kinds):
         assert ask(kind)[0] == asked[kind][0], kind
@@ -209,10 +210,9 @@ def _plots(worker, folder: Path) -> dict[str, tuple]:
 
 def _hold(found: dict[str, tuple]) -> None:
     apart = {}
-    for kind, ((drawn, mine), (values, theirs)) in found.items():
+    for kind, ((drawn, mine), (values, theirs, said)) in found.items():
         if mine is None:            # refused, for a page that shows a sentence and no value: the refusal has the sentence
-            said = [mark[1] for mark in theirs[0][-1] if mark[0] == "text"]
-            whole = not any(row.get("value") for row in values) and any(len(s) > 20 and s[:40] in drawn for s in said)
+            whole = said and not any(row.get("value") for row in values) and said in drawn
             apart[kind] = "" if whole else f"{drawn!r}, not {said!r}"
         else:
             apart[kind] = ("" if drawn["values"] == values else "other values. ") + differ(mine, theirs)

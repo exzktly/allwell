@@ -1,9 +1,9 @@
 """``agent.draw_nanowells``: a group's nanowells well by well, as the Nanowells page's Distribution view draws them.
 
 The page's own draw function (``nanowell.controller.draw_view``) is called on a figure made here, with every setting as an
-argument, so nothing of the page is changed (``_agent_data``). What the request leaves out is the page's. What it drew is then read from the model it returns and
-held against the request and against the rules' own count, and a figure that differs or shows nothing is refused.
-"""
+argument, so nothing of the page is changed (``_agent_data``). What the request leaves out is the page's. What it drew is
+then read from the model it returns and held against the request and against the rules' own count, and a figure that differs
+or shows nothing is refused."""
 
 from __future__ import annotations
 

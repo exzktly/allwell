@@ -184,10 +184,10 @@ class SaveCellRules:
 class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
-    What is not given is what the plot's page shows when a person opens the dataset, and the answer states it. ``settings`` is ``{name: value}`` for any of the plot's other
-    settings, by the names ``list_settings`` gives. ``timepoint_h`` is one timepoint, under the name the other methods
-    have for it, and goes into ``timepoints_h``. ``cells`` says which cells count, for this figure alone.
-    """
+    What is not given is what the plot's page shows when a person opens the dataset, and the answer states it. ``settings``
+    is ``{name: value}`` for any of the plot's other settings, by the names ``list_settings`` gives. ``timepoint_h`` is one
+    timepoint, under the name the other methods have for it, and goes into ``timepoints_h``. ``cells`` says which cells
+    count, for this figure alone."""
 
     kind: PlotKind
     channel: str | None = None
@@ -323,9 +323,8 @@ class NanowellTest:
     is Rare responders, the test chosen by a ``direction`` or a ``donor``: ``control`` is a group (left out, the page's, else
     the one group whose name says it is a control), ``direction`` whether a responding nanowell is higher or lower than it,
     and ``donor`` the sample variable that splits its groups by donor, or ``"none"``. The other tests need
-    ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what is compared, or ``""`` for
-    every pair.
-    """
+    ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what is
+    compared, or ``""`` for every pair."""
 
     groups: list[Group] = field(default_factory=list)
     metric: str | None = None

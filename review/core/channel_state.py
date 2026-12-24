@@ -1,9 +1,9 @@
 """Channel domain state.
 
 The active fluorescent channel, its derived value column, the smFISH and ratio
-catalogues — together with the invariants that keep them consistent. Before this object the same logic was spread across
-``channel_state_controller`` and ``runtime_app``; this module is the single
-place those invariants live.
+catalogues — together with the invariants that keep them consistent. Before this
+object the same logic was spread across ``channel_state_controller`` and
+``runtime_app``; this module is the single place those invariants live.
 
 Qt-free: imports only stdlib and ``ratio_models``.
 """

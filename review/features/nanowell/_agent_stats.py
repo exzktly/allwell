@@ -2,9 +2,8 @@
 
 Rare responders is ``_agent_rare``'s. The others compare samples: groups by one value a well, or wells by their nanowells'
 values. The two say different things, so the request must name which, and is told what the page is set to. Which test and which
-control are the page's where the request does not name them, and the answer says both. The samples compared are held against the request's own summary of its nanowells before they are
-answered.
-"""
+control are the page's where the request does not name them, and the answer says both. The samples compared are held against
+the request's own summary of its nanowells before they are answered."""
 
 from __future__ import annotations
 

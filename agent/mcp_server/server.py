@@ -2269,15 +2269,14 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         """Make many figures of the open dataset in one go, as All-Well's Batch Export does, each with its numbers in a CSV file.
 
         Use it when the person wants files of many figures; draw_plot shows one here. Each kind and channel gets a new folder
-        inside destination, and no file is ever written over. What you leave out is as the person's own Batch Export would have
-        it, saved view included: say what settings_in_force and the saved_ fields name. A channel with no
-        saved ON cutoff is cut where All-Well starts, at 50, which nobody chose: tell them when on_cutoff_is_the_starting_one.
-        Nanowells draws the metrics in its setting nw_metrics and needs nw_cut_<metric>, the value above which a nanowell responds, for each: ask the person for it. At
-        most 120 figures a request, 60 with deck or saved_plots, and it stops itself after two minutes. If all_made is false,
-        tell the person what not_made names and why, and ask again for not_started_for_want_of_time. Tell them too what
-        groups_with_no_value and timepoints_with_no_value name: a figure does not say it. The dataset is changed only by
-        saved_plots. Needs an open dataset.
-        """
+        inside destination, and no file is ever written over. What you leave out is as the person's own Batch Export would
+        have it, saved view included: say what settings_in_force and the saved_ fields name. A channel with no saved ON
+        cutoff is cut where All-Well starts, at 50, which nobody chose: tell them when on_cutoff_is_the_starting_one.
+        Nanowells draws the metrics in its setting nw_metrics and needs nw_cut_<metric>, the value above which a nanowell
+        responds, for each: ask the person for it. At most 120 figures a request, 60 with deck or saved_plots, and it stops
+        itself after two minutes. If all_made is false, tell the person what not_made names and why, and ask again for
+        not_started_for_want_of_time. Tell them too what groups_with_no_value and timepoints_with_no_value name: a figure
+        does not say it. The dataset is changed only by saved_plots. Needs an open dataset."""
         return said(await ask("batch_export", kinds=kinds, destination=destination, channels=channels, channel_y=channel_y,
                               variable=variable, groups=[g.model_dump() for g in groups],
                               figures=[f.model_dump() for f in figures], timepoints_h=timepoints_h,

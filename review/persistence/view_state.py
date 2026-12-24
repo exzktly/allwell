@@ -936,6 +936,20 @@ def default_replicate_unit(ctx) -> None:
         refresh_fov_btn_state(ctx)
 
 
+#: Pages whose settings are a section of the document of their own, written at each change: ``{page: section}``.
+_OWN_SECTIONS = {"Nanowells": "nanowell"}
+
+
+def _without_pages_of_their_own(ctx, state: dict) -> dict:
+    """*state* without its copy of a page's settings where the dataset has the page's own section. The copy is as old as the
+    last time the window was closed; put on the page at its first visit, it would undo what was saved in the section since."""
+    tabs = state.get("tabs")
+    if not isinstance(tabs, dict):
+        return state
+    stale = {page for page, section in _OWN_SECTIONS.items() if isinstance(_doc.get_section(ctx, section), dict)}
+    return {**state, "tabs": {page: block for page, block in tabs.items() if page not in stale}}
+
+
 def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
@@ -965,7 +979,7 @@ def load_from_data_dir(ctx) -> None:
         state = migrated
     try:
         # The dataset-arrival path, and the only one that lands on Home.
-        restore(ctx, state, prefer_home=True)
+        restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True)
     except Exception:
         _logger.exception("view_state: restore failed; continuing with defaults")
 

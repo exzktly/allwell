@@ -68,16 +68,13 @@ class Mode:
     prints: str = "corrected_h"
 
 
-#: Of both scatter kinds.
-_TITLE_ONLY = "corrected_h in the title of a figure of one timepoint; timepoint_h in a legend"
-
 MODES: dict[str, Mode] = {
     "Bar Plots": Mode("bar", "Bar Plots"),
     "Line Graphs": Mode("line", "Line Graphs", no_timepoints="it always draws every timepoint of the dataset"),
     "Response Curves": Mode("response", "Response Curves", needs_variable=True, together=True),
     "Scatter Plot (cells)": Mode("scatter_cells", "Scatter Plot", no_replicate_unit="it draws one point per cell",
-                                 two_channels=True, prints=_TITLE_ONLY),
-    "Scatter Plot (aggregate)": Mode("scatter_agg", "Scatter Plot", two_channels=True, prints=_TITLE_ONLY),
+                                 two_channels=True),
+    "Scatter Plot (aggregate)": Mode("scatter_agg", "Scatter Plot", two_channels=True),
     # Neither reads a plot's state, so the plot held for them is any.
     "Nanowells": Mode(
         "nanowell", "Line Graphs", no_timepoints="its setting nw_timepoint says which one a view of one timepoint draws",

@@ -79,11 +79,14 @@ def test_with_nothing_but_a_well_it_is_the_page_as_it_opens(qtbot, tmp_path):
     assert drawn["spots"]["on_the_image_shown"] == 2 + extra_of("B02", "1", 24)
 
 
-def test_another_smfish_channel_s_image_is_not_counted_under_the_name_of_the_one_asked_for(qtbot, tmp_path):
-    """Both channels have a filtered image of every frame, and the archive's scan finds the first, which is cy5's."""
+def test_each_smfish_channel_is_counted_on_its_own_images(qtbot, tmp_path):
+    """Both channels have a filtered image of every frame, with other spots, and cy5's is the first in the archive."""
     ctx = opened(qtbot, build_smfish_dataset(tmp_path / "plate", stacks=True, thresholds={"cy3": 20.0}))
-    for asked in ({}, {"channel": "cy3"}):          # it opens on the channel that has a threshold saved
-        assert "for cy3 All-Well finds the filtered images of cy5" in refused(ctx, **asked)
+    opens = ask(ctx, well="A01")[1]                 # it opens on the channel that has a threshold saved
+    assert (opens["channel"], opens["spots"]["on_the_image_shown"]) == ("cy3", 2 + extra_of("A01", "1", 24, "cy3"))
+    for channel in ("cy5", "cy3"):
+        extra = extra_of("B02", "2", 48, channel)
+        assert each(ask(ctx, **{**FRAME, "channel": channel}, threshold=20)[1]) == {1: 2, 2: extra, 3: 0}
     _png, drawn = ask(ctx, **{**FRAME, "channel": "CY5"})
     assert drawn["channel"] == "cy5" and drawn["threshold"] == {"value": 20, "saved": None, "from": (
         "another channel's, which the page leaves in its box: none has been saved for this one")}

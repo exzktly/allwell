@@ -5696,9 +5696,11 @@ the clock stops nothing, because wells counted at two thresholds must not be lef
 past that for the same reason. It is refused beside an open window, for tables above `MAX_TABLE_BYTES`, and for a dataset whose cells were edited
 by hand, whose counts are made again from raw images.
 
-**Two smFISH channels.** `review.data.zip_members.classify_member` gives a filtered image no channel, so the scan of a well's archive
-finds the first one of a frame whichever channel is chosen, on the page as well. Both requests refuse a channel whose images are another's
-(`AskedPage.refuse_another_channels_image`).
+**Two smFISH channels.** Every frame has a filtered image of each, named after that channel's raw frame.
+`review.data.zip_members.classify_member` gives an image to a channel by the schema's channel field, or, where a run's record has no channel position,
+by the channel's name standing alone in the file name. `smfish_frames.make_classifier(separator, channel_index)` does the same for *Apply
+global threshold* and for the Tracking page's recount of edited cells. A request checks the result as well
+(`AskedPage.refuse_another_channels_image`). `tests/test_smfish_images_are_their_own_channels.py`.
 
 `tests/test_agent_smfish_image.py` and `test_agent_smfish_save.py` use `tests/fixtures/smfish_dataset.py`, where every frame of every channel holds
 another number of spots at known places; `test_agent_smfish_app.py` (slow lane) compares the tables the worker saves with those the

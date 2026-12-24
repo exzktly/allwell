@@ -139,6 +139,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R22 | Which of ruling R21's parts are in the present stage? | Ruled by the user: only the kept node (AG58). Suspend and resume, testing a connection and host storage are deferred (AG59). |
 | R23 | Are the deferred rows AG49 and AG59 built now? | Ruled by the user on 2026-12-24, given their estimated cost (5 to 9% of the weekly quota): both. AG51 stays deferred. |
 | R24 | Is any of AG51 built now? | Ruled by the user on 2026-12-24: the Ratios page, as AG60 in the present stage. The rest of AG51 stays deferred. |
+| R25 | Is the smFISH page's defect with two smFISH channels fixed in the app? | Ruled by the user on 2026-12-24: yes. Each smFISH channel is now shown and counted on its own filtered images, on the page, by *Apply global threshold* and in the Tracking page's recount of edited cells (`tests/test_smfish_images_are_their_own_channels.py`). Counts saved before for a second channel are the first one's until they are counted again. |
 
 ## 4. Specification
 

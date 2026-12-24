@@ -10339,6 +10339,11 @@ Operates on **one well at a time** (spot detection is per-frame).
   slider beneath them, which spans the frame on screen. On the right: **Apply Global
   Threshold** to push one threshold across the whole dataset, **Refresh**,
   **Hide Overlays**, and **This frame CDF**.
+- **Two or more smFISH channels.** Each channel is shown and counted on its own
+  spot images. If a dataset with several smFISH channels has counts that an
+  older All-Well saved, choose each channel and press **Apply Global
+  Threshold** again: that version counted the first channel's images for all
+  of them.
 - **A dataset of Z stacks.** Spots are counted on the **measured** image: the
   run's LoG-filtered output, which exists only as the run measured it (one
   plane, or one projection, per field). A **Show** choice and a plane scrubber

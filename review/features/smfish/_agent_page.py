@@ -95,7 +95,7 @@ class AskedPage:
         page, own = self, self.runtime.smfish
         own.channel_cb = True               # what the page asks to know that it is built
         own.status_label = _Line()
-        own.classifier = make_classifier(self.state.smfish.separator)
+        own.classifier = make_classifier(self.state.smfish.separator, (ctx.state.dataset.pipeline_info or {}).get("channel_index"))
         own.well_to_zip = {}
         own.thresholds_saved = dict(ctx.runtime.smfish.thresholds_saved or {})
         own.fig_img, own.ax_img, own.canvas_img = _figure(_IMAGE_IN)
@@ -145,9 +145,9 @@ class AskedPage:
             sm.timepoint = hit or need(timepoint_h, [h for h in hours.values() if h is not None], f"timepoint of {well}")
 
     def refuse_another_channels_image(self) -> None:
-        """The scan of a well's archive takes the first filtered image of a frame, whichever smFISH channel made it
-        (``review.data.zip_members.classify_member`` gives that kind no channel). The page shows and counts it under the name of
-        the channel chosen; a request says so instead."""
+        """Refuse where the scan of a well's archive finds a filtered image that another smFISH channel made. The scan takes a
+        channel's own (``review.data.zip_members.classify_member``), so this is a check that a count is never given under another
+        channel's name."""
         page, sm = self, self.state.smfish
         chosen, others = sm.channel.lower(), {c.lower() for c in sm.channel_options} - {sm.channel.lower()}
         at = int((self.state.dataset.pipeline_info or {}).get("channel_index", -1))

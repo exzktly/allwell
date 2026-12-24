@@ -394,7 +394,7 @@ def smfish_sync_from_app(ctx) -> None:
             str(t).strip() for t in info.get("smfish_tokens", []) if str(t).strip()
         ]
         ctx.state.smfish.separator = str(info.get("separator", "_"))
-        ctx.runtime.smfish.classifier = make_classifier(ctx.state.smfish.separator)
+        ctx.runtime.smfish.classifier = make_classifier(ctx.state.smfish.separator, info.get("channel_index"))
         ctx.runtime.smfish.fov_tp_extractor = fov_tp_extractor(info, ctx.state.smfish.separator)
     except Exception as exc:
         logger.warning("Could not parse %s: %s", info_path, exc)

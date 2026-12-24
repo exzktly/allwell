@@ -177,11 +177,11 @@ def test_what_cannot_be_right_or_in_time_is_refused_and_changes_nothing(ask, pla
         assert "takes longer than one request can wait" in refused(ask, plate)
 
 
-def test_another_channel_s_images_are_not_saved_as_this_one_s(ask, tmp_path):
+def test_the_second_smfish_channel_gets_the_counts_of_its_own_images(ask, tmp_path):
     root = build_smfish_dataset(tmp_path / "two")
-    assert "finds the filtered images of cy5" in refused(ask, root, channel="cy3")
-    ask(root, channel="cy5")
-    assert counts(root, "B02") == expected("B02", 3)
+    ask(root, channel="cy3")
+    for well in WELLS:
+        assert counts(root, well, "cy3_smfish_count") == expected(well, 3, extra=lambda *f: extra_of(*f, "cy3"))
 
 
 def test_the_clock_that_gave_up_stays_given_up_when_the_writing_begins():

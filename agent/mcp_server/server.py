@@ -258,22 +258,23 @@ class NanowellRules(BaseModel):
 
 
 class GridChannel(BaseModel):
-    """One channel of a grid of images, and how it is shown."""
+    """One channel of a grid of images. What is left out is as the saved Image Table has it, or as the page starts one."""
 
     model_config = ConfigDict(extra="forbid")
     channel: str = Field(description="A channel, calculated channel or nanowell map, as open_dataset lists it.")
-    show: Literal["corrected", "raw", "mask", "threshold"] = Field(
-        "corrected", description='"corrected": the image the run measured. "raw": the camera\'s own. "mask": every cell as a '
-                                 'white shape. "threshold": only the cells above the ON cutoff.')
-    window_low: float | None = Field(None, description="The value drawn black in every cell of the grid. Left out: the lowest of them all.")
-    window_high: float | None = Field(None, description="The value drawn brightest. Left out: the highest of them all, which a "
-                                                        "few bright pixels can set far too high for the rest to show.")
-    window_per_cell: bool = Field(False, description="Stretch each cell of the grid on its own. Brightness then says nothing between cells.")
-    colors: str | None = Field(None, description='A color map: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
-    log: bool = Field(False, description="A logarithmic brightness scale, to show dim beside bright.")
-    outlines: bool = Field(False, description="Draw the outline of each measured cell.")
-    color_each_cell: bool = Field(False, description="With mask or threshold: each cell in a color of its own.")
-    centre_on_no_change: bool = Field(False, description="For a nanowell fold change's map: the middle color is no change.")
+    show: Literal["corrected", "raw", "mask", "threshold"] | None = Field(
+        None, description='"corrected": the image the run measured, which a new page starts with. "raw": the camera\'s own. '
+                          '"mask": every cell as a white shape. "threshold": only the cells above the ON cutoff.')
+    window_low: float | None = Field(None, description="The value drawn black. With only one end given, each image has its own other end.")
+    window_high: float | None = Field(None, description="The value drawn brightest. A page without a window uses the highest of all the "
+                                                        "images, which a few bright pixels can set far too high for the rest to show.")
+    window_per_cell: bool | None = Field(None, description="true: stretch each image on its own, so brightness says nothing between them. "
+                                                           "false: take a saved window off, for one over all the images.")
+    colors: str | None = Field(None, description='A color map: "Greys", "Greens", "Magenta" and others.')
+    log: bool | None = Field(None, description="A logarithmic brightness scale, to show dim beside bright.")
+    outlines: bool | None = Field(None, description="Draw the outline of each measured cell.")
+    color_each_cell: bool | None = Field(None, description="With mask or threshold: each cell in a color of its own.")
+    centre_on_no_change: bool | None = Field(None, description="For a nanowell fold change's map: the middle color is no change.")
 
 
 class CellChannel(BaseModel):
@@ -281,10 +282,11 @@ class CellChannel(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     channel: str = Field(description="A channel, as open_dataset lists it.")
-    show: Literal["corrected", "raw"] = Field("corrected", description='"corrected": the image the run measured. "raw": the camera\'s own.')
-    window_low: float | None = Field(None, description="The value drawn black in every cell. Left out: the lowest around the cells shown.")
-    window_high: float | None = Field(None, description="The value drawn brightest. Left out: the highest around the cells shown.")
-    window_per_cell: bool = Field(False, description="Stretch each cell on its own, to see its shape. Brightness then says nothing between cells.")
+    show: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image, as the page starts. "corrected": the '
+                                                                 'image the run measured.')
+    window_low: float | None = Field(None, description="The value drawn black in every cell. Give both ends or neither: without them each "
+                                                       "cell is stretched on its own.")
+    window_high: float | None = Field(None, description="The value drawn brightest in every cell.")
     colors: str | None = Field(None, description='A color: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
 
 
@@ -483,19 +485,22 @@ NanowellSettings = Annotated[dict[str, SettingValue], Field(
     description='Any other setting of the page, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
 Plane = Annotated[int | None, Field(description="One plane of a Z stack, from 1. Left out: what the run measured.")]
 Projection = Annotated[Literal["max", "mean"] | None, Field(description="A projection of a Z stack's planes, instead of one plane.")]
-GridWells = Annotated[list[str], Field(description="The wells to show, as open_dataset lists them. They stand in plate order.")]
-GridChannels = Annotated[list[GridChannel], Field(description="The channels to show, each with how. One is the usual.")]
-GridTimes = Annotated[list[float], Field(description="The timepoints in hours. Empty: every one.")]
-GridFields = Annotated[list[str], Field(description="The fields of view of each well. Empty: the first, and the notes say so.")]
+GridWells = Annotated[list[str], Field(description="The wells to show, as open_dataset lists them. They stand in plate order. Left out: as saved.")]
+GridChannels = Annotated[list[GridChannel], Field(description="The channels to show, each with how. One is the usual. Left out: as saved.")]
+GridTimes = Annotated[list[float], Field(description="The timepoints in hours. Empty: as saved, else the last, or all on rows or columns.")]
+GridFields = Annotated[list[str], Field(description="The fields of view of each well. Empty: as saved, else the first, or all on rows or columns.")]
 GridRows = Annotated[list[GridAxis], Field(
     description='What the rows are: "well", "timepoint" or "field", with "channel" after it to give each channel a row of its '
-                'own inside it. Left out with columns: a layout that fits, wells down and time across.')]
+                'own inside it. Left out with columns: as saved, where that fits, else wells down and time across.')]
 GridColumns = Annotated[list[GridAxis], Field(description="What the columns are, likewise.")]
 GridBands = Annotated[int | None, Field(description="Fold a long row into bands of this many columns.")]
-GridBlend = Annotated[bool, Field(description="Blend the channels into one image.")]
+GridBlend = Annotated[bool | None, Field(description="Blend the channels into one image.")]
 GridPlate = Annotated[Literal["upright", "turned"] | None, Field(
     description='Put each well where it is on the plate ("turned": its letter across). For one field.')]
-GridCrop = Annotated[list[int], Field(description="[left, top, right, bottom] in image pixels, to show the same part of every image.")]
+GridCrop = Annotated[list[int] | None, Field(
+    description="[left, top, right, bottom] in image pixels, to show the same part of every image. []: whole images, without a saved crop.")]
+GridProjection = Annotated[Literal["measured", "max", "mean"] | None, Field(
+    description='A projection of a Z stack\'s planes, instead of one plane. "measured": what the run measured, without a saved plane.')]
 SavedWindow = Annotated[bool, Field(description="Use the Display range saved on the Nanowells page as the brightness window.")]
 Source = Annotated[str, Field(description=(
     "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
@@ -1292,18 +1297,20 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     @tool
     async def image_grid(
-        wells: GridWells, channels: GridChannels, timepoints_h: GridTimes = [], fovs: GridFields = [],
-        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = False,
-        plate: GridPlate = None, crop: GridCrop = [], plane: Plane = None, projection: Projection = None,
+        wells: GridWells = [], channels: GridChannels = [], timepoints_h: GridTimes = [], fovs: GridFields = [],
+        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = None,
+        plate: GridPlate = None, crop: GridCrop = None, plane: Plane = None, projection: GridProjection = None,
         max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 1600,
         settings: Annotated[dict[str, SettingValue], Field(
             description='How labels, spacing and scale bars look, by the names list_settings("Image Table") gives.')] = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
-        """Show many images side by side as one picture: wells against timepoints, fields or channels, all equally bright.
+        """Show many images side by side as one picture: wells against timepoints, fields or channels.
 
-        Use it to compare conditions or follow them over time. Each channel has one brightness window for the whole grid,
-        stated in "windows", unless window_per_cell is set. "rows", "columns" and "in_every_cell" say what each image is
-        of. Tell the person about every image in "cells_without_an_image" and "cells_showing_less", with the reason. A
+        The picture is the app's own Image Table. With nothing given it is the table saved with the dataset, and what you
+        leave out is as saved there: "from_the_saved_page" says what was. "windows" says how bright each channel is drawn.
+        Where a low or high is null, each image has its own and brightness cannot be compared: give both ends, between
+        "images_lowest" and "images_highest", to compare. "rows", "columns" and "in_every_cell" say what each image is of.
+        Tell the person about every image in "cells_without_an_image" and "cells_showing_less", with the reason. A
         grid that is too large is refused, never cut. Take numbers from draw_plot or compare_groups, not from the
         picture. For one field with the reasons cells were left out use field_image; for single nanowells use nanowell_view.
         Needs an open dataset.
@@ -1315,17 +1322,18 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def image_movie(
         destination: Annotated[str, Field(description="The absolute path of the file to write, in a folder that exists and holds "
                                                       "no raw images. Its ending is its kind: .mp4, .avi, .gif, or .tif for ImageJ.")],
-        wells: GridWells, channels: GridChannels, timepoints_h: GridTimes = [], fovs: GridFields = [],
-        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = False,
-        plate: GridPlate = None, crop: GridCrop = [], plane: Plane = None, projection: Projection = None,
+        wells: GridWells = [], channels: GridChannels = [], timepoints_h: GridTimes = [], fovs: GridFields = [],
+        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = None,
+        plate: GridPlate = None, crop: GridCrop = None, plane: Plane = None, projection: GridProjection = None,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Frames per second, image size, labels and scale bar, by the names list_settings("Image Table movie") '
                         'gives, for example {"image_table_movie_fps": 8, "label_mode": "identity"}.')] = {},
     ) -> Annotated[CallToolResult, Answer]:
         """Write a movie of one well, or of several side by side, over time: one frame for each timepoint.
 
-        Look at image_grid first to settle the channel, crop and brightness. The brightness is one window for every frame.
-        The frames name no well or channel unless the setting label_mode is "identity", so give that for several, and tell the
+        Look at image_grid first to settle the channel, crop and brightness. What you leave out is as in the saved Image
+        Table. Give window_low and window_high: without them the app stretches every frame on its own, so a change in
+        brightness over time cannot be seen. The frames name no well or channel unless the setting label_mode is "identity", so give that for several, and tell the
         person where the file is. The answer says what each place shows and names every image that is missing, which is
         a gray box in the movie. A file that is there is never written over. Needs an open dataset.
         """
@@ -1338,7 +1346,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
     @tool
     async def cell_images(
-        channels: Annotated[list[CellChannel], Field(description="The channels to show, blended when there are several.")],
+        channels: Annotated[list[CellChannel], Field(description="The channels to show, blended when there are several. Left out: all.")] = [],
         wells: Annotated[list[str], Field(description="The wells to look in. Left out: all.")] = [],
         timepoints_h: Annotated[list[float], Field(description="The timepoints to look at, in hours. Left out: all.")] = [],
         fovs: Annotated[list[str], Field(description="The fields to look in. Left out: all.")] = [],
@@ -1346,14 +1354,14 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         sort_by: Annotated[str | None, Field(description='The property that puts the cells in order: a measured one, "Well", '
                                                          '"Timepoint" or "FOV".')] = None,
         highest_first: Annotated[bool, Field(description="With sort_by: false for the lowest first.")] = True,
-        also_left_out: Annotated[bool, Field(description="Also show cells that the dataset's own gates and quality filters "
-                                                         "leave out of every result.")] = False,
+        counted_only: Annotated[bool, Field(description="Only cells that the dataset's own gates and quality filters keep in its "
+                                                        "results. The page shows the others too.")] = False,
         cells: Annotated[list[CellAddress], Field(description="These cells, instead of a search.")] = [],
         saved_list: Annotated[str | None, Field(description="The cells of this saved list, instead of a search. cell_lists names them.")] = None,
         follow: Annotated[CellAddress | None, Field(description="This cell at every timepoint of its track, instead of a search. "
                                                                 "Needs a dataset whose cells were tracked.")] = None,
         values: Annotated[list[str], Field(description="More properties to give of each cell.")] = [],
-        count: Annotated[int, Field(description="How many cells to show, from 1 to 100.")] = 24,
+        count: Annotated[int | None, Field(description="How many cells to show, from 1 to 100. Left out: 50, or as many as fit.")] = None,
         skip: Annotated[int, Field(description="How many to pass over first, to see the next ones.")] = 0,
         outlines: Annotated[bool, Field(description="Draw each cell's own outline.")] = True,
         tile_shows: Annotated[Literal["centre plane", "planes", "side view"], Field(
@@ -1366,13 +1374,14 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         Search with wells, timepoints_h, where and sort_by, for example the highest "GFP Mean Intensity" first; or name the
         cells, a saved list, or one cell to follow. Each cell in the answer has the number written over it in the picture,
         its address and its values. "cells_found" says how many fit and "cells_not_shown" how many of them are not here. The
-        brightest cells are extremes: never present them as typical of a well. All cells share one brightness window a
-        channel, so they can be compared. Tell the person about every "why_no_picture" and "shows_less". "track" says
+        brightest cells are extremes: never present them as typical of a well. "counted" is false for a cell that is in no
+        result: say so, or ask for counted_only. Each cell is stretched on its own, as in the app, so a dim one looks as
+        bright as a bright one: compare values, or give every channel a window. Tell the person about every "why_no_picture" and "shows_less". "track" says
         when a followed cell is lost before the images end. Needs an open dataset that is not a nanowell plate.
         """
         return await picture("cell_images", channels=[c.model_dump() for c in channels], wells=wells, timepoints_h=timepoints_h,
                              fovs=fovs, where=[w.model_dump() for w in where], sort_by=sort_by, highest_first=highest_first,
-                             also_left_out=also_left_out, cells=[c.model_dump() for c in cells], saved_list=saved_list,
+                             counted_only=counted_only, cells=[c.model_dump() for c in cells], saved_list=saved_list,
                              follow=follow.model_dump() if follow else None, values=values, count=count, skip=skip,
                              outlines=outlines, tile_shows=tile_shows, max_px=max_px)
 

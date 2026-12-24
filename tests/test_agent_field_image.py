@@ -585,7 +585,7 @@ def test_a_nanowell_tile_says_which_nanowells_it_shows_and_where(qtbot, tmp_path
     assert (late["nanowells"], late["without_an_address"], late["listed"]) == (2, 2, [])
 
 
-@pytest.mark.parametrize("scale", [1, 5])
+@pytest.mark.parametrize("scale", [1, 3, 5])       # at an odd one half a picture pixel moves a dot by one
 def test_a_nanowells_cells_and_rim_are_drawn_on_the_pixels_they_are_on(qtbot, tmp_path, scale):
     """Each painted cell is one bright pixel of the tile, so its dot must be about that pixel's own square, and the rim about
     the painted disk. Wrong implementation: a place in micrometers over the pixel size taken for a pixel index."""
@@ -601,8 +601,11 @@ def test_a_nanowells_cells_and_rim_are_drawn_on_the_pixels_they_are_on(qtbot, tm
     assert (cols.min(), cols.max()) == (first[0] * scale + middle - 2, last[0] * scale + middle + 2)
     assert rows.min() + 20 * scale == first[1] * scale + middle - 2
     ring = tuple(bytes.fromhex(drawn["outlines"]["colors"]["nanowell"][1:]))
-    across = np.flatnonzero((rgb[painted.SHAPE[0] * scale // 2, :45 * scale] == ring).all(axis=-1))
-    assert (across.min() + across.max()) / 2 == pytest.approx((29.5 + 0.5) * scale - 0.5, abs=0.5)
+    rim = (rgb == ring).all(axis=-1)
+    across, down = rim[29 * scale:31 * scale, :42 * scale], rim[:42 * scale, 29 * scale:31 * scale]     # through its middle alone
+    # Two pixels wide outside a radius of 8, about image pixel 29.5 in both directions: its outer edge ends on half a pixel.
+    edge = 30 * scale - 0.5 + 8 * scale + 1
+    assert (np.nonzero(across)[1].max(), np.nonzero(down)[0].max()) == (int(edge), int(edge))
 
 
 def test_a_long_list_of_nanowells_is_cut_and_says_so(qtbot, nanowells, monkeypatch):

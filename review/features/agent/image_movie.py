@@ -1,8 +1,8 @@
 """``agent.image_movie``: the Image Table's movie, written to a new file.
 
-The frames are the page's own (``_movie.render_movie``). One thing is added: the page leaves each image of a movie at its own
-brightness until a grid has been drawn, and then takes that one timepoint's window, so a movie of an agent has its windows
-settled over every frame before the first is drawn. The file is new, never one that is there, and appears whole.
+The frames are the page's own (``_movie.render_movie``), of the page as it was saved in the dataset where the request says
+nothing else, and as bright as the page makes them: an image without a window of its own is stretched on its own in every
+frame, which the answer says. The file is new, never one that is there, and appears whole.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from review.core.lazy import lazy_names
 from . import _image_page as ip
 from ._new_file import destination, write_whole
 from .describe import _gates, _notices, _quality_filters
-from .image_grid import Missing, notes_of, open_page, scale_bar, what_is_shown
+from .image_grid import Missing, from_saved, notes_of, open_page, scale_bar, what_is_shown
 
 _find_ffmpeg, _needs_ffmpeg = lazy_names(f"{ip._PACKAGE}.movie_compute", "find_ffmpeg", "needs_ffmpeg")
 _render, _options, _frame_cells, _times = lazy_names(
@@ -29,7 +29,7 @@ def image_movie(ctx, params: ImageMovie) -> dict:
         raise Refused("A movie has no max_px. The setting image_table_movie_size says how large each image is.")
     if "timepoint" in params.rows + params.columns:
         raise Refused("A movie plays over time, so the timepoint cannot be on the rows or the columns.")
-    page, names = open_page(ctx, params, over_time=True)
+    page, names, force = open_page(ctx, params, over_time=True)
     compute = import_module(f"{ip._PACKAGE}.movie_compute")
     formats = {fmt: compute.FORMAT_SUFFIXES.get(fmt, (fmt,)) for fmt in compute.MOVIE_FORMATS}
     dest = destination(params.destination, [f".{s}" for held in formats.values() for s in held],
@@ -43,11 +43,11 @@ def image_movie(ctx, params: ImageMovie) -> dict:
                       "needs none.")
     if len(names.timepoints) < 2:
         raise Refused("A movie needs at least two timepoints. image_grid shows one.")
-    force = ip.InForce.put(ip.settings_of(page, movie=True), params.settings)
+    force.put(params.settings)
     order = list(_times(page))
     grids = [_frame_cells(page.cells, tp) for tp in order]
     missing = Missing(page, names)
-    windows = ip.set_brightness(page, ip.read_images(page, grids, look=missing.look))
+    windows = ip.set_brightness(page, ip.read_images(page, grids, look=missing.look), pooled=False)
     images = sum(all(c.values()) for row in page.cells for c in row) * len(order)
     if len(missing.no_image) == images:
         raise Refused(f"None of these images is there. {missing.no_image[0]['why']}")
@@ -61,8 +61,8 @@ def image_movie(ctx, params: ImageMovie) -> dict:
     return {
         "path": str(dest), "bytes": dest.stat().st_size, "frames": report.frames, "frames_per_second": options.clamped_fps,
         "timepoints_h": [names.hours[tp] for tp in order], **shown, "windows": windows, "scale_bar": scale_bar(page),
-        "um_per_image_px": page.table.pixel_size_um or None, "largest_side_of_a_cell_px": options.cell_max_px,
+        "um_per_image_px": page.um, "from_the_saved_page": from_saved(page), "largest_side_of_a_cell_px": options.cell_max_px,
         **missing.listed(), "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
         "settings_in_force": force.said(),
-        "notes": [*names.chosen, *notes_of(page), *_notices(ctx.state.dataset)],
+        "notes": [*notes_of(page), *_notices(ctx.state.dataset)],
     }

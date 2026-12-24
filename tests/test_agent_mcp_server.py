@@ -207,9 +207,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "image_grid": {**IMAGES, "max_px": 444, "settings": {"label_mode": "identity", "cell_pad": 2.5}},
         "image_movie": {**IMAGES, "destination": str(tmp_path / "data" / "film.gif"), "settings": {"image_table_movie_fps": 8}},
         "cell_images": {
-            "channels": [{"channel": "rfp", "show": "raw", "window_low": 1.0, "window_high": None, "window_per_cell": False, "colors": "Red"}],
+            "channels": [{"channel": "rfp", "show": "corrected", "window_low": 1.0, "window_high": 7.0, "colors": "Red"}],
             "wells": ["B02"], "timepoints_h": [48.0], "fovs": ["2"], "where": [{"property": "rfp", "low": 1.5, "high": None}],
-            "sort_by": "area", "highest_first": False, "also_left_out": True, "cells": [CELL], "saved_list": "mine",
+            "sort_by": "area", "highest_first": False, "counted_only": True, "cells": [CELL], "saved_list": "mine",
             "follow": {**CELL, "cell": 8}, "values": ["shape"], "count": 7, "skip": 3, "outlines": False,
             "tile_shows": "planes", "max_px": 555},
         "cell_lists": {"name": "mine", "count": 9, "skip": 4},

@@ -48,10 +48,39 @@ def frames(path) -> np.ndarray:
     return tifffile.imread(path)
 
 
-def test_each_frame_is_its_timepoint_and_all_share_one_window(ctx, tmp_path):
-    said = ask(ctx, tmp_path / "m.tif")
+def test_without_a_window_each_image_is_stretched_on_its_own_as_the_page_does(ctx, tmp_path):
+    window = ask(ctx, tmp_path / "m.tif")["windows"]["GFP"]
+    assert (window["low"], window["high"], window["set_by"]) == (None, None, "each image's own lowest and highest value")
+    image = corrected_of("B02", "GFP", "1", 48.0)
+    assert_same(frames(tmp_path / "m.tif")[1, :, 144:], tinted(image, image.min(), image.max()))
+    images = [corrected_of(w, "GFP", "1", h) for w in WELLS for h in HOURS]
+    assert (window["images_lowest"], window["images_highest"]) == (min(i.min() for i in images), max(i.max() for i in images))
+
+
+def test_what_is_left_out_is_the_saved_pages(ctx, tmp_path):
+    from tests.test_agent_image_grid import saved_page
+
+    def film(name, **changed):
+        ctx.runtime.view_state.pending = {"Image Table": saved_page(row_dims=["channel"], col_dims=["well"], label_mode="none", cell_gap=0,
+                                                                    scale_bar_show=False, movie_show_time=False, **changed)}
+        (tmp_path / name).parent.mkdir()        # a folder with a .tif in it counts as one of images
+        return ask(ctx, tmp_path / name, {}, wells=[], channels=[])
+    said = film("a/m.tif")
+    assert said["columns"] == [{"well": w} for w in WELLS] and said["in_every_cell"] == {"field": "2", "channel": "GFP"}
+    assert said["frames_per_second"] == 7 and (said["windows"]["GFP"]["low"], said["windows"]["GFP"]["set_by"]) == (150.0, "the saved page")
+    got, image = frames(tmp_path / "a" / "m.tif")[0, :, 120:], corrected_of("B02", "GFP", "2", 24.0)[5:85, 10:130]
+    outline = (got == 255).all(axis=-1)
+    assert outline.any() and got.shape == (80, 120, 3)
+    assert_same(got[~outline], tinted(image, 150, 900, (1, 0, 1))[~outline])
+    assert film("b/m.tif", active_timepoints=["48h"])["timepoints_h"] == [24.0, 48.0], "a page of one time still makes a movie of all"
+    ctx.runtime.view_state.pending = {"Image Table": saved_page()}
+    assert ask(ctx, tmp_path / "again.gif", {}, wells=[], channels=[])["columns"] == [{"well": w} for w in WELLS], "time is not on an axis of a movie"
+
+
+def test_each_frame_is_its_timepoint_in_the_window_asked_for(ctx, tmp_path):
+    low, high = 120.0, 800.0
+    said = ask(ctx, tmp_path / "m.tif", channels=[{"channel": "gfp", "window_low": low, "window_high": high}])
     images = {(w, h): corrected_of(w, "GFP", "1", h) for w in WELLS for h in HOURS}
-    low, high = min(i.min() for i in images.values()), max(i.max() for i in images.values())
     assert (said["windows"]["GFP"]["low"], said["windows"]["GFP"]["high"]) == (low, high)
     film = frames(tmp_path / "m.tif")
     assert film.shape == (2, 96, 288, 3)

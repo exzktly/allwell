@@ -4,12 +4,17 @@
 page's own functions lay the grid out, choose the brightness, draw it and write its settings on that, exactly as they do for
 a person, and the person's page is never touched: nothing has to be put back. It has no widget and saves nothing.
 
+**What a request leaves out is as the page was saved** (:meth:`AskedTable.put_saved`, :func:`over_saved`): its wells, channels,
+windows, colors, layout, crop, plane, labels and scale bar. An agent and a person who open one dataset see one picture.
+
 **The page's limits are refusals here.** The page cuts a grid that is too long and says so in its status bar. An agent would
 not see that, so a grid that lost a cell is refused with the counts (:func:`lay_out`).
 """
 
 from __future__ import annotations
 
+import copy
+import math
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -35,15 +40,17 @@ from ._cutoffs import own_cutoff
 
 PAGE, MOVIE = "Image Table", "Image Table movie"
 _PACKAGE = "review.features.image_browser.image_table"
+MOST_COLUMNS, MOST_ROWS = 12, 60
 #: How long a request may take. A client gives up on one at 180 s, and the last step is not interrupted.
 LONGEST_S = 130.0
 
 _apply_spec = lazy(f"{_PACKAGE}.build_layout", "image_table_apply_spec")
-_Table, _Channel, _Axis, _Spec, _plane_token = lazy_names(
-    f"{_PACKAGE}.state", "ImageTableState", "ChannelSpec", "Axis", "TableSpec", "plane_token")
+_Table, _Channel, _Axis, _Spec, _plane_token, _spec_from = lazy_names(
+    f"{_PACKAGE}.state", "ImageTableState", "ChannelSpec", "Axis", "TableSpec", "plane_token", "spec_from_state")
 _prefetch = lazy(f"{_PACKAGE}._prefetch", "_prefetch_cell_arrays")
 _pool = lazy(f"{_PACKAGE}._auto_lut", "_compute_auto_luts")
-_new_channel = lazy(f"{_PACKAGE}.builder_view", "new_channel_spec")
+_new_channel, _start = lazy_names(f"{_PACKAGE}.builder_view", "new_channel_spec", "_default_spec")
+_last_time = lazy(f"{_PACKAGE}.build_layout", "_last_timepoint_set")
 _load_cell, _axis_values = lazy(f"{_PACKAGE}.export", "_load_cell_array"), lazy(f"{_PACKAGE}.grid_layout", "_axis_dim_values")
 _page_base, _window_of, _snapshot_plane, _reset, _show_of, _mask = lazy_names(
     f"{_PACKAGE}.image_compose", "_binary_base", "_parse_lut", "snapshot_drawn_plane", "reset_scan_misses", "_row_display_opts", "_load_mask_array")
@@ -113,19 +120,26 @@ class _NoSaves:
 class AskedTable:
     """``ctx`` for the page's own functions."""
 
-    def __init__(self, ctx, crop: tuple[int, int, int, int] | None = None) -> None:
+    def __init__(self, ctx) -> None:
         self._ctx = ctx
         self.table = _Table()
-        tool = CropTool()
-        if crop is not None:
-            tool.set_crop(crop, notify=False)
         self.state = _State(ctx.state, self.table)
-        self.runtime = _Runtimes(ctx.runtime, _Runtime(tool if crop is not None else None))
+        self.runtime = _Runtimes(ctx.runtime, _Runtime(None))
         self.notify, self.persistence = _Said(), _NoSaves()
         #: The wells stand where they are on the plate, so a place can be empty.
         self.on_plate = False
         self._began = time.monotonic()
-        self.table.pixel_size_um = dataset_dims.dataset_scale(ctx)[0] or 0.0
+        #: The page's own layout and channels: as it was saved with the dataset, or as a new page starts.
+        self.saved = None
+        self.was_saved = False
+        #: What the picture takes from the saved page, in words; whether that is all of its layout; and what to say of it.
+        self.from_saved: list[str] = []
+        self.as_saved = False
+        self.notes: list[str] = []
+        #: Who set each channel's window, by the page's token.
+        self.window_by: dict[str, str] = {}
+        #: The run's own pixel size. The page draws a scale bar only of one that is entered on it.
+        self.um = dataset_dims.dataset_scale(ctx)[0] or None
         # A picture an agent shows is looked at on whatever is behind it, so it starts on white and not on nothing.
         import_module(f"{_PACKAGE}.export")._export_opts(self)["transparent_bg"] = False
 
@@ -133,6 +147,35 @@ class AskedTable:
         if name == "window":
             raise AttributeError("a request's page has no window")
         return getattr(self._ctx, name)
+
+    def put_saved(self) -> None:
+        """Put the page as the dataset's saved view has it, or as a new one starts, by the page's own restore, less what that does to its widgets.
+        Where the page is open here, as it stands there."""
+        table, page_io = self.table, import_module(f"{_PACKAGE}.view_state_io")
+        held = copy.deepcopy((self._ctx.runtime.view_state.pending or {}).get(PAGE) or page_io.snapshot_image_table(self._ctx))
+        if not held:
+            table.active_timepoints = _last_time(self)
+            self.saved = _start(self)
+            return
+        self.was_saved = True
+        page_io._restore_spacing(self, held)
+        page_io._restore_display(self, held)
+        page_io._restore_scope(self, held)
+        table.row_dims, table.col_dims = list(held.get("row_dims") or []), list(held.get("col_dims") or [])
+        table.channel_opts, table.fixed_vals = held.get("channel_opts") or {}, held.get("fixed_vals") or {}
+        table.composite, table.group_size = bool(held.get("composite")), int(held.get("group_size") or 0)
+        page_io._clamp_restored_plane(self)
+        self.set_crop(held.get("crop"))
+        self.notes += self.notify.said
+        self.um = table.pixel_size_um or self.um
+        self.saved = _spec_from(table)
+
+    def set_crop(self, crop) -> None:
+        """*crop* as the page keeps it, ``(top, left, bottom, right)``; nothing for the whole image."""
+        tool = CropTool()
+        if crop:
+            tool.set_crop(tuple(int(v) for v in crop), notify=False)
+        self.runtime.image_table.crop_tool = tool if crop else None
 
     @property
     def took_s(self) -> float:
@@ -197,9 +240,11 @@ def list_of(ctx, params) -> dict:
         raise Refused("This build of All-Well has no Image Table, so it has no settings of one.")
     if params.channel is not None:
         raise Refused(f"The settings of {params.kind} do not depend on a channel. Leave it out.")
-    settings = settings_of(AskedTable(ctx), movie=params.kind == MOVIE)
-    force = InForce.put(settings, params.settings)
-    return {"kind": params.kind, **settings.listed(params.group, force.before), "settings_in_force": force.said()}
+    page = AskedTable(ctx)
+    force = InForce.of(page, movie=params.kind == MOVIE)
+    page.put_saved()
+    force.put(params.settings)
+    return {"kind": params.kind, **force.settings.listed(params.group, force.plain), "settings_in_force": force.said()}
 
 
 def _unused(page: AskedTable, spec) -> str:
@@ -208,7 +253,7 @@ def _unused(page: AskedTable, spec) -> str:
     if section == "Scale bar" and spec.id != "scale_bar_show" and not table.scale_bar_show:
         return "scale_bar_show is false."
     if section == "Scale bar" and spec.id not in ("scale_bar_show", "pixel_size_um") and not table.pixel_size_um:
-        return "the size of a pixel is not known, so no bar can be drawn. Give pixel_size_um."
+        return f"the page has no pixel size, so it draws no bar. Give pixel_size_um{f': this run says {page.um:g}' if page.um else ''}."
     if section == "Cell labels" and spec.id != "label_mode" and table.label_mode == "none":
         return "label_mode is none."
     if spec.id == "title_fontsize" and not table.export_opts.get("show_titles"):
@@ -221,21 +266,27 @@ class InForce:
     """A request's settings on its page, and what the answer says of them."""
 
     settings: Settings
-    given: Mapping[str, Any]
-    before: dict[str, Any]
+    #: Each on a page that is new, and as the dataset's saved page has it.
+    plain: dict[str, Any]
+    before: dict[str, Any] = field(default_factory=dict)
+    given: Mapping[str, Any] = field(default_factory=dict)
     #: Those of *given* without which the picture is the same, and those for which there was no time to find out.
     idle: list[str] = field(default_factory=list)
     unchecked: list[str] = field(default_factory=list)
 
     @classmethod
-    def put(cls, settings: Settings, given: Mapping[str, Any]) -> InForce:
-        made = cls(settings, given, settings.values())
-        settings.need_offered(given)
-        settings.apply(given)
-        return made
+    def of(cls, page: AskedTable, *, movie: bool = False) -> InForce:
+        """The settings of *page*, which nothing has been put on yet."""
+        settings = settings_of(page, movie=movie)
+        return cls(settings, settings.values())
+
+    def put(self, given: Mapping[str, Any]) -> None:
+        self.before, self.given = self.settings.values(), given
+        self.settings.need_offered(given)
+        self.settings.apply(given)
 
     def said(self) -> list[dict]:
-        rows = self.settings.not_default(self.given, self.before, self.before)
+        rows = self.settings.not_default(self.given, self.plain, self.before)
         for row in rows:
             if row["name"] in self.idle:
                 row["changed_nothing"] = True
@@ -254,32 +305,105 @@ class Names:
     timepoints: tuple[str, ...]
     hours: Mapping[str, float]
     channels: tuple[GridChannel, ...]
-    #: What the request left to the grid, in words.
-    chosen: tuple[str, ...] = ()
 
 
-def names_of(ctx, params: ImageGrid) -> Names:
+def over_saved(page: AskedTable, params: ImageGrid, over_time: bool) -> ImageGrid:
+    """*params* with what it leaves out as the saved page has it, and that noted in ``page.from_saved``. How each channel is
+    drawn is laid over the saved one later (:func:`_spec_of`). *over_time*: a movie's, whose timepoints are on no axis."""
+    saved, taken = page.saved, page.from_saved
+    words = {dim: name for name, dim in _DIM.items()}
+    saved_axes = [[words[d] for d in axis.dims()] for axis in (saved.rows, saved.cols)]
+    playable = not (over_time and "timepoint" in sum(saved_axes, []))
+    asks_axes = bool(params.rows or params.columns or params.plate)
+    on_axis = {*params.rows, *params.columns} if asks_axes else set(sum(saved_axes, []))
+    if params.plate or not asks_axes and saved.plate:
+        on_axis.add("well")
+    page.as_saved = playable and params.overlay is None and not any(
+        (params.wells, params.channels, params.timepoints_h, params.fovs, asks_axes, params.columns_per_band))
+
+    def scope(name: str, dim: str, chosen: set, held: list[str]) -> list[str]:
+        """What the page shows of *dim*: all it has chosen on an axis, and the one it holds off them."""
+        kept = [value for value in held if value in chosen] or held
+        if not page.was_saved and words[dim] in (*params.rows, *params.columns):
+            return held             # a new page has the last time alone, and this one is asked for over time
+        if over_time and dim == "timepoint":
+            if len(kept) < 2:
+                return held         # one timepoint is no movie
+        elif words[dim] not in on_axis:
+            first = kept[:1] if dim == "well" else held[:1]
+            kept = [value for value in held if value == saved.fixed.get(dim)] or first
+        taken.append(name)
+        if not page.was_saved and len(kept) < len(held):
+            page.notes.append(f"Of the {len(held)} {name} this shows {_said_of(page, dim, kept[0])}, as a new page does, because none was asked for.")
+        return kept
+    given: dict[str, Any] = {}
+    if not params.wells:
+        given["wells"] = scope("wells", "well", set(page.table.active_wells), dataset_dims.well_options(page))
+    if not params.fovs:
+        given["fovs"] = scope("fields", "fov", saved.filters["fov"], dataset_dims.fov_options(page))
+    if not params.timepoints_h:
+        hours = hours_of(page, given.get("wells") or params.wells)
+        given["timepoints_h"] = [hours[t] for t in scope("timepoints", "timepoint", saved.filters["timepoint"], list(hours))]
+    if not params.channels:
+        held = {name.casefold() for name in dataset_dims.channel_options(page)}
+        specs = saved.rows.channels or saved.cols.channels
+        given["channels"] = [GridChannel(s.channel, s.render) for s in specs if s.channel.casefold() in held]
+        if gone := [s.channel for s in specs if s.channel.casefold() not in held]:
+            page.as_saved = False
+            page.notes.append(f"The saved Image Table also shows {', '.join(gone)}, which this dataset does not have.")
+        taken.append("channels")
+    full = replace(params, **given)
+    if params.overlay is None:
+        full = replace(full, overlay=(saved.rows.overlay or saved.cols.overlay) and len(full.channels) > 1)
+    if params.crop is None and page.crop is not None:
+        taken.append("crop")
+    if params.plane is None and params.projection is None and saved.fixed.get("plane", "measured") != "measured":
+        taken.append("plane")
+    if not asks_axes and playable and (layout := _page_layout(page, saved_axes, full, over_time)):
+        taken.append("layout")
+        full = replace(full, **layout)
+    return full
+
+
+def _said_of(page: AskedTable, dim: str, value: str) -> str:
+    return f"field {value}" if dim == "fov" else f"the last, {hours_label(hours_of(page, dataset_dims.well_options(page))[value])}"
+
+
+def _page_layout(page: AskedTable, axes: list[list[str]], params: ImageGrid, over_time: bool) -> dict | None:
+    """The page's rows and columns, or ``None`` where they have no place for something the request has several of."""
+    saved, sizes = page.saved, {
+        "well": len(params.wells), "field": len(params.fovs), "timepoint": 1 if over_time else len(params.timepoints_h),
+        "channel": 1 if params.overlay else len(params.channels)}
+    many = {name for name, n in sizes.items() if n > 1}
+    if saved.plate:
+        # A plate's place holds one image of a well.
+        fits = not many - {"well"} and not params.columns_per_band
+        return {"plate": "turned" if saved.plate_transposed else "upright"} if fits else None
+    if not any(axes) or many - set(sum(axes, [])):
+        return None
+    band = params.columns_per_band or saved.wrap or None
+    down, across = (math.prod(sizes[d] for d in axis) for axis in axes)
+    if not page.as_saved and (down > MOST_ROWS or across > MOST_COLUMNS and not band or band and across == 1):
+        return None
+    return {"rows": axes[0], "columns": axes[1], "columns_per_band": band}
+
+
+def names_of(ctx: AskedTable, params: ImageGrid) -> Names:
     wells = _each(params.wells, dataset_dims.well_options(ctx), "well")
     fields_held = dataset_dims.fov_options(ctx)
-    chosen = []
-    fields = _each([frame_load.norm_token(f) for f in params.fovs], fields_held, "field") if params.fovs else fields_held[:1]
-    if not params.fovs and len(fields_held) > 1:
-        chosen.append(f"Of the {len(fields_held)} fields of each well this shows field {fields[0]}, because none was asked for.")
-    hours = hours_of(ctx, wells)
-    tokens = list(hours)
-    if params.timepoints_h:
-        tokens = []
-        for asked in params.timepoints_h:
-            hit = next((t for t, h in hours.items() if tp_close(h, asked)), None)
-            if hit is None:
-                need(asked, list(hours.values()), "timepoint")
-            tokens.append(hit)
-        _need_once(tokens, "timepoint")
-        tokens = [t for t in hours if t in tokens]
+    fields = _each([frame_load.norm_token(f) for f in params.fovs], fields_held, "field")
+    hours, tokens = hours_of(ctx, wells), []
+    for asked in params.timepoints_h:
+        hit = next((t for t, h in hours.items() if tp_close(h, asked)), None)
+        if hit is None:
+            need(asked, list(hours.values()), "timepoint")
+        tokens.append(hit)
+    _need_once(tokens, "timepoint")
+    tokens = [t for t in hours if t in tokens]
     if not params.channels:
         raise Refused("Name at least one channel.")
     return Names(tuple(wells), tuple(fields), tuple(tokens), hours,
-                 tuple(_channel(ctx, c) for c in params.channels), tuple(chosen))
+                 tuple(_channel(ctx, c) for c in params.channels))
 
 
 def _each(asked: list[str], held: list[str], what: str) -> list[str]:
@@ -309,10 +433,13 @@ def hours_of(ctx, wells) -> dict[str, float]:
     return {token: hours for token, hours in named.items() if hours is not None}
 
 
-def _channel(ctx, asked: GridChannel) -> GridChannel:
+def _channel(ctx: AskedTable, asked: GridChannel) -> GridChannel:
     """*asked* under the page's name for it, once everything it says has something to act on."""
     names = [c for c in dataset_dims.channel_options(ctx) if not frame_load.is_variant_token(c)]
     name = in_any_case(asked.channel, names) or need(asked.channel, names, "channel")
+    if asked.show is None:
+        held = _saved_channel(ctx, name, None)
+        asked = replace(asked, show=held.render if held is not None else "corrected")
     if asked.show != "corrected" and (is_nanowell_frame(name) or frame_load.is_nuc_seg(name)):
         raise Refused(f"{name} is one saved picture, so it has no {asked.show} form. Leave show out.")
     shapes = asked.show in ("mask", "threshold")
@@ -352,14 +479,23 @@ def lay_out(page: AskedTable, params: ImageGrid, names: Names, *, over_time: boo
                                                   ("field", names.fields[0])) if d not in held and not (params.plate and d == "well")}
     if plane := _plane(page, params):
         fixed["plane"] = plane
-    page.table.active_wells, page.on_plate = set(names.wells), params.plate is not None
-    _apply_spec(page, _Spec(rows=axis(rows), cols=axis(columns), fixed=fixed, wrap=band or 0, plate=params.plate is not None,
-                            plate_transposed=params.plate == "turned",
-                            filters={"timepoint": set(names.timepoints), "fov": set(names.fields)}), render=False)
+    if page.as_saved:
+        played = {"timepoint": set(names.timepoints)} if over_time else {}
+        spec = replace(page.saved, fixed=page.saved.fixed | {"plane": plane or "measured"}, filters=page.saved.filters | played)
+        for channel in channels:
+            page.from_saved.append(f"how {channel.axis_token()} is drawn")
+    else:
+        page.table.active_wells = set(names.wells)
+        spec = _Spec(rows=axis(rows), cols=axis(columns), fixed=fixed, wrap=band or 0, plate=params.plate is not None,
+                     plate_transposed=params.plate == "turned", filters={"timepoint": set(names.timepoints), "fov": set(names.fields)})
+    page.on_plate = params.plate is not None
+    _apply_spec(page, spec, render=False)
     _snapshot_plane(page)
     wanted = len(names.wells) * (1 if over_time else len(names.timepoints)) * len(names.fields) * (1 if params.overlay else len(channels))
     drawn = {tuple(cell.values()) for row in page.cells for cell in row if all(cell.values())}
-    if len(drawn) != wanted:
+    if len(drawn) != wanted and page.as_saved:
+        page.notes.append(f"The Image Table has {wanted} images here and shows {len(drawn)} of them: it has at most 12 columns and 60 rows.")
+    elif len(drawn) != wanted:
         raise Refused(f"All-Well's Image Table shows {len(drawn)} of the {wanted} images asked for: it has at most 12 columns, "
                       "and 60 rows, or 12 in bands of one dimension. Ask for fewer, or set columns_per_band."
                       + (f" It says: {page.notify.said[-1]}" if page.notify.said and not drawn else ""))
@@ -424,23 +560,48 @@ def _need_one(dims: set[str], names: Names) -> None:
                   f"the rows nor the columns. Put {dim} on one, or name one of them.")
 
 
+def _saved_channel(page: AskedTable, name: str, show: str | None):
+    """The saved page's *name*: the one drawn as *show* where it has several, else its first."""
+    held = [s for s in page.saved.rows.channels or page.saved.cols.channels if s.channel.casefold() == name.casefold()]
+    return next((s for s in held if s.render == show), held[0] if held else None)
+
+
 def _spec_of(page: AskedTable, asked: GridChannel):
-    spec = _new_channel(page, asked.channel)
-    spec.render, spec.boundary, spec.log = asked.show, asked.outlines, asked.log
-    spec.lut_min, spec.lut_max = asked.window_low, asked.window_high
-    spec.auto_per_cell, spec.label_colors = asked.window_per_cell, asked.color_each_cell
-    if asked.centre_on_no_change:
+    """How a channel is drawn: as the saved page has it, or as the page adds a new one, with what the request says of it
+    set as the page's own controls set it."""
+    saved = _saved_channel(page, asked.channel, asked.show)
+    spec = replace(saved) if saved is not None else _new_channel(page, asked.channel)
+    spec.render = asked.show
+    if saved is not None and not page.as_saved:
+        page.from_saved.append(f"how {spec.axis_token()} is drawn, but for what was asked of it")
+    for name, value in (("boundary", asked.outlines), ("log", asked.log), ("label_colors", asked.color_each_cell),
+                        ("colormap", asked.colors), ("auto_per_cell", asked.window_per_cell)):
+        if value is not None:
+            setattr(spec, name, value)
+    asks_window = asked.window_low is not None or asked.window_high is not None
+    if asks_window:
+        spec.lut_min = spec.lut_min if asked.window_low is None else asked.window_low
+        spec.lut_max = spec.lut_max if asked.window_high is None else asked.window_high
+        spec.auto_per_cell = spec.centre_on_change = False
+    elif asked.window_per_cell is not None or asked.centre_on_no_change:
+        spec.lut_min = spec.lut_max = None
+    if asked.centre_on_no_change is not None:
         # As the page's own box does: a ratio is then on a log scale, so twice and half are equally far from the middle.
-        spec.centre_on_change = True
-        spec.log = spec.log or fold_change_scale(nanowell_metric_for_token(page, asked.channel)) == "ratio"
-    if asked.colors is not None:
-        spec.colormap = asked.colors
+        spec.centre_on_change = asked.centre_on_no_change
+        if asked.centre_on_no_change:
+            spec.auto_per_cell = False
+        if asked.log is None and fold_change_scale(nanowell_metric_for_token(page, asked.channel)) == "ratio":
+            spec.log = asked.centre_on_no_change
+    from_saved = (spec.lut_min, spec.lut_max) != (asked.window_low, asked.window_high)
+    page.window_by[spec.axis_token()] = " and ".join(
+        [who for who, did in (("the request", asks_window), ("the saved page", from_saved)) if did])
     return spec
 
 
 def _plane(page: AskedTable, params: ImageGrid) -> str:
-    if params.plane is None and params.projection is None:
-        return opening_plane(page)
+    if params.plane is None and params.projection in (None, "measured"):
+        held = page.saved.fixed.get("plane", "measured") if params.projection is None else "measured"
+        return held if held != "measured" else opening_plane(page)
     if params.plane is not None and params.projection is not None:
         raise Refused("Ask for one plane or for a projection of the planes, not both.")
     if not dataset_dims.dataset_has_stacks(page):
@@ -498,9 +659,12 @@ def read_images(page: AskedTable, grids: list[list[list[dict]]] | None = None, l
             alone = [{**cell, "chan": chan} for cell in row for chan in overlaid(page, cell) or [cell["chan"]]]
             _prefetch(page, [alone], page.table.image_cache)
             _pool(page, [alone], page.table.image_cache, page.crop)
-            for held, ends in ((page.table.auto_lut_by_channel, seen.windows), (page.table.data_range_by_channel, seen.extents)):
-                for name, (low, high) in held.items():
-                    _widen(ends, name, low, high)
+            for name, (low, high) in page.table.data_range_by_channel.items():
+                _widen(seen.extents, name, low, high)
+            if alone != row:        # a blend, whose own windows are what the page finds for it and not its channels'
+                _pool(page, [row], page.table.image_cache, page.crop)
+            for name, (low, high) in page.table.auto_lut_by_channel.items():
+                _widen(seen.windows, name, low, high)
             for cell in alone:
                 if _base(cell["chan"]) not in seen.extents and (ends := _ends(page, cell)):
                     _widen(seen.any_image, _base(cell["chan"]), *ends)
@@ -520,12 +684,12 @@ def _ends(page: AskedTable, cell: dict) -> tuple[float, float] | None:
     return (float(values.min()), float(values.max())) if values.size and values.ndim == 1 else None
 
 
-def set_brightness(page: AskedTable, seen: Seen) -> dict[str, dict]:
-    """Give each channel one window for the whole grid and say what it is: ``{the page's token: the window}``.
+def set_brightness(page: AskedTable, seen: Seen, *, pooled: bool = True) -> dict[str, dict]:
+    """Give the page the windows it has pooled, and say what each channel's is: ``{the page's token: the window}``.
 
-    The page's own pooling leaves three things open, which are closed here because an agent is told the brightness is the
-    same everywhere: a side the request left out, the channels of a blend, and one whose images are all uncorrected."""
-    page.table.auto_lut_by_channel = {name: tuple(ends) for name, ends in seen.windows.items()}
+    *pooled* is false for a movie, which the page draws without pooling. Where the page leaves an end to each image, that end is
+    ``None`` here: a window with one side, the channels of a blend and a channel with no corrected image."""
+    page.table.auto_lut_by_channel = {name: tuple(ends) for name, ends in seen.windows.items()} if pooled else {}
     page.table.data_range_by_channel = {name: tuple(ends) for name, ends in seen.extents.items()}
     out = {}
     for token, spec in page.table.channel_opts.items():
@@ -534,23 +698,21 @@ def set_brightness(page: AskedTable, seen: Seen) -> dict[str, dict]:
         extent = seen.extents.get(_base(token)) or seen.any_image.get(_base(token))
         if extent is None:
             continue
-        by_request = [side for side, key in (("low", "lut_min"), ("high", "lut_max")) if spec[key] is not None]
-        if spec["auto_per_cell"]:
-            low = high = None
-            said = "each cell's own lowest and highest value"
-        else:
-            if by_request or _base(token) not in seen.windows:
-                spec["lut_min"] = extent[0] if spec["lut_min"] is None else spec["lut_min"]
-                spec["lut_max"] = extent[1] if spec["lut_max"] is None else spec["lut_max"]
-            low, high = _window_of(page, 0, token)
-            if by_request and high <= low:
-                raise Refused(f"The brightness window of {token} must rise, and {low:g} to {high:g} does not. The images' "
-                              f"values run from {extent[0]:g} to {extent[1]:g}.")
-            said = {2: "the request", 1: f"the request ({''.join(by_request)}) and the images"}.get(len(by_request), (
-                "no change in the middle" if spec["centre_on_change"] else "the lowest and highest value of the images shown"))
-        out[token] = {"low": low, "high": high, "set_by": said, "images_lowest": extent[0], "images_highest": extent[1],
-                      "log": spec["log"], "colors": spec["colormap"]}
+        low, high = _window_of(page, 0, token)
+        by = page.window_by.get(token)
+        if "the request" in (by or "") and ((extent[1] if high is None else high) <= (extent[0] if low is None else low)):
+            raise Refused(f"The brightness window of {token} must rise, and {_end(low)} to {_end(high)} does not. The images' "
+                          f"values run from {extent[0]:g} to {extent[1]:g}.")
+        own = {(True, True): "each image's own lowest and highest value", (True, False): "each image's own lowest value",
+               (False, True): "each image's own highest value"}.get((low is None, high is None))
+        whole = "the images shown, with no change in the middle" if spec["centre_on_change"] else "the lowest and highest value of the images shown"
+        out[token] = {"low": low, "high": high, "set_by": " and ".join(filter(None, (by, own))) or whole,
+                      "images_lowest": extent[0], "images_highest": extent[1], "log": spec["log"], "colors": spec["colormap"]}
     return out
+
+
+def _end(value: float | None) -> str:
+    return "each image's own" if value is None else f"{value:g}"
 
 
 def overlaid(page: AskedTable, cell: dict) -> list[str]:

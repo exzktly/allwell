@@ -32,7 +32,7 @@ from tests.fixtures.field_image_dataset import (
 )
 from tests.test_agent_field_image import opened
 
-BOTH = {"wells": ["A01", "B02"], "channels": [{"channel": "gfp"}]}
+BOTH = {"wells": ["A01", "B02"], "channels": [{"channel": "gfp"}], "timepoints_h": [24, 48]}
 ONE = {"wells": ["A01"], "channels": [{"channel": "gfp"}], "timepoints_h": [24]}
 MASK = {"channel": "gfp", "show": "mask"}
 
@@ -102,28 +102,27 @@ def test_every_cell_is_its_own_well_and_time_in_one_window(ctx, figures):
     assert drawn["rows"] == [{"well": "A01"}, {"well": "B02"}]
     assert drawn["columns"] == [{"timepoint_h": 24.0}, {"timepoint_h": 48.0}]
     assert drawn["in_every_cell"] == {"field": "1", "channel": "GFP"} and drawn["size"] == {"rows": 2, "columns": 2}
-    assert drawn["notes"] == ["Of the 2 fields of each well this shows field 1, because none was asked for."]
+    assert drawn["notes"] == ["Of the 2 fields this shows field 1, as a new page does, because none was asked for."]
     assert drawn["cells_without_an_image"] == drawn["cells_showing_less"] == {"count": 0, "listed": []}
 
 
 @pytest.mark.parametrize("asked, low, high, by", [
     ({"window_low": 100.0, "window_high": 500.0}, 100.0, 500.0, "the request"),
-    ({"window_low": 100.0}, 100.0, None, "the request (low) and the images"),
-    ({"window_high": 500.0}, None, 500.0, "the request (high) and the images")])
-def test_a_window_that_is_asked_for_is_every_cells_and_a_side_left_out_is_the_grids(ctx, figures, asked, low, high, by):
+    ({"window_low": 100.0}, 100.0, None, "the request and each image's own highest value"),
+    ({"window_high": 500.0}, None, 500.0, "the request and each image's own lowest value")])
+def test_a_window_that_is_asked_for_is_every_cells_and_a_side_left_out_is_each_images(ctx, figures, asked, low, high, by):
     _png, drawn = ask(ctx, **{**BOTH, "channels": [{"channel": "GFP", **asked}]}, settings=NO_BAR)
     images = [corrected_of(w, "GFP", "1", h) for w in WELLS for h in HOURS]
-    low = min(i.min() for i in images) if low is None else low
-    high = max(i.max() for i in images) if high is None else high
     window = drawn["windows"]["GFP"]
     assert (window["low"], window["high"], window["set_by"]) == (low, high, by)
+    assert (window["images_lowest"], window["images_highest"]) == (min(i.min() for i in images), max(i.max() for i in images))
     for got, image in zip(cells(figures[0]), images, strict=True):
-        assert_same(got, tinted(image, low, high))
+        assert_same(got, tinted(image, image.min() if low is None else low, image.max() if high is None else high))
 
 
 def test_a_window_for_each_cell_is_said_and_drawn(ctx, figures):
     _png, drawn = ask(ctx, **{**BOTH, "channels": [{"channel": "gfp", "window_per_cell": True}]}, settings=NO_BAR)
-    assert drawn["windows"]["GFP"]["low"] is None and drawn["windows"]["GFP"]["set_by"] == "each cell's own lowest and highest value"
+    assert drawn["windows"]["GFP"]["low"] is None and drawn["windows"]["GFP"]["set_by"] == "each image's own lowest and highest value"
     for got, image in zip(cells(figures[0]), [corrected_of(w, "GFP", "1", h) for w in WELLS for h in HOURS], strict=True):
         assert_same(got, tinted(image, image.min(), image.max()))
 
@@ -151,12 +150,14 @@ def test_rows_and_columns_as_asked_with_channels_inside(ctx, figures):
 
 @pytest.mark.parametrize("asked, rows, columns", [
     ({"wells": ["A01"]}, [{}], [{"timepoint_h": h} for h in HOURS]),
-    ({"timepoints_h": [48]}, [{}], [{"well": w} for w in WELLS]),
-    ({"timepoints_h": [48], "channels": [{"channel": "gfp"}, {"channel": "dapi"}]}, [{"well": w} for w in WELLS],
-     [{"channel": c} for c in ("GFP", "DAPI")]),
+    ({"timepoints_h": [48]}, [{"well": w} for w in WELLS], [{}]),
+    ({"timepoints_h": [48], "columns_per_band": 6}, [{}], [{"well": w} for w in WELLS]),
+    ({"timepoints_h": [48], "fovs": ["1", "2"]}, [{"well": w} for w in WELLS], [{"field": f} for f in ("1", "2")]),
+    ({"timepoints_h": [48], "channels": [{"channel": "gfp"}, {"channel": "dapi"}]},
+     [{"well": w, "channel": c} for w in WELLS for c in ("GFP", "DAPI")], [{}]),
     ({"channels": [{"channel": "gfp"}, {"channel": "dapi"}]}, [{"well": w, "channel": c} for w in WELLS for c in ("GFP", "DAPI")],
      [{"timepoint_h": h} for h in HOURS])])
-def test_a_layout_that_was_not_asked_for_fits_what_was(ctx, asked, rows, columns):
+def test_a_layout_that_was_not_asked_for_is_a_new_pages_where_that_has_room(ctx, asked, rows, columns):
     drawn = ask(ctx, **{**BOTH, **asked})[1]
     assert (drawn["rows"], drawn["columns"]) == (rows, columns)
 
@@ -175,7 +176,8 @@ def test_bands_and_a_plate_name_each_cell(ctx):
 
 def test_an_overlay_blends_and_says_its_channels(ctx, figures):
     _png, drawn = ask(ctx, **{**ONE, "channels": [{"channel": "gfp"}, {"channel": "dapi"}]}, overlay=True, settings=NO_BAR)
-    assert drawn["in_every_cell"]["channel"] == "GFP+DAPI" and set(drawn["windows"]) == {"GFP", "DAPI"}
+    assert drawn["in_every_cell"]["channel"] == "GFP+DAPI"
+    assert {name: w["set_by"] for name, w in drawn["windows"].items()} == dict.fromkeys(("GFP", "DAPI"), "each image's own lowest and highest value")
     green, blue = (corrected_of("A01", c, "1", 24.0) for c in ("GFP", "DAPI"))
     assert_same(cells(figures[0])[0], tinted(green, green.min(), green.max()) + tinted(blue, blue.min(), blue.max(), (0, 0, 1)))
 
@@ -189,6 +191,131 @@ def test_a_crop_is_the_same_part_of_every_image(ctx, figures):
     outside = ask(ctx, **ONE, crop=[500, 500, 600, 600])[1]
     assert "The crop lies outside at least one image, which is shown whole." in outside["notes"]
     assert outside["picture"]["image_px"] == [144, 96]
+
+
+# ── the page as it was saved ─────────────────────────────────────────────────
+def saved_page(**changed) -> dict:
+    """The Image Table's block of a saved view: B02 and A01 over time in field 2, GFP in a window of its own, no box around
+    names, a crop. Every value is another than a page starts with."""
+    gfp = {"channel": "gfp", "render": "corrected", "boundary": True, "colormap": "Magenta", "lut_min": 150.0, "lut_max": 900.0,
+           "log": False, "label_colors": False, "auto_per_cell": False, "centre_on_change": False}
+    return {"row_dims": ["timepoint"], "col_dims": ["well", "channel"], "channel_opts": {"GFP": gfp}, "fixed_vals": {"fov": "2"},
+            "active_wells": ["A01", "B02"], "active_timepoints": ["24h", "48h"], "crop": [5, 10, 85, 130], "label_mode": "identity",
+            "label_color": "Yellow", "pixel_size_um": 0.5, "scale_bar_um": 20.0, "label_font_pt": 20, "movie_fps": 7, **changed}
+
+
+@pytest.fixture
+def saved(ctx):
+    ctx.runtime.view_state.pending = {"Image Table": saved_page()}
+    return ctx
+
+
+def test_with_nothing_asked_the_picture_is_the_saved_page(saved, figures):
+    _png, drawn = ask(saved)
+    assert drawn["rows"] == [{"timepoint_h": h} for h in HOURS] and drawn["columns"] == [{"well": w} for w in WELLS]
+    assert drawn["in_every_cell"] == {"field": "2", "channel": "GFP"} and drawn["picture"]["image_px"] == [120, 80]
+    window = drawn["windows"]["GFP"]
+    assert (window["low"], window["high"], window["set_by"], window["colors"]) == (150.0, 900.0, "the saved page", "Magenta")
+    assert drawn["scale_bar"]["um"] == 20.0 and drawn["picture"]["um_per_image_px"] == 0.5
+    said = {row["name"]: (row["value"], row["from"]) for row in drawn["settings_in_force"]}
+    assert {name: value for name, (value, _by) in said.items()} == {
+        "label_mode": "identity", "label_color": "Yellow", "pixel_size_um": 0.5, "scale_bar_um": 20.0, "label_font_pt": 20}
+    assert {by for _value, by in said.values()} == {"the dataset"}
+    assert drawn["from_the_saved_page"] == ["wells", "fields", "timepoints", "channels", "crop", "layout", "how GFP is drawn"]
+    figures.clear()
+    ask(saved, channels=[{"channel": "gfp", "outlines": False}], settings={**NO_BAR, "label_mode": "none"})
+    for got, (hours, well) in zip(cells(figures[0]), [(h, w) for h in HOURS for w in WELLS], strict=True):
+        assert_same(got, tinted(corrected_of(well, "GFP", "2", hours)[5:85, 10:130], 150, 900, (1, 0, 1)))
+    assert ask(saved)[1] == drawn and saved.runtime.view_state.pending == {"Image Table": saved_page()}, "the saved page is as it was"
+
+
+@pytest.mark.parametrize("channel, window, colors, by", [
+    ({"window_high": 500}, (150.0, 500.0), "Magenta", "the request and the saved page"),
+    ({"window_low": 99, "window_high": 500}, (99.0, 500.0), "Magenta", "the request"),
+    ({"colors": "Greens"}, (150.0, 900.0), "Greens", "the saved page"),
+    ({"window_per_cell": True}, (None, None), "Magenta", "each image's own lowest and highest value"),
+    ({"window_per_cell": False}, "pooled", "Magenta", "the lowest and highest value of the images shown"),
+    ({"show": "raw"}, (150.0, 900.0), "Magenta", "the saved page")])
+def test_what_is_asked_of_a_saved_channel_changes_that_alone(saved, channel, window, colors, by):
+    drawn = ask(saved, channels=[{"channel": "GFP", **channel}])[1]
+    [(token, got)] = drawn["windows"].items()
+    want = (got["images_lowest"], got["images_highest"]) if window == "pooled" else window
+    assert (got["low"], got["high"], got["colors"], got["set_by"]) == (*want, colors, by)
+    assert drawn["channels"] == {token: {"show": channel.get("show", "corrected"), "outlines": True}}
+    assert f"how {token} is drawn, but for what was asked of it" in drawn["from_the_saved_page"]
+
+
+def test_what_the_request_names_is_not_the_saved_pages(saved):
+    drawn = ask(saved, wells=["B02"], fovs=["1"], timepoints_h=[24], crop=[], settings={"label_color": "White", "scale_bar_um": 10})[1]
+    assert drawn["size"] == {"rows": 1, "columns": 1} and drawn["picture"]["image_px"] == [SHAPE[1], SHAPE[0]]
+    assert drawn["in_every_cell"] == {"well": "B02", "timepoint_h": 24.0, "field": "1", "channel": "GFP"} and drawn["scale_bar"]["um"] == 10
+    assert drawn["from_the_saved_page"] == ["channels", "layout", "how GFP is drawn, but for what was asked of it"]
+    turned = ask(saved, rows=["well"], columns=["timepoint"])[1]
+    assert turned["rows"] == [{"well": w} for w in WELLS] and "layout" not in turned["from_the_saved_page"]
+    both = ask(saved, wells=["A01"], timepoints_h=[24], fovs=["1", "2"])[1]
+    assert both["columns"] == [{"field": "1"}, {"field": "2"}] and "layout" not in both["from_the_saved_page"], "it has no place for fields"
+
+
+def test_a_saved_page_of_one_time_a_plate_or_a_blend_is_laid_out_as_it_was(ctx):
+    def drawn(**changed):
+        ctx.runtime.view_state.pending = {"Image Table": saved_page(**changed)}
+        return ask(ctx)[1]
+    held = drawn(row_dims=["channel"], col_dims=["well"], fixed_vals={"fov": "2", "timepoint": "24h"}, active_timepoints=[])
+    assert held["in_every_cell"] == {"timepoint_h": 24.0, "field": "2", "channel": "GFP"} and held["columns"] == [{"well": w} for w in WELLS]
+    every = drawn(row_dims=["channel"], col_dims=["fov"], fixed_vals={"well": "B02", "timepoint": "48h"}, active_timepoints=[])
+    assert every["columns"] == [{"field": "1"}, {"field": "2"}] and every["in_every_cell"]["well"] == "B02", "a page with no field chosen has them all"
+    plate = drawn(row_dims=["well_row"], col_dims=["well_col"], fixed_vals={"fov": "1", "timepoint": "48h"})
+    assert plate["cells"] == [[{"well": "A01"}, None], [None, {"well": "B02"}]] and plate["in_every_cell"]["timepoint_h"] == 48.0
+    dapi = {"channel": "dapi", "render": "corrected", "colormap": "Blues"}
+    blend = drawn(channel_opts={**saved_page()["channel_opts"], "DAPI": dapi}, composite=True)
+    assert blend["in_every_cell"]["channel"] == "GFP+DAPI" and blend["windows"]["GFP"]["low"] == 150.0 and blend["windows"]["DAPI"]["low"] is None
+    gone = drawn(channel_opts={**saved_page()["channel_opts"], "CY5": {"channel": "cy5"}})
+    assert list(gone["channels"]) == ["GFP"] and "The saved Image Table also shows cy5, which this dataset does not have." in gone["notes"]
+
+
+def test_a_dataset_without_a_saved_page_is_shown_as_the_page_starts(ctx):
+    from review.features.image_browser.image_table import builder_view
+
+    start = builder_view._default_spec(ctx)
+    drawn = ask(ctx)[1]
+    channels = [c.channel.upper() for c in start.rows.channels]
+    assert (start.rows.root, start.cols.root) == ("well", "timepoint") and {"DAPI", "GFP"} <= set(channels)
+    assert drawn["rows"] == [{"well": w, "channel": c} for w in WELLS for c in channels] and drawn["columns"] == [{}]
+    assert drawn["in_every_cell"] == {"timepoint_h": 48.0, "field": "1"} and drawn["from_the_saved_page"] is None
+    assert drawn["settings_in_force"] == []
+    assert drawn["notes"][:2] == ["Of the 2 fields this shows field 1, as a new page does, because none was asked for.",
+                                  "Of the 2 timepoints this shows the last, 48 h, as a new page does, because none was asked for."]
+
+
+def test_an_axis_that_is_asked_for_has_all_its_values(ctx):
+    drawn = ask(ctx, wells=["B02"], channels=[{"channel": "gfp"}], rows=["field"], columns=["timepoint"])[1]
+    assert drawn["rows"] == [{"field": "1"}, {"field": "2"}] and drawn["columns"] == [{"timepoint_h": h} for h in HOURS] and not [
+        n for n in drawn["notes"] if n.startswith("Of the")]
+
+
+def test_more_wells_than_the_pages_column_holds_stand_in_bands_and_the_whole_page_is_cut_as_it_is(ctx, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(_image_page, "MOST_ROWS", 1)
+        drawn = ask(ctx, **{**BOTH, "timepoints_h": [24]})[1]
+        assert drawn["rows"] == [{}] and drawn["columns"] == [{"well": w} for w in WELLS]
+    from review.features.image_browser.image_table import build_layout
+
+    lay_out = build_layout.image_table_apply_spec
+
+    def cut(page, spec, render):
+        lay_out(page, spec, render=render)
+        page.runtime.image_table.cells = page.runtime.image_table.cells[:1]
+    monkeypatch.setattr(_image_page, "_apply_spec", cut)
+    ctx.runtime.view_state.pending = {"Image Table": saved_page()}
+    drawn = ask(ctx)[1]
+    assert drawn["size"] == {"rows": 1, "columns": 2}
+    assert "The Image Table has 4 images here and shows 2 of them: it has at most 12 columns and 60 rows." in drawn["notes"]
+
+
+def test_names_too_small_to_read_are_said_to_be(ctx):
+    small = [n for n in ask(ctx, **BOTH, max_px=300)[1]["notes"] if "too small to read" in n]
+    [size] = [int(n.split("label_font_pt ")[1].split()[0]) for n in small]
+    assert not [n for n in ask(ctx, **BOTH, max_px=300, settings={"label_font_pt": size + 2})[1]["notes"] if "too small to read" in n]
 
 
 # ── cells: outlines, masks, cutoffs ──────────────────────────────────────────
@@ -241,23 +368,24 @@ def test_a_cell_without_an_image_is_named_with_the_reason_and_not_drawn_black(ho
     assert (png[png.shape[0] // 4, png.shape[1] // 3] > 200).all(), "white, with words on it"
 
 
-def test_an_image_that_is_not_the_corrected_one_is_named_and_shares_the_window(holed):
+def test_an_image_that_is_not_the_corrected_one_is_named_and_alone_has_its_own_window(holed):
     drawn = ask(holed, **BOTH)[1]
     [less] = drawn["cells_showing_less"]["listed"]
     assert (less["well"], less["timepoint_h"]) == ("B02", 24.0)
     assert less["why"] == "GFP is the raw image, because the run saved no corrected one: the background is still in it."
     alone = ask(holed, wells=["B02"], channels=[{"channel": "gfp"}], timepoints_h=[24])[1]["windows"]["GFP"]
     raw = raw_of("B02", "GFP", "1", 24.0)
-    assert (alone["low"], alone["high"]) == (raw.min(), raw.max()), "no corrected image to take a window from"
+    assert (alone["low"], alone["high"]) == (None, None), "no corrected image to take a window from"
+    assert (alone["images_lowest"], alone["images_highest"]) == (raw.min(), raw.max())
 
 
 def test_missing_outlines_and_a_missing_channel_of_an_overlay_are_named(holed):
-    drawn = ask(holed, wells=["A01"], channels=[{"channel": "gfp", "outlines": True}, {"channel": "dapi"}], overlay=True)[1]
+    drawn = ask(holed, wells=["A01"], channels=[{"channel": "gfp", "outlines": True}, {"channel": "dapi"}], timepoints_h=[24, 48], overlay=True)[1]
     assert drawn["cells_without_an_image"]["count"] == 0
     assert [(c["timepoint_h"], c["why"]) for c in drawn["cells_showing_less"]["listed"]] == [
         (24.0, "There is no image of GFP of A01, field 1, 24 h."),
         (48.0, "GFP has no outlines, because the run saved no label map for this field.")]
-    masks = ask(holed, wells=["A01"], channels=[MASK])[1]["cells_without_an_image"]["listed"]
+    masks = ask(holed, wells=["A01"], channels=[MASK], timepoints_h=[24, 48])[1]["cells_without_an_image"]["listed"]
     assert [m["why"] for m in masks] == ["The run saved no label map for GFP of A01, field 1, 48 h, so its cells have no shape."]
 
 
@@ -283,8 +411,11 @@ def test_the_picture_fits_and_its_scale_is_true(ctx, max_px):
 
 
 def test_a_scale_bar_says_its_length_or_why_there_is_none(ctx, qtbot, tmp_path):
-    assert ask(ctx, **ONE)[1]["scale_bar"] == {"um": 50.0, "cells_with_one": 1, "why_not": None}
-    none = ask(ctx, **ONE, settings={"scale_bar_um": 500})[1]["scale_bar"]
+    none = ask(ctx, **ONE)[1]["scale_bar"]
+    assert none["um"] is None and none["cells_with_one"] == 0 and none["why_not"], "the page draws none until it is told the size of a pixel"
+    typed = {"pixel_size_um": 0.65}
+    assert ask(ctx, **ONE, settings=typed)[1]["scale_bar"] == {"um": 50.0, "cells_with_one": 1, "why_not": None}
+    none = ask(ctx, **ONE, settings={**typed, "scale_bar_um": 500})[1]["scale_bar"]
     assert none["um"] is None and none["cells_with_one"] == 0 and none["why_not"].startswith("No scale bar on 1 well (A01)")
     plain = opened(qtbot, build_field_image_dataset(tmp_path / "plain", scale_um=None))
     drawn = ask(plain, **ONE)[1]
@@ -316,6 +447,7 @@ def test_a_setting_that_changed_nothing_is_said_so(ctx):
     ({"gallery_quality": "high"}, "this one is not saved"),
     ({"cell_gap": 9}, "In this picture cell_pad does."),
     ({"scale_bar_show": False, "scale_bar_um": 20}, "scale_bar_show is false."),
+    ({"scale_bar_um": 20}, "Give pixel_size_um: this run says 0.65."),
     ({"label_color": "Yellow"}, "label_mode is none."),
     ({"title_fontsize": 20}, "show_titles is false."),
     ({"no_such": 1}, "no_such")])
@@ -340,10 +472,8 @@ def test_the_settings_are_listed_from_the_pages_own_controls(ctx):
 
 # ── what is refused ──────────────────────────────────────────────────────────
 @pytest.mark.parametrize("asked, words", [
-    ({"wells": []}, "Name at least one well."),
     ({"wells": ["A01", "A01"]}, "Well 'A01' is named twice."),
     ({"wells": ["C03"]}, "C03"),
-    ({"channels": []}, "Name at least one channel."),
     ({"channels": [{"channel": "xfp"}]}, "Unknown channel 'xfp'. Available: DAPI, GFP"),
     ({"timepoints_h": [30]}, "30"),
     ({"timepoints_h": [24, 24]}, "is named twice."),

@@ -4,10 +4,8 @@ The Cell Browser's gallery without its page: which cells, in which order, and ea
 make of the request, on a page of the request's own (``_image_page.AskedTable``). One cell at every timepoint of its track is
 the same picture of other cells; which those are is asked of the Tracking feature, so a corrected track is followed as corrected.
 
-**Two things differ from the page, and both are stated.** The page lists cells that the dataset's own gates and filters leave
-out, and an agent asked for "the brightest cells" is asked about the ones that count, so those are left out unless the request
-says otherwise. The page stretches each tile by itself, so that a bright cell and a dim one look alike; here a channel has one
-window for all of them unless the request says otherwise.
+**With nothing else asked, the tiles are the page's own**: every channel, the raw image, the outline, each tile stretched by
+itself, and also the cells that the dataset's gates and filters leave out of its results. The answer says which those are.
 """
 
 from __future__ import annotations
@@ -39,8 +37,8 @@ from .field_image import _rgb, _reasons
 from .image_grid import _is_raw
 
 _BROWSER = "review.features.image_browser.cell_browser"
-_collect, _Criterion, _SortKey, _properties, _sort_fields = lazy_names(
-    f"{_BROWSER}.collect", "collect_cells", "Criterion", "SortKey", "enumerate_properties", "sort_field_options")
+_collect, _Criterion, _SortKey, _properties, _sort_fields, _all_channels = lazy_names(
+    f"{_BROWSER}.collect", "collect_cells", "Criterion", "SortKey", "enumerate_properties", "sort_field_options", "cell_browser_channels")
 _BrowserState, = lazy_names(f"{_BROWSER}.state", "CellBrowserState")
 _strip, _side = lazy_names(f"{_BROWSER}._tiles_load", "compose_cell_strip", "compose_cell_side")
 _tile, _page_cells, _centre_plane = lazy_names(f"{_BROWSER}.worker", "compose_cell_rgb", "page_cells_of", "centre_plane_token")
@@ -98,7 +96,7 @@ def cell_images(ctx, params: CellImages) -> dict:
     _check(params)
     if params.tile_shows != "centre plane" and not is_volume(ctx):
         raise Refused(f"tile_shows {params.tile_shows!r} is for cells measured through their whole depth. This dataset's cells are flat.")
-    channels = _channels(ctx, params.channels)
+    channels = _channels(ctx, params.channels or [CellChannel(name) for name in _all_channels(ctx)])
     track, notes = None, []
     if params.follow is not None:
         track = _track(ctx, params.follow)
@@ -113,25 +111,32 @@ def cell_images(ctx, params: CellImages) -> dict:
         need(well, dataset_dims.well_options(ctx), "well")
     page = _Browser(ctx, wells)
     names = _Properties(page)
-    found, matched, left_out = _found(page, params, names, wanted)
+    found, matched, uncounted = _found(page, params, names, wanted)
     if not found:
-        raise Refused(_none(params, matched, left_out))
+        raise Refused(_none(params, matched))
     if params.saved_list is not None and len(found) < matched:
         notes.append(f"{matched - len(found)} cells of {params.saved_list} are not measured any more, so they are not here.")
-    shown = found[params.skip:params.skip + params.count]
+    shown = found[params.skip:params.skip + (params.count or page.runtime.cell_browser.state.page_size)]
     if not shown:
         raise Refused(f"There are {len(found)} such cells, and skip passes over {params.skip}.")
     cells = [_measured(page, at, names) for at in shown]
     windows = _draw(page, cells, channels, params)
     if all(c.rgb is None for c in cells):
         raise Refused(f"None of these cells has a picture. {cells[0].why}")
-    picture, places, scale = _sheet(page, cells, names, params)
-    um = page.table.pixel_size_um or None
+    while (sheet := _sheet(page, cells, names, params)) is None:
+        if params.count is not None or len(cells) == 1:
+            raise Refused(f"{len(cells)} cells do not fit a picture of {params.max_px} pixels large enough to see. Ask for fewer with "
+                          "count, or for fewer values, or raise max_px.")
+        cells = cells[:len(cells) * 4 // 5]
+    if len(cells) < len(shown):
+        notes.append(f"The Cell Browser shows {len(shown)} cells at once. {len(cells)} fit this picture. skip {params.skip + len(cells)} shows the next.")
+    picture, places, scale = sheet
+    um = page.um
     edited = edit_notice_line(ctx, sorted({c.at.well for c in cells}))
     return {"png": png_base64(picture), "drawn": {
         "cells": [_said(page, k + 1 + params.skip, c, place) for k, (c, place) in enumerate(zip(cells, places, strict=True))],
-        "cells_found": len(found), "cells_not_shown": len(found) - len(shown),
-        "left_out_by_the_datasets_gates_and_filters": left_out,
+        "cells_found": len(found), "cells_not_shown": len(found) - len(cells),
+        "cells_outside_the_datasets_gates_and_filters": {"count": uncounted, "are_among_these": not params.counted_only},
         "order": _order(params, names), "properties": {c: names.label(c) for c in names.used},
         **({"track": {k: v for k, v in track.items() if k != "cells"}} if track else {}),
         "windows": windows,
@@ -150,7 +155,7 @@ def _check(params: CellImages) -> None:
     if len(given) > 1:
         raise Refused(f"{' and '.join(given)} each say which cells to show. Give one.")
     if given:
-        beside = [name for name in ("wells", "timepoints_h", "fovs", "where", "sort_by", "also_left_out") if getattr(params, name)]
+        beside = [name for name in ("wells", "timepoints_h", "fovs", "where", "sort_by", "counted_only") if getattr(params, name)]
         if given == ["saved_list"]:
             beside = [name for name in beside if name not in ("sort_by",)]
         if beside:
@@ -161,7 +166,7 @@ def _check(params: CellImages) -> None:
     low, high = MAX_PX_RANGE
     if not low <= params.max_px <= high:
         raise Refused(f"max_px must be from {low} to {high}, not {params.max_px}.")
-    if not 1 <= params.count <= MAX_CELLS:
+    if params.count is not None and not 1 <= params.count <= MAX_CELLS:
         raise Refused(f"count must be from 1 to {MAX_CELLS}, not {params.count}. skip shows the ones after.")
     if params.skip < 0:
         raise Refused("skip cannot be negative.")
@@ -171,8 +176,6 @@ def _check(params: CellImages) -> None:
 
 
 def _channels(ctx, asked: list[CellChannel]) -> list[CellChannel]:
-    if not asked:
-        raise Refused("Name at least one channel.")
     names = list(ctx.state.channel.fluor_channels)
     phase = frame_load.phase_channel(ctx.state.dataset.pipeline_info)
     names += [phase] if phase and phase not in names else []
@@ -183,8 +186,8 @@ def _channels(ctx, asked: list[CellChannel]) -> list[CellChannel]:
         if one.colors is not None:
             need(one.colors, list(colors), "color of a blend")
         window = (one.window_low, one.window_high)
-        if (one.window_per_cell and window != (None, None)) or (None not in window and window[0] >= window[1]):
-            raise Refused(f"The brightness window of {name} must rise, and excludes window_per_cell.")
+        if window != (None, None) and (None in window or window[0] >= window[1]):
+            raise Refused(f"The brightness window of {name} needs a low and a higher high. Leave both out for each cell's own.")
         out.append(replace(one, channel=name))
     if len({c.channel for c in out}) < len(out) or len({c.show for c in out}) > 1:
         raise Refused("Name each channel once, and show all of them corrected or all of them raw.")
@@ -260,7 +263,8 @@ def _found(page, params: CellImages, names: _Properties, wanted: list[CellAddres
     for asked in params.values:
         names.find(asked)
     if wanted:
-        return _named(page, wanted, order, all_there=params.saved_list is None), len(wanted), 0
+        cells = _named(page, wanted, order, all_there=params.saved_list is None)
+        return cells, len(wanted), len(cells) - len(_counted(page, cells))
     times = None
     if params.timepoints_h:
         held = list(ip.hours_of(page, page.state.selection.selected_wells).values())
@@ -272,14 +276,17 @@ def _found(page, params: CellImages, names: _Properties, wanted: list[CellAddres
     for asked in fields or ():
         need(asked, dataset_dims.fov_options(page), "field")
     cells = _collect(page, criteria, times, fields, order)
-    if params.also_left_out:
-        return cells, len(cells), 0
-    counted = {}
+    counted = _counted(page, cells)
+    return counted if params.counted_only else cells, len(cells), len(cells) - len(counted)
+
+
+def _counted(page, cells: list) -> list:
+    """Those of *cells* that the dataset's gates and filters keep in its results."""
+    kept = {}
     for well in {c.well for c in cells}:
         keeps = df_included_mask(get_rows(page, well)).astype(bool)
-        counted[well] = set(keeps.index[keeps])
-    kept = [c for c in cells if c.row_idx in counted[c.well]]
-    return kept, len(cells), len(cells) - len(kept)
+        kept[well] = set(keeps.index[keeps])
+    return [c for c in cells if c.row_idx in kept[c.well]]
 
 
 def _named(page, wanted: list[CellAddress], order: list, all_there: bool) -> list:
@@ -308,9 +315,9 @@ def _named(page, wanted: list[CellAddress], order: list, all_there: bool) -> lis
     return found if order else [at[key] for key in keys if key in at]
 
 
-def _none(params: CellImages, matched: int, left_out: int) -> str:
-    if left_out:
-        return (f"All {matched} cells that fit are left out by the dataset's own gates and filters. also_left_out shows them.")
+def _none(params: CellImages, matched: int) -> str:
+    if matched and params.counted_only:
+        return f"All {matched} cells that fit are left out by the dataset's own gates and filters. Without counted_only they are shown."
     return "No measured cell fits." + (" The ranges in where leave none." if params.where else "")
 
 
@@ -328,7 +335,7 @@ def _measured(page, at, names: _Properties) -> _Cell:
 
 # ── the picture ──────────────────────────────────────────────────────────────
 def _draw(page, cells: list[_Cell], channels: list[CellChannel], params: CellImages) -> dict:
-    """Cut every cell out of its images, in one brightness window a channel, and say what the windows are."""
+    """Cut every cell out of its images as the page does, and say how bright each channel is."""
     names, corrected = [c.channel for c in channels], channels[0].show == "corrected"
     cache, misses, notes = page.table.image_cache, set(), {}
     page.table.channel_opts = {c.channel.upper(): ip._Channel(channel=c.channel, render=c.show).to_dict() for c in channels}
@@ -336,7 +343,7 @@ def _draw(page, cells: list[_Cell], channels: list[CellChannel], params: CellIma
     tints = {c.channel.strip().lower(): tuple(int(255 * v) for v in (_tint(c.colors) or (1, 1, 1))) for c in channels if c.colors}
     together = _page_cells([c.at for c in cells])
 
-    def compose(cell: _Cell, luts: dict, extents: dict | None):
+    def compose(cell: _Cell, luts: dict, extents: dict):
         if params.tile_shows != "centre plane":
             how = {"use_tophat": corrected, "scan_misses": misses, "extents": extents, "frame_notes": notes}
             if params.tile_shows == "planes":
@@ -344,33 +351,19 @@ def _draw(page, cells: list[_Cell], channels: list[CellChannel], params: CellIma
             return _one_side(_side(page, cell.at, names, params.outlines, cache, _SIDE_FITS_PX, luts, tints, **how), cell)
         return _tile(page, cell.at, names, params.outlines, cache, luts, tints, corrected, scan_misses=misses, extents=extents,
                      frame_notes=notes, page_cells=together)
+    luts = {c.channel.strip().lower(): (c.window_low, c.window_high) for c in channels if c.window_low is not None}
     extents: dict = {}
     for k, cell in enumerate(cells):
-        cell.rgb = compose(cell, {}, extents)
+        cell.rgb = compose(cell, luts, extents)
         page.need_time(f"Cutting out {len(cells)} cells takes too long for one request: {k + 1} were cut", k + 1 == len(cells))
-    luts, said = {}, {}
-    for c in channels:
-        key = c.channel.strip().lower()
-        if key not in extents:
-            continue
-        low, high = extents[key]
-        window = (low if c.window_low is None else c.window_low, high if c.window_high is None else c.window_high)
-        given = [side for side, v in (("low", c.window_low), ("high", c.window_high)) if v is not None]
-        if c.window_per_cell:
-            said[c.channel] = {"low": None, "high": None, "set_by": "each cell's own, from its 1st to its 99th percentile"}
-        else:
-            if given and window[1] <= window[0]:
-                raise Refused(f"The brightness window of {c.channel} must rise, and {window[0]:g} to {window[1]:g} does not.")
-            luts[key] = window
-            said[c.channel] = {"low": window[0], "high": window[1], "set_by": {
-                0: "the lowest and highest value around the cells shown", 1: f"the request ({''.join(given)}) and the images",
-                2: "the request"}[len(given)]}
-        said[c.channel] |= {"images_lowest": low, "images_highest": high, "image": c.show}
-    for cell in cells:
-        if cell.rgb is not None and luts:
-            cell.rgb = compose(cell, luts, None)
         _why(page, cell, channels, notes)
         cell.plane = _centre_plane(page, cell.at, names, cache) if cell.rgb is not None else ""
+    said = {}
+    for c in channels:
+        if (key := c.channel.strip().lower()) in extents:
+            said[c.channel] = {"low": c.window_low, "high": c.window_high,
+                               "set_by": "the request" if key in luts else "each cell's own, from its 1st to its 99th percentile",
+                               "images_lowest": extents[key][0], "images_highest": extents[key][1], "image": c.show}
     return said
 
 
@@ -421,8 +414,9 @@ def _why(page, cell: _Cell, channels: list[CellChannel], notes: dict) -> None:
     cell.less = " ".join(missing + said)
 
 
-def _sheet(page, cells: list[_Cell], names: _Properties, params: CellImages) -> tuple[np.ndarray, list[dict], float]:
-    """The tiles in reading order at one scale, each in a place large enough for the largest, with its number and values over it."""
+def _sheet(page, cells: list[_Cell], names: _Properties, params: CellImages) -> tuple[np.ndarray, list[dict], float] | None:
+    """The tiles in reading order at one scale, each in a place large enough for the largest, with its number and values over it;
+    ``None`` when they would be too small to see."""
     from PIL import Image, ImageDraw, ImageFont
 
     tall, wide = (max(c.rgb.shape[axis] for c in cells if c.rgb is not None) for axis in (0, 1))
@@ -440,8 +434,7 @@ def _sheet(page, cells: list[_Cell], names: _Properties, params: CellImages) -> 
         if best is None or room > best[0]:
             best = (room, columns, rows)
     if best is None or best[0] * max(tall, wide) < _LEAST_TILE_PX:
-        raise Refused(f"{len(cells)} cells do not fit a picture of {params.max_px} pixels large enough to see. Ask for fewer with "
-                      "count, or for fewer values, or raise max_px.")
+        return None
     room, columns, rows = best
     scale = math.floor(room) if room >= 1 else room
     step, pitch = max(round(wide * scale), text_w) + _GAP, max(1, round(tall * scale)) + text_h + _GAP

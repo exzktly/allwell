@@ -5566,25 +5566,33 @@ never moved and nothing has to be put back. `cell_images._Browser` adds a `CellB
 Browser's functions (`collect_cells`, `compose_cell_rgb`, `compose_cell_strip`, `compose_cell_side`). The slow test compares every image with the
 one the page itself makes in the same process.
 
-- **One brightness window a channel.** It is the lowest to the highest value over every image shown, for a movie over every frame, and
-  is stated in `windows`. The page leaves three things open that are closed here (`set_brightness`): one side of a window without the
-  other, the channels of a blend, and a channel whose images are all uncorrected. The page's movie takes the window of the
-  timepoint that was generated last, or each image's own; a request's does not. The Cell Browser stretches each tile by itself, which a request gets with `window_per_cell`.
+- **What a request leaves out is the page's own (ruling R17).** `AskedTable.put_saved` puts the dataset's saved Image Table on the
+  request's page, from the block that waits in `runtime.view_state.pending` or from the page when it is open in the same process, through the page's own
+  restore functions; without a saved one it is the page's starting table (`builder_view._default_spec`, the last timepoint). `over_saved` lays the request
+  over it: wells, times, fields, channels, crop, plane and layout, and `_spec_of` each channel's window, color, scale and outlines. A
+  request that names nothing applies the saved `TableSpec` as it is. A layout that has no place for what was asked, or no room, gives way to one that
+  has (`_page_layout`, `_chosen_axes`). `from_the_saved_page` lists what was taken, and `settings_in_force` gives each saved setting with `the dataset` as its source.
+- **Brightness is the page's.** `windows` states it for each channel. An end that the page leaves to each image is `null` there: the other end of a
+  window with one, the channels of a blend, a channel with no corrected image, every image of a movie without a window, and every tile of the Cell
+  Browser. `images_lowest` and `images_highest` are beside it, so that a window for all of them can be asked for.
+- **What differs from the page is only what a picture needs.** It is fitted to `max_px` and stands on white, where the page's file is
+  transparent. The names beside the images keep the page's size, and a note says when that is too small to read. The page draws a scale bar only
+  once it has a pixel size, so without one `scale_bar.why_not` gives the run's own to ask with.
 - **What is missing is named.** `cells_without_an_image` and `cells_showing_less` (`cell_images`: `why_no_picture`, `shows_less`) give
   each place with its reason: no such image, one that cannot be read, no label map, the raw image in place of a corrected one, an outline that could not be drawn. The first 40 are listed and all are counted. If nothing has an image the request is refused.
 - **Stacks.** A request that names no plane shows each field as it was measured, and of a run measured as a whole volume, which has no
   such image, the middle measured plane (`opening_plane`). At a plane or a projection the Image Table reads the raw stack; the notes say so (`RAW_PLANES`,
   `RAW_VOLUME`) when the corrected image was asked for.
-- **Nothing is cut.** The page shows at most 12 columns and 60 rows and drops the rest. A request that would lose an image is
-  refused with the counts. A search for cells says how many fit and how many are not shown.
+- **Nothing is cut without a word.** The page shows at most 12 columns and 60 rows and drops the rest. A request that would lose an image it
+  named is refused with the counts; the page's own table is shown as it is, with a note of how many are left out. A search for cells says how many fit and how many are not shown.
 - **Settings.** Those of the Image Table's control descriptions, by `list_settings` with kind `Image Table` or `Image Table movie`.
   One that acts only on the screen, or only in a grid, is refused by name. A setting without which the picture is the same is marked `changed_nothing`, or `not checked` when there
   was no time to draw again. Its Appearance page's per-image size boxes (`_cell_controls`) are left out: they need one image picked on screen.
 - **Time.** A request is refused after `LONGEST_S` (130 s) with how far it got, since a client gives up at 180 s.
 - **A movie** goes to a new file inside the allowed folders (`_new_file`), its ending saying the kind; one that needs ffmpeg is refused without it, where the page would write a GIF.
-- **Which cells.** `cell_images` leaves out the cells that `df_included_mask` leaves out, which the page does not, and counts them; `also_left_out`
-  brings them in, marked with the rules that left them out. Cells named by address or on a saved list are shown whether or not they
-  count. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected.
+- **Which cells.** With nothing asked `cell_images` shows the Cell Browser's first page: every channel, the raw image, outlines, and as many of
+  its 50 cells as fit. Like the page it also shows the cells that `df_included_mask` leaves out; it counts them and marks each with the rules
+  that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected.
   A nanowell run is refused: its cells are points, and `nanowell_image` shows them.
 - **Saved lists.** `save_cell_list` writes `cell_sets.json` through `replace_blocks`. A list can hold tens of thousands of cells, so
   `before` is the list's row without its cells, the cells put on and taken off, and how many were left. `restore` puts the file back
@@ -5596,7 +5604,8 @@ is `image_grid` too. Not offered: the flat-field stage, the side views of a fiel
 planes and its cut are `tile_shows`, its values `values` and its track `follow`; the 3-D surface is not offered.
 
 `tests/test_agent_image_grid.py`, `test_agent_image_movie.py`, `test_agent_cell_images.py` and `test_agent_cell_lists.py` compute the
-expected pixels, cells and files from the fixtures; `test_agent_image_grid_app.py` (slow lane) goes through the worker, beside the pages.
+expected pixels, cells and files from the fixtures; `test_agent_image_grid_app.py` (slow lane) goes through the worker, beside the pages: what is asked for, and nothing asked on a dataset
+whose saved table differs from a new one in every setting it tries, whose figure and movie have to be the page's own to the pixel.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 

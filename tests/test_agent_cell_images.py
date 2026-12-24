@@ -22,7 +22,7 @@ from tests.fixtures.field_image_dataset import BOXES, SHAPE, build_field_image_d
 from tests.fixtures.tracked_dataset import build_tracked_dataset
 from tests.test_agent_field_image import opened
 
-GFP = [{"channel": "gfp"}]
+GFP = [{"channel": "gfp", "show": "corrected"}]
 MEAN = "GFP Mean Intensity"
 #: How much of the image the page shows around a cell.
 PAD = 18
@@ -99,53 +99,75 @@ def same(got, expected) -> None:
     np.testing.assert_allclose(got.astype(float), expected, atol=2.0)       # the page rounds down for each channel
 
 
+def stretched(crop, tint=(0, 1, 0)) -> np.ndarray:
+    """A tile as the page draws one without a window: from its own 1st to its own 99th percentile."""
+    return tinted(crop, *np.percentile(crop.astype(np.float32), [1, 99]), tint)
+
+
 # ── which cells ──────────────────────────────────────────────────────────────
-def test_the_brightest_cells_come_first_with_their_values_in_one_window(ctx, tiles):
-    _png, drawn = ask(ctx, channels=GFP, sort_by=MEAN, count=5, outlines=False)
+def test_with_nothing_asked_the_cells_are_the_pages_own(ctx, tiles):
+    """Every channel, the raw image, each tile stretched on its own, and the cells that no result counts, which are named."""
+    _png, drawn = ask(ctx, outlines=False)
+    everyone = [(w, f, h, c) for w in ("A01", "B02") for h in (24.0, 48.0) for f in BOXES for c in BOXES[f]]
+    assert sorted(which(drawn)) == sorted(everyone) and drawn["cells_found"] == 24 and drawn["cells_not_shown"] == 0
+    assert drawn["cells_outside_the_datasets_gates_and_filters"] == {"count": 4, "are_among_these": True}
+    assert [c["cell"] for c in drawn["cells"] if not c["counted"]] == [4] * 4 and ctx.state.channel.fluor_channels == list(drawn["windows"])
+    assert {w["image"] for w in drawn["windows"].values()} == {"raw"} and {w["low"] for w in drawn["windows"].values()} == {None}
+    at = which(drawn).index(("B02", "1", 48.0, 2))
+    ask(ctx, channels=[{"channel": name} for name in drawn["windows"]], cells=[{**BORDER, "cell": 2}], outlines=False)
+    alone = tiles[0].rgb
+    ask(ctx, outlines=False)
+    np.testing.assert_array_equal(tiles[at].rgb, alone)
+    ask(ctx, channels=[{"channel": "gfp", "colors": "Greens"}], cells=[{**BORDER, "cell": 2}], outlines=False)
+    same(tiles[0].rgb, stretched(cut(raw_of("B02", "GFP", "1", 48.0), "1", 2)))
+
+
+def test_the_brightest_cells_come_first_with_their_values(ctx, tiles):
+    _png, drawn = ask(ctx, channels=GFP, sort_by=MEAN, count=5, outlines=False, counted_only=True)
     counted = [(w, f, h, c) for w in ("A01", "B02") for h in (24.0, 48.0) for f in BOXES for c in BOXES[f] if c != 4]
     order = sorted((k for k in counted if k[3] != 3 or k[2] == 24), key=lambda k: -brightness(*k))
     assert which(drawn) == order[:5]
     assert [c["values"] for c in drawn["cells"]] == [{"gfp_mean_intensity": brightness(*k)} for k in order[:5]]
     assert [c["number"] for c in drawn["cells"]] == [1, 2, 3, 4, 5] and all(c["counted"] for c in drawn["cells"])
     assert drawn["cells_found"] == len(counted) == 20 and drawn["cells_not_shown"] == 15
-    assert drawn["left_out_by_the_datasets_gates_and_filters"] == 4
+    assert drawn["cells_outside_the_datasets_gates_and_filters"] == {"count": 4, "are_among_these": False}
     assert drawn["order"] == f"{MEAN}, highest first; a cell without a value comes last"
     assert drawn["properties"] == {"gfp_mean_intensity": MEAN}
     crops = [cut(corrected_of(w, "GFP", f, h), f, c) for w, f, h, c in order[:5]]
     low, high = min(c.min() for c in crops), max(c.max() for c in crops)
-    assert drawn["windows"] == {"gfp": {"low": low, "high": high, "set_by": "the lowest and highest value around the cells shown",
+    assert drawn["windows"] == {"gfp": {"low": None, "high": None, "set_by": "each cell's own, from its 1st to its 99th percentile",
                                         "images_lowest": low, "images_highest": high, "image": "corrected"}}
     for cell, crop in zip(tiles, crops, strict=True):
-        same(cell.rgb, tinted(crop, low, high))
+        same(cell.rgb, stretched(crop))
 
 
 def test_the_dimmest_cells_and_the_ones_after_them(ctx):
-    _png, first = ask(ctx, channels=GFP, sort_by=MEAN, highest_first=False, count=2)
+    _png, first = ask(ctx, channels=GFP, counted_only=True, sort_by=MEAN, highest_first=False, count=2)
     assert which(first) == [("A01", "1", 24.0, 3), ("B02", "1", 24.0, 3)]
-    _png, after = ask(ctx, channels=GFP, sort_by=MEAN, highest_first=False, count=2, skip=1)
+    _png, after = ask(ctx, channels=GFP, counted_only=True, sort_by=MEAN, highest_first=False, count=2, skip=1)
     assert which(after) == [("B02", "1", 24.0, 3), ("A01", "1", 48.0, 2)]
     assert [c["number"] for c in after["cells"]] == [2, 3] and after["cells_not_shown"] == 18
-    _png, last = ask(ctx, channels=GFP, sort_by=MEAN, highest_first=False, skip=18)
+    _png, last = ask(ctx, channels=GFP, counted_only=True, sort_by=MEAN, highest_first=False, skip=18)
     assert [c["values"]["gfp_mean_intensity"] for c in last["cells"]] == [None, None], "a cell without a value is last"
 
 
 def test_a_search_is_narrowed_by_well_time_field_and_range(ctx):
-    _png, drawn = ask(ctx, channels=GFP, wells=["B02"], timepoints_h=[48], fovs=["1"], where=[{"property": MEAN, "low": 500}])
+    _png, drawn = ask(ctx, channels=GFP, counted_only=True, wells=["B02"], timepoints_h=[48], fovs=["1"], where=[{"property": MEAN, "low": 500}])
     assert which(drawn) == [("B02", "1", 48.0, 1), ("B02", "1", 48.0, 2)]
     assert drawn["order"] == "as the table holds them, by well"
-    _png, drawn = ask(ctx, channels=GFP, where=[{"property": "gfp_mean_intensity", "high": 500}])
+    _png, drawn = ask(ctx, channels=GFP, counted_only=True, where=[{"property": "gfp_mean_intensity", "high": 500}])
     assert which(drawn) == [("A01", "1", 24.0, 3), ("B02", "1", 24.0, 3)]
 
 
-def test_a_cell_the_dataset_leaves_out_is_shown_only_when_asked_for_and_is_marked(ctx):
-    asked = {"channels": GFP, "wells": ["B02"], "timepoints_h": [48], "sort_by": MEAN, "count": 2}
-    _png, drawn = ask(ctx, **asked, also_left_out=True, fovs=["1"])
+def test_a_cell_the_dataset_leaves_out_is_marked_and_can_be_left_out(ctx):
+    asked = {"channels": GFP, "wells": ["B02"], "timepoints_h": [48], "sort_by": MEAN, "count": 2, "fovs": ["1"]}
+    _png, drawn = ask(ctx, **asked)
     assert which(drawn) == [("B02", "1", 48.0, 1), ("B02", "1", 48.0, 4)]
     assert [c["counted"] for c in drawn["cells"]] == [True, False]
     assert drawn["cells"][1]["left_out_by"] == ["touches the image border"] and "left_out_by" not in drawn["cells"][0]
-    assert "leave" not in drawn["order"] and drawn["left_out_by_the_datasets_gates_and_filters"] == 0
-    only = {"channels": GFP, "wells": ["B02"], "timepoints_h": [48], "fovs": ["1"], "where": [{"property": MEAN, "low": 860, "high": 870}]}
-    assert refused(ctx, **only) == ("All 1 cells that fit are left out by the dataset's own gates and filters. also_left_out shows them.")
+    assert which(ask(ctx, **asked, counted_only=True)[1]) == [("B02", "1", 48.0, 1), ("B02", "1", 48.0, 2)]
+    only = {**asked, "where": [{"property": MEAN, "low": 860, "high": 870}], "counted_only": True}
+    assert refused(ctx, **only) == ("All 1 cells that fit are left out by the dataset's own gates and filters. Without counted_only they are shown.")
 
 
 def test_named_cells_are_shown_in_their_order_whether_or_not_they_count(ctx, tiles):
@@ -153,8 +175,8 @@ def test_named_cells_are_shown_in_their_order_whether_or_not_they_count(ctx, til
     assert which(drawn) == [("B02", "1", 48.0, 4), ("A01", "1", 24.0, 3)] and drawn["order"] == "as asked"
     assert [c["counted"] for c in drawn["cells"]] == [False, True]
     assert [c["values"]["gfp_mean_intensity"] for c in drawn["cells"]] == [864.0, 179.5]
-    window = drawn["windows"]["dapi"]
-    same(tiles[0].rgb, tinted(cut(corrected_of("B02", "DAPI", "1", 48.0), "1", 4), window["low"], window["high"], tiles_tint(tiles[0].rgb)))
+    assert drawn["cells_outside_the_datasets_gates_and_filters"] == {"count": 1, "are_among_these": True}
+    same(tiles[0].rgb, stretched(cut(raw_of("B02", "DAPI", "1", 48.0), "1", 4), tiles_tint(tiles[0].rgb)))
     assert which(ask(ctx, channels=GFP, cells=[BORDER, DIM], sort_by=None)[1])[0][0] == "B02"
 
 
@@ -164,37 +186,22 @@ def tiles_tint(rgb) -> tuple:
 
 
 # ── how they are shown ───────────────────────────────────────────────────────
-@pytest.mark.parametrize("asked, low, high, by", [
-    ({"window_low": 100.0, "window_high": 500.0}, 100.0, 500.0, "the request"),
-    ({"window_low": 100.0}, 100.0, None, "the request (low) and the images"),
-    ({"window_high": 500.0}, None, 500.0, "the request (high) and the images")])
-def test_a_window_that_is_asked_for_is_every_cells(ctx, tiles, asked, low, high, by):
-    _png, drawn = ask(ctx, channels=[{"channel": "GFP", **asked}], cells=[BORDER, DIM], outlines=False)
-    crops = [cut(corrected_of(c["well"], "GFP", "1", c["timepoint_h"]), "1", c["cell"]) for c in (BORDER, DIM)]
-    low, high = min(c.min() for c in crops) if low is None else low, max(c.max() for c in crops) if high is None else high
+def test_a_window_that_is_asked_for_is_every_cells(ctx, tiles):
+    _png, drawn = ask(ctx, channels=[{**GFP[0], "window_low": 100.0, "window_high": 500.0}], cells=[BORDER, DIM], outlines=False)
     window = drawn["windows"]["gfp"]
-    assert (window["low"], window["high"], window["set_by"]) == (low, high, by)
-    for cell, crop in zip(tiles, crops, strict=True):
-        same(cell.rgb, tinted(crop, low, high))
-
-
-def test_a_window_a_cell_is_said_and_drawn(ctx, tiles):
-    _png, drawn = ask(ctx, channels=[{"channel": "gfp", "window_per_cell": True}], cells=[BORDER, DIM], outlines=False)
-    assert drawn["windows"]["gfp"]["set_by"] == "each cell's own, from its 1st to its 99th percentile"
-    assert drawn["windows"]["gfp"]["low"] is None
+    assert (window["low"], window["high"], window["set_by"]) == (100.0, 500.0, "the request")
     for cell, c in zip(tiles, (BORDER, DIM), strict=True):
-        crop = cut(corrected_of(c["well"], "GFP", "1", c["timepoint_h"]), "1", c["cell"])
-        same(cell.rgb, tinted(crop, *np.percentile(crop.astype(np.float32), [1, 99])))
+        same(cell.rgb, tinted(cut(corrected_of(c["well"], "GFP", "1", c["timepoint_h"]), "1", c["cell"]), 100, 500))
 
 
 def test_the_raw_image_two_channels_and_a_color(ctx, tiles):
     _png, drawn = ask(ctx, cells=[DIM], outlines=False, channels=[
-        {"channel": "gfp", "show": "raw", "colors": "Magenta"}, {"channel": "dapi", "show": "raw", "colors": "Greens"}])
+        {"channel": "gfp", "colors": "Magenta"}, {"channel": "dapi", "show": "raw", "colors": "Greens"}])
     want = 0
     for name, tint in (("GFP", (1, 0, 1)), ("DAPI", (0, 1, 0))):
         crop = cut(raw_of("A01", name, "1", 24.0), "1", 3)
-        assert drawn["windows"][name.lower()]["low"] == crop.min() and drawn["windows"][name.lower()]["image"] == "raw"
-        want = want + tinted(crop, crop.min(), crop.max(), tint)
+        assert drawn["windows"][name.lower()]["images_lowest"] == crop.min() and drawn["windows"][name.lower()]["image"] == "raw"
+        want = want + stretched(crop, tint)
     same(tiles[0].rgb, np.clip(want, 0, 255))
 
 
@@ -222,7 +229,16 @@ def test_each_cell_is_where_the_answer_says_at_the_scale_it_says(ctx, tiles):
     assert places == sorted(set(places)) and places[0] == (1, 1)
     small, reduced = ask(ctx, channels=GFP, sort_by=MEAN, count=1, max_px=300)
     assert max(small.shape) <= 300 and reduced["picture"]["picture_px_per_image_px"] >= 1
-    assert refused(ctx, channels=GFP, sort_by=MEAN, max_px=300).startswith("20 cells do not fit a picture of 300 pixels large enough to see.")
+    assert refused(ctx, channels=GFP, sort_by=MEAN, count=24, max_px=300).startswith("24 cells do not fit a picture of 300 pixels large enough to see.")
+
+
+def test_without_a_count_as_many_cells_as_fit_are_shown_and_the_rest_are_said(ctx):
+    _png, drawn = ask(ctx, channels=GFP, sort_by=MEAN, max_px=600)
+    n = len(drawn["cells"])
+    assert 1 < n < 24 and drawn["cells_not_shown"] == 24 - n
+    assert drawn["notes"] == [f"The Cell Browser shows 24 cells at once. {n} fit this picture. skip {n} shows the next."]
+    _png, after = ask(ctx, channels=GFP, sort_by=MEAN, max_px=600, skip=n)
+    assert after["cells"][0]["number"] == n + 1 and after["cells_not_shown"] == 24 - len(after["cells"])
 
 
 # ── what is missing ──────────────────────────────────────────────────────────
@@ -246,9 +262,9 @@ def test_a_cell_without_a_picture_is_named_and_never_drawn_black(holed, tiles):
     assert unmapped["why_no_picture"] == "The run saved no label map for A01, field 1, 48 h, so the cell has no shape to cut out."
     assert raw["shows_less"] == "gfp is the raw image, because the run saved no corrected one: the background is still in it."
     assert "shows_less" not in whole and "why_no_picture" not in whole and whole["picture"] is not None
-    column = png[:, 12:14 + whole["picture"]["x"] * 0]
-    assert not (column == 0).all(axis=-1).any(), "a place without a picture stays the paper's color"
-    _png, both = ask(holed, channels=[*GFP, {"channel": "dapi"}], cells=[DIM])
+    assert (raw["picture"]["row"], whole["picture"]["row"]) == (2, 2)
+    assert not (png[:raw["picture"]["y"] - 40] == 0).all(axis=-1).any(), "a place without a picture stays the paper's color"
+    _png, both = ask(holed, channels=[*GFP, {"channel": "dapi", "show": "corrected"}], cells=[DIM])
     assert "GFP" in both["cells"][0]["shows_less"] and both["cells"][0]["picture"] is not None
     assert refused(holed, channels=GFP, cells=[DIM]).startswith("None of these cells has a picture. ")
 
@@ -328,24 +344,24 @@ def test_planes_are_refused_of_flat_cells(ctx):
 @pytest.mark.parametrize("asked, says", [
     ({"cells": [DIM], "saved_list": "x"}, "cells and saved_list each say which cells to show. Give one."),
     ({"cells": [DIM], "wells": ["A01"]}, "cells says which cells to show, so wells would have no effect. Leave it out."),
-    ({"follow": DIM, "sort_by": MEAN, "also_left_out": True}, "follow says which cells to show, so sort_by, also_left_out would have"),
+    ({"follow": DIM, "sort_by": MEAN, "counted_only": True}, "follow says which cells to show, so sort_by, counted_only would have"),
     ({"saved_list": "x", "fovs": ["1"]}, "saved_list says which cells to show, so fovs would have no effect."),
     ({"highest_first": False}, "highest_first says how sort_by orders the cells, and there is no sort_by."),
     ({"max_px": 299}, "max_px must be from 300 to 2000, not 299."), ({"max_px": 2001}, "max_px must be from 300 to 2000, not 2001."),
     ({"count": 0}, "count must be from 1 to 100, not 0."), ({"count": 101}, "count must be from 1 to 100, not 101."),
-    ({"skip": -1}, "skip cannot be negative."), ({"skip": 20}, "There are 20 such cells, and skip passes over 20."),
+    ({"skip": -1}, "skip cannot be negative."), ({"skip": 24}, "There are 24 such cells, and skip passes over 24."),
     ({"where": [{"property": MEAN}]}, f"where names {MEAN} without a low or a high"),
     ({"where": [{"property": MEAN, "low": 9000}]}, "No measured cell fits. The ranges in where leave none."),
     ({"where": [{"property": "length", "low": 1}]}, "Unknown property of a cell 'length'."),
     ({"sort_by": "length"}, "Unknown property of a cell 'length'."), ({"values": ["length"]}, "Unknown property of a cell 'length'."),
     ({"wells": ["H12"]}, "Unknown well 'H12'."), ({"timepoints_h": [30]}, "Unknown timepoint 30"),
-    ({"fovs": ["9"]}, "Unknown field '9'."), ({"channels": []}, "Name at least one channel."),
+    ({"fovs": ["9"]}, "Unknown field '9'."),
     ({"channels": [{"channel": "cy5"}]}, "Unknown channel 'cy5'."), ({"channels": GFP + GFP}, "Name each channel once"),
-    ({"channels": [*GFP, {"channel": "dapi", "show": "raw"}]}, "Name each channel once, and show all of them corrected or all of them raw."),
+    ({"channels": [*GFP, {"channel": "dapi"}]}, "Name each channel once, and show all of them corrected or all of them raw."),
     ({"channels": [{"channel": "gfp", "colors": "mud"}]}, "Unknown color of a blend 'mud'."),
-    ({"channels": [{"channel": "gfp", "window_low": 5, "window_high": 5}]}, "The brightness window of gfp must rise"),
-    ({"channels": [{"channel": "gfp", "window_low": 5, "window_per_cell": True}]}, "The brightness window of gfp must rise, and excludes"),
-    ({"channels": [{"channel": "gfp", "window_low": 99999}]}, "The brightness window of gfp must rise, and 99999 to"),
+    ({"channels": [{"channel": "gfp", "window_low": 5, "window_high": 5}]}, "The brightness window of gfp needs a low and a higher high."),
+    ({"channels": [{"channel": "gfp", "window_low": 5}]}, "The brightness window of gfp needs a low and a higher high."),
+    ({"channels": [{"channel": "gfp", "window_high": 5}]}, "The brightness window of gfp needs a low and a higher high."),
     ({"cells": [DIM, DIM]}, "Cell 3 of A01, field 1, 24 h is named twice."),
     ({"cells": [{**DIM, "cell": 77}]}, "1 of these cells is not in the table: cell 77 of A01, field 1, 24 h."),
     ({"cells": [{**DIM, "timepoint_h": 30}]}, "Unknown timepoint 30"),
@@ -360,7 +376,7 @@ def test_a_request_moves_nothing_of_the_app_and_the_next_one_starts_afresh(ctx):
     ctx.state.selection.selected_wells = {"A01"}
     browser = ctx.runtime.cell_browser
     first = ask(ctx, channels=GFP, sort_by=MEAN, count=3)[1]
-    ask(ctx, channels=[{"channel": "gfp", "window_low": 5, "colors": "Magenta", "show": "raw"}], cells=[BORDER], also_left_out=False)
+    ask(ctx, channels=[{"channel": "gfp", "window_low": 5, "window_high": 9, "colors": "Magenta"}], cells=[BORDER])
     assert ask(ctx, channels=GFP, sort_by=MEAN, count=3)[1] == first
     assert ctx.state.image_view.get_lut("gfp") == (1.0, 2.0) and ctx.state.selection.selected_wells == {"A01"}
     assert ctx.runtime.cell_browser is browser and not ctx.state.cell_sets.sets
@@ -369,4 +385,4 @@ def test_a_request_moves_nothing_of_the_app_and_the_next_one_starts_afresh(ctx):
 def test_a_request_that_takes_too_long_is_refused_with_how_far_it_got(ctx, monkeypatch):
     monkeypatch.setattr(_image_page, "LONGEST_S", -1.0)
     assert refused(ctx, channels=GFP, sort_by=MEAN, count=3).startswith("Cutting out 3 cells takes too long for one request: 1 were cut in ")
-    assert ask(ctx, channels=GFP, sort_by=MEAN, count=1)[1]["cells_not_shown"] == 19
+    assert ask(ctx, channels=GFP, sort_by=MEAN, count=1)[1]["cells_not_shown"] == 23

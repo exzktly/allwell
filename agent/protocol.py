@@ -421,24 +421,24 @@ class FieldImage:
 
 @dataclass(frozen=True)
 class GridChannel:
-    """One channel of a grid of images, and how it is shown. ``None`` is the Image Table's own choice."""
+    """One channel of a grid of images, and how it is shown. ``None`` is what the saved Image Table has for it, or the page's own start."""
 
     channel: str
     #: The run's corrected image, the camera's own, every cell as a white shape, or only the cells that are ON.
-    show: Literal["corrected", "raw", "mask", "threshold"] = "corrected"
-    #: The brightness window of every cell of this channel. A side left out is the lowest or highest value of the whole grid.
+    show: Literal["corrected", "raw", "mask", "threshold"] | None = None
+    #: The brightness window of every image of this channel. With one side given, each image has its own value for the other.
     window_low: float | None = None
     window_high: float | None = None
-    #: Give each cell of the grid its own lowest and highest value instead, so brightness cannot be compared between them.
-    window_per_cell: bool = False
+    #: ``True`` gives each image its own lowest and highest value. ``False`` takes a saved window off, for one over all images.
+    window_per_cell: bool | None = None
     #: The color map, by the page's name.
     colors: str | None = None
-    log: bool = False
-    outlines: bool = False
+    log: bool | None = None
+    outlines: bool | None = None
     #: With ``mask`` or ``threshold``: every measured cell in a color of its own.
-    color_each_cell: bool = False
+    color_each_cell: bool | None = None
     #: A nanowell fold change's map only: the middle color is "no change".
-    centre_on_no_change: bool = False
+    centre_on_no_change: bool | None = None
 
 
 GridAxis = Literal["well", "timepoint", "field", "channel"]
@@ -448,12 +448,13 @@ GridAxis = Literal["well", "timepoint", "field", "channel"]
 class ImageGrid:
     """Many images as one picture, laid out as the Image Table lays them out.
 
-    ``rows`` and ``columns`` each take one of well, timepoint and field, and the channels inside it; left out, the grid
-    chooses. What is on neither has one value. A field left out is the first one, a timepoint left out is every one.
+    What is left out is as the page was last saved in this dataset. Without a saved page the wells and channels have to be
+    named, a timepoint left out is the last one and a field the first one, as on a page that is new. ``rows`` and
+    ``columns`` each take one of well, timepoint and field, and the channels inside it; what is on neither has one value.
     """
 
-    wells: list[str]
-    channels: list[GridChannel]
+    wells: list[str] = field(default_factory=list)
+    channels: list[GridChannel] = field(default_factory=list)
     timepoints_h: list[float] = field(default_factory=list)
     fovs: list[str] = field(default_factory=list)
     rows: list[GridAxis] = field(default_factory=list)
@@ -461,13 +462,14 @@ class ImageGrid:
     #: Fold the columns into bands of this many.
     columns_per_band: int | None = None
     #: The channels blended into one image.
-    overlay: bool = False
+    overlay: bool | None = None
     #: Each well at its place on the plate: its letter down and its number across, or turned.
     plate: Literal["upright", "turned"] | None = None
-    #: ``[left, top, right, bottom]`` in image pixels: the same part of every image.
-    crop: list[int] = field(default_factory=list)
+    #: ``[left, top, right, bottom]`` in image pixels: the same part of every image. ``[]`` takes a saved crop off.
+    crop: list[int] | None = None
     plane: int | None = None
-    projection: Literal["max", "mean"] | None = None
+    #: ``measured`` takes a saved plane off.
+    projection: Literal["measured", "max", "mean"] | None = None
     max_px: int = 1600
     settings: dict = field(default_factory=dict)
 
@@ -491,13 +493,13 @@ class CellAddress:
 
 @dataclass(frozen=True)
 class CellChannel:
-    """One channel of ``CellImages``; the fields are ``GridChannel``'s."""
+    """One channel of ``CellImages``. The Cell Browser starts on the raw image, each cell stretched on its own."""
 
     channel: str
-    show: Literal["corrected", "raw"] = "corrected"
+    show: Literal["corrected", "raw"] = "raw"
+    #: One window for every cell, both ends or neither.
     window_low: float | None = None
     window_high: float | None = None
-    window_per_cell: bool = False
     colors: str | None = None
 
 
@@ -518,21 +520,23 @@ class CellImages:
     those of a saved list; or one cell at every timepoint of its track (``follow``).
     """
 
-    channels: list[CellChannel]
+    #: Left out: every channel, as on the page.
+    channels: list[CellChannel] = field(default_factory=list)
     wells: list[str] = field(default_factory=list)
     timepoints_h: list[float] = field(default_factory=list)
     fovs: list[str] = field(default_factory=list)
     where: list[CellRange] = field(default_factory=list)
     sort_by: str | None = None
     highest_first: bool = True
-    #: Also the cells that the dataset's own gates and filters leave out.
-    also_left_out: bool = False
+    #: Only the cells that count in the dataset's results. The page shows the others too.
+    counted_only: bool = False
     cells: list[CellAddress] = field(default_factory=list)
     saved_list: str | None = None
     follow: CellAddress | None = None
     #: Properties to give of each cell, beside those it was found by.
     values: list[str] = field(default_factory=list)
-    count: int = 24
+    #: Left out: the 50 that the page shows at once, or as many of them as fit.
+    count: int | None = None
     #: How many of the cells to pass over, to see the next ones.
     skip: int = 0
     outlines: bool = True

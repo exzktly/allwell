@@ -1,7 +1,7 @@
 """``agent.image_grid``: many images as one picture, the Image Table's saved figure.
 
 The layout, the brightness and the drawing are the page's own (``_image_page``), so the picture is the one *Save figure*
-writes, fitted to a size that a client takes. The answer says of each row and column what it shows, and names every cell
+writes, fitted to a size that a client takes. What the request leaves out is as the page was saved in the dataset. The answer says of each row and column what it shows, and names every cell
 without an image and every one that shows less than was asked for: the page says those things in its status bar.
 """
 
@@ -35,8 +35,8 @@ _is_raw, _bar_refused, _partial, _nanowell_notes, _bar_plan, _pinned = lazy_name
     _COMPOSE, "is_raw_fallback", "scale_bar_refusal_clause", "partial_scan_clause", "nanowell_frame_clause", "resolve_chrome_plan",
     "pinned_z_view")
 _z_words = lazy(_COMPOSE, "cell_z_token")
-#: The width the page gives each image of a saved figure, and how tall an agent's labels are at least, in picture pixels.
-CELL_IN, LABEL_PX = 2.6, 13.0
+#: How tall a letter is at least, in pixels of the picture, to be read.
+LEGIBLE_PX = 9.0
 RAW_PLANES = f"These are the raw images. {STAGE_LOOK_ONLY_TIP}"
 RAW_VOLUME = ("These are the raw images: the Image Table shows no corrected image of a run measured as a whole volume. field_image "
               "shows the corrected image of one field's plane.")
@@ -44,10 +44,8 @@ RAW_VOLUME = ("These are the raw images: the Image Table shows no corrected imag
 
 def image_grid(ctx, params: ImageGrid) -> dict:
     """The picture *params* asks for and what it shows, or :class:`Refused`."""
-    page, names = open_page(ctx, params)
-    settings = ip.settings_of(page)
-    _readable_labels(page, params.max_px)
-    force = ip.InForce.put(settings, params.settings)
+    page, names, force = open_page(ctx, params)
+    force.put(params.settings)
     missing = Missing(page, names)
     windows = ip.set_brightness(page, ip.read_images(page, look=missing.look))
     if len(missing.no_image) == sum(all(c.values()) for row in page.cells for c in row):
@@ -60,41 +58,48 @@ def image_grid(ctx, params: ImageGrid) -> dict:
         **what_is_shown(page, names),
         "windows": windows,
         "picture": {"size_px": list(size), **scale},
+        "from_the_saved_page": from_saved(page),
         "scale_bar": bar,
         **missing.listed(),
         "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
         "settings_in_force": force.said(),
-        "notes": [*names.chosen, *notes_of(page), *_notices(ctx.state.dataset)],
+        "notes": [*notes_of(page), *_small_labels(page, figure), *_notices(ctx.state.dataset)],
     }}
 
 
-def open_page(ctx, params: ImageGrid, *, over_time: bool = False) -> tuple[ip.AskedTable, ip.Names]:
+def open_page(ctx, params: ImageGrid, *, over_time: bool = False) -> tuple[ip.AskedTable, ip.Names, ip.InForce]:
     """The page with the grid laid out on it, no image read yet. *over_time*: a movie's, whose timepoints are its frames."""
     if ctx.features.get("Image Table") is None:
         raise Refused("This build of All-Well has no Image Table, so it cannot lay images out.")
     low, high = MAX_PX_RANGE
     if not low <= params.max_px <= high:
         raise Refused(f"max_px must be from {low} to {high}, not {params.max_px}.")
-    crop = None
-    if params.crop:
-        if len(params.crop) != 4 or not (0 <= params.crop[0] < params.crop[2] and 0 <= params.crop[1] < params.crop[3]):
+    page = ip.AskedTable(ctx)
+    force = ip.InForce.of(page, movie=over_time)
+    page.put_saved()
+    if params.crop is not None:
+        if params.crop and (len(params.crop) != 4 or not (0 <= params.crop[0] < params.crop[2] and 0 <= params.crop[1] < params.crop[3])):
             raise Refused(f"crop is [left, top, right, bottom] in image pixels, each side after the one before it, not {params.crop}.")
-        left, top, right, bottom = params.crop
-        crop = (top, left, bottom, right)
-    page = ip.AskedTable(ctx, crop)
+        left, top, right, bottom = params.crop or [None] * 4
+        page.set_crop((top, left, bottom, right) if params.crop else None)
+    params = ip.over_saved(page, params, over_time)
     names = ip.names_of(page, params)
     ip.lay_out(page, params, names, over_time=over_time)
-    return page, names
+    return page, names, force
+
+
+def from_saved(page: ip.AskedTable) -> list[str] | None:
+    """What the picture has as the page was saved in the dataset, ``None`` when it was not saved."""
+    return None if not page.was_saved else list(dict.fromkeys(page.from_saved))
 
 
 # ── the picture ──────────────────────────────────────────────────────────────
-def _readable_labels(page: ip.AskedTable, max_px: int) -> None:
-    """Start the axis labels large enough to read once the figure is fitted to *max_px*: the page's own start is for a
-    figure at its full size. A setting of the request still has the last word."""
-    across, down = max(map(len, page.cells)), len(page.cells)
-    dpi = max_px / (CELL_IN * max(across, down) * 1.1)
-    px = min(48, max(page.table.label_font_pt, math.ceil(LABEL_PX * 96 / dpi)))
-    page.table.label_font_pt = page.table.group_font_pt = px
+def _small_labels(page: ip.AskedTable, fig) -> list[str]:
+    """That the names beside the images are too small to read in this picture, which is the page's figure made smaller."""
+    if page.table.label_font_pt * fig.dpi / 96 >= LEGIBLE_PX:
+        return []
+    return [f"The names beside the images are too small to read at this size. label_font_pt {math.ceil(LEGIBLE_PX * 96 / fig.dpi)} makes "
+            "them readable, and rows and columns here say what each image is."]
 
 
 def _picture(page: ip.AskedTable, max_px: int) -> tuple[bytes, tuple[int, int], Any]:
@@ -139,7 +144,7 @@ def _scale(page: ip.AskedTable, fig) -> dict:
     height, width = next(shape for row in page.cells for cell in row if (shape := _shape_of(page, cell)) is not None)
     ax.apply_aspect()
     across = ax.get_position().width * fig.get_size_inches()[0] * fig.dpi / width
-    um = page.table.pixel_size_um or None
+    um = page.um
     return {"image_px": [width, height], "picture_px_per_image_px": round(across, 4), "um_per_image_px": um,
             "um_per_picture_px": None if um is None else round(um / across, 5)}
 
@@ -257,7 +262,7 @@ def scale_bar(page: ip.AskedTable) -> dict:
 
 
 def notes_of(page: ip.AskedTable) -> list[str]:
-    said = [_partial(page).strip()]
+    said = [*page.notes, _partial(page).strip()]
     if page.on_plate and any(not all(c.values()) for row in page.cells for c in row):
         said.append("A place on the plate that reads (no image) and is null here is a well that was not asked for.")
     if _pinned(page).kind != "measured" and any(spec["render"] == "corrected" for spec in page.table.channel_opts.values()):

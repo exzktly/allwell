@@ -138,9 +138,12 @@ def _said(value: Any, prefix: str = "") -> list[str]:
             continue
         if dataclasses.is_dataclass(given):
             said += _said(given)
-        else:
-            shown = ", ".join(map(str, given)) if isinstance(given, list) else "yes" if given is True else str(given)
-            said.append(f"{prefix}{field.name.replace('_', ' ')}: {shown}")
+            continue
+        # ``other`` of a run: the Analyze form's controls, by their own names.
+        for name, one in given.items() if isinstance(given, dict) else [(field.name, given)]:
+            shown = (", ".join(map(str, one)) if isinstance(one, list) else "yes" if one is True else "no" if one is False
+                     else str(one))
+            said.append(f"{prefix}{name.removeprefix('analyze_').replace('_', ' ')}: {shown}")
     return said
 
 

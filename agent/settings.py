@@ -90,7 +90,7 @@ class Setting:
             return [token for token, _label in held]
         if spec.kind == k.TEXT:
             return spec.to_text(held) if spec.to_text is not None else str(held if held is not None else "")
-        if spec.kind == k.RANGE and self._bounds():
+        if spec.kind == k.RANGE and (held is None or self._bounds()):
             return None if held is None else list(held)
         if spec.kind == k.RANGE:
             return [float(end) for end in held] if all(map(_finite, held)) else []

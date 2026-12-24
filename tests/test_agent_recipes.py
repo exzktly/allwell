@@ -300,6 +300,23 @@ def test_what_the_person_must_say_is_asked_when_the_watch_is_set_up(tmp_path):
     assert planned["plan_id"] and planned["steps"][1]["runs_on"]["name"] == "lab"
 
 
+def test_a_watch_takes_the_forms_other_settings_and_tells_the_person_each(tmp_path):
+    """No image is there yet, so a channel, a well or a stack that a setting names is taken at its word until there is."""
+    other = {"analyze_background": "empty_well", "analyze_background_well": "H12", "analyze_channel_GFP_role": "smfish",
+             "analyze_z_step_every": "2", "analyze_shape_metrics": ["area", "solidity"], "analyze_run_check": False}
+    planned = watch(tmp_path, analyse=dataclasses.replace(DAPI, other=other))
+    assert planned["plan_id"] and planned["steps"][1]["settings"][-6:] == [
+        "background: empty_well", "background well: H12", "channel GFP role: smfish", "z step every: 2",
+        "shape metrics: area, solidity", "run check: no"]
+    for wrong, says in (({"analyze_mesh_ration": "5"}, "Unknown setting of the Analyze form"),
+                        ({"analyze_mesh_ratio": "5", "analyze_background": "none"}, "does not show it while background is 'none'"),
+                        ({"analyze_existing_output": "incremental"}, "begins where nothing is measured yet"),
+                        ({"analyze_force_wells": "A01"}, "begins where nothing is measured yet"),
+                        ({"analyze_scratch_dir": str(tmp_path / "s")}, "names a folder besides those the person is asked about")):
+        with pytest.raises(P.Refused, match=says):
+            watch(tmp_path, analyse=dataclasses.replace(DAPI, other=wrong))
+
+
 def test_a_watch_the_recipe_begins_with_says_how_to_watch(tmp_path):
     persons(tmp_path, ("watch_folder", {"folder": "S", "quiet_minutes": 9, "give_up_hours": 2, "require_change": False}), CONVERT, SUBSET)
     with pytest.raises(P.Refused, match="begins by watching a folder. Set that up with plan_watch"):

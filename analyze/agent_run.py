@@ -37,7 +37,7 @@ from agent.job_process import Failed, Job, Short, Stopped
 from agent.protocol import ListRunSettings, PlanRun, Refused, RunSettings, StartRun, need, read_params
 from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 from analyze import tracking_hook
-from analyze.agent_form import FOLDERS, settings_of
+from analyze.agent_form import FOLDERS, role_name, settings_of
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
 from analyze.agent_run_settings import GRID, SAID, Dataset, Settled, by_origin, defaults_of, settle
 from analyze.nanowell_hook import nanowell_modules
@@ -530,18 +530,29 @@ def _folders(worked: _Worked) -> dict:
 
 
 _ANOTHER = "another channel"
+#: Every well a plate can have, for images that are not there to say which they are of.
+_ANY_WELL = dict.fromkeys((f"{row}{column:02d}" for row in "ABCDEFGHIJKLMNOP" for column in range(1, 25)), 1)
+#: Settings a watch does not take, each with why.
+_NOT_FOR_A_WATCH = {
+    **dict.fromkeys(("analyze_existing_output", "analyze_force_wells"), "a watch begins where nothing is measured yet."),
+    **dict.fromkeys(FOLDERS, "it names a folder besides those the person is asked about when the watch is set up.")}
 
 
 def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict | None, list[dict]]:
     """Where a run on images nobody has yet would go, and what no image will answer: for a watch, which begins one with
     nobody there. Settings that cannot go together are refused. What the images decide is judged when they are there."""
+    for name, why in _NOT_FOR_A_WATCH.items():
+        if name in settings.other:
+            raise Refused(f"{name} cannot be set for a watch: {why} Leave it out.")
     host, where = _where(run_on)
-    channels = [settings.segmentation_channel, settings.cytoplasm_channel, *(settings.channels or []), _ANOTHER]
+    roles = [m[1] for m in map(re.compile(role_name("(.+)")).fullmatch, settings.other) if m]
+    stacks = settings.z_handling is not None or any(name.startswith("analyze_z_") for name in settings.other)
+    channels = [settings.segmentation_channel, settings.cytoplasm_channel, *(settings.channels or []), *roles, _ANOTHER]
     stands_for = Dataset(
         schema=DEFAULT_SCHEMA, separator=DEFAULT_SEP, channels=list(dict.fromkeys(filter(None, channels))),
-        wells=dict.fromkeys(settings.wells or ["A01"], 1), timepoints=["0h"], z_planes=1 if settings.z_handling is None else 2,
+        wells=_ANY_WELL, timepoints=["0h"], z_planes=2 if stacks else 1,
         pixel_size_um=1.0, tiles_need_describing=any(getattr(settings, name) is not None for name in GRID), waiting=True)
-    asked = settle(settings, stands_for, "", remote=host.name if host else None).questions
+    asked = settle(settings, stands_for, "the images to come", remote=host.name if host else None).questions
     for q in asked:
         if q["settings"] == ["segmentation_channel"]:       # its reason is about the names of channels that are not there
             q |= {"question": f"{q['question'].partition('?')[0]}? There is no image yet to read it from.", "options": []}

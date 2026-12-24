@@ -298,6 +298,9 @@ def test_a_range_is_a_first_and_a_last_within_what_the_page_says():
     store = Store()
     told = settings(store, (1, 5)).every()["planes"].described(None)
     assert (told["value"], told["minimum"], told["maximum"]) == (None, 1, 5)
+    # Nothing is counted there, and nothing is set: no value and no limits, and not the empty range that means automatic.
+    unset = settings(store, None).every()["planes"].described(None)
+    assert unset["value"] is None and not {"minimum", "maximum"} & set(unset)
     settings(store, (1, 5)).apply({"planes": [2.0, 4]})
     assert store.held == (2, 4) and settings(store, (1, 5)).every()["planes"].described(None)["value"] == [2, 4]
     for wrong, says in (([4, 2], "between 1 and 5"), ([0, 3], "between 1 and 5"), ([2, 6], "between 1 and 5"),

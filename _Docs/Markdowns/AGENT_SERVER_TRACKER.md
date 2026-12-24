@@ -76,7 +76,7 @@ as its code. Section 4 specifies each row under the same id.
 | AG45 | What AG25 met: a Line Graphs panel's hidden legend that comes back at the next draw; Distribution bins without an upper limit (1e9 took 12.7 GB); a saved view that drops the Heat Map's aggregation and layout and the error-bar kind outside Bar Plots; controls that do nothing (fold-change Order on Line Graphs and Response Curves, Controls: hide on Response Curves, the Replicate set and Well orders on Bar Plots); Scatter figures that print filename hours unmarked; and `test_agent_settings_app.py`, 36 minutes on one worker, split so that it fits a batch of the slow lane | AG25 | done | `tests/test_a_line_key_stays_as_the_click_left_it.py`; `test_a_saved_view_brings_back_the_heat_map_it_showed.py`; `test_fold_change_order_and_hidden_controls_reach_every_plot.py`; `test_the_order_list_of_the_bar_plots_orders_the_bars.py`; `test_scatter_figures_print_the_corrected_hour.py`; `test_distribution_controls_are_specs.py` (Bins ends at 5,000); `test_agent_settings_of_<plot>_app.py`, one file a plot, with `test_agent_settings_cover_the_app.py` holding that each plot has one |
 | AG46 | The image pages for an agent: Image Table (pictures and movies), Cell Browser, Cell Inspector, Saved Cells, and how Segmentation shows an image | AG25, AG38 | todo | ruling R13 |
 | AG47 | The Multivariate and Spatial pages for an agent | AG25 | todo | ruling R13 |
-| AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | doing | ruling R13 |
+| AG48 | The Tracking page for an agent: its plots, table and film; correcting tracks by hand only if it can be undone | AG25 | doing | rulings R13 and R17; see *AG48* below |
 | AG49 | The smFISH page and the 3-D view for an agent | AG25 | todo | ruling R13 |
 | AG50 | Batch Export for an agent: many figures at once, to files, Saved Plots or a deck | AG25, AG27 | todo | ruling R13 |
 | AG56 | The Playground for an agent: trying segmentation settings on one field before a run | AG25, AG28 | todo | rulings R13 and R16 |
@@ -424,6 +424,26 @@ agent's client do not have to be open.
   without tracking in silence, and an agent has no setting for that.
 - Deleting a sample, and the page's check of a run against the answer key, are not offered. No recipe or watch holds a sample or
   a run with a sample's settings.
+
+#### AG48: the Tracking page
+
+**What the page offers.** Five views of the selected wells: Traces (a measurement along each track, with means of wells and
+of groups), Lineage (one family tree), Divisions (cell-cycle length, the share of starting cells that divided, divisions
+over time), Motility (speed, straightness, displacement, paths) and Table (one row a track). Beside them the film of one
+track, its export as pictures or a file where the page has one, and the editors that correct tracks. The page's own
+settings are not kept with the dataset: they start at All-Well's defaults on each load. What is kept and reaches its
+figures are the groups, Group by, the cell gates, the quality filters and the Appearance settings of its figure.
+
+**The order it is built in.**
+
+1. `draw_tracks`: one request for a view, with its groups, measurement and settings; the figure, the numbers drawn, what was
+   left out and why. `describe_dataset` says which wells are tracked, or that none is and what would make tracks.
+2. The table of tracks, and one track over time.
+3. A frame of the film with its track drawn.
+4. Corrections, only if what is saved can be shown before and after and put back exactly.
+
+**Ruling R17** (an agent's figure never differs from what the app shows) binds each: with nothing else asked for, the answer
+is what the Tracking page draws for that dataset.
 
 ## 5. How the rows are built
 

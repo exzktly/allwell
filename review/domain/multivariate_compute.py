@@ -59,8 +59,11 @@ def standardize(X: np.ndarray) -> np.ndarray:
         raise ValueError("standardize expects a 2-D (n_cells x n_features) array")
     mean = np.nanmean(X, axis=0)
     std = np.nanstd(X, axis=0)
-    std = np.where(np.isfinite(std) & (std > 0), std, 1.0)
-    out = (X - mean) / std
+    # Asked of the values: the mean of a repeated 0.9 is not exactly 0.9, so its spread computes as 1e-16 and not as zero, and
+    # dividing by it made a column that never varies count as much as one that does.
+    constant = _constant_columns(X)
+    std = np.where(np.isfinite(std) & (std > 0) & ~constant, std, 1.0)
+    out = np.where(constant, 0.0, (X - mean) / std)
     return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
 
 
@@ -80,8 +83,15 @@ def correlation_matrix(X: np.ndarray) -> np.ndarray:
     if X.shape[0] < 2:
         raise ValueError("correlation_matrix needs at least two cells")
     with np.errstate(invalid="ignore", divide="ignore"):
-        corr = np.corrcoef(X, rowvar=False)
-    return np.atleast_2d(corr)
+        corr = np.atleast_2d(np.corrcoef(X, rowvar=False))
+    constant = _constant_columns(X)
+    corr[constant, :] = corr[:, constant] = np.nan
+    return corr
+
+
+def _constant_columns(X: np.ndarray) -> np.ndarray:
+    """Which columns of *X* are one value in every cell that has one."""
+    return np.nanmax(X, axis=0, initial=-np.inf) <= np.nanmin(X, axis=0, initial=np.inf)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

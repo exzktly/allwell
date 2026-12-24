@@ -24,6 +24,19 @@ def test_standardize_zero_mean_unit_variance():
     assert np.allclose(Xs.std(axis=0), 1.0, atol=1e-6)
 
 
+def test_a_column_that_never_varies_has_no_say_whatever_its_value():
+    """The mean of a repeated 0.9 is off by a rounding error, so the column's spread computes as 1e-16 and not as zero."""
+    rng = np.random.default_rng(3)
+    X = np.column_stack([rng.normal(size=111), rng.normal(size=111), np.full(111, 0.9)])
+    assert X[:, 2].std() > 0
+    assert (mvc.standardize(X)[:, 2] == 0.0).all()
+    with_it, without = mvc.pca_svd(X), mvc.pca_svd(X[:, :2])
+    assert with_it.explained_variance_ratio == pytest.approx(without.explained_variance_ratio)
+    assert with_it.components[:, 2] == pytest.approx([0.0, 0.0], abs=1e-15)
+    corr = mvc.correlation_matrix(X)
+    assert np.isnan(corr[2]).all() and np.isnan(corr[:, 2]).all() and corr[0, 1] == pytest.approx(np.corrcoef(X[:, 0], X[:, 1])[0, 1])
+
+
 def test_standardize_constant_column_is_centered_not_nan():
     X = np.column_stack([np.full(10, 7.0), np.arange(10.0)])
     Xs = mvc.standardize(X)

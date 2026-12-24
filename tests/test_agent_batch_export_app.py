@@ -540,7 +540,8 @@ def test_the_answer_says_which_hour_each_figure_prints(gated, tmp_path, monkeypa
     assert said["figures_print"] == {BAR: "corrected_h", CELLS: "corrected_h", POINTS: "corrected_h"}
     assert said["tables_and_file_names_have"] == "timepoint_h" and "t24" in one["runs"][0]["files"]["zeta"][0]
     assert several["figures_made"] == len(written) == 4
-    assert all("98 h" in text or "194 h" in text for text in written.values()), written
+    assert all("× 4 + 2" in text for text in written.values()), written
+    assert "98 h" in written["scatter_aggregate_alpha_all_tps.png"]
     assert not any("24 h" in text or "48 h" in text for text in written.values()), written
     # A figure of several timepoints has no point where there was no cell to count, and does not say so.
     cells, points = several["runs"]

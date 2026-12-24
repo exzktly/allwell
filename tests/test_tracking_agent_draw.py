@@ -407,6 +407,31 @@ def test_a_view_that_needs_more_height_than_the_card_gets_it(ctx):
     assert heights[0] < 700 and heights[1] > 900, "Motility's paths are a second row of panels, not squeezed into one card"
 
 
+def test_a_sample_of_the_paths_is_said_to_be_one(ctx):
+    control = of(draw(ctx)["groups"], group="Control")
+    assert (control["paths_drawn"], control["paths_kept"]) == (60, 88)
+
+
+def test_a_time_correction_the_page_does_not_apply_is_said(ctx, monkeypatch):
+    words = "The time correction set on this dataset's plots is not applied on the Tracking page: its times are the recorded ones."
+    assert words not in draw(ctx)["warnings"]
+    monkeypatch.setattr(ctx.state.plot, "time_scale", 2.0)
+    assert words in draw(ctx)["warnings"]
+
+
+def test_a_track_followed_on_the_page_is_followed_only_where_its_well_is_drawn(ctx):
+    from agent.protocol import Group
+    from review.features.tracking import _agent_page
+
+    ctx.state.feature_slice("tracking").focus = ("B01", 2)
+    kept = {}
+    for well, focus in (("B01", ("B01", 2)), ("A01", None)):
+        with _agent_page.page_of(ctx, "motility", groups=[Group(well, [well])]) as page:
+            page.collect(kept)
+            assert page.st.focus == focus
+    assert ctx.state.feature_slice("tracking").focus == ("B01", 2)
+
+
 def test_what_makes_the_figure_less_than_it_looks_is_said(ctx, monkeypatch):
     from dataclasses import replace
 

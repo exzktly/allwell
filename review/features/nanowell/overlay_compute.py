@@ -9,8 +9,9 @@ module, through the registry service ``segmentation.nanowell_overlay``, for what
 cell as a point, and each nanowell the tile owns as a circle in its state's colour. Points look like points; nothing
 here pretends to be a segmentation.
 
-A tile's pixel is its well-frame position less the tile's placement in the grid record, over the pixel size (the
-same rule the page's crops use, ``image_compute``). Qt-free.
+A position is placed in the tile's pixel *indices*, pixel ``i`` being drawn about ``i``: its well-frame position less the
+tile's placement in the grid record, over the pixel size, less a half (the rule the page's crops use,
+``image_compute._cells_in``, and the run's cell table, whose positions are of pixel middles). Qt-free.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_
 
 @dataclass
 class NanowellOverlay:
-    #: ``(column, row)`` pixel positions of the counted cells in the tile (N × 2).
+    #: ``(column, row)`` pixel indices, as fractions, of the counted cells in the tile (N × 2).
     points: np.ndarray
     #: ``(column, row, radius_px, state)`` of each nanowell the tile owns at the timepoint.
     rims: list = field(default_factory=list)
@@ -90,7 +91,7 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
         placed = mine[["well_x_um", "well_y_um"]].dropna()
         xy = placed.to_numpy(float)
         ids = list(mine.loc[placed.index, "nucleus_id"]) if "nucleus_id" in mine.columns else None
-        points = np.column_stack([(xy[:, 0] - left) / um, (xy[:, 1] - top) / um]) if len(xy) else points
+        points = np.column_stack([(xy[:, 0] - left) / um - 0.5, (xy[:, 1] - top) / um - 0.5]) if len(xy) else points
     sites = data.sites
     rims, addresses = [], []
     if len(sites):
@@ -98,7 +99,7 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
         for _, row in owned.iterrows():
             if row.get("well_x_um") is None or row.get("radius_um") is None:
                 continue
-            rims.append(((float(row["well_x_um"]) - left) / um, (float(row["well_y_um"]) - top) / um,
+            rims.append(((float(row["well_x_um"]) - left) / um - 0.5, (float(row["well_y_um"]) - top) / um - 0.5,
                          float(row["radius_um"]) / um, str(row.get("state") or "")))
             q, r = row.get("nw_q"), row.get("nw_r")
             addresses.append(None if q is None or r is None or q != q or r != r else (int(q), int(r)))      # NaN: unaddressed

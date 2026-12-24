@@ -80,11 +80,62 @@ def test_the_overlay_puts_each_cell_where_the_grid_record_places_its_tile(seg_ct
     from tests.fixtures.nanowell_dataset import COUNTS, PX_UM, SITES
 
     overlay = nanowell_overlay(seg_ctx, "A01", "F0", "0")
-    # Tile F0 sits at the well frame's origin, so a cell at (100 + 20q, 100 + 20r) µm is at that over 4.3 µm/px.
-    want = sorted(((100.0 + 20.0 * q) / PX_UM, (100.0 + 20.0 * r) / PX_UM)
+    # Tile F0 sits at the well frame's origin and a pixel's middle is half a pixel past its index, so a cell at
+    # (100 + 20q, 100 + 20r) µm has that over 4.3 µm/px, less a half, as its index.
+    want = sorted(((100.0 + 20.0 * q) / PX_UM - 0.5, (100.0 + 20.0 * r) / PX_UM - 0.5)
                   for (q, r), n in zip(SITES, COUNTS["A01"]["0h"]) for _ in range(n))
     assert np.allclose(sorted(map(tuple, overlay.points)), want)
     assert len(overlay.rims) == len(SITES)
+
+
+def test_a_cell_and_a_rim_are_on_the_pixels_they_were_measured_on_as_in_the_nanowells_crops(qtbot, tmp_path):
+    """The run's own rule places one-pixel cells (``nanowell_measure.cell_table``); Segmentation's overlay, the pixels it
+    paints and the Nanowells page's crop must all give those pixels back. Wrong implementation: micrometers over the pixel
+    size, which is an edge-based position half a pixel right of and below the index."""
+    from types import SimpleNamespace
+
+    from pipeline.nanowell_measure import cell_table
+    from review.features.nanowell import image_compute as ic
+    from review.features.nanowell.collect import load_nanowell_data
+    from review.features.nanowell.overlay_compute import nanowell_overlay
+    from review.features.nanowell.series_compute import site_metrics
+    from tests.fixtures import nanowell_address_dataset as painted
+    from tests.test_agent_field_image import opened
+
+    root = painted.build(tmp_path)
+    ctx, site = opened(qtbot, root), painted.INSIDE
+    pixels = painted.cell_pixels(site, "F0", site.cells[0])
+    labels = np.zeros(painted.SHAPE, dtype=np.int32)
+    for k, (column, row) in enumerate(pixels):
+        labels[row, column] = k + 1
+    counts = {0: SimpleNamespace(labels=[k + 1 for k in range(len(pixels))])}
+    run = cell_table(labels, painted.PX_UM, None, counts, {0: (0, 0)})
+    overlay = nanowell_overlay(ctx, "A01", "F0", "0h")
+    mine = overlay.points[:len(pixels)]
+    # The fixture's table is what the run writes for these pixels, so the positions below are the run's own.
+    np.testing.assert_allclose((mine + 0.5) * painted.PX_UM, np.column_stack([run["x_um"], run["y_um"]]))
+    np.testing.assert_allclose(mine, pixels)
+    q0 = next(k for k, a in enumerate(overlay.addresses) if a == (site.q, site.r))
+    ys, xs = np.nonzero((painted.tile_image("PHASE", "A01", "F0", "0h") >= painted.level("PHASE", "A01", "F0", "0h", site))
+                        & (np.hypot(np.arange(painted.SHAPE[1])[None, :] - 30, np.arange(painted.SHAPE[0])[:, None] - 30) < 12))
+    np.testing.assert_allclose(overlay.rims[q0][:2], (xs.mean(), ys.mean()))           # the middle of the painted disk
+
+    # The Nanowells page's crop of the same nanowell, put back on the tile.
+    data = load_nanowell_data(root / "out")
+    crop = ic.site_crops(data, site_metrics(data, "earliest"), ("A01", site.q, site.r))["0h"]
+    corner = np.array([18, 18])                                      # tests/test_agent_nanowell_image.CUT
+    np.testing.assert_allclose(sorted(map(tuple, crop.cells + corner)), sorted(pixels))
+    np.testing.assert_allclose(np.array(crop.rim[:2]) + corner, overlay.rims[q0][:2])
+
+    # What is painted: a dot of three pixels a side about the cell, on its own pixel and no other.
+    from matplotlib.colors import to_rgb
+
+    from ui import theme
+    alone = SimpleNamespace(rims=[], points=np.array(mine[:1]))
+    dot = np.array([round(255 * c) for c in to_rgb(theme.Colors.accent)])
+    hit = np.argwhere((rr.paint_nanowell_overlay(np.zeros((*painted.SHAPE, 3), np.uint8), alone) == dot).all(axis=-1))
+    np.testing.assert_array_equal(hit.mean(axis=0)[::-1], pixels[0])
+    assert len(hit) == 9
 
 
 def test_without_the_nanowells_feature_it_says_the_overlays_are_not_in_this_build(seg_ctx, monkeypatch):

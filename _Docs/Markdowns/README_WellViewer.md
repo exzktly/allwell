@@ -13685,6 +13685,17 @@ work the numbers out itself: it asks the All-Well installed on your computer, wh
 figures its window would show. The part that connects the two is a small program called an *MCP server*. MCP is the
 standard way of giving an assistant such as Claude a tool on your computer.
 
+| Read this | For |
+|---|---|
+| [Connecting Claude](#connecting-claude) | setting it up, once |
+| [From CZI files to a report](#from-czi-files-to-a-report) | a whole experiment in one conversation |
+| [What you can ask for](#what-you-can-ask-for) | plots, tests, images, settings, saving |
+| [What needs your approval](#what-needs-your-approval) | the forms, and what is never done to your raw images |
+| [What Claude cannot do](#what-claude-cannot-do) | what stays in All-Well's own window |
+| [If it does not connect](#if-it-does-not-connect) | messages and what to do |
+
+### Connecting Claude
+
 **Before you start**
 
 - Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app. If you run All-Well from
@@ -13752,6 +13763,31 @@ file that Claude Desktop does not read. The command writes to every place it may
 - The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or uv
   fetches one. If there is neither, the command says so.
 - Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
+
+### From CZI files to a report
+
+Tell Claude at the start what it cannot know, in your own words. For example:
+
+> *Convert the CZI files in D:\Microscopy\run 12. It is a nanowell plate with 50 µm wells. Find the cells on phase, and measure DAPI, GFP
+> and Cy5. Analyse it on my cluster connection. The treatments are in D:\Microscopy\run 12 map.xlsx, and DMSO is the control.
+> Then run the exceedance test on GFP, draw beeswarms of the treatments, save both, and make a PDF.*
+
+1. **Convert.** Claude reads the files and says which wells, timepoints and channels it found. You approve a form, and the conversion
+   starts.
+2. **Analyse.** The analysis can be planned at once, to start when the conversion ends. Its form says where each setting came from
+   and where it runs. If your cluster asks for a password or a code, sign in to it from All-Well first: Claude never handles them.
+3. **Wait.** Conversion and analysis go on without Claude. Come back and ask *"how are my jobs going?"*.
+4. **Check.** Claude opens the dataset and says whether every field was measured, and why any well failed.
+5. **Group.** The plate map is an Excel, tab-delimited or comma-delimited file: a plate-shaped grid, or a list with one row per well.
+   Claude shows what it understood, and lists what it could not read, before it saves groups. An empty cell means *not stated*, never zero.
+6. **Test and draw.** The exceedance test (*Rare responders*) needs about **4 control and 3 treated wells** to decide for one
+   treatment. With fewer it answers *cannot be decided with these wells*, whatever the p-value. Claude can tell you this from the
+   plate map, before the analysis.
+7. **Report.** The figures go to the dataset's [Saved Plots](#saved-plots), and the PDF holds each with its title and settings.
+
+If the analysis cannot find the central square of some arrays, somebody has to mark it by eye in All-Well.
+
+### What you can ask for
 
 **Claude's figures and tests are the app's own.** When you ask for a plot and say nothing else, you get what that page shows when you open
 the dataset: your groups in your order, the channel and Property, the view you saved, your gates and cutoffs, and All-Well's starting
@@ -13846,6 +13882,20 @@ downloaded first, as the Playground does. Nothing is written in your dataset.
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.
 
+**Many features at once, places and tracks.** *"Do the treatments separate in a PCA of the shape features?"* draws the
+[Multivariate](#multivariate-analysis) page's views, and *"are the cells of the drug wells clustered?"* the [Spatial](#spatial-analysis) page's. For a dataset
+whose cells were tracked, *"how fast do the cells move in each group?"* draws the [Tracking](#the-tracking-page) page's traces, lineage,
+divisions and motility, and Claude can list the tracks. These answers give the numbers of each well as well as the picture, and
+test nothing: for a p-value, ask for a comparison of groups.
+
+**Ask what counts as a replicate.** Claude has to say whether wells or fields are the replicates of a test. Fields of one well are not
+independent, so p-values from them look stronger than the experiment supports. Check the *n* beside every p-value.
+
+**Groups and saved plots.** Claude can add, change, rename and remove your groups and sample variables, and can put them back as they
+were. It can save a figure to Saved Plots, and remove only those it saved itself, which cannot be undone.
+
+### What needs your approval
+
 **Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
 be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
@@ -13873,11 +13923,36 @@ recipe goes on waiting, also when you close Claude or restart the computer. Ask 
 you, and tell it to give the recipe up if you do not want the rest. A recipe you run yourself on the Job Queue page does not stop:
 there, a step in place runs when its turn comes.
 
+**What needs no form:** opening, checking, drawing and testing; saving groups, gates, cutoffs, nanowell settings, saved cells and plots;
+releasing a node; and stopping a job. Claude may still ask you first, and the program you talk to it in may ask
+before each tool: that is a setting of that program, and allowing a tool there does not skip All-Well's forms.
+
+**What waits for files.** Claude can set up a wait for a microscope to finish, then convert and analyse what it wrote. You approve it once,
+when it is set up. It works once, and the computer has to stay on and awake. Whatever was not on the form stops it.
+
 **No images of your own yet?** Ask Claude for one of the sample datasets of *Datasets ▸ Sample Data*. It lists them with their
 terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which
 keeps its own copies. Claude can then analyse it with the settings that page suggests.
 
-**If it does not connect.** The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
+### What Claude cannot do
+
+- Add, change or delete a remote connection, test one, install All-Well on a host, or handle a password or key.
+- Suspend and resume a run, or clean up what All-Well keeps on a host. It can stop a run; planning the same run again keeps the
+  wells that were finished.
+- Correct tracks by hand, or delete loose images after zipping them.
+- Use the smFISH, 3-D view, QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
+  on the Ratios page.
+- Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see
+  a window that is open on another computer.
+- Open a folder you did not allow.
+
+Claude chooses which of these tools to use and puts the answers into words, and it can choose or say something wrong. The figures, counts and
+p-values are All-Well's: when a result matters, open the dataset in All-Well and look at the same page. The AI model can also decline a
+question under its own safety rules, as it did once in our tests with one about an IC50. All-Well has no part in that.
+
+### If it does not connect
+
+The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
 `mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of
 the line from `uv` on by itself, and it prints the reason.
 

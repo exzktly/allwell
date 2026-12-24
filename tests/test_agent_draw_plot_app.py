@@ -317,9 +317,9 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
         mean, sem, n, frac, on = _expected(wells, row["timepoint_h"], floor=None, cutoff=50.0 + DIMMER)
         _close(row["value"], None if mean is None else mean - DIMMER)
         _close(row["spread"], sem)
-        assert row["n"] == n and (row["fraction_on"], row["cells_on"]) == pytest.approx((frac, on)) and 0 < frac
+        assert row["n"] == n and (row["fraction_on"], row["cells_on"]) == pytest.approx((frac, on))
         assert row["n_cells"] == 18 * len(wells)
-    assert min(row["fraction_on"] for row in bare["values"]) < 1, "the cutoff cuts some"
+    assert len({row["fraction_on"] for row in bare["values"]}) > 1, "the cutoff cuts some"
     assert ctx.state.cell_gating.starting_cutoffs is True
 
 

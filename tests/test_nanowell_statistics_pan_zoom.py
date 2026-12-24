@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from tests.test_nanowell_rare_responders_page import _choose, _open, page  # noqa: E402,F401
+from tests._rare_once import rare_analysed_once  # noqa: E402,F401  (autouse: one analysis per distinct input)
 
 
 def _card_toolbar(page):  # noqa: F811

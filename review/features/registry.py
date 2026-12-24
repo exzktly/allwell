@@ -1675,7 +1675,12 @@ def _features() -> list[FeatureDescriptor]:
                           on_activate=_activate_playground,
                           on_selection_changed=_sel_playground,
                           on_dataset_loaded=_loaded_playground,
-                          single_well_selection=True),
+                          single_well_selection=True,
+                          services={
+                              "agent.try_segmentation": lambda: _import_attr(
+                                  "review.features.image_browser.playground._agent_try", "try_segmentation"),
+                              "agent.playground_settings": lambda: _import_attr(
+                                  "review.features.image_browser.playground._agent_try", "playground_settings")}),
 
         # ── Home sub-leaves ───────────────────────────────────────────────
         # Home enumerates its tabs from these, in this order, so a profile

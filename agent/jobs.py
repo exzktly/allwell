@@ -64,6 +64,8 @@ STOP_WAIT_S = 20.0
 LOG_LINES = 20
 #: Ended jobs kept; the oldest go when another starts.
 KEEP = 50
+#: The same of brief ones (:func:`start`), counted on their own: many small questions must not push a run off the record.
+KEEP_BRIEF = 5
 _POLL_S = 0.05
 #: The end of a log is read, not all of it.
 _LOG_TAIL_BYTES = 16_384
@@ -122,7 +124,7 @@ def refuse_if_started(job_id: str) -> None:
 
 def start(kind: str, instructions: dict, *, title: str, writes: Path | None, if_it_stops: str, reads: Iterable[Path] = (),
           lane: str = LOCAL, after: Iterable[str] = (), makes: dict | None = None, app_job: dict | None = None,
-          job_id: str | None = None) -> dict:
+          job_id: str | None = None, brief: bool = False) -> dict:
     """Begin a job and answer its :func:`status`, once its process works or has said what it waits for.
 
     *writes* is the folder it changes, or ``None`` for one that only looks: one job at a time may write in a folder, above
@@ -130,6 +132,7 @@ def start(kind: str, instructions: dict, *, title: str, writes: Path | None, if_
     so they and it may name one folder. *if_it_stops* is what the caller can do about one that ends early, said in its status when it has. *makes* is
     the dataset the work will leave, for one planned to follow it (``agent/links.py``), and *app_job* the same work as the
     app's own Job Queue would write it down, for a recipe. An id given as *job_id* starts at most one job, ever.
+    *brief* is for one whose end nobody looks up later, so that few of them are kept.
     """
     _forget_old()
     after = list(after)
@@ -144,7 +147,7 @@ def start(kind: str, instructions: dict, *, title: str, writes: Path | None, if_
         "kind": kind, "title": title, "writes": str(writes) if writes else None, "reads": [str(p) for p in reads],
         "lane": lane, "after": after,
         "if_it_stops": if_it_stops, "created": time.time(), "started_at": now(), "instructions": instructions,
-        "makes": makes, "app_job": app_job})
+        "makes": makes, "app_job": app_job, "brief": brief})
     # Looked for after this one is on record, not before: of two workers starting at once, each then sees the other.
     other = _writing_near(writes, besides={job_id, *ancestors(job_id)}) if writes else None
     if other:
@@ -225,7 +228,8 @@ def _forget_old() -> None:
     # One that waits still has to read how these ended, and so has a recipe that waits for the person.
     followed = set().union(*map(ancestors, live)) | recipe_runs.kept_jobs()
     ended = [job_id for job_id in known if job_id not in live | followed]
-    for job_id in ended[KEEP:]:
+    brief = [job_id for job_id in ended if (read(jobs_dir() / job_id / "job.json") or {}).get("brief")]
+    for job_id in [*[j for j in ended if j not in brief][KEEP:], *brief[KEEP_BRIEF:]]:
         with swallow("forgetting an old job"):       # another worker may be at it too
             safe_rmtree(jobs_dir() / job_id, inside=jobs_dir())
 

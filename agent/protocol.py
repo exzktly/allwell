@@ -53,7 +53,7 @@ BatchPage = Literal["Batch Export: Bar Plots", "Batch Export: Line Graphs", "Bat
                     "Batch Export: Segmentation (side views)"]
 #: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, the Nanowells or
 #: Tracking page, or one of Batch Export's figures.
-SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind, TrackingKind, BatchPage]
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", "Playground", NanowellKind, TrackingKind, BatchPage]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -452,6 +452,27 @@ class FieldImage:
     #: One plane of a Z stack, by the number the app shows (from 1), or a projection. Neither is the image as measured.
     plane: int | None = None
     projection: Literal["max", "mean"] | None = None
+
+
+@dataclass(frozen=True)
+class TrySegmentation:
+    """The Playground page's *Segment*, on one frame. Whatever is ``None`` is as the page has it when it is opened."""
+
+    well: str | None = None
+    fov: str | None = None
+    timepoint_h: float | None = None
+    channel: str | None = None
+    #: One image file in place of a frame of the dataset; no dataset need be open. The page's *Open image…*.
+    image: str | None = None
+    #: How cells are found, by a run's own name. The page has one method; a run's others are refused by name.
+    method: str = "stardist_nuclei"
+    #: ``{name: value}`` for the page's other controls, by the names ``list_settings`` gives.
+    settings: dict = field(default_factory=dict)
+    max_px: int = 800
+    #: The person has been told that StarDist's model will be fetched.
+    download_model: bool = False
+    #: The job an earlier answer to this same request named.
+    job_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1064,6 +1085,7 @@ METHODS: dict[str, type] = {
     "compare_groups": CompareGroups,
     "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
+    "try_segmentation": TrySegmentation,
     "draw_nanowells": DrawNanowells,
     "draw_tracks": DrawTracks,
     "list_tracks": ListTracks,
@@ -1115,7 +1137,8 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
-                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
+                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "try_segmentation",
+                                    "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

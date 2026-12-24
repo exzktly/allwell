@@ -101,11 +101,6 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "label_font_pt label_font_px label_img_corner label_mode pad_inches pixel_size_um row_group_gap "
         "scale_bar_cells scale_bar_color scale_bar_img_corner scale_bar_label scale_bar_show "
         "scale_bar_thickness_px scale_bar_um show_titles title_fontsize transparent_bg"),
-    "review.features.image_browser.playground.controls": (
-        "tries segmentation on one image; a run's own settings are AG28's.",
-        "background bgwell binary channel colors fft_small flatfield fov lut_max lut_min mesh_ratio "
-        "mesh_sigma overlay qc_max qc_min radius seg_live seg_nms seg_prob side_mode side_views stage "
-        "threshold timepoint"),
     "review.features.multivariate.controls": (
         "the Multivariate page, which no request draws.",
         "cluster_count cluster_method color_by corr_view dimred_method facet_agg facet_col facet_row "

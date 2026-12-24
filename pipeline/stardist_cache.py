@@ -197,6 +197,14 @@ def _stardist_cache_models_dir() -> Path:
     return models
 
 
+def pretrained_weights(name: str = "2D_versatile_fluo") -> list[Path]:
+    """The weight files of the pretrained model *name* on this computer, in the folders ``from_pretrained`` downloads into:
+    empty when loading it would have to fetch it first."""
+    roots = [os.environ.get("KERAS_HOME") or "", os.path.join(os.path.expanduser("~"), ".keras")]
+    folders = {Path(root) / "models" / "StarDist2D" / name for root in roots if root}
+    return sorted(p for folder in folders for p in folder.rglob("weights*.h5"))
+
+
 @contextlib.contextmanager
 def _stardist_download_lock(timeout: float | None = None):
     """Cross-process advisory lock serialising the StarDist model download/purge.

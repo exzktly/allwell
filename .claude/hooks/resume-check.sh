@@ -29,6 +29,6 @@ cat <<EOF
 [resume-check]   2. subscribe_pr_activity again (idempotent; it says if another session holds the PR).
 [resume-check]   3. pull_request_read get_check_runs: act on any failed job, whether or not an event arrived.
 [resume-check]   4. pull_request_read get and read mergeable_state; confirm with: git fetch origin main && git merge-tree --write-tree HEAD origin/main
-[resume-check]   5. Make sure a send_later check-in is armed for the PR (CLAUDE.md section 6).
+[resume-check]   5. While the CI of a PR is still running, make sure a send_later check-in is armed (CLAUDE.md section 6).
 EOF
 exit 0

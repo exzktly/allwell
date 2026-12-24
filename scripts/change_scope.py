@@ -32,6 +32,7 @@ push to ``main``, which is where such a miss is caught, as for the gated lanes.
 
     python scripts/change_scope.py [--base REF]   # prints the scope; the reason goes to stderr
     python scripts/change_scope.py --harness-warning   # exit 4, warning on stderr, when harness meets feature code
+    python scripts/change_scope.py --harness-gate      # the same, as a check: exit 0 when ALLWELL_HARNESS_WITH_FEATURE is set
     python scripts/change_scope.py --docs-tests   # prints the docs lane, one test file per line
 
 ``--base`` defaults to ``$ALLWELL_SCOPE_BASE``, else ``origin/main``. The
@@ -245,13 +246,29 @@ def harness_warning(mix: tuple[list[str], list[str]]) -> str:
             "in its own pull request.")
 
 
+def harness_gate(mix: tuple[list[str], list[str]] | None, allowed: bool) -> tuple[int, str]:
+    """``(exit status, message)`` of the check CI and ``scripts/preflight.sh`` run on *mix* (:func:`harness_mix`)."""
+    if mix is None:
+        return 0, "harness and feature code are not mixed"
+    if allowed:
+        return 0, f"{harness_warning(mix)} Allowed: ALLWELL_HARNESS_WITH_FEATURE is set."
+    return MIXED, (f"{harness_warning(mix)} To keep them together, set ALLWELL_HARNESS_WITH_FEATURE=1 for "
+                   "scripts/preflight.sh, and give the pull request the harness-with-feature label for CI.")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default=os.environ.get("ALLWELL_SCOPE_BASE") or "origin/main")
     parser.add_argument("--docs-tests", action="store_true", help="print the docs lane and exit")
     parser.add_argument("--harness-warning", action="store_true",
                         help="warn on stderr, exit 4, when the branch changes harness and feature code")
+    parser.add_argument("--harness-gate", action="store_true",
+                        help="exit 4 when the branch mixes them and ALLWELL_HARNESS_WITH_FEATURE is not set")
     args = parser.parse_args(argv)
+    if args.harness_gate:
+        status, message = harness_gate(harness_mix(args.base), bool(os.environ.get("ALLWELL_HARNESS_WITH_FEATURE")))
+        print(message, file=sys.stderr)
+        return status
     if args.harness_warning:
         mix = harness_mix(args.base)
         if mix is None:

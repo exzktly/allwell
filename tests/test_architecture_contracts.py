@@ -600,6 +600,8 @@ FEATURE_NAME_EXCEPTIONS = {
     # dataset, named for the question; a service, with no tab behind it.
     "describe.py",
     "draw.py",
+    "draw_multivariate.py",
+    "draw_spatial.py",
     "compare.py",
     "list_settings.py",
     "field_image.py",

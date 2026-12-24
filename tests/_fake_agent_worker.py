@@ -228,6 +228,10 @@ def main() -> None:
             result = json.loads(Path(__file__).with_name("_agent_storage_asked.json").read_text(encoding="utf-8"))
             if (other := Path(sys.argv[1]).with_name("storage.json")).is_file():
                 result |= json.loads(other.read_text(encoding="utf-8"))
+        if request.method == "save_spot_counts" and not request.params.approved:
+            result = json.loads(Path(__file__).with_name("_agent_counts_asked.json").read_text(encoding="utf-8"))
+            if (other := Path(sys.argv[1]).with_name("counts.json")).is_file():
+                result |= json.loads(other.read_text(encoding="utf-8"))
         if request.method in ("job_status", "stop_job", "suspend_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id

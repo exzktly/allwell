@@ -504,6 +504,12 @@ class StorageApproval(BaseModel):
     agree: bool = Field(default=False, description="Yes, delete these folders for good. Without this tick nothing is deleted.")
 
 
+class CountsApproval(BaseModel):
+    """What the person fills in when asked about spot counts to write."""
+
+    agree: bool = Field(default=False, description="Yes, write these counts into the tables. Without this tick nothing is written.")
+
+
 class WatchApproval(BaseModel):
     """What the person fills in when asked about work that starts later by itself."""
 
@@ -926,6 +932,27 @@ def storage_question(asked: dict) -> str:
         *([f"Made from another computer ({_some(others)}). Whether a run there still needs them is not known here"] if others else []),
         "Your images and results on this computer are not touched. A folder found in use at that moment is left alone", "",
         "This cannot be undone."])
+
+
+def counts_question(asked: dict) -> str:
+    """What the person reads before spot counts are written into a dataset's tables: at which threshold, and over what."""
+    wells, had, before = asked["wells_to_write"], asked["wells_with_counts"], asked["threshold_before"]
+    columns = " and ".join(filter(None, (asked["column"], asked["also"])))
+    if had:
+        there = [_lost(f"WRITTEN OVER, the counts of {asked['channel']} there now in {len(had)} well(s): ", had),
+                 "The threshold they were made with was never recorded. THEY CANNOT BE BROUGHT BACK" if before is None else
+                 f"The dataset records the threshold {before:.12g} for them. Counting again at {before:.12g} brings them back, "
+                 "unless an older All-Well made them: with two smFISH channels it could count the first one's images for both"]
+    else:
+        there = [f"No well has counts of {asked['channel']} yet, so none are lost. The new columns cannot be taken out again by the agent"]
+    without = asked["wells_without_images"]
+    return _form([
+        f"An AI agent asks to count the smFISH spots of every cell and WRITE the counts into {len(wells)} table(s), one for each of "
+        f"{len(wells)} well(s).", "",
+        f"Dataset: {_quote(asked['folder'])}", f"Channel: {asked['channel']}", f"Threshold: {asked['threshold']:.12g}",
+        f"Columns written: {columns}", *there,
+        *([_lost(f"Not counted, for want of images, {len(without)} well(s): ", without)] if without else []), "",
+        "Every plot, gate and filter that uses these counts changes with them. Your images and the other columns are not touched."])
 
 
 def run_question(plan: dict) -> str:
@@ -3033,20 +3060,37 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
 
     tool(save_cell_rules, CHANGES_SAVED)
 
+    #: The plan the person was shown, by the channel and the threshold.
+    counts_shown: dict[tuple, str] = {}
+
+    async def ask_about_the_counts(ctx: Context, channel: str, threshold: float) -> Elicit[CountsApproval]:
+        must_be_able_to_ask(ctx, "save the counts on the smFISH page in All-Well themselves, with Apply global threshold")
+        planned, which = await ask("save_spot_counts", channel=channel, threshold=threshold, plan_id=None, approved=False), (channel, threshold)
+        if not ctx.input_responses or which not in counts_shown:
+            counts_shown[which] = planned["plan_id"]
+        return Elicit(counts_question(planned), CountsApproval)
+
     async def save_spot_counts(
         channel: Annotated[str, Field(description="An smFISH channel of the dataset.")],
         threshold: Annotated[float, Field(description="What counts as a spot, as smfish_image takes it. The person agrees to the number.")],
+        *, approval,
     ) -> Annotated[CallToolResult, Answer]:
         """Count the smFISH spots of every cell in every well at one threshold, and save the counts in the dataset's tables.
 
         This is the smFISH page's Apply global threshold, and only for when the person asked for it: it writes over the
-        counts that are there, and every figure of them changes, the person's too. Afterwards draw_plot shows them with the
+        counts that are there, and every figure of them changes, the person's too. The person is asked to approve it in their own
+        client, and sees the threshold, the wells and whether the counts there now can be brought back. Only that answer counts:
+        telling this tool that they agreed is not approval. Afterwards draw_plot shows them with the
         setting plotting_metric "smFISH Count". "undo" says whether and how the earlier counts can be had back. It can take two
         minutes. When counting takes longer than a request can wait, nothing is written and the answer says so.
         """
-        return said(await ask("save_spot_counts", channel=channel, threshold=threshold))
+        must_be_approved(approval, "agree", "count")
+        return said(await ask("save_spot_counts", channel=channel, threshold=threshold, plan_id=counts_shown[(channel, threshold)],
+                              approved=True))
 
+    save_spot_counts.__annotations__["approval"] = Annotated[ElicitationResult[CountsApproval], Resolve(ask_about_the_counts)]
     tool(save_spot_counts, CHANGES_SAVED)
+
     async def save_nanowell_settings(
         kind: Annotated[NanowellKind, Field(description="Which of the page's pictures or tests the settings are of, as in "
                                                         "list_settings.")] = "Nanowells",

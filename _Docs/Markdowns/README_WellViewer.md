@@ -13859,7 +13859,8 @@ changed, and can put it back. It cannot do that while the dataset is open in a w
 and the threshold that was used and where it came from. On a single plane a count is the number of pixels above the threshold, not of separate
 spots, as on the page. Claude can also show the distribution of values to choose a threshold by, and a plane of the raw image.
 *"Save the counts at 20"* does what **Apply global threshold** does: it counts every well and writes over the spot counts in the dataset's
-tables. Claude tells you which threshold was saved before, which is what brings the earlier counts back. On a large plate the counting can take longer
+tables. You are shown a form first, with the threshold, the wells, and whether the counts there now can be brought back: counting again at the
+threshold saved before does that, and where the dataset never recorded one they are gone for good. Nothing is written until you accept it. On a large plate the counting can take longer
 than Claude can wait. Then nothing is written, and you do it on the page.
 
 **A stack in 3-D.** *"Show B02, field 1, in 3-D from the side"* gives a still of the [3-D view](#3-d-view): the image, the cells' surfaces or both, from the
@@ -13940,6 +13941,10 @@ things first and says what and how many. If a list of files is still too long to
 named. Whether Claude Desktop shows them for an extension is not documented, and people have
 reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**Writing over your spot counts needs it too.** The form for saving smFISH counts names the dataset, the channel, the threshold, the wells
+whose counts are written over, and whether they can be brought back. If the tables or the counts change while the form is open, nothing is
+written and Claude has to ask again. Where no form can be shown, use **Apply global threshold** on the smFISH page.
 
 **Your raw images are changed only by two requests, and each is asked about by itself.** *Edit in place* of Subset / Split
 deletes the images you do not keep from the dataset, for good and with no copy: its form says so first, and names every well,

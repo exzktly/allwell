@@ -2,6 +2,8 @@
 
 It is the page's own worker (``worker.apply_global_threshold_async``): every field of every well is counted, and the counts are
 written into the run's own table of each well, over the counts that are there. The threshold is then saved as the page saves it.
+Without the person's approval it writes nothing and answers what it would write (:func:`_planned`).
+
 The worker holds the dataset's files closed, so exactly those tables and the sidecar are let through.
 
 The counting may take longer than a request can wait. It is then given up before anything is written, and never after: a table
@@ -15,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from agent import open_windows
+from agent import open_windows, plans
 from agent.protocol import Refused, SaveSpotCounts, jsonable
 from review.data import mask_source
 from review.data.dataset_dims import dataset_is_volume
@@ -63,7 +65,7 @@ class _Clock:
 
 
 def save_spot_counts(ctx, params: SaveSpotCounts) -> dict:
-    """Count every well at the threshold and save it, or :class:`Refused` with nothing changed."""
+    """Count every well at the threshold and save it, or :class:`Refused` with nothing changed. Unapproved: what would be written."""
     page = AskedPage(ctx)
     channel = page.choose_channel(params.channel).lower()
     sm, own = page.state.smfish, page.runtime.smfish
@@ -72,9 +74,20 @@ def save_spot_counts(ctx, params: SaveSpotCounts) -> dict:
     tables = {well: Path(path) for well, path in ctx.state.dataset.well_paths.items()}
     wells = sorted(set(own.well_to_zip) & set(tables))
     _refuse_first(ctx, page, tables, wells)
+    open_windows.refuse_if_open(Path(ctx.state.dataset.data_dir))
+    stamps = {w: _stamp(tables[w]) for w in wells}
     column = f"{channel}_smfish_count"
     had = [w for w in wells if column in _header(tables[w])]
-    stamps = {w: _stamp(tables[w]) for w in wells}
+    also = f"{channel}_smfish_spots3d" if dataset_is_volume(page) else None
+    planned = _planned({
+        "folder": str(ctx.state.dataset.data_dir), "channel": channel, "threshold": threshold, "threshold_before": before,
+        "column": column, "also": also, "wells_to_write": wells, "wells_with_counts": had,
+        "wells_without_images": sorted(set(tables) - set(wells)), "undo": _undo(channel, before, had)}, tables, stamps)
+    if not params.approved:
+        return planned
+    if planned["plan_id"] != params.plan_id:
+        raise Refused("What would be written is not what the person approved: the threshold, the tables or the counts in them have "
+                      "changed since. Nothing was written. Call save_spot_counts again, so that they are asked about it as it is now.")
     sidecar = saved._resolve_pipeline_info_path(Path(ctx.state.dataset.data_dir))
     clock, told, written = _Clock(COUNT_S), [], []
     ctx.persistence.flush_all()         # a save still waiting meets the closed files, not the opening below
@@ -98,10 +111,16 @@ def save_spot_counts(ctx, params: SaveSpotCounts) -> dict:
     tab_view._smfish_refresh_app_cache(ctx)
     return jsonable({
         "channel": channel, "threshold": threshold, "threshold_before": before, "column": column,
-        "also": f"{channel}_smfish_spots3d" if dataset_is_volume(page) else None, "wells_written": written,
+        "also": also, "wells_written": written,
         "wells_not_written": [w for w in wells if w not in written],
-        "wells_without_images": sorted(set(tables) - set(wells)),
-        "all_well_says": told[-1] if told else "", "undo": _undo(channel, before, had), "windows": open_windows.SAVED})
+        "wells_without_images": planned["wells_without_images"],
+        "all_well_says": told[-1] if told else "", "undo": planned["undo"], "windows": open_windows.SAVED})
+
+
+def _planned(asked: dict, tables: dict[str, Path], stamps: dict[str, tuple[int, int]]) -> dict:
+    """*asked* with the ``plan_id`` it is approved by: of all the form shows, and of each table as it is now."""
+    held = {w: [str(tables[w]), *stamp] for w, stamp in stamps.items()}
+    return jsonable({**asked, "plan_id": plans.plan_id({"work": "save_spot_counts", "tables": held, **jsonable(asked)})})
 
 
 def _refuse_first(ctx, page: AskedPage, tables: dict[str, Path], wells: list[str]) -> None:

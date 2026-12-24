@@ -243,9 +243,15 @@ def test_nothing_in_review_puts_its_own_folder_on_the_import_path():
 
     from tests._repo_scan import REPO_ROOT, parse_source
 
+    def reaches_the_app(tree):
+        """Every node but those under ``if __name__ == "__main__"``, which run in a process of the file's own."""
+        for top in tree.body:
+            if not (isinstance(top, ast.If) and ast.unparse(top.test) == "__name__ == '__main__'"):
+                yield from ast.walk(top)
+
     # Only an insert reaches the app: tracking's launcher takes a folder off the path, in a process of its own.
     at = [f"{path.relative_to(REPO_ROOT)}:{node.lineno}" for path in sorted((REPO_ROOT / "review").rglob("*.py"))
-          for node in ast.walk(parse_source(path))
+          for node in reaches_the_app(parse_source(path))
           if isinstance(node, ast.Call) and ast.unparse(node.func).lstrip("_") in ("sys.path.insert", "sys.path.append")]
     assert at == []
 

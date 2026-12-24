@@ -67,6 +67,7 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("delete_host_storage", "approved"), ("delete_host_storage", "plan_id"),
                ("request_node", "approved"), ("request_node", "plan_id"),
+               ("save_spot_counts", "approved"), ("save_spot_counts", "plan_id"),
                ("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
                ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved"),
@@ -360,13 +361,14 @@ def test_every_argument_reaches_the_worker(tmp_path):
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
     for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "continue_recipe",
-                   "start_watch", "start_sample", "request_node", "delete_host_storage"):
+                   "start_watch", "start_sample", "request_node", "delete_host_storage", "save_spot_counts"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
     # Which plan the approval is for is the server's to say: the one whose form the person saw.
     assert [p.pop("plan_id", None) for m, p in got if m == "continue_recipe"][-1] == _change("cut")["plan_id"]
     assert [p.pop("plan_id", None) for m, p in got if m == "request_node"][-1] == _asked_node()["plan_id"]
     assert [p.pop("plan_id", None) for m, p in got if m == "delete_host_storage"][-1] == _asked_storage()["plan_id"]
+    assert [p.pop("plan_id", None) for m, p in got if m == "save_spot_counts"][-1] == _asked_counts()["plan_id"]
     names = [m for m, _p in got]
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
         "plan_concatenate", "suspend_job", "move_job", "save_recipe", "release_node"))]
@@ -600,6 +602,10 @@ def _asked_node() -> dict:
 
 def _asked_storage() -> dict:
     return json.loads(Path(__file__).with_name("_agent_storage_asked.json").read_text())
+
+
+def _asked_counts() -> dict:
+    return json.loads(Path(__file__).with_name("_agent_counts_asked.json").read_text())
 
 
 def _starts(tmp_path, method="start_conversion") -> list[bool]:
@@ -1003,6 +1009,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
     step = {"recipe": "mine", "source": ODD, "step": 2, "steps_in_all": 3, "plan": changes["cut"], "then": [], "stops_again_before": 3}
     odd_storage = _asked_storage()
     odd_storage["folders"][0]["local_output"] = ODD
+    counts = {**_asked_counts(), "folder": ODD}
     return {"conversion": (conversion, approval_question(conversion)), "conversion, new": (new, approval_question(new)),
             **{name: (plan, run_question(plan)) for name, plan in runs.items()},
             **{name: (plan, change_question(plan)) for name, plan in changes.items()},
@@ -1011,6 +1018,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
             "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
             "node": (_asked_node(), server.node_question(_asked_node())),
             "storage": (odd_storage, server.storage_question(odd_storage)),
+            "counts": (counts, server.counts_question(counts)),
             "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
 
 
@@ -1019,7 +1027,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "step_question", "watch_question", "changed_question", "sample_question", "node_question", "storage_question"}, "a new form belongs in this test"
+                          "step_question", "watch_question", "changed_question", "sample_question", "node_question", "storage_question", "counts_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -2157,6 +2165,53 @@ def test_nothing_is_deleted_on_a_host_without_the_persons_yes(tmp_path, person):
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)} if person else {})
     assert set(_starts(tmp_path, "delete_host_storage")) == ({False} if person else set())
+
+
+COUNTS = {"channel": "rfp", "threshold": 20.5}
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_person_reads_which_counts_are_written_over_and_only_they_say_yes(tmp_path, mode):
+    seen, agrees = [], _person()
+
+    async def answers(context, params):
+        seen.append(params)             # changed while the form is open: the approval is for what they saw
+        (tmp_path / "counts.json").write_text(json.dumps({"plan_id": "another"}))
+        return await agrees(context, params)
+
+    async def scenario(client):
+        await client.call_tool("save_spot_counts", COUNTS)
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": answers})
+    assert seen[0].message.splitlines() == [
+        "An AI agent asks to count the smFISH spots of every cell and WRITE the counts into 3 table(s), one for each of 3 well(s).", "",
+        'Dataset: "/data/plate 7/out".', "Channel: rfp.", "Threshold: 20.5.", "Columns written: rfp_smfish_count.",
+        "WRITTEN OVER, the counts of rfp there now in 2 well(s): A01, B02.",
+        "The dataset records the threshold 12.25 for them. Counting again at 12.25 brings them back, "
+        "unless an older All-Well made them: with two smFISH channels it could count the first one's images for both.",
+        "Not counted, for want of images, 1 well(s): C03.", "",
+        "Every plot, gate and filter that uses these counts changes with them. Your images and the other columns are not touched."]
+    last = [r["params"] for r in asked(tmp_path) if r["method"] == "save_spot_counts"][-1]
+    assert last == {**COUNTS, "plan_id": _asked_counts()["plan_id"], "approved": True}
+
+
+@pytest.mark.parametrize("person", [("decline",), ("cancel",), ("accept", {"agree": False}), ("accept", {}), None])
+def test_no_counts_are_written_without_the_persons_yes(tmp_path, person):
+    async def scenario(client):
+        result = await client.call_tool("save_spot_counts", COUNTS)
+        assert result.is_error and ("Nothing was started" if person else "on the smFISH page in All-Well themselves") in words(result)
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(*person)} if person else {})
+    assert set(_starts(tmp_path, "save_spot_counts")) == ({False} if person else set())
+
+
+def test_the_form_about_counts_says_when_they_are_gone_for_good_and_when_there_are_none():
+    form = server.counts_question({**_asked_counts(), "threshold_before": None, "also": "rfp_smfish_spots3d", "wells_without_images": []})
+    assert "never recorded. THEY CANNOT BE BROUGHT BACK." in form and "brings them back" not in form
+    assert "Columns written: rfp_smfish_count and rfp_smfish_spots3d." in form and "want of images" not in form
+    # A recorded threshold with no counts there: the threshold is of no counts that could be lost.
+    form = server.counts_question({**_asked_counts(), "wells_with_counts": []})
+    assert "No well has counts of rfp yet, so none are lost." in form and "WRITTEN OVER" not in form and "12.25" not in form
 
 
 def test_a_job_about_no_folder_is_one_this_server_may_use(tmp_path):

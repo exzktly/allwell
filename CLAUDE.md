@@ -55,6 +55,8 @@ python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-feature
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
+python scripts/diff_mutants.py [paths …]       # break each statement this branch adds, one at a time, and name the ones
+                                               # no fast-lane test notices (exit 1: some survived). Before a row is reported
 python scripts/fleet_status.py                 # the whole status table (§6.3 item 9): worktrees, each lane's newest
                                                # run, the test gate, disk, the backup loop. A check-in is this one command
 python scripts/lane_status.py --watch --lane fast [--lane remote …]   # follow runs until they end — under the
@@ -242,7 +244,8 @@ rules 7–11 explain each.
 **A run says what it will cost.** Before pytest starts, `scripts/test.sh` prints an estimate from the lane's recorded
 runs, with a second line past 45 minutes (`scripts/run_estimate.py`). On a branch that changes the harness together
 with feature code it also warns that every lane runs whole, and `scripts/preflight.sh` fails there unless
-`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request.
+`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request. CI fails such
+a pull request too (§6.4 rule 2).
 
 **How long it actually takes**, so a run that is merely slow is not mistaken for
 one that is wedged:
@@ -571,10 +574,19 @@ result was worthless and nothing in it said so. Three rules follow:
 Agents and a coordinator once ran lanes at the same time and the kernel killed
 workers of runs that had done nothing wrong, more than once in one night.
 `scripts/test.sh` takes slots before it starts pytest: four container-wide, one per
-xdist worker (the CPU count for `auto`, two for the every-page tour), and a run
-starts only with 4 GB plus 1.5 GB per slot free; it says on stderr when it is
-waiting. Taking both slots for every heavy run serialised the agents behind one
-25-minute page tour while 14 GB sat free, so the weight follows what a run uses. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+xdist worker, and only with 4 GB plus 1.5 GB per slot free. What a run takes follows
+its size (`scripts/run_estimate.py --size`):
+
+- **Heavy**, the whole fast lane or over 5,000 tests: one heavy run at a time. It
+  waits its turn, then takes every free slot (two at least) and runs a worker for each.
+- **Light**, up to three test files: one slot, one worker. When every slot is taken
+  and a heavy run is going, it takes a fifth, spare slot instead of waiting.
+- **Ordinary**, anything else: one slot per worker, the CPU count by default.
+
+So leave `ALLWELL_TEST_WORKERS` unset for a whole lane: a count set by hand wins over
+the free slots, and a lane started with one worker takes an hour alone. The every-page
+tour takes two. The script says on stderr why a run is waiting and what it will get. A
+run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
 So never start pytest except through `scripts/test.sh`, and never set
 `ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
 mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
@@ -1134,8 +1146,8 @@ a migration, a sweep:
    and a failure the run then finds is fixed on the branch the next round
    merges into. Hold a round back only when the rows left all depend on what
    the run is checking, or when the container cannot take another test run
-   (§2: workers share its CPUs, so each runs its own tests with
-   `ALLWELL_TEST_WORKERS=1` and none runs the whole lane). Say which rows each
+   (§2: workers share its CPUs, so each runs its own selection, the gate
+   queues the heavy ones, and none runs the whole lane). Say which rows each
    worker has, and why the rest wait. This is the exception §7.2's "default to
    inline" makes room for: the user chose the spend, so idling the workers
    saves nothing they asked to save, and costs them the time.
@@ -1169,7 +1181,10 @@ time for work that one careful round could have done. Four habits make a row con
 
 1. **A worker applies a done-checklist before it reports, not the reviewer after.** Write it into every
    implementation and fix brief:
-   - every new branch of the code has a test, and the worker shows that test failing when the branch is mutated;
+   - every new branch of the code has a test that fails when the branch is broken: the worker runs
+     `python scripts/diff_mutants.py` on the committed row and pastes its last line, and each `SURVIVED` line has either
+     got a test or a sentence saying why losing that statement changes nothing. It deletes statements, negates
+     conditions and empties returns; a wrong constant or a swapped argument is still broken by hand;
    - the fixtures are ones where right and wrong answers differ (§7.8 #2) — for this codebase that means an uneven Z
      cut, a strided volume, two or more of whatever the code loops over, nothing selected, a missing pixel size, a
      group mode with a stale selection — never only the even, single, happy-path input;
@@ -1182,6 +1197,22 @@ time for work that one careful round could have done. Four habits make a row con
 2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not
    try and the behaviours with no test that would fail if they broke — not to stop at the blocking ones. A review
    that reports one blocking finding per pass turns one hour of reading into four rounds of building.
+   A review reads the diff and the files the diff calls, not the whole feature, and works within a budget. Reviews
+   took 33% of the tokens of the session §6.4 describes, 286 of them, and single reviews reached 10–14M weighted
+   tokens (input 1, cache write 1.25, cache read 0.1, output 5). Brief every first review with this, filled in:
+
+   ```
+   Review <row> on <branch> at <commit>. It claims: <the row's What and Evidence, two or three sentences>.
+   Read: `git diff <merge base>..<commit>`, and the definitions that diff calls or changes. Not the rest of the
+   feature; if a finding needs more, name the file and say why before opening it.
+   Run: `python scripts/diff_mutants.py`, instead of breaking code by hand, then the test files the diff touches.
+   Do not run the whole lane.
+   Report: every finding you can support, each with file:line, the input that goes wrong and what comes out, blocking
+   or not; every SURVIVED statement that needs a test; what you did not check.
+   Budget: 3M weighted tokens (about 30 minutes). If you reach it with work left, report what you have, say what is
+   left and what it would cost, and wait for an answer.
+   Work, run and read only inside your own worktree.
+   ```
 3. **A row that has bounced twice gets its next fix round from Opus, not Sonnet** — and the reviewer who found the
    defects, which already holds the code in context, is the cheapest Opus to give it to. A fresh reviewer then checks
    that round.
@@ -1264,7 +1295,9 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    `slow-lane.yml` and `tests/_lanes.py` (cache keys and a lane trigger). `scripts/lane_needed.py` answers ALL for a
    harness file, so from then on every row branched from it ran the whole fast lane, about 23,000 tests, on every
    round, and test selection saved nothing for the rest of the night. Land that kind of edit on `main` by itself
-   before the feature branches start, so the feature's rows are selected normally.
+   before the feature branches start, so the feature's rows are selected normally. `scripts/preflight.sh` and CI's ruff
+   job both fail a branch that mixes the two (`scripts/change_scope.py --harness-gate`); where they must land together,
+   set `ALLWELL_HARNESS_WITH_FEATURE=1` for preflight and give the pull request the `harness-with-feature` label for CI.
 3. **Count what a test round costs before choosing who runs it.** With `ALLWELL_TEST_WORKERS=1`, which keeps several
    workers from running the container out of memory, a whole fast lane took 60 to 100 minutes. Several hit an agent's
    90-minute shell limit and needed `ALLWELL_RESUME=1`. With four rows each taking a build round and a fix round, that
@@ -1275,7 +1308,8 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    **On a shared container, run one heavy lane at a time with several workers, not several lanes with one each.**
    The same fast lane takes about four minutes with four workers on a quiet container (§2's timing table) and took
    60 to 100 minutes tonight, each with one worker beside two or three other lanes. Several lanes at once do not
-   finish sooner than the same lanes one after another, and each one waits longer for its result. Queue them.
+   finish sooner than the same lanes one after another, and each one waits longer for its result. `scripts/test.sh`
+   queues them now (§2).
 4. **Find out whether the data is fit before building around it.** The worm-embryo sample was downloaded, converted,
    given a preset and wired to the page by three rows before a measurement showed it has no nuclei to count. The best
    settings found the polar body. The replacement then took a research row and a build row of its own. For anything

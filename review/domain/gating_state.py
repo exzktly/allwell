@@ -65,6 +65,9 @@ _logger = logging.getLogger("review.domain.gating_state")
 
 PIPELINE_INFO_FILENAME = "pipeline_info.json"
 CELL_GATING_KEY = "cell_gating"
+#: The block's list of the channels whose ON cutoff was set to the very value the channel starts at. The value itself is in
+#: ``thresh_frac_on``, where an older All-Well reads it. The list is needed because a run writes the nuclear channel's 0 there too.
+SET_AT_START_KEY = "thresh_frac_on_set"
 
 
 def pipeline_info_available(out_dir: Path) -> bool:
@@ -254,7 +257,8 @@ def build_gating_block(
     only while the layer is on. A reader asks the flags whether gates decide anything.
 
     ``own_cutoffs`` names the channels whose ON cutoff a person set
-    (``CellGatingState.own_cutoffs``): theirs is written even at the starting value.
+    (``CellGatingState.own_cutoffs``): theirs is written even at the starting value, and is then named in
+    :data:`SET_AT_START_KEY`.
 
     ``seg_channel_token`` is the dataset's nuclear/segmentation channel, whose
     ThreshFracOn default differs (see :func:`default_thresh_frac_on`). It has to
@@ -288,6 +292,9 @@ def build_gating_block(
         }
         if off_default:
             block[bank.values_attr] = off_default
+        if (at_start := sorted(
+                ch for ch, val in off_default.items() if _is_default(val, bank.default(ch, seg_channel_token)))):
+            block[SET_AT_START_KEY] = at_start
 
     if fov_selection is not None:
         from util.fov import sort_key as fov_sort_key

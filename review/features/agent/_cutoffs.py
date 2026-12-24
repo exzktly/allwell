@@ -3,7 +3,7 @@
 A cutoff belongs to a dataset, so an agent's figures, comparisons and descriptions use only its own. The app starts a
 readout channel with none saved at 50, and its Cell Gating page writes that number into the live state for every channel
 it lists, so being in the state does not make a cutoff the dataset's. It is the dataset's when it is another number, or
-when it was set (``CellGatingState.own_cutoffs``): by a person, by the dataset's file, or by a request (``_cell_rules``).
+when it was set to that one (``CellGatingState.own_cutoffs``), by a person or by a request (``_cell_rules``).
 """
 
 from __future__ import annotations

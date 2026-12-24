@@ -52,11 +52,17 @@ def _drag(app, start, end):
         canvas.callbacks.process(name, MouseEvent(name, canvas, x, y, button=1))
 
 
+def _properties(app):
+    from review.features.export.style import style_sidebar
+
+    return style_sidebar(app, "scatter_cells")
+
+
 def _draw_gate(app):
     """Through *Draw gate* of the Scatter Plot's Properties."""
     app._notebook.setCurrentByName("Scatter Plot")
     _let_saves_run_out()
-    app._ctx.widgets.get("_export_style_sidebars")["scatter"]._gate_draw_btn.click()
+    _properties(app)._gate_draw_btn.click()
     _drag(app, (0.05, 0.05), (0.5, 0.95))
 
 
@@ -68,7 +74,6 @@ def _names(app) -> list[str]:
 def test_a_gate_stays_with_the_dataset_when_nothing_uses_it(qtbot, tmp_path):
     folder = _dataset(tmp_path / "gated", gated=True)
     app = _open(qtbot, folder)
-    app._select_all_wells() if hasattr(app, "_select_all_wells") else None
     before = _counted(app)
     _draw_gate(app)
     _settle(app)
@@ -98,7 +103,7 @@ def test_a_gate_stays_with_the_dataset_when_nothing_uses_it(qtbot, tmp_path):
     from review.features.scatter.gating import rename_gate
 
     assert rename_gate(again._ctx, 0, "Left") and [g["name"] for g in _file(folder)["scatter_gates"]] == ["Left"]
-    again._ctx.widgets.get("_export_style_sidebars")["scatter"]._on_clear_gates()
+    _properties(again)._on_clear_gates()
     assert "scatter_gates" not in _file(folder)
 
 
@@ -130,12 +135,16 @@ def test_a_cutoff_set_to_the_starting_value_is_the_persons(qtbot, tmp_path):
     QTest.keyClick(edits["dapi"], Qt.Key_Return)
     _settle(app)
     assert _file(folder)["thresh_frac_on"] == {"dapi": 0.0, "gfp": 50.0, "mcherry": 90.0}
+    assert _file(folder)["thresh_frac_on_set"] == ["dapi", "gfp"]
     app.close()
 
     again = _open(qtbot, folder)
     assert [own(again._ctx, ch) for ch in ("gfp", "dapi", "mcherry")] == [50.0, 0.0, 90.0]
-    # A dataset opened after it, with nothing saved, has none.
-    again._load_path(_dataset(tmp_path / "plain", gated=False))
+    # A dataset opened after it has none, though its run wrote the nuclear channel's 0.
+    plain = _dataset(tmp_path / "plain", gated=False)
+    info = json.loads((plain / "pipeline_info.json").read_text())
+    (plain / "pipeline_info.json").write_text(json.dumps(info | {"cell_gating": {"thresh_frac_on": {"dapi": 0.0}}}))
+    again._load_path(plain)
     _settle(again)
     assert [own(again._ctx, ch) for ch in ("gfp", "dapi", "mcherry")] == [None] * 3
     assert again._ctx.state.cell_gating.own_cutoffs == set()

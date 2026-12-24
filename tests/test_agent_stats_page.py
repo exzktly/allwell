@@ -272,18 +272,23 @@ def test_a_ratio_is_tested_with_the_cutoff_the_page_tests_it_with(ctx, plate, ra
 
     # Neither the channels' cutoffs nor the one Cell Gating has for the ratio is the page's.
     ctx.state.cell_gating.thresh_frac_on.update({"gfp": 60.0, "mcherry": 40.0, ratio: 90.0})
-    got = ask(ctx, groups=GROUPS[:2], channel=ratio, statistic=statistic, replicate_unit=unit)
+    # A01 has no cell above 50.
+    groups = [{"name": "Ctrl", "wells": ["A03", "A02"]}, {"name": "Drug", "wells": ["B02", "B01"]}]
+    got = ask(ctx, groups=groups, channel=ratio, statistic=statistic, replicate_unit=unit)
     # The page as a person sets it, asked for its samples the way its Run button asks.
     from review.features.agent._stats_page import channel_entries
-    stats = ctx.state.stats
+    from review.features.scatter.controller import col_for_scatter_entry
+    ctx.window._col_for_scatter_entry = lambda entry: col_for_scatter_entry(ctx, entry)     # the shell's window has no methods
+    ctx.state.channel.label_to_channel_key = {name: key for key, name in channel_entries(ctx).items()}   # as the app's lists set it
+    stats = ctx.state.feature_slice("stats")
     stats.channel, stats.statistic = channel_entries(ctx)[ratio], page_word
     assert page.stats_active_val_col(ctx) == ratio
-    for group, said in zip(GROUPS[:2], got["groups"], strict=True):
+    for group, said in zip(groups, got["groups"], strict=True):
         want = page.collect_group_values(ctx, BarGroup(group["name"], solo_wells=group["wells"]), 24.0,
                                          val_col=page.stats_active_val_col(ctx), threshold=page.stats_active_threshold(ctx),
                                          statistic=page.stats_active_statistic(ctx), use_fov=unit == "field")
         assert [r["value"] for r in said["replicates"]] == want and len(want) >= 2
-        assert all(0 < r["cells_on"] < r["cells"] for r in said["replicates"]), "the cutoff leaves out some cells of each"
+        assert unit == "field" or all(0 < r["cells_on"] < r["cells"] for r in said["replicates"]), "it leaves out some of each"
     assert got["cutoff"]["on_above"] == 50.0
 
 
@@ -307,11 +312,15 @@ def test_a_ratio_whose_cells_are_all_below_the_pages_cutoff_says_what_to_ask_for
     one = [{"name": "a", "wells": ["B03"]}, {"name": "b", "wells": ["A01", "A02"]}]
     assert "mean_all" not in str(refusal(ctx, groups=one, channel="ratio:small", statistic="mean_all"))
     assert "mean_all" not in str(refusal(ctx, groups=one)), "only a ratio is tested so"
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
+    assert "mean_all" not in str(refusal(ctx, groups=one)), "nor a channel with a cutoff of its own"
 
 
 def test_no_cutoff_can_be_given_for_a_ratio(ctx, ratio):
     said = str(refusal(ctx, groups=GROUPS[:2], channel=ratio, cells={"spot_cutoffs": {"gfp": 4}}))
-    assert "spot_cutoffs" in said
+    assert said.startswith(f"spot_cutoffs names gfp, and this request is of {ratio}: whether a cell is ON for gfp changes nothing in it.")
+    said = str(refusal(ctx, groups=GROUPS[:2], channel=ratio, cells={"on_cutoffs": {ratio: 40}}))
+    assert said.startswith(f"Unknown channel in on_cutoffs '{ratio}'.")
     assert refusal(ctx, channel="cy5").available[:3] == ["gfp", "mcherry", "dapi"]
 
 

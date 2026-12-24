@@ -324,7 +324,7 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
-    from review.domain.gating_state import CUTOFF_BANKS, FRAC_BANK
+    from review.domain.gating_state import CUTOFF_BANKS, FRAC_BANK, SET_AT_START_KEY
     # ``cell_area_threshold`` is retired from this block — the QC layer now owns
     # cell-area gating and migrates any legacy value (see QCParams.from_pipeline_info).
     applied = False
@@ -349,8 +349,8 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
                 except (ValueError, TypeError):
                     continue
                 getattr(cg, bank.values_attr)[str(ch)] = fval
-                if bank is FRAC_BANK:
-                    cg.own_cutoffs.add(str(ch))       # one that is in the file was set, whatever its number
+                if bank is FRAC_BANK and ch in (block.get(SET_AT_START_KEY) or ()):
+                    cg.own_cutoffs.add(str(ch))
                 applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already

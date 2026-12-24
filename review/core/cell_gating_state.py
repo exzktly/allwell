@@ -69,8 +69,9 @@ class CellGatingState:
 
     fluor_gates: dict[str, float] = field(default_factory=dict)
     thresh_frac_on: dict[str, float] = field(default_factory=dict)
-    #: The channels of ``thresh_frac_on`` whose cutoff a person set, or a file had. The Cell Gating page writes every channel's
-    #: starting value into ``thresh_frac_on`` when it is built, so this is what tells a cutoff set to that value from none.
+    #: The channels of ``thresh_frac_on`` whose cutoff was set in this window, or that the file names as set to the value they start
+    #: at. The Cell Gating page writes every channel's starting value into ``thresh_frac_on`` when it is built, so this is what tells a
+    #: cutoff set to that value from none.
     own_cutoffs: set[str] = field(default_factory=set)
     thresh_count_on: dict[str, float] = field(default_factory=dict)
     thresh_spots3d_on: dict[str, float] = field(default_factory=dict)

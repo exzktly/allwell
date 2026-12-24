@@ -203,9 +203,14 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
         "Only cells inside the scatter gates count: P1, P2.", "Only these fields count: 2, 3.",
         "A cell is ON when its gfp is > 60."]
     cg = ctx.state.cell_gating
-    cg.scatter_gates, cg.use_scatter_thresh, cg.thresh_choices = gates["scatter_gates"], True, {"P2"}
+    cg.scatter_gates, cg.use_scatter_gates = gates["scatter_gates"], True
+    cg.use_scatter_thresh, cg.thresh_choices = True, {"P2"}
     said = _draw_filters.in_force(ctx, {**gates, "use_scatter_thresh": True, "scatter_gate_choices_thresh": ["P2"]}, "gfp")
     assert said["in_words"][-1] == "A cell is ON inside the scatter gates: P2."
+    cg.gating_choices = {"P2"}
+    said = _draw_filters.in_force(ctx, {**gates, "use_scatter_thresh": True, "scatter_gate_choices_thresh": ["P2"]}, "gfp")
+    assert said["in_words"][-1] == "Gate P1 is drawn on this dataset and not used."
+    cg.gating_choices = None
 
     ctx.state.qc.params = QCParams(enabled=True, min_area=20.0, max_circularity=0.9)
     ctx.state.cell_sets.exclude = "odd ones"

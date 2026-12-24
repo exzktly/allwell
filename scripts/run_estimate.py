@@ -10,6 +10,12 @@ none does, times the number of tests about to run: the tests of the files listed
 ``.collected`` files), else the most any recent run of the lane collected. ``-k`` and ``-m`` filters are not
 counted. It reads only the head and tail of each record, so it stays well under a second, and it never fails a run:
 every outcome is a line on stderr and exit status 0.
+
+    python scripts/run_estimate.py --size --lane fast [--files-from LIST] [-- <pytest arguments>]
+
+prints the run's size on stdout instead, which decides how the container-wide gate in ``scripts/test.sh`` treats it:
+``heavy`` (the whole fast lane, or more than ``HEAVY_TESTS`` tests: it queues behind other heavy runs and then takes
+every free slot), ``light`` (at most ``LIGHT_FILES`` test files: one slot) or ``ordinary`` (one slot per worker).
 """
 from __future__ import annotations
 
@@ -24,6 +30,9 @@ from collections import Counter
 from pathlib import Path
 
 LONG_S = 45 * 60
+HEAVY_TESTS = 5000
+LIGHT_FILES = 3
+_TESTS_PER_FILE = 13  # the fast lane's average, for files no recorded run has collected
 _RUNS_USED = 10       # finished runs the cost is taken from
 _RUNS_SCANNED = 40    # newest records of the lane looked at
 _LISTS_READ = 20      # .collected files read to count the tests of named files
@@ -113,11 +122,28 @@ def estimate(lane: str, workers: int, files: list[str] | None, directory: Path) 
     return lines
 
 
+def size(lane: str, files: list[str] | None, rest: list[str], directory: Path) -> str:
+    """``heavy``, ``light`` or ``ordinary`` (see the module docstring); *files* ``None`` means the whole lane."""
+    if files and not any(Path(f).is_dir() for f in files) and len({f.split("::")[0] for f in files}) <= LIGHT_FILES:
+        return "light"
+    if any(a in ("--collect-only", "--co") or a.startswith("-k") for a in rest):
+        return "ordinary"         # it runs a part of what it collects, and how large a part nothing here can say
+    if files is None or any(Path(f).is_dir() for f in files):
+        if lane in ("fast", "no-ui", "files"):
+            return "heavy"
+        tests = max((read_ends(path)[1] or 0 for _when, name, path in records(directory)[:_RUNS_SCANNED]
+                     if name == lane), default=0)
+    else:
+        tests = tests_in(files, records(directory)) or len(files) * _TESTS_PER_FILE
+    return "heavy" if tests > HEAVY_TESTS else "ordinary"
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lane", required=True)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--files-from", help="a file listing the selected test files, one per line")
+    parser.add_argument("--size", action="store_true", help="print heavy, light or ordinary on stdout, and exit")
     parser.add_argument("rest", nargs="*", help="the pytest arguments, for any test files they name")
     args = parser.parse_args(argv)
     try:
@@ -125,8 +151,13 @@ def main(argv: list[str]) -> int:
             files = Path(args.files_from).read_text(encoding="utf-8").split()
         else:
             files = [a for a in args.rest if not a.startswith("-") and (a.startswith("tests/") or ".py" in a)] or None
+        if args.size:
+            print(size(args.lane, files, args.rest, results_dir()))
+            return 0
         lines = estimate(args.lane, max(1, args.workers), files, results_dir())
     except Exception as exc:  # noqa: BLE001 — an estimate must never stop a run
+        if args.size:
+            print("ordinary")
         lines = [f"no estimate ({type(exc).__name__}: {exc})"]
     for line in lines:
         print(f"scripts/test.sh: {line}", file=sys.stderr)

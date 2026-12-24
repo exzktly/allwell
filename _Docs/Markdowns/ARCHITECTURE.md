@@ -30841,12 +30841,21 @@ help while `qtbot` still holds the app).
    the container past its memory and the kernel killed their workers. There are
    four slots (flock locks on files under
    `${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}`, kept on file
-   descriptors 5 to 8, which survive the `exec`, so they are freed exactly when
-   the run's pytest ends). A run takes one per xdist worker, the CPU count for
-   `auto`, and two for the every-page tour, which renders three cases at a time
-   in subprocesses; it starts only when its slots are free and
+   descriptors 4 to 9, which survive the `exec`, so they are freed exactly when
+   the run's pytest ends; the memory sampler, which outlives it, closes them). A
+   slot is one xdist worker, and a run starts only when
    `ALLWELL_TEST_GATE_MIN_MB` (4,000) plus 1,500 MB per slot is free, against a
-   measured lane-worker peak of about 2.7 GB. A run started by another run
+   measured lane-worker peak of about 2.7 GB. `scripts/run_estimate.py --size`
+   calls a run heavy (the whole fast lane, or over 5,000 tests, counted from the
+   recorded `.collected` lists), light (up to three test files) or ordinary. Heavy
+   runs hold the `heavy` lock and so go one at a time; each then takes every free
+   slot, at least two and no more than the CPUs or the memory allow, and runs that
+   many workers. A light run takes one slot and one worker; an ordinary one takes a
+   slot per worker, the CPU count by default. A worker count set by hand
+   (`ALLWELL_TEST_WORKERS` or `-n`) wins in all three. The every-page tour takes
+   two slots, since it renders three cases at a time in subprocesses. When every
+   slot is taken and the `heavy` lock is held, a one-slot run takes the `spare`
+   lock instead of waiting out the lane. A run started by another run
    inherits `ALLWELL_TEST_GATE_HELD` and passes through, since waiting for its
    parent's slot would never end; `ALLWELL_TEST_GATE=0` turns the gate off. `tests/test_test_runs_share_a_gate.py` drives it.
 
@@ -30919,6 +30928,31 @@ help while `qtbot` still holds the app).
    real pytest, serial, under xdist and killed with SIGKILL, and the watch over
    records that change under a stand-in clock.
 
+   `scripts/fleet_status.py` puts those verdicts in one table with the rest of
+   what a coordinating session checks on: this checkout and each worktree in
+   `.claude/worktrees/*` (branch, head, the age of its last commit, how many files
+   are uncommitted), each lane's newest run of the last 12 hours with the time it
+   should end at the rate it has kept, the test gate's held slots (probed with a
+   shared lock dropped at once), free disk and memory, and the newest commit on an
+   `origin/wip/` branch, which is the backup loop's last pass. Times are Pacific, or
+   in `ALLWELL_STATUS_TZ`. It changes nothing and exits 0.
+   `tests/test_fleet_status.py` drives it over fixture worktrees and records.
+
+   `scripts/diff_mutants.py` measures whether the tests of a change would notice
+   it breaking. For each statement the branch adds to a Python file outside
+   `tests/` it makes one mutant (an `if` or `while` condition negated, a returned
+   value replaced by `None`, any other simple statement deleted) and runs the
+   fast-lane files that `lane_needed.reach_all` says a change to that statement's
+   definition reaches, through `scripts/test.sh` and so through the gate. It works
+   in temporary worktrees of a snapshot commit made with an index of its own, so
+   nothing in the checkout moves. It first runs the tests unbroken, since tests
+   that already fail would call every mutant killed. `--max` (40) bounds the mutants
+   with an even spread, `--timeout` (120 s, counted from the gate) each one's
+   tests, and `--jobs` (3) how many run at once; what was cut off or left out is
+   printed and never counted as killed. The whole-tree guards, the gated lanes and
+   the full-app files are not run. `tests/test_diff_mutants.py` drives it over a
+   fixture repository.
+
    A run also **says what it will cost before it starts**. The record's head line
    carries `workers=N`, and `scripts/run_estimate.py`, called by
    `scripts/test.sh` before pytest, turns the lane's finished runs into
@@ -30929,8 +30963,11 @@ help while `qtbot` still holds the app).
    is nothing to go on, and never stops a run. On a branch that changes the
    harness together with feature code, `scripts/change_scope.py
    --harness-warning` (exit 4) warns at the start of every run that every lane
-   runs whole, and `scripts/preflight.sh` fails unless
-   `ALLWELL_HARNESS_WITH_FEATURE=1`. Harness means what `lane_needed.py` runs a
+   runs whole, and the same decision as a check, `--harness-gate`, fails both
+   `scripts/preflight.sh` and CI's ruff job, unless
+   `ALLWELL_HARNESS_WITH_FEATURE=1` is set (CI's step sets it when the pull request
+   carries the `harness-with-feature` label, read from the API so that a re-run
+   sees a label added since). Harness means what `lane_needed.py` runs a
    lane whole for; `scripts/`, `tests/`, `.github/`, `.claude/`, documents,
    `version.py` and `pyproject.toml` are not feature code.
    `tests/test_runs_state_their_cost_first.py` holds both.
@@ -31278,7 +31315,7 @@ installs that stack by hand.
 `resume` and `compact`** (its `matcher` in `.claude/settings.json`). It installs
 nothing: it prints the steps a resumed or compacted session must take for each
 open PR it owns — read the queued notifications, re-subscribe, read the check
-runs and the merge state directly, and keep a check-in armed — naming the
+runs and the merge state directly, and arm a check-in while its CI runs — naming the
 current branch. A `SessionStart` hook's standard output is added to the
 session's context, so the steps reach the session every time rather than
 depending on it remembering CLAUDE.md §6. It exists because PR events that fire

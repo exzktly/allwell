@@ -55,6 +55,10 @@ python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-feature
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
+python scripts/diff_mutants.py [paths …]       # break each statement this branch adds, one at a time, and name the ones
+                                               # no fast-lane test notices (exit 1: some survived). Before a row is reported
+python scripts/fleet_status.py                 # the whole status table (§6.3 item 9): worktrees, each lane's newest
+                                               # run, the test gate, disk, the backup loop. A check-in is this one command
 python scripts/lane_status.py --watch --lane fast [--lane remote …]   # follow runs until they end — under the
                                                # Monitor tool, in a cloud session, so the session stays active
 ALLWELL_RESUME=1 scripts/test.sh [--lane]      # finish a run that did not: only what no run at this commit settled
@@ -240,7 +244,8 @@ rules 7–11 explain each.
 **A run says what it will cost.** Before pytest starts, `scripts/test.sh` prints an estimate from the lane's recorded
 runs, with a second line past 45 minutes (`scripts/run_estimate.py`). On a branch that changes the harness together
 with feature code it also warns that every lane runs whole, and `scripts/preflight.sh` fails there unless
-`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request.
+`ALLWELL_HARNESS_WITH_FEATURE=1`: land a harness change on `main` first, in its own pull request. CI fails such
+a pull request too (§6.4 rule 2).
 
 **How long it actually takes**, so a run that is merely slow is not mistaken for
 one that is wedged:
@@ -491,28 +496,31 @@ a subagent:
    Three runs in one afternoon were killed that way, each a few minutes after
    the session's turn ended, with 7–12 GB of memory free; `lane_status.py`
    read each as `KILLED BY RESTART`. So in the turn that starts a long run,
-   start the Monitor tool on `python scripts/lane_status.py --watch --lane
-   <name> [--lane …]` (one `--lane` per lane the run goes through, timeout at
-   its 30-minute maximum, re-armed when it expires). Its lines are activity,
+   start the Monitor tool on `python scripts/lane_status.py --watch --every 25
+   --lane <name> [--lane …]` (one `--lane` per lane the run goes through, timeout at
+   its 30-minute maximum, re-armed when it expires; `--every 25` because each
+   progress line is a turn that re-reads the session's whole context). Its lines are activity,
    it names each failure as it lands, and it exits on the verdict that needs
    action. Every run prints this reminder on stderr as it starts when
    `CLAUDE_CODE_REMOTE` is set. A run killed anyway is finished with
    `ALLWELL_RESUME=1`, never started over.
-1. **Arm a `send_later` check-in in the same turn** as the backstop for a
-   watch that stops or a notification that is lost. Set it for about one and
-   a half times the run's expected duration, using §2's timing table: about 15
-   minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its ~87 minutes plus margin. The
-   check-in's message says to run `python scripts/lane_status.py --lane <name>`
-   and names the lane and commit, so it still makes sense after a compaction.
-   This is pre-authorized (§6).
-2. **At the check-in, run `scripts/lane_status.py` and act on its verdict —
+1. **Arm a `send_later` check-in in the same turn**, 60 minutes ahead, as the
+   backstop for a watch that stops or a notification that is lost. Sixty minutes
+   is the cadence for everything: one check-in an hour while an agent, a lane or
+   a CI run is in flight, whatever their number, and none otherwise. Check-ins
+   every 30–35 minutes, each re-reading the coordinator's whole context, were
+   among the largest costs of the session §6.4 describes. The message says to run
+   `python scripts/fleet_status.py` and names what was in flight, so it still
+   makes sense after a compaction. This is pre-authorized (§6).
+2. **At the check-in, run `scripts/fleet_status.py` and act on its verdicts —
    never on a reading of the log.** A log's last line says how far a run had
    got when it last wrote, not whether it is still going: one run here was
    reported as "41%, healthy" twenty minutes after a container restart had
    killed it. The verdict compares the record's age with the clock, the pid
-   with the container's boot time, and is the whole answer:
-   - `RUNNING`: re-arm silently for about 10 minutes.
+   with the container's boot time, and is the whole answer
+   (`scripts/lane_status.py --lane <name>` adds one run's memory and every
+   failure's name):
+   - `RUNNING`: re-arm for 60 minutes without a message.
    - `DONE (passed)` / `DONE (failed)`: report it, failures by name.
    - `HUNG`: stop it by the pid it prints (`kill -INT`, so pytest writes its
      JUnit report naming what each worker was running) and say so. A crashed or
@@ -566,10 +574,19 @@ result was worthless and nothing in it said so. Three rules follow:
 Agents and a coordinator once ran lanes at the same time and the kernel killed
 workers of runs that had done nothing wrong, more than once in one night.
 `scripts/test.sh` takes slots before it starts pytest: four container-wide, one per
-xdist worker (the CPU count for `auto`, two for the every-page tour), and a run
-starts only with 4 GB plus 1.5 GB per slot free; it says on stderr when it is
-waiting. Taking both slots for every heavy run serialised the agents behind one
-25-minute page tour while 14 GB sat free, so the weight follows what a run uses. A run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
+xdist worker, and only with 4 GB plus 1.5 GB per slot free. What a run takes follows
+its size (`scripts/run_estimate.py --size`):
+
+- **Heavy**, the whole fast lane or over 5,000 tests: one heavy run at a time. It
+  waits its turn, then takes every free slot (two at least) and runs a worker for each.
+- **Light**, up to three test files: one slot, one worker. When every slot is taken
+  and a heavy run is going, it takes a fifth, spare slot instead of waiting.
+- **Ordinary**, anything else: one slot per worker, the CPU count by default.
+
+So leave `ALLWELL_TEST_WORKERS` unset for a whole lane: a count set by hand wins over
+the free slots, and a lane started with one worker takes an hour alone. The every-page
+tour takes two. The script says on stderr why a run is waiting and what it will get. A
+run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
 So never start pytest except through `scripts/test.sh`, and never set
 `ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
 mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
@@ -949,13 +966,12 @@ So the subscription is a fast path for CI and reviews, and nothing more:
 **knowing how a run ended, and whether the PR still merges, is your own job,
 and the check-in is how you do it.**
 
-- **Every push to an open PR arms a check-in for when its CI should be done**:
-  about 20 minutes, which covers the fast lane's ~8 minutes and the nanowell
-  lane's ~15 (§2's table). Not 50 minutes — a 50-minute safety net is what let
-  the lost failures above sit unreported until the user saw them. At that
-  check-in read the check runs yourself (`pull_request_read`,
-  `method: "get_check_runs"`) whether or not an event arrived; if a run is still
-  going, re-arm for ten minutes rather than waiting for an event.
+- **While a PR's CI is in flight, the hourly check-in covers it** (§2,
+  *Waiting on a long run*): every push to an open PR arms one 60 minutes ahead
+  unless one is already armed. CI ends in about 20 minutes, so that one check-in
+  finds it finished. Read the check runs yourself then (`gh api
+  repos/{owner}/{repo}/commits/{sha}/check-runs`, or `pull_request_read` with
+  `method: "get_check_runs"`), whether or not an event arrived.
 - **When a session resumes or is compacted**, first call `ReadNotifications`,
   then re-call `subscribe_pr_activity` for each open PR — it is idempotent, and
   it reports when another session holds the PR — then read each PR's check runs
@@ -963,9 +979,10 @@ and the check-in is how you do it.**
   `.claude/hooks/resume-check.sh` prints these steps into the session's context
   on every `resume` and `compact` (ARCHITECTURE.md §10.6), as `[resume-check]`
   lines; when they appear, do them before anything else.
-- **Otherwise keep a `send_later` check-in armed for as long as the PR is
-  open** — about 50 minutes after the last activity once CI has finished, then
-  about every four hours.
+- **Once CI has finished and nothing else is in flight, arm nothing.** A
+  conflict that `main` creates later is then found at the next PR event, the next
+  resume, or when the user asks: read the merge state at each of those, and again
+  before telling the user a PR is ready to merge.
 
 At each check-in, and at the start of handling *any* PR event, read the PR's
 check runs and merge state before anything else:
@@ -983,10 +1000,8 @@ check runs and merge state before anything else:
    paragraph on conflict markers above, run what the resolution touched, and
    push it as one round.
 
-A check-in that finds nothing new re-arms silently. Stop re-arming only when the
-PR is merged or closed, or the user says stop — not because the last few
-check-ins were quiet: a conflict is exactly the thing that arrives after a long
-quiet stretch. When CI fails on a runner problem rather than on the code (an
+A check-in that finds nothing new re-arms without a message while something is
+still in flight, and is the last one when nothing is. When CI fails on a runner problem rather than on the code (an
 outage before any test ran — Ubuntu's own mirrors being unreachable is the one
 seen here, and `scripts/install_qt_system_libs.sh` now routes around that one), note it once on the PR and re-run the failed
 jobs once; GitHub refuses a re-run while any job in the same run is still in
@@ -1120,6 +1135,9 @@ a migration, a sweep:
    **A tracker states its cost before the work starts**: a `## Scope` section with `Smallest:` and `Full:` versions,
    each with a wall-time estimate, and the user's `Choice:`; an `Estimate:` line; a `Depends` column; and a
    `Critical path:` line naming the longest chain of rows (`tests/test_trackers_state_their_cost.py`).
+   **A row about data says what is in it first** (§6.4 #4): a row whose Item or What mentions a dataset, sample, archive
+   or fixture carries a `Data checked:` note, saying what was measured and the date, before it leaves `open`. The same
+   test holds it.
 8. **Once the user has asked for parallel workers on a tracker, keep them on
    it.** When a round of workers reports, merge it, and in the same turn start
    the next round on the rows that are now unblocked and do not share files —
@@ -1128,8 +1146,8 @@ a migration, a sweep:
    and a failure the run then finds is fixed on the branch the next round
    merges into. Hold a round back only when the rows left all depend on what
    the run is checking, or when the container cannot take another test run
-   (§2: workers share its CPUs, so each runs its own tests with
-   `ALLWELL_TEST_WORKERS=1` and none runs the whole lane). Say which rows each
+   (§2: workers share its CPUs, so each runs its own selection, the gate
+   queues the heavy ones, and none runs the whole lane). Say which rows each
    worker has, and why the rest wait. This is the exception §7.2's "default to
    inline" makes room for: the user chose the spend, so idling the workers
    saves nothing they asked to save, and costs them the time.
@@ -1163,7 +1181,10 @@ time for work that one careful round could have done. Four habits make a row con
 
 1. **A worker applies a done-checklist before it reports, not the reviewer after.** Write it into every
    implementation and fix brief:
-   - every new branch of the code has a test, and the worker shows that test failing when the branch is mutated;
+   - every new branch of the code has a test that fails when the branch is broken: the worker runs
+     `python scripts/diff_mutants.py` on the committed row and pastes its last line, and each `SURVIVED` line has either
+     got a test or a sentence saying why losing that statement changes nothing. It deletes statements, negates
+     conditions and empties returns; a wrong constant or a swapped argument is still broken by hand;
    - the fixtures are ones where right and wrong answers differ (§7.8 #2) — for this codebase that means an uneven Z
      cut, a strided volume, two or more of whatever the code loops over, nothing selected, a missing pixel size, a
      group mode with a stale selection — never only the even, single, happy-path input;
@@ -1176,6 +1197,22 @@ time for work that one careful round could have done. Four habits make a row con
 2. **The first review is exhaustive.** Ask the reviewer to list every finding it can, including the inputs it did not
    try and the behaviours with no test that would fail if they broke — not to stop at the blocking ones. A review
    that reports one blocking finding per pass turns one hour of reading into four rounds of building.
+   A review reads the diff and the files the diff calls, not the whole feature, and works within a budget. Reviews
+   took 33% of the tokens of the session §6.4 describes, 286 of them, and single reviews reached 10–14M weighted
+   tokens (input 1, cache write 1.25, cache read 0.1, output 5). Brief every first review with this, filled in:
+
+   ```
+   Review <row> on <branch> at <commit>. It claims: <the row's What and Evidence, two or three sentences>.
+   Read: `git diff <merge base>..<commit>`, and the definitions that diff calls or changes. Not the rest of the
+   feature; if a finding needs more, name the file and say why before opening it.
+   Run: `python scripts/diff_mutants.py`, instead of breaking code by hand, then the test files the diff touches.
+   Do not run the whole lane.
+   Report: every finding you can support, each with file:line, the input that goes wrong and what comes out, blocking
+   or not; every SURVIVED statement that needs a test; what you did not check.
+   Budget: 3M weighted tokens (about 30 minutes). If you reach it with work left, report what you have, say what is
+   left and what it would cost, and wait for an answer.
+   Work, run and read only inside your own worktree.
+   ```
 3. **A row that has bounced twice gets its next fix round from Opus, not Sonnet** — and the reviewer who found the
    defects, which already holds the code in context, is the cheapest Opus to give it to. A fresh reviewer then checks
    that round.
@@ -1233,7 +1270,9 @@ below answers one of those mistakes.
    rows since the last update, with the columns **Row** (its id and a few words naming it), **Where it is** (the step
    and any commit, measured, never remembered), **Next** (the step after it, with its usual duration) and **Expected**
    (a time or time range). Paused rows get one line naming their hand-off branch. Under the table, a **Machine
-   state** list: the test-gate slots, the disk free, and the backup loop's last pass. End with one line on what a
+   state** list: the test-gate slots, the disk free, and the backup loop's last pass. `python scripts/fleet_status.py`
+   prints that form with every cell a file on disk can answer; add the tracker rows' names and what only the agents'
+   reports say. End with one line on what a
    rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
    reports and the record at the moment of writing.
 
@@ -1256,7 +1295,9 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    `slow-lane.yml` and `tests/_lanes.py` (cache keys and a lane trigger). `scripts/lane_needed.py` answers ALL for a
    harness file, so from then on every row branched from it ran the whole fast lane, about 23,000 tests, on every
    round, and test selection saved nothing for the rest of the night. Land that kind of edit on `main` by itself
-   before the feature branches start, so the feature's rows are selected normally.
+   before the feature branches start, so the feature's rows are selected normally. `scripts/preflight.sh` and CI's ruff
+   job both fail a branch that mixes the two (`scripts/change_scope.py --harness-gate`); where they must land together,
+   set `ALLWELL_HARNESS_WITH_FEATURE=1` for preflight and give the pull request the `harness-with-feature` label for CI.
 3. **Count what a test round costs before choosing who runs it.** With `ALLWELL_TEST_WORKERS=1`, which keeps several
    workers from running the container out of memory, a whole fast lane took 60 to 100 minutes. Several hit an agent's
    90-minute shell limit and needed `ALLWELL_RESUME=1`. With four rows each taking a build round and a fix round, that
@@ -1267,7 +1308,8 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    **On a shared container, run one heavy lane at a time with several workers, not several lanes with one each.**
    The same fast lane takes about four minutes with four workers on a quiet container (§2's timing table) and took
    60 to 100 minutes tonight, each with one worker beside two or three other lanes. Several lanes at once do not
-   finish sooner than the same lanes one after another, and each one waits longer for its result. Queue them.
+   finish sooner than the same lanes one after another, and each one waits longer for its result. `scripts/test.sh`
+   queues them now (§2).
 4. **Find out whether the data is fit before building around it.** The worm-embryo sample was downloaded, converted,
    given a preset and wired to the page by three rows before a measurement showed it has no nuclei to count. The best
    settings found the polar body. The replacement then took a research row and a build row of its own. For anything

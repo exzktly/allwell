@@ -127,7 +127,8 @@ fi
 # (``--dist loadfile``) so module-scoped fixtures are built once and tests that run in order
 # within a file still do. ALLWELL_TEST_WORKERS=0 runs serially — the right setting for
 # ``--durations`` profiling, which a parallel run reports per worker; any other number sets the
-# worker count. Without xdist installed the lane runs serially, as it always did.
+# worker count. A run the gate below calls heavy or light takes its count from there instead of the CPUs, when none was
+# set. Without xdist installed the lane runs serially, as it always did.
 #
 # Two lanes share this script. The default is the fast lane. `--nanowell` runs the nanowell
 # end-to-end files instead (tests/_lanes.py NANOWELL_E2E_FILES: rendered tiles through the real
@@ -302,19 +303,113 @@ workers="${ALLWELL_TEST_WORKERS:-auto}"
 if [[ "$workers" != "0" ]] && python -c "import xdist" 2>/dev/null; then
     XDIST=(-n "$workers" --dist "$DIST")
 fi
-# The worker count this run will have, for its record and its estimate; a -n of the caller's own wins.
+# The worker count this run will have, for the gate, its record and its estimate; a -n of the caller's own wins. A count
+# set by hand is kept; one that is not may be changed by the gate below.
 nworkers=1
+hand_set="${ALLWELL_TEST_WORKERS:-}"
+[[ "$hand_set" == auto ]] && hand_set=""
 if (( ${#XDIST[@]} > 0 )); then
     nworkers="$workers"
     prev=""
     for arg in "$@"; do
-        [[ "$prev" == -n || "$prev" == --numprocesses ]] && nworkers="$arg"
-        [[ "$arg" == -n?* ]] && nworkers="${arg#-n}"
-        [[ "$arg" == --numprocesses=* ]] && nworkers="${arg#*=}"
+        [[ "$prev" == -n || "$prev" == --numprocesses ]] && nworkers="$arg" && hand_set="$arg"
+        [[ "$arg" == -n?* ]] && nworkers="${arg#-n}" && hand_set="$nworkers"
+        [[ "$arg" == --numprocesses=* ]] && nworkers="${arg#*=}" && hand_set="$nworkers"
         prev="$arg"
     done
     [[ "$nworkers" == auto ]] && nworkers=$(nproc 2> /dev/null || echo 4)
     [[ "$nworkers" =~ ^[1-9][0-9]*$ ]] || nworkers=1
+fi
+
+# A container-wide gate, so test runs started side by side (several agents, a coordinator, a person) cannot together
+# take the container past its memory and have the kernel kill one of them, and so heavy runs follow one another with
+# every free slot each rather than overlap with one each: whole fast lanes run at one worker beside other lanes took 60
+# to 100 minutes where one alone takes about 4. Four slots; a slot is one xdist worker, and a run starts only when
+# ALLWELL_TEST_GATE_MIN_MB (4,000) plus 1,500 MB per slot it takes is free: the measured peak of a lane worker is about
+# 2.7 GB, of a one-worker full-app file about 2. What a run takes follows its size (scripts/run_estimate.py --size):
+#   heavy     the whole fast lane, or over 5,000 tests. It waits its turn (one heavy run at a time), then takes every
+#             slot that is free, at least two, and no more than the CPUs or the memory allow, and runs that many workers.
+#   light     up to three test files: one slot and one worker.
+#   ordinary  anything else: one slot per worker, the CPU count unless told otherwise.
+# A worker count set by hand (ALLWELL_TEST_WORKERS, or -n) always wins: the run takes that many slots, never more than
+# four, and a heavy one still waits its turn. The every-page tour takes two, since it renders three cases at a time in
+# subprocesses. A one-slot run that finds every slot taken while a heavy run is going takes a fifth, spare slot, so a
+# few files need not wait for a whole lane.
+# The slots, the heavy runs' turn and the spare are flock locks on files under ALLWELL_TEST_GATE_DIR, held on file
+# descriptors 4 to 9, which survive the exec below, so they are freed exactly when this run's pytest ends, however it
+# ends. A run started by another run (a harness test driving this script) inherits ALLWELL_TEST_GATE_HELD and passes
+# straight through: waiting for a slot its parent holds would never end. ALLWELL_TEST_GATE=0 turns the gate off.
+if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] && command -v flock > /dev/null; then
+    gate_dir="${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}"
+    gate_min_mb="${ALLWELL_TEST_GATE_MIN_MB:-4000}"
+    mkdir -p "$gate_dir"
+    size=ordinary
+    if [[ -f scripts/run_estimate.py ]]; then
+        size_args=(--size --lane "$LANE_NAME")
+        [[ -n "${LANE_ARGS[*]:-}" ]] && size_args+=(--files-from "$LANE_FILES")
+        size=$(python scripts/run_estimate.py "${size_args[@]}" -- "$@") || size=ordinary
+    fi
+    least=$nworkers
+    [[ -z "$hand_set" && "$size" == light ]] && least=1
+    for arg in "$@"; do
+        [[ "$arg" == *test_every_page_renders* ]] && (( least < 2 )) && least=2
+    done
+    (( least > 4 )) && least=4
+    want=$least
+    [[ -z "$hand_set" && "$size" == heavy ]] && least=$(( want < 2 ? want : 2 ))
+    gets="$want slot(s)"
+    [[ "$size" == heavy && -z "$hand_set" ]] && gets="every free slot, $least to $want, with a worker for each"
+
+    turn=""
+    [[ "$size" == heavy ]] || turn=none
+    waited=0
+    while :; do
+        free_mb=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 999999)
+        if [[ -z "$turn" ]]; then
+            exec 9> "$gate_dir/heavy"
+            if flock -n 9; then turn=mine; else exec 9>&-; fi
+        fi
+        got=()
+        why="another heavy run is going, and they run one at a time"
+        if [[ -n "$turn" ]]; then
+            fits=$(( (free_mb - gate_min_mb) / 1500 ))
+            why="${free_mb} MB is free, and $least slot(s) need $(( gate_min_mb + 1500 * least ))"
+            if (( fits >= least )); then
+                for n in 1 2 3 4; do
+                    (( ${#got[@]} == want || ${#got[@]} == fits )) && break
+                    fd=$((4 + n))
+                    eval "exec $fd> \"\$gate_dir/slot$n\""
+                    if flock -n "$fd"; then got+=("$fd"); else eval "exec $fd>&-"; fi
+                done
+                (( ${#got[@]} >= least )) && break
+                why="${#got[@]} of 4 slots free, and it needs $least"
+                for fd in "${got[@]+"${got[@]}"}"; do
+                    eval "exec $fd>&-"
+                done
+                # Every slot taken, by a heavy run among others: a one-slot run has the spare.
+                if [[ "$turn" == none ]] && (( want == 1 )) && [[ -f "$gate_dir/heavy" ]] \
+                        && ! flock -n "$gate_dir/heavy" true; then
+                    exec 4> "$gate_dir/spare"
+                    if flock -n 4; then got=(spare); break; fi
+                    exec 4>&-
+                fi
+            fi
+        fi
+        (( waited % 60 == 0 )) && echo "scripts/test.sh: waiting ($size run): $why. It will get $gets" >&2
+        sleep 5
+        waited=$((waited + 5))
+    done
+    export ALLWELL_TEST_GATE_HELD=1
+    if [[ -z "$hand_set" && "$size" != ordinary ]] && (( ${#XDIST[@]} > 0 )); then
+        nworkers=1
+        [[ "$size" == heavy ]] && nworkers=${#got[@]}
+        XDIST=(-n "$nworkers" --dist "$DIST")
+    fi
+    if [[ "${got[0]}" == spare ]]; then
+        echo "scripts/test.sh: the spare test slot taken, beside a heavy run ($size run, $nworkers worker(s))" >&2
+    else
+        echo "scripts/test.sh: test slots taken (${#got[@]} of 4; $size run, $nworkers worker(s))" >&2
+    fi
 fi
 
 # Every run writes a JUnit report, so a run whose summary never printed still names what failed. A worker
@@ -356,7 +451,8 @@ if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWE
     echo "scripts/test.sh: results -> $stem.results (python scripts/lane_status.py reads them)" >&2
     # Memory every 30 s for as long as pytest runs (exec keeps this shell's pid), so a run that may have brought the
     # container down says so: free memory, and the resident size of pytest and each of its workers. Linux only; its
-    # output goes nowhere, so a caller piping this script's output is not held open by the sampler's sleep.
+    # output goes nowhere, so a caller piping this script's output is not held open by the sampler's sleep, and it closes
+    # the gate's descriptors, or it would hold this run's slots for up to 30 s after the run ended.
     if [[ -r /proc/meminfo ]]; then
         (
             runner=$$
@@ -370,7 +466,7 @@ if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWE
                 } >> "$stem.mem"
                 sleep 30
             done
-        ) > /dev/null 2>&1 &
+        ) > /dev/null 2>&1 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
     fi
 fi
 
@@ -411,59 +507,6 @@ if [[ -z "$OWN_BASETEMP" && -z "${PYTEST_CURRENT_TEST:-}" ]]; then
     rm -rf -- "$basetemp"
     BASETEMP=("--basetemp=$basetemp")
     echo "scripts/test.sh: temp -> $basetemp (this run's own)" >&2
-fi
-
-# A container-wide gate, so test runs started side by side (several agents, a coordinator, a person) cannot together
-# take the container past its memory and have the kernel kill one of them. Four slots, and a run takes as many as it
-# has xdist workers (one for a serial or one-worker run, the CPU count for "auto"), two for the every-page tour, which
-# renders three cases at a time in subprocesses, never more than four. A run starts only when its slots are free and
-# at least ALLWELL_TEST_GATE_MIN_MB (4,000) plus 1,500 MB per slot it takes is free: the measured peak of a lane worker
-# is about 2.7 GB, of a one-worker full-app file about 2. The slots are flock locks on files under
-# ALLWELL_TEST_GATE_DIR, held on file descriptors 5 to 8, which survive the exec below, so they are freed exactly when
-# this run's pytest ends, however it ends. A run started by another run (a harness test driving this script) inherits
-# ALLWELL_TEST_GATE_HELD and passes straight through: waiting for a slot its parent holds would never end.
-# ALLWELL_TEST_GATE=0 turns the gate off, which a CI runner, running one job, has no need of either way.
-if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] && command -v flock > /dev/null; then
-    gate_dir="${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}"
-    gate_min_mb="${ALLWELL_TEST_GATE_MIN_MB:-4000}"
-    mkdir -p "$gate_dir"
-    case "$workers" in
-        0 | 1) weight=1 ;;
-        auto) weight=$(nproc 2> /dev/null || echo 4) ;;
-        *) weight="$workers" ;;
-    esac
-    [[ "$weight" =~ ^[0-9]+$ ]] || weight=4
-    for arg in "$@"; do
-        [[ "$arg" == *test_every_page_renders* ]] && (( weight < 2 )) && weight=2
-    done
-    (( weight > 4 )) && weight=4
-    (( weight < 1 )) && weight=1
-    waited=0
-    while :; do
-        free_mb=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 999999)
-        if (( free_mb >= gate_min_mb + 1500 * weight )); then
-            got=()
-            for n in 1 2 3 4; do
-                fd=$((4 + n))
-                eval "exec $fd> \"\$gate_dir/slot$n\""
-                if flock -n "$fd"; then
-                    got+=("$fd")
-                    (( ${#got[@]} == weight )) && break
-                else
-                    eval "exec $fd>&-"
-                fi
-            done
-            (( ${#got[@]} == weight )) && break
-            for fd in "${got[@]}"; do
-                eval "exec $fd>&-"
-            done
-        fi
-        (( waited % 60 == 0 )) && echo "scripts/test.sh: waiting for $weight test slot(s) of 4 (${free_mb} MB free)" >&2
-        sleep 5
-        waited=$((waited + 5))
-    done
-    export ALLWELL_TEST_GATE_HELD=1
-    echo "scripts/test.sh: test slots taken ($weight of 4)" >&2
 fi
 
 exec python -m pytest -m "$MARK" -q \

@@ -29,6 +29,7 @@ from review.persistence import _doc, cell_gating, qc_params
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
 
 from . import _cell_rules, _drawn_gates
+from ._cutoffs import ratio_keys
 from .describe import _cutoffs, _gates, _quality_filters
 
 QUALITY_KEY = "qc_params"
@@ -133,7 +134,7 @@ def _edited(ctx, path: Path, params: SaveCellRules, before: SavedCellRules) -> t
                       "earlier answer's before.")
     was, quality_was = cell_gating.live_block(ctx), _cell_rules.quality_of(ctx)
     said = _drawn_gates.edit(ctx, add=params.add_gates, change=params.change_gates, remove=params.remove_gates)
-    asked = _cell_rules.put(ctx, params.cells or CellRules(), list(ctx.state.channel.fluor_channels), to_keep=True)
+    asked = _cell_rules.put(ctx, params.cells or CellRules(), [*ctx.state.channel.fluor_channels, *ratio_keys(ctx)], to_keep=True)
     now, after = cell_gating.live_block(ctx), before
     if now != was:
         # The run's record of the Z setting is beside the gates in the file, and the app stamps the block with it.

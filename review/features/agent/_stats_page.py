@@ -16,7 +16,7 @@ from importlib import import_module
 
 from agent.protocol import Refused, need
 from agent.settings import Settings, Source
-from review.core.channel_state_controller import on_cutoff_for_column, ratio_label_for
+from review.core.channel_state_controller import ratio_label_for
 from review.core.lazy import lazy
 from review.data.metric_labels import METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY
 from review.domain.gating_state import count_bank_for_metric
@@ -24,11 +24,9 @@ from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column
 from review.domain.ratio_models import is_ratio_key
 from review.domain.size_classes import shape_column_label
 
-from ._cutoffs import own_cutoff
-
 _CONTROLS, _CONTROLLER = "review.features.stats.controls", "review.features.stats.controller"
 _Store, _test_spec = lazy(_CONTROLS, "StatsStore"), lazy(_CONTROLLER, "test_spec")
-_pages_cutoff = lazy(_CONTROLLER, "threshold_for_val_col")
+_pages_cutoff, _selected_channel = lazy(_CONTROLLER, "threshold_for_val_col"), lazy(_CONTROLLER, "selected_channel")
 
 PAGE = "Statistics"
 #: The page's controls that the request has a field for.
@@ -49,10 +47,8 @@ class Value:
     column: str
     #: The field of a request's ``cells`` that sets its ON cutoff; ``""`` for a value with no such thing.
     cut_by: str
-    #: ``None`` where none is set.
-    cutoff: float | None
-    #: Whether the page has one cutoff for every value like this, which nothing saved or asked for changes.
-    fixed: bool = False
+    #: The one the page tests it with.
+    cutoff: float
 
     @property
     def words(self) -> str:
@@ -96,16 +92,20 @@ def channel_entries(ctx) -> dict[str, str]:
             **{c: shape_column_label(c) for c in channel.shape_features or ()}}
 
 
+def shown_channel(ctx) -> str:
+    """The channel the page opens on, as a request names it."""
+    return next(name for name, entry in channel_entries(ctx).items() if entry == _selected_channel(ctx))
+
+
 @contextmanager
 def page(ctx, *, channel: str, test: str, groups: Iterable) -> Iterator[Settings]:
-    """The page's settings with *channel*, *test* and *groups* chosen, until the block ends."""
+    """The page's settings with *channel*, *test* and *groups* chosen, until the block ends. The property is the one the
+    page then shows: the dataset's own, where *channel* has it."""
     stats, chan = ctx.state.feature_slice("stats"), ctx.state.channel
     kept = {f.name: copy.copy(getattr(stats, f.name)) for f in fields(stats)}
     metric = chan.active_metric
     try:
         stats.channel, stats.test, stats.groups = channel_entries(ctx)[channel], test, list(groups)
-        # What a person last looked at is not part of a request. What they picked is no matter: a test needs its own given.
-        chan.active_metric = "mean_intensity"
         store = _Quiet(ctx)
         yield Settings(PAGE, lambda: [Source(lambda: import_module(_CONTROLS).SPECS, store, why_hidden=_which_test_needs)], FIELDS,
                        where="for this test")
@@ -125,18 +125,23 @@ def choose(ctx, params, groups: Iterable) -> Chosen:
     if params.channel not in (entries := channel_entries(ctx)):
         need(params.channel, entries, "channel")
     needed = list(dict.fromkeys(NEEDS[n] for n in _test_spec(params.test)["needs"]))
-    if not needed and not params.settings:
-        return Chosen(value_of(ctx, params.channel, "mean_intensity"))
     with page(ctx, channel=params.channel, test=params.test, groups=groups) as settings:
         before = settings.values()
         for name in needed:
             if name not in params.settings:
                 raise _missing(settings, params.test, name)
         settings.apply(params.settings)
-        said = settings.not_default(params.settings, {**before, **dict.fromkeys(needed)}, before)
+        said = settings.not_default(params.settings, {**defaults(before), **dict.fromkeys(needed)}, before)
         store = settings.offered()["property"].store
         held = {name: store.read(f"stats.{name}") for name in needed}
-        return Chosen(value_of(ctx, params.channel, ctx.state.channel.active_metric), in_force=said, **held)
+        metric = METRIC_LABEL_TO_KEY.get(store.read("stats.property"), "mean_intensity")
+        return Chosen(value_of(ctx, params.channel, metric), in_force=said, **held)
+
+
+def defaults(before: dict) -> dict:
+    """*before*, the page's settings on the open dataset, with the property All-Well starts at where a channel has a choice of it."""
+    start = METRIC_KEY_TO_LABEL["mean_intensity"]
+    return {**before, "property": start} if before.get("property") in METRIC_LABEL_TO_KEY else before
 
 
 def _missing(settings: Settings, test: str, name: str) -> Refused:
@@ -148,17 +153,14 @@ def _missing(settings: Settings, test: str, name: str) -> Refused:
 
 
 def value_of(ctx, channel: str, metric: str) -> Value:
-    """*channel*'s *metric*, or the one value a ratio or a shape has. A shape is ON by no cutoff; a ratio by the page's."""
-    if is_ratio_key(channel):
-        return Value(channel, "calculated", channel, "", _pages_cutoff(ctx, channel), fixed=True)
+    """*channel*'s *metric*, or the one value a ratio or a shape has, with the ON cutoff the page tests it with. A shape is ON
+    by none."""
     if channel not in ctx.state.channel.fluor_channels:
-        return Value(channel, "calculated", channel, "", None)
-    column = f"{channel}_{metric}"
-    if cutoff_kind_for_column(column) != CUTOFF_COUNT:
-        return Value(channel, metric, column, "on_cutoffs", own_cutoff(ctx, channel))
-    cutoff, bank = on_cutoff_for_column(ctx, column), count_bank_for_metric(metric)
-    return Value(channel, metric, column, "spot_cutoffs_3d" if bank.metric_key == "smfish_spots3d" else "spot_cutoffs",
-                 None if cutoff == bank.default(channel) else cutoff)
+        return Value(channel, "calculated", channel, "on_cutoffs" if is_ratio_key(channel) else "", _pages_cutoff(ctx, channel))
+    column, by = f"{channel}_{metric}", "on_cutoffs"
+    if cutoff_kind_for_column(column) == CUTOFF_COUNT:
+        by = "spot_cutoffs_3d" if count_bank_for_metric(metric).metric_key == "smfish_spots3d" else "spot_cutoffs"
+    return Value(channel, metric, column, by, _pages_cutoff(ctx, column))
 
 
 def tests_listed() -> list[dict]:

@@ -24,6 +24,7 @@ from review.core.ui_helpers import OWN_CHANNEL_LEAVES
 from review.data.metric_labels import SYNTHETIC_METRIC_LABEL_TO_KEY
 from review.domain.heatmap_metrics import METRIC_EVENTS, METRIC_FRACTION
 from review.domain.time_rescale import DEFAULT_FACTOR, DEFAULT_OFFSET, observed_interval
+from review.features.agent._cutoffs import starting_cutoff
 from review.features.agent._settings_extra import CONTROL_OF, SCOPES, ExtraStore, HeatGrid
 from review.features.agent._settings_extra import specs as extra_specs
 from ui.controls.spec import ControlSpec
@@ -98,9 +99,9 @@ def page_for(ctx, kind: str, *, own_groups: bool = False) -> Page:
                         WITHHELD)
     known = {}
     if kind not in OWN_CHANNEL_LEAVES:
-        # With no cutoff a channel is cut nowhere, which reads as no number at all.
-        store = plotting_band.plotting_binder(ctx).store
-        known["plotting_on_cutoff"] = -1 if store.on_cutoff_is_count() else None
+        store, channel = plotting_band.plotting_binder(ctx).store, ctx.state.channel
+        known["plotting_on_cutoff"] = -1 if store.on_cutoff_is_count() else (
+            starting_cutoff(ctx, channel.active_channel if channel.active_channel in channel.fluor_channels else channel.active_val_col))
     # The dataset's own correction of its hours stays on the figure, so it is what the figure reads without a setting.
     known |= {"time_interval": round(observed_interval(ctx.state.dataset.all_timepoints_cache) or DEFAULT_FACTOR, 3), "time_shift": DEFAULT_OFFSET}
     return Page(settings, known, grid)

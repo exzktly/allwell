@@ -24,7 +24,7 @@ from review.domain.gating_state import (
 )
 from review.domain.viewer_state import resolve_pipeline_info_path
 
-from ._cutoffs import own_cutoff
+from ._cutoffs import own_cutoff, ratio_keys, starting_cutoff
 from ._drawn_gates import in_words, made, name_of
 from ._quality_page import put as put_quality
 from ._quality_page import spoken
@@ -195,7 +195,9 @@ def _number(rule: str, channel: str, value) -> float | None:
 
 
 def _need_of_the_request(ctx, rule: str, channel: str, channels: list[str]) -> None:
-    need(channel, list(ctx.state.channel.fluor_channels), f"channel in {rule}")
+    # A ratio has a cutoff of its own on Cell Gating, and no count of spots.
+    ratios = ratio_keys(ctx) if rule == "on_cutoffs" else []
+    need(channel, [*ctx.state.channel.fluor_channels, *ratios], f"channel in {rule}")
     if channel not in channels:
         raise Refused(f"{rule} names {channel}, and this request is of {' and '.join(channels)}: whether a cell is ON for "
                       f"{channel} changes nothing in it. To leave cells out by their {channel}, use inclusion_floors.",
@@ -237,8 +239,12 @@ def _put_cutoff(ctx, out: Asked, rule: str, bank, channel: str, value: float | N
         held[key] = value
         if bank is FRAC_BANK:
             gating.own_cutoffs.add(key)
+    none = f"No {what} was applied for {channel}."
+    if bank is FRAC_BANK:
+        none = (f"{'The ON cutoff saved' if out.to_keep else 'The ON cutoff'} for {channel} was taken off, so the one All-Well starts "
+                f"it at, {starting_cutoff(ctx, channel):g}, is in force.")
     out.add(rule, value, saved,
-            f"A cell is ON when its {of} is {CUT_SYMBOL} {value:g}." if value is not None else f"No {what} was applied for {channel}.",
+            f"A cell is ON when its {of} is {CUT_SYMBOL} {value:g}." if value is not None else none,
             f"The dataset's saved {what} for {channel} is {saved:g}, and it is unchanged." if saved is not None else
             f"The dataset has no {what} saved for {channel}, and none was saved now.", channel)
 

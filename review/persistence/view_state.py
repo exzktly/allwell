@@ -24,6 +24,7 @@ import logging
 
 from review.persistence import _doc, member_names
 from review.core.channel_state_controller import set_active_channel
+from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
 
 _logger = logging.getLogger("review")
@@ -147,7 +148,7 @@ def snapshot(ctx) -> dict:
             ),
         },
         "active_centre_tab": _current_leaf_tab(ctx),
-        "active_channel": str(ctx.state.channel.active_channel or ""),
+        "active_channel": _channel_key(ctx.state.channel),
         "active_metric": str(ctx.state.channel.active_metric or ""),
         "use_sem": bool(ctx.state.plot.use_sem),
         # Which error bar every plot draws, and whether it draws one: chosen on one page and read by all of them
@@ -709,7 +710,10 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     ch = state.get("active_channel")
     if isinstance(ch, str) and ch:
         try:
-            ctx.state.channel.active_channel = ch
+            channel = ctx.state.channel
+            ch = _named_channel(channel, ch)
+            if not is_ratio_key(ch):
+                channel.active_channel = ch
             set_active_channel(ctx, ch)
         except Exception:
             failed.append("active channel")
@@ -934,6 +938,20 @@ def default_replicate_unit(ctx) -> None:
     with swallow("showing the default replicate unit on the Statistics controls"):
         from review.core.plot_toggles import refresh_fov_btn_state
         refresh_fov_btn_state(ctx)
+
+
+def _channel_key(channel) -> str:
+    """The active channel as :func:`restore` can find it again. A ratio is the active one by its bare name, which is no
+    channel's; its key names it."""
+    return str(channel.active_val_col if is_ratio_key(channel.active_val_col) else channel.active_channel or "")
+
+
+def _named_channel(channel, saved: str) -> str:
+    """*saved* as :func:`set_active_channel` takes it. A view saved with a ratio's bare name means the ratio."""
+    if is_ratio_key(saved) or saved in channel.fluor_channels:
+        return saved
+    ratio = next((r for r in channel.ratio_metrics if r.name == saved), None)
+    return saved if ratio is None else ratio.key()
 
 
 #: Pages whose settings are a section of the document of their own, written at each change: ``{page: section}``.

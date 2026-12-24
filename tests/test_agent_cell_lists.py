@@ -166,6 +166,13 @@ def test_a_well_segmented_again_takes_no_more_cells(ctx):
     assert refused(ask, ctx, name="Lasso", add=[TWO]).startswith("A01 was segmented again since Lasso was saved")
 
 
+def test_a_change_drops_the_numbers_that_were_worked_out_before_it(ctx, monkeypatch):
+    dropped = []
+    monkeypatch.setattr("review.core.selection_controller.invalidate_stats_cache", dropped.append)
+    ask(ctx, name="Lasso", add=[TWO])
+    assert len(dropped) == 1 and dropped[0] is ctx
+
+
 def test_a_change_made_elsewhere_is_never_written_over(ctx):
     path = on_disk.path_for(ctx)
     doc = file_of(ctx)
@@ -194,6 +201,10 @@ def test_an_undo_after_as_many_other_changes_is_refused_too(ctx):
     first = ask(ctx, name="Lasso", add=[TWO])["before"]
     ask(ctx, name="Lasso", add=[{**ONE, "cell": 4}], remove=[TWO])
     assert "was changed again since" in refused(ask, ctx, restore=first)
+    ask(ctx, name="Mine", add=[ONE, TWO])
+    first = ask(ctx, name="Mine", remove=[TWO])["before"]
+    ask(ctx, name="Mine", add=[TWO], remove=[ONE])
+    assert "was changed again since" in refused(ask, ctx, restore=first), "the cell to put back is there already"
 
 
 def test_nothing_is_saved_while_a_window_has_the_dataset_open(ctx, monkeypatch):

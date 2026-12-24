@@ -327,6 +327,22 @@ AG8 also adds the CI job `agent`: `tests/test_agent_mcp_server.py` in an environ
 pytest, then the two files that start the real worker, in the suite's environment. It runs when the agent's code or tests
 change, and a variable turns a missing environment into a failure.
 
+### AG47. The Multivariate and Spatial pages
+
+What each page offers:
+
+- **Multivariate**, over the counted cells of the groups, at one timepoint or all pooled: *Dimension reduction* (PCA with the
+  loadings of each feature, UMAP, t-SNE), *Correlation* (matrix or pair matrix), *Clustering* (k-means or hierarchical, the
+  clusters' share of each group and their profile) and *Faceting* (one value by well, timepoint or group).
+- **Spatial**, one panel a well at one timepoint: *Cell* (map, nearest-neighbour distances, Ripley's L), *Colony* (map, sizes, a
+  value per colony), *Intra-colony* (map, radial profile, boundary against interior) and *Summary* (ten numbers per well and
+  timepoint).
+
+Smallest useful version, about two hours: `draw_multivariate` with Dimension reduction and `draw_spatial` with the Cell level,
+each with groups, features or metric, timepoint, `cells` and `settings`, answering with the figure, its numbers per well and per
+group, what was left out and the page's own warnings. Then, one commit each: Multivariate's Correlation, Clustering and
+Faceting; Spatial's Colony, Intra-colony and Summary; `list_settings` and the rosters; the documents.
+
 ### AG25 to AG28. Every setting
 
 The app already holds its controls as data (`ui/controls/spec.py::ControlSpec`, some 400 in the pages' `controls.py`): an

@@ -40,8 +40,14 @@ PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "
 NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
 #: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
 NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
-#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells page.
-SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind]
+#: The figures Batch Export makes, by the names its page gives its modes (``batch_export/_modes.py``).
+BatchKind = Literal["Bar Plots", "Line Graphs", "Scatter Plot (cells)", "Scatter Plot (aggregate)"]
+#: The same as pages to list the settings of: a figure of Batch Export has other settings than the plot of that name.
+BatchPage = Literal["Batch Export: Bar Plots", "Batch Export: Line Graphs", "Batch Export: Scatter Plot (cells)",
+                    "Batch Export: Scatter Plot (aggregate)"]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, the Nanowells page, or
+#: one of Batch Export's figures.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind, BatchPage]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -781,6 +787,36 @@ class ExportReport:
 
 
 @dataclass(frozen=True)
+class FigureGroups:
+    """One figure of a batch, drawn of several groups together."""
+
+    name: str
+    groups: list[str]
+
+
+@dataclass(frozen=True)
+class BatchExport:
+    """Many figures of the open dataset in one go, by Batch Export's own runs: for each of ``kinds`` and ``channels``, one
+    figure per group (and per timepoint, where the kind makes one for each), with a table of its numbers.
+
+    Written into new folders inside ``destination``, one for each kind and channel. ``channels`` empty means every channel;
+    ``channel_y`` is the y axis of the scatter kinds. ``figures`` says which groups share a figure; empty is a figure for each.
+    ``settings`` is for every one of ``kinds``, by the names ``list_settings`` gives.
+    """
+
+    destination: str
+    kinds: list[BatchKind]
+    channels: list[str] = field(default_factory=list)
+    channel_y: str | None = None
+    groups: list[Group] = field(default_factory=list)
+    figures: list[FigureGroups] = field(default_factory=list)
+    timepoints_h: list[float] = field(default_factory=list)
+    replicate_unit: ReplicateUnit | None = None
+    settings: dict = field(default_factory=dict)
+    cells: CellRules | None = None
+
+
+@dataclass(frozen=True)
 class PlateMapValue:
     """One value and its wells. *label* is without the variable's unit; *number* is null for a name, such as DMSO."""
 
@@ -916,6 +952,7 @@ METHODS: dict[str, type] = {
     "start_sample": StartSample,
     "read_plate_map": ReadPlateMap,
     "export_report": ExportReport,
+    "batch_export": BatchExport,
     "save_groups": SaveGroups,
     "save_cell_rules": SaveCellRules,
     "save_nanowell_settings": SaveNanowellSettings,
@@ -929,7 +966,7 @@ METHODS: dict[str, type] = {
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
-                                    "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
+                                    "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 
 

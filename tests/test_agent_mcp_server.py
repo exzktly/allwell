@@ -52,7 +52,8 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
-            "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "start_sample": (False, False), "export_report": (True, False),
+            "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
             "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
@@ -250,6 +251,10 @@ def test_every_argument_reaches_the_worker(tmp_path):
                            "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}]},
         "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
                           "replace": True},
+        "batch_export": {"destination": str(tmp_path / "data" / "figures"), "kinds": ["Scatter Plot (cells)", "Bar Plots"],
+                         "channels": ["gfp", "phase"], "channel_y": "rfp", "groups": GROUPS,
+                         "figures": [{"name": "Both", "groups": ["Ctrl", "Drug"]}], "timepoints_h": [48.0, 6.5],
+                         "replicate_unit": "field", "settings": {"fmt": "pdf"}, "cells": CELLS},
         "save_groups": {
             "add": GROUPS, "replace": [{"name": "Old", "wells": ["C01"]}], "remove": ["Gone"],
             "rename": [{"name": "a", "new_name": "b"}], "remove_variables": ["Dose"],

@@ -1,5 +1,5 @@
-"""``agent.list_settings``: what can be set on one of the six plots, read off the plot as ``draw_plot`` would draw it, or on
-the pages that say how groups are tested and which cells count.
+"""``agent.list_settings``: what can be set on one of the six plots, read off the plot as ``draw_plot`` would draw it, on a
+kind of figure ``batch_export`` makes, read off its page, or on the pages that say how groups are tested and which cells count.
 
 The plot is drawn, because what it offers depends on it: its groups, its channel's properties, which panel a control
 belongs to, what another setting hides. Nothing is saved and the app is put back. Asked without a group the answer is the
@@ -17,6 +17,7 @@ from review.core.timepoint_sync import plottable_timepoints
 from review.domain.batch_models import BarGroup
 from review.domain.plot_members import plot_replicate_sets
 
+from ._batch_page import MODES, PAGE, Wanted, batch_page
 from ._draw_params import KINDS
 from ._drawn_gates import every_gate
 from ._quality_page import defaults as quality_defaults
@@ -36,6 +37,8 @@ def list_settings(ctx, params: ListSettings) -> dict:
         if listed is None:
             raise Refused("This build of All-Well has no Nanowells page.")
         return listed
+    if params.kind.startswith(PAGE):
+        return jsonable(_of_a_batch(ctx, params))
     if params.kind not in KINDS:
         return jsonable(_of_a_page(ctx, params))
     channels = list(ctx.state.channel.fluor_channels)
@@ -84,6 +87,23 @@ def _of_a_page(ctx, params: ListSettings) -> dict:
         raise Refused("Cell Gating has no groups of settings. Leave group out.")
     return {"kind": params.kind, "gates": every_gate(ctx), "in_force": _gates(ctx), "cutoffs": _cutoffs(ctx),
             "note": "cells of draw_plot and compare_groups sets these for one request; save_cell_rules saves them."}
+
+
+def _of_a_batch(ctx, params: ListSettings) -> dict:
+    """The settings of one kind of figure of Batch Export, which are not those of the plot it exports."""
+    if ctx.features.get("Batch Export") is None:
+        raise Refused("This build of All-Well has no Batch Export.")
+    channels = list(channel_entries(ctx))
+    if not channels:
+        raise Refused("This dataset has no channel to plot.")
+    kind, channel = params.kind.removeprefix(PAGE), need(params.channel or channels[0], channels, "channel")
+    sets = {rs.name: list(rs.wells) for rs in plot_replicate_sets(ctx)} or {"every well": sorted(ctx.state.dataset.well_paths or {})}
+    other = next((c for c in channels if c != channel), channel) if MODES[kind].two_channels else None
+    wanted = Wanted(kind, {name: [name] for name in sets}, sets, list(plottable_timepoints(ctx)), channel, other,
+                    settings=dict(params.settings))
+    with batch_page(ctx, wanted) as page:
+        return {"kind": params.kind, "channel": channel, **page.settings.listed(params.group, page.before),
+                "settings_in_force": page.said()}
 
 
 def _listed(page: Settings, params: ListSettings, defaults: dict) -> dict:

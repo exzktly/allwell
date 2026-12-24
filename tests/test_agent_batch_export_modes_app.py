@@ -228,7 +228,8 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     assert every["nanowells"]["saved_page_settings_not_applied"] == ["Moving average over 3 timepoints"]
     assert every["nanowells"]["drawn_as_the_page_is_set"]["style"] == "violin"
     assert [(s["name"], s["value"], s["from"]) for s in every["settings_in_force"]] == [("nw_cut_n", "7", "the dataset")]
-    assert dataclasses.asdict(st) == held
+    _let_saves_run_out()
+    assert dataclasses.asdict(st) == held and _files(folder) == files, "a batch wrote into the dataset"
 
     # The page's Subset, as it is, and not beside the base rules: the same file as the page's own Run.
     st.subset = ss.Subset((ss.Condition("ring", "ge", 20),)).validated()
@@ -247,6 +248,8 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     panel._run_batch()
     assert panel.ended.outcome.committed
     panel.deleteLater()
+    _let_saves_run_out()        # a run by hand keeps the page's groups with the dataset; the batches after it keep nothing
+    files = _files(folder)
     again = _nanowells(ctx, tmp_path / "again", settings={})["runs"][0]
     for made in [f for of in again["files"].values() for f in of] + again["tables"]:
         assert (tmp_path / "page" / made).read_bytes() == (tmp_path / "again" / "nanowell" / made).read_bytes(), made
@@ -276,8 +279,7 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     assert dataclasses.asdict(st) == held
     now = _live(ctx)
     assert {k for k in before if before[k] != now[k]} <= {"view.nanowell", "view.subsets"}
-    assert {k: v for k, v in _files(folder).items() if k.name != "persistence.json"} == {
-        k: v for k, v in files.items() if k.name != "persistence.json"}
+    assert _files(folder) == files
 
 
 def test_nanowell_metrics_views_and_refusals(plate, tmp_path):

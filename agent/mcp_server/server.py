@@ -1210,6 +1210,17 @@ class _QuestionsAsked:
         return shown
 
 
+def _is_within(allowed: Allowed, folder: str | None) -> bool:
+    """Whether a job about *folder* is one this server may speak of. One that keeps a node is about no folder."""
+    if folder is None:
+        return True
+    try:
+        allowed.check_new(folder)
+    except Refused:
+        return False
+    return True
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
@@ -1232,13 +1243,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return {**answer.result, "server_notices": answer.notices} if answer.notices else answer.result
 
     def within(folder: str | None) -> bool:
-        if folder is None:          # a job that keeps a node is about no folder
-            return True
-        try:
-            allowed.check_new(folder)
-        except Refused:
-            return False
-        return True
+        return _is_within(allowed, folder)
 
     def within_the_allowed(answer: dict) -> dict:
         """*answer*, unless the images or the results it is about lie outside: either folder can be a link, or a sibling."""

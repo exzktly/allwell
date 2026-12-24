@@ -2081,12 +2081,33 @@ def test_a_client_that_cannot_ask_gets_no_node_and_is_told_where_the_person_can(
 def test_a_job_about_no_folder_is_one_this_server_may_use(tmp_path):
     """The one that keeps a node. One about a folder outside stays out of reach."""
     (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "job").write_text(json.dumps({"folder": None}))
+    (tmp_path / "data" / "job").mkdir()
+    (tmp_path / "jobs.json").write_text(json.dumps([{"job_id": "node-1", "folder": None}, {"job_id": "x-2", "folder": str(tmp_path / "elsewhere")}]))
+    (tmp_path / "data" / "job" / "status").write_text(json.dumps({"folder": None}))
     outside = tmp_path / "elsewhere"
 
     async def scenario(client):
         assert not (await client.call_tool("release_node", {"job_id": str(tmp_path / "data" / "job")})).is_error
         assert (await client.call_tool("release_node", {"job_id": str(outside)})).is_error
+        jobs = json.loads(words(await client.call_tool("job_status", {})))["jobs"]
+        assert [j["job_id"] for j in jobs] == ["node-1"]
 
     talk(tmp_path, scenario)
     assert [r["method"] for r in asked(tmp_path)].count("release_node") == 1
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_node_changed_while_the_form_is_open_is_asked_for_as_the_person_saw_it(tmp_path, mode):
+    """With the id of what they saw, so that All-Well refuses it."""
+    agrees = _person()
+
+    async def answers(context, params):
+        (tmp_path / "node.json").write_text(json.dumps({"plan_id": "another", "time_limit_min": 9000}))
+        return await agrees(context, params)
+
+    async def scenario(client):
+        await client.call_tool("request_node", {"run_on": "hpc"})
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": answers})
+    last = [r["params"] for r in asked(tmp_path) if r["method"] == "request_node"][-1]
+    assert last["approved"] and last["plan_id"] == _asked_node()["plan_id"]

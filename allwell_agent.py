@@ -21,7 +21,7 @@ client's pipes are there, so the descriptors are used and never those objects.
 **The dataset is changed only by the requests that say so.** A write suspension over it
 (``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
 every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``,
-``save_cell_rules``, ``save_plot`` and ``remove_saved_plot`` each let their own blocks through it (``review/persistence/checked_update.py``), and are
+``save_cell_rules``, ``save_cell_list``, ``save_plot``, ``remove_saved_plot`` and ``save_nanowell_settings`` each let their own blocks through it (``review/persistence/checked_update.py``), and are
 refused while a window on this computer has the dataset open (``agent/open_windows.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
@@ -452,6 +452,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "list_settings": "agent.list_settings",
     "compare_groups": "agent.compare_groups",
     "field_image": "agent.field_image",
+    "image_grid": "agent.image_grid",
     "draw_nanowells": "agent.draw_nanowells",
     "test_nanowells": "agent.test_nanowells",
     "nanowell_image": "agent.nanowell_image",

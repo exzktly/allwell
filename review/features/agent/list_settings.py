@@ -1,5 +1,5 @@
 """``agent.list_settings``: what can be set on one of the six plots, read off the plot as ``draw_plot`` would draw it, or on
-the pages that say how groups are tested and which cells count.
+the pages that say how groups are tested, which cells count, and how images are laid out.
 
 The plot is drawn, because what it offers depends on it: its groups, its channel's properties, which panel a control
 belongs to, what another setting hides. Nothing is saved and the app is put back. Asked without a group the answer is the
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import get_args
 
-from agent.protocol import DrawPlot, Group, ListSettings, NanowellKind, Refused, jsonable, need
+from agent.protocol import DrawPlot, Group, ImageKind, ListSettings, NanowellKind, Refused, jsonable, need
 from agent.settings import Settings
 from review.core.lazy import lazy
 from review.core.timepoint_sync import plottable_timepoints
@@ -19,6 +19,7 @@ from review.domain.plot_members import plot_replicate_sets
 
 from ._draw_params import KINDS
 from ._drawn_gates import every_gate
+from ._image_page import list_of
 from ._quality_page import defaults as quality_defaults
 from ._quality_page import settings as quality_page
 from ._settings import InForce
@@ -36,6 +37,8 @@ def list_settings(ctx, params: ListSettings) -> dict:
         if listed is None:
             raise Refused("This build of All-Well has no Nanowells page.")
         return listed
+    if params.kind in get_args(ImageKind):
+        return jsonable(list_of(ctx, params))
     if params.kind not in KINDS:
         return jsonable(_of_a_page(ctx, params))
     channels = list(ctx.state.channel.fluor_channels)

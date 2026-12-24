@@ -1475,6 +1475,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
             "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
+            "agent.image_grid": lambda: _import_attr("review.features.agent.image_grid", "image_grid"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
             "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
             "agent.save_cell_rules": lambda: _import_attr("review.features.agent.save_cell_rules", "save_cell_rules"),

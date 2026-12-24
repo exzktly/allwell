@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
-from agent.protocol import METHODS, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic
+from agent.protocol import METHODS, GridAxis, NanowellAt, NanowellKind, NanowellTestName, PlotKind, Refused, ReplicateUnit, SettingsPage, Statistic
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
@@ -257,6 +257,25 @@ class NanowellRules(BaseModel):
     saved: list[str] = Field(default=[], description="Names of subsets saved on the Nanowells page, each added as a rule.")
 
 
+class GridChannel(BaseModel):
+    """One channel of a grid of images, and how it is shown."""
+
+    model_config = ConfigDict(extra="forbid")
+    channel: str = Field(description="A channel, calculated channel or nanowell map, as open_dataset lists it.")
+    show: Literal["corrected", "raw", "mask", "threshold"] = Field(
+        "corrected", description='"corrected": the image the run measured. "raw": the camera\'s own. "mask": every cell as a '
+                                 'white shape. "threshold": only the cells above the ON cutoff.')
+    window_low: float | None = Field(None, description="The value drawn black in every cell of the grid. Left out: the lowest of them all.")
+    window_high: float | None = Field(None, description="The value drawn brightest. Left out: the highest of them all, which a "
+                                                        "few bright pixels can set far too high for the rest to show.")
+    window_per_cell: bool = Field(False, description="Stretch each cell of the grid on its own. Brightness then says nothing between cells.")
+    colors: str | None = Field(None, description='A color map: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
+    log: bool = Field(False, description="A logarithmic brightness scale, to show dim beside bright.")
+    outlines: bool = Field(False, description="Draw the outline of each measured cell.")
+    color_each_cell: bool = Field(False, description="With mask or threshold: each cell in a color of its own.")
+    centre_on_no_change: bool = Field(False, description="For a nanowell fold change's map: the middle color is no change.")
+
+
 class ConversionSettings(BaseModel):
     """How the files become a dataset. Leave out what the person has not said: what matters is then asked."""
 
@@ -420,6 +439,19 @@ NanowellSettings = Annotated[dict[str, SettingValue], Field(
     description='Any other setting of the page, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
 Plane = Annotated[int | None, Field(description="One plane of a Z stack, from 1. Left out: what the run measured.")]
 Projection = Annotated[Literal["max", "mean"] | None, Field(description="A projection of a Z stack's planes, instead of one plane.")]
+GridWells = Annotated[list[str], Field(description="The wells to show, as open_dataset lists them. They stand in plate order.")]
+GridChannels = Annotated[list[GridChannel], Field(description="The channels to show, each with how. One is the usual.")]
+GridTimes = Annotated[list[float], Field(description="The timepoints in hours. Empty: every one.")]
+GridFields = Annotated[list[str], Field(description="The fields of view of each well. Empty: the first, and the notes say so.")]
+GridRows = Annotated[list[GridAxis], Field(
+    description='What the rows are: "well", "timepoint" or "field", with "channel" after it to give each channel a row of its '
+                'own inside it. Left out with columns: a layout that fits, wells down and time across.')]
+GridColumns = Annotated[list[GridAxis], Field(description="What the columns are, likewise.")]
+GridBands = Annotated[int | None, Field(description="Fold a long row into bands of this many columns.")]
+GridBlend = Annotated[bool, Field(description="Blend the channels into one image.")]
+GridPlate = Annotated[Literal["upright", "turned"] | None, Field(
+    description='Put each well where it is on the plate ("turned": its letter across). For one field.')]
+GridCrop = Annotated[list[int], Field(description="[left, top, right, bottom] in image pixels, to show the same part of every image.")]
 SavedWindow = Annotated[bool, Field(description="Use the Display range saved on the Nanowells page as the brightness window.")]
 Source = Annotated[str, Field(description=(
     "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
@@ -1137,7 +1169,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def list_settings(
         kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of (\"Nanowells\" is draw_nanowells, "
                                                         "\"Nanowell test\" test_nanowells, the other three nanowell_view), or "
-                                                        "\"Statistics\", \"Cell Gating\" (gates, cutoffs) or \"Quality filters\".")],
+                                                        "\"Statistics\", \"Cell Gating\" (gates, cutoffs), \"Quality filters\", "
+                                                        "\"Image Table\" (image_grid) or \"Image Table movie\".")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
         channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
@@ -1212,6 +1245,29 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px, stage=stage, window_low=window_low, window_high=window_high,
                              plane=plane, projection=projection)
+
+    @tool
+    async def image_grid(
+        wells: GridWells, channels: GridChannels, timepoints_h: GridTimes = [], fovs: GridFields = [],
+        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = False,
+        plate: GridPlate = None, crop: GridCrop = [], plane: Plane = None, projection: Projection = None,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 1600,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='How labels, spacing and scale bars look, by the names list_settings("Image Table") gives.')] = {},
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show many images side by side as one picture: wells against timepoints, fields or channels, all equally bright.
+
+        Use it to compare conditions or follow them over time. Each channel has one brightness window for the whole grid,
+        stated in "windows", unless window_per_cell is set. "rows", "columns" and "in_every_cell" say what each image is
+        of. Tell the person about every image in "cells_without_an_image" and "cells_showing_less", with the reason. A
+        grid that is too large is refused, never cut. Take numbers from draw_plot or compare_groups, not from the
+        picture. For one field with the reasons cells were left out use field_image; for single nanowells use nanowell_view.
+        Needs an open dataset.
+        """
+        return await picture("image_grid", wells=wells, channels=[c.model_dump() for c in channels], timepoints_h=timepoints_h,
+                             fovs=fovs, rows=rows, columns=columns, columns_per_band=columns_per_band, overlay=overlay,
+                             plate=plate, crop=crop, plane=plane, projection=projection, max_px=max_px, settings=settings)
+
 
     @tool
     async def draw_nanowells(
@@ -1582,7 +1638,6 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     start_dataset_change.__annotations__["approval"] = Annotated[
         ElicitationResult[ChangeApproval], Resolve(ask_about_the_change)]
     tool(start_dataset_change, STARTS_WRITING)
-
 
 
     async def job(job_id: str) -> dict:

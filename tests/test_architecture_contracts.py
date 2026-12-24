@@ -603,6 +603,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "compare.py",
     "list_settings.py",
     "field_image.py",
+    "image_grid.py",
     "plate_map.py",
     "export_report.py",
     "save_groups.py",

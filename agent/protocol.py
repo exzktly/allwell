@@ -40,8 +40,11 @@ PlotKind = Literal["Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "
 NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dunnett"]
 #: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
 NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
-#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, or the Nanowells page.
-SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind]
+#: What of the image pages has settings to list.
+ImageKind = Literal["Image Table", "Image Table movie"]
+#: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, the Nanowells page or an
+#: image page.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind, ImageKind]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -414,6 +417,59 @@ class FieldImage:
     #: One plane of a Z stack, by the number the app shows (from 1), or a projection. Neither is the image as measured.
     plane: int | None = None
     projection: Literal["max", "mean"] | None = None
+
+
+@dataclass(frozen=True)
+class GridChannel:
+    """One channel of a grid of images, and how it is shown. ``None`` is the Image Table's own choice."""
+
+    channel: str
+    #: The run's corrected image, the camera's own, every cell as a white shape, or only the cells that are ON.
+    show: Literal["corrected", "raw", "mask", "threshold"] = "corrected"
+    #: The brightness window of every cell of this channel. A side left out is the lowest or highest value of the whole grid.
+    window_low: float | None = None
+    window_high: float | None = None
+    #: Give each cell of the grid its own lowest and highest value instead, so brightness cannot be compared between them.
+    window_per_cell: bool = False
+    #: The color map, by the page's name.
+    colors: str | None = None
+    log: bool = False
+    outlines: bool = False
+    #: With ``mask`` or ``threshold``: every measured cell in a color of its own.
+    color_each_cell: bool = False
+    #: A nanowell fold change's map only: the middle color is "no change".
+    centre_on_no_change: bool = False
+
+
+GridAxis = Literal["well", "timepoint", "field", "channel"]
+
+
+@dataclass(frozen=True)
+class ImageGrid:
+    """Many images as one picture, laid out as the Image Table lays them out.
+
+    ``rows`` and ``columns`` each take one of well, timepoint and field, and the channels inside it; left out, the grid
+    chooses. What is on neither has one value. A field left out is the first one, a timepoint left out is every one.
+    """
+
+    wells: list[str]
+    channels: list[GridChannel]
+    timepoints_h: list[float] = field(default_factory=list)
+    fovs: list[str] = field(default_factory=list)
+    rows: list[GridAxis] = field(default_factory=list)
+    columns: list[GridAxis] = field(default_factory=list)
+    #: Fold the columns into bands of this many.
+    columns_per_band: int | None = None
+    #: The channels blended into one image.
+    overlay: bool = False
+    #: Each well at its place on the plate: its letter down and its number across, or turned.
+    plate: Literal["upright", "turned"] | None = None
+    #: ``[left, top, right, bottom]`` in image pixels: the same part of every image.
+    crop: list[int] = field(default_factory=list)
+    plane: int | None = None
+    projection: Literal["max", "mean"] | None = None
+    max_px: int = 1600
+    settings: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -891,6 +947,7 @@ METHODS: dict[str, type] = {
     "list_settings": ListSettings,
     "compare_groups": CompareGroups,
     "field_image": FieldImage,
+    "image_grid": ImageGrid,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
@@ -935,7 +992,7 @@ METHODS: dict[str, type] = {
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
-                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
+                                    "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "image_grid", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

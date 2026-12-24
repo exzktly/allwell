@@ -17,7 +17,7 @@ from agent import app_jobs, jobs, plans
 from agent.job_process import Job
 from agent.protocol import ConversionSettings, ListConversionSettings, PlanConversion, Refused, StartConversion, read_params
 from datasets.core.agent_conversion import Conversion, ending, keep_off_the_raw_files
-from datasets.core.agent_settings import settings_of
+from datasets.core.agent_settings import in_force, settings_of
 from datasets.czi_import.agent_conversion import CziConversion
 from datasets.import_loose.agent_conversion import LooseConversion
 from datasets.nd2_import.agent_conversion import Nd2Conversion
@@ -122,7 +122,7 @@ class _Undecided(Conversion):
     summary = timepoints = size_of = makes = convert = None
 
 
-def _work_out(request: PlanConversion | StartConversion | ListConversionSettings) -> Conversion:
+def _read(request: PlanConversion | StartConversion | ListConversionSettings) -> Conversion:
     settings = request.settings
     source = plans.absolute(request.source, "source")
     # Listing the settings looks at the source alone.
@@ -136,8 +136,22 @@ def _work_out(request: PlanConversion | StartConversion | ListConversionSettings
     worked = _Undecided(source, dest, settings, question) if kind is None else CONVERTERS[kind](source, dest, settings)
     worked.refuse_other_settings()
     worked.work_out()
+    return worked
+
+
+def _work_out(request: PlanConversion | StartConversion | ListConversionSettings) -> Conversion:
+    worked = _read(request)
     worked.refuse_idle_settings()
     return worked
+
+
+def without_idle(request: PlanConversion) -> PlanConversion:
+    """*request* less what these files have no use for. A saved step holds whatever its form held, and nobody is there to
+    take one out; what an agent asks for itself is refused instead."""
+    worked = _read(request)
+    names = [one["name"] for one in in_force(worked)]
+    idle = {name: getattr(ConversionSettings(), name) for name in names if worked.no_use(name)}
+    return dataclasses.replace(request, settings=dataclasses.replace(request.settings, **idle))
 
 
 # ── the questions, and the job ──────────────────────────────────────────────

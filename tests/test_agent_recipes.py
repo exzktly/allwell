@@ -300,6 +300,18 @@ def test_what_the_person_must_say_is_asked_when_the_watch_is_set_up(tmp_path):
     assert planned["plan_id"] and planned["steps"][1]["runs_on"]["name"] == "lab"
 
 
+def test_what_a_saved_conversion_keeps_and_these_files_have_no_use_for_is_left_out(tmp_path):
+    """The form keeps *Convert the whole folder* and *Max projection*; the recipe's source is a folder. Asked for itself it is refused."""
+    from datasets import agent_conversion
+
+    source, dest = czi(tmp_path / "run8"), str(tmp_path / "run8_dataset")
+    persons(tmp_path, _with(CONVERT, params={"use_folder": True, "z_import": "max_projection", "well_subset": ["A01"]}))
+    step, = plan(tmp_path)["steps"]
+    assert {one["name"]: one["value"] for one in step["plan"]["settings_in_force"]} == {"format": "czi", "well_subset": ["A01"]}
+    with pytest.raises(P.Refused, match="use_folder .* would change nothing here: the source is a folder"):
+        agent_conversion.plan(P.PlanConversion(str(source), dest, P.ConversionSettings(use_folder=True)))
+
+
 def test_a_watch_takes_the_forms_other_settings_and_tells_the_person_each(tmp_path):
     """No image is there yet, so a channel, a well or a stack that a setting names is taken at its word until there is."""
     other = {"analyze_background": "empty_well", "analyze_background_well": "H12", "analyze_channel_GFP_role": "smfish",

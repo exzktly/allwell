@@ -73,6 +73,10 @@ def plan(steps: dict[str, app_jobs.Step]) -> list[Planned]:
     with links.planned() as promised:
         for number, (job_id, step) in enumerate(steps.items(), 1):
             try:
+                if step.method == "plan_conversion":
+                    from datasets.agent_conversion import without_idle
+
+                    step = dataclasses.replace(step, request=without_idle(step.request))
                 answer, promise = _planner(step.method)(step.request)
                 if answer["plan_id"] and step.method == "plan_run":
                     app_jobs.refuse_other_options(step.opts, plans.recall(answer["plan_id"], "run")["settings"])

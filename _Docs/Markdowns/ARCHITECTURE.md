@@ -28425,6 +28425,10 @@ and not guessed, an id that is a digest, everything worked out again at the star
   `unused`, for a control the form leaves out by hiding a section or leaves on screen though no run reads it. `list_run_settings` lists them, first by
   name and then a group at a time, with the reason under `not_now` for one that cannot be set. `tests/test_agent_run_every_setting.py` sets
   every one of them on a real `AnalyzeTab` and holds the two specs and the two command lines equal, and fails for a control no value is given for.
+- **A watch and a recipe.** A watch checks `settings.other` before there are images (`before_the_images`), taking the channels, wells and
+  stacks it names at their word, and tells the person each; it takes neither a folder nor a choice about results that are there. A saved
+  conversion holds whatever its form held, so `without_idle` leaves out what the files have no use for, where the same setting asked for
+  directly is refused.
 - **What the plan says of them.** `settings_in_force` has each setting that is not All-Well's default, who chose it (`the
   request`, `the dataset`, `the app`, or `the sample` under `sample_settings`), and `changes_results`. The approval form has a line for each,
   and one line for a sample's own together. When the form is too long, the settings that

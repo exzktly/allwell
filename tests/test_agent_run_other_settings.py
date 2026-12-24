@@ -132,9 +132,9 @@ def test_results_from_before_a_conversion_are_not_added_to_but_can_be_forced(con
     dest, job_id, _end = converting
     dest.mkdir()
     shutil.copytree(plate / "out", dest / "out")
-    with pytest.raises(P.Refused, match="already holds results of A01, A02, made from what was there before"):
+    with pytest.raises(P.Refused, match="holds results of A01, A02 already, .* can only replace them"):
         T._plan(dest, after_job=job_id, other=FILL_IN)
-    with pytest.raises(P.Refused, match="already holds results of A02, made"):
+    with pytest.raises(P.Refused, match="holds results of A02 already"):
         T._plan(dest, after_job=job_id, other={"analyze_force_wells": "A01"})
     assert _would(dest, after_job=job_id, other={"analyze_force_wells": "A01, A02"})["replaces_wells"] == ["A01", "A02"]
 

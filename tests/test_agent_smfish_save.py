@@ -145,6 +145,10 @@ def test_a_dataset_open_in_a_window_is_refused_before_the_person_is_asked(ask, p
 
     monkeypatch.setattr(open_windows, "windows_with", lambda *_f: 1)
     assert refused(ask, plate, approved=False) == open_windows.REFUSED
+    # One opened between the first look and the writing is met by the last look before it.
+    looks = iter([0, 0, 1])
+    monkeypatch.setattr(open_windows, "windows_with", lambda *_f: next(looks))
+    assert refused(ask, plate) == open_windows.REFUSED and next(looks, "all looked") == "all looked"
 
 
 def test_a_whole_volume_run_gets_both_columns(ask, tmp_path):

@@ -33,7 +33,7 @@ from core.process import write_owner
 from review.features.batch_export._destinations import DestinationSpool  # noqa: F401 — the type of ``_spool``
 from review.core import thread_scoped
 from review.data.population_store import RunPopulationStore
-from review.features.batch_export._run import ExportRun, RunOutcome
+from review.features.batch_export._run import EndedRun, ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
 from ui import text_roles
 from util.state_dir import gui_temp_dir
@@ -94,6 +94,14 @@ def _scroll_into_view(widget) -> None:
 class BatchRunMixin:
     """Starts, follows, cancels and reports a run. Mixed into ``BatchExportPanel``; reads the panel's state."""
 
+    #: Set by a caller with no event loop: a run is over when ``_run_batch`` returns, and :attr:`ended` says how it went.
+    run_here = False
+    ended: EndedRun | None = None
+    #: Set by a caller that wants to know what a run would be: ``_run_batch`` makes every check it makes before a run,
+    #: puts the jobs in :attr:`planned` and starts nothing.
+    plan_only = False
+    planned: list | None = None
+
     # ── starting ─────────────────────────────────────────────────────────────────────────────────────────
     def _active_run(self):
         """The export running anywhere in the window, or ``None``."""
@@ -129,6 +137,9 @@ class BatchRunMixin:
         """
         if self._another_run_is_active():
             return
+        if self.plan_only:
+            self.planned = list(jobs)
+            return
         self._success_text, self._status_text = success_text, status_text
         self._run_out_dir = out_dir
         self._run_dataset = self._ctx.state.dataset.data_dir
@@ -146,7 +157,7 @@ class BatchRunMixin:
         run = ExportRun(
             jobs=jobs, progress_text=progress_text_fn, run_job=run_job_fn, prepare=prepare_fn,
             begin=lambda: self._begin_run(len(jobs)), commit=self._commit_run, discard=self._discard_run,
-            finish=self._finish_run, on_progress=self._on_run_progress, inline=_inline(),
+            finish=self._finish_run, on_progress=self._on_run_progress, inline=self.run_here or _inline(),
             on_all_skipped=on_all_skipped, scope=self._run_stores,
             same_dataset=lambda: self._ctx.state.dataset.data_dir == self._run_dataset)
         self._export_run = run
@@ -215,6 +226,7 @@ class BatchRunMixin:
         # for every mode at the same point in the run.
         self._run_axes = self._snapshot_axes()
         self._run_notes = []
+        self._run_figures = []
         # Staged beside whatever it will be copied into: the output folder for a run that writes there, and the
         # dataset folder for a gallery-only run, whose records go to that folder's ``saved_plots/`` and which must
         # leave ``out_dir`` untouched.
@@ -307,6 +319,10 @@ class BatchRunMixin:
             self._run_scatter_axes = None
             run_notes = list(self._run_notes or [])
             self._run_notes = None
+            figures = list(getattr(self, "_run_figures", None) or [])
+            self._run_figures = None
+            self.ended = EndedRun(outcome, [*filter(None, [spool.shortfall() if spool is not None else ""]), *run_notes],
+                                  figures)
             self._run_dests = None
             self._run_style = None
             self._run_ctl = None

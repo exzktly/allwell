@@ -72,7 +72,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions, render_rows
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cutoff_for_column as _on_cutoff_for_column,
+    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
 )
 from util.well_token import canonical_well_label
 from review.core.plot_style import plot_style_of
@@ -443,6 +443,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         #: Shortfalls this run has hit, or ``None`` between runs. Same
         #: ownership as ``_spool`` and ``_run_axes``.
         self._run_notes: list[str] | None = None
+        #: Each figure this run has drawn (``_run.EndedRun.figures``), or ``None`` between runs.
+        self._run_figures: list[tuple[str, str, str]] | None = None
         #: Only the scatter panel fills this; declared here so the shared
         #: runner can clear it without knowing which mode it is running.
         self._run_scatter_axes = None
@@ -2593,6 +2595,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             plot_bg=theme.CPub.bg,
             on_saved=on_saved,
         )
+        if (drawn := getattr(self, "_run_figures", None)) is not None:
+            drawn.append((group.name if group is not None else "", title, fig_path.name if fig_path else ""))
         if self._run_ctl is not None:
             self._run_ctl.figure_drawn()
             # A cancel lands here, after the figure in hand is written: a mode whose one job draws many figures (a
@@ -2821,6 +2825,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             _val_col_selected,
             channel=self._resolved_channel_key(_ch_selected),
         )
+        cut_set = not on_cut_not_set(self._ctx, _val_col_selected, channel=self._resolved_channel_key(_ch_selected))
         use_sem = self._ctx.state.plot.use_sem
         band_lbl = spread_label(use_sem)
         fmt = self._out.fmt
@@ -2931,6 +2936,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                                 threshold=threshold, band_lbl=band_lbl,
                                 per_fov=bool(
                                     self._ctx.state.plot.use_fov_replicates),
+                                cut_set=cut_set,
                             ))
                             if fc_active and i < len(fc_pts):
                                 _attach_fc_row(

@@ -509,9 +509,8 @@ a display there is no OpenGL, and the request is refused in the check's words.
 **What is left out.** Of the smFISH page: Refresh Image, since every request reads the files, and saving for a dataset with hand-edited cells or for more
 than one request can finish, which stay on the page. Of the 3-D view: the window itself, picking a cell, the focused cell's color, and zoom.
 
-**A defect of the app, met and not changed.** In a dataset with two smFISH channels the page shows, counts and saves the first channel's
-filtered images under the name of either (`review/data/zip_members.py`, `classify_member`: the `smfish` kind is returned without looking at the
-channel). The requests refuse the channel whose images are another's.
+**A defect of the app, met here and fixed under ruling R25.** In a dataset with two smFISH channels the first channel's filtered images were
+used under the name of either. Each channel is now drawn and counted on its own (`tests/test_smfish_images_are_their_own_channels.py`).
 
 ## 5. How the rows are built
 

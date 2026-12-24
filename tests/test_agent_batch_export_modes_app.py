@@ -208,6 +208,8 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     st = ctx.state.feature_slice("nanowell")
     # A dataset whose page draws every nanowell, with a window, a cut and a way to draw them of its own.
     assert st.subset == ss.Subset()
+    for name, wells in (("Drug", DRUG), ("Untreated", CONTROL)):
+        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
     st.moving, st.view, st.thresholds, st.dist_style = 3, "statistics", {"n": 7.0}, "violin"
     _let_saves_run_out()
     held, before, files = dataclasses.asdict(st), _live(ctx), _files(folder)
@@ -237,8 +239,6 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
         "applied": True, "conditions": ["Ring (steps from the centre) ≥20"], "match": "all", "name": "edge",
         "is_the_base_rules": False, "lifted_by_the_request": False}
     assert [(g["group"], g["kept"]) for g in own["nanowells"]["counted"]] == [("Drug", 9), ("Untreated", 12)]
-    for name, wells in (("Drug", DRUG), ("Untreated", CONTROL)):
-        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
     panel = _build_mode_panel(ctx, "nanowell", None)
     panel._groups = panel._ctx.window._groups_from_rep_sets()
     panel._cmd_binder.write("batch.out_dir", str(tmp_path / "page"))
@@ -275,7 +275,7 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     st.subset, st.saved_subsets = ss.Subset(), {}
     assert dataclasses.asdict(st) == held
     now = _live(ctx)
-    assert {k for k in before if before[k] != now[k]} <= {"selections", "selected wells", "view.selections", "view.nanowell", "view.subsets"}
+    assert {k for k in before if before[k] != now[k]} <= {"view.nanowell", "view.subsets"}
     assert {k: v for k, v in _files(folder).items() if k.name != "persistence.json"} == {
         k: v for k, v in files.items() if k.name != "persistence.json"}
 

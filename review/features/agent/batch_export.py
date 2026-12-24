@@ -177,13 +177,7 @@ def _wanted(ctx, params: BatchExport) -> list[Wanted]:
     own = {rs.name: list(rs.wells) for rs in plot_replicate_sets_loaded(ctx)}
     # The dataset's own groups, named or not, are drawn as they are there: their colours, and their control.
     new = bool(params.groups) and any(own.get(name) != wells for name, wells in groups.items())
-    for name, on_it in given.items():
-        if not name.strip() or not on_it:
-            raise Refused(f"A figure needs a name and at least one group; {name!r} has {len(on_it)}.")
-        for group in on_it:
-            need(group, groups, f"group in figure {name!r}")
-        if len(set(on_it)) < len(on_it):
-            raise Refused(f"Figure {name!r} names a group more than once.")
+    _check_figures(given, groups)
     timepoints = every = plottable_timepoints(ctx)
     if params.timepoints_h:
         timepoints = named_timepoints(params.timepoints_h, Offered(
@@ -210,6 +204,16 @@ def _wanted(ctx, params: BatchExport) -> list[Wanted]:
     if not out:
         raise Refused(f"There is no channel to draw against {params.channel_y}. Name channels.")
     return out
+
+
+def _check_figures(given: dict[str, list[str]], groups: dict[str, list[str]]) -> None:
+    for name, on_it in given.items():
+        if not name.strip() or not on_it:
+            raise Refused(f"A figure needs a name and at least one group; {name!r} has {len(on_it)}.")
+        for group in on_it:
+            need(group, groups, f"group in figure {name!r}")
+        if len(set(on_it)) < len(on_it):
+            raise Refused(f"Figure {name!r} names a group more than once.")
 
 
 def _image_channels(ctx) -> list[str]:

@@ -31,11 +31,13 @@ def test_a_beeswarm_is_kept_whole_and_described(ctx):  # noqa: F811
     from PIL import Image
 
     figure = _kept(ctx, answer(ctx, "draw_nanowells", **ASKED))
-    assert figure.caption.splitlines() == ["Nanowells, Distribution: Cell count at 10 h, beeswarm, each nanowell on its own",
+    assert figure.caption.splitlines() == ["Nanowells, Distribution: Cell count at 10 h, beeswarm (chosen by the app), each nanowell on its own",
                                            *SHARED, RIM]
     with Image.open(io.BytesIO(figure.png)) as image:
         assert image.size == (3000, 1950) and round(image.info["dpi"][0]) == 300
     assert figure.tab == "Nanowells" and b"<text" in figure.svg
+    named = _kept(ctx, answer(ctx, "draw_nanowells", **ASKED, style="violin"))
+    assert named.caption.splitlines()[0] == "Nanowells, Distribution: Cell count at 10 h, violin, each nanowell on its own"
     # The page's record could not draw it again, so nothing says it would.
     assert figure.params == {} and figure.draws_the_same is None
 

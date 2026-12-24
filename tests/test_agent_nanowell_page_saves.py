@@ -112,18 +112,18 @@ def test_the_quality_filters_and_the_pages_settings_are_saved_beside_each_other(
     assert where in refused(save, ctx, {"rim_focus": False})
     used = lambda **kw: draw(ctx, groups=[{"name": "One", "wells": ["A01"]}], metric="n", timepoint_h=24, **kw)["values"][0]["nanowells"]  # noqa: E731
     focused = used()
-    page = save(ctx, {"cohort": True})
+    page = save(ctx, {"excluded_wells": ["A02"]})
     rules = answer(ctx, "save_cell_rules", cells={"quality": {"nanowell_focus": False}})
-    assert held(folder)["nanowell"]["cohort"] is True
+    assert held(folder)["nanowell"]["excluded_wells"] == ["A02"]
     unfocused = used()
     assert unfocused > focused, "the figure counts by the filter now saved"
     assert used(settings={"rim_focus": True}) == focused, "a figure's own setting goes before the dataset's"
-    second = save(ctx, {"moving": 3})
+    second = save(ctx, {"baseline": "First measurable"})
     assert "Nanowell" not in second["changes"][0]["name"] and used() == unfocused
     answer(ctx, "save_cell_rules", restore=rules["before"])
-    assert used() == focused and held(folder)["nanowell"]["moving"] == 3
+    assert used() == focused and held(folder)["nanowell"]["baseline"] == "first_measurable"
     save(ctx, restore=page["before"])
-    assert "nanowell" not in held(folder) and page_state(opens()).cohort is False
+    assert "nanowell" not in held(folder) and page_state(opens()).excluded_wells == []
 
 
 def test_the_settings_of_each_picture_are_saved_by_its_kind(opens, folder):
@@ -164,11 +164,11 @@ def test_a_figure_is_what_the_page_would_draw_with_what_was_saved(opens):
     ctx = opens()
     asked = {"groups": [{"name": "g", "wells": ["A01", "A02"]}], "metric": "count_fc", "timepoint_h": 24}
     plain = answer(ctx, "draw_nanowells", **asked)["drawn"]
-    save(ctx, {"cohort": True, "excluded_wells": ["A02"]})
+    save(ctx, {"excluded_wells": ["A02"]})
     for opened in (ctx, opens()):
         got = answer(opened, "draw_nanowells", **asked)["drawn"]
         assert got["values"] == [r for r in plain["values"] if r["well"] == "A01"] and len(plain["values"]) == 2
-        assert {(r["name"], r["from"]) for r in got["settings_in_force"]} == {("cohort", "the dataset"), ("excluded_wells", "the dataset")}
+        assert {(r["name"], r["from"]) for r in got["settings_in_force"]} == {("excluded_wells", "the dataset")}
 
 
 @pytest.mark.parametrize("asked, words", [

@@ -85,6 +85,6 @@ def test_the_deck_and_another_dataset_leave_none_behind(qtbot, tmp_path):
     _restore_thresholds(ctx, {})
     held.restore(ctx)
     assert ctx.state.cell_gating.own_gates_aside == [GATE]
-    from review.core.load_controller import _reset_cell_gating_state
-    _reset_cell_gating_state(ctx.window)
+    from review.core.load_controller import _reset_gating_state
+    _reset_gating_state(ctx)
     assert ctx.state.cell_gating.own_gates_aside == []

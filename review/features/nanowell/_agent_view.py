@@ -168,7 +168,11 @@ def _array(plate, params: NanowellView, fig, channel, timepoint) -> dict:
             break
         nwc._want_tiles(plate.page, wants)
     if st.layers.image != "off" and not st.layers.lattice() and image is None:
-        raise Refused(f"There is no image to draw the array on. {image_note} Set array_image to off to draw the nanowells alone.")
+        # The page draws the nanowells alone and says why; a request for the image itself is not answered by that.
+        if params.image_channel or params.plane or params.projection or params.window_low is not None or params.saved_window or (
+                "array_image" in params.settings):
+            raise Refused(f"There is no image to draw the array on. {image_note} Set array_image to off to draw the nanowells alone.")
+        image_note = f"The nanowells are drawn without an image. {image_note}"
     if model.scene.well != well or model.scene.timepoint != timepoint:
         raise Refused(f"The app drew {model.scene.well} at {model.scene.timepoint}, not {well} at {timepoint}.")
     rows = plate.metrics[plate.metrics["timepoint"] == timepoint]

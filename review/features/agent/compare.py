@@ -326,7 +326,7 @@ def _value_is(ctx, settings: _Settings) -> str:
         return f"{settings.value.words} of each {settings.unit}: its cells of one class divided by those of the other"
     if settings.statistic == "fraction":
         return f"the fraction of each {settings.unit}'s counted cells that are ON"
-    cells = "ON cells" if _on_applies(ctx, settings) else "counted cells"
+    cells = "ON cells" if settings.statistic != "mean_all" and _on_applies(ctx, settings) else "counted cells"
     return f"the {'median' if settings.statistic == 'median' else 'mean'} {settings.value.words} of each {settings.unit}'s {cells}"
 
 

@@ -34,7 +34,7 @@ from util.timepoint import hours_label
 
 from ._cell_rules import for_this_request
 from ._draw_filters import in_force
-from ._draw_params import KINDS, Offered, check_names, check_shape
+from ._draw_params import KINDS, PLATE_LAYOUT, Offered, check_names, check_shape
 from ._draw_state import held_view, make_neutral, open_page
 from ._draw_values import READERS, Shown
 from ._figures import caption, keep
@@ -364,7 +364,10 @@ _MEASURED = ("value", "median", "x_median")
 
 def _refuse_empty(ctx, kind: str, shown: Shown) -> None:
     if not any(row.get(key) is not None for row in shown.values for key in _MEASURED):
-        raise Refused(f"{kind} has nothing on it. {shown.empty or _nothing_shown(ctx, kind)}")
+        more = ""
+        if kind == "Heat Map" and shown.extra.get("layout") != PLATE_LAYOUT:
+            more = f' The setting hm_layout chooses another layout: "{PLATE_LAYOUT}" shows every well at its place on the plate.'
+        raise Refused(f"{kind} has nothing on it. {shown.empty or _nothing_shown(ctx, kind)}{more}")
 
 
 def _card(ctx, kind: str):

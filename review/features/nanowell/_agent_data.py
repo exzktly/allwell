@@ -30,7 +30,6 @@ from util.timepoint import hours_label, parse_hours
 
 from . import _agent_look as look
 from . import _agent_page as ap
-from . import _rare_controller as rc
 from . import cell_gate_compute as cg
 from . import controller as nwc
 from . import distribution_compute as dc
@@ -196,7 +195,8 @@ def judged(ctx, params, groups: dict[str, list[str]], view: str = "distribution"
                   kept=metrics[verdict == 1], base=base, rules=rules, baseline=baseline,
                   first_h=None if first is None else hours_of(data, first), sizes=sizes, verdicts=sites,
                   rescale=rescale, focus=focus, page=page, force=force, params=params)
-    plate.notes = [n for n in (_rules_note(plate), *tables_said(page), _excluded_note(plate), cg.note(gate), rim.note(metrics, focus, wells)) if n]
+    plate.notes = [n for n in (_rules_note(plate), page.metric_note, _excluded_note(plate), cg.note(gate),
+                               rim.note(metrics, focus, wells)) if n]
     return plate
 
 
@@ -260,12 +260,6 @@ def _filled(page: ap.AskedPage, params):
              "responding_above": st.thresholds.get(column), "test": st.stats_test, "control": st.control,
              "compare": next(word for word, unit in UNITS.items() if unit == st.stats_unit), "direction": st.rare_direction}
     return replace(params, **{name: value for name, value in every.items() if hasattr(params, name)})
-
-
-def tables_said(page: ap.AskedPage) -> list[str]:
-    """What the page says of a metric it could not draw as it was saved, and of a control taken by its name."""
-    guessed = page.st.control_guessed if page.about == "statistics" else ""
-    return [text for text in (page.metric_note, guessed and rc.guessed_note(guessed)) if text]
 
 
 def _groups_left(page: ap.AskedPage, groups: dict[str, list[str]], named: bool) -> dict[str, list[str]]:

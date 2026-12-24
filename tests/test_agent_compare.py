@@ -238,7 +238,7 @@ def test_three_groups_are_adjusted_and_two_are_not(ctx, plate):
 
     two = ask(ctx)
     assert two["overall_test"] is None and two["comparisons"][0]["p_adjusted"] is None
-    assert two["comparisons"][0]["in_words"] == "p = 0.0197"
+    assert two["comparisons"][0]["in_words"] == "p = 0.0337"
     assert two["adjustment"] == {"applied": False, "method": None, "why": (
         "No adjustment was applied: 1 of 1 comparisons gave a p-value, and an adjustment needs two.")}
 

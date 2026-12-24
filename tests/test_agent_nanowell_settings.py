@@ -296,9 +296,9 @@ def test_another_test_than_the_one_asked_for_is_refused(ctx, monkeypatch, wrong)
     ({"baseline": "First measurable"}, {"metric": "count_fc", "first_timepoint_h": 3}, "set by the request's own first_timepoint_h"),
     ({"responding": "9"}, {"responding_above": 7}, "set by the request's own responding_above"),
     ({"metric": "n"}, {}, "set by the request's own metric"),
-    ({"dist_smooth": 40}, {}, "which draws no violins"),
+    ({"dist_smooth": 40}, {"style": "beeswarm"}, "which draws no violins"),
     ({"dist_bins": 12}, {"style": "violin"}, "histogram"),
-    ({"excluded_wells": DRUG}, {}, "leaves no well of 'Drug'"),
+    ({"excluded_wells": DRUG}, {}, "Every well of 'Drug' is excluded on the Nanowells page (excluded_wells). Leave the group out"),
     ({"excluded_wells": ["H12"]}, {}, "Unknown choice of excluded_wells 'H12'"),
     ({"layer_cells": True}, {}, 'a setting of nanowell_view with view "array"'),
     ({"popout_layout": "hex"}, {}, 'nanowell_view with view "gallery"'),
@@ -413,7 +413,7 @@ def test_color_by_and_split_by_are_the_datasets_then_the_requests_and_move_no_nu
     ctx.state.plot.colour_by_variable = "v2"                    # a person's own, saved with the dataset's view
     own = figure(ctx)
     assert given.pop().colour_name == "Dose" and own["png"] != plain["png"]
-    assert [(r["value"], r["from"]) for r in own["drawn"]["settings_in_force"]] == [("Dose", "the dataset")]
+    assert [(r["value"], r["reads"], r["from"]) for r in own["drawn"]["settings_in_force"]] == [("v2", "Dose", "the dataset")]
     names = [row["name"] for g in answer(ctx, "list_settings", kind="Nanowells")["groups"] if g["group"] == "Color & split"
              for row in g["settings"]]
     color, split, then = names
@@ -486,10 +486,10 @@ def test_a_group_of_settings_gives_ranges_and_reasons(ctx):
     assert "channel" in refused(answer, ctx, "list_settings", kind="Nanowells", channel="GFP")
 
 
-def test_what_the_page_has_saved_is_not_listed_as_what_a_request_starts_from(ctx):
+def test_what_the_page_has_saved_is_listed_as_what_a_request_starts_from(ctx):
     page_state(ctx).moving = 5
     (row,) = [r for r in answer(ctx, "list_settings", kind="Nanowells", group="Smoothing")["settings"] if r["name"] == "moving"]
-    assert row["value"] == row["default"] != 5
+    assert (row["value"], row["default"]) == (5, 1)
     got = answer(ctx, "list_settings", kind="Nanowells", group="Smoothing", settings={"moving": 3})
     (row,) = [r for r in got["settings"] if r["name"] == "moving"]
     assert [(r["name"], r["value"]) for r in got["settings_in_force"]] == [("moving", 3)]

@@ -54,6 +54,7 @@ def test_a_pages_own_section_goes_before_the_copy_in_the_view(ctx, section, wait
     blocks = {"schema_version": 1, "view_state": view, **({"nanowell": section} if section else {})}
     (folder / "persistence.json").write_text(json.dumps(blocks))
     load_dataset(ctx, folder)
+    ctx.window._app_state = ctx.state
     view_state.load_from_data_dir(ctx)
     pending = ctx.runtime.view_state.pending
     assert {k: v for k, v in pending.items() if k in ("Bar Plots", "Nanowells")} == waits

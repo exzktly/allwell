@@ -242,7 +242,7 @@ def drawn_popout(qtbot, page, st):
 
 def test_the_hexagon_is_the_pages_own(qtbot, ctx, page, monkeypatch):
     drawn = spy(monkeypatch, wnc, "render_composite")
-    got = view(ctx, "gallery", settings=HEX)["drawn"]
+    got = view(ctx, "gallery", settings=HEX, timepoints_h=[24])["drawn"]
     (args, kw) = drawn[-1]
     drawn.clear()
     st = the_pages_window(qtbot, page, **HEX)
@@ -269,8 +269,6 @@ def test_each_setting_of_the_hexagon_changes_the_picture(ctx, name, value):
 
 
 def test_the_rows_are_the_pages_own_and_come_in_pages(qtbot, ctx, page, monkeypatch):
-    from review.features.nanowell.state import NanowellState
-
     drawn = spy(monkeypatch, wnc, "render_site_rows")
     got = view(ctx, "gallery", timepoints_h=[0, 24])["drawn"]
     (args, kw) = drawn[-1]
@@ -285,14 +283,7 @@ def test_the_rows_are_the_pages_own_and_come_in_pages(qtbot, ctx, page, monkeypa
     assert [r["value"] for r in got["shown"]] == [9.0, 9.0, 8.0, 8.0] and got["not_a_real_array"] is None
     assert got["range"] == {"low": 8.0, "high": 9.0} and got["nanowells_in_range"] == 4
 
-    monkeypatch.setattr(NanowellState, "popout_rows", 3)
-    whole = NanowellState.__init__
-
-    def three(self, *a, **k):
-        whole(self, *a, **k)
-        self.popout_rows = 3
-
-    monkeypatch.setattr(NanowellState, "__init__", three)
+    page_state(ctx).popout_rows = 3
     second = view(ctx, "gallery", page=2)["drawn"]
     assert (second["pages"], [r["value"] for r in second["shown"]]) == (2, [8.0])
     assert "2 pages, so there is no page 3" in refused(view, ctx, "gallery", page=3)
@@ -338,7 +329,7 @@ def test_a_plane_a_person_left_on_the_page_is_not_used(ctx):
     assert crops(ctx, NINE) == want
 
 
-def test_an_array_whose_images_are_gone_is_refused(qtbot, plate, tmp_path):
+def test_an_array_whose_images_are_gone_is_drawn_without_one_or_refused_where_the_request_is_about_the_image(qtbot, plate, tmp_path):
     import shutil
 
     copy = shutil.copytree(plate, tmp_path / "copy")
@@ -347,7 +338,16 @@ def test_an_array_whose_images_are_gone_is_refused(qtbot, plate, tmp_path):
         archive.unlink()
     for source in ("montage", "tiles"):
         assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": source}), source
-    assert view(ctx, "array", settings={"array_image": "off"})["drawn"]["window"] is None
+    for about_it in ({"image_channel": "GFP"}, {"window_low": 0, "window_high": 9}):
+        assert "Set array_image to off" in refused(view, ctx, "array", **about_it), about_it
+    alone = view(ctx, "array", settings={"array_image": "off"})
+    assert alone["drawn"]["window"] is None
+    # With nothing said of an image, the nanowells alone and the reason, as the page has it.
+    got = view(ctx, "array")
+    assert got["drawn"]["image"].startswith("The nanowells are drawn without an image. ") and len(got["drawn"]["image"]) > 60
+    assert (alone["drawn"]["image"] or "").count("without an image") == 0 and got["drawn"]["window"] is None
+    for name in ("nanowells", "nanowells_at_this_timepoint"):
+        assert got["drawn"][name] == alone["drawn"][name]
 
 
 def test_the_phase_image_is_named_in_any_case(ctx):

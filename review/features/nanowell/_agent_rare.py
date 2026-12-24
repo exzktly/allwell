@@ -59,6 +59,8 @@ def rare_responders(ctx, params: NanowellTest, tables: nd.Tables) -> dict:
     fig, result = _run(ctx, asked)
     column = metric_column(params.metric, channel)
     _compare(plate, params, timepoint, result, column)
+    if guessed := plate.asked.control_guessed:
+        plate.notes.append(rc.guessed_note(guessed))            # the figure has it already, among what it says of the test
     pictures, shows = _pictures(fig, params.dpi)
     drawn = {
         "kind": "Nanowells, Statistics, Rare responders", "deciding_test": "Exceedance test",
@@ -66,7 +68,7 @@ def rare_responders(ctx, params: NanowellTest, tables: nd.Tables) -> dict:
         "metric": params.metric, "metric_is": result.prepared.value_label, "channel": channel,
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
         "direction": result.prepared.params.direction, "direction_is": DIRECTION_IS[result.prepared.params.direction],
-        "control": result.prepared.params.control, "control_guessed": bool(plate.asked.control_guessed),
+        "control": result.prepared.params.control, "control_guessed": bool(guessed),
         "replicate_unit": "well", "donor": donor_said, "values_are": result.page_notes[0],
         "treatments": [_treatment(plate, result, unit, timepoint) for unit in result.units],
         "nanowells_tested": _tested(plate, result),

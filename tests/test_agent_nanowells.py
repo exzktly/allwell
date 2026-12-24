@@ -460,7 +460,7 @@ def test_what_a_person_saved_on_the_page_is_what_a_request_gives(ctx):
     assert "B01" not in {r["well"] for r in got["values"]}
     assert "Excluded, as saved on the Nanowells page: B01." in got["notes"]
     assert {(r["name"], r["from"]) for r in got["settings_in_force"]} == {
-        (name, "the dataset") for name in ("baseline", "moving", "moving_centred", "cohort", "excluded_wells", "responding")}
+        (name, "the dataset") for name in ("moving_kind", "moving", "cohort", "excluded_wells", "responding")}
     st.moving = 1
     tested = answer(ctx, "test_nanowells", groups=GROUPS)["drawn"]
     assert (tested["control"], tested["direction"], tested["control_guessed"], tested["timepoint"]["h"]) == ("Weak", "lower", False, 10.0)
@@ -736,7 +736,7 @@ def test_a_figure_of_no_values_is_refused_with_the_reason(qtbot, tmp_path):
     ctx, _window = minimal_shell(qtbot)
     load_dataset(ctx, _write_nanowell_dataset(tmp_path, counts={"A01": {k: COUNTS["A01"][k] for k in ("t_c", "t_d")}}))
     said = refused(draw, ctx, metric="growth_rate", timepoint_h=None, groups=[{"name": "a", "wells": ["A01"]}])
-    assert "No nanowell has a value of Growth rate" in said and "Why: < 3 timepoints with cells (20)" in said
+    assert "No nanowell has a value of Growth rate" in said and "Why: < 3 timepoints with cells (23)" in said
 
 
 def test_a_control_that_is_no_group_is_refused(ctx):

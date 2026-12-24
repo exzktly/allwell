@@ -54,6 +54,14 @@ class _NullContext:
             swallowed()  # was: pass (silent except)
 
 
+def _is_of_channel(stem: str, channel_field: str, fluor_lower: str) -> bool:
+    """Whether the image named *stem* is of the channel *fluor_lower*: by the schema's channel field where there is one, else by
+    the channel's name standing alone in the stem, whichever separator the file names use."""
+    if channel_field:
+        return channel_field == fluor_lower
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(fluor_lower)}(?![A-Za-z0-9])", stem, re.I) is not None
+
+
 def classify_member(
     *,
     name: str,
@@ -102,7 +110,9 @@ def classify_member(
     if is_overlay:
         return "overlay", fov, tp
     if is_smfish:
-        return "smfish", fov, tp
+        # Each smFISH channel has filtered images of its own, named after its raw frame. Without this test the first
+        # channel's were shown and counted under every channel's name.
+        return ("smfish" if _is_of_channel(stem, channel_field, fluor_lower) else ""), fov, tp
     if is_tophat_fluor:
         # Apply the same channel filtering policy used for raw fluorescence:
         # prefer schema-derived channel when available, else token-in-stem fallback.

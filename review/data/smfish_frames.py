@@ -73,9 +73,15 @@ def saved_thresholds(out_dir: Path) -> dict[str, float]:
 
 
 def make_classifier(
-    separator: str,
+    separator: str, channel_index: int | None = None,
 ) -> Callable[[str, str, Callable[[str], tuple[str, str]] | None], tuple[str, str, str]]:
-    """Build a ``classify_member`` adapter that knows the schema separator."""
+    """Build a ``classify_member`` adapter that knows the schema separator, and where in a name the channel is.
+
+    Without *channel_index* (a run whose sidecar does not say) an image is the channel's whose name stands anywhere in it."""
+
+    def _channel(stem: str) -> dict[str, str]:
+        parts = stem.split(separator)
+        return {"channel": parts[channel_index]} if channel_index is not None and 0 <= channel_index < len(parts) else {}
 
     def _classify(name: str, fluor_lower: str, fov_tp_extractor=None, _pipeline_info=None):
         mask_re = re.compile(
@@ -107,6 +113,7 @@ def make_classifier(
             overlay_re=overlay_re,
             tophat_fluor_re=tophat_re,
             fov_tp_extractor=fov_tp_extractor or _legacy,
+            pipeline_fields_extractor=_channel,
         )
 
     return _classify

@@ -68,16 +68,17 @@ def settings_key(out_dir: Path) -> tuple:
         return ()
     info = reads.read_pipeline_info(out_dir)
     return (tuple(sorted(thresholds.items())), str(info.get("separator", "_")), info.get("fov_index"),
-            info.get("tp_index"))
+            info.get("tp_index"), info.get("channel_index"))
 
 
 class Overlay:
     """The counting of one well's edited cells: its archive, the applied thresholds and the member-name reading."""
 
-    def __init__(self, archive: Path, thresholds: Mapping[str, float], separator: str, extractor) -> None:
+    def __init__(self, archive: Path, thresholds: Mapping[str, float], separator: str, extractor,
+                 channel_index: int | None = None) -> None:
         self.archive = archive
         self.thresholds = dict(thresholds)
-        self._classifier = make_classifier(separator)
+        self._classifier = make_classifier(separator, channel_index)
         self._extractor = extractor
         self._images: dict[str, dict] = {}
 
@@ -89,7 +90,7 @@ class Overlay:
             return None
         info = reads.read_pipeline_info(out_dir)
         separator = str(info.get("separator", "_"))
-        return cls(archive, thresholds, separator, fov_tp_extractor(info, separator))
+        return cls(archive, thresholds, separator, fov_tp_extractor(info, separator), info.get("channel_index"))
 
     def _image_map(self, channel: str) -> dict:
         """``{(normalised field, normalised timepoint): image reference}`` of *channel*'s smFISH images in the archive."""

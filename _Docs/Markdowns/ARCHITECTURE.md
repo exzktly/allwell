@@ -2681,6 +2681,7 @@ review/
 │   │                    Batch Export's page, built for a request and thrown away
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_cell_rules.py ← ``agent.save_cell_rules``: gates, cutoffs and quality filters into the open dataset
+│   │                 save_ratios.py ← ``agent.save_ratios``: the rows of the Ratios page into the open dataset
 │   │                 suggest_cutoff.py ← ``agent.suggest_cutoff``: Cell Gating's optimizer, saving nothing
 │   │                 _cell_rules.py ← the same rules for one request; _drawn_gates.py: a gate's own edits;
 │   │                    _quality_page.py: the quality filters as settings
@@ -2990,7 +2991,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `save_ratios.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5198,7 +5199,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   another dataset has opened; during an open both are held, because the load saves the outgoing dataset's view. Pending
   saves are flushed inside it after every request. A dataset with an unfinished in-place addition is refused, because a
   load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
-  (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
+  (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`, `save_ratios`,
   `save_plot`, `remove_saved_plot` and `save_nanowell_settings` pass it for one file each (*What an agent saves*, below);
   `save_cell_rules` passes it for two.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
@@ -5461,7 +5462,7 @@ of `OWED` in the roster.
 **Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
 plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
 
-#### What an agent saves (`features/agent/save_groups.py`, `save_cell_rules.py`, `save_plot.py`)
+#### What an agent saves (`features/agent/save_groups.py`, `save_cell_rules.py`, `save_ratios.py`, `save_plot.py`)
 
 **The one opening in the suspension.** `persistence/checked_update.replace_blocks` changes named top-level keys of one JSON
 file: it flushes the pending saves first, so that they meet the suspension, lets that one file through
@@ -5496,6 +5497,17 @@ both are read again by the app's readers and applied to the rows. `before` and `
 dataset's own. A gate is a box on two measured values with its edges inside, and it holds in every well. A gate that is renamed keeps
 its use, and a layer whose last gate is removed is switched off and said to be. A gate that no layer uses is saved all the same, and so is an ON
 cutoff at the app's starting value. `describe` and the figures name the gates that are drawn and not used (`gates_not_used`). `tests/test_agent_save_cell_rules.py` opens the dataset again after each change and counts from the CSVs.
+
+**`agent.save_ratios`** does what the table and *Apply* of the Ratios page do: it writes the `ratios` section of `persistence.json`, and the
+page's loader (`persistence/ratios`) reads it back, so the session has the ratio as a channel at once. `domain/ratio_models` holds what
+the page and the request share: the metrics, the range of ε and `named_once`, which refuses a name used twice. A request is refused
+besides for a channel or measure the tables lack. `RatioMetric.made_by` is `"agent"` on a ratio made here, is written only when set, and is
+left out of a ratio's value; only such a ratio is changed or removed, and a `restore` that would alter any other entry is refused. When a
+person applies the page, `marks_kept` leaves the mark on a ratio that is as it was and drops it from one they renamed or redefined, which is
+theirs from then on. Neither the page nor the request renames anything else, so a cutoff saved for a ratio's old name stays under that name
+and is listed in `still_named_elsewhere`. The answer has, for each new or changed ratio, how many of the counted cells have no value
+(`resolve_value_series` over every well) and its ON cutoff. `tests/test_agent_save_ratios.py` counts from the CSVs and shows the result in the page's panel;
+`tests/test_agent_save_ratios_app.py` (slow lane) goes through the worker and then the real app.
 
 **`agent.suggest_cutoff`** (`suggest_cutoff.py`) saves nothing. It runs the optimizer of Cell Gating (`optimize_compute.scan`) on the two
 wells the request names as positive and negative control, with every setting of the window as an argument, and answers with the cutoff the
@@ -5545,7 +5557,7 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_cell_list`, `save_plot`, `remove_saved_plot` and
+that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_ratios`, `save_cell_list`, `save_plot`, `remove_saved_plot` and
 `save_nanowell_settings` are refused, right before the
 write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
@@ -28271,9 +28283,9 @@ and only `server.py` imports the middle two (`tests/test_agent_server_config.py`
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
 destructive, and so is `start_dataset_change`; `stop_job` and `release_node` are marked as neither read-only nor destructive. `request_node` is asked for in a form too, and is marked
-as not destructive and as one that reaches beyond this computer. `save_groups`, `save_cell_rules`, `save_nanowell_settings` and `remove_saved_plot` are marked
-destructive, because they can replace or remove what is saved, and `save_plot` and `batch_export` are not, because they only add. None of the
-four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
+as not destructive and as one that reaches beyond this computer. `save_groups`, `save_cell_rules`, `save_ratios`, `save_nanowell_settings` and `remove_saved_plot` are marked
+destructive, because they can replace or remove what is saved, and `save_plot` and `batch_export` are not, because they only add. None of
+them asks for approval: a change of groups, rules, ratios or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is

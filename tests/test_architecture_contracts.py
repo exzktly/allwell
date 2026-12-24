@@ -614,6 +614,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "batch_export.py",
     "save_groups.py",
     "save_cell_rules.py",
+    "save_ratios.py",
     "suggest_cutoff.py",
     "save_plot.py",
 }

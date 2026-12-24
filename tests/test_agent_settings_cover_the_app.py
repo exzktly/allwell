@@ -39,7 +39,7 @@ PAGES = {
     "Cell Browser": "cell_images takes what it offers as arguments",
     "Playground": "try_segmentation takes its settings, and list_settings lists them",
     "Sample Map": "save_groups gives the groups and the sample variables",
-    "Ratios": "adds a calculated channel to the dataset, which no request does",
+    "Ratios": "save_ratios makes, changes and removes them",
     "Pipeline Info": "shows what a run was given and sets nothing",
     "QC Triage": "a person's judgement of images",
     "Multivariate": "draw_multivariate draws it, with its settings",

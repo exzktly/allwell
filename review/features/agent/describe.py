@@ -24,6 +24,7 @@ from review.domain.channel_roles import phase_channel
 from review.domain.dataset_name import dataset_display_name, dataset_folder
 from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON
 from review.domain.qc_params import dataset_size_unit, is_nanowell_run
+from review.domain.ratio_models import MADE_BY_AGENT
 from review.domain.sample_variables import unassigned_wells, wells_with_value
 from review.domain.size_classes import shape_column_label
 from review.domain.time_rescale import rescale_for, stated
@@ -81,7 +82,8 @@ def _channels(ctx) -> list[dict]:
         # The app's Property list offers every intensity metric; a table that lacks one draws nothing for it.
         out.append({"name": name, "label": name.upper(), "kind": "phase" if name == phase else "fluorescence",
                     "metrics": [k for k in keys if f"{name}_{k}" in columns]})
-    out += [{"name": r.key(), "label": ratio_label_for(ctx, r), "kind": "ratio", "metrics": []}
+    out += [{"name": r.key(), "label": ratio_label_for(ctx, r), "kind": "ratio", "metrics": [],
+             "made_by_agent": r.made_by == MADE_BY_AGENT}
             for r in channel.ratio_metrics]
     out += [{"name": c, "label": shape_column_label(c), "kind": "shape", "metrics": []} for c in channel.shape_features]
     return out

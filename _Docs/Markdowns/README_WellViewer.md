@@ -13886,7 +13886,13 @@ computer. Gates and cutoffs are never copied from one dataset to another.
 separates B02 from C04 at 24 h"*. It runs the optimizer of [Cell Gating](#cell-gating) and answers with the cutoff, how many cells of each well
 are above it and how sure the separation is. Nothing is saved until you ask for it.
 
-**Ratios have an ON cutoff of their own.** Claude can draw a ratio you made, test it, and save its cutoff on Cell Gating. The Statistics page
+**Claude can make a ratio.** *"Make the ratio of GFP to mCherry and compare the groups by it"*. The ratio appears on the
+[Ratios](#ratios) page and as a channel everywhere, as if you had made it there. Claude tells you how many cells have no value for it, such
+as those whose mCherry is 0. It can change or remove only ratios it made; yours stay as they are, and one of its ratios that you edit on the
+page is yours from then on. Ask Claude to undo a change and the ratios are as they were. A cutoff you saved for a ratio does not follow when
+the ratio gets another name, here as on the page.
+
+**Ratios have an ON cutoff of their own.** Claude can draw a ratio, test it, and save its cutoff on Cell Gating. The Statistics page
 tests a ratio with that same cutoff, as the plots do. A ratio you have set none for starts at 50, like every channel, so for a ratio near 1
 set its cutoff first, or choose *Mean (all cells)*, which uses every counted cell.
 
@@ -13942,7 +13948,7 @@ recipe goes on waiting, also when you close Claude or restart the computer. Ask 
 you, and tell it to give the recipe up if you do not want the rest. A recipe you run yourself on the Job Queue page does not stop:
 there, a step in place runs when its turn comes.
 
-**What needs no form:** opening, checking, drawing and testing; saving groups, gates, cutoffs, nanowell settings, saved cells and plots;
+**What needs no form:** opening, checking, drawing and testing; saving groups, gates, cutoffs, ratios, nanowell settings, saved cells and plots;
 testing a connection; releasing a node; and suspending or stopping a job. Claude may still ask you first, and the program you talk to it in may ask
 before each tool: that is a setting of that program, and allowing a tool there does not skip All-Well's forms.
 
@@ -13958,8 +13964,8 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 - Add, change or delete a remote connection, install All-Well on a host, or handle a password or key.
 - Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
 - Edit tracks by hand, or delete loose images after zipping them.
-- Use the smFISH, 3-D view, QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
-  on the Ratios page.
+- Use the smFISH, 3-D view, QC Triage, Sample Map, Review CSV and Pipeline Info pages.
+- Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see
   a window that is open on another computer.
 - Open a folder you did not allow.

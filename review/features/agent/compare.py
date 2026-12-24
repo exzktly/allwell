@@ -207,20 +207,25 @@ def _check_groups(groups, wells: list[str]) -> None:
             holder[well] = group.name
 
 
-def _settings(ctx, params: CompareGroups, value: Value) -> _Settings:
+def timepoint_of(ctx, hours: float) -> float:
+    """The dataset's own timepoint at *hours*, or :class:`Refused` with those it has."""
     offered = get_timepoints_with_rows(ctx)
-    timepoint = next((t for t in offered if tp_close(t, params.timepoint_h)), None)
+    timepoint = next((t for t in offered if tp_close(t, hours)), None)
     if timepoint is None:
-        if why := why_not_a_filename_hour(params.timepoint_h, offered, rescale_for(ctx.state.plot)):
+        if why := why_not_a_filename_hour(hours, offered, rescale_for(ctx.state.plot)):
             raise Refused(why, list(offered))
-        need(params.timepoint_h, offered, "timepoint in hours")
+        need(hours, offered, "timepoint in hours")
+    return timepoint
+
+
+def _settings(ctx, params: CompareGroups, value: Value) -> _Settings:
+    timepoint = timepoint_of(ctx, params.timepoint_h)
     cutoff = value.cutoff
     in_use = _WITH_CUTOFF if cutoff is not None or _thresh_on_col(ctx) else _ALL_CELLS
     for name in ("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d"):
         if name != value.cut_by and params.cells is not None and getattr(params.cells, name):
             raise Refused(f"{name} changes nothing in a test of {value.column}: " + (
-                f"{value.cut_by} says which of its cells are ON." if value.cut_by else
-                f"{_pages_own(value)}." if value.fixed else "it has no ON cutoff."))
+                f"{value.cut_by} says which of its cells are ON." if value.cut_by else "it has no ON cutoff."))
     if params.statistic not in in_use:
         give = f"Give one in cells as {value.cut_by}, or ask" if value.cut_by else "Ask"
         raise Refused(f"{params.statistic} needs a cutoff that says when a cell is ON, and this dataset has none saved for "

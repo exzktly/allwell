@@ -29,7 +29,7 @@ PAGES = {
     **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"), "offered"),
     "Nanowells": "AG26",
     "Statistics": "compare_groups takes its settings, and list_settings lists them",
-    "Cell Gating": "cells of a request, save_cell_rules for good; list_settings lists its gates, cutoffs and quality filters",
+    "Cell Gating": "cells of a request, save_cell_rules for good, suggest_cutoff for its optimizer; list_settings lists its gates and cutoffs",
     "Home": "its settings are its sub-pages'",
     "Plotting": "its settings are the six plots'",
     "Image Browser": "its settings are its sub-pages'",

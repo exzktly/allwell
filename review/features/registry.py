@@ -1470,6 +1470,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.list_settings": lambda: _import_attr("review.features.agent.list_settings", "list_settings"),
             "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
             "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
+            "agent.suggest_cutoff": lambda: _import_attr("review.features.agent.suggest_cutoff", "suggest_cutoff"),
             "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
             "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
             "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),

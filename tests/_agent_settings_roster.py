@@ -102,7 +102,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "looks at one cell's image.",
         "channel show_neighbours"),
     "review.features.home.cell_gating.optimizer_view": (
-        "a search for the cutoff that best separates two wells, which no request runs; a cutoff is given or saved as a number.",
+        "the arguments of suggest_cutoff; tests/test_agent_suggest_cutoff.py holds the two together.",
         "opt_baseline opt_channel opt_control opt_ctrl_op opt_max opt_min opt_order opt_steps opt_t0_op "
         "opt_timepoint opt_weight opt_well_a opt_well_b"),
     "review.features.home.groups.controller": (

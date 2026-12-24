@@ -231,6 +231,30 @@ class CompareGroups:
 
 
 @dataclass(frozen=True)
+class SuggestCutoff:
+    """The ON cutoff that best separates two wells of known answer, by Cell Gating's optimizer. Nothing is saved.
+
+    ``value_min`` and ``value_max`` left out span both wells' values. ``control`` and one of ``baseline_h`` and
+    ``baseline_first`` (each well's own first timepoint) normalize the two wells' shares ON before they are compared.
+    """
+
+    channel: str
+    positive_well: str
+    negative_well: str
+    timepoint_h: float | None = None
+    value_min: float | None = None
+    value_max: float | None = None
+    specificity_weight: float = 1.0
+    max_points: int = 20001
+    control: str | None = None
+    control_operator: Literal["ratio", "subtract"] = "ratio"
+    baseline_h: float | None = None
+    baseline_first: bool = False
+    baseline_operator: Literal["ratio", "subtract"] = "ratio"
+    order: Literal["ctrl_first", "t0_first"] = "ctrl_first"
+
+
+@dataclass(frozen=True)
 class NanowellCondition:
     """One test of a nanowell, by the names the Nanowells page's Subset editor uses.
 
@@ -803,6 +827,7 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "list_settings": ListSettings,
     "compare_groups": CompareGroups,
+    "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
@@ -845,7 +870,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "describe_dataset", "draw_plot", "list_settings", "compare_groups", "suggest_cutoff", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

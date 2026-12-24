@@ -11,12 +11,12 @@ from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset, cell_d
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(400)]
 
-KEY, CUTOFF = "ratio:G/D", 0.45
+KEY, CUTOFF = "ratio:G/D", 0.525
 
 
 def _ratios(well: str) -> list[float]:
     """GFP over DAPI of the well's cells at 24 h, in the order they are numbered."""
-    return [round(cell_gfp(well, 24.0, c), 4) / round(cell_dapi(well, 24.0, c), 4) for c in range(CELLS_PER_TP)]
+    return [round(cell_gfp(well, 24.0, c), 4) / round(cell_dapi(well, 24.0, c), 4) for c in range(1, CELLS_PER_TP + 1)]
 
 
 def test_a_ratio_is_drawn_at_once_and_the_app_has_it_afterwards(tmp_path, viewer_app):

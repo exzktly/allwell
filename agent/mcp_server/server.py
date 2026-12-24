@@ -55,7 +55,7 @@ the open dataset: groups, variables, gates, cutoffs, filters, ratios, cell lists
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
 start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
-only by in_place, for a person who asked for that.
+only by in_place, for a person who asked for it.
 
 To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
 elsewhere. One dataset is open at a time.

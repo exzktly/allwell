@@ -187,6 +187,16 @@ def test_an_agents_ratio_is_changed_removed_and_put_back(ctx, plate):
     assert on_disk(plate) == start
 
 
+def test_a_changed_ratio_is_stated_again_and_a_setting_that_shows_its_label_is_named(opened, plate):
+    settings = {"view_state": {"scatter": {"ch_x": "GFP/MCHERRY"}}, "saved_plots": [{"id": "p", "params": {"ch_x": "GFP/MCHERRY"}}]}
+    (plate / "persistence.json").write_text(json.dumps({**on_disk(plate), **settings}))
+    ctx = opened(plate)
+    save(ctx, add=[G_R])
+    changed = save(ctx, change=[{"name": "G/R", "epsilon": 2.0}])
+    assert [(r["name"], r["is"]) for r in changed["ratios"]] == [("G/R", f"{GFP} / max({RED}, 2)")] and changed["still_named_elsewhere"] == []
+    assert save(ctx, remove=["G/R"])["still_named_elsewhere"] == [{"name": "GFP/MCHERRY", "in": ["view_state"]}]
+
+
 def test_a_dataset_without_ratios_is_as_it_was_after_a_restore(opened, plate):
     (plate / "persistence.json").unlink()
     ctx = opened(plate)
@@ -242,7 +252,7 @@ def test_a_version_that_does_not_know_the_mark_reads_the_ratio(ctx):
     ({}, "Nothing was asked for"),
     ({"add": [{**G_R, "numerator": "cy5"}]}, "cy5"),
     ({"add": [{**G_R, "denominator": "cy5"}]}, "cy5"),
-    ({"add": [{**G_R, "numerator_metric": "median_intensity"}]}, "median_intensity"),
+    ({"add": [{**G_R, "numerator_metric": "median_intensity"}]}, "Unknown ratio metric 'median_intensity'"),
     ({"add": [{**G_R, "denominator_metric": "max_intensity"}]}, "No cell of this dataset has a max_intensity of mcherry"),
     ({"add": [{**G_R, "name": "  "}]}, "needs a name"),
     ({"add": [{**G_R, "name": "ratio:G/R"}]}, "without 'ratio:'"),
@@ -254,6 +264,7 @@ def test_a_version_that_does_not_know_the_mark_reads_the_ratio(ctx):
     ({"remove": ["nothing"]}, "nothing"),
     ({"remove": ["there"], "change": [{"name": "there", "epsilon": 1.0}]}, "named twice"),
     ({"remove": ["there", "there"]}, "named twice"),
+    ({"change": [{"name": "there", "epsilon": 1.0}, {"name": "there", "epsilon": 2.0}]}, "named twice"),
     ({"change": [{"name": "there"}]}, "like that already"),
     ({"change": [{"name": "there", "new_name": "Mine"}]}, "Duplicate ratio name"),
     ({"change": [{"name": "there", "numerator": "cy5"}]}, "cy5"),
@@ -289,6 +300,8 @@ def test_settings_in_an_older_form_are_left_for_the_app(ctx, plate):
         save(ctx, add=[G_R])
     assert not (plate / "persistence.json").exists()
     (plate / "line_order.json").unlink()
-    ctx.state.dataset.persistence_doc_degraded = True
-    with pytest.raises(Refused, match="cannot be read by this version"):
-        save(ctx, add=[G_R])
+    for mark in ("persistence_doc_degraded", "persistence_doc_foreign"):
+        setattr(ctx.state.dataset, mark, True)
+        with pytest.raises(Refused, match="cannot be read by this version"):
+            save(ctx, add=[G_R])
+        setattr(ctx.state.dataset, mark, False)

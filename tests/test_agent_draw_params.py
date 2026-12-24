@@ -259,7 +259,9 @@ def test_the_kinds_are_the_protocol_s_and_each_has_a_reader():
     assert _draw_params.DPI_RANGE[0] <= DrawPlot(kind="Bar Plots", channel="gfp").dpi <= _draw_params.DPI_RANGE[1]
 
 
-def test_a_heat_map_with_nothing_on_it_names_the_layout_that_has_every_well():
+def test_a_heat_map_with_nothing_on_it_names_the_layout_that_has_every_well(monkeypatch):
+    monkeypatch.setattr(draw, "plottable_timepoints", lambda _ctx: [24.0, 48.0])
+
     def said(kind: str, layout: str) -> str:
         shown = _draw_values.Shown("gfp", [24.0], None, "well", [{"value": None}], "", empty="No well is on it.", extra={"layout": layout})
         with pytest.raises(Refused) as why:
@@ -268,5 +270,8 @@ def test_a_heat_map_with_nothing_on_it_names_the_layout_that_has_every_well():
 
     assert said("Heat Map", "Rows of six") == ("Heat Map has nothing on it. No well is on it. The setting hm_layout chooses another "
                                                'layout: "Plate (default)" shows every well at its place on the plate.')
-    assert said("Heat Map", "Plate (default)") == "Heat Map has nothing on it. No well is on it."
-    assert said("Bar Plots", "Rows of six") == "Bar Plots has nothing on it. No well is on it."
+    # A page that opens on one timepoint is named the others; one that shows them all has none to name.
+    also = " It is of 24 h; timepoints_h can also name 48 h."
+    assert said("Heat Map", "Plate (default)") == f"Heat Map has nothing on it. No well is on it.{also}"
+    assert said("Bar Plots", "Rows of six") == f"Bar Plots has nothing on it. No well is on it.{also}"
+    assert said("Line Graphs", "Rows of six") == "Line Graphs has nothing on it. No well is on it."

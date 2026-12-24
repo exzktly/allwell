@@ -710,11 +710,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     ch = state.get("active_channel")
     if isinstance(ch, str) and ch:
         try:
-            channel = ctx.state.channel
-            ch = _named_channel(channel, ch)
-            if not is_ratio_key(ch):
-                channel.active_channel = ch
-            set_active_channel(ctx, ch)
+            _restore_channel(ctx, ch)
         except Exception:
             failed.append("active channel")
             _logger.debug("view_state: active_channel restore failed", exc_info=True)
@@ -944,6 +940,14 @@ def _channel_key(channel) -> str:
     """The active channel as :func:`restore` can find it again. A ratio is the active one by its bare name, which is no
     channel's; its key names it."""
     return str(channel.active_val_col if is_ratio_key(channel.active_val_col) else channel.active_channel or "")
+
+
+def _restore_channel(ctx, saved: str) -> None:
+    channel = ctx.state.channel
+    named = _named_channel(channel, saved)
+    if not is_ratio_key(named):
+        channel.active_channel = named
+    set_active_channel(ctx, named)
 
 
 def _named_channel(channel, saved: str) -> str:

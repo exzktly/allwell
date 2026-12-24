@@ -5,6 +5,7 @@ Through the calls the pages make: the restore's ``_restore_thresholds``, then th
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 from review.data.data_loading import df_included_mask
 from review.features.saved_plots.controller import _LiveState, _restore_thresholds
@@ -86,5 +87,6 @@ def test_the_deck_and_another_dataset_leave_none_behind(qtbot, tmp_path):
     held.restore(ctx)
     assert ctx.state.cell_gating.own_gates_aside == [GATE]
     from review.core.load_controller import _reset_gating_state
-    _reset_gating_state(ctx)
+    # The reset reads the state through the window, which the shell's bare one lacks.
+    _reset_gating_state(SimpleNamespace(window=SimpleNamespace(_app_state=ctx.state), runtime=ctx.runtime))
     assert ctx.state.cell_gating.own_gates_aside == []

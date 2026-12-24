@@ -4470,7 +4470,9 @@ Two helpers sit beside the fraction-on section:
   **Well A is the positive arm.** The cutoff it looks for is the one that turns
   the most of Well A on while turning the least of Well B on, and those two are
   not interchangeable: if you pick them the other way round the window says so
-  and applies nothing, rather than optimising backwards.
+  and applies nothing, rather than optimising backwards. With a control or a
+  baseline set, the cutoff is applied, and the status line warns that the two
+  wells may be the wrong way round when Well A has the smaller share ON at it.
 
   **It will not buy a clean-looking result with a handful of cells.** The score
   behind each candidate cutoff is not the gap between the two wells but the gap
@@ -7139,7 +7141,9 @@ Benjamini-Hochberg adjustment of the others.
 The KS test compares the per-cell values of each well's **ON** cells, and ON
 means there what it means on Bar Plots and Line Graphs: the cells above the ON
 cutoff, or — while [Cell Gating](#cell-gating) takes fraction-on from the
-scatter gates — the cells inside the thresholding gate.
+scatter gates — the cells inside the thresholding gate. A **ratio** is tested with
+its own ON cutoff from Cell Gating, the one its plots are drawn with, and with 50
+where none is set for it.
 
 - **Needs** — at least two groups. On first visit the tab auto-populates from
   the replicate sets defined on [Home → Sample Map → Replicates](#replicates).
@@ -10439,6 +10443,9 @@ rather than a single panel.
     the plot was saved with that this dataset no longer defines, or that now
     hold different wells, so a changed figure is never mistaken for a restore
     that failed.
+  - **It does not take the dataset's own drawn gates away.** The figure is drawn with the scatter gates it was saved with, and with no
+    others. Gates of the dataset that the plot did not have are kept with the dataset: the next change you make to the gating puts them back
+    in the list, used by nothing, and the status line names them. One that has the name of another gate gets a number after it.
   - A saved **Image Table** grid comes back as its settings: wells, timepoints,
     channels, LUTs, layout and scope, all filled back into the shelf. The
     pictures are not re-read from disk — that tab draws when you press
@@ -13738,6 +13745,10 @@ file that Claude Desktop does not read. The command writes to every place it may
   fetches one. If there is neither, the command says so.
 - Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
 
+**Claude's figures and tests are the app's own.** When you ask for a plot and say nothing else, you get what that page shows when you open
+the dataset: your groups in your order, the channel and Property, the view you saved, your gates and cutoffs, and All-Well's starting
+ON cutoff (50) where you have set none. Anything you do name is set for that one answer, and the answer says what was used.
+
 **You can ask for a figure as you would set it up yourself.** On Bar Plots, Line Graphs, Distribution, Scatter Plot, Heat Map
 and Response Curves, Claude can set what the page's own controls and its Appearance tab set: *"as a violin plot"*, *"divide by
 the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for that one figure. It changes nothing in your
@@ -13754,8 +13765,9 @@ connections, only choose one of them.
 **Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
 array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),
 or single nanowells by their addresses. It can set what those views' controls set: *"with a centered moving average over 3
-timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written on"*. Nanowells beyond ring 21, or that started
-with 5 cells or fewer, are left out unless you ask for them, and every answer says how many nanowells were used. The Trajectories,
+timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written on"*. What you do not name is as you saved it on the Nanowells
+page, the Subset too. A dataset you have saved no Subset for starts with the page's own, which leaves out nanowells beyond ring 21 and those that
+started with 5 cells or fewer. Every answer says how many nanowells were used. The Trajectories,
 Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
 
@@ -13774,8 +13786,9 @@ computer. Gates and cutoffs are never copied from one dataset to another.
 separates B02 from C04 at 24 h"*. It runs the optimizer of [Cell Gating](#cell-gating) and answers with the cutoff, how many cells of each well
 are above it and how sure the separation is. Nothing is saved until you ask for it.
 
-A test of a **ratio** counts only the cells whose ratio is above 50, on the Statistics page and for Claude alike. That number is fixed, and
-the cutoffs of Cell Gating do not change it. For a ratio near 1, choose *Mean (all cells)*, which uses every counted cell.
+**Ratios have an ON cutoff of their own.** Claude can draw a ratio you made, test it, and save its cutoff on Cell Gating. The Statistics page
+tests a ratio with that same cutoff, as the plots do. A ratio you have set none for starts at 50, like every channel, so for a ratio near 1
+set its cutoff first, or choose *Mean (all cells)*, which uses every counted cell.
 
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.

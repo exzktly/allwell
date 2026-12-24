@@ -488,3 +488,13 @@ def test_every_setting_of_the_page_is_listed_with_what_it_takes(ctx):
     assert chosen["settings_in_force"]["background"] == "top_hat" and rows["mesh_ratio"]["not_now"]
     with pytest.raises(Refused, match="do not depend on a channel"):
         listed(ctx, channel="gfp")
+
+
+def test_the_color_map_asked_for_is_the_pictures(ctx):
+    def drawn(cmap):
+        picture, said = ask(ctx, settings={"seg_live": False, "colormap": cmap})
+        return picture[..., :3].astype(int), said["settings_in_force"]["colormap"]
+
+    (grey, grey_said), (viridis, viridis_said) = drawn("Greys"), drawn("viridis")
+    assert (grey_said, viridis_said) == ("Greys", "viridis")
+    assert (grey[..., 0] == grey[..., 2]).all() and (viridis[..., 0] != viridis[..., 2]).any()

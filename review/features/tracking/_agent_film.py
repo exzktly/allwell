@@ -29,7 +29,7 @@ from ._agent_table import life
 from .viewer_view import FRAME_MIN_PX, LOAD_BATCH, SOURCES, TrackViewer
 
 MAX_PANELS = 24
-MAX_PANEL_PX = 480
+MAX_PANEL_SIDE = 480
 #: Seconds one request may read images for: a call has to end well inside the 180 s a client waits.
 READ_SECONDS = 100.0
 _GAP = 6
@@ -86,8 +86,8 @@ def track_images(ctx, params: TrackImages) -> dict:
 
 
 def _check(params: TrackImages) -> None:
-    if not FRAME_MIN_PX <= params.panel_px <= MAX_PANEL_PX:
-        raise Refused(f"panel_px must be from {FRAME_MIN_PX} to {MAX_PANEL_PX}, not {params.panel_px}.")
+    if not FRAME_MIN_PX <= params.panel_px <= MAX_PANEL_SIDE:
+        raise Refused(f"panel_px must be from {FRAME_MIN_PX} to {MAX_PANEL_SIDE}, not {params.panel_px}.")
     need(params.stage, [s.lower() for s in SOURCES], "stage")
     low, high = params.window_low, params.window_high
     if (low is None) != (high is None):

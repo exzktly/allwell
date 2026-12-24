@@ -1233,6 +1233,22 @@ def _is_within(allowed: Allowed, folder: str | None) -> bool:
     return True
 
 
+def said(result: dict, *pictures: ImageContent) -> CallToolResult:
+    # As text too: not every client shows its model the structured half.
+    text = TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
+    return CallToolResult(content=[text, *pictures], structured_content=result)
+
+
+def with_its_pictures(method: str, answer: dict) -> CallToolResult:
+    result = dict(answer)
+    png = result.pop("png", None)
+    if not isinstance(png, str) or not isinstance(result.get("drawn"), dict):
+        raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
+                        "is given. This is a defect in All-Well, not in the request.")
+    pictures = [png, *result.pop("more_png", [])]
+    return said(result, *(ImageContent(type="image", data=data, mime_type="image/png") for data in pictures))
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
@@ -1268,22 +1284,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             raise ToolError(explain(exc)) from exc
         return answer
 
-    def said(result: dict, *pictures: ImageContent) -> CallToolResult:
-        # As text too: not every client shows its model the structured half.
-        text = TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
-        return CallToolResult(content=[text, *pictures], structured_content=result)
-
     async def picture(method: str, **params) -> CallToolResult:
         return with_its_pictures(method, await ask(method, **params))
-
-    def with_its_pictures(method: str, answer: dict) -> CallToolResult:
-        result = dict(answer)
-        png = result.pop("png", None)
-        if not isinstance(png, str) or not isinstance(result.get("drawn"), dict):
-            raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
-                            "is given. This is a defect in All-Well, not in the request.")
-        pictures = [png, *result.pop("more_png", [])]
-        return said(result, *(ImageContent(type="image", data=data, mime_type="image/png") for data in pictures))
 
     tools: dict[str, Tool] = {}
 

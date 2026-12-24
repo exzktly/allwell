@@ -83,7 +83,8 @@ def _make(page: ap.AskedPage, params: DrawTracks, kept: dict) -> _Made:
 
 def _picture(figure, kind: str, dpi: int) -> bytes:
     out = io.BytesIO()
-    figure.savefig(out, format=kind, dpi=dpi, bbox_inches="tight", facecolor=figure.get_facecolor())     # as the page's Save does
+    with rc_overrides():        # a font setting another figure's save has changed would reach this one
+        figure.savefig(out, format=kind, dpi=dpi, bbox_inches="tight", facecolor=figure.get_facecolor())     # as the page's Save does
     return out.getvalue()
 
 

@@ -31,6 +31,7 @@ from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS
 from review.data import track_store
 from review.data.metric_labels import METRIC_KEY_TO_LABEL
 from ui import theme
+from util.timepoint import hours_label
 
 from . import collect, controls, renderer, table_compute
 from . import controller as trc
@@ -41,6 +42,7 @@ from .time_compute import steps_from_hours
 
 #: The Agent feature is removable, so what it lends is reached when called.
 _style_source = lazy("review.features.agent._settings_pages", "style_source")
+_coerce = lazy("review.features.export._pref_controls", "_coerce")
 _rules_for = lazy("review.features.agent._cell_rules", "for_this_request")
 
 #: Inches wide: a desk's figure, which the page draws side by side (``renderer.NARROW_IN``).
@@ -164,8 +166,8 @@ class AskedPage:
 
     def measure(self, channel: str | None, metric: str | None) -> None:
         """The Channel and Property lists set to these, by the lists' own words or by the names ``describe_dataset`` gives."""
-        settings = self.settings()
-        for name, asked, known in (("channel", channel, _channel_names(self)), ("metric", metric, METRIC_KEY_TO_LABEL)):
+        ctx, settings = self, self.settings()          # the page's own functions take the request's page for their context
+        for name, asked, known in (("channel", channel, _channel_names(ctx)), ("metric", metric, METRIC_KEY_TO_LABEL)):
             if asked is None:
                 continue
             setting = settings.every()[name]
@@ -212,12 +214,13 @@ class AskedPage:
         """The view, by the page's own drawing."""
         from review.core.plot_style import mark_style_view
 
+        ctx = self          # the page's own functions take the request's page for their context
         if self.st.view == "table":                 # rows, not a figure: only what the page says of them is kept
-            self.st.summary = table_compute.status_text(plan_table(self, self.st))
+            self.st.summary = table_compute.status_text(plan_table(ctx, self.st))
             return
         self.widgets.drawing = True
         try:
-            mark_style_view(self, self.figure, self.st.view)
+            mark_style_view(ctx, self.figure, self.st.view)
             trc._draw_view(self)
         finally:
             self.widgets.drawing = False
@@ -235,8 +238,8 @@ class AskedPage:
                 continue                        # refused with what it takes
             whole = steps_from_hours(value, hours) * hours
             if abs(whole - value) > 0.05 + 1e-9:
-                raise Refused(f"{name} must be a whole number of frames, and the frame interval is {hours:g} h: the nearest to "
-                              f"{value:g} h is {whole:g} h.")
+                raise Refused(f"{name} must be a whole number of frames, and the frame interval is {hours_label(hours)}: the nearest to "
+                              f"{hours_label(value)} is {hours_label(whole)}.")
             out[name] = round(whole, _PLACES)
         return out
 
@@ -386,6 +389,4 @@ def _defaults(page: AskedPage, settings: Settings) -> dict[str, Any]:
 
 
 def _plain(key: str) -> Any:
-    from review.features.export._pref_controls import _coerce
-
     return _coerce(key, DEFAULT_EXPORT_STYLE_PREFS[key])

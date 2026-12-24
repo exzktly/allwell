@@ -39,6 +39,11 @@ _MIN_CELLS_FOR_STATS = 3
 _MAX_FRAME_PANELS = 12
 
 
+def frame_panels_at_most() -> int:
+    """The most wells one picture has a panel for."""
+    return _MAX_FRAME_PANELS
+
+
 def _state(ctx):
     return ctx.state.feature_slice("spatial")
 

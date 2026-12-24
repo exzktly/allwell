@@ -44,9 +44,9 @@ _strip, _side = lazy_names(f"{_BROWSER}._tiles_load", "compose_cell_strip", "com
 _tile, _page_cells, _centre_plane = lazy_names(f"{_BROWSER}.worker", "compose_cell_rgb", "page_cells_of", "centre_plane_token")
 
 MAX_CELLS, MAX_PX_RANGE = 100, (300, 2000)
-_GAP, _TEXT_PX, _LEAST_TILE_PX = 10, 14, 90
+_GAP, _TEXT_LINE, _LEAST_TILE = 10, 14, 90
 #: The edge a crop is taken to have when the page chooses how far to stretch a side view.
-_SIDE_FITS_PX = 110
+_SIDE_FITS_FROM = 110
 OUTLINE = "The yellow line is the cell's own outline."
 #: The name the request's own cells have on its page. No saved list is touched or read under it.
 _ASKED = "the cells asked for"
@@ -348,7 +348,7 @@ def _draw(page, cells: list[_Cell], channels: list[CellChannel], params: CellIma
             how = {"use_tophat": corrected, "scan_misses": misses, "extents": extents, "frame_notes": notes}
             if params.tile_shows == "planes":
                 return _one_strip(_strip(page, cell.at, names, params.outlines, cache, luts, tints, **how), cell)
-            return _one_side(_side(page, cell.at, names, params.outlines, cache, _SIDE_FITS_PX, luts, tints, **how), cell)
+            return _one_side(_side(page, cell.at, names, params.outlines, cache, _SIDE_FITS_FROM, luts, tints, **how), cell)
         return _tile(page, cell.at, names, params.outlines, cache, luts, tints, corrected, scan_misses=misses, extents=extents,
                      frame_notes=notes, page_cells=together)
     luts = {c.channel.strip().lower(): (c.window_low, c.window_high) for c in channels if c.window_low is not None}
@@ -420,11 +420,11 @@ def _sheet(page, cells: list[_Cell], names: _Properties, params: CellImages) -> 
     from PIL import Image, ImageDraw, ImageFont
 
     tall, wide = (max(c.rgb.shape[axis] for c in cells if c.rgb is not None) for axis in (0, 1))
-    font = ImageFont.truetype(str(fonts_dir() / "Inter-SemiBold.ttf"), _TEXT_PX)
+    font = ImageFont.truetype(str(fonts_dir() / "Inter-SemiBold.ttf"), _TEXT_LINE)
     captions = [_caption(page, k + 1 + params.skip, c, names) for k, c in enumerate(cells)]
     ruler = ImageDraw.Draw(Image.new("L", (1, 1)))
     text_w = max(math.ceil(ruler.textlength(line, font=font)) for said in captions for line in said)
-    text_h = max(map(len, captions)) * (_TEXT_PX + 4)
+    text_h = max(map(len, captions)) * (_TEXT_LINE + 4)
     best = None
     for columns in range(1, len(cells) + 1):
         rows = math.ceil(len(cells) / columns)
@@ -433,7 +433,7 @@ def _sheet(page, cells: list[_Cell], names: _Properties, params: CellImages) -> 
             break
         if best is None or room > best[0]:
             best = (room, columns, rows)
-    if best is None or best[0] * max(tall, wide) < _LEAST_TILE_PX:
+    if best is None or best[0] * max(tall, wide) < _LEAST_TILE:
         return None
     room, columns, rows = best
     scale = math.floor(room) if room >= 1 else room

@@ -30,6 +30,9 @@ ROSTER: dict[str, str] = {
     "services/remote_hold.py::GrantedNode._script":
         "Launches nothing: reads only the program word's directory, to find `sbatch` beside the `srun` it names "
         "(`slurm_path_prelude`). A step of the node's job starts with the same `srun` (`srun_program`), so the answer cannot differ.",
+    "analyze/agent_node.py::_planned":
+        "Launches nothing: reads the partition out of the host's command, to ask for its time limit before the person is asked "
+        "whether a node may be requested.",
     "analyze/granted_node_panel.py::GrantedNodePanel._on_test":
         "Launches nothing of its own: reads only the program word (`srun_program`), so the probe's step of the "
         "granted node starts with the `srun` the host's command names, as a run's does.",

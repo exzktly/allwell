@@ -26,8 +26,8 @@ from ._page_figure import (
     the_timepoint, view_to_list,
 )
 
-_recompute, _refresh, _frame_wells, _summary_wells = lazy_names(
-    "review.features.spatial.controller", "sp_recompute", "refresh_pickers", "_frame_wells", "_summary_wells")
+_recompute, _refresh, _frame_wells, _summary_wells, _panels_at_most = lazy_names(
+    "review.features.spatial.controller", "sp_recompute", "refresh_pickers", "_frame_wells", "_summary_wells", "frame_panels_at_most")
 _render = lazy("review.features.spatial.renderer", "render_spatial")
 _metrics, _position_columns, _hours_of, _positions = lazy_names(
     "review.features.spatial.collect", "available_metric_columns", "position_columns", "_hours", "positions")
@@ -225,10 +225,8 @@ class _Columns:
 
 
 def _need_few_enough(ctx, wells: set[str], every_timepoint: bool) -> None:
-    from review.features.spatial.controller import _MAX_FRAME_PANELS
-
     rows = sorted((ctx.state.dataset.summaries[w].n_rows for w in wells), reverse=True)
-    about = sum(rows) if every_timepoint else sum(rows[:_MAX_FRAME_PANELS]) / max(1, len(plottable_timepoints(ctx)))
+    about = sum(rows) if every_timepoint else sum(rows[:_panels_at_most()]) / max(1, len(plottable_timepoints(ctx)))
     if about > MAX_CELLS:
         raise Refused(f"These wells have about {about:,.0f} cells{'' if every_timepoint else ' at that timepoint'}, and at most "
                       f"{MAX_CELLS:,} can be drawn in one request. Name fewer wells.")
@@ -238,9 +236,7 @@ def _need_few_in_a_field(ctx, wells: set[str], state) -> None:
     """Two of the page's methods take each pair of cells of a field: single-linkage holds a number for it, and Ripley's L counts it
     in the field and in 20 random ones."""
     if state.viz == "ripley_l":
-        from review.features.spatial.controller import _MAX_FRAME_PANELS
-
-        pairs = sum(n * n for well in sorted(wells)[:_MAX_FRAME_PANELS] for n in _in_a_field(ctx, well, state))
+        pairs = sum(n * n for well in sorted(wells)[:_panels_at_most()] for n in _in_a_field(ctx, well, state))
         if pairs > MAX_PAIRS:
             raise Refused(f"Ripley compares each cell with every other of its field, and these wells have {pairs / MAX_PAIRS:.1f} times as many "
                           "pairs as one request can take. Name fewer wells, or count fewer fields with fields in cells.")

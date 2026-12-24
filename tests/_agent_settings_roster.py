@@ -66,13 +66,6 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "review.core.z_bar_view": (
         "which plane an image page shows; field_image takes one itself.",
         "z_bar_show"),
-    "review.features.batch_export.controls": (
-        "Batch Export writes files for many figures at once; draw_plot and save_plot make one.",
-        "axes_*_* axes_*_included axes_*_scale cell_rows cluster display fc_baseline fc_control fit_bottom "
-        "fit_model fit_top fmt hist_bins multi_tp nw_axis nw_baseline nw_baseline_moving nw_cohort nw_cut_* "
-        "nw_metrics nw_moving nw_moving_kind nw_subset nw_timepoint nw_view out_dir pool_reps profile sc_* "
-        "sc_agg_xlog sc_agg_ylog sc_color_tp sc_gates sc_layout sc_split_tp series timepoints to_deck "
-        "to_files to_gallery violin_smooth x_var"),
     "review.features.cell_inspector.controls": (
         "looks at one cell's image.",
         "channel show_neighbours"),

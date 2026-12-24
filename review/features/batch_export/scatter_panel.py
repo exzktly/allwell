@@ -464,7 +464,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     err = self._run_scatter_agg_job(
                         grp, tp_h, csv_path, fig_path, fmt, axes)
                 if err is None:
-                    self._write_cell_rows_for(grp, write_dir, stem)
+                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=[tp_h])
                 return err
         else:
             jobs = list(groups_with_data)
@@ -488,7 +488,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     err = self._run_scatter_agg_multi_tp_job(
                         grp, timepoints, csv_path, fig_path, fmt, axes)
                 if err is None:
-                    self._write_cell_rows_for(grp, write_dir, stem)
+                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=timepoints)
                 return err
 
         self._run_batch_jobs(

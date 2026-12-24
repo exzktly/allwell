@@ -48,7 +48,7 @@ PAGES = {
     "Review CSV": "a table to read",
     "Saved Cells": "no request makes a list of cells",
     "Saved Plots": "save_plot and remove_saved_plot work on it",
-    "Batch Export": "writes files for many figures at once; draw_plot and save_plot make one",
+    "Batch Export": "offered by batch_export",
 }
 
 #: An input a plot's page or the shell around it builds itself, and why it is no setting an agent lacks:
@@ -88,7 +88,7 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
                                  ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
 
 
-_NANOWELLS = "review.features.nanowell."
+_NANOWELLS, _BATCH = "review.features.nanowell.", "review.features.batch_export."
 
 
 def _offered_or_said() -> set[str]:
@@ -130,6 +130,17 @@ def _offered_on_nanowells() -> set[str]:
         *asked.WITHHELD, asked.EXCLUDED.id}
 
 
+def _offered_in_a_batch() -> set[str]:
+    """Every id in the tables Batch Export builds its forms from. ``batch_export`` reads its settings off the built page, and
+    that each control on it is offered, set by a field or withheld is held there (``test_agent_batch_export_app``)."""
+    from review.features.batch_export import controls as c
+
+    specs = [*c.SPECS, *c.FOLD_CHANGE_SPECS, c.TIMEPOINTS_SPEC, *c.RESPONSE_SPECS, *c.NANOWELL_SPECS, c.threshold_spec("n"),
+             c.SCATTER_SPLIT_SPEC, *c.SCATTER_CELLS_DISPLAY_SPECS, *c.SCATTER_AGG_DISPLAY_SPECS, *c.BAR_SPECS,
+             *c.axes_row_specs("mean", label="Mean", ticked=True, scale_labels=("Linear", "Log"), limit_width=60)]
+    return {spec.id for spec in specs if spec.valued}
+
+
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
     """The modules that no roster names: those the six plots, the nanowell pictures and a run take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
@@ -142,12 +153,12 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
-    offered, on_nanowells = _offered_or_said(), _offered_on_nanowells()
+    offered, on_nanowells, in_a_batch = _offered_or_said(), _offered_on_nanowells(), _offered_in_a_batch()
     out = [f"{m}: {i}" for m, ids in modules.items() if m in said for i in ids - said[m]
            if not (m.startswith(_NANOWELLS) and i in on_nanowells)]
     for module, ids in _covered(modules).items():
         if module != "review.features.agent._settings_extra":      # an agent's own, offered by being there
-            by = on_nanowells if module.startswith(_NANOWELLS) else offered
+            by = (on_nanowells if module.startswith(_NANOWELLS) else in_a_batch if module.startswith(_BATCH) else offered)
             out += [f"{module}: {i}" for i in ids if not any(fnmatchcase(o, i) for o in by)]
     return sorted(out)
 
@@ -173,7 +184,8 @@ def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobod
     helper = ast.parse('def row_text(spec_id, label):\n    return ControlSpec(id=spec_id, kind=k.TEXT, label=label)')
     taken = ast.parse('from ui.rows import row_text as text\nA = text("by_an_imported_helper", "x")')
     assert scan.specs_made(taken, {"ui.rows": helper}) == {"by_an_imported_helper": True} and scan.specs_made(taken) == {}
-    for module in ("analyze.advanced_controls", "review.features.distribution.controls", "review.features.nanowell.controls", "review.features.new.controls"):
+    for module in ("analyze.advanced_controls", "review.features.distribution.controls", "review.features.nanowell.controls",
+                   "review.features.batch_export.controls", "review.features.new.controls"):
         assert _undecided({module: ids}) == sorted(f"{module}: {i}" for i in ids)
 
 

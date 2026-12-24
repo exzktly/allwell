@@ -101,7 +101,7 @@ def drawing(ctx, params: DrawPlot) -> Iterator[Drawing]:
         known_hour=lambda h: why_not_a_filename_hour(h, plottable_timepoints(ctx), rescale_for(ctx.state.plot))))
     # The rules go on first and come off last, so the held view is of a dataset that has them.
     with for_this_request(ctx, params.cells, [c for c in (params.channel, params.channel_y) if c]), held_view(ctx, params.kind):
-        groups = [] if spec.no_groups else _groups(ctx, params)
+        groups = [] if spec.no_groups else groups_of(ctx, params.groups, params.kind)
         plan = _Plan(params, timepoints, groups, variables.get(params.variable, ""))
         block = _saved_gates(ctx)
         taken_off = make_neutral(ctx)
@@ -155,37 +155,43 @@ def _need_kind(ctx, kind: str) -> None:
 
 # ── describing the request to the app ──────────────────────────────────────
 
-def _groups(ctx, params: DrawPlot) -> list[tuple[str, list[str]]]:
+def groups_of(ctx, given: list, kind: str) -> list[tuple[str, list[str]]]:
     """The groups asked for, or with none asked for the ones the app would plot now."""
-    if params.groups:
-        return [(g.name, list(g.wells)) for g in params.groups]
+    if given:
+        return [(g.name, list(g.wells)) for g in given]
     shown = [(rs.name, [w for w in rs.wells if w in ctx.state.dataset.well_paths]) for rs in plot_replicate_sets(ctx)]
     shown = [(name, wells) for name, wells in shown if wells]
     if not shown:
         # The app draws one member per lit well when there is no group.
         shown = [(w, [w]) for w in sorted(ctx.state.selection.selected_wells) if w in ctx.state.dataset.well_paths]
     if not shown:
-        raise Refused(f"{_placeholder(ctx, params.kind) or 'Nothing is selected.'} The dataset has no group or selected well; name groups.")
+        raise Refused(f"{_placeholder(ctx, kind) or 'Nothing is selected.'} The dataset has no group or selected well; name groups.")
     return shown
+
+
+def put_groups(ctx, groups: list[tuple[str, list[str]]], *, keep_own: bool = False) -> None:
+    """Make *groups* the app's. *keep_own*: the plate takes none from a request, and can average the dataset's own."""
+    sel = ctx.state.selection
+    names: set[str] = set()
+    ids: set[str] = set()
+    colors: set[str] = set()
+    if not keep_own:
+        sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
+                                         used_colors=colors, fallback_color_idx=i)
+                          for i, (name, wells) in enumerate(groups)]
+    sel.active_solo_wells, sel.current_selection_id = set(), None
+    # The figure's footers count over the selected wells, so they are the wells drawn.
+    sel.selected_wells = {w for _name, wells in groups for w in wells}
+    ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
 
 
 def _describe(ctx, plan: _Plan) -> None:
     """Put the request where the plots read it."""
-    params, sel = plan.params, ctx.state.selection
+    params = plan.params
     if params.replicate_unit is not None:
         ctx.state.plot.use_fov_replicates = params.replicate_unit == "field"
     leave_out_starting_cutoffs(ctx)
-    names: set[str] = set()
-    ids: set[str] = set()
-    colors: set[str] = set()
-    if not KINDS[params.kind].no_groups:        # the plate takes none from a request, and can average the dataset's own
-        sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
-                                         used_colors=colors, fallback_color_idx=i)
-                          for i, (name, wells) in enumerate(plan.groups)]
-    sel.active_solo_wells, sel.current_selection_id = set(), None
-    # The figure's footers count over the selected wells, so they are the wells drawn.
-    sel.selected_wells = {w for _name, wells in plan.groups for w in wells}
-    ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
+    put_groups(ctx, plan.groups, keep_own=bool(KINDS[params.kind].no_groups))
     if params.kind == "Bar Plots":
         _bar_timepoints(ctx)
     elif params.kind == "Distribution":

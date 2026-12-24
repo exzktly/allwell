@@ -204,8 +204,9 @@ class DestinationSpool:
 
     # ── capture ──────────────────────────────────────────────────────────
     def capture(self, fig, *, title: str, params: dict | None = None,
-                thresholds: dict | None = None) -> None:
-        """Stage *fig* as a PNG and (where it renders) an SVG.
+                thresholds: dict | None = None, summary: str = "") -> None:
+        """Stage *fig* as a PNG and (where it renders) an SVG. *summary* is what a slide says beside it, in place of what
+        is made from its parameters.
 
         Called after the figure's own file has been written and before it is
         closed, so the bytes staged here are the same render the user's PNG
@@ -261,6 +262,7 @@ class DestinationSpool:
             svg_path=svg_written,
             params=dict(params or {}),
             thresholds=dict(thresholds or {}),
+            summary=summary,
         ))
 
     # ── delivery ─────────────────────────────────────────────────────────
@@ -300,6 +302,10 @@ class DestinationSpool:
             self.stale_deck = (Path(out_dir) / self.deck_name).exists()
         except OSError:
             _logger.warning("Batch export: could not check for an earlier deck")
+
+    def captures(self) -> list[tuple[str, str, bytes, bytes]]:
+        """``(title, summary, PNG, SVG or b"")`` of each captured figure, read from the disk."""
+        return [(cap.title, cap.summary, _read_bytes(cap.png_path), _read_bytes(cap.svg_path)) for cap in self._captures]
 
     def file_in_gallery(self, ctx) -> None:
         """Add one Saved Plots record per captured figure.

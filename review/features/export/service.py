@@ -12,7 +12,7 @@ from review.data.metric_labels import spread_label
 from review.domain.numeric import is_number
 from review.core.channel_state_controller import (
     get_all_fluor_gates,
-    on_cutoff_for_column,
+    on_cut_not_set, on_cutoff_for_column,
 )
 from review.core.csv_export import ask_save_csv
 from core.safe import swallow, swallowed
@@ -121,8 +121,15 @@ def line_metric_fieldnames(ch: str, metric: str, band_lbl: str) -> list:
     ]
 
 
+def _without_a_cutoff(row: dict, band: str) -> dict:
+    """*row* with what an ON cutoff decides left empty. With none set every cell is above it, and a fraction of
+    ``1.000000`` beside it would read as a measurement; the figure's panels say the cutoff is not set."""
+    return {**row, **dict.fromkeys(("events_total", "events_per_replicate_mean", f"events_per_replicate_{band}",
+                                    "fraction_above_threshold", f"fraction_{band}", "threshold"), "")}
+
+
 def line_metric_row(pt, *, ch: str, metric: str, threshold: float,
-                    band_lbl: str, per_fov: bool = False) -> dict:
+                    band_lbl: str, per_fov: bool = False, cut_set: bool = True) -> dict:
     """Metric-column dict for one line-plot AggPoint.
 
     *pt* is an aggregation tuple ``(t, mean, spread, frac, n_above, n_total,
@@ -145,6 +152,8 @@ def line_metric_row(pt, *, ch: str, metric: str, threshold: float,
     off. Reading indices 4 / 9 unconditionally is what wrote ``0.000000`` into
     both Events columns of every FOV-mode replicate row — index 4 is a
     placeholder zero on that branch, and the panel beside it was drawing 7.5.
+
+    *cut_set* is ``False`` when nobody set the ON cutoff (``on_cut_not_set``): see :func:`_without_a_cutoff`.
     """
     t, mean, spread, frac, n_above, n_total, *_rest = pt
     frac_spread = _rest[0] if _rest else None
@@ -174,7 +183,7 @@ def line_metric_row(pt, *, ch: str, metric: str, threshold: float,
         rep_unit = "well" if is_replicate else ""
 
     band = band_lbl.lower()
-    return {
+    row = {
         "timepoint_h": f"{t:.4f}",
         f"mean_{ch}_{metric}": f"{mean:.6f}" if not math.isnan(mean) else "",
         # Empty, not the string "nan". The bar CSV's own writer blanks a
@@ -225,9 +234,10 @@ def line_metric_row(pt, *, ch: str, metric: str, threshold: float,
         # is the mean of its wells' fractions, so ``events_total / cells_total``
         # equals it only when the wells contributed equally many cells.
         "cells_total": n_total if n_total else "",
-        "threshold": f"{threshold:.4f}",
+        "threshold": f"{threshold:.4f}" if math.isfinite(threshold) else "",
         "metric": metric,
     }
+    return row if cut_set else _without_a_cutoff(row, band)
 
 
 def _replicate_unit_for(item, *, per_fov: bool) -> str:
@@ -354,6 +364,7 @@ def bar_metric_row(
     band_lbl: str,
     n_above_total: int | None = None,
     replicate_unit: str = "",
+    cut_set: bool = True,
 ) -> dict:
     """Metric-column dict for one bar-plot bar at a single timepoint.
 
@@ -373,6 +384,8 @@ def bar_metric_row(
     ambiguous, since nothing else in the row records whether the toggle was on;
     it also decides whether ``events_total`` prints as an integer count or as
     the per-FOV mean it becomes under the toggle.
+
+    *cut_set* is ``False`` when nobody set the ON cutoff (``on_cut_not_set``): see :func:`_without_a_cutoff`.
     """
     # An undefined spread is written as an EMPTY cell, never as 0.000000 — the
     # zero reads as "the replicates agreed exactly" when in fact there was only
@@ -383,7 +396,7 @@ def bar_metric_row(
         return f"{float(v):.6f}" if (v is not None and math.isfinite(float(v))) else ""
 
     band = band_lbl.lower()
-    return {
+    row = {
         "timepoint_h": tp_str,
         f"mean_{ch}_{metric}": _num(mean) if has else "",
         f"{band}_{ch}_{metric}": _num(spread) if has else "",
@@ -419,9 +432,10 @@ def bar_metric_row(
             if has and replicate_unit and math.isfinite(float(n_above_spread))
             else ""),
         "replicate_unit": replicate_unit,
-        "threshold": f"{threshold:.4f}",
+        "threshold": f"{threshold:.4f}" if math.isfinite(threshold) else "",
         "metric": metric,
     }
+    return row if cut_set else _without_a_cutoff(row, band)
 
 
 def _control_cell(ref) -> str:
@@ -594,6 +608,7 @@ def export_plot_data(ctx) -> None:
     metric = ctx.state.channel.active_metric
     threshold = on_cutoff_for_column(
         ctx, ctx.state.channel.active_val_col, channel=ch)
+    cut_set = not on_cut_not_set(ctx, ctx.state.channel.active_val_col, channel=ch)
     use_sem = bool(ctx.state.plot.use_sem)
     well_labels = figure_names_map(ctx)
     per_fov = bool(ctx.state.plot.use_fov_replicates)
@@ -656,7 +671,7 @@ def export_plot_data(ctx) -> None:
             row = dict(base)
             row.update(line_metric_row(
                 point.as_aggpoint(), ch=ch, metric=metric,
-                threshold=threshold, band_lbl=band_lbl, per_fov=per_fov))
+                threshold=threshold, band_lbl=band_lbl, per_fov=per_fov, cut_set=cut_set))
             if fc_active and i < len(fc_points):
                 npt = fc_points[i]
                 # The spread is reported only for a point that HAS a
@@ -747,6 +762,7 @@ def export_bar_plot_data(ctx) -> None:
     metric = ctx.state.channel.active_metric
     threshold = on_cutoff_for_column(
         ctx, ctx.state.channel.active_val_col, channel=ch)
+    cut_set = not on_cut_not_set(ctx, ctx.state.channel.active_val_col, channel=ch)
     well_labels = figure_names_map(ctx)
     well_paths = _well_paths_keys(ctx)
     rows_out = []
@@ -777,7 +793,7 @@ def export_bar_plot_data(ctx) -> None:
             replicate_unit=_replicate_unit_for(
                 item, per_fov=bool(ctx.state.plot.use_fov_replicates)),
             ch=ch, metric=metric, tp_str=item_tp_str,
-            threshold=threshold, band_lbl=band_lbl,
+            threshold=threshold, band_lbl=band_lbl, cut_set=cut_set,
         ))
         if fc_active:
             fc_item = fc_by_key_tp.get((item.key, float(item.tp)))

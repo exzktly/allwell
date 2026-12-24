@@ -67,7 +67,8 @@ def test_the_worker_gives_what_the_page_shows_of_the_dataset_as_saved(viewer_app
         page = json.loads(json.dumps(jsonable(_agent_values.values_of(st.drawn, st))))
         assert page == {name: answer[name] for name in page} and list(st.drawn.caption) == answer["caption_on_the_figure"]
     assert [g["name"] for g in answers["traces"]["groups_named"]] == ["Late", "Early"]
-    assert {w["well"] for w in answers["traces"]["wells"]} == {"B01", "A02"}
+    drawn = {w["well"]: w["tracks"] for w in answers["traces"]["wells"]}
+    assert drawn["A01"] == 0 and drawn["A02"] > 0 and drawn["B01"] > 0, "the saved floor leaves no cell of A01"
     from review.features.tracking._table_page import plan_table
 
     assert plan_table(ctx, st).rows == listed["table"]["rows"][:len(plan_table(ctx, st).rows)]

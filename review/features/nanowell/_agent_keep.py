@@ -82,9 +82,12 @@ def _hours(timepoint: dict, rescale) -> str:
 
 
 def _rules(rules: dict, rescale) -> list[str]:
-    base = rules["base"]
-    lines = [f"Base rules: {'; '.join(base['conditions'])}{'' if base['applied'] else ' (LIFTED: not applied)'}"]
-    added = [(f"the {source}'s rule", rules[source]) for source in ("dataset", "request")]
+    base, own = rules["base"], rules["dataset"]
+    if base["applied"] or base["lifted"]:
+        lines = [f"Base rules: {'; '.join(base['conditions'])}{' (LIFTED: not applied)' if base['lifted'] else ''}"]
+    else:
+        lines = [f"The dataset's own Subset: {('; ', ' or ')[own['match'] == 'any'].join(own['conditions']) or own['name']}"]
+    added = [("the request's rule", rules["request"])]
     added += [(f"the saved subset {rule['name']}", rule) for rule in rules["saved"]]
     for whose, rule in added:
         if rule:

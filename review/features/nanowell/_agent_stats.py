@@ -1,8 +1,8 @@
 """``agent.test_nanowells``: the Statistics view's tests for a request.
 
 Rare responders is ``_agent_rare``'s. The others compare samples: groups by one value a well, or wells by their nanowells'
-values. The page keeps which of the two from its last use; an answer cannot, because the two say different things, so the
-request must name it. The samples compared are held against the request's own summary of its nanowells before they are
+values. The two say different things, so the request must name which, and is told what the page is set to. Which test and which
+control are the page's where the request does not name them, and the answer says both. The samples compared are held against the request's own summary of its nanowells before they are
 answered.
 """
 
@@ -20,29 +20,23 @@ from . import statistics_compute as sc
 from ._agent_draw import nine, summary_of
 from ._agent_keep import keep_figure
 from ._agent_rare import rare_responders
-from .distribution_compute import metric_column
 
 RARE = "rare"
-#: ``{what a request compares: the page's unit}``, by what the page's *Compare* list calls the samples.
-UNITS = {"groups": sc.WELLS, "wells": sc.NANOWELLS}
+UNITS = nd.UNITS
 _SIZE_IN = (11.0, 7.5)
 
 
 def nanowell_test(ctx, params: NanowellTest) -> dict:
     """The test *params* names as ``png``, ``drawn`` and ``figure_id``, or :class:`Refused`."""
-    if params.test == RARE:
+    tables = nd.Tables()
+    if (test := _test_of(ctx, params)) == RARE:
         if params.compare is not None:
             raise Refused("The Rare responders test always counts wells as its replicates, so compare does not apply to it.")
-        if params.direction is None:
-            raise Refused('Name a direction: whether a responding nanowell is "higher" or "lower" than the control\'s. Only '
-                          "that one is tested.", ["higher", "lower"])
-        if params.control is None:
-            raise Refused("Name the control group. The test compares every other group with it.", [g.name for g in params.groups])
-        return rare_responders(ctx, params)
-    _need_its_own(params)
-    tables = nd.Tables()
+        return rare_responders(ctx, params, tables)
+    _need_its_own(ctx, params, test)
     plate, channel, result, fig, png = _run(ctx, params, tables)
     plate.force.find_idle(lambda settings: _run(ctx, replace(params, settings=settings), tables)[-1], png)
+    params = plate.params
     drawn = {
         "kind": "Nanowells, Statistics", "test": result.test["label"], "metric": params.metric, "metric_is": result.label,
         "channel": channel, "timepoint": nd.timepoint_said(plate.data, result.timepoint) if result.timepoint else None,
@@ -51,17 +45,25 @@ def nanowell_test(ctx, params: NanowellTest) -> dict:
         "samples": [_sample(s) for s in result.samples], "omnibus": _omnibus(result.omnibus),
         "comparisons": [_comparison(c) for c in result.comparisons], "p_values_are": sc.family_text(result),
         "report": [text for _gid, text in sc.report_lines(result)],
-        **nd.common(ctx, plate, params, metric_column(params.metric, channel)),
+        **nd.common(ctx, plate),
     }
     return jsonable({"png": base64.b64encode(png).decode("ascii"), "drawn": drawn, "figure_id": keep_figure(ctx, fig, drawn)})
 
 
-def _need_its_own(params: NanowellTest) -> None:
-    name = sc.test_spec(params.test)["label"]
+def _test_of(ctx, params: NanowellTest) -> str:
+    """The test the request names, by itself or by a setting only that one has, else the one the page is saved on."""
+    if params.test is not None:
+        return params.test
+    return RARE if params.direction or params.donor else ctx.state.feature_slice("nanowell").stats_test
+
+
+def _need_its_own(ctx, params: NanowellTest, test: str) -> None:
+    name = sc.test_spec(test)["label"]
     if params.compare is None:
+        unit = ctx.state.feature_slice("nanowell").stats_unit
         raise Refused(f'{name} needs compare. "groups" compares the groups with one value for each well, and says something of the '
                       'treatments. "wells" compares single wells by their nanowells, which are not independent samples, and '
-                      "says nothing of the treatments.", list(UNITS))
+                      f"says nothing of the treatments. The page is set to {next(w for w, u in UNITS.items() if u == unit)}.", list(UNITS))
     for what in ("direction", "donor"):
         if getattr(params, what) is not None:
             raise Refused(f"{what} is of the Rare responders test. {name} does not use it.")
@@ -70,19 +72,23 @@ def _need_its_own(params: NanowellTest) -> None:
 def _run(ctx, params: NanowellTest, tables) -> tuple:
     plate = nd.read_plate(ctx, params, "statistics", tables)
     channel, timepoint = nd.check_metric(plate, params)
-    unit = UNITS[params.compare]
+    unit = UNITS[plate.params.compare]
     samples = list(plate.groups) if unit == sc.WELLS else plate.wells
-    if params.control is not None:
+    if params.control:
         need(params.control, samples, "control group" if unit == sc.WELLS else "control well")
-    fig = nd.page_figure(*_SIZE_IN)
+    params = plate.params
+    fig = plate.page.takes(nd.page_figure(*_SIZE_IN))
     _hits, result = nwc.draw_view(
-        fig, "statistics", plate.added, plate.data, axis="wells", control=params.control or "", stats_unit=unit,
-        stats_test=params.test, **nd.draw_arguments(plate, params, channel, timepoint))
+        fig, "statistics", plate.added, plate.data, axis="wells", stats_unit=unit, stats_test=params.test,
+        **nd.draw_arguments(plate, channel, timepoint))
     if result is None:
         raise Refused(f"The test could not be run. {nd.said_instead(fig)}")
     if result.undefined:
         raise Refused(f"The test was not run: {result.undefined}")
-    _hold_against(plate, params, result, channel, timepoint, unit)
+    if said := nwc.control_not_drawn(result, params.control, None):
+        plate.notes.append(said)
+    _hold_against(plate, replace(params, control=params.control if params.control in samples else ""), result, channel, timepoint, unit)
+    plate.page.style(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=params.dpi, facecolor=fig.get_facecolor())
     return plate, channel, result, fig, buf.getvalue()
@@ -98,7 +104,7 @@ def _hold_against(plate, params: NanowellTest, result, channel, timepoint, unit:
     else:
         want = {w: (int(rows[w]["n_used"]), nine(rows[w]["q1"]), nine(rows[w]["q3"])) for w in plate.wells if w in rows}
         got = {s.name: (s.n, *map(nine, s.quartiles())) for s in result.samples if s.n}
-    for what, wanted, tested in (("test", params.test, result.test["key"]), ("control", params.control or "", result.control),
+    for what, wanted, tested in (("test", params.test, result.test["key"]), ("control", params.control, result.control),
                                  ("unit", unit, result.unit), ("timepoint", timepoint or "", result.timepoint),
                                  ("values", {n: v for n, v in want.items() if v}, {n: v for n, v in got.items() if v})):
         if wanted != tested:

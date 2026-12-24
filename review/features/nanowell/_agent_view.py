@@ -21,6 +21,7 @@ from agent.protocol import Group, NanowellView, Refused, jsonable, need
 
 from . import _agent_data as nd
 from . import _agent_look as look
+from . import _agent_page as ap
 from . import _window_controller as wnc
 from . import controller as nwc
 from . import window_compute as wc
@@ -46,33 +47,31 @@ _IS = {"array": "The nanowells of one well where the run found them, over its im
 def nanowell_view(ctx, params: NanowellView) -> dict:
     """The picture *params* asks for as ``png``, ``drawn`` and ``figure_id``, or :class:`Refused`."""
     nd.need_nanowell_run(ctx, "field_image")
-    params = _checked(params)
     tables = nd.Tables()
+    params = _checked(ctx, params, tables)
     plate, fig, png, said = _made(ctx, params, tables)
     plate.force.find_idle(lambda settings: _made(ctx, replace(params, settings=settings), tables)[2], png)
-    st = plate.asked
-    column = metric_column(params.metric, said["channel"])
+    st, params = plate.asked, plate.params
     drawn = {"kind": f"Nanowells, {params.view.capitalize()}", "view": params.view, "is": _IS[params.view],
              "metric": params.metric, "metric_is": nwc._label(params.metric, said["channel"], plate.data, plate.sizes),
-             **said, "image_of": st.image_channel or PHASE, **nd.common(ctx, plate, params, column)}
-    drawn["saved_page_settings_not_applied"] += look.saved_not_used(ctx, plate.data, st.image_channel, nwc.display_range(plate.page))
+             **said, "image_of": st.image_channel or PHASE, **nd.common(ctx, plate)}
     return jsonable({"png": base64.b64encode(png).decode("ascii"), "drawn": drawn, "figure_id": keep_figure(ctx, fig, drawn)})
 
 
-def _checked(params: NanowellView) -> NanowellView:
-    """*params* with the wells it draws as its groups, once every field it gives has a use in its view."""
+def _checked(ctx, params: NanowellView, tables) -> NanowellView:
+    """*params* with the wells it draws as its groups, once every field it gives has a use in its view. A view of one well
+    that names none is of the page's own."""
     own = _OWN[params.view]
-    blank = NanowellView(view=params.view, metric=params.metric)
+    blank = NanowellView(view=params.view)
     for name in sorted(set().union(*_OWN.values()) - own):
         if getattr(params, name) != getattr(blank, name):
             of = " and ".join(view for view, names in _OWN.items() if name in names)
             raise Refused(f'{name} is of the view {of}, and "{params.view}" has no use for it.')
     if "well" in own:
         if not params.well:
-            raise Refused(f'The view "{params.view}" is of one well. Name it in well.')
+            page = ap.AskedPage(ctx, ap.saved_state(ctx, None, nd.pages_groups(ctx, params.view, tables), params.view), params.view)
+            params, tables.data, tables.without = replace(params, well=nwc.page_well(page)), None, []
         return replace(params, groups=[Group(params.well, [params.well])])
-    if not params.groups:
-        raise Refused("Name the groups whose nanowells to look through.")
     if params.value_low is None and params.value_high is None:
         raise Refused("Give value_low, value_high or both: the gallery shows the nanowells whose value lies in that range.")
     low, high = _range(params)
@@ -92,11 +91,14 @@ def _made(ctx, params: NanowellView, tables) -> tuple:
     """``(plate, figure, its PNG, what is stated of it)``."""
     plate = nd.read_plate(ctx, params, params.view, tables)
     channel, timepoint = nd.check_metric(plate, params)
+    params = plate.params
     st = plate.asked
     st.metrics, st.gate, st.subset = plate.metrics, plate.gate, plate.base
     st.timepoint = timepoint or ""
-    fig = nd.page_figure(*_SIZE_IN[params.view])
+    fig = plate.page.takes(nd.page_figure(*_SIZE_IN[params.view]))
     said = {"array": _array, "extremes": _extremes, "gallery": _gallery}[params.view](plate, params, fig, channel, timepoint)
+    if params.view != "gallery":        # the pop-out is a figure of its own
+        plate.page.style(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=params.dpi, facecolor=fig.get_facecolor())
     return plate, fig, buf.getvalue(), {"channel": channel, "timepoint": nd.timepoint_said(plate.data, timepoint) if timepoint else None,
@@ -153,9 +155,9 @@ def _array(plate, params: NanowellView, fig, channel, timepoint) -> dict:
         fig.clear()
         image, image_note = nwc._array_image(plate.page, st, well, timepoint)
         note = " ".join([nwc.OVERLAYS_HIDDEN_NOTE] * st.overlays_hidden + plate.notes)
-        model = nwc.draw_view(fig, "array", plate.added, plate.data, axis="wells", control="", layers=nwc.drawn_layers(st),
+        model = nwc.draw_view(fig, "array", plate.added, plate.data, axis="wells", layers=nwc.drawn_layers(st),
                               image=image, image_note=image_note, region=st.region, look_only=nwc.zbc.looking(st),
-                              **nd.draw_arguments(plate, params, channel, timepoint)
+                              **nd.draw_arguments(plate, channel, timepoint)
                               | {"well": well, "well_timepoint": timepoint, "note": note})[1]
         if model is None:
             raise Refused(f"Nothing could be drawn. {nd.said_instead(fig)}")
@@ -172,7 +174,7 @@ def _array(plate, params: NanowellView, fig, channel, timepoint) -> dict:
     rows = plate.metrics[plate.metrics["timepoint"] == timepoint]
     states = rows["state"].map(lambda s: state_word(str(s))).value_counts()
     return {"well": well, "nanowells_at_this_timepoint": {str(k): int(v) for k, v in states.items()},
-            "image": image_note or None, "window": _array_window(plate, image), "outside_the_rules_are": "drawn dimmed, except those a rule of the dataset or the "
+            "image": image_note or None, "window": _array_window(plate, image), "outside_the_rules_are": "drawn dimmed, except those a rule of the "
             "request left out, which are not drawn", "center_on": None if params.center_on is None else site_name(
                 (well, params.center_on.q, params.center_on.r))}
 
@@ -191,7 +193,7 @@ def _extremes(plate, params: NanowellView, fig, channel, timepoint) -> dict:
                                                  nwc.is_volume(plate.data))
     if metric != params.metric:
         raise Refused(f"The view extremes ranks nanowells by a fold change, and {params.metric} is none. Use {metric}.", [metric])
-    st.extremes_tps = _columns(plate, params)
+    st.extremes_tps = _columns(plate, params) or st.extremes_tps
     shown = nwc.extremes_columns([str(tp) for tp in plate.data.timepoints(params.well)], timepoint, st.extremes_tps)
     _few_enough(2 * st.extremes_n * len(shown))
     model = nwc.compose_extremes(plate.page, st, fig, plate.added, plate.base, nd.subset_label(plate), metric=metric,
@@ -228,12 +230,13 @@ def _few_enough(crops: int) -> None:
 def _gallery(plate, params: NanowellView, fig, channel, timepoint) -> dict:
     st, page = plate.asked, plate.page
     low, high = _range(params)
-    st.popout_tps = _columns(plate, params)
-    if st.popout_layout == "hex" and timepoint and not st.popout_tps:
-        st.popout_tps = [timepoint]
+    if params.timepoints_h:
+        st.popout_tps, st.popout_tps_none = _columns(plate, params), False
+    elif st.popout_tps_none:
+        raise Refused("The page's pop-out is saved with Timepoints: None, so it shows nothing. Name timepoints_h.")
     figure = nd.page_figure(8, 6)
-    st.hits, model = nwc.draw_view(figure, "distribution", plate.added, plate.data, axis="wells", control="",
-                                   dist_style="beeswarm", **nd.draw_arguments(plate, params, channel, timepoint))
+    st.hits, model = nwc.draw_view(figure, "distribution", plate.added, plate.data, axis="wells", dist_style="beeswarm",
+                                   **nd.draw_arguments(plate, channel, timepoint))
     if model is None:
         raise Refused(f"No nanowell can be shown. {nd.said_instead(figure)}")
     values = [float(v) for s in model.swarms() for v in s.values]

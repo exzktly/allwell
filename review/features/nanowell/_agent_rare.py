@@ -24,6 +24,7 @@ from . import _rare_controller as rc
 from . import controller as nwc
 from . import rare_donor_compute as donors
 from . import rare_export_compute as rx
+from . import statistics_compute as sc
 from ._agent_keep import keep_figure
 from ._rare_render import needed_height
 from .distribution_compute import metric_column
@@ -46,15 +47,15 @@ DIRECTION_IS = {one: f"Only nanowells {one} than the control's cutoff were count
                 for one, other in (("higher", "lower"), ("lower", "higher"))}
 
 
-def rare_responders(ctx, params: NanowellTest) -> dict:
-    """The test *params* asks for as ``png``, ``more_png``, ``drawn`` and ``figure_id``, or :class:`Refused`."""
-    _need_control(params)
-    tables = nd.Tables()
+def rare_responders(ctx, params: NanowellTest, tables: nd.Tables) -> dict:
+    """The test *params* asks for as ``png``, ``more_png``, ``drawn`` and ``figure_id``, or :class:`Refused`. *tables* is what
+    was read to know that it is this test."""
     asked = _asked(ctx, params, tables)
     plate, channel, timepoint, donor_said = asked.plate, asked.channel, asked.timepoint, asked.donor_said
     # What a result is computed from is known before it is computed, so a setting without effect costs no second test.
     key = _key(ctx, asked)
     plate.force.find_idle(lambda settings: _key(ctx, _asked(ctx, replace(params, settings=settings), tables)), key)
+    params = asked.params
     fig, result = _run(ctx, asked)
     column = metric_column(params.metric, channel)
     _compare(plate, params, timepoint, result, column)
@@ -65,32 +66,35 @@ def rare_responders(ctx, params: NanowellTest) -> dict:
         "metric": params.metric, "metric_is": result.prepared.value_label, "channel": channel,
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
         "direction": result.prepared.params.direction, "direction_is": DIRECTION_IS[result.prepared.params.direction],
-        "control": result.prepared.params.control,
+        "control": result.prepared.params.control, "control_guessed": bool(plate.asked.control_guessed),
         "replicate_unit": "well", "donor": donor_said, "values_are": result.page_notes[0],
         "treatments": [_treatment(plate, result, unit, timepoint) for unit in result.units],
         "nanowells_tested": _tested(plate, result),
         "warnings": list(result.warnings), "report": rx.report_lines(result), "pictures": shows,
-        **nd.common(ctx, plate, params, column),
+        **nd.common(ctx, plate),
     }
-    if not plate.base.is_active():
+    if plate.lifted:
         drawn["warnings"].insert(0, nd.LIFTED)
     return jsonable({"png": pictures[0], "more_png": pictures[1:], "drawn": drawn,
                      "figure_id": keep_figure(ctx, fig, drawn)})
 
 
-def _need_control(params: NanowellTest) -> None:
-    names = [g.name for g in params.groups]
+def _need_control(plate) -> None:
+    """In the page's own words, where it says what is missing."""
+    names, control = list(plate.groups), plate.asked.control
     if len(names) < 2:
         raise Refused(f"The test needs a control group and at least one treatment group, not {len(names)} group(s).")
-    need(params.control, names, "control group")
+    if not control:
+        raise Refused(f"{rc.NO_CONTROL} Name it in control.", names)
+    need(control, names, "control group")
 
 
 def _donor(ctx, params: NanowellTest, plate) -> tuple[str, dict]:
-    """The page's Donor choice for the request's, and what it comes to."""
+    """The page's Donor choice, the request's where it names one, and what it comes to."""
     variables = ctx.state.selection.variables
     by_name = {v.name: v.id for v in donors.donor_variables(variables)}
     if params.donor is None:
-        choice = donors.AUTO
+        choice = plate.asked.rare_donor
     elif params.donor == NO_DONOR:
         choice = donors.OFF
     else:
@@ -121,19 +125,20 @@ class _Asked:
 
 def _asked(ctx, params: NanowellTest, tables) -> _Asked:
     plate = nd.read_plate(ctx, params, "statistics", tables)
+    _need_control(plate)
     if plate.asked.cohort:
-        # The page takes the box and says in Details that this test does not use it.
-        raise Refused(f"cohort (Fixed cohort) cannot be set on this test: {rc.NOT_APPLIED}")
+        plate.notes.append(rc.NOT_APPLIED)          # as the page says in Details, which takes the box all the same
     channel, timepoint = nd.check_metric(plate, params)
+    params = plate.params
     return _Asked(params, plate, channel, timepoint, *_donor(ctx, params, plate))
 
 
 def _on_the_page(ctx, asked: _Asked, fig, store: dict, request):
     plate, params = asked.plate, asked.params
-    rare = {"store": store, "request": request, "direction": params.direction,
+    rare = {"store": store, "request": request, "direction": params.direction, "guessed": plate.asked.control_guessed,
             "variables": ctx.state.selection.variables, "donor": asked.donor}
-    return nwc.draw_view(fig, "statistics", plate.added, plate.data, axis="wells", control=params.control, stats_test="rare",
-                         rare=rare, **nd.draw_arguments(plate, params, asked.channel, asked.timepoint))[1]
+    return nwc.draw_view(fig, "statistics", plate.added, plate.data, axis="wells", stats_test="rare", stats_unit=sc.WELLS,
+                         rare=rare, **nd.draw_arguments(plate, asked.channel, asked.timepoint))[1]
 
 
 def _key(ctx, asked: _Asked):
@@ -147,7 +152,7 @@ def _key(ctx, asked: _Asked):
 def _run(ctx, asked: _Asked):
     """The page's figure of the result, as tall as it asks to be, and the result."""
     store: dict = {}
-    fig = nd.page_figure(_WIDTH_IN, _PART_IN)
+    fig = asked.plate.page.takes(nd.page_figure(_WIDTH_IN, _PART_IN))
 
     def draw():
         return _on_the_page(ctx, asked, fig, store, lambda key, job: store.setdefault(key, job()))
@@ -157,7 +162,9 @@ def _run(ctx, asked: _Asked):
     if result is None:
         raise Refused(f"The test could not be run. {nd.said_instead(fig)}")
     fig.set_figheight(needed_height(fig))
-    return fig, draw()
+    result = draw()
+    asked.plate.page.style(fig)
+    return fig, result
 
 
 def _wells_of(units) -> list[str]:

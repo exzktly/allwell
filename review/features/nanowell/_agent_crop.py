@@ -20,7 +20,6 @@ from agent.protocol import NanowellImage, Refused, jsonable, need
 from review.core.frame_render import lut_to_u8
 from review.core.lazy import lazy_names
 from review.domain.size_classes import SizeClassRule, classify_rows
-from review.domain.z_view import is_look_only
 from startup.app_fonts import fonts_dir
 from ui import theme
 from util.timepoint import hours_label
@@ -118,9 +117,6 @@ def nanowell_image(ctx, params: NanowellImage) -> dict:
                           "and cell count. Blank beside a panel is margin, except on the sides cut_off_at names: there the image ends."},
         "z": " ".join(dict.fromkeys(filter(None, (nwc.crop_z_sentence(st, c, crops[c]) for c in channels)))) or None,
         "rules": nd.rules_said(plate), "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
-        "saved_page_settings_not_applied": [text for on, text in (
-            (is_look_only(ctx.state.feature_slice("nanowell").z_view), "The plane or projection chosen on the page's Z bar"),) if on]
-        + [text for channel, (scale, _is) in scales.items() for text in look.saved_not_used(ctx, plate.data, channel, (scale.lo, scale.hi))],
         "notes": _notices(ctx.state.dataset),
     }
     return jsonable({"png": _png_base64(rgb), "drawn": drawn})

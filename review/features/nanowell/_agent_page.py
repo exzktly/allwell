@@ -1,9 +1,11 @@
 """The Nanowells page as one request would have it, and the settings an agent can put on it.
 
-:class:`AskedPage` stands in for the app's ``ctx`` with a page state, a plot state and a quality-filter rule of its own, so
-the page's own store and setters (``controls.NanowellStore``, ``controller.set_*``) write a request's settings on it exactly
-as a person's choices are written, with the same limits, couplings and reasons, and the person's page is never touched. It
-has no widget, saves nothing and loads nothing. What it then holds is handed to the page's draw functions as arguments
+:class:`AskedPage` stands in for the app's ``ctx`` with a page state, a plot state and a quality-filter rule of its own. The
+page state starts as the dataset has it saved (:func:`saved_state`), so what a request does not name is what the page shows
+when a person opens the dataset. The page's own store and setters (``controls.NanowellStore``, ``controller.set_*``) write a
+request's settings on it exactly as a person's choices are written, with the same limits, couplings and reasons. It is a
+copy, so the person's page is never touched and nothing is left for the next request. It has no widget but the figure it
+draws, saves nothing and loads nothing. What it then holds is handed to the page's draw functions as arguments
 (``_agent_data``).
 
 Which settings there are is read off the page's specs (``agent/settings.py``). What is written here is which sections of the
@@ -14,7 +16,7 @@ is not given (:data:`WITHHELD`).
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -61,7 +63,7 @@ REQUESTS = {"distribution": "draw_nanowells", "statistics": "test_nanowells",
 _WINDOW = {"display_range_value": "window_low and window_high"}
 _COMMON = {"metric": "metric", "channel": "channel", "timepoint": "timepoint_h", "subset_choice": "rules"}
 FIELDS: dict[str, dict[str, str]] = {
-    "distribution": {**_COMMON, "axis": "axis", "dist_show": "style", "responding": "responding_above"},
+    "distribution": {**_COMMON, "axis": "axis", "dist_show": "style"},
     "statistics": {**_COMMON, "control": "control", "stats_unit": "compare", "stats_test": "test",
                    "rare_direction": "direction", "rare_donor": "donor"},
     "array": {**_COMMON, "well": "well", "array_image_channel": "image_channel", "image_channel": "image_channel", **_WINDOW},
@@ -79,9 +81,13 @@ WITHHELD = {
 
 
 # ── the stand-in for ctx ─────────────────────────────────────────────────────
-class _NoWidgets:
-    def get_or_none(self, _name: str) -> None:
-        return None
+class _OneFigure:
+    """The page's widgets, of which a request has only the figure it is drawing: its Appearance settings are kept by name."""
+
+    figure: Any = None
+
+    def get_or_none(self, name: str) -> Any:
+        return self.figure if name == "_nw_fig" else None
 
 
 class _NoSaves:
@@ -120,9 +126,8 @@ class _State:
     def __init__(self, state, page: NanowellState) -> None:
         self._state, self._page = state, page
         self.plot = copy.copy(state.plot)
-        # What colors and parts a person's figures is theirs: a request starts from none, and names what it uses.
-        for name in decoration_specs.FIELDS:
-            setattr(self.plot, name, "")
+        #: Its own, because reading a figure's Appearance settings makes an entry for the figure.
+        self.export_prefs = copy.deepcopy(state.export_prefs)
 
     def feature_slice(self, name: str) -> Any:
         return self._page if name == "nanowell" else self._state.feature_slice(name)
@@ -136,6 +141,10 @@ class AskedPage:
 
     #: What the brightness its pictures are drawn with is, in an answer's words (``_agent_look``).
     window_is = ""
+    #: What the page says where it could not draw the metric it was saved with.
+    metric_note = ""
+    #: Whether the request asked to lift the base rules.
+    lift_asked = False
 
     def __init__(self, ctx, st: NanowellState, about: str) -> None:
         #: What it is asked for: a key of :data:`SECTIONS`.
@@ -143,7 +152,32 @@ class AskedPage:
         self._ctx, self.st = ctx, st
         self.state = _State(ctx.state, st)
         self.features = _Features(ctx)
-        self.widgets, self.persistence, self.notify = _NoWidgets(), _NoSaves(), _Said()
+        self.widgets, self.persistence, self.notify = _OneFigure(), _NoSaves(), _Said()
+
+    def as_started(self) -> AskedPage:
+        """Such a page as All-Well starts it, of the same data and groups, about the same things."""
+        st = fresh_state(self.st.data, self.st.given_groups, self.about)
+        for name in ("metric", "channel", "axis", "dist_style", "stats_test", "stats_unit", "well", "image_channel", "z_view"):
+            setattr(st, name, getattr(self.st, name))           # what a request has fields for decides what can be set
+        page = AskedPage(self._ctx, st, self.about)
+        for name in decoration_specs.FIELDS:
+            setattr(page.state.plot, name, "")
+        return page
+
+    def style(self, fig) -> None:
+        """What the page does to a figure it has drawn: the Appearance settings saved for this view of it."""
+        from review.core.plot_style import apply_export_style_to_current
+
+        apply_export_style_to_current(self, self.takes(fig))
+
+    def takes(self, fig):
+        """*fig* as the page's figure, showing this view, so that its saved Appearance settings are found."""
+        from review.core.plot_style import mark_style_view, set_pref_scope
+
+        self.widgets.figure = fig
+        set_pref_scope(self, fig, "" if self.st.view == "distribution" else self.st.view)
+        mark_style_view(self, fig, self.st.view)
+        return fig
 
     def __getattr__(self, name: str) -> Any:
         if name in ("window", "runtime"):
@@ -172,10 +206,15 @@ class ExcludedStore:
 
 
 # ── the settings ─────────────────────────────────────────────────────────────
-def settings_of(page: AskedPage, *, own_baseline: bool = False) -> Settings:
-    """What can be set on *page*'s view. *own_baseline*: the request names its first timepoint in a field."""
+#: Settings that are a field of the request only when it uses that field: ``{the field: the spec}``. Otherwise the setting can
+#: be given among the others, which can also take away what the dataset has saved.
+OWN_IF_NAMED = {"first_timepoint_h": "baseline", "responding_above": "responding"}
+
+
+def settings_of(page: AskedPage, named: Iterable[str] = ()) -> Settings:
+    """What can be set on *page*'s view. *named*: the fields of :data:`OWN_IF_NAMED` that the request uses."""
     view = page.about
-    fields = FIELDS[view] | ({"baseline": "first_timepoint_h"} if own_baseline else {})
+    fields = FIELDS[view] | {OWN_IF_NAMED[name]: name for name in named}
     return Settings(PAGE, lambda: sources_of(page), fields, WITHHELD)
 
 
@@ -234,14 +273,16 @@ class InForce:
     settings: Settings
     given: Mapping[str, Any]
     before: dict[str, Any]
+    #: Each setting as All-Well starts it.
+    fresh: dict[str, Any]
     #: Those of *given* without which the result is the same.
     idle: list[str] = field(default_factory=list)
 
     @classmethod
-    def put(cls, page: AskedPage, given: Mapping[str, Any], *, own_baseline: bool = False) -> InForce:
+    def put(cls, page: AskedPage, given: Mapping[str, Any], named: Iterable[str] = ()) -> InForce:
         """Write *given* on *page*, or :class:`Refused` in the app's words."""
-        settings = settings_of(page, own_baseline=own_baseline)
-        made = cls(page, settings, given, settings.values())
+        settings = settings_of(page, named)
+        made = cls(page, settings, given, settings.values(), settings_of(page.as_started(), named).values())
         settings.need_offered(given)
         try:
             settings.apply(given)
@@ -253,13 +294,13 @@ class InForce:
 
     @property
     def defaults(self) -> dict[str, Any]:
-        """Each setting as All-Well starts it. The page is new, so only what is the dataset's own can differ from that."""
+        """Each setting as All-Well starts it."""
         qc = self.page.features.qc
         if qc is None:
-            return self.before
+            return self.fresh
         new = type(qc)(exclude_soft_nanowells=default_exclude_soft_nanowells(self.page.state.dataset.pipeline_info))
         rule = new.nanowell_focus_rule()
-        return self.before | {"rim_focus": rule.enabled, "rim_pct": round(100 * rule.fraction)}
+        return self.fresh | {"rim_focus": rule.enabled, "rim_pct": round(100 * rule.fraction)}
 
     def moved(self) -> list[str]:
         """The settings of the request that are other than they would have been without it."""
@@ -284,14 +325,25 @@ class InForce:
         return rows
 
 
-def fresh_state(data, groups: dict[str, list[str]], view: str, **chosen: Any) -> NanowellState:
-    """The page as All-Well starts it, on *view* of *data*, drawing *groups*, with the request's own fields on it."""
-    st = NanowellState(view=_VIEW_UNDER.get(view, view), data=data, given_groups=groups)
+def _on(st: NanowellState, data, groups: dict[str, list[str]] | None, view: str) -> NanowellState:
+    """*st* on *view* of *data*, drawing *groups* (``None``: those the page shows)."""
+    st.view, st.data, st.given_groups = _VIEW_UNDER.get(view, view), data, groups
     if view == "gallery":
         st.popout_source = "window"
-    for name, value in chosen.items():
-        setattr(st, name, value)
     return st
+
+
+def fresh_state(data, groups: dict[str, list[str]] | None, view: str) -> NanowellState:
+    """The page as All-Well starts it."""
+    return _on(NanowellState(), data, groups, view)
+
+
+def saved_state(ctx, data, groups: dict[str, list[str]] | None, view: str) -> NanowellState:
+    """The page as the open dataset has it saved, which is as All-Well starts it for a dataset with nothing saved. The page
+    of this process is only ever loaded from the dataset, never set, so no earlier request is in it."""
+    st = NanowellState()
+    st.apply_config(copy.deepcopy(ctx.state.feature_slice("nanowell").to_config()))
+    return _on(st, data, groups, view)
 
 
 def baseline_words(baseline: str) -> str | None:

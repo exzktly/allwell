@@ -52,14 +52,14 @@ conclusion from a plate, check whether every well was measured. Read server_noti
 "time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
 
 On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
-draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. Both use only
-nanowells at ring 21 or less with more than 5 starting cells; tell the person so, and lift that only when they ask for
-it. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
+draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. "rules" says which
+nanowells were used: tell the person, and lift them only when asked. Before a nanowell test, ask nanowell_test_design whether the numbers of wells can give a verdict. Ask which group is
 the control, and whether a response is "higher" or "lower" than it, if the person has not said.
 
 Each plot and nanowell picture has more settings than its tool's arguments: averages, axes, colors. When the
 person's words need one, look it up with list_settings; never say a figure cannot be drawn otherwise without looking.
-"settings_in_force" says what was not the default: name what the person did not ask for. An unsaved cutoff or gate
+What a request leaves out is as All-Well's own page has it; "settings_in_force" says what was not the default: name
+what the person did not ask for. An unsaved cutoff or gate
 goes in "cells" of draw_plot or compare_groups; never judge a share of cells by eye.
 
 To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer to the
@@ -117,8 +117,8 @@ class CellRules(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
-                                                                '{"gfp": 40}. null: none.')
+    on_cutoffs: dict[str, float | None] = Field({}, description='{channel or ratio: number}: a cell is ON above it, for '
+                                                                'example {"gfp": 40}. null: All-Well\'s starting one.')
     spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
     spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
     inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
@@ -249,14 +249,15 @@ class NanowellAddress(BaseModel):
 
 
 class NanowellRules(BaseModel):
-    """Which nanowells are used, beyond the base rules. Conditions here can only leave more out."""
+    """Which nanowells are used, beyond the Subset of the dataset's Nanowells page. Conditions here can only leave more out."""
 
     model_config = ConfigDict(extra="forbid")
 
     conditions: list[NanowellCondition] = Field(default=[], description="Extra conditions. Empty adds none.")
     match: Literal["all", "any"] = Field(default="all", description="Whether a nanowell must meet all of them, or any.")
-    lift_base_rules: bool = Field(default=False, description="Also use nanowells beyond ring 21 or with 5 or fewer starting "
-                                                             "cells. Only when the person asked for exactly that.")
+    lift_base_rules: bool = Field(default=False, description="Where the dataset has no Subset of its own, also use nanowells "
+                                                             "beyond ring 21 or with 5 or fewer starting cells. Only when the "
+                                                             "person asked for exactly that.")
     saved: list[str] = Field(default=[], description="Names of subsets saved on the Nanowells page, each added as a rule.")
 
 
@@ -417,22 +418,24 @@ Folder = Annotated[str, Field(description="The absolute path of the folder.")]
 Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
 Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
 
-Metric = Annotated[str, Field(description='What is measured in each nanowell: "n" (cell count), "count_fc" (fold change of the '
+Metric = Annotated[str | None, Field(description='What is measured in each nanowell, left out the page\'s: "n" (cell count), "count_fc" (fold change of the '
                                           'cell count from the first timepoint), "growth_rate", "brightness" (needs '
                                           "channel) and others. An unknown name is refused with the dataset's list.")]
 NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
-At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Needed unless the metric is "
-                                               "one value per nanowell, such as growth_rate.")]
+At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Left out: the page's, which is "
+                                               "the last, or the first for the view array.")]
 Cells = Annotated[CellRules | None, Field(description="Which cells count and are ON, for this request alone. Leave out for the "
                                                       "dataset's own gates and cutoffs.")]
 First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
-                                                  "fold change is from. Left out: each well's earliest.")]
-Rules = Annotated[NanowellRules, Field(description="Conditions beyond the base rules, and whether to lift those.")]
+                                                  "fold change is from. Left out: the page's Baseline, which is "
+                                                  "each well's earliest unless another was saved.")]
+Rules = Annotated[NanowellRules, Field(description="Conditions beyond the dataset's Subset, and whether to lift the base rules.")]
 NanowellSettings = Annotated[dict[str, SettingValue], Field(
     description='Any other setting of the page, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
 Plane = Annotated[int | None, Field(description="One plane of a Z stack, from 1. Left out: what the run measured.")]
 Projection = Annotated[Literal["max", "mean"] | None, Field(description="A projection of a Z stack's planes, instead of one plane.")]
-SavedWindow = Annotated[bool, Field(description="Use the Display range saved on the Nanowells page as the brightness window.")]
+SavedWindow = Annotated[bool, Field(description="Insist on the Display range saved on the Nanowells page. It is used anyway where "
+                                                "there is one; this refuses where there is none.")]
 Source = Annotated[str, Field(description=(
     "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
 Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
@@ -1183,19 +1186,18 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     @tool
     async def draw_plot(
         kind: Annotated[PlotKind, Field(description="Which figure to draw.")],
-        channel: Annotated[str, Field(description="The channel to plot, as open_dataset lists it. For Scatter Plot, "
-                                                  "the x axis.")],
+        channel: Annotated[str | None, Field(description="The channel, ratio or shape to plot, as open_dataset lists it. For "
+                                                         "Scatter Plot, the x axis. Left out: the page's.")] = None,
         groups: Annotated[list[Group], Field(description="Wells to draw together, each group under one name. Leave "
                                                          "empty to use the dataset's own.")] = [],
         timepoints_h: Annotated[list[float], Field(description="Timepoints in hours, as open_dataset lists them. "
-                                                               "Empty means every timepoint, for the figures that draw "
-                                                               "several.")] = [],
+                                                               "Empty: those the plot's own page draws.")] = [],
         replicate_unit: Annotated[ReplicateUnit | None, Field(
             description="What counts as one replicate for the spread and n: a well, or a field of view. Fields of one "
                         "well are not independent samples. Leave out to keep the dataset's own setting.")] = None,
-        channel_y: Annotated[str | None, Field(description="Scatter Plot only: the channel on the y axis.")] = None,
+        channel_y: Annotated[str | None, Field(description="Scatter Plot only: the channel on the y axis. Left out: the page's.")] = None,
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
-                                                          "such as a dose, as open_dataset lists it.")] = None,
+                                                          "such as a dose, as open_dataset lists it. Left out: the page's.")] = None,
         dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
@@ -1203,7 +1205,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         timepoint_h: Annotated[float | None, Field(description="One timepoint in hours, in place of timepoints_h.")] = None,
         cells: Cells = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
-        """Draw one figure from the open dataset, as All-Well draws it, and return the picture with its numbers.
+        """Draw one figure from the open dataset, as its page in All-Well draws it, and return the picture with its numbers.
 
         "drawn" states what is in the picture, read back after drawing: the groups with their wells, the timepoints, the
         replicate unit, the gates and cutoffs, and the values with their spread and n. Take numbers from "drawn", never
@@ -1222,7 +1224,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
         channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
-                                                         "on it. Leave out for the dataset's first.")] = None,
+                                                         "on it. Leave out for the page's.")] = None,
         settings: Annotated[dict[str, SettingValue], Field(
             description="Settings to put in force first, to see what they reveal, hide or limit.")] = {},
     ) -> Annotated[CallToolResult, Answer]:
@@ -1245,7 +1247,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                         "are not independent, and counting them as samples makes p-values far too small.")],
         statistic: Annotated[Statistic, Field(description="How a replicate's cells become one value: their mean, their "
                                                           "median, or the fraction above the channel's cutoff. mean is of "
-                                                          "the ON cells where there is a cutoff, mean_all of every counted cell.")] = "mean",
+                                                          "the ON cells, mean_all of every counted cell. A channel or ratio with no saved cutoff "
+                                                          "has All-Well's starting one.")] = "mean",
         settings: Annotated[dict[str, SettingValue], Field(
             description='What some tests need, and property, by the names list_settings("Statistics") gives, for example '
                         '{"control": "Vehicle"} for Dunnett.')] = {},
@@ -1327,23 +1330,23 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     @tool
     async def draw_nanowells(
         groups: Annotated[list[Group], Field(description="The groups to draw beside each other, each with its wells, in "
-                                                         "the order they should stand in.")],
-        metric: Metric,
+                                                         "the order they should stand in. Empty: those the page shows.")] = [],
+        metric: Metric = None,
         channel: NanowellChannel = None,
         timepoint_h: At = None,
         first_timepoint_h: First = None,
-        axis: Annotated[Literal["wells", "time"], Field(
+        axis: Annotated[Literal["wells", "time"] | None, Field(
             description='"wells": the wells of each group beside each other at one timepoint. "time": every timepoint, one '
-                        "panel per group.")] = "wells",
-        style: Annotated[Literal["beeswarm", "violin", "histogram"], Field(
-            description="Beeswarm draws one dot per nanowell.")] = "beeswarm",
+                        'panel per group. Left out: "wells" with a timepoint_h, else the page\'s.')] = None,
+        style: Annotated[Literal["auto", "beeswarm", "violin", "histogram"] | None, Field(
+            description="Beeswarm draws one dot per nanowell. Left out: the page's.")] = None,
         responding_above: Annotated[float | None, Field(
             description="Also give the fraction of nanowells above this value of the metric.")] = None,
         rules: Rules = NanowellRules(),
         dpi: Annotated[int, Field(description="Resolution of the picture. 100 is enough to read it.")] = 100,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
-        """Draw the nanowells of each group, well by well, in one metric: a beeswarm unless asked otherwise.
+        """Draw the nanowells of each group, well by well, in one metric. What is left out is as on the page.
 
         "drawn" gives each well's n, median, quartiles, minimum and maximum, each group's value over its wells, the rules
         that chose the nanowells, and how many each well kept and left out. Take numbers from it, not from the picture.
@@ -1357,16 +1360,18 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     @tool
     async def test_nanowells(
         groups: Annotated[list[Group], Field(description="The groups to test, each with its wells: for \"rare\", the control group "
-                                                         "and one or more treatments.")],
-        metric: Metric,
-        test: Annotated[NanowellTestName, Field(
+                                                         "and one or more treatments. Empty: those the page shows.")] = [],
+        metric: Metric = None,
+        test: Annotated[NanowellTestName | None, Field(
             description='"rare" is the exceedance test, for a response in a few nanowells. The others ask whether values differ '
-                        'overall: "welch", "student", "mannwhitney", "ks" and "dunnett", every group against the control.')] = "rare",
+                        'overall: "welch", "student", "mannwhitney", "ks" and "dunnett", every group against the control. Left out: "rare" with a direction or a '
+                        "donor, else the page's.")] = None,
         control: Annotated[str | None, Field(description="The control: a group's name, or a well's when wells are compared. "
-                                                         '"rare" and "dunnett" need it. Ask the person if they have not said; '
-                                                         "never guess it. Left out for another test: every pair.")] = None,
+                                                         '"rare" and "dunnett" need one. Ask the person if they have not said; '
+                                                         "never guess it. Left out: the page's, which \"control_guessed\" says "
+                                                         'was taken by its name. "" for another test: every pair.')] = None,
         direction: Annotated[Literal["higher", "lower"] | None, Field(
-            description='For "rare", which needs it: whether a responding nanowell has a higher or a lower value than the '
+            description='For "rare": whether a responding nanowell has a higher or a lower value than the '
                         "control's. Ask the person if they have not said: only this direction is tested, and a response in the "
                         "other goes unnoticed. Cells that are killed lower a cell count.")] = None,
         compare: Annotated[Literal["groups", "wells"] | None, Field(
@@ -1376,7 +1381,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         timepoint_h: At = None,
         first_timepoint_h: First = None,
         donor: Annotated[str | None, Field(description='The sample variable that says which donor a well is from, or "none" '
-                                                       "for no split. Left out: the variable named Donor, if there is one.")
+                                                       "for no split. Left out: the page's, else the variable named Donor.")
                          ] = None,
         rules: Rules = NanowellRules(),
         dpi: Annotated[int, Field(description="Resolution of the pictures. 110 is enough to read them.")] = 110,
@@ -1408,7 +1413,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         marks: Annotated[bool, Field(description="Mark the rim and the nanowell's own cells.")] = True,
         panel_px: Annotated[int, Field(description="The widest a panel may be, in pixels, from 120 to 600.")] = 240,
         window_low: Annotated[float | None, Field(
-            description="The value drawn black, in the image's units. Left out: the 1st percentile of all panels.")] = None,
+            description="The value drawn black, in the image's units. Left out: the Display range saved on the page, else "
+                        "the 1st percentile of all panels.")] = None,
         window_high: Annotated[float | None, Field(
             description="The value drawn white. Left out: the 99th percentile of all panels.")] = None,
         saved_window: SavedWindow = False,
@@ -1443,15 +1449,16 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
             description='"array": one well at one timepoint, its nanowells over its image. "extremes": its largest and smallest '
                         'fold changes, as rows of crops. "gallery": every nanowell whose value is in a range, as rows or as one '
                         "hexagon.")],
-        metric: Metric,
-        well: Annotated[str | None, Field(description="The well, for array and extremes.")] = None,
-        groups: Annotated[list[Group], Field(description="The groups to look through, for gallery.")] = [],
+        metric: Metric = None,
+        well: Annotated[str | None, Field(description="The well, for array and extremes. Left out: the page's.")] = None,
+        groups: Annotated[list[Group], Field(description="The groups to look through, for gallery. Empty: those the page shows.")] = [],
         channel: NanowellChannel = None,
         timepoint_h: At = None,
         first_timepoint_h: First = None,
-        image_channel: Annotated[str, Field(description='The image: "phase", or a fluorescence channel.')] = "phase",
-        timepoints_h: Annotated[list[float], Field(description="The columns of crops, in hours. Empty: every timepoint, or for "
-                                                               "the hexagon timepoint_h.")] = [],
+        image_channel: Annotated[str | None, Field(description='The image: "phase", or a fluorescence channel. Left out: the page\'s.')
+                                 ] = None,
+        timepoints_h: Annotated[list[float], Field(description="The columns of crops, in hours. Empty: those the page is saved with, else "
+                                                               "every timepoint.")] = [],
         value_low: Annotated[float | None, Field(description="For gallery: the lowest value of the metric shown.")] = None,
         value_high: Annotated[float | None, Field(description="For gallery: the highest.")] = None,
         page: Annotated[int, Field(description="For gallery: which page of nanowells, from 1.")] = 1,

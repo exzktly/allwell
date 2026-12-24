@@ -118,8 +118,8 @@ class CellRules:
     """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
 
     ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
-    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
-    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off, and an intensity or a ratio is then
+    cut where All-Well starts it. ``on_cutoffs`` takes ratios too. ``gates_to_count`` and ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
     that count, ``[]`` all of them. ``gates_to_draw`` are gates for this request alone, each of which one of the two lists above
     has to name. ``quality`` is ``{name: value}`` for the quality filters, by the names
     ``list_settings`` gives for them.
@@ -176,14 +176,13 @@ class SaveCellRules:
 class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
-    ``timepoints_h`` empty means every timepoint, for the plots that draw several. ``replicate_unit`` ``None`` keeps the
-    dataset's own setting, which the answer states. ``settings`` is ``{name: value}`` for any of the plot's other
+    What is not given is what the plot's page shows when a person opens the dataset, and the answer states it. ``settings`` is ``{name: value}`` for any of the plot's other
     settings, by the names ``list_settings`` gives. ``timepoint_h`` is one timepoint, under the name the other methods
     have for it, and goes into ``timepoints_h``. ``cells`` says which cells count, for this figure alone.
     """
 
     kind: PlotKind
-    channel: str
+    channel: str | None = None
     groups: list[Group] = field(default_factory=list)
     timepoints_h: list[float] = field(default_factory=list)
     replicate_unit: ReplicateUnit | None = None
@@ -206,7 +205,7 @@ class DrawPlot:
 class ListSettings:
     """The settings of one plot, of the tests or of the quality filters: their names by group, or with ``group`` everything about those of one group.
 
-    They are read off the plot drawn on ``channel`` (``None``: the dataset's first) with ``settings`` in force, because
+    They are read off the plot drawn on ``channel`` (``None``: the page's own) with ``settings`` in force, because
     what a plot offers can depend on both.
     """
 
@@ -290,17 +289,18 @@ class NanowellRules:
 
 @dataclass(frozen=True)
 class DrawNanowells:
-    """Each group's nanowells, well by well, in one metric. ``first_timepoint_h`` ``None`` is each well's earliest: where
-    the starting cells are counted and what a fold change is measured from. ``settings`` is ``{name: value}`` for the
-    page's other settings, by the names ``list_settings`` gives for the kind "Nanowells"."""
+    """Each group's nanowells, well by well, in one metric. What is not given is what the Nanowells page shows when a person
+    opens the dataset, and the answer states it. ``first_timepoint_h`` is the page's Baseline: where the starting cells are
+    counted and what a fold change is measured from. ``settings`` is ``{name: value}`` for the page's other settings, by the
+    names ``list_settings`` gives for the kind "Nanowells"."""
 
-    groups: list[Group]
-    metric: str
+    groups: list[Group] = field(default_factory=list)
+    metric: str | None = None
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
-    axis: Literal["wells", "time"] = "wells"
-    style: Literal["beeswarm", "violin", "histogram"] = "beeswarm"
+    axis: Literal["wells", "time"] | None = None
+    style: Literal["auto", "beeswarm", "violin", "histogram"] | None = None
     responding_above: float | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 100
@@ -311,16 +311,17 @@ class DrawNanowells:
 class NanowellTest:
     """A test of the Nanowells page's Statistics view.
 
-    ``test`` ``"rare"`` is Rare responders, which needs ``control`` and ``direction``: which group is the control, and whether
-    a responding nanowell is higher or lower than it, is never guessed. ``donor`` names the sample variable that splits its
-    groups by donor, or is ``"none"``; left out, it is the variable named Donor when the dataset has one. The other tests
-    need ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what
-    is compared, or ``None`` for every pair.
+    What is not given is what the view shows when a person opens the dataset, and the answer states it. ``test`` ``"rare"``
+    is Rare responders, the test chosen by a ``direction`` or a ``donor``: ``control`` is a group (left out, the page's, else
+    the one group whose name says it is a control), ``direction`` whether a responding nanowell is higher or lower than it,
+    and ``donor`` the sample variable that splits its groups by donor, or ``"none"``. The other tests need
+    ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what is compared, or ``""`` for
+    every pair.
     """
 
-    groups: list[Group]
-    metric: str
-    test: NanowellTestName = "rare"
+    groups: list[Group] = field(default_factory=list)
+    metric: str | None = None
+    test: NanowellTestName | None = None
     control: str | None = None
     direction: Literal["higher", "lower"] | None = None
     compare: Literal["groups", "wells"] | None = None
@@ -352,7 +353,8 @@ class NanowellImage:
     timepoints_h: list[float] = field(default_factory=list)
     marks: bool = True
     panel_px: int = 240
-    #: The brightness window of every panel, in the image's own units. ``None`` is the page's: the 1st and 99th percentile.
+    #: The brightness window of every panel, in the image's own units. ``None`` is the page's: the Display range saved for the
+    #: channel, else the 1st and 99th percentile.
     window_low: float | None = None
     window_high: float | None = None
     saved_window: bool = False
@@ -382,18 +384,19 @@ class NanowellView:
     """A picture the Nanowells page makes of many nanowells: ``well``'s array at one timepoint, its largest and smallest fold
     changes, or the nanowells of ``groups`` whose ``metric`` lies from ``value_low`` to ``value_high``.
 
-    ``timepoints_h`` are the columns of crops. The brightness is ``window_low`` to ``window_high``, or with
-    ``saved_window`` the Display range saved on the page, else taken from the picture itself.
+    ``timepoints_h`` are the columns of crops. The brightness is ``window_low`` to ``window_high``, else the
+    Display range saved on the page, which ``saved_window`` insists on, else taken from the picture itself. What else is not
+    given is as the page opens on the dataset.
     """
 
     view: Literal["array", "extremes", "gallery"]
-    metric: str
+    metric: str | None = None
     well: str | None = None
     groups: list[Group] = field(default_factory=list)
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
-    image_channel: str = "phase"
+    image_channel: str | None = None
     timepoints_h: list[float] = field(default_factory=list)
     value_low: float | None = None
     value_high: float | None = None

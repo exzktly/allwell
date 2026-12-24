@@ -45,7 +45,7 @@ PAGES = {
     "Multivariate": "draw_multivariate draws it, with its settings",
     "Spatial": "draw_spatial draws it, with its settings",
     "Tracking": "offered by the tracking requests",
-    "smFISH": "no request draws it",
+    "smFISH": "smfish_image takes what it offers as arguments",
     "Review CSV": "a table to read",
     "Saved Cells": "cell_lists and save_cell_list work on it",
     "Saved Plots": "save_plot and remove_saved_plot work on it",

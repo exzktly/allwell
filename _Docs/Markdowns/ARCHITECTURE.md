@@ -2787,7 +2787,8 @@ review/
 │   │                 crop_scope_view.py
 │   ├── smfish/       controller.py, worker.py, tab_view.py, zbar_view.py
 │   ├── view_3d/      controller.py, window_view.py, canvas_view.py, collect.py,
-│   │                 volume_compute.py, probe_compute.py, _gl_probe.py, state.py
+│   │                 volume_compute.py, probe_compute.py, _gl_probe.py, state.py,
+│   │                 _agent_still.py + _gl_still.py (a still for an AI agent)
 │   │                 ← the 3-D view: a window of its own (no page), reached through
 │   │                   registry services; canvas_view.py is the app's only vispy
 │   │                   importer, _gl_probe.py the graphics check run as a child
@@ -5200,7 +5201,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
   (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`,
   `save_plot`, `remove_saved_plot` and `save_nanowell_settings` pass it for one file each (*What an agent saves*, below);
-  `save_cell_rules` passes it for two.
+  `save_cell_rules` passes it for two. `save_spot_counts` passes it for the tables of its wells and `pipeline_info.json`.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
   metric are among them. `forget_view`, in the same module, puts the whole view tier (`reset_scopes.reset_view`) and the settings of each plot and of the Statistics page back before each open.
@@ -5545,7 +5546,7 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_cell_list`, `save_plot`, `remove_saved_plot` and
+that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_spot_counts`, `save_cell_list`, `save_plot`, `remove_saved_plot` and
 `save_nanowell_settings` are refused, right before the
 write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
@@ -5641,7 +5642,7 @@ one the page itself makes in the same process.
 **The other pages.** What the Segmentation page shows of one field is `field_image`: raw or corrected, a window, a plane or projection,
 the outlines with why a cell is left out. Its view as a binary mask is `image_grid` with `show` `mask` or `threshold`, and a channel in a color, blended or cropped
 is `image_grid` too. Not offered: the flat-field stage, the side views of a field, and the colors of the outlines. Of the Cell Inspector, a cell's
-planes and its cut are `tile_shows`, its values `values` and its track `follow`; the 3-D surface is not offered.
+planes and its cut are `tile_shows`, its values `values` and its track `follow`; its 3-D surface is not offered, and a field's is `volume_image`.
 
 `tests/test_agent_image_grid.py`, `test_agent_image_movie.py`, `test_agent_cell_images.py` and `test_agent_cell_lists.py` compute the
 expected pixels, cells and files from the fixtures; `test_agent_image_grid_app.py` (slow lane) goes through the worker, beside the pages: what is asked for, and nothing asked on a dataset
@@ -5677,6 +5678,44 @@ dataset, or one image file (`image`), for which no dataset need be open (`allwel
 `tests/test_agent_try_segmentation.py` holds these with a stand-in for StarDist (`tests/fixtures/stand_in_stardist`);
 `tests/test_agent_try_segmentation_app.py` (slow lane) goes through the worker and the job, beside the page, and compares the
 labels with those of a real run given `as_a_run`.
+
+#### The smFISH page for an agent (`features/smfish/_agent_*.py`)
+
+`agent.smfish_image(ctx, SmfishImage)` shows one field as the smFISH page does. `_agent_page.AskedPage` stands in for `ctx`: it has its own
+`SmfishState`, figures, selected well and Z view, and everything else is the app's, so the page's functions in `tab_view.py`
+list, load, count and draw, and nothing stays for the next request. It opens as the page does, on the channel with a saved threshold and with
+that threshold in the box; the answer says whether the number in force is the request's, the dataset's, another channel's or the
+page's starting one. The page shows a field's total only. The count of each cell is made by `spot_counts` and `spot_counts_3d`, the
+functions *Apply global threshold* writes with, over every cell of the label map. A plane or projection is the raw input, on which the page
+counts nothing, so threshold, overlays and the CDF are refused there. A whole-volume field above `MAX_VOXELS` is refused before it is read.
+
+`agent.save_spot_counts(ctx, SaveSpotCounts)` is *Apply global threshold*: the page's own worker (`worker.apply_global_threshold_async`),
+with exactly the wells' tables and `pipeline_info.json` let through the write suspension. `_Clock` is its cancel event and progress callback in one.
+When the counting has not ended after `COUNT_S` the worker is cancelled, and it then writes nothing, also not later; once the writing has begun
+the clock stops nothing, because wells counted at two thresholds must not be left. The supervisor's limit for this request is far
+past that for the same reason. It is refused beside an open window, for tables above `MAX_TABLE_BYTES`, and for a dataset whose cells were edited
+by hand, whose counts are made again from raw images.
+
+**Two smFISH channels.** `review.data.zip_members.classify_member` gives a filtered image no channel, so the scan of a well's archive
+finds the first one of a frame whichever channel is chosen, on the page as well. Both requests refuse a channel whose images are another's
+(`AskedPage.refuse_another_channels_image`).
+
+`tests/test_agent_smfish_image.py` and `test_agent_smfish_save.py` use `tests/fixtures/smfish_dataset.py`, where every frame of every channel holds
+another number of spots at known places; `test_agent_smfish_app.py` (slow lane) compares the tables the worker saves with those the
+app's button writes, byte for byte.
+
+#### A still of the 3-D view for an agent (`features/view_3d/_agent_still.py`, `_gl_still.py`)
+
+`agent.volume_image(ctx, VolumeImage)` finds, reads and prepares a field as the window does (`image_browser.stack_source`, `flat_plan`,
+`read_stack`, `included_ids`, then `collect.prepare`), and `canvas_view.VolumeCanvas` draws it from the angle asked for. There is no second renderer. The
+drawing is a child process (`python _gl_still.py <folder>`, `AllWell --run-gl-still <folder>` frozen), whose canvas is never shown: the
+worker runs on Qt's offscreen platform, and a driver that crashes takes only the child. The graphics check runs first, once a session, in the
+same environment. `screen_env` takes the offscreen platform off on Windows and macOS, where it has no OpenGL; on Linux offscreen draws through the X
+display, and without a display the request is refused in the check's words. It is also refused for a field without a stack, for planes kept
+unevenly, for a stack deeper than the graphics can hold, above `MAX_VOXELS`, while a flat-field is being built, and when the drawing fails or
+passes `DRAW_S`. The answer's notes are the window's own lines (`volume_compute.picture_lines`, which both call). Not offered: a zoom, the
+focused cell's color, and turning in one request. `tests/test_view_3d_agent_still.py` holds what is handed to the drawing, and the GL lane draws
+through the real worker (`tests/test_view_3d_gl.py`).
 
 #### The Multivariate and Spatial pages for an agent (`features/agent/draw_multivariate.py`, `draw_spatial.py`)
 
@@ -28271,7 +28310,7 @@ and only `server.py` imports the middle two (`tests/test_agent_server_config.py`
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
 destructive, and so is `start_dataset_change`; `stop_job` and `release_node` are marked as neither read-only nor destructive. `request_node` is asked for in a form too, and is marked
-as not destructive and as one that reaches beyond this computer. `save_groups`, `save_cell_rules`, `save_nanowell_settings` and `remove_saved_plot` are marked
+as not destructive and as one that reaches beyond this computer. `save_groups`, `save_cell_rules`, `save_spot_counts`, `save_nanowell_settings` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` and `batch_export` are not, because they only add. None of the
 four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
@@ -31854,7 +31893,7 @@ you're in before you type the command.
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).
-  - **GL** (`GL_FILES`, one file, seven tests): the 3-D view (§5.10a) on a real OpenGL
+  - **GL** (`GL_FILES`, one file): the 3-D view (§5.10a) on a real OpenGL
     context, which the offscreen platform does not offer. `tests/test_view_3d_gl.py`
     starts an Xvfb (`Xvfb -displayfd`, stopped by pid) and runs each body of
     `tests/_view_3d_gl_child.py` in a child pytest with `QT_QPA_PLATFORM=xcb` on its

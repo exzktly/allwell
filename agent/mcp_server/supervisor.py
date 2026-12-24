@@ -32,12 +32,13 @@ from agent.protocol import ABOUT_THE_OPEN_DATASET, FAILED, PROTOCOL_VERSION, REF
 #: conversion reads the directory of every CZI file, which for hundreds of them on a network drive has taken an hour, and
 #: what was read is remembered only once all of it was: stopped short, the next try would start from nothing. Planning a
 #: run lists every archive of the plate, and starting one may also wait for a host to answer. A batch of figures ends itself
-#: before its limit here, which is under the 180 s Claude Desktop waits.
+#: before its limit here, which is under the 180 s Claude Desktop waits. Saving spot counts gives up on its own clock, before
+#: it writes; its limit is far past that, because a worker stopped while it writes would leave wells at two thresholds.
 LIMITS_S = {"open_dataset": 600.0, "validate_dataset": 600.0, "inspect_input": 600.0, "plan_conversion": 5400.0,
             "start_conversion": 5400.0, "plan_concatenate": 600.0, "plan_subset": 600.0, "plan_merge_plates": 600.0,
             "plan_repair": 600.0, "plan_undo_addition": 600.0, "start_dataset_change": 600.0, "plan_run": 600.0, "start_run": 600.0,
             "node_status": 300.0, "request_node": 300.0, "release_node": 300.0, "stop_job": 300.0,
-            "plan_recipe": 5400.0, "start_recipe": 5400.0, "continue_recipe": 5400.0, "batch_export": 170.0,
+            "plan_recipe": 5400.0, "start_recipe": 5400.0, "continue_recipe": 5400.0, "batch_export": 170.0, "save_spot_counts": 600.0, "volume_image": 170.0,
             "shutdown": 5.0}
 DEFAULT_LIMIT_S = 120.0
 #: The worker says hello before it imports Qt, so this is a slow disk's allowance and not the app's start.

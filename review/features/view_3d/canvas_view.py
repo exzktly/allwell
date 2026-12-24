@@ -154,11 +154,15 @@ class VolumeCanvas:
 
     def reset_view(self) -> None:
         self.fit_view()
-        self._view.camera.azimuth, self._view.camera.elevation = 30.0, 30.0
+        self.turn(30.0, 30.0)
+
+    def turn(self, azimuth: float, elevation: float) -> None:
+        """Look at the field from this side, in degrees. The fit is the same from every side."""
+        self._view.camera.azimuth, self._view.camera.elevation = azimuth, elevation
         self._canvas.update()
 
     def render(self) -> np.ndarray:
-        """One frame as an RGBA array (for the GL lane)."""
+        """One frame as an RGBA array (for the GL lane and an agent's still)."""
         return self._canvas.render()
 
     def close(self) -> None:

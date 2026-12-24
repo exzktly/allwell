@@ -124,3 +124,51 @@ def test_five_opens_and_closes_then_quitting_with_it_open_exits_0(display):
 
 def test_the_real_camera_keeps_the_angle_through_a_new_read_and_resets_on_an_open(display):
     _run_child(display, "test_the_angle_survives_a_new_read_of_the_field_and_an_open_resets_it")
+
+
+def test_an_agent_s_still_is_drawn_from_the_side_asked_for_and_opens_no_window(display, tmp_path, monkeypatch):
+    """The real worker, which runs on Qt's offscreen platform, on a whole-volume dataset whose cells are at known places."""
+    import base64
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from tests._agent_worker import AgentProcess
+    from tests.fixtures.smfish_dataset import build_smfish_dataset
+    from ui import theme
+
+    monkeypatch.setenv("DISPLAY", display)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    root = build_smfish_dataset(tmp_path / "plate", volume=True)
+    frame = {"well": "A01", "fov": "1", "timepoint_h": 24, "channel": "cy5"}
+    ink = np.array([int(theme.Colors.cell_outline[i:i + 2], 16) for i in (1, 3, 5)], float)
+
+    def cells(picture) -> np.ndarray:
+        """The pixels drawn in the hue of the cells' ink, whatever the light on them."""
+        lit = picture.max(axis=2, keepdims=True)
+        return (lit[..., 0] > 60) & (np.abs(picture / np.maximum(lit, 1) - ink / ink.max()).max(axis=2) < 0.15)
+
+    with AgentProcess(tmp_path) as worker:
+        assert worker.ask("open_dataset", path=str(root / "out"))["ok"]
+
+        def ask(**asked):
+            reply = worker.ask("volume_image", **frame, **asked)
+            assert reply["ok"], reply
+            png = base64.b64decode(reply["result"]["png"])
+            return np.asarray(Image.open(io.BytesIO(png)).convert("RGB"), float), reply["result"]["drawn"]
+        above, drawn = ask(show="masks", elevation=90, azimuth=0)
+        aside, _drawn = ask(show="masks", elevation=0, azimuth=0)
+        image, seen = ask(show="image")
+        assert np.array_equal(ask(show="image")[0], image), "nothing is left for the next request"
+    assert drawn["cells_drawn"] == 3 and seen["cells_drawn"] is None and "llvmpipe" in drawn["drawn_by"]
+    assert above.shape == (600, 800, 3) and image.max() > 100 and not cells(image).any()
+
+    def extent(shown) -> tuple[int, int]:
+        rows, columns = np.nonzero(shown)
+        return np.ptp(rows), np.ptp(columns)
+    # From above the cells cover most of the field, 29 of its 40 rows and 50 of its 60 columns; from the side they are as flat as the stack.
+    tall, wide = extent(cells(above))
+    assert tall / wide == pytest.approx(29 / 50, rel=0.15)
+    flat = extent(cells(aside))
+    assert flat[0] / flat[1] < 0.8 * tall / wide

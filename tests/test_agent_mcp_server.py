@@ -62,7 +62,7 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
             "image_movie": (False, False), "save_cell_list": (True, False),
-            "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
+            "save_cell_rules": (True, False), "save_spot_counts": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("delete_host_storage", "approved"), ("delete_host_storage", "plan_id"),
@@ -225,6 +225,11 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},
+        "smfish_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "threshold": 20.5, "show": "cdf",
+                         "overlays": False, "window_low": 1.5, "window_high": 90.0, "plane": 3, "projection": "mean",
+                         "crop": [1, 2, 30, 40], "dpi": 133},
+        "volume_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "show": "masks", "stretch": 4,
+                         "azimuth": -75.5, "elevation": 12.5, "window_low": 1.5, "window_high": 90.0},
         "image_grid": {**IMAGES, "max_px": 444, "settings": {"label_mode": "identity", "cell_pad": 2.5}},
         "image_movie": {**IMAGES, "destination": str(tmp_path / "data" / "film.gif"), "settings": {"image_table_movie_fps": 8}},
         "cell_images": {
@@ -335,6 +340,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
             "change_gates": [{"name": "Old", "new_name": "New", "x_min": 5.0, "x_max": 6.0, "y_min": 7.0, "y_max": 8.0}],
             "remove_gates": ["Gone"],
             "restore": {"dataset": "/d", "gating": {"thresh_frac_on": {"gfp": 60.0}}, "quality": None}},
+        "save_spot_counts": {"channel": "rfp", "threshold": 20.5},
         "save_nanowell_settings": {"kind": "Nanowell array", "settings": {"layer_cells": True},
                                    "restore": {"dataset": "/d", "settings": {"metric": "n", "layers": {"cells": False}}}},
         "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
@@ -1923,7 +1929,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
             "their own client.") in said
-    assert ("save_groups, save_cell_rules, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
+    assert ("save_groups, save_cell_rules, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
             "open dataset") in said
     assert "They are refused while an All-Well window on this computer has it open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS

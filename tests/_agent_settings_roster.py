@@ -103,7 +103,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "what a person does with a list: save_cell_list changes only which cells are on it.",
         "exclude highlight rename"),
     "review.features.smfish.controls": (
-        "the smFISH page, which no request draws.",
+        "smfish_image takes them as arguments.",
         "channel fov lut_max lut_min overlays threshold timepoint"),
     "review.features.tracking._film_side_view": (
         "how the tracking film is shown.",

@@ -13850,6 +13850,17 @@ started with 5 cells or fewer. Every answer says how many nanowells were used. T
 Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
 
+**smFISH spots.** *"Show the spots in B02 at a threshold of 20"* gives the smFISH page's picture of a field, how many spots each of its cells has,
+and the threshold that was used and where it came from. On a single plane a count is the number of pixels above the threshold, not of separate
+spots, as on the page. Claude can also show the distribution of values to choose a threshold by, and a plane of the raw image.
+*"Save the counts at 20"* does what **Apply global threshold** does: it counts every well and writes over the spot counts in the dataset's
+tables. Claude tells you which threshold was saved before, which is what brings the earlier counts back. On a large plate the counting can take longer
+than Claude can wait. Then nothing is written, and you do it on the page.
+
+**A stack in 3-D.** *"Show B02, field 1, in 3-D from the side"* gives a still of the [3-D view](#3-d-view): the image, the cells' surfaces or both, from the
+angle you name, with the depth stretched if you ask. It opens no window. Your computer draws it, so it needs the same graphics the
+3-D view needs; where they are missing Claude says why and shows single planes instead.
+
 **Images side by side, movies and single cells.** *"Show me my Image Table"* gives the table as you last left it in that dataset, with
 your channels, brightness, colors, labels and scale bar. *"Show me GFP in A01, B01 and C01 over time"* changes only what you name and
 keeps the rest, and Claude says which parts came from your table. *"Make a movie of B03"* writes an MP4, AVI, GIF or ImageJ TIFF to a new file in
@@ -13957,8 +13968,9 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 
 - Add, change or delete a remote connection, install All-Well on a host, or handle a password or key.
 - Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
+- Turn the 3-D view in its window, or make a movie of it turning.
 - Edit tracks by hand, or delete loose images after zipping them.
-- Use the smFISH, 3-D view, QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
+- Use the QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
   on the Ratios page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see
   a window that is open on another computer.

@@ -31,6 +31,7 @@ from tests._nanowell_stack import (
     FLUOR_STEP, TEXTURED_PLANE, fluor_stack, focus_plane_of, stack_tiles, write_stack_archive)
 from tests.test_nanowell_registration_reuse import WELL, _run
 from util.acquisition_record import write_record_file
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 TP = "0h"
 #: The plane each tile is sharp on: not one plane for the well, and never page 0.

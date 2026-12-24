@@ -244,6 +244,24 @@ if [[ -n "$GATE" && -z "${ALLWELL_FULL_LANE:-}" && -z "$RESUMED" ]]; then
     fi
 fi
 
+# A gated lane that runs whole still hands pytest its roster (tests/_lanes.py). Every xdist worker collects for
+# itself, so without this each of them imports all of tests/ to keep a few dozen files, which took over a minute
+# of every gated job on CI before its first test. A roster that cannot be read leaves pytest to collect everything.
+if [[ -n "$GATE" && ${#LANE_ARGS[@]} -eq 0 ]]; then
+    NAMED=""
+    for arg in "$@"; do
+        if [[ "$arg" == tests/* || "$arg" == *.py || "$arg" == *.py::* ]]; then NAMED=1; break; fi
+    done
+    if [[ -z "$NAMED" ]]; then
+        SELECTED=()
+        while IFS= read -r f; do [[ -n "$f" ]] && SELECTED+=("$f"); done \
+            < <(python -c 'import sys; sys.path.insert(0, "tests"); import _lanes
+for roster in _lanes.GATES[sys.argv[1]][0]:
+    print(*(f"tests/{name}" for name in roster), sep="\n")' "$GATE")
+        if (( ${#SELECTED[@]} > 0 )); then narrow_to_selected; fi
+    fi
+fi
+
 # Narrow the fast lane to what the change can reach (scripts/change_scope.py). Only the default lane
 # and --no-ui are narrowed, and only when no test files were named: a run that names its files, or
 # asks for another lane, gets exactly what it asked for.
@@ -297,6 +315,12 @@ if [[ -z "${ALLWELL_FULL_LANE:-}" && -z "$RESUMED" && ( "$MARK" == "$FAST" || "$
             fi ;;
     esac
 fi
+
+# One BLAS thread per process. numpy and scipy otherwise start one per CPU inside every xdist worker, and on a lane that
+# already fills the CPUs those threads mostly wait on each other: one nanowell detection used 3.9-4.2 s of CPU with
+# them and 1.9-2.0 s without, and finished no later. OMP_NUM_THREADS is left alone, because the app reads it to size
+# its own thread pools (pipeline/nanowell_parallel.py). A count of the caller's own wins.
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 
 XDIST=()
 workers="${ALLWELL_TEST_WORKERS:-auto}"

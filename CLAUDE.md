@@ -99,13 +99,16 @@ the container**:
   command.
 - **Gated lanes** — five rosters in `tests/_lanes.py`, each its own lane, each
   run only when the change can reach it:
-  - **Nanowell end-to-end** (~410 tests, `--nanowell`): the files that render
+  - **Nanowell end-to-end** (~490 tests, `--nanowell`): the files that render
     synthetic tiles and run the real detection (`NANOWELL_E2E_FILES`, each with
-    its cost; ~2,400 s of work). Distributed by test (`--dist load`), because
-    one file is ~460 s. A new test that renders tiles and detects joins it.
-  - **Nanowell features** (~1,020 tests, `--nanowell-features`): every other
+    its cost; ~1,900 s of work). Distributed by test (`--dist load`), because
+    one file is ~270 s. A new test that renders tiles and detects joins it, and
+    one whose detections are only the setup for what it checks imports
+    `located_once` from `tests/_located_once.py`, which reuses a detection of
+    the same input.
+  - **Nanowell features** (~2,780 tests, `--nanowell-features`): every other
     nanowell test — form, page, playground search, Review's nanowell data. About
-    530 s of work, a third of what the fast lane used to spend.
+    1,770 s of work.
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
   - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
@@ -253,8 +256,8 @@ one that is wedged:
 | | Measured |
 |---|---|
 | Fast lane, local, quiet container, 4 CPUs | 4 min 13 s in parallel (13,411 tests, 874 s of worker time) |
-| Nanowell lane, local, 4 CPUs | 10 min 22 s (409 tests, ~2,400 s of work) |
-| Nanowell features lane, local, 4 CPUs | 4 min 02 s (1,966 tests) |
+| Nanowell lane, local, 4 CPUs | 8 min 21 s (487 tests, 1,923 s of work) |
+| Nanowell features lane, local, 4 CPUs | 7 min 54 s (2,780 tests, 1,765 s of work) |
 | Remote lane, local, 4 CPUs | 2 min 09 s (1,785 tests) |
 | GL lane, local | about 93 s (7 passed, 2 skipped; each test a child pytest on its own Xvfb display; measured holding two gate slots, the container not otherwise idle) |
 | Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`), as is the fast lane's; the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
@@ -337,7 +340,17 @@ these, and each is a pattern to look for first:
    version, would have fixed nothing a user can do. Before changing a slow test,
    ask whether the code under test is misbehaving, and then which real caller
    gets there (§7.1 #3).
-6. **The documented figures drift, and nobody notices growth.** The nanowell
+6. **Extra CPU spent inside one test does not show in its wall time.** Every
+   xdist worker started a BLAS thread per CPU, so one nanowell detection used
+   4 s of CPU where 2 s do the work, and finished no sooner. `--durations` cannot
+   show that; `times` around the run can. `scripts/test.sh` sets
+   `OPENBLAS_NUM_THREADS=1` for this reason.
+7. **Compare two versions side by side, not one after the other**: two worktrees,
+   both runs started together with two workers each, and CPU time read as well as
+   wall time. Runs an hour apart showed a change saving 12 s that saves 10 % of the
+   CPU, and what looked like a slow font search in a profile was 25 ms of a
+   30-second file.
+8. **The documented figures drift, and nobody notices growth.** The nanowell
    end-to-end lane was documented at ~1,075 s of work and measured 3,619 s. Every
    test added since had looked cheap in its own PR. Re-measure a lane rather than
    quoting this file, and update the timing table above when a number moves.

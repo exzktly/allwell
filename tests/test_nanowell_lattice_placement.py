@@ -26,10 +26,13 @@ from tests._nanowell_synth import TilePlan, render_tiles
 
 SETTINGS = nr.NanowellSettings("100um")
 # The 4.3 um/px plates tracker G5 measured on: 600 px tiles, 15 um of stage jitter, ten seeds on each grid.
+# Ten 3 x 3 seeds, because they differ in what they notice: with each tile given its own basis only seeds 1, 3 and 9
+# fail, and with a constraint's sigma fixed only 3, 6, 7 and 9. No 2 x 4 seed of ten failed under any fault put into
+# the placement (those two, both at once, the phase not re-read, a cut at 20 sites), so two keep that layout covered.
 PLATES = [dict(rows=rows, cols=cols, overlap=overlap, seed=seed)
-          for rows, cols, overlap in ((3, 3, 0.10), (2, 4, 0.05)) for seed in range(10)]
+          for rows, cols, overlap, seeds in ((3, 3, 0.10, 10), (2, 4, 0.05, 2)) for seed in range(seeds)]
 # Plates whose full tiles hold few sites (a dozen to thirty): 3 x 3, 10 % overlap, 15 um of jitter, the array filling
-# half the well. (format, pitch um, diameter um, um/px, tile px). Four seeds each.
+# half the well. (format, pitch um, diameter um, um/px, tile px). Two seeds each: a cut at 20 sites fails every seed.
 FEW_SITES = [("100um", 172.0, 100.0, 1.3, 512), ("custom", 300.0, 200.0, 2.0, 600), ("50um", 143.0, 50.0, 1.0, 600)]
 
 
@@ -69,7 +72,7 @@ def _few_sites_well(pitch, diameter, px, tile, seed):
                         noise_sigma=0.05, blur_px=1.0, seed=seed, stage_jitter_um=15.0)
 
 
-@pytest.mark.parametrize("seed", [1, 2, 3, 4])
+@pytest.mark.parametrize("seed", [1, 2])
 @pytest.mark.parametrize("geometry", FEW_SITES, ids=lambda g: f"{g[0]}-{g[3]}um-px-{g[4]}px")
 def test_a_plate_whose_full_tiles_hold_few_sites_is_still_placed_by_its_lattice(geometry, seed):
     """Each full tile of these holds a dozen to thirty sites, so a fit on fewer than twenty is every tile's: a cut on

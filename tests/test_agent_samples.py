@@ -548,7 +548,7 @@ def test_a_sample_that_tracks_is_not_run_here_without_tracking(app, host, tmp_pa
             given.update(how)
 
     monkeypatch.setattr(agent_run, "PipelineRunner", Runner)
-    monkeypatch.setattr(agent_run, "_follow", lambda runner, job: ["It could not be tracked."])
+    monkeypatch.setattr(agent_run, "_follow", lambda runner, job: (["It could not be tracked."], False))
     with pytest.raises(Failed, match="It could not be tracked"):
         agent_run.run(dataclasses.asdict(P.StartRun(planned["plan_id"], request.path, settings=request.settings, run_on=request.run_on,
                                                     approved=True)), Job(_dir(tmp_path / "job")))

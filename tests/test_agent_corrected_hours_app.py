@@ -69,7 +69,8 @@ def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp
         said = drawn["time_correction"]
         assert drawn["timepoints_h"] == hours, kind
         assert said["timepoints"] == [{"timepoint_h": t, "corrected_h": AT.get(t, 2.0)} for t in hours], kind
-        assert "time rescale" not in drawn["saved_view_settings_not_applied"]
+        assert {r["name"]: r["value"] for r in drawn["settings_in_force"] if r["from"] == "the dataset"} == {
+            "time_interval": 96.0, "time_shift": 2.0}, kind
         written = " | ".join(words := _texts(ctx, _request(kind)))
         if kind == "Line Graphs":         # an axis of time, whose marks are round hours and not the timepoints
             axis = words[words.index("Time (hours, filename value × 4 + 2)") + 1:]

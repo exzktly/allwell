@@ -24,11 +24,14 @@ def _ask(kind, **params):
     return DrawPlot(kind=kind, channel=params.pop("channel", "gfp"), **{**LEAST[kind], **params})
 
 
-def test_the_least_request_of_each_kind_is_accepted():
+def test_a_kind_is_all_that_a_request_has_to_name():
+    """What is left out is the page's own, so nothing else is asked for."""
     assert set(LEAST) == set(KINDS)
     for kind in LEAST:
-        check_shape(_ask(kind))
-        check_names(_ask(kind), OFFERED)
+        for asked in (_ask(kind), DrawPlot(kind=kind)):
+            check_shape(asked)
+            check_names(asked, OFFERED)
+        assert check_names(DrawPlot(kind=kind), OFFERED) is None, "the page's timepoints, not all of them"
 
 
 @pytest.mark.parametrize("kind, params, message", [
@@ -44,9 +47,6 @@ def test_the_least_request_of_each_kind_is_accepted():
       for kind in KINDS if kind != "Scatter Plot"],
     *[(kind, {"variable": "Dose"}, f"{kind} does not use variable: only Response Curves has a sample variable on its x "
                                    "axis. Leave it out.") for kind in KINDS if kind != "Response Curves"],
-    ("Scatter Plot", {"channel_y": None}, "Scatter Plot needs channel_y, the channel on its y axis."),
-    ("Response Curves", {"variable": None},
-     "Response Curves needs variable, the numeric sample variable on its x axis."),
     ("Distribution", {"timepoints_h": [0.0, 24.0]}, "Distribution draws one timepoint; timepoints_h names 2."),
     ("Bar Plots", {"dpi": 29}, "dpi must be from 30 to 300, not 29."),
     ("Bar Plots", {"dpi": 301}, "dpi must be from 30 to 300, not 301."),
@@ -76,11 +76,6 @@ def test_a_name_the_dataset_lacks_is_refused_with_what_it_has(params, message):
 
 def test_timepoints_come_back_as_the_dataset_spells_them():
     assert check_names(_ask("Bar Plots", timepoints_h=[24.0, 0.3333]), OFFERED) == [1 / 3, 24.0]
-    assert check_names(_ask("Bar Plots"), OFFERED) == [0.0, 1 / 3, 24.0]
-    one = Offered(["gfp"], ["A01"], [6.0], [])
-    assert check_names(_ask("Heat Map", timepoints_h=[]), one) == [6.0]
-    with pytest.raises(Refused, match="Heat Map draws one timepoint, so timepoints_h must name one. Available: 0, 0.33"):
-        check_names(_ask("Heat Map", timepoints_h=[]), OFFERED)
     with pytest.raises(Refused, match="has no timepoints"):
         check_names(_ask("Bar Plots"), Offered(["gfp"], ["A01"], [], []))
 
@@ -136,8 +131,8 @@ def _shell(shell_ctx):
     return ctx
 
 
-def test_a_channel_with_no_saved_cutoff_is_cut_nowhere_for_an_agent(shell_ctx):
-    """The app's starting cutoff of 50 is not the dataset's, so an agent's figure leaves it out."""
+def test_a_plot_saved_without_starting_cutoffs_is_still_cut_nowhere(shell_ctx):
+    """A saved plot's block can hold ``starting_cutoffs: false``, and it is drawn as it was saved."""
     from review.core.channel_state_controller import on_cut_not_set, on_cutoff_for_column
 
     ctx = _shell(shell_ctx)
@@ -156,18 +151,39 @@ def test_a_channel_with_no_saved_cutoff_is_cut_nowhere_for_an_agent(shell_ctx):
     assert on_cutoff_for_column(ctx, "gfp_mean_intensity") == 0.0 and not on_cut_not_set(ctx, "gfp_mean_intensity")
 
 
-def test_the_starting_cutoff_the_gating_page_writes_is_not_the_datasets(shell_ctx):
+def test_the_starting_cutoff_is_in_force_and_not_said_to_be_the_datasets(shell_ctx):
     """Cell Gating writes 50 into the live state for every channel it lists, so finding it there proves nothing."""
-    from review.core.channel_state_controller import on_cutoff_for_column
-    from review.features.agent._cutoffs import leave_out_starting_cutoffs, own_cutoff
+    from review.features.agent._cutoffs import own_cutoff
 
     ctx = _shell(shell_ctx)
     ctx.state.cell_gating.thresh_frac_on.update(gfp=50.0, mcherry=61.0)
     assert (own_cutoff(ctx, "gfp"), own_cutoff(ctx, "mcherry")) == (None, 61.0)
-    leave_out_starting_cutoffs(ctx)
-    assert on_cutoff_for_column(ctx, "gfp_mean_intensity") == -math.inf
-    assert on_cutoff_for_column(ctx, "mcherry_mean_intensity") == 61.0
-    assert "no ON cutoff saved for gfp" in " ".join(_draw_filters.in_force(ctx, {"fluor_gates": {}, "x": 1}, "gfp")["in_words"])
+    got = {ch: _draw_filters.in_force(ctx, {}, ch) for ch in ("gfp", "mcherry", "dapi")}
+    assert {ch: said["on_cutoff"] for ch, said in got.items()} == {"gfp": 50.0, "mcherry": 61.0, "dapi": 0.0}
+    assert got["gfp"]["in_words"][1:] == ["A cell is ON when its gfp is > 50.", START]
+    assert got["mcherry"]["in_words"][1:] == ["A cell is ON when its mcherry is > 61."]
+    ctx.state.cell_gating.own_cutoffs = {"gfp"}
+    assert _draw_filters.in_force(ctx, {}, "gfp")["in_words"][1:] == ["A cell is ON when its gfp is > 50."], "set to 50 by somebody"
+
+
+def test_a_value_no_cell_is_on_by_says_so(shell_ctx):
+    """A spot count starts below any tally, a shape has no cutoff, and a ratio has one of its own."""
+    from review.domain.ratio_models import RatioMetric
+
+    ctx = _shell(shell_ctx)
+    words = lambda channel, metric="mean_intensity": (lambda s: (s["on_cutoff"], s["in_words"][1:]))(  # noqa: E731
+        _draw_filters.in_force(ctx, {}, channel, metric))
+    assert words("gfp", "smfish_count") == (None, ["No spot count cutoff is set for gfp, so every cell is ON."])
+    ctx.state.cell_gating.thresh_count_on["gfp"] = 3
+    assert words("gfp", "smfish_count") == (3.0, ["A cell is ON when its gfp spot count is > 3."])
+    assert words("shape_solidity") == (None, ["shape_solidity has no ON cutoff."])
+    ctx.state.channel.set_ratio_metrics([RatioMetric("r", "gfp", "mean_intensity", "dapi", "mean_intensity")])
+    assert words("ratio:r")[0] == 50.0
+    ctx.state.cell_gating.thresh_frac_on["ratio:r"] = 2.0
+    assert words("ratio:r") == (2.0, ["A cell is ON when its ratio:r is > 2."])
+
+
+START = "This dataset has no ON cutoff saved for gfp, so the one All-Well starts it at, 50, is in force."
 
 
 def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
@@ -178,11 +194,9 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
 
     ctx = _shell(shell_ctx)
     ctx.state.qc.params = QCParams()
-    # What a figure records says that no starting cutoff was used, with or without a gate; that is not one.
-    for nothing in ({}, {"starting_cutoffs": False}):
-        assert _draw_filters.in_force(ctx, nothing, "gfp") == {
-            "saved": False, "inclusion_floors": {}, "on_cutoff": None, "in_words": [_draw_filters.NONE_SAVED],
-            "other_exclusions": []}
+    assert _draw_filters.in_force(ctx, {}, "gfp") == {
+        "saved": False, "inclusion_floors": {}, "on_cutoff": 50.0, "other_exclusions": [],
+        "in_words": [_draw_filters.NO_GATES, "A cell is ON when its gfp is > 50.", START]}
     ctx.state.qc.params = QCParams(exclude_border_cells=True)
     assert _draw_filters.in_force(ctx, {}, "gfp")["other_exclusions"] == []
     ds = ctx.state.dataset
@@ -192,7 +206,7 @@ def test_every_rule_that_leaves_cells_out_is_said(shell_ctx):
 
     said = _draw_filters.in_force(ctx, {"fluor_gates": {"mcherry": 5.0}}, "gfp")
     assert said["inclusion_floors"] == {"mcherry": 5.0} and said["in_words"] == [
-        "A cell counts only when its mcherry is > 5.", "This dataset has no ON cutoff saved for gfp, so none was applied."]
+        "A cell counts only when its mcherry is > 5.", "A cell is ON when its gfp is > 50.", START]
 
     # Scatter gates replace the floors, which are then not in force; each layer has its own choice of gates.
     ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0

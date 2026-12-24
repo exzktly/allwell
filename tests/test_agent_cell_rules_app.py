@@ -49,7 +49,7 @@ def test_rules_of_one_request(viewer_app, tmp_path):
         return ctx.features.query("agent.draw_plot", ctx, DrawPlot(kind=kind, cells=CellRules(**cells) if cells else None, **params))
 
     own = ask()
-    # A cutoff the dataset does not have, 50 included, which everywhere else reads as none.
+    # A cutoff the dataset does not have; 50, which is where the app starts one, is the request's when it names it.
     for asked in (94.0, 50.0):
         got = ask(on_cutoffs={"mcherry": asked})
         for row in got["drawn"]["values"]:
@@ -65,11 +65,14 @@ def test_rules_of_one_request(viewer_app, tmp_path):
         _assert_same(ctx, before)
     assert ask()["png"] == own["png"] and "for_this_request" not in ask()["drawn"]["cells_counted"]
 
-    # No cutoff, another floor, both at once.
+    # The dataset's cutoff left out, and another floor, both at once.
     got = ask(on_cutoffs={"mcherry": None}, inclusion_floors={"gfp": 180.0})["drawn"]
     for row in got["values"]:
-        assert row["n_cells"] == _counted(row, bool, floor=180.0)[1] != _counted(row, bool)[1] and row["n_cells_on"] is None
-    assert got["cells_counted"]["in_words"] == ["A cell counts only when its gfp is > 180.", "No ON cutoff was applied for mcherry."]
+        assert (row["n_cells_on"], row["n_cells"]) == _counted(row, lambda m: m > 50, floor=180.0)
+        assert row["n_cells"] != _counted(row, bool)[1]
+    assert got["cells_counted"]["on_cutoff"] == 50.0 and got["cells_counted"]["in_words"] == [
+        "A cell counts only when its gfp is > 180.", "A cell is ON when its mcherry is > 50.",
+        "The saved ON cutoff for mcherry was left out of this request, so the one All-Well starts it at is in force."]
     _assert_same(ctx, before)
 
     # A histogram answers its bins, and the cells in them are the cells that count.
@@ -125,7 +128,10 @@ def test_rules_of_one_request(viewer_app, tmp_path):
     assert got["cells_counted"]["saved"] is False and got["cells_counted"]["inclusion_floors"] == {}
     assert got["cells_counted"]["for_this_request"][0]["in_words"].endswith(
         "The dataset has no ON cutoff saved for mcherry, and none was saved now.")
-    assert ask()["drawn"]["cells_counted"]["on_cutoff"] is None
+    after = ask()["drawn"]
+    assert after["cells_counted"]["on_cutoff"] == 50.0
+    assert [(r["n_cells_on"], r["n_cells"]) for r in after["values"]] == [
+        _counted(r, lambda m: m > 50.0, floor=None, less=DIMMER) for r in after["values"]]
 
 
 def _the_app_agrees(ctx, app, ask, folder):

@@ -119,10 +119,10 @@ class CellRules:
 
     ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
     (or counting at all) strictly above it; ``None`` for a number takes the channel's off, and an intensity or a ratio is then
-    cut where All-Well starts it. ``on_cutoffs`` takes ratios too. ``gates_to_count`` and ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
-    that count, ``[]`` all of them. ``gates_to_draw`` are gates for this request alone, each of which one of the two lists above
-    has to name. ``quality`` is ``{name: value}`` for the quality filters, by the names
-    ``list_settings`` gives for them.
+    cut where All-Well starts it. ``on_cutoffs`` takes ratios too. ``gates_to_count`` and ``gates_to_be_on`` name saved scatter
+    gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view that count, ``[]`` all of them.
+    ``gates_to_draw`` are gates for this request alone, each of which one of the two lists above has to name. ``quality`` is
+    ``{name: value}`` for the quality filters, by the names ``list_settings`` gives for them.
     """
 
     on_cutoffs: dict = field(default_factory=dict)

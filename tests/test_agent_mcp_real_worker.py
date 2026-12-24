@@ -69,7 +69,7 @@ def _the_worker_dies_answering(agent: RealAgent, tool: str, **arguments) -> str:
 def test_a_dataset_is_read_and_survives_the_worker(tmp_path):
     data, other = build_compare_dataset(tmp_path / "data" / "plate"), build_compare_dataset(tmp_path / "other" / "plate")
     before = _files(data)
-    a, b = (list(by_hand(data, wells).values()) for wells in (CTRL, DRUG))
+    a, b = (list(by_hand(data, wells, above=50.0).values()) for wells in (CTRL, DRUG))
     with RealAgent(tmp_path, [tmp_path / "data"]) as agent:
         assert "No dataset is open. Call open_dataset" in agent.refused("draw_plot", **DRAWN)
         assert f"{other} is outside the folders" in agent.refused("open_dataset", path=str(other))

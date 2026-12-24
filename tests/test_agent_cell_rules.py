@@ -121,9 +121,11 @@ def test_a_saved_cutoff_left_out_of_one_request_leaves_the_one_the_page_starts_a
     ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
     got = ask(ctx, cells={"on_cutoffs": {"gfp": None}})
     assert values(got) == pytest.approx(by_hand(plate, CTRL)) != pytest.approx(by_hand(plate, CTRL, above=60.0))
-    assert got["cutoff"]["on_above"] == 50.0
+    assert got["cutoff"] == {"on_above": 50.0, "is": (
+        "A cell is ON when its gfp is above 50. The saved ON cutoff for gfp was left out of this request, so the one All-Well starts "
+        "it at is in force.")}
     assert got["for_this_request"][0]["in_words"] == (
-        "The ON cutoff for gfp was taken off, so the one All-Well starts it at, 50, is in force. This is for this request alone. The dataset's saved ON cutoff for gfp is 60, and it "
+        "The ON cutoff saved for gfp was taken off, so the one All-Well starts it at, 50, is in force. This is for this request alone. The dataset's saved ON cutoff for gfp is 60, and it "
         "is unchanged.")
 
 

@@ -34,6 +34,10 @@ def none_saved(ctx, channel: str) -> str:
     """The sentence for a cutoff that is All-Well's own, or ``""`` where the dataset or the request has one."""
     if own_cutoff(ctx, channel) is not None:
         return ""
+    agent = ctx.state.feature_slice("agent")
+    changes = agent.asked.changes if agent is not None and agent.asked is not None else ()
+    if any(c["rule"] == "on_cutoffs" and c["channel"] == channel and c["saved"] is not None for c in changes):
+        return f"The saved ON cutoff for {channel} was left out of this request, so the one All-Well starts it at is in force."
     return f"This dataset has no ON cutoff saved for {channel}, so the one All-Well starts it at, {starting_cutoff(ctx, channel):g}, is in force."
 
 

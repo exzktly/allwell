@@ -241,8 +241,8 @@ def _put_cutoff(ctx, out: Asked, rule: str, bank, channel: str, value: float | N
             gating.own_cutoffs.add(key)
     none = f"No {what} was applied for {channel}."
     if bank is FRAC_BANK:
-        none = (f"{'The ON cutoff saved' if out.to_keep else 'The ON cutoff'} for {channel} was taken off, so the one All-Well starts "
-                f"it at, {starting_cutoff(ctx, channel):g}, is in force.")
+        off = f"The ON cutoff saved for {channel} was taken off" if saved is not None else f"No ON cutoff was given for {channel}"
+        none = f"{off}, so the one All-Well starts it at, {starting_cutoff(ctx, channel):g}, is in force."
     out.add(rule, value, saved,
             f"A cell is ON when its {of} is {CUT_SYMBOL} {value:g}." if value is not None else none,
             f"The dataset's saved {what} for {channel} is {saved:g}, and it is unchanged." if saved is not None else

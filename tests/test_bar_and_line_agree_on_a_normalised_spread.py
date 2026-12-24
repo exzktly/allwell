@@ -144,7 +144,6 @@ def ctx(tmp_path_factory):
     state.channel.active_channel = "gfp"
     state.channel.active_metric = "mean_intensity"
     state.channel.fluor_channels = ["gfp"]
-    state.channel.threshold = THRESHOLD
     state.cell_gating.thresh_frac_on["gfp"] = THRESHOLD
     state.plot.use_sem = False
     state.selection.selections = SETS

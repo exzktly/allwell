@@ -13740,7 +13740,9 @@ their data."* Claude can make up to 120 figures in one request (60 with a deck o
 in a new folder you name. Each kind of figure and channel gets its own folder inside it, with a table of the numbers beside the
 figure. It never writes over a file. It can also make a PowerPoint deck of each kind and channel, or put the figures in the
 dataset's Saved Plots, from where it can make one PDF of them all. They are kept there as pictures, so *Restore* does not redraw
-them. Claude tells you which figures or groups had nothing to show. Your own export groups on that page are not used or changed.
+them. Claude tells you which figures or groups had nothing to show. What you do not ask for is as Batch Export would make it for you:
+with your saved view and Properties, the export groups you made on that page, the Subset of your Nanowells page, and an ON cutoff
+of 50, where All-Well starts, for a channel you never set one for. Nothing on that page is changed.
 
 **You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
 without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,

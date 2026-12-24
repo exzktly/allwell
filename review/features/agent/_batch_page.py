@@ -1,9 +1,10 @@
 """One mode of the Batch Export page, built for a request and thrown away: what an agent can set on it, and a run of it.
 
 The page's own panel is built for each run (``batch_export.tab_view``) and never shown, so the figures, the files and the
-refusals are the page's, and nothing a request sets is there for the next. The app's view is held while it exists
-(``_draw_state``), with the request's groups in place of the dataset's; the page's saved export groups are not read, and are
-put back as they were, because a run writes the ones it drew into the document that keeps them.
+refusals are the page's, and nothing a request sets is there for the next. What a request does not say is what the page has:
+the dataset's saved view and Properties, the starting ON cutoff of a channel with none saved, the export groups the page
+keeps. The app's view is held while the panel exists (``_draw_state``); the page's saved export groups are put back as they
+were, because a run writes the ones it drew into the document that keeps them.
 """
 
 from __future__ import annotations
@@ -20,13 +21,15 @@ from agent.settings import Settings, Source
 from domain.tp_match import tp_close
 from review.core.channel_state_controller import on_cut_not_set
 from review.core.lazy import lazy
+from review.core.plot_style import plot_style_of
 from review.data.metric_labels import SYNTHETIC_METRIC_LABEL_TO_KEY
 from review.domain.batch_models import BarGroup
-from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK
-from review.domain.plot_members import plot_replicate_sets
+from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK, resolve_gate_key
+from review.domain.plot_members import plot_replicate_sets_loaded
+from review.persistence.view_state import apply_pending_tab_state
 from ui.controls.spec import ControlSpec
 
-from ._cutoffs import leave_out_starting_cutoffs
+from ._cutoffs import own_cutoff, starting_cutoff
 from ._draw_state import held_view, make_neutral
 from ._draw_values import METRIC
 from .draw import put_groups
@@ -108,6 +111,10 @@ class Wanted:
     #: The sample variable on the x axis, by its id.
     variable: str = ""
     rules: NanowellRules = NanowellRules()
+    #: The groups are the request's own, and are put in the place of the dataset's while its figures are made.
+    new_groups: bool = True
+    #: ``figures`` and ``groups`` are what the page's own list of export groups holds, which the panel reads itself.
+    of_the_page: bool = False
     #: What was read for one run of the request and serves the next.
     tables: dict = field(default_factory=dict)
 
@@ -124,15 +131,25 @@ class BatchPage:
     wanted: Wanted
     panel: object
     settings: Settings
-    #: What each setting read before the request's own were set.
+    #: What each setting read before the request's own were set, and what it reads on a dataset with no saved view.
     before: dict
-    #: What of the person's saved view is not on the figures.
-    taken_off: list[str]
+    defaults: dict
+    #: What of the dataset's saved view is on the figures and is no setting of theirs, and what they are drawn without, by name.
+    in_force: list[str]
+    not_drawn: list[str]
+    #: The plot's own Properties that its batch figures are drawn with, where they differ from All-Well's.
+    style: dict
     #: The nanowells of the request (``nanowell._agent_batch.BatchPlate``), of the kind that draws them.
     plate: object = None
 
     def said(self) -> list[dict]:
-        return self.settings.not_default(self.wanted.settings, self.before, self.before)
+        """What differs from a page with no saved view."""
+        said = self.settings.not_default(self.wanted.settings, self.defaults, self.before)
+        for row in said:
+            # A control saved by an older version is in force and is none of the list's entries.
+            if row["name"] == "fc_control" and row["value"] is None and self.panel._fc_vs_control_on and self.panel._fc_control:
+                row["value"] = self.panel._fc_control.display_name
+        return said
 
     def columns(self) -> list[str]:
         """The column of each axis's values, or a ratio's key."""
@@ -210,6 +227,15 @@ class BatchPage:
         self.panel._cmd_binder.write(path, value)
 
 
+#: Of what :func:`make_neutral` names, the kinds whose batch figures have it: Batch Export does not follow a plot in all of
+#: it. The error band is not here, nor the fold changes of bars and lines, being settings, which :meth:`BatchPage.said` gives.
+_CELLS = ("Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot (cells)", "Scatter Plot (aggregate)")
+_DRAWN_IN = {"group by variable": _CELLS, "color by variable": ("Bar Plots",),
+             "split by variable": ("Bar Plots",), "replicates drawn separately": ("Response Curves",),
+             "nanowells as observations": ("no kind",), "fold change vs control": ("Response Curves",),
+             "fold change vs a timepoint": ("Response Curves",)}
+
+
 @contextmanager
 def batch_page(ctx, wanted: Wanted) -> Iterator[BatchPage]:
     """The page with *wanted* on it, until the block ends."""
@@ -218,19 +244,21 @@ def batch_page(ctx, wanted: Wanted) -> Iterator[BatchPage]:
         own = ctx.features.query("agent.nanowell_batch", ctx, wanted.groups, wanted.rules, wanted.tables)
     kept = copy.deepcopy(batch.export_groups_doc)
     panel = None
+    with own as plate:
+        defaults, saved, plain = _without_a_saved_view(ctx, wanted, plate)
+    if wanted.kind == "Nanowells":
+        own = ctx.features.query("agent.nanowell_batch", ctx, wanted.groups, wanted.rules, wanted.tables)
     with own as plate, held_view(ctx, wanted.mode.tab):
         try:
-            taken_off = make_neutral(ctx)
-            leave_out_starting_cutoffs(ctx)
-            put_groups(ctx, list(wanted.groups.items()))
-            if wanted.replicate_unit is not None:
-                ctx.state.plot.use_fov_replicates = wanted.replicate_unit == "field"
-            # A mode's own Property list starts on the page's, which is what a person last looked at.
-            channel = plate.channel(wanted.channel) if plate is not None and wanted.channel else wanted.channel
-            ctx.state.channel.active_channel, ctx.state.channel.active_metric = channel, METRIC
-            ctx.state.channel.active_image_channel = channel
-            panel = _build_panel(ctx, wanted.mode.key, None)
-            page = BatchPage(ctx, wanted, panel, _settings(ctx, wanted, panel), {}, taken_off, plate)
+            # What was saved with the plot's tab reaches the app when a person opens it.
+            apply_pending_tab_state(ctx, wanted.mode.tab)
+            panel = _panel(ctx, wanted, plate)
+            page = BatchPage(ctx, wanted, panel, _settings(ctx, wanted, panel), {}, defaults, [], [], {}, plate)
+            page.style = {k: v for k, v in plot_style_of(ctx, panel._mode_key()).items() if v != plain.get(k)}
+            for name in saved:
+                own = name.startswith("fold change") and wanted.kind in ("Bar Plots", "Line Graphs")
+                if (kinds := _DRAWN_IN.get(name)) and not own:
+                    (page.in_force if wanted.kind in kinds else page.not_drawn).append(name)
             _fill_in(page)
             page.before = page.settings.values()
             page.settings.apply(wanted.settings)
@@ -238,17 +266,101 @@ def batch_page(ctx, wanted: Wanted) -> Iterator[BatchPage]:
             yield page
         finally:
             batch.export_groups_doc = kept
-            if panel is not None:
-                (ctx.runtime.sem.binders or set()).discard(panel._cmd_binder)
-                shiboken6.delete(panel)
+            _throw_away(ctx, panel)
+
+
+def _panel(ctx, wanted: Wanted, plate):
+    """The page's panel of the kind, on the request's groups and channel."""
+    if wanted.new_groups:
+        put_groups(ctx, list(wanted.groups.items()))
+        # One group for each value of a sample variable would be other groups than those asked for.
+        ctx.state.plot.group_by_variable = ""
+    if wanted.replicate_unit is not None:
+        ctx.state.plot.use_fov_replicates = wanted.replicate_unit == "field"
+    if wanted.channel:              # a nanowell metric of no channel leaves the app's, which its table names
+        channel = plate.channel(wanted.channel) if plate is not None else wanted.channel
+        ctx.state.channel.active_channel = ctx.state.channel.active_image_channel = channel
+    return _build_panel(ctx, wanted.mode.key, None)
+
+
+def _throw_away(ctx, panel) -> None:
+    if panel is not None:
+        (ctx.runtime.sem.binders or set()).discard(panel._cmd_binder)
+        shiboken6.delete(panel)
+
+
+def _without_a_saved_view(ctx, wanted: Wanted, plate) -> tuple[dict, list[str], dict]:
+    """What each setting reads where nobody has saved a view, to tell the dataset's own by; what is saved, by name; and the
+    plot's Properties where nobody has changed them."""
+    key = f"defaults of {wanted.kind}"
+    if key not in wanted.tables:
+        panel, kept = None, copy.deepcopy(ctx.runtime.batch_export.export_groups_doc)
+        with held_view(ctx, wanted.mode.tab):
+            try:
+                saved = make_neutral(ctx)
+                ctx.state.channel.active_metric = METRIC
+                if plate is not None:
+                    plate.forget_the_page()
+                panel = _panel(ctx, wanted, plate)
+                page = BatchPage(ctx, wanted, panel, _settings(ctx, wanted, panel), {}, {}, [], [], {}, plate)
+                _fill_in(page)
+                wanted.tables[key] = page.settings.values(), saved, plot_style_of(ctx, panel._mode_key())
+            finally:
+                ctx.runtime.batch_export.export_groups_doc = kept
+                _throw_away(ctx, panel)
+    return wanted.tables[key]
+
+
+def groups_of_the_page(ctx) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """``{name of a figure: its groups}`` and ``{name of a group: its wells}`` of the export groups the page keeps for this
+    dataset; both empty when it keeps none. A well in one by itself is a group of its own name."""
+    if not ctx.runtime.batch_export.export_groups_doc:
+        return {}, {}
+    figures, groups, panel, kept = {}, {}, None, copy.deepcopy(ctx.runtime.batch_export.export_groups_doc)
+    try:
+        panel = _build_panel(ctx, "line", None)
+        for of in panel._groups:
+            on_it = {**{rs.name: list(rs.wells) for rs in of.members}, **{well: [well] for well in of.solo_wells}}
+            if on_it:
+                figures[of.name] = list(on_it)
+                groups |= on_it
+    finally:
+        ctx.runtime.batch_export.export_groups_doc = kept
+        _throw_away(ctx, panel)
+    return figures, groups
+
+
+@contextmanager
+def cut_where_the_page_does(ctx, lifted: list[str]) -> Iterator[None]:
+    """Until the block ends, every channel at its own ON cutoff or at the one All-Well starts it at, and the *lifted* ones, by
+    the request, at none."""
+    gating = ctx.state.cell_gating
+    kept, starting = dict(gating.thresh_frac_on), gating.starting_cutoffs
+    without = {resolve_gate_key(gating, channel) for channel in lifted}
+    try:
+        for channel in _channel_labels(ctx):
+            key, starts_at = resolve_gate_key(gating, channel), starting_cutoff(ctx, channel)
+            if own_cutoff(ctx, channel) is None and not starts_at:
+                # Cell Gating writes down where each channel it lists starts. A 0 written so would read as a cutoff.
+                gating.thresh_frac_on.pop(key, None)
+            elif lifted and key not in without:
+                gating.thresh_frac_on.setdefault(key, starts_at)
+        if lifted:
+            gating.starting_cutoffs = False
+        yield
+    finally:
+        gating.thresh_frac_on, gating.starting_cutoffs = kept, starting
 
 
 def _fill_in(page: BatchPage) -> None:
     """The fields of the request, on the panel."""
     panel, wanted = page.panel, page.wanted
-    sets = {rs.name: rs for rs in plot_replicate_sets(page.ctx)}
-    # Each group as a replicate set, so its wells are averaged and counted as they are on the plot of that name.
-    panel._groups = [BarGroup(name, members=[sets[g] for g in groups]) for name, groups in wanted.figures.items()]
+    if not wanted.of_the_page:
+        sets = {rs.name: rs for rs in plot_replicate_sets_loaded(page.ctx)}
+        # Each group as a replicate set, so its wells are averaged and counted as they are on the plot of that name.
+        panel._groups = [BarGroup(name, members=[sets[g] for g in groups if g in sets],
+                                  solo_wells=[w for g in groups if g not in sets for w in wanted.groups[g]])
+                         for name, groups in wanted.figures.items()]
     labels = _channel_labels(page.ctx)
     channels = [c for c in (wanted.channel, wanted.channel_y) if c]
     if not panel._picks:                # its channel is the app's

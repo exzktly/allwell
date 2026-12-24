@@ -2054,11 +2054,11 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                                                            "axis.")] = None,
         variable: Annotated[str | None, Field(description="Response Curves only, which needs it: the numeric sample variable on "
                                                           "the x axis.")] = None,
-        groups: Annotated[list[Group], Field(description="The groups, each with its wells. Empty means the groups saved with the "
-                                                         "dataset.")] = [],
+        groups: Annotated[list[Group], Field(description="The groups, each with its wells. Empty means what the Batch Export page "
+                                                         "has: its saved export groups, else the dataset's groups.")] = [],
         figures: Annotated[list[FigureGroups], Field(description="Which groups are drawn together, to compare them on one "
-                                                                 "figure. Empty means a figure for each group, and one of them "
-                                                                 "all for Response Curves.")] = [],
+                                                                 "figure. Empty means the page's own, else a figure for each "
+                                                                 "group, and one of them all for Response Curves.")] = [],
         timepoints_h: Annotated[list[float], Field(description="Timepoints in hours. Empty means all. Not for Line Graphs, "
                                                                "Nanowells and side views.")] = [],
         replicate_unit: Annotated[ReplicateUnit | None, Field(description="What the spread is over. Leave out for what the "
@@ -2067,8 +2067,8 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
             description='Any other setting, for every one of kinds, by the names list_settings gives for "Batch Export: …", for '
                         'example {"property": "Total Intensity", "fmt": "pdf", "axes_frac_included": false}.')] = {},
         cells: Cells = None,
-        rules: Annotated[NanowellRules | None, Field(description="Nanowells only: conditions beyond the base rules, and whether to "
-                                                                 "lift those.")] = None,
+        rules: Annotated[NanowellRules | None, Field(description="Nanowells only: conditions beyond the Subset of the Nanowells page, "
+                                                                 "and whether to lift that (lift_base_rules).")] = None,
         deck: Annotated[bool, Field(description="Also a PowerPoint deck of each kind and channel, beside its files.")] = False,
         saved_plots: Annotated[bool, Field(description="Also put every figure in the dataset's Saved Plots, as a picture. "
                                                        "export_report then makes one PDF of them.")] = False,
@@ -2076,9 +2076,10 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         """Make many figures of the open dataset in one go, as All-Well's Batch Export does, each with its numbers in a CSV file.
 
         Use it when the person wants files of many figures; draw_plot shows one here. Each kind and channel gets a new folder
-        inside destination, and no file is ever written over. A bar chart or line graph has a panel of the share and one of
-        the number of ON cells under its means: when the channel has no ON cutoff those are blank, so leave them out
-        (axes_frac_included and axes_n_included false) or give a cutoff in cells. Nanowells draws the metrics in its setting
+        inside destination, and no file is ever written over. What you leave out is as the person's own Batch Export would have
+        it, saved view included, unlike draw_plot: say what settings_in_force and the saved_ fields name. A channel with no
+        saved ON cutoff is cut where All-Well starts, at 50, which nobody chose: tell them when on_cutoff_is_the_starting_one.
+        Nanowells draws the metrics in its setting
         nw_metrics and needs nw_cut_<metric>, the value above which a nanowell responds, for each: ask the person for it. At
         most 120 figures a request, 60 with deck or saved_plots, and it stops itself after two minutes. If all_made is false,
         tell the person what not_made names and why, and ask again for not_started_for_want_of_time. Tell them too what

@@ -33,13 +33,26 @@ from domain.tp_match import tp_close
 from review.core.lazy import lazy
 from review.core.timepoint_sync import plottable_timepoints
 from review.data.frame_load import phase_channel
+from review.domain.plot_members import plot_replicate_sets_loaded
+from review.domain.fold_change import fold_change_suffix_for
+from review.domain.gating_state import CUT_SYMBOL
 from review.domain.time_rescale import figure_timepoints_label, rescale_for, stated, why_not_a_filename_hour
 from util.state_dir import gui_temp_dir
 
-from ._batch_page import MODES, BatchPage, Wanted, _channel_labels, batch_page, need_every_cutoff_used, need_kind
+from ._batch_page import (
+    MODES,
+    BatchPage,
+    Wanted,
+    _channel_labels,
+    batch_page,
+    cut_where_the_page_does,
+    groups_of_the_page,
+    need_every_cutoff_used,
+    need_kind,
+)
 from ._cell_rules import for_this_request
-from ._cutoffs import with_given_cutoffs
-from ._draw_filters import in_force
+from ._cutoffs import own_cutoff, starting_cutoff, with_given_cutoffs
+from ._draw_filters import NONE_SAVED, in_force
 from ._draw_params import Offered, _check_groups, named_timepoints
 from ._draw_values import _means
 from .draw import _saved_gates, groups_of
@@ -69,8 +82,9 @@ def batch_export(ctx, params: BatchExport) -> dict:
     wanted = _wanted(ctx, params)
     # Of the kinds that count cells: the others say what they are of in their own words.
     channels = list(dict.fromkeys(c for w in wanted if not w.mode.no_cells for c in (w.channel, w.channel_y) if c))
-    with for_this_request(ctx, params.cells, channels):
-        cells = {c: in_force(ctx, with_given_cutoffs(ctx, _saved_gates(ctx)), c) for c in channels}
+    lifted = [c for c, value in (params.cells.on_cutoffs if params.cells else {}).items() if value is None]
+    with for_this_request(ctx, params.cells, channels), cut_where_the_page_does(ctx, lifted):
+        cells = {c: _counted(ctx, c, c in lifted) for c in channels}
         batch = _Batch(ctx, params, wanted, cells, started)
         if destination is None:
             with tempfile.TemporaryDirectory(prefix="allwell_batch_", dir=str(gui_temp_dir())) as scratch:
@@ -88,6 +102,19 @@ def batch_export(ctx, params: BatchExport) -> dict:
     if not runs and not left:
         raise Refused(f"No figure could be made, and nothing was written. {_first(not_made)}.")
     return jsonable(_answer(ctx, params, destination, wanted, cells, runs, not_made, left))
+
+
+def _counted(ctx, channel: str, lifted: bool) -> dict:
+    """The gates and cutoffs in force for *channel*. With none saved the page cuts it at the value All-Well starts it at."""
+    said = in_force(ctx, with_given_cutoffs(ctx, _saved_gates(ctx)), channel)
+    starts_at = starting_cutoff(ctx, channel)
+    # A start at 0 cuts nothing, and the page draws no share of it.
+    if lifted or not starts_at or ctx.state.cell_gating.use_scatter_thresh or own_cutoff(ctx, channel) is not None:
+        return said
+    none = (NONE_SAVED, f"This dataset has no ON cutoff saved for {channel}, so none was applied.", f"No ON cutoff was applied for {channel}.")
+    words = [w for w in said["in_words"] if w not in none]
+    return {**said, "on_cutoff": starts_at, "on_cutoff_is_the_starting_one": True, "in_words": [
+        *words, f"A cell is ON when its {channel} is {CUT_SYMBOL} {starts_at:g}, where All-Well starts: no ON cutoff is saved for {channel}."]}
 
 
 # ── the request ────────────────────────────────────────────────────────────
@@ -143,8 +170,13 @@ def _wanted(ctx, params: BatchExport) -> list[Wanted]:
     for group in params.groups:
         for well in group.wells:
             need(well, wells, f"well in group {group.name!r}")
-    groups = dict(groups_of(ctx, params.groups, "Bar Plots"))
     given = {f.name: list(f.groups) for f in params.figures}
+    of_the_page, groups = groups_of_the_page(ctx) if not params.groups and not given else ({}, {})
+    if not of_the_page:
+        groups = dict(groups_of(ctx, params.groups, "Bar Plots"))
+    own = {rs.name: list(rs.wells) for rs in plot_replicate_sets_loaded(ctx)}
+    # The dataset's own groups, named or not, are drawn as they are there: their colours, and their control.
+    new = bool(params.groups) and any(own.get(name) != wells for name, wells in groups.items())
     for name, on_it in given.items():
         if not name.strip() or not on_it:
             raise Refused(f"A figure needs a name and at least one group; {name!r} has {len(on_it)}.")
@@ -165,7 +197,7 @@ def _wanted(ctx, params: BatchExport) -> list[Wanted]:
     out, tables = [], {}
     for kind in params.kinds:
         two = MODES[kind].two_channels
-        figures = given or ({TOGETHER: list(groups)} if MODES[kind].together else {name: [name] for name in groups})
+        figures = given or of_the_page or ({TOGETHER: list(groups)} if MODES[kind].together else {name: [name] for name in groups})
         if kind == "Nanowells":
             channels_here = _nanowell_channels(params, channels)
         else:
@@ -174,7 +206,7 @@ def _wanted(ctx, params: BatchExport) -> list[Wanted]:
         for channel in [c for c in channels_here if params.channels or not two or c != params.channel_y]:
             out.append(Wanted(kind, figures, groups, list(timepoints), channel, params.channel_y if two else None,
                               params.replicate_unit, dict(params.settings), variable if MODES[kind].needs_variable else "",
-                              params.rules or NanowellRules(), tables))
+                              params.rules or NanowellRules(), new, bool(of_the_page), tables))
     if not out:
         raise Refused(f"There is no channel to draw against {params.channel_y}. Name channels.")
     return out
@@ -359,7 +391,7 @@ class _Batch:
         if page.plate is not None:
             rules = page.plate.rules_said()
             said.append("Nanowells used: " + " and ".join(
-                [text for kind in ("base", "dataset", "request") if (rule := rules[kind]) and rule.get("applied", True)
+                [text for kind in ("page", "request") if (rule := rules[kind]) and rule.get("applied", True)
                  for text in rule["conditions"]] + [text for rule in rules["saved"] for text in rule["conditions"]]))
         return " ".join(part if part.endswith(".") else f"{part}." for part in said)
 
@@ -387,7 +419,8 @@ def _made(page: BatchPage, folder: Path, figures: list[tuple[str, str, str]], *,
     others = [name for name in tables if name not in beside.values()]           # of more than one figure each
     called = {name: name if kept else title for _g, title, name in figures}
     out = {**_name(page.wanted), "property": _property(page), "value_is": _value_is(page), "figures_made": len(figures),
-           "settings_in_force": page.said(), "saved_view_settings_not_applied": page.taken_off}
+           "settings_in_force": page.said(), "saved_view_in_force": page.in_force,
+           "saved_view_not_in_a_batch": page.not_drawn, "saved_properties_in_force": page.style}
     if kept:
         out |= {"folder": str(folder), "files": _files(figures), "table_columns": _columns(folder / tables[0]) if tables else []}
         if others:
@@ -491,7 +524,22 @@ def _value_is(page: BatchPage) -> str:
     if kind == "Scatter Plot (aggregate)":
         said = [_means(ctx, "Scatter Plot", col)["value_is"] for col in page.columns()]
         return "one point per group and timepoint: " + (said[0] if len(set(said)) == 1 else f"x is {said[0]}. y is {said[1]}")
-    return _means(ctx, kind, page.columns()[0])["value_is"]
+    # The page's bars have the error band that lines have, SEM or SD, whatever the Bar tab's own choice.
+    said = _means(ctx, "Line Graphs" if kind == "Bar Plots" else kind, page.columns()[0])["value_is"]
+    if kind == "Response Curves":
+        return said + (f". The figure and its table both give them as {of}" if (of := fold_change_suffix_for(ctx, "response").strip()[1:-1]) else "")
+    return said + (f". The figure shows them as a fold change {of}, which the table has in columns of its own"
+                   if (of := _fold_change(page)) else "")
+
+
+def _fold_change(page: BatchPage) -> str:
+    """What the figures' values are divided by, or have taken off, or ``""``: the saved view's or the request's choice."""
+    if page.wanted.kind not in ("Bar Plots", "Line Graphs"):
+        return ""
+    fold = page.panel._fc_state()
+    against = [f"against {fold.control.display_name if not fold.per_member else 'a control for each group'}"] if fold.vs_control_on and (
+        fold.per_member or fold.control is not None) else []
+    return " and ".join([*against, *(["against the baseline timepoint"] if fold.vs_t0_on else [])])
 
 
 def _columns(table: Path) -> list[str]:
@@ -539,7 +587,9 @@ def _answer(ctx, params: BatchExport, destination: Path | None, wanted: list[Wan
         "not_started_for_want_of_time": left,
         "runs": runs,
         "groups": [{"name": name, "wells": wells} for name, wells in wanted[0].groups.items()],
-        "figures": [{"name": name, "groups": groups} for name, groups in wanted[0].figures.items()] if params.figures else None,
+        "figures": [{"name": name, "groups": groups} for name, groups in wanted[0].figures.items()]
+        if params.figures or wanted[0].of_the_page else None,
+        "figures_are": "the export groups saved on the Batch Export page" if wanted[0].of_the_page else None,
         "timepoints_h": timepoints if any(not w.mode.no_timepoints or w.kind == "Line Graphs" for w in wanted) else None,
         "time_correction": corrected and {**corrected, "words_for_a_person": figure_timepoints_label(timepoints, rescale),
                                           "figures_print": {w.kind: w.mode.prints for w in wanted},
@@ -549,7 +599,8 @@ def _answer(ctx, params: BatchExport, destination: Path | None, wanted: list[Wan
         "cells_counted": cells,
         "note": _note(params, wanted),
     }
-    for what in ("settings_in_force", "saved_view_settings_not_applied"):
+    for what in ("settings_in_force", "saved_view_in_force", "saved_view_not_in_a_batch",
+                 "saved_properties_in_force"):
         if (said := _once(runs, what)) is not None:
             out[what] = said
     plates = [run for run in runs if "nanowells" in run]

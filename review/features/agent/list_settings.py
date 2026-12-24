@@ -113,7 +113,7 @@ def _of_a_batch(ctx, params: ListSettings) -> dict:
     wanted = Wanted(kind, {name: [name] for name in sets}, sets, list(plottable_timepoints(ctx)), channel, other,
                     settings=dict(params.settings), variable=variables[0].id if variables else "")
     with batch_page(ctx, wanted) as page:
-        return {"kind": params.kind, "channel": channel or None, **page.settings.listed(params.group, page.before),
+        return {"kind": params.kind, "channel": channel or None, **page.settings.listed(params.group, page.defaults),
                 "settings_in_force": page.said()}
 
 

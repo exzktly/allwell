@@ -63,9 +63,13 @@ def test_response_curves_are_of_the_groups_together(gated, tmp_path):  # noqa: F
                 figures=[FigureGroups("low", ["zeta"]), FigureGroups("both", ["alpha", "zeta"])])
     assert list(one["runs"][0]["files"]) == ["low", "both"] and "timepoints_with_no_value" not in one["runs"][0]
     assert {r["series"] for r in _table(f"{one['runs'][0]['folder']}/response_low.csv")} == {"no Line"}
+    # The variable asked for, and not the first the page offers.
+    other = _make(ctx, tmp_path / "q", [CURVES], variable="Other dose", timepoints_h=[24.0])["runs"][0]
+    assert {float(r["x"]) for r in _table(f"{other['folder']}/response_All_groups.csv")} == {5.0}
     out = tmp_path / "no"
     assert "Response Curves needs variable" in _refused(ctx, out, [CURVES])
     assert "numeric variable 'Line'. Available: Dose, Other dose" in _refused(ctx, out, [CURVES], variable="Line")
+    assert "a plateau is a number" in _refused(ctx, out, [CURVES], variable="Dose", settings={"fit_model": "4pl", "fit_top": "abc"})
     assert "Only Response Curves uses variable" in _refused(ctx, out, [BAR], variable="Dose")
     assert "variable" in _refused(ctx, out, [CURVES], variable="Dose", settings={"x_var": "Other dose"})
     _assert_same(ctx, before)
@@ -83,6 +87,8 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
     before, doc, count = _live(ctx), _on_disk(folder), len(store.records)
     said = _make(ctx, tmp_path / "o", [BAR, LINE], timepoints_h=[], saved_plots=True, deck=True)
     assert said["figures_made"] == 8 and said["all_made"]
+    # The saved view's own control, which an older version saved without its kind.
+    assert {s["name"]: s["value"] for s in said["settings_in_force"]}["fc_control"] == "zeta"
     filed = [(pid, title) for run in said["runs"] for of in run["saved_plots"].values() for pid, title in of.items()]
     now = _on_disk(folder)
     new = now["saved_plots"][count:]
@@ -94,7 +100,7 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
         assert (record["saved_by"], record["panel_only"], record["params"], record["tab"]) == ("agent", True, {}, tab)
         assert (folder / "saved_plots" / record["png_filename"]).stat().st_size > 5000
     alpha = next(r for r in new if r["title"].startswith("alpha") and r["tab"] == LINE)
-    assert "Groups alpha (A02)" in alpha["summary"] and "zeta" not in alpha["summary"]
+    assert "Groups alpha (A02)" in alpha["summary"] and "zeta (" not in alpha["summary"]
     assert "A cell is ON when its mcherry is > 86." in alpha["summary"]
     # The deck: a title and one slide for each figure of the kind, beside its files.
     for run, name, figures in zip(said["runs"], ("batch_export_bar.pptx", "batch_export_line.pptx"), (6, 2), strict=True):
@@ -194,54 +200,84 @@ def _at_the_end(run) -> dict:
     return {r["well"]: (int(r["n_used"]), float(r["median"])) for r in _summary(run) if r["timepoint"] == "t_d" and r["metric"] == "n"}
 
 
-def test_nanowells_keep_the_base_rules_and_none_of_the_pages_choices(plate, tmp_path):
+def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(plate, tmp_path):
+    from review.features.batch_export.tab_view import _build_mode_panel
     from review.features.nanowell import subset_compute as ss
 
     ctx, folder = plate
     st = ctx.state.feature_slice("nanowell")
-    # A person's page: a window, a cut and a view of its own.
-    none_saved = st.subset
-    st.moving, st.view, st.thresholds = 3, "statistics", {"n": 7.0}
+    # A dataset whose page draws every nanowell, with a window, a cut and a way to draw them of its own.
+    assert st.subset == ss.Subset()
+    st.moving, st.view, st.thresholds, st.dist_style = 3, "statistics", {"n": 7.0}, "violin"
     _let_saves_run_out()
     held, before, files = dataclasses.asdict(st), _live(ctx), _files(folder)
 
-    said = _nanowells(ctx, tmp_path / "o")
-    (run,) = said["runs"]
+    every = _nanowells(ctx, tmp_path / "every", settings={})
+    (run,) = every["runs"]
     assert run["files"] == {"Drug": ["nanowell_Drug_n.png"], "Untreated": ["nanowell_Untreated_n.png"]}
-    assert run["channel"] is None and run["folder"] == str(tmp_path / "o" / "nanowell") and said["timepoints_h"] is None
-    assert _at_the_end(run) == _used(ctx) and {n for n, _m in _at_the_end(run).values()} == {20}
-    assert {r["moving_average"] for r in _summary(run)} == {""} and {r["responding_above"] for r in _summary(run)} == {"20.0"}
-    assert [(g["group"], g["kept"], g["nanowells"]) for g in said["nanowells"]["counted"]] == [("Drug", 60, 69), ("Untreated", 80, 92)]
-    assert said["nanowells"]["rules"]["base"]["applied"] and said["nanowells"]["rules"]["dataset"] is None
-    assert "Moving average over 3 timepoints" in said["nanowells"]["saved_page_settings_not_applied"]
+    assert run["channel"] is None and run["folder"] == str(tmp_path / "every" / "nanowell") and every["timepoints_h"] is None
+    lifted = NanowellRules(lift_base_rules=True)
+    assert _at_the_end(run) == _used(ctx, rules=lifted) and {n for n, _m in _at_the_end(run).values()} == {23}
+    assert {r["moving_average"] for r in _summary(run)} == {""} and {r["responding_above"] for r in _summary(run)} == {"7.0"}
+    assert [(g["group"], g["kept"], g["nanowells"]) for g in every["nanowells"]["counted"]] == [("Drug", 69, 69), ("Untreated", 92, 92)]
+    rules = every["nanowells"]["rules"]
+    assert (rules["page"]["applied"], rules["page"]["conditions"], rules["request"]) == (False, [], None)
+    assert not any("LIFTED" in r["note"] or "Kept only" in r["note"] for r in _summary(run))
+    assert every["nanowells"]["saved_page_settings_not_applied"] == ["Moving average over 3 timepoints"]
+    assert every["nanowells"]["drawn_as_the_page_is_set"]["style"] == "violin"
+    assert [(s["name"], s["value"], s["from"]) for s in every["settings_in_force"]] == [("nw_cut_n", "7", "the dataset")]
     assert dataclasses.asdict(st) == held
 
-    # An "any" list of the dataset's lets every nanowell in, and the base rules still leave out what they leave out.
-    st.subset = ss.Subset((ss.Condition("ring", "ge", 20), ss.Condition("n", "ge", 0, None, "every")), "any").validated()
-    every = _nanowells(ctx, tmp_path / "any")["runs"][0]
-    assert {n for n, _m in _at_the_end(every).values()} == {20} and _at_the_end(every) == _used(ctx)
-    # The dataset's own rule, beside the base rules.
+    # The page's Subset, as it is, and not beside the base rules: the same file as the page's own Run.
     st.subset = ss.Subset((ss.Condition("ring", "ge", 20),)).validated()
-    own = _nanowells(ctx, tmp_path / "own")
-    assert {n for n, _m in _at_the_end(own["runs"][0]).values()} == {2} and _at_the_end(own["runs"][0]) == _used(ctx)
-    assert own["nanowells"]["rules"]["dataset"]["conditions"] == ["Ring (steps from the centre) ≥20"]
-    st.subset = none_saved
-    # A request's rule, and the one way past the base rules.
-    rule = NanowellRules([NanowellCondition("ring", "le", 5)])
-    asked = _nanowells(ctx, tmp_path / "asked", rules=rule)["runs"][0]
-    assert _at_the_end(asked) == _used(ctx, rules=rule) and {n for n, _m in _at_the_end(asked).values()} == {4}
-    lifted = NanowellRules(lift_base_rules=True)
+    st.saved_subsets = {"edge": st.subset}
+    own = _nanowells(ctx, tmp_path / "own", settings={})
+    assert {n for n, _m in _at_the_end(own["runs"][0]).values()} == {3}
+    assert own["nanowells"]["rules"]["page"] == {
+        "applied": True, "conditions": ["Ring (steps from the centre) ≥20"], "match": "all", "name": "edge",
+        "is_the_base_rules": False, "lifted_by_the_request": False}
+    assert [(g["group"], g["kept"]) for g in own["nanowells"]["counted"]] == [("Drug", 9), ("Untreated", 12)]
+    for name, wells in (("Drug", DRUG), ("Untreated", CONTROL)):
+        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+    panel = _build_mode_panel(ctx, "nanowell", None)
+    panel._groups = panel._ctx.window._groups_from_rep_sets()
+    panel._cmd_binder.write("batch.out_dir", str(tmp_path / "page"))
+    panel._seed_thresholds()
+    panel.run_here = True
+    panel._run_batch()
+    assert panel.ended.outcome.committed
+    panel.deleteLater()
+    again = _nanowells(ctx, tmp_path / "again", settings={})["runs"][0]
+    for made in [f for of in again["files"].values() for f in of] + again["tables"]:
+        assert (tmp_path / "page" / made).read_bytes() == (tmp_path / "again" / "nanowell" / made).read_bytes(), made
+    # A request's rule beside the page's, and the page's Subset lifted.
+    rule = NanowellRules([NanowellCondition("ring", "le", 20)])
+    asked = _nanowells(ctx, tmp_path / "asked", rules=rule)
+    assert {n for n, _m in _at_the_end(asked["runs"][0]).values()} == {1}
+    assert [(g["group"], g["kept"]) for g in asked["nanowells"]["counted"]] == [("Drug", 3), ("Untreated", 4)]
+    assert all("Kept only if also: Ring (steps from the centre) ≤20 (the request's rule). In all, 7 of 161" in r["note"]
+               and "LIFTED" not in r["note"] for r in _summary(asked["runs"][0]))
     free = _nanowells(ctx, tmp_path / "free", rules=lifted)
-    assert _at_the_end(free["runs"][0]) == _used(ctx, rules=lifted) and {n for n, _m in _at_the_end(free["runs"][0]).values()} == {23}
-    assert not free["nanowells"]["rules"]["base"]["applied"]
+    assert _at_the_end(free["runs"][0]) == _at_the_end(run) and {n for n, _m in _at_the_end(free["runs"][0]).values()} == {23}
+    page = free["nanowells"]["rules"]["page"]
+    assert (page["applied"], page["lifted_by_the_request"]) == (False, True)
+    assert all("LIFTED" in r["note"] for r in _summary(free["runs"][0]))
+    # The Subset a dataset opens with is the base rules.
+    st.subset = ss.DEFAULT
+    base = _nanowells(ctx, tmp_path / "base")
+    assert _at_the_end(base["runs"][0]) == _used(ctx) and {n for n, _m in _at_the_end(base["runs"][0]).values()} == {20}
+    assert base["nanowells"]["rules"]["page"]["is_the_base_rules"]
     # A rule nothing passes: said for every figure and metric.
     none = _nanowells(ctx, tmp_path / "none", rules=NanowellRules([NanowellCondition("ring", "ge", 22)]),
                       settings={**CUT, "nw_metrics": ["n", "c"], "nw_cut_c": "1"})
     assert none["runs"][0]["groups_with_no_value"] == {f"{g}, {m}": [g] for g in ("Drug", "Untreated") for m in ("n", "c")}
     _let_saves_run_out()
+    st.subset, st.saved_subsets = ss.Subset(), {}
     assert dataclasses.asdict(st) == held
-    _assert_same(ctx, before)
-    assert _files(folder) == files
+    now = _live(ctx)
+    assert {k for k in before if before[k] != now[k]} <= {"selections", "selected wells", "view.selections", "view.nanowell", "view.subsets"}
+    assert {k: v for k, v in _files(folder).items() if k.name != "persistence.json"} == {
+        k: v for k, v in files.items() if k.name != "persistence.json"}
 
 
 def test_nanowell_metrics_views_and_refusals(plate, tmp_path):
@@ -284,6 +320,7 @@ def test_nanowell_metrics_views_and_refusals(plate, tmp_path):
 
 def test_side_views_are_counted_and_a_flat_field_is_said(viewer_app, tmp_path, monkeypatch):
     from review.data.image_repository import ImageRepository
+    from review.features.agent import batch_export as asked
     from review.features.batch_export.side_views_panel import SideViewsBatchExportPanel
 
     ds = build_tracked_dataset(tmp_path / "ds", wells=("A01", "A02"), fovs=("001",), gap_fov=None, copies={}, n_timepoints=3,
@@ -302,6 +339,15 @@ def test_side_views_are_counted_and_a_flat_field_is_said(viewer_app, tmp_path, m
     # The first field drawn is 0 h of A02: background 100 to 140, its cell 1000 to 1040, the most of each over the planes.
     assert {(r["lut_lo"], r["lut_hi"]) for r in rows} == {("140.0", "1040.0")} and "fields_of_one_plane_not_drawn" not in run
     whole = SideViewsBatchExportPanel._figure_of
+    # Each run draws its own channel; the figures are counted by field before the first is drawn.
+    drawn = []
+    monkeypatch.setattr(SideViewsBatchExportPanel, "_figure_of", lambda self, *a: (drawn.append(a[-1]), whole(self, *a))[1])
+    both = _make_to_none(ctx, kinds=[SIDES], destination=str(tmp_path / "both"), groups=groups)
+    assert [r["channel"] for r in both["runs"]] == list(dict.fromkeys(drawn)) and len(drawn) == 12 and "dapi" in drawn
+    monkeypatch.setattr(asked, "MAX_FIGURES", 5)
+    with pytest.raises(Refused, match="This is 6 figures"):
+        _make_to_none(ctx, kinds=[SIDES], destination=str(tmp_path / "n"), groups=groups, channels=["gfp"])
+    monkeypatch.setattr(asked, "MAX_FIGURES", 120)
 
     def flat_at_half_an_hour(self, cache, well, fov, tp, *rest):
         with monkeypatch.context() as patch:

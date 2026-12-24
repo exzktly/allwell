@@ -5709,10 +5709,17 @@ the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests
 `_modes.MODES`' names) on each of its `channels` is one run into a folder of its own under `destination`, named for the two
 (`bar_gfp`, `scatter_agg_mcherry_vs_gfp`), because the page names a file for its group alone.
 
-- **The page is built for the run and deleted after it.** `batch_page` holds the view (`held_view`), makes it neutral and puts
-  the request's groups in it, builds the mode's panel with `tab_view._build_mode_panel` and writes the request's fields and
-  settings through the panel's own binder. A group is one replicate set, and `figures` says which share an export group; empty
-  is one each, or all of them on one figure for Response Curves. The page's saved export groups are neither used nor changed.
+- **The page is built for the run and deleted after it.** `batch_page` holds the view (`held_view`), builds the mode's panel with
+  `tab_view._build_mode_panel` and writes the request's fields and settings through the panel's own binder. A group is one
+  replicate set, and `figures` says which share an export group.
+- **What a request leaves out is as the page has it**, unlike `draw_plot`, which draws without the saved view. The saved view (what waits for
+  its tab to be opened included) and the plot's Properties stay on, a channel with no saved ON cutoff is cut at the one All-Well starts it at, and with neither
+  groups nor figures the page's saved export groups are drawn (`groups_of_the_page`), else a figure for each group of the
+  dataset, or one of them all for Response Curves. Groups that are the dataset's own keep their colours and control; others take
+  their place while the figures are made, with *Group by* off. The page's saved export groups are put back as they were. For the
+  answer the panel is built once more per kind without the saved view (`_without_a_saved_view`): what differs is
+  `settings_in_force`, `saved_properties_in_force` and `saved_view_in_force`, and `saved_view_not_in_a_batch` names what Batch
+  Export does not follow a plot in (`_DRAWN_IN`, held to the pictures by a test). `on_cutoffs` with a null takes a cutoff off, which the page cannot.
 - **The seams in the page.** `run_here` makes a run end before `_run_batch` returns and leaves `ended` (`_run.EndedRun`:
   the outcome, its notes and each figure's file). `plan_only` makes every check of a run and starts none. `take_captures` is
   handed what the run would file in Saved Plots. `describe` says what stands beside a figure in the deck and in Saved Plots:
@@ -5728,17 +5735,18 @@ the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests
 - **The answer is read from the folder.** Files are listed by figure. `not_made` has the page's reason for each figure it
   skipped, `groups_with_no_value` and `timepoints_with_no_value` what a figure that was made does not show, from its table, and
   `all_made` is false when a figure is missing. What every run says alike is said once.
-- **Nanowells** (`features/nanowell/_agent_batch.py`): the page's state holds a new page's for the length of the run, with the
-  base rules as its subset. The dataset's own subset and the request's `rules` are applied to the metrics table before the run
-  sees it, each judged on its own, so an "any" list cannot let in what the base rules leave out. A metric a view would draw
+- **Nanowells** (`features/nanowell/_agent_batch.py`): the page's state holds the tables of the request's wells
+  for the length of the run, and is otherwise the dataset's: its Subset, cuts and way to draw. The base rules are in force where
+  they are that Subset, as on a dataset with no saved page, and not where the page draws every nanowell. The request's `rules`
+  are applied to the metrics table before the run sees it, so they only leave more out; `lift_base_rules` lifts the Subset. A metric a view would draw
   another one in place of is refused.
 - **Saved Plots** gets each figure as its picture (`panel_only`), marked as an agent's: the gallery's *Restore* draws the
   plotting page's figure, whose layout is another. One run's records are written together or not at all
   (`save_plot.file_figures`). With `saved_plots` and no `destination` the run is made in a temporary folder. A deck is made beside
   the files of its run. A PDF of many figures is Saved Plots followed by `export_report`.
 
-`tests/test_agent_batch_export_app.py` and `test_agent_batch_export_modes_app.py` (slow lane) hold the tables against
-`draw_plot`, `draw_nanowells` and the page's own export, and every control of each mode against `list_settings`.
+`tests/test_agent_batch_export_app.py` and `test_agent_batch_export_modes_app.py` (slow lane) hold the pictures and tables against
+the page's own export byte for byte, the tables against `draw_plot` and `draw_nanowells`, and every control of each mode against `list_settings`.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 

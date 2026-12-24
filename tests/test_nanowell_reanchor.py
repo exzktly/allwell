@@ -22,6 +22,7 @@ from pipeline import nanowell_task as nt
 from tests._nanowell_run_fixture import PX, build_well, threshold_segmenter
 from tests._nanowell_synth import _screen_rotation
 from util.acquisition_record import write_record_file
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 WELLS = {"A01": (0.0, 0.0), "A02": (9000.0, 0.0), "B01": (0.0, 9000.0), "B02": (9000.0, 9000.0)}
 CENTRE = np.array([4500.0, 4500.0])

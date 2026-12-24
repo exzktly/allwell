@@ -26,6 +26,7 @@ from pipeline import nanowell_run as nr
 from tests._nanowell_run_fixture import build_well, threshold_segmenter
 from tests.test_nanowell_reanchor import TILE, _write_plate
 from util.nanowell_anchors import anchors_path, set_anchor
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 #: Off the square by this much, as a click is: the run snaps it to the site.
 CLICK_ERROR_UM = (8.0, -6.0)

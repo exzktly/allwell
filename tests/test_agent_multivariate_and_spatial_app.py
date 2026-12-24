@@ -70,15 +70,17 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     mv.mv_set_mode(ctx, "dimred")
     mv.mv_set_standardize(ctx, False)
     mv.mv_set_color_by(ctx, "well")
-    ctx.window._notebook.setCurrentByName("Bar Plots")
     ctx.window._notebook.setCurrentByName("Plotting")
+    # draw_plot moves the Plotting page to the plot it drew, which is not what is asked here.
+    bars = DrawPlot(kind="Bar Plots", channel="gfp", groups=GROUPS, timepoints_h=[AT])
+    ask("draw_plot", bars)
     front = current_centre_tab(ctx)
     assert front not in ("Multivariate", "Spatial")
     figure = ctx.widgets.get("_mv_fig")
     figure.set_size_inches(4.0, 3.0, forward=False)             # a small window
     _let_saves_run_out()
     before, pages, files = _live(ctx), _pages(ctx), _files(data)
-    plot = ask("draw_plot", DrawPlot(kind="Bar Plots", channel="gfp", groups=GROUPS, timepoints_h=[AT]))["drawn"]
+    plot = ask("draw_plot", bars)["drawn"]
     assert current_centre_tab(ctx) == front
 
     answer = ask("draw_multivariate", DrawMultivariate(features=SHAPE, groups=GROUPS, view="Dimension reduction", timepoint_h=AT))
@@ -101,7 +103,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     _let_saves_run_out()
     _assert_same(ctx, before)
     assert _pages(ctx) == pages and _files(data) == files
-    assert ask("draw_plot", DrawPlot(kind="Bar Plots", channel="gfp", groups=GROUPS, timepoints_h=[AT]))["drawn"] == plot
+    assert ask("draw_plot", bars)["drawn"] == plot
     assert current_centre_tab(ctx) == front
     # The controls of the pages show the person's choices again.
     assert ctx.widgets.get("_mv_binder").store.read("multivariate.color_by") == "well"

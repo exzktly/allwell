@@ -188,23 +188,35 @@ def _plots(worker, folder: Path) -> dict[str, tuple]:
 
     ctx = _open(worker, folder)
     kinds = ctx.features.sub_leaves("Plotting")
-    asked, pages = {}, {}
-    with seen_at(draw, "_picture", lambda _png, ctx, params: on(draw._card(ctx, params.kind).figure)) as figures:
-        for kind in kinds:
-            asked[kind] = worker.ask("agent.draw_plot", DrawPlot(kind=kind))["drawn"], figures.pop()
+    pages = {}
+
+    def ask(kind):
+        with seen_at(draw, "_picture", lambda _png, ctx, params: on(draw._card(ctx, params.kind).figure)) as figures:
+            try:
+                return worker.ask("agent.draw_plot", DrawPlot(kind=kind))["drawn"], figures.pop()
+            except Refused as why:              # a page with nothing on it: see _hold
+                return str(why), None
+
+    asked = {kind: ask(kind) for kind in kinds}
     for kind in kinds:
         _go_to(ctx, kind)
         pages[kind] = jsonable(READERS[kind](ctx).values), on(draw._card(ctx, kind).figure)
     # Again, with every page visited: nothing of a page or of a request before it is in the answer.
     for kind in reversed(kinds):
-        assert worker.ask("agent.draw_plot", DrawPlot(kind=kind))["drawn"] == asked[kind][0], kind
+        assert ask(kind)[0] == asked[kind][0], kind
     return {kind: (asked[kind], pages[kind]) for kind in kinds}
 
 
 def _hold(found: dict[str, tuple]) -> None:
-    apart = {kind: said for kind, ((drawn, mine), (values, theirs)) in found.items()
-             if (said := ("" if drawn["values"] == values else "other values. ") + differ(mine, theirs))}
-    assert apart == {}, apart
+    apart = {}
+    for kind, ((drawn, mine), (values, theirs)) in found.items():
+        if mine is None:            # refused, for a page that shows a sentence and no value: the refusal has the sentence
+            said = [mark[1] for mark in theirs[0][-1] if mark[0] == "text"]
+            whole = not any(row.get("value") for row in values) and any(len(s) > 20 and s[:40] in drawn for s in said)
+            apart[kind] = "" if whole else f"{drawn!r}, not {said!r}"
+        else:
+            apart[kind] = ("" if drawn["values"] == values else "other values. ") + differ(mine, theirs)
+    assert not any(apart.values()), apart
 
 
 @pytest.fixture
@@ -232,7 +244,8 @@ def test_every_plot_and_every_test_is_the_pages(worker, tmp_path):
     _hold(fresh)
     untouched = _tests(worker, ctx)
     # The settings saved in the one are on its figures: none of them is the other's.
-    assert [kind for kind in saved if saved[kind][0][1] == fresh[kind][0][1]] == []
+    assert [kind for kind in saved if saved[kind][0][1] in (None, fresh[kind][0][1])] == []
+    assert [kind for kind in fresh if fresh[kind][0][1] is None] == ["Heat Map"]         # its page opens on an empty layout
     assert saved["Bar Plots"][0][0]["timepoints_h"] == [24.0, 48.0] and fresh["Bar Plots"][0][0]["timepoints_h"] == [0.0, 24.0, 48.0]
     assert (saved["Bar Plots"][0][0]["channel"], fresh["Bar Plots"][0][0]["channel"]) == ("mcherry", "gfp")
     assert [test for test in tested if tested[test] == untouched[test]] == []

@@ -1241,6 +1241,10 @@ def count_cutoff_for_metric(ctx, metric_key: str, channel: str | None = None) ->
     return _get_count_cutoff(ctx, count_bank_for_metric(metric_key), channel)
 
 
+def _names_a_ratio(val_col) -> bool:
+    return isinstance(val_col, str) and is_ratio_key(val_col)
+
+
 def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> float:
     """The ON cutoff *val_col* is measured against — the one resolver.
 
@@ -1260,11 +1264,9 @@ def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> fl
     holding a per-axis channel (the scatter-aggregate tab) passes it and the ones
     following the app's active channel need not.
 
-    Ratio keys carry no channel token and no cutoff of their own. The three plot
-    paths that offer ratios disagree about what a ratio's cutoff should be, so
-    each of those handles ratios in front of this resolver rather than folding
-    the disagreement in here; a ratio key reaching this function falls back to
-    the active channel's ThreshFracOn, which is what it resolved to before.
+    A ratio's key names itself: its cutoff is the one Cell Gating keeps for the
+    ratio, or the starting value with none saved, whichever channel is active.
+    The aggregate scatter alone handles a ratio in front of this resolver.
     """
     from review.domain.metric_registry import (
         CUTOFF_COUNT, CUTOFF_NONE, cutoff_kind_for_column,
@@ -1275,7 +1277,7 @@ def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> fl
     if channel is None:
         from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
-        channel = parts[0] if parts else ctx.state.channel.active_channel
+        channel = val_col if _names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
     if kind == CUTOFF_COUNT:
         from review.domain.metric_registry import count_metric_of_column
         return count_cutoff_for_metric(ctx, count_metric_of_column(val_col), channel)
@@ -1304,7 +1306,7 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
     if channel is None:
         from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
-        channel = parts[0] if parts else ctx.state.channel.active_channel
+        channel = val_col if _names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
     # Read defensively, as ``get_thresh_count_on`` is: unit tests stand the state up as a bare namespace.
     stored = getattr(getattr(ctx.state, "cell_gating", None), "thresh_frac_on", None)
     if stored is None or _gating_row_key(ctx, channel) in stored:

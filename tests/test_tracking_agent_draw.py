@@ -397,6 +397,16 @@ def test_long_curves_and_lists_are_cut_and_the_answer_says_by_how_much():
     assert av.cut([1], "wells", 3) == {"wells": [1]}
 
 
+def test_a_view_that_needs_more_height_than_the_card_gets_it(ctx):
+    import io
+
+    from PIL import Image
+
+    heights = [Image.open(io.BytesIO(base64.b64decode(answer(ctx, "draw_tracks", view=view, groups=GROUPS)["png"]))).size[1]
+               for view in ("traces", "motility")]
+    assert heights[0] < 700 and heights[1] > 900, "Motility's paths are a second row of panels, not squeezed into one card"
+
+
 def test_what_makes_the_figure_less_than_it_looks_is_said(ctx, monkeypatch):
     from dataclasses import replace
 

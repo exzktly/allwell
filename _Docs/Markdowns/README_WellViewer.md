@@ -13852,8 +13852,17 @@ or single nanowells by their addresses. It can set what those views' controls se
 timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written on"*. What you do not name is as you saved it on the Nanowells
 page, the Subset too. A dataset you have saved no Subset for starts with the page's own, which leaves out nanowells beyond ring 21 and those that
 started with 5 cells or fewer. Every answer says how many nanowells were used. The Trajectories,
-Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
+Position and Identity views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
+
+**Lost or misplaced central squares.** Nanowells are numbered from the square one in the middle of the array. When All-Well could not find it, or took
+another nanowell for it, the counts of a nanowell over time are missing or belong to its neighbor. Ask *"which timepoints of this plate have
+no nanowell addresses, or doubtful ones? Find the square in each and fix them."* Claude lists them as the QC view does, looks at the plain stitched
+image from the middle outwards, marks the square where it sees one, and tells you where it does not. It is not shown what All-Well had taken for the
+square until it has chosen. No image is changed, and a mark can be taken back. Then it asks to run those wells again with the
+same settings: you approve a form that names every well whose results are replaced. A mark you set yourself stays unless you ask for it to be
+replaced. Claude can mistake a nanowell too, most easily in a blurred image or where dirt surrounds a round one, so look at the marks
+on the Array view when a result depends on them. We have tried this on painted test plates only, not on real ones.
 
 **smFISH spots.** *"Show the spots in B02 at a threshold of 20"* gives the smFISH page's picture of a field, how many spots each of its cells has,
 and the threshold that was used and where it came from. On a single plane a count is the number of pixels above the threshold, not of separate
@@ -13986,7 +13995,9 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 - Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
 - Turn the 3-D view in its window, or make a movie of it turning.
 - Edit tracks by hand, or delete loose images after zipping them.
-- Use the QC Triage, Sample Map, Review CSV and Pipeline Info pages.
+- Decide anything on the QC Triage page: it can read you the list, but accepting a problem or leaving out a field is yours.
+- Use the Sample Map, Review CSV and Pipeline Info pages.
+- Mark a nanowell array's square that is not visible, or mend an array that was turned the wrong way.
 - Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see
   a window that is open on another computer.

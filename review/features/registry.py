@@ -1357,6 +1357,11 @@ def _features() -> list[FeatureDescriptor]:
                       "agent.test_nanowells": lambda: _import_attr("review.features.nanowell._agent_stats", "nanowell_test"),
                       "agent.nanowell_image": lambda: _import_attr("review.features.nanowell._agent_crop", "nanowell_image"),
                       "agent.nanowell_view": lambda: _import_attr("review.features.nanowell._agent_view", "nanowell_view"),
+                      "agent.nanowell_problems": lambda: _import_attr("review.features.nanowell._agent_problems", "nanowell_problems"),
+                      "agent.nanowell_anchor_view": lambda: _import_attr("review.features.nanowell._agent_anchor_view",
+                                                                         "nanowell_anchor_view"),
+                      "agent.set_nanowell_anchor": lambda: _import_attr("review.features.nanowell._agent_anchor_set",
+                                                                        "set_nanowell_anchor"),
                       "agent.save_nanowell_settings": lambda: _import_attr("review.features.nanowell._agent_save",
                                                                            "save_nanowell_settings"),
                       "agent.nanowell_batch": lambda: _import_attr("review.features.nanowell._agent_batch", "nanowell_batch"),
@@ -1769,7 +1774,9 @@ def _features() -> list[FeatureDescriptor]:
         # Inset by its frame, as Ratios and Pipeline Info inset their own bodies: its count and its buttons started
         # at the page's edge (UX review U20).
         FeatureDescriptor(name="QC Triage", parent="Home",
-                          build=_build_triage, subtab_inset=True),
+                          build=_build_triage, subtab_inset=True,
+                          services={"agent.qc_triage": lambda: _import_attr("review.features.home.triage._agent_triage",
+                                                                            "qc_triage")}),
     ]
 
 

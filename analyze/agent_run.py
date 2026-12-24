@@ -40,6 +40,7 @@ from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 from analyze import tracking_hook
 from analyze.agent_form import FOLDERS, role_name, settings_of
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
+from analyze.agent_anchor_rerun import anchors_told, settle_rerun
 from analyze.agent_run_settings import GRID, SAID, Dataset, Settled, by_origin, defaults_of, settle
 from analyze.nanowell_hook import nanowell_modules
 from analyze.run_spec import _earlier_run_still_alive
@@ -95,6 +96,8 @@ class _Worked:
     #: Wells whose missing images are measured and added to the results that are there.
     added_to: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    #: The anchors a run for anchors is made for, of the wells it runs; ``None`` for any other run.
+    anchors: list[dict] | None = None
 
     @property
     def waiting(self) -> bool:
@@ -125,6 +128,7 @@ class _Worked:
                 "settings": {**spec.to_json()["opts"], "cleanup_remote": spec.cleanup_remote,
                              "dry_run_cleanup": spec.dry_run_cleanup},
                 "kept": self.kept, "replaced": self.replaced, "added_to": self.added_to,
+                **({} if self.anchors is None else {"anchors": self.anchors}),
                 # The files of a dataset still being made are for the job that makes it to answer for: it has its own plan.
                 "files": {"after": self.after_job} if self.after_job else plans.identities(self.files)}
 
@@ -341,10 +345,23 @@ def _names_as_said(said: RunSettings) -> dict | None:
 
 # ── working a request out ───────────────────────────────────────────────────
 
+def _names_recorded(folder: Path) -> dict | None:
+    """How the last run of the dataset in *folder* read its file names."""
+    try:
+        said = (_info(resolve_input_output(folder)[1]) or {}).get("execution_options") or {}
+    except ValueError:
+        return None                                      # _read_dataset says what is wrong with the folder
+    schema, separator = said.get("filename_schema"), said.get("filename_sep")
+    return {"schema": schema, "separator": separator} if schema and separator else None
+
+
 def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _Worked:
     if (request.path is None) == (request.after_job is None):
         raise Refused("Give either path, the folder of the dataset, or after_job, the job that is making it.")
     schema = _names_as_said(request.settings)
+    if request.rerun_for_anchors and (request.after_job is not None or request.replace):
+        raise Refused("rerun_for_anchors is for a dataset that has been analysed, given by path, and replaces the results of the "
+                      "wells it names by itself. It goes with neither after_job nor replace.")
     link = links.follow(request.after_job) if request.after_job is not None else None
     if link:
         if schema is not None:
@@ -357,11 +374,17 @@ def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _W
     if link and link.waiting:
         input_dir, output_dir, data = folder / "in", folder / "out", _promised(link.makes)
     else:
-        input_dir, output_dir, data = _read_dataset(folder, schema)
+        input_dir, output_dir, data = _read_dataset(folder, _names_recorded(folder) if request.rerun_for_anchors else schema)
     host, where = _where(request.run_on)
-    settled = settle(request.settings, data, str(folder), remote=host.name if host else None, replace=request.replace)
+    if request.rerun_for_anchors:
+        settled = settle_rerun(
+            request.settings, _info(output_dir), data, str(folder), input_dir, output_dir, remote=host.name if host else None,
+            command=lambda opts: build_pipeline_args(_pipeline_script(), input_dir, output_dir, {**opts, "raw": input_dir}))
+    else:
+        settled = settle(request.settings, data, str(folder), remote=host.name if host else None, replace=request.replace)
+    anchors = anchors_told(input_dir, settled.opts["only_wells"]) if request.rerun_for_anchors else None
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
-                     link=link, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
+                     link=link, anchors=anchors, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
     if only_settings:
         return worked
     unfinished = "" if worked.waiting else unfinished_dataset_note(input_dir)
@@ -586,6 +609,7 @@ def _answer(worked: _Worked) -> dict:
             "runs_wells": worked.to_run, "keeps_wells": worked.kept, "replaces_wells": worked.replaced,
             "adds_to_wells": worked.added_to,
             "timepoints": "all", "free_bytes_here": _free(worked.output)},
+        "rerun_for_anchors": worked.anchors,
         "warnings": worked.warnings,
     }
 
@@ -619,6 +643,8 @@ def _what_changed(was: dict, now: dict) -> str:
                       ("added_to", "the wells whose results it would add to")):
         if was[key] != now[key]:
             said.append(f"{what} were {', '.join(was[key]) or 'none'} and are {', '.join(now[key]) or 'none'}")
+    if was.get("anchors") != now.get("anchors"):
+        said.append("an anchor was set, moved or cleared since")
     return f"What would be run is not what was planned: {'; '.join(said)}."
 
 
@@ -681,12 +707,14 @@ def start(request: StartRun, job_id: str | None = None) -> dict:
     begun = jobs.start(
         "run", dataclasses.asdict(request), writes=worked.output, reads=[worked.input],
         lane=REMOTE if worked.host else LOCAL, after=[worked.after_job] if worked.link else [], makes=_promise(worked),
-        # A sample's settings fit that sample alone, and a recipe is for other files.
-        app_job=None if request.settings.sample_settings else app_jobs.of_run(worked.spec), job_id=job_id,
+        # A sample's settings fit that sample alone, as a run for anchors does its dataset, and a recipe is for other files.
+        app_job=None if request.settings.sample_settings or request.rerun_for_anchors else app_jobs.of_run(worked.spec), job_id=job_id,
         title=f"Analyse {n} well{'' if n == 1 else 's'} of {worked.folder.name}{where}",
         if_it_stops="Wells already measured are whole and are kept. Look at the result and at run_errors for what is missing, "
-                    "then call plan_run with the same settings: it keeps the finished wells and runs the rest. plan_resume gives "
-                    "those settings if you do not have them." + goes_on)
+                    + ("then call plan_run with rerun_for_anchors again: it runs the wells whose anchors no run has used yet."
+                       if request.rerun_for_anchors else
+                       "then call plan_run with the same settings: it keeps the finished wells and runs the rest. plan_resume gives "
+                       "those settings if you do not have them.") + goes_on)
     # They may be more than the person was shown: a conversion that has ended since has images to say something about.
     return {**begun, "warnings": worked.warnings}
 
@@ -799,10 +827,14 @@ def _came_short(event: str, what) -> str | None:
     return f"{what[0]} failed" if event == "well_stage" and what[1] == "error" else None
 
 
+def _info(output: Path) -> dict | None:
+    """What the last run in *output* wrote about itself."""
+    return jobs.read(output / "pipeline_info.json")
+
+
 def _recorded(output: Path) -> dict | None:
     """The pipeline's own record of how complete its last run in *output* was."""
-    info = jobs.read(output / "pipeline_info.json") or {}
-    return info.get("run_check")
+    return (_info(output) or {}).get("run_check")
 
 
 def _measured(worked: _Worked, before: dict | None) -> dict:

@@ -2820,7 +2820,7 @@ review/
 │   │   │                                 (`z_view.pipeline_info_z_rows(z block, acquisition record, grid blocks, wells with results)`: Z planes,
 │   │   │                                 Measured on (`zstack_record.measured_on_words`, the one line Home's receipt shows too), Z step (the run's own record only), Nanowells located on only when a grid block
 │   │   │                                 records the phase best-focus rule, and a Volume segmentation row per recorded fallback (`zstack_volume.fallback_sentence`); a value nobody recorded reads `not recorded`)
-│   │   └── triage/       collect.py, controller.py, tab_view.py ← QC triage:
+│   │   └── triage/       collect.py, controller.py, tab_view.py, _agent_triage.py ← QC triage:
 │   │                                 every problem the plate's records report,
 │   │                                 one row each, with the action each admits
 │   │                                 [removable]
@@ -2846,8 +2846,9 @@ review/
 │   │                 rare_validate_compute.py, rare_export_compute.py,
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
 │   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py, _agent_page.py,
-│   │                 _agent_look.py, _agent_view.py, _agent_stats.py, _agent_settings.py, _agent_save.py ← an AI agent's
-│   │                 nanowell figures, tests and pictures, and the page's settings for each
+│   │                 _agent_look.py, _agent_view.py, _agent_stats.py, _agent_settings.py, _agent_save.py,
+│   │                 _agent_problems.py, _agent_anchor_view.py, _agent_anchor_set.py ← an AI agent's nanowell figures,
+│   │                 tests and pictures, the page's settings for each, and finding and marking an array's central square
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
 │   │                 Rare responders test that runs it; z_bar_compute.py and
@@ -5202,6 +5203,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   load would undo the addition and so rewrite its image archives. So is a folder that a Datasets tool did not finish
   (`agent/unfinished.py`, the tools' own markers). The `.aw_parquet` cache is still added. `save_groups`, `save_ratios`,
   `save_plot`, `remove_saved_plot` and `save_nanowell_settings` pass it for one file each (*What an agent saves*, below);
+  `set_nanowell_anchor` writes `in/nanowell_anchors.json` by the page's own function (*Finding an array's central square*);
   `save_cell_rules` passes it for two. `save_spot_counts` passes it for the tables of its wells and `pipeline_info.json`.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
@@ -5559,8 +5561,8 @@ spelling and the root against its `out/` are one dataset; where one of them is n
   `ALLWELL_OPEN_DATASETS_DIR`, which its jobs inherit.
 
 **What follows from it.** `open_dataset` and `describe_dataset` answer `open_in_a_window`: whether, and a sentence saying what
-that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_ratios`, `save_spot_counts`, `save_cell_list`, `save_plot`, `remove_saved_plot` and
-`save_nanowell_settings` are refused, right before the
+that means or what could not be seen. `save_groups`, `save_cell_rules`, `save_ratios`, `save_spot_counts`, `save_cell_list`, `save_plot`, `remove_saved_plot`,
+`save_nanowell_settings` and `set_nanowell_anchor` are refused, right before the
 write; `save_plot` also before it redraws the figure, which takes seconds. `plan_run`, `start_run`, `plan_conversion`,
 `start_conversion` and the plans of *Work on datasets* add a warning, which the approval shows as a note, and go on, as the
 app lets a person run on the dataset they have open. A repair is the exception: it is planned with the warning and refused
@@ -5857,6 +5859,29 @@ The Subset, the rim focus filter and what the page remembers of a click are not 
 quality filters the dataset has saved, which `save_cell_rules` changes, and `rim_focus` and `rim_pct` replace the nanowell focus filter
 for one request. `save_nanowell_settings` refuses those two and names the quality filters that hold them. The two saves write different
 blocks of `persistence.json` and each puts back only its own.
+
+**Finding an array's central square (rulings R26 and R27).** Addresses count from the square, and a run that misses it, or takes another
+nanowell for it, cannot mend that itself. Four services and one argument take an agent through what a person does with the QC view, *Resolve*
+and *Re-run anchored wells…*:
+
+- `agent.nanowell_problems` (`_agent_problems.py`) is the QC view's matrix (`qc_compute.plate_qc`) with the sentences of its guide
+  (`resolve_compute.guide_for`). `sources_disagreed` lists besides the addressed timepoints whose evidence conflicted: a mistaken square
+  makes its timepoint the well's *reference*, which the view counts as good. `agent.qc_triage` (`home/triage/_agent_triage.py`) is
+  the QC Triage page's rows with their decisions; it records none.
+- `agent.nanowell_anchor_view` (`_agent_anchor_view.py`) draws the Array view's image layer and nothing else, first the middle of the
+  stitched image, by the image's own extent. **It withholds the run's choice**, in the picture and in words, because that choice may be what
+  is wrong: no ring, no address, no zoom on it. The names it can write (`n1`, `n2`, …) go to every place of the lattice near
+  a detected nanowell, also where none was detected, and are counted in rows from the top left. The shape looked for is `FIDUCIAL_SHAPE`.
+  A tile that cannot be read is a refusal, since drawn it would be a black place.
+- `agent.set_nanowell_anchor` (`_agent_anchor_set.py`) calls `controller.set_anchor_at` or `clear_anchor` under
+  `anchor_unavailable_reason`, on an `AskedPage`. Only its answer compares: with what the run took, and with the well's other
+  timepoints that saw a square, by the stage. A disagreement is reported and changes nothing. A choice over three nanowells from the
+  middle is called unusual. An agent's anchor carries `made_by: "agent"`; one without the mark is a person's and is replaced or cleared only
+  with `replace_the_persons`. A person's click over an agent's anchor makes it theirs, and the dataset tools carry the mark.
+- `rerun_for_anchors` of `plan_run` and `start_run` (`analyze/agent_anchor_rerun.py`) is described under *Settings* of an agent's run.
+
+`tests/test_agent_anchors.py` holds these over one painted plate the real pipeline ran, and `tests/test_agent_anchor_workflow.py` a whole
+session, from CZI files to counts by address that equal the painted ones.
 
 `tests/test_agent_nanowell_settings.py` and `test_agent_nanowell_view.py` build a real page, set its own controls and hold each answer against
 what that page draws or tests; `test_agent_nanowell_page_saves.py` opens the folder again after each save.
@@ -28776,6 +28801,12 @@ and not guessed, an id that is a digest, everything worked out again at the star
   dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults` (and a sample's under
   `from_the_sample`); one that has no
   effect with the chosen method is left out, and one the person gave that would have none is refused.
+- **A run for anchors (`agent_anchor_rerun.py`).** `rerun_for_anchors` plans what *Re-run anchored wells…* sets up: the wells of
+  `util.nanowell_anchors.wells_with_unused_anchors`, forced and nothing else, under the options `pipeline_info.json` records. The
+  nanowell section and this module read those through one function (`nanowell_controls.recorded_values`). The options the form then gives
+  are read back as the pipeline reads them and compared with the record (`settings_digest.settings_difference`): one that differs
+  is a refusal that names it. A background radius the last run scaled from the pixel size is left for the run to scale again.
+  The anchors are part of the plan's id, and the form names each with who set it.
 - **Every other setting of the form (`agent_form.py`).** `settings.other` is a mapping of the form's own control names to
   values, checked and applied by `agent/settings.py` (§8's specs; *Every setting, for an agent*). `WindowlessForm` is put
   together from the form's own section mixins over the form's typed state, so what stops a run is what stops it under the
@@ -28992,8 +29023,10 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
   replaced, by a threshold, on the cluster's side.
 - `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
   middle of one, and a person who says no or cannot be asked.
+- `test_agent_anchor_workflow.py` is a session with the first file's stand-ins over a plate with one lost and one mistaken central square.
+  The `agent` job does not name it, and the nanowell end-to-end lane skips it without a second Python, so it runs locally only.
 
-The CI job `agent` runs all three files, and the bundle's in the server's environment, where `jsonschema` can hold the
+The CI job `agent` runs the first three files, and the bundle's in the server's environment, where `jsonschema` can hold the
 manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
 Two scripts put a language model in the client's place. They are no tests: each session costs its use and differs from
 the last. Their docstrings say how they are run. Both start Claude Code through `scripts/agent_session.py`, which gives it

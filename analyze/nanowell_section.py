@@ -20,10 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from analyze.domain.nanowell_fields import (
-    CELLPOSE_MODEL_CHOICES, CUSTOM_FORMAT, PREFILLED, GEOMETRY_CHOICES, LEGACY_CELLPOSE_MODEL,
-    FLUOR_BACKGROUND_CHOICES, LEGACY_SEGMENT_ON, LEGACY_SEGMENT_SCOPE, REGISTRATION_FROM_KEY, RESIZE_CHOICES, SEGMENT_ON_CHOICES,
-    SEGMENT_SCOPE_CHOICES, SCAN_CHOICES,
-    nanowell_enabled, nanowell_option_errors,
+    CELLPOSE_MODEL_CHOICES, CUSTOM_FORMAT, PREFILLED, GEOMETRY_CHOICES, REGISTRATION_FROM_KEY, RESIZE_CHOICES, SEGMENT_ON_CHOICES,
+    SEGMENT_SCOPE_CHOICES, nanowell_enabled, nanowell_option_errors,
 )
 from analyze import nanowell_controls as nc
 from analyze.domain.well_list import incremental_is_moot
@@ -36,6 +34,7 @@ from analyze.nanowell_controls import (  # the fields' tables live beside their 
     GRID_FIELDS as _GRID_FIELDS,
     REGISTRATION_TIP as _REGISTRATION_TIP,
     option_values,
+    recorded_values,
 )
 
 def settings_from_opts(opts: dict):
@@ -397,40 +396,16 @@ class AnalyzeNanowellSectionMixin:
             "nanowell mode is off.")
         if known:
             self._nanowell_format_cb.setCurrentIndex(index)
+        values = recorded_values(d)
         for key, _label, attr, _tip in _FIELDS + _CUSTOM_FIELDS + _GRID_FIELDS:
-            # A key the dataset does not state is blank, not whatever the previous dataset left in the box: a nanowell
-            # run that stated none used the pipeline's default. A dataset that was no nanowell run states nothing about
-            # them, so a field the form prefills goes back to that.
-            value = d.get(key)
-            blank = "" if plate_format else PREFILLED.get(key, "")
-            getattr(self, attr).setText(blank if value is None else f"{value:.12g}" if isinstance(value, float)
-                                        else str(value))
-        scan = self._nanowell_scan_cb.findData(str(d.get("nanowell_scan") or SCAN_CHOICES[0]))
-        self._nanowell_scan_cb.setCurrentIndex(max(scan, 0))
-        # Absent or None is a run that did not choose: the format's hexagonal lattice in a circle.
-        geometry = self._nanowell_geometry_cb.findData(str(d.get("nanowell_geometry") or GEOMETRY_CHOICES[0][0]))
-        self._nanowell_geometry_cb.setCurrentIndex(max(geometry, 0))
-        # A run that named no model ran cyto3, and shows it; a new form starts on the default.
-        named = d.get("nanowell_cellpose_model") if "nanowell_cellpose_model" in d else CELLPOSE_MODEL_CHOICES[0][0]
-        model = self._nanowell_model_cb.findData(str(named or LEGACY_CELLPOSE_MODEL))
-        self._nanowell_model_cb.setCurrentIndex(max(model, 0))
-        # The same for the segmenter's input: a run that named none segmented the rim-removed image.
-        named = d.get("nanowell_segment_on") if "nanowell_segment_on" in d else SEGMENT_ON_CHOICES[0][0]
-        self._nanowell_segment_on_cb.setCurrentIndex(
-            max(self._nanowell_segment_on_cb.findData(str(named or LEGACY_SEGMENT_ON)), 0))
-        # And for how much of a tile it is given: a nanowell run that named none segmented whole tiles. The flag
-        # was born defaulting to "nanowells", so every run since records it and an absent key is an older run;
-        # only a dataset that was not analysed as arrays starts on the default.
-        named = (d.get("nanowell_segment_scope") or LEGACY_SEGMENT_SCOPE if plate_format
-                 else SEGMENT_SCOPE_CHOICES[0][0])
-        self._nanowell_segment_scope_cb.setCurrentIndex(
-            max(self._nanowell_segment_scope_cb.findData(str(named or LEGACY_SEGMENT_SCOPE)), 0))
-        # And for the resize: absent or None is a run that resized to the cell diameter, every run's default.
-        self._nanowell_resize_cb.setCurrentIndex(
-            max(self._nanowell_resize_cb.findData(str(d.get("nanowell_resize") or RESIZE_CHOICES[0][0])), 0))
-        # And for the fluorescence background: absent or None is a run that measured above each tile's own floor.
-        self._nanowell_fluor_background_cb.setCurrentIndex(max(self._nanowell_fluor_background_cb.findData(
-            str(d.get("nanowell_fluor_background") or FLUOR_BACKGROUND_CHOICES[0][0])), 0))
+            getattr(self, attr).setText(values[key])
+        for combo, key in ((self._nanowell_scan_cb, "nanowell_scan"), (self._nanowell_geometry_cb, "nanowell_geometry"),
+                           (self._nanowell_model_cb, "nanowell_cellpose_model"),
+                           (self._nanowell_segment_on_cb, "nanowell_segment_on"),
+                           (self._nanowell_segment_scope_cb, "nanowell_segment_scope"),
+                           (self._nanowell_resize_cb, "nanowell_resize"),
+                           (self._nanowell_fluor_background_cb, "nanowell_fluor_background")):
+            combo.setCurrentIndex(max(combo.findData(values[key]), 0))      # a choice this version does not know: the first
         self._nanowell_registration_edit.setText(self._restorable_registration(d))
         if d.get("nanowell_cell_diameter_um") not in (None, ""):
             # A size the dataset states is a size already set: the carry-over from the pixel diameter must not

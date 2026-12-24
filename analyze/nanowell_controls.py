@@ -23,7 +23,8 @@ spec bound to the same state as the segmented control, so the two cannot disagre
 from __future__ import annotations
 
 from analyze.domain.nanowell_fields import (
-    CELLPOSE_MODEL_CHOICES, DEFAULTS, FLUOR_BACKGROUND_CHOICES, GEOMETRY_CHOICES, PLACEHOLDERS, PLATE_FORMAT_CHOICES,
+    CELLPOSE_MODEL_CHOICES, DEFAULTS, FLUOR_BACKGROUND_CHOICES, GEOMETRY_CHOICES, LEGACY_CELLPOSE_MODEL, LEGACY_SEGMENT_ON,
+    LEGACY_SEGMENT_SCOPE, PLACEHOLDERS, PLATE_FORMAT_CHOICES,
     PREFILLED, REGISTRATION_FROM_KEY, RESIZE_CHOICES, SCAN_CHOICES, SEGMENT_ON_CHOICES, SEGMENT_SCOPE_CHOICES,
 )
 from analyze.form_controls import options, row_check, row_choice, row_text
@@ -282,6 +283,40 @@ def default_values() -> dict:
         "nanowell_segment_scope": SEGMENT_SCOPE_CHOICES[0][0], "nanowell_resize": RESIZE_CHOICES[0][0],
         "nanowell_fluor_background": FLUOR_BACKGROUND_CHOICES[0][0], "nanowell_scan": SCAN_CHOICES[0],
         REGISTRATION_FROM_KEY: ""})
+    return out
+
+
+def recorded_values(d: dict) -> dict:
+    """What the section holds once a dataset's own options are put back on it: *d* is argparse-style (a sidecar's
+    ``execution_options``, or a job's ``opts``). The page shows these and an agent's re-run is made of them."""
+    plate_format = str(d.get("nanowell_format") or "").strip()
+    # A key the dataset does not state is blank, not whatever the previous dataset left in the box: a nanowell run that stated
+    # none used the pipeline's default. A dataset that was no nanowell run states nothing about them, so a field the form
+    # prefills goes back to that.
+    out: dict = {"nanowell_format": plate_format}
+    for key in FIELD_SPECS:
+        value = d.get(key)
+        blank = "" if plate_format else PREFILLED.get(key, "")
+        out[key] = blank if value is None else f"{value:.12g}" if isinstance(value, float) else str(value)
+    out["nanowell_scan"] = str(d.get("nanowell_scan") or SCAN_CHOICES[0])
+    # Absent or None is a run that did not choose: the format's hexagonal lattice in a circle.
+    out["nanowell_geometry"] = str(d.get("nanowell_geometry") or GEOMETRY_CHOICES[0][0])
+    # A run that named no model ran cyto3, and shows it; a new form starts on the default.
+    named = d.get("nanowell_cellpose_model") if "nanowell_cellpose_model" in d else CELLPOSE_MODEL_CHOICES[0][0]
+    out["nanowell_cellpose_model"] = str(named or LEGACY_CELLPOSE_MODEL)
+    # The same for the segmenter's input: a run that named none segmented the rim-removed image.
+    named = d.get("nanowell_segment_on") if "nanowell_segment_on" in d else SEGMENT_ON_CHOICES[0][0]
+    out["nanowell_segment_on"] = str(named or LEGACY_SEGMENT_ON)
+    # And for how much of a tile it is given: a nanowell run that named none segmented whole tiles. The flag was born
+    # defaulting to "nanowells", so every run since records it and an absent key is an older run; only a dataset that was not
+    # analysed as arrays starts on the default.
+    named = d.get("nanowell_segment_scope") or LEGACY_SEGMENT_SCOPE if plate_format else SEGMENT_SCOPE_CHOICES[0][0]
+    out["nanowell_segment_scope"] = str(named or LEGACY_SEGMENT_SCOPE)
+    # And for the resize: absent or None is a run that resized to the cell diameter, every run's default.
+    out["nanowell_resize"] = str(d.get("nanowell_resize") or RESIZE_CHOICES[0][0])
+    # And for the fluorescence background: absent or None is a run that measured above each tile's own floor.
+    out["nanowell_fluor_background"] = str(d.get("nanowell_fluor_background") or FLUOR_BACKGROUND_CHOICES[0][0])
+    out[REGISTRATION_FROM_KEY] = str(d.get(REGISTRATION_FROM_KEY) or "").strip()
     return out
 
 

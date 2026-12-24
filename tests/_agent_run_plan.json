@@ -2,7 +2,7 @@
   "plan_id": "7c1e0a94d2b35f68",
   "needs_an_answer": [],
   "dataset": {"path": "", "input": "", "output": "", "output_is_really": ""},
-  "after_job": null,
+  "after_job": null, "rerun_for_anchors": null,
   "found": {
     "wells": ["A01", "A02", "B01", "B02"], "fields_per_well": {"A01": 4, "A02": 4, "B01": 4, "B02": 4},
     "timepoints": ["0h", "24h"], "channels": ["PHASE", "GFP", "Cy5"], "z_planes": 1, "pixel_size_um": 1.3

@@ -245,7 +245,7 @@ def main() -> None:
             result = {"going": {"job_id": request.params.fov, "state": "running", "stage": None}}
         elif request.method in ("draw_plot", "draw_multivariate", "draw_spatial", "field_image", "smfish_image", "volume_image", "try_segmentation", "image_grid", "cell_images",
                               "draw_nanowells", "test_nanowells", "nanowell_image",
-                              "nanowell_view", "draw_tracks", "track_images") and fate != "no-picture":
+                              "nanowell_view", "nanowell_anchor_view", "draw_tracks", "track_images") and fate != "no-picture":
             result = {"png": "iVBORw0K" * (40_000 if fate == "big" else 2), "drawn": result, "extra": ["kept"]}
             if request.method == "test_nanowells":
                 result["more_png"] = ["iVBORzE=", "iVBORzI="]

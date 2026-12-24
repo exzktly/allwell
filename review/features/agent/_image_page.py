@@ -18,6 +18,7 @@ import math
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from importlib import import_module
 from typing import Any
 
@@ -322,21 +323,7 @@ def over_saved(page: AskedTable, params: ImageGrid, over_time: bool) -> ImageGri
     page.as_saved = playable and params.overlay is None and not any(
         (params.wells, params.channels, params.timepoints_h, params.fovs, asks_axes, params.columns_per_band))
 
-    def scope(name: str, dim: str, chosen: set, held: list[str]) -> list[str]:
-        """What the page shows of *dim*: all it has chosen on an axis, and the one it holds off them."""
-        kept = [value for value in held if value in chosen] or held
-        if not page.was_saved and words[dim] in (*params.rows, *params.columns):
-            return held             # a new page has the last time alone, and this one is asked for over time
-        if over_time and dim == "timepoint":
-            if len(kept) < 2:
-                return held         # one timepoint is no movie
-        elif words[dim] not in on_axis:
-            first = kept[:1] if dim == "well" else held[:1]
-            kept = [value for value in held if value == saved.fixed.get(dim)] or first
-        taken.append(name)
-        if not page.was_saved and len(kept) < len(held):
-            page.notes.append(f"Of the {len(held)} {name} this shows {_said_of(page, dim, kept[0])}, as a new page does, because none was asked for.")
-        return kept
+    scope = partial(_scope, page, params, over_time, on_axis)
     given: dict[str, Any] = {}
     if not params.wells:
         given["wells"] = scope("wells", "well", set(page.table.active_wells), dataset_dims.well_options(page))
@@ -346,12 +333,7 @@ def over_saved(page: AskedTable, params: ImageGrid, over_time: bool) -> ImageGri
         hours = hours_of(page, given.get("wells") or params.wells)
         given["timepoints_h"] = [hours[t] for t in scope("timepoints", "timepoint", saved.filters["timepoint"], list(hours))]
     if not params.channels:
-        held = {name.casefold() for name in dataset_dims.channel_options(page)}
-        specs = saved.rows.channels or saved.cols.channels
-        given["channels"] = [GridChannel(s.channel, s.render) for s in specs if s.channel.casefold() in held]
-        if gone := [s.channel for s in specs if s.channel.casefold() not in held]:
-            page.as_saved = False
-            page.notes.append(f"The saved Image Table also shows {', '.join(gone)}, which this dataset does not have.")
+        given["channels"] = _saved_channels(page)
         taken.append("channels")
     full = replace(params, **given)
     if params.overlay is None:
@@ -364,6 +346,36 @@ def over_saved(page: AskedTable, params: ImageGrid, over_time: bool) -> ImageGri
         taken.append("layout")
         full = replace(full, **layout)
     return full
+
+
+def _scope(page: AskedTable, params: ImageGrid, over_time: bool, on_axis: set[str], name: str, dim: str, chosen: set,
+           held: list[str]) -> list[str]:
+    """What the page shows of *dim*: all it has chosen on an axis, and the one it holds off them. *on_axis* names what the
+    picture's axes hold; *name* is what the answer calls *dim*."""
+    word = {token: asked for asked, token in _DIM.items()}[dim]
+    kept = [value for value in held if value in chosen] or held
+    if not page.was_saved and word in (*params.rows, *params.columns):
+        return held             # a new page has the last time alone, and this one is asked for over time
+    if over_time and dim == "timepoint":
+        if len(kept) < 2:
+            return held         # one timepoint is no movie
+    elif word not in on_axis:
+        first = kept[:1] if dim == "well" else held[:1]
+        kept = [value for value in held if value == page.saved.fixed.get(dim)] or first
+    page.from_saved.append(name)
+    if not page.was_saved and len(kept) < len(held):
+        page.notes.append(f"Of the {len(held)} {name} this shows {_said_of(page, dim, kept[0])}, as a new page does, because none was asked for.")
+    return kept
+
+
+def _saved_channels(page: AskedTable) -> list[GridChannel]:
+    """The channels of the saved page that this dataset has. One it does not have is noted."""
+    held = {name.casefold() for name in dataset_dims.channel_options(page)}
+    specs = page.saved.rows.channels or page.saved.cols.channels
+    if gone := [s.channel for s in specs if s.channel.casefold() not in held]:
+        page.as_saved = False
+        page.notes.append(f"The saved Image Table also shows {', '.join(gone)}, which this dataset does not have.")
+    return [GridChannel(s.channel, s.render) for s in specs if s.channel.casefold() in held]
 
 
 def _said_of(page: AskedTable, dim: str, value: str) -> str:
@@ -731,7 +743,7 @@ def overlaid(page: AskedTable, cell: dict) -> list[str]:
     return _axis_values(page, "channel", collapse_overlay=False) if cell["chan"] == blend else []
 
 
-def array_of(page: AskedTable, cell: dict, row: int = 0):
+def array_of(page: AskedTable, cell: dict, row: int = 0) -> np.ndarray | None:
     """The values of one image of the grid, or ``None``."""
     if not (cell["well"] and cell["tp"]):
         return None

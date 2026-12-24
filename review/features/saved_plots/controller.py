@@ -398,9 +398,10 @@ def _restore_thresholds(ctx, block) -> None:
     is cleared), applies the saved block, and kicks the gating worker so the
     Included population is recomputed → plots update. No-op-safe on any error / an
     empty block (older records saved with all-default gating)."""
-    from review.persistence.cell_gating import restore_gating_block
+    from review.persistence.cell_gating import restore_gating_block, set_own_gates_aside
     try:
         restore_gating_block(ctx, block)
+        set_own_gates_aside(ctx)
     except Exception:
         _logger.debug("saved_plots: threshold restore failed", exc_info=True)
 
@@ -965,7 +966,8 @@ class _LiveState:
         gating = ctx.state.cell_gating
         self.gating = {**_capture_gating_block(ctx), **build_gating_block(dict(gating.fluor_gates), {})}
         # The block leaves out a layer's choice of gates while there is no gate to choose.
-        self.drawn_gates = copy.deepcopy((gating.scatter_gates, gating.gating_choices, gating.thresh_choices))
+        self.drawn_gates = copy.deepcopy((gating.scatter_gates, gating.gating_choices, gating.thresh_choices,
+                                          gating.own_gates_aside))
         stats = ctx.state.feature_slice("stats")
         self.stats_groups = copy.deepcopy(getattr(stats, "groups", None)) \
             if stats is not None else None
@@ -984,7 +986,8 @@ class _LiveState:
         with swallow("saved_plots: restore gating after regenerating"):
             _restore_thresholds(ctx, self.gating)
             gating = ctx.state.cell_gating
-            gating.scatter_gates, gating.gating_choices, gating.thresh_choices = copy.deepcopy(self.drawn_gates)
+            (gating.scatter_gates, gating.gating_choices, gating.thresh_choices,
+             gating.own_gates_aside) = copy.deepcopy(self.drawn_gates)
         with swallow("saved_plots: restore stats after regenerating"):
             stats = ctx.state.feature_slice("stats")
             if stats is not None and self.stats_groups is not None:

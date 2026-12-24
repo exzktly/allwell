@@ -1858,6 +1858,7 @@ allwell/
 │   │                              and its own checks (§6c)
 │   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
 │   ├── agent_resume.py         ← the unfinished run the page would offer to resume, as the plan of an agent's run (§6c)
+│   ├── agent_connection.py     ← Manage Remotes' tests of a saved connection for an AI agent (§6c)
 │   ├── agent_node.py           ← a cluster's node an AI agent asks for and keeps between runs: the job that beats for it (§6c)
 │   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── agent_inspect.py        ← a folder of raw images told to an AI agent, and what `agent_run` reads of one (§6c)
@@ -28794,6 +28795,18 @@ and not guessed, an id that is a digest, everything worked out again at the star
 
 `tests/test_agent_suspend.py` holds this with the real pipeline and the real worker, `tests/test_agent_run_remote.py` with the
 stand-in cluster.
+
+### Testing a saved connection (`analyze/agent_connection.py`)
+
+`test_connection` runs one of the window's three tests by name and changes nothing on the host. `ssh` is
+`ssh_key_setup.probe_ssh_connection`, answered at once. `scheduler` and `node` are `scheduler_probe.ProbeRun`, launched as a run is; the
+second is a step on the node that is kept, whoever keeps it, and is refused where there is none. Those two can wait in the cluster's queue for longer
+than a client waits, so each is a job, on the lane that holds up no other. After an hour, or when it is stopped, its ssh session is
+ended, which hands back the allocation. The answer has `summarize`'s sentences. What the launch prints is not logged, and the
+account and the scheduler command are taken out of the last lines of one that failed. A host that wants a password or a code is refused
+before a job begins. There is no form, since a test changes nothing, but the tool's description says that it takes a node for a moment.
+
+`tests/test_agent_connection.py` sends the scheduler's test through its real launch, with stand-ins for Slurm and conda.
 
 ### A node kept between runs (`analyze/agent_node.py`)
 

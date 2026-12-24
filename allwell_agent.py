@@ -410,6 +410,12 @@ def _plan_resume(_worker: Worker, params) -> dict:
     return plan(params)
 
 
+def _test_connection(_worker: Worker, params) -> dict:
+    from analyze.agent_connection import test
+
+    return test(params)
+
+
 def _node_status(_worker: Worker, params) -> dict:
     from analyze.agent_node import status
 
@@ -552,6 +558,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "stop_job": _stop_job,
     "suspend_job": _suspend_job,
     "plan_resume": _plan_resume,
+    "test_connection": _test_connection,
     "node_status": _node_status,
     "request_node": _request_node,
     "release_node": _release_node,

@@ -961,6 +961,16 @@ class PlanResume:
 
 
 @dataclass(frozen=True)
+class TestConnection:
+    """One of Manage Remotes' tests of a saved connection. ``ssh`` answers; the other two begin a job."""
+
+    __test__ = False            # no test of pytest's
+
+    run_on: str
+    test: Literal["ssh", "scheduler", "node"] = "ssh"
+
+
+@dataclass(frozen=True)
 class NodeStatus:
     """The node a saved connection's host keeps between runs, whoever asked for it."""
 
@@ -1364,6 +1374,7 @@ METHODS: dict[str, type] = {
     "stop_job": StopJob,
     "suspend_job": SuspendJob,
     "plan_resume": PlanResume,
+    "test_connection": TestConnection,
     "node_status": NodeStatus,
     "request_node": RequestNode,
     "release_node": ReleaseNode,

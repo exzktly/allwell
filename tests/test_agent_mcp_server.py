@@ -56,7 +56,7 @@ FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
-            "suspend_job": (False, True), "request_node": (False, False), "release_node": (False, True),
+            "suspend_job": (False, True), "test_connection": (False, False), "request_node": (False, False), "release_node": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
@@ -289,6 +289,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "suspend_job": {"job_id": str(tmp_path / "data" / "one")},
         "plan_resume": {"path": str(tmp_path / "data" / "plate")},
+        "test_connection": {"run_on": "hpc", "test": "node"},
         "node_status": {"run_on": "hpc"},
         "request_node": {"run_on": "hpc"},
         "release_node": {"job_id": str(tmp_path / "data" / "one")},

@@ -154,6 +154,12 @@ def _keep_node(instructions: dict, job: Job) -> dict:
     return keep(instructions, job)
 
 
+def _test_connection(instructions: dict, job: Job) -> dict:
+    from analyze.agent_connection import run
+
+    return run(instructions, job)
+
+
 KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "conversion": _convert,
     "dataset-change": _change_dataset,
@@ -162,6 +168,7 @@ KINDS: dict[str, Callable[[dict, Job], dict]] = {
     "sample": _make_sample,
     "segmentation-try": _try_segmentation,
     "node": _keep_node,
+    "connection-test": _test_connection,
 }
 
 

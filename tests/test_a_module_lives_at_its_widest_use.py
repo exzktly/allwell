@@ -58,6 +58,9 @@ ALLOWED: dict[str, str] = {
     "analyze/agent_inspect.py":
         "What the Analyze page would say of an input folder, told to an agent by `allwell_agent.py`. It holds the parts of "
         "the dataset `analyze/agent_run.py` plans a run from, and asks this pane's nanowell hook.",
+    "analyze/agent_connection.py":
+        "The tests of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to begin one and "
+        "`agent/job_process.py` to do one. It names and checks a saved connection by the functions of `analyze/agent_run.py`.",
     "analyze/agent_node.py":
         "Request a node of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to ask for one and "
         "`agent/job_process.py` to keep it. It names and checks a saved connection by the functions of `analyze/agent_run.py`.",

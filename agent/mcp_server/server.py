@@ -1992,6 +1992,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
 
     job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
+    _add_connection_tests(tool, ask, said)
     _add_kept_nodes(tool, ask, said, job)
     _add_the_queue_recipes_and_watches(tool, ask, said, within, within_the_allowed, allowed, job)
     _add_sample_data(tool, ask, said, within, allowed)
@@ -2371,6 +2372,25 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         return said(within_the_allowed(await ask("plan_resume", path=path)))
 
     return job
+
+
+def _add_connection_tests(tool: Callable, ask: Callable, said: Callable) -> None:
+    async def test_connection(
+        run_on: Annotated[str, Field(description="A saved connection's name, as list_run_targets gives it.")],
+        test: Annotated[Literal["ssh", "scheduler", "node"], Field(
+            description="ssh: whether the host lets All-Well in. scheduler: launch a small job as a run is launched. node: the same "
+                        "on the node that is kept between runs.")] = "ssh",
+    ) -> Annotated[CallToolResult, Answer]:
+        """Test a saved connection, as Test in All-Well's Manage Remotes does. Changes nothing on the host.
+
+        ssh answers with "passed" and what was said. scheduler and node answer with a job_id for job_status; the result says which
+        node it ran on, the CPUs and GPUs it got, and whether Torch and Cellpose work there. scheduler waits in the cluster's queue
+        and takes a node for about a minute, which the cluster may charge for: use it only when the person wants it, and
+        stop_job gives it up. A host that wants a password or a code is refused: the person signs in from All-Well.
+        """
+        return said(await ask("test_connection", run_on=run_on, test=test))
+
+    tool(test_connection, STARTS_ON_A_HOST)
 
 
 def _add_kept_nodes(tool: Callable, ask: Callable, said: Callable, job: Callable) -> None:

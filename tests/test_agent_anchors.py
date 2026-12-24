@@ -158,6 +158,14 @@ def test_names_cover_a_place_the_run_missed_and_name_no_address(ctx, plate):
     assert choice["the_run_detected_a_nanowell_there"] is False and "no obstacle" in choice["notes"][0]
 
 
+def test_no_name_stands_off_the_stitched_image(ctx):
+    asked = {"well": "A02", "timepoint_h": 24, "names": True, "across": 8}
+    drawn = answer(ctx, "nanowell_anchor_view", **asked, center_x_um=1400.0, center_y_um=1400.0)["drawn"]
+    edge = drawn["stitched_image"]
+    assert drawn["shows"]["right_um"] > edge["right_um"] + 200, "the picture reaches past the image"
+    assert drawn["names"] and all(x < edge["right_um"] and y < edge["bottom_um"] for x, y in drawn["names"].values())
+
+
 def test_a_look_goes_where_it_is_sent(ctx):
     names = answer(ctx, "nanowell_anchor_view", well="A01", timepoint_h=0, names=True)["drawn"]["names"]
     name, at = next(iter(names.items()))

@@ -83,7 +83,8 @@ def _said(cell: qc.QcCell, index: int, total: int, records: qc.PlateRecords) -> 
 
 def _disagreed(records: qc.PlateRecords, wells) -> dict:
     """The timepoints a run addressed although its own evidence of where the centre is disagreed. The QC view counts such a
-    timepoint as good, a wrong square among them: its well's other timepoints may have the same wrong square. One whose square was marked by hand is settled."""
+    timepoint as good, a wrong square among them: its well's other timepoints may have the same wrong square. One whose
+    square was marked by hand is settled."""
     listed = [{"well": well, "timepoint": tp, "timepoint_h": hours_of(records, tp), "reason": block.get("reason")}
               for well, blocks in sorted(records.grids.items()) for tp, block in blocks.items()
               if block.get("status") == "ok" and block.get("origin_agreement") == "conflict"

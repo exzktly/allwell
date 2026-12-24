@@ -3006,8 +3006,8 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
         """Show a nanowell array's stitched image with nothing drawn on it, to find its central square by its shape.
 
         Look for the one nanowell with four straight sides; all others are round. It is near the middle of the stitched image,
-        where the first picture is. Cells or debris can cover part of it, and dirt round a round nanowell is not a square. If you
-        see none, make the picture wider, then move it outwards step by step until "all_of_it_shown" or every side has been seen.
+        where the first picture is. Cells or debris can cover part of it, and dirt round a round nanowell is not a square: in a
+        blurred picture the two look alike, so there look at the well's other timepoints too. If you see none, make the picture wider, then move it outwards step by step until "all_of_it_shown" or every side has been seen.
         Once you see the square, ask for the same picture with names, read the name under it, and look close up (center_on, across
         3) that it is the right one. What the run took for the square is withheld here, because it may be wrong: do not look it
         up in nanowell_view first. When no square is clearly visible, set nothing and tell the person which well and timepoint.

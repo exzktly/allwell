@@ -26,6 +26,7 @@ import pandas as pd
 from agent.protocol import NanowellAnchorView, Refused, jsonable, need
 from pipeline.nanowell_lattice import MANUAL_REACH_PITCHES, fit_lattice
 from review.domain.time_rescale import rescale_for
+from widgets.rc_lock import rc_overrides
 
 from . import _agent_data as nd
 from . import _agent_page as ap
@@ -131,7 +132,7 @@ def nanowell_anchor_view(ctx, params: NanowellAnchorView) -> dict:
         raise Refused(f"That is outside the stitched image, which runs from {left:.0f} to {right:.0f} um across and from "
                       f"{top:.0f} to {bottom:.0f} um down.")
     fig, drawn = _drawn(shown, params, montage, (centre[0] - half, centre[1] - half, centre[0] + half, centre[1] + half))
-    names = _write_names(drawn, shown.places) if params.names else None
+    names = _write_names(drawn, shown.places, (left, top, right, bottom)) if params.names else None
     x0, y0, x1, y1 = drawn.region
     return jsonable({"png": _png(fig, drawn.ax), "drawn": {
         "kind": "Nanowells, the stitched image alone", "well": shown.well, "timepoint": nd.timepoint_said(shown.data, shown.timepoint),
@@ -186,13 +187,15 @@ def _drawn(shown: Shown, params: NanowellAnchorView, montage, region):
     return fig, drawn
 
 
-def _write_names(drawn, places: dict[str, tuple[float, float]]) -> dict[str, list[int]]:
-    """Each name in the picture, written between its nanowell and the one below, and where it is."""
+def _write_names(drawn, places: dict[str, tuple[float, float]], image) -> dict[str, list[int]]:
+    """Each name in the picture, written between its nanowell and the one below, and where it is.
+    One off the stitched *image* (left, top, right, bottom) has nothing over it to look at and gets none."""
     from matplotlib.patheffects import withStroke
 
     from ui.theme import Colors, PlotType
 
-    x0, y0, x1, y1 = drawn.region
+    x0, y0 = max(drawn.region[0], image[0]), max(drawn.region[1], image[1])
+    x1, y1 = min(drawn.region[2], image[2]), min(drawn.region[3], image[3])
     pitch = min(math.dist(a, b) for i, a in enumerate(places.values()) for b in list(places.values())[i + 1:i + 2])
     edge = 0.25 * pitch
     inside = {n: p for n, p in places.items() if x0 + edge < p[0] < x1 - edge and y0 + edge < p[1] < y1 - 0.55 * pitch}
@@ -208,5 +211,6 @@ def _png(fig, ax) -> str:
 
     box = ax.get_window_extent().transformed(fig.dpi_scale_trans.inverted())
     out = io.BytesIO()
-    fig.savefig(out, format="png", dpi=_DPI, facecolor=fig.get_facecolor(), bbox_inches=Bbox(box.get_points()))
+    with rc_overrides():        # a setting another figure's save has changed would reach this one
+        fig.savefig(out, format="png", dpi=_DPI, facecolor=fig.get_facecolor(), bbox_inches=Bbox(box.get_points()))
     return base64.b64encode(out.getvalue()).decode("ascii")

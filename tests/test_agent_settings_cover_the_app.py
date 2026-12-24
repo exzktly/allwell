@@ -34,9 +34,9 @@ PAGES = {
     "Home": "its settings are its sub-pages'",
     "Plotting": "its settings are the six plots'",
     "Image Browser": "its settings are its sub-pages'",
-    "Segmentation": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Image Table": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Cell Browser": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
+    "Segmentation": "field_image and image_grid take what it offers as arguments",
+    "Image Table": "offered by image_grid and image_movie",
+    "Cell Browser": "cell_images takes what it offers as arguments",
     "Playground": "try_segmentation takes its settings, and list_settings lists them",
     "Sample Map": "save_groups gives the groups and the sample variables",
     "Ratios": "adds a calculated channel to the dataset, which no request does",
@@ -47,7 +47,7 @@ PAGES = {
     "Tracking": "offered by the tracking requests",
     "smFISH": "no request draws it",
     "Review CSV": "a table to read",
-    "Saved Cells": "no request makes a list of cells",
+    "Saved Cells": "cell_lists and save_cell_list work on it",
     "Saved Plots": "save_plot and remove_saved_plot work on it",
     "Batch Export": "offered by batch_export",
 }
@@ -90,6 +90,7 @@ _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
 
 
 _NANOWELLS, _BATCH, _TRACKING = "review.features.nanowell.", "review.features.batch_export.", "review.features.tracking."
+_IMAGE_TABLE = "review.features.image_browser.image_table."
 
 
 def _offered_or_said() -> set[str]:
@@ -133,6 +134,13 @@ def _offered_on_nanowells() -> set[str]:
         *asked.WITHHELD, asked.EXCLUDED.id}
 
 
+def _offered_on_image_grids() -> set[str]:
+    """Every id ``image_grid`` and ``image_movie`` take as a setting, and those it says a reason for withholding."""
+    from review.features.image_browser.image_table import _output_controls, controls
+
+    return {spec.id for spec in (*controls.SPECS, *_output_controls.output_specs(True)) if spec.valued}
+
+
 def _offered_in_a_batch() -> set[str]:
     """Every id in the tables Batch Export builds its forms from. ``batch_export`` reads its settings off the built page, and
     that each control on it is offered, set by a field or withheld is held there (``test_agent_batch_export_app``)."""
@@ -158,7 +166,7 @@ def _offered_on_tracking() -> set[str]:
 
 
 def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The modules that no roster names: those the six plots, the nanowell pictures and a run take their settings from."""
+    """The modules that no roster names: those the six plots, the nanowell pictures, the image grids and a run take their settings from."""
     listed = {m for row in OWED.values() for m in row} | set(NO_REQUEST)
     return {m: ids for m, ids in modules.items() if m not in listed}
 
@@ -170,7 +178,8 @@ def _undecided(modules: dict[str, set[str]]) -> list[str]:
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
     offered = _offered_or_said()
-    of_a_page = {_NANOWELLS: _offered_on_nanowells(), _BATCH: _offered_in_a_batch(), _TRACKING: _offered_on_tracking()}
+    of_a_page = {_NANOWELLS: _offered_on_nanowells(), _BATCH: _offered_in_a_batch(), _TRACKING: _offered_on_tracking(),
+                 _IMAGE_TABLE: _offered_on_image_grids()}
 
     def by_its_page(module: str) -> set[str] | None:
         return next((ids for prefix, ids in of_a_page.items() if module.startswith(prefix)), None)

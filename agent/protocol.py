@@ -44,6 +44,8 @@ NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell
 TrackingKind = Literal["Tracking traces", "Tracking lineage", "Tracking divisions", "Tracking motility", "Tracking table"]
 #: The views of it that are figures (``tracking.state.VIEWS`` without the table).
 TrackingView = Literal["traces", "lineage", "divisions", "motility"]
+#: What of the image pages has settings to list.
+ImageKind = Literal["Image Table", "Image Table movie"]
 #: The figures Batch Export makes, by the names its page gives its modes (``batch_export/_modes.py``).
 BatchKind = Literal["Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot (cells)", "Scatter Plot (aggregate)",
                     "Nanowells", "Segmentation (side views)"]
@@ -52,8 +54,9 @@ BatchPage = Literal["Batch Export: Bar Plots", "Batch Export: Line Graphs", "Bat
                     "Batch Export: Scatter Plot (cells)", "Batch Export: Scatter Plot (aggregate)", "Batch Export: Nanowells",
                     "Batch Export: Segmentation (side views)"]
 #: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, the Nanowells or
-#: Tracking page, or one of Batch Export's figures.
-SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", "Playground", NanowellKind, TrackingKind, BatchPage]
+#: Tracking page, an image page, or one of Batch Export's figures.
+SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", "Playground", NanowellKind, TrackingKind,
+                       ImageKind, BatchPage]
 ReplicateUnit = Literal["well", "field"]
 Statistic = Literal["mean", "median", "fraction_on", "mean_all"]
 #: Which timepoint a condition on a nanowell reads; ``first`` is the request's first timepoint.
@@ -452,6 +455,170 @@ class FieldImage:
     #: One plane of a Z stack, by the number the app shows (from 1), or a projection. Neither is the image as measured.
     plane: int | None = None
     projection: Literal["max", "mean"] | None = None
+
+
+@dataclass(frozen=True)
+class GridChannel:
+    """One channel of a grid of images, and how it is shown. ``None`` is what the saved Image Table has for it, or the page's own start."""
+
+    channel: str
+    #: The run's corrected image, the camera's own, every cell as a white shape, or only the cells that are ON.
+    show: Literal["corrected", "raw", "mask", "threshold"] | None = None
+    #: The brightness window of every image of this channel. With one side given, each image has its own value for the other.
+    window_low: float | None = None
+    window_high: float | None = None
+    #: ``True`` gives each image its own lowest and highest value. ``False`` takes a saved window off, for one over all images.
+    window_per_cell: bool | None = None
+    #: The color map, by the page's name.
+    colors: str | None = None
+    log: bool | None = None
+    outlines: bool | None = None
+    #: With ``mask`` or ``threshold``: every measured cell in a color of its own.
+    color_each_cell: bool | None = None
+    #: A nanowell fold change's map only: the middle color is "no change".
+    centre_on_no_change: bool | None = None
+
+
+GridAxis = Literal["well", "timepoint", "field", "channel"]
+
+
+@dataclass(frozen=True)
+class ImageGrid:
+    """Many images as one picture, laid out as the Image Table lays them out.
+
+    What is left out is as the page was last saved in this dataset. Without a saved page the wells and channels have to be
+    named, a timepoint left out is the last one and a field the first one, as on a page that is new. ``rows`` and
+    ``columns`` each take one of well, timepoint and field, and the channels inside it; what is on neither has one value.
+    """
+
+    wells: list[str] = field(default_factory=list)
+    channels: list[GridChannel] = field(default_factory=list)
+    timepoints_h: list[float] = field(default_factory=list)
+    fovs: list[str] = field(default_factory=list)
+    rows: list[GridAxis] = field(default_factory=list)
+    columns: list[GridAxis] = field(default_factory=list)
+    #: Fold the columns into bands of this many.
+    columns_per_band: int | None = None
+    #: The channels blended into one image.
+    overlay: bool | None = None
+    #: Each well at its place on the plate: its letter down and its number across, or turned.
+    plate: Literal["upright", "turned"] | None = None
+    #: ``[left, top, right, bottom]`` in image pixels: the same part of every image. ``[]`` takes a saved crop off.
+    crop: list[int] | None = None
+    plane: int | None = None
+    #: ``measured`` takes a saved plane off.
+    projection: Literal["measured", "max", "mean"] | None = None
+    max_px: int = 1600
+    settings: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ImageMovie(ImageGrid):
+    """A grid of images played over its timepoints into a new file. ``max_px`` is of a picture alone."""
+
+    destination: str = field(kw_only=True)
+
+
+@dataclass(frozen=True)
+class CellAddress:
+    """One measured cell at one timepoint."""
+
+    well: str
+    fov: str
+    timepoint_h: float
+    cell: int
+
+
+@dataclass(frozen=True)
+class CellChannel:
+    """One channel of ``CellImages``. The Cell Browser starts on the raw image, each cell stretched on its own."""
+
+    channel: str
+    show: Literal["corrected", "raw"] = "raw"
+    #: One window for every cell, both ends or neither.
+    window_low: float | None = None
+    window_high: float | None = None
+    colors: str | None = None
+
+
+@dataclass(frozen=True)
+class CellRange:
+    """Cells whose *property* is between two values, either of which can be left out."""
+
+    property: str
+    low: float | None = None
+    high: float | None = None
+
+
+@dataclass(frozen=True)
+class CellImages:
+    """Single cells cut out of their images, in one picture, with their values.
+
+    The cells are one of: those of ``wells`` that fit ``where``, in the order of ``sort_by``; the ones named in ``cells``;
+    those of a saved list; or one cell at every timepoint of its track (``follow``).
+    """
+
+    #: Left out: every channel, as on the page.
+    channels: list[CellChannel] = field(default_factory=list)
+    wells: list[str] = field(default_factory=list)
+    timepoints_h: list[float] = field(default_factory=list)
+    fovs: list[str] = field(default_factory=list)
+    where: list[CellRange] = field(default_factory=list)
+    sort_by: str | None = None
+    highest_first: bool = True
+    #: Only the cells that count in the dataset's results. The page shows the others too.
+    counted_only: bool = False
+    cells: list[CellAddress] = field(default_factory=list)
+    saved_list: str | None = None
+    follow: CellAddress | None = None
+    #: Properties to give of each cell, beside those it was found by.
+    values: list[str] = field(default_factory=list)
+    #: Left out: the 50 that the page shows at once, or as many of them as fit.
+    count: int | None = None
+    #: How many of the cells to pass over, to see the next ones.
+    skip: int = 0
+    outlines: bool = True
+    #: ``planes`` and ``side view`` are of a dataset whose cells were measured through their whole depth.
+    tile_shows: Literal["centre plane", "planes", "side view"] = "centre plane"
+    max_px: int = 1200
+
+
+@dataclass(frozen=True)
+class ReadCellLists:
+    """The dataset's saved lists of cells, or the cells of the one that is named."""
+
+    name: str | None = None
+    count: int = 200
+    skip: int = 0
+
+
+@dataclass(frozen=True)
+class ChangedCellList:
+    """What undoes one ``save_cell_list``: the list as it stood without its cells, and the cells to put back and take out.
+
+    ``saved`` is the list's own row of the file, ``None`` for a list that the change made. Meant to be passed back unchanged.
+    """
+
+    dataset: str
+    name: str
+    place: int
+    saved: dict | None
+    #: How many cells the list had after the change: another number says that it was changed again.
+    cells_left: int
+    put_back: list[list[str]]
+    take_out: list[list[str]]
+
+
+@dataclass(frozen=True)
+class SaveCellList:
+    """Cells to put on a saved list and to take off it. A name that is not there makes a new list."""
+
+    name: str | None = None
+    add: list[CellAddress] = field(default_factory=list)
+    remove: list[CellAddress] = field(default_factory=list)
+    #: What a new list says of itself.
+    note: str = ""
+    restore: ChangedCellList | None = None
 
 
 @dataclass(frozen=True)
@@ -1086,6 +1253,11 @@ METHODS: dict[str, type] = {
     "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
     "try_segmentation": TrySegmentation,
+    "image_grid": ImageGrid,
+    "image_movie": ImageMovie,
+    "cell_images": CellImages,
+    "cell_lists": ReadCellLists,
+    "save_cell_list": SaveCellList,
     "draw_nanowells": DrawNanowells,
     "draw_tracks": DrawTracks,
     "list_tracks": ListTracks,
@@ -1138,7 +1310,7 @@ METHODS: dict[str, type] = {
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "try_segmentation",
-                                    "draw_nanowells",
+                                    "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

@@ -55,8 +55,8 @@ from ._cutoffs import own_cutoff, starting_cutoff
 from ._draw_filters import NONE_SAVED, in_force
 from ._draw_params import Offered, _check_groups, named_timepoints
 from ._draw_values import _means
+from ._new_file import refuse_among_raw_images
 from .draw import _saved_gates, groups_of
-from .export_report import refuse_among_raw_images
 from .save_plot import file_figures, need_a_place
 
 _numeric_variables = lazy("review.features.response.controller", "numeric_variables")

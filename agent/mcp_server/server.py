@@ -33,6 +33,7 @@ from agent.mcp_server.supervisor import Hello, Supervisor
 from agent.protocol import (
     METHODS,
     BatchKind,
+    GridAxis,
     NanowellAt,
     NanowellKind,
     NanowellTestName,
@@ -47,12 +48,12 @@ from agent.protocol import (
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements All-Well made from them. The tools that read a dataset change none of its files. save_groups,
-save_cell_rules, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the open dataset: groups
-and variables; gates, cutoffs and quality filters; plots; how the Nanowells page opens. They are refused while an All-Well
-window on this computer has the dataset open ("open_in_a_window"): ask the person to close or switch it there. export_report
+save_cell_rules, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the open
+dataset: groups, variables, gates, cutoffs, filters, cell lists, plots, how the Nanowells page opens. They are refused
+while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
 start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
-only by in_place, for a person who asked for just that.
+only by in_place, for a person who asked for that.
 
 To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
 elsewhere. One dataset is open at a time.
@@ -290,6 +291,71 @@ class NanowellRules(BaseModel):
     saved: list[str] = Field(default=[], description="Names of subsets saved on the Nanowells page, each added as a rule.")
 
 
+class GridChannel(BaseModel):
+    """One channel of a grid of images. What is left out is as the saved Image Table has it, or as the page starts one."""
+
+    model_config = ConfigDict(extra="forbid")
+    channel: str = Field(description="A channel, calculated channel or nanowell map, as open_dataset lists it.")
+    show: Literal["corrected", "raw", "mask", "threshold"] | None = Field(
+        None, description='"corrected": the image the run measured, which a new page starts with. "raw": the camera\'s own. '
+                          '"mask": every cell as a white shape. "threshold": only the cells above the ON cutoff, which the answer gives.')
+    window_low: float | None = Field(None, description="The value drawn black. With only one end given, each image has its own other end.")
+    window_high: float | None = Field(None, description="The value drawn brightest. A page without a window uses the highest of all the "
+                                                        "images, which a few bright pixels can set far too high for the rest to show.")
+    window_per_cell: bool | None = Field(None, description="true: stretch each image on its own, so brightness says nothing between them. "
+                                                           "false: take a saved window off, for one over all the images.")
+    colors: str | None = Field(None, description='A color map: "Greys", "Greens", "Magenta" and others.')
+    log: bool | None = Field(None, description="A logarithmic brightness scale, to show dim beside bright.")
+    outlines: bool | None = Field(None, description="Draw the outline of each measured cell.")
+    color_each_cell: bool | None = Field(None, description="With mask or threshold: each cell in a color of its own.")
+    centre_on_no_change: bool | None = Field(None, description="For a nanowell fold change's map: the middle color is no change.")
+
+
+class CellChannel(BaseModel):
+    """One channel of a picture of single cells."""
+
+    model_config = ConfigDict(extra="forbid")
+    channel: str = Field(description="A channel, as open_dataset lists it.")
+    show: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image, as the page starts. "corrected": the '
+                                                                 'image the run measured.')
+    window_low: float | None = Field(None, description="The value drawn black in every cell. Give both ends or neither: without them each "
+                                                       "cell is stretched on its own.")
+    window_high: float | None = Field(None, description="The value drawn brightest in every cell.")
+    colors: str | None = Field(None, description='A color: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
+
+
+class CellAddress(BaseModel):
+    """One cell at one timepoint, as cell_images and cell_lists give it."""
+
+    model_config = ConfigDict(extra="forbid")
+    well: str
+    fov: str
+    timepoint_h: float
+    cell: int = Field(description="The cell's number in its image.")
+
+
+class CellRange(BaseModel):
+    """Cells with a value from low to high. One of the two can be left out."""
+
+    model_config = ConfigDict(extra="forbid")
+    property: str = Field(description='A measured property, for example "GFP Mean Intensity". An unknown one is refused with the list.')
+    low: float | None = None
+    high: float | None = None
+
+
+class ChangedCellList(BaseModel):
+    """The "before" of an earlier save_cell_list answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+    dataset: str
+    name: str
+    place: int
+    saved: dict[str, Any] | None
+    cells_left: int
+    put_back: list[list[str]]
+    take_out: list[list[str]]
+
+
 class ConversionSettings(BaseModel):
     """How the files become a dataset. Leave out what the person has not said: what matters is then asked."""
 
@@ -469,6 +535,22 @@ NanowellSettings = Annotated[dict[str, SettingValue], Field(
     description='Any other setting of the page, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
 Plane = Annotated[int | None, Field(description="One plane of a Z stack, from 1. Left out: what the run measured.")]
 Projection = Annotated[Literal["max", "mean"] | None, Field(description="A projection of a Z stack's planes, instead of one plane.")]
+GridWells = Annotated[list[str], Field(description="The wells to show, as open_dataset lists them. They stand in plate order. Left out: as saved.")]
+GridChannels = Annotated[list[GridChannel], Field(description="The channels to show, each with how. One is the usual. Left out: as saved.")]
+GridTimes = Annotated[list[float], Field(description="The timepoints in hours. Empty: as saved, else the last, or all on rows or columns.")]
+GridFields = Annotated[list[str], Field(description="The fields of view of each well. Empty: as saved, else the first, or all on rows or columns.")]
+GridRows = Annotated[list[GridAxis], Field(
+    description='What the rows are: "well", "timepoint" or "field", with "channel" after it to give each channel a row of its '
+                'own inside it. Left out with columns: as saved, where that fits, else wells down and time across.')]
+GridColumns = Annotated[list[GridAxis], Field(description="What the columns are, likewise.")]
+GridBands = Annotated[int | None, Field(description="Fold a long row into bands of this many columns.")]
+GridBlend = Annotated[bool | None, Field(description="Blend the channels into one image.")]
+GridPlate = Annotated[Literal["upright", "turned"] | None, Field(
+    description='Put each well where it is on the plate ("turned": its letter across). For one field.')]
+GridCrop = Annotated[list[int] | None, Field(
+    description="[left, top, right, bottom] in image pixels, to show the same part of every image. []: whole images, without a saved crop.")]
+GridProjection = Annotated[Literal["measured", "max", "mean"] | None, Field(
+    description='A projection of a Z stack\'s planes, instead of one plane. "measured": what the run measured, without a saved plane.')]
 SavedWindow = Annotated[bool, Field(description="Use the Display range saved on the Nanowells page as the brightness window.")]
 Source = Annotated[str, Field(description=(
     "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
@@ -1263,8 +1345,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of (\"Nanowells\" is draw_nanowells, "
                                                         "\"Nanowell test\" test_nanowells, the other three nanowell_view, "
                                                         "\"Tracking ...\" draw_tracks and list_tracks), "
-                                                        "\"Statistics\", \"Cell Gating\" (gates, cutoffs), \"Quality filters\" or "
-                                                        "\"Playground\" (try_segmentation). "
+                                                        "\"Statistics\", \"Cell Gating\" (gates, cutoffs), \"Quality filters\", "
+                                                        "\"Image Table\" (image_grid), \"Image Table movie\" or \"Playground\" (try_segmentation). "
                                                         "\"Batch Export: …\" is a kind of batch_export.")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
@@ -1370,6 +1452,130 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px, stage=stage, window_low=window_low, window_high=window_high,
                              plane=plane, projection=projection)
+
+    @tool
+    async def image_grid(
+        wells: GridWells = [], channels: GridChannels = [], timepoints_h: GridTimes = [], fovs: GridFields = [],
+        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = None,
+        plate: GridPlate = None, crop: GridCrop = None, plane: Plane = None, projection: GridProjection = None,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 1600,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='How labels, spacing and scale bars look, by the names list_settings("Image Table") gives.')] = {},
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show many images side by side as one picture: wells against timepoints, fields or channels.
+
+        The picture is the app's own Image Table. With nothing given it is the table saved with the dataset, and what you
+        leave out is as saved there: "from_the_saved_page" says what was. "windows" says how bright each channel is drawn.
+        Where a low or high is null, each image has its own and brightness cannot be compared: give both ends, between
+        "images_lowest" and "images_highest", to compare. "rows", "columns" and "in_every_cell" say what each image is of.
+        Tell the person about every image in "cells_without_an_image" and "cells_showing_less", with the reason. A
+        grid that is too large is refused, never cut. Take numbers from draw_plot or compare_groups, not from the
+        picture. For one field with the reasons cells were left out use field_image; for single nanowells use nanowell_view.
+        Needs an open dataset.
+        """
+        return await picture("image_grid", wells=wells, channels=[c.model_dump() for c in channels], timepoints_h=timepoints_h,
+                             fovs=fovs, rows=rows, columns=columns, columns_per_band=columns_per_band, overlay=overlay,
+                             plate=plate, crop=crop, plane=plane, projection=projection, max_px=max_px, settings=settings)
+
+    async def image_movie(
+        destination: Annotated[str, Field(description="The absolute path of the file to write, in a folder that exists and holds "
+                                                      "no raw images. Its ending is its kind: .mp4, .avi, .gif, or .tif for ImageJ.")],
+        wells: GridWells = [], channels: GridChannels = [], timepoints_h: GridTimes = [], fovs: GridFields = [],
+        rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = None,
+        plate: GridPlate = None, crop: GridCrop = None, plane: Plane = None, projection: GridProjection = None,
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='Frames per second, image size, labels and scale bar, by the names list_settings("Image Table movie") '
+                        'gives, for example {"image_table_movie_fps": 8, "label_mode": "identity"}.')] = {},
+    ) -> Annotated[CallToolResult, Answer]:
+        """Write a movie of one well, or of several side by side, over time: one frame for each timepoint.
+
+        Look at image_grid first to settle the channel, crop and brightness. What you leave out is as in the saved Image
+        Table. Give window_low and window_high: without them the app stretches every frame on its own, so a change in
+        brightness over time cannot be seen. The frames name no well or channel unless the setting label_mode is "identity", so give that for several, and tell the
+        person where the file is. The answer says what each place shows and names every image that is missing, which is
+        a gray box in the movie. A file that is there is never written over. Needs an open dataset.
+        """
+        return said(await ask("image_movie", destination=destination, wells=wells, channels=[c.model_dump() for c in channels],
+                              timepoints_h=timepoints_h, fovs=fovs, rows=rows, columns=columns,
+                              columns_per_band=columns_per_band, overlay=overlay, plate=plate, crop=crop, plane=plane,
+                              projection=projection, settings=settings))
+
+    tool(image_movie, ADDS_TO_SAVED)
+
+    @tool
+    async def cell_images(
+        channels: Annotated[list[CellChannel], Field(description="The channels to show, blended when there are several. Left out: all.")] = [],
+        wells: Annotated[list[str], Field(description="The wells to look in. Left out: all.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="The timepoints to look at, in hours. Left out: all.")] = [],
+        fovs: Annotated[list[str], Field(description="The fields to look in. Left out: all.")] = [],
+        where: Annotated[list[CellRange], Field(description="Only cells whose values are in all of these ranges.")] = [],
+        sort_by: Annotated[str | None, Field(description='The property that puts the cells in order: a measured one, "Well", '
+                                                         '"Timepoint" or "FOV".')] = None,
+        highest_first: Annotated[bool, Field(description="With sort_by: false for the lowest first.")] = True,
+        counted_only: Annotated[bool, Field(description="Only cells that the dataset's own gates and quality filters keep in its "
+                                                        "results. The page shows the others too.")] = False,
+        cells: Annotated[list[CellAddress], Field(description="These cells, instead of a search.")] = [],
+        saved_list: Annotated[str | None, Field(description="The cells of this saved list, instead of a search. cell_lists names them.")] = None,
+        follow: Annotated[CellAddress | None, Field(description="This cell at every timepoint of its track, instead of a search. "
+                                                                "Needs a dataset whose cells were tracked.")] = None,
+        values: Annotated[list[str], Field(description="More properties to give of each cell.")] = [],
+        count: Annotated[int | None, Field(description="How many cells to show, from 1 to 100. Left out: 50, or as many as fit.")] = None,
+        skip: Annotated[int, Field(description="How many to pass over first, to see the next ones.")] = 0,
+        outlines: Annotated[bool, Field(description="Draw each cell's own outline.")] = True,
+        tile_shows: Annotated[Literal["centre plane", "planes", "side view"], Field(
+            description='For a dataset measured as whole volumes: the cell on its centre plane, on each of its planes, or cut '
+                        'through its depth.')] = "centre plane",
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 300 to 2000.")] = 1200,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show single cells cut out of their images side by side, each with its values: the brightest cells, or one over time.
+
+        Search with wells, timepoints_h, where and sort_by, for example the highest "GFP Mean Intensity" first; or name the
+        cells, a saved list, or one cell to follow. Each cell in the answer has the number written over it in the picture,
+        its address and its values. "cells_found" says how many fit and "cells_not_shown" how many of them are not here. The
+        brightest cells are extremes: never present them as typical of a well. "counted" is false for a cell that is in no
+        result: say so, or ask for counted_only. Each cell is stretched on its own, as in the app, so a dim one looks as
+        bright as a bright one: compare values, or give every channel a window. Tell the person about every "why_no_picture" and "shows_less". "track" says
+        when a followed cell is lost before the images end. Needs an open dataset that is not a nanowell plate.
+        """
+        return await picture("cell_images", channels=[c.model_dump() for c in channels], wells=wells, timepoints_h=timepoints_h,
+                             fovs=fovs, where=[w.model_dump() for w in where], sort_by=sort_by, highest_first=highest_first,
+                             counted_only=counted_only, cells=[c.model_dump() for c in cells], saved_list=saved_list,
+                             follow=follow.model_dump() if follow else None, values=values, count=count, skip=skip,
+                             outlines=outlines, tile_shows=tile_shows, max_px=max_px)
+
+    @tool
+    async def cell_lists(
+        name: Annotated[str | None, Field(description="A list, to get its cells. Left out: what lists there are.")] = None,
+        count: Annotated[int, Field(description="How many of its cells to give, from 1 to 1000.")] = 200,
+        skip: Annotated[int, Field(description="How many of its cells to pass over first.")] = 0,
+    ) -> Annotated[CallToolResult, Answer]:
+        """The lists of cells saved with the open dataset (the app's Saved Cells page), or the cells of one of them.
+
+        "in_force" says where a list is in use: one that is "excluded from analysis" is left out of every result.
+        "left_out" says that wells were segmented again since, so that the list's cells there are no longer used.
+        cell_images shows a list's cells with saved_list.
+        """
+        return said(await ask("cell_lists", name=name, count=count, skip=skip))
+
+    async def save_cell_list(
+        name: Annotated[str | None, Field(description="The list to change. A name that is not there yet makes a new list.")] = None,
+        add: Annotated[list[CellAddress], Field(description="Measured cells to put on it.")] = [],
+        remove: Annotated[list[CellAddress], Field(description="Cells to take off it. A list left without cells is gone.")] = [],
+        note: Annotated[str, Field(description="For a new list: what its cells are, for the person.")] = "",
+        restore: Annotated[ChangedCellList | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: undoes that change. With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Put cells on a list saved with the open dataset, or take them off it. All of a request is saved, or none of it.
+
+        This writes to the dataset, and the person sees the list on the app's Saved Cells page. Do it when they asked for it.
+        Keep "before": passed back as restore it undoes the change exactly, until the list is changed again.
+        "changes_results" is true when the list is left out of every analysis, so that plots and tests change with it: tell
+        the person.
+        """
+        return said(await ask("save_cell_list", name=name, add=[c.model_dump() for c in add], remove=[c.model_dump() for c in remove],
+                              note=note, restore=restore.model_dump() if restore else None))
+
+    tool(save_cell_list, CHANGES_SAVED)
 
     @tool
     async def try_segmentation(

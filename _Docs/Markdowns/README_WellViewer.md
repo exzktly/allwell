@@ -13767,6 +13767,18 @@ with 5 cells or fewer, are left out unless you ask for them, and every answer sa
 Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
 
+**Images side by side, movies and single cells.** *"Show me my Image Table"* gives the table as you last left it in that dataset, with
+your channels, brightness, colors, labels and scale bar. *"Show me GFP in A01, B01 and C01 over time"* changes only what you name and
+keeps the rest, and Claude says which parts came from your table. *"Make a movie of B03"* writes an MP4, AVI, GIF or ImageJ TIFF to a new file in
+a folder you allow, never over one that is there. As on the page, a movie without a brightness window stretches every image on its own, so ask for a
+fixed window when brightness over time matters. *"Show me the brightest cells of the drug wells"* gives the cells cut out of their
+images as in the Cell Browser, each with its number and values. Cells that your gates or quality filters leave out are shown there too, and are named
+as such; ask for counted cells only to be without them. In a tracked dataset Claude can
+follow one cell over time, and says when its track ends before the images do. An image that is missing is named with the reason
+and left empty in the picture; in a movie it is a gray box. Claude can also read your lists of Saved Cells and, when you ask, put
+cells on one or take them off, which it can undo until the list is changed again. Which list is left out of every analysis stays your choice on the Saved Cells page.
+The Cell Inspector's turning 3-D view is only in your window. Cells of a nanowell plate are shown with their nanowell.
+
 **Many figures at once.** *"Make a bar chart and a line graph of every channel for each treatment and save them as PNGs with
 their data."* Claude can make up to 120 figures in one request (60 with a deck or Saved Plots), the way [Batch Export](#batch-export) does and with its settings,
 in a new folder you name. Each kind of figure and channel gets its own folder inside it, with a table of the numbers beside the

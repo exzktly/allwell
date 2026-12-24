@@ -10,19 +10,16 @@ with what would be replaced, and nothing is written (``agent/protocol.py::Export
 
 from __future__ import annotations
 
-import os
-import tempfile
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from agent.protocol import Refused, need
-from util.image_exts import GROUP_IMAGE_EXTS
+
+from ._new_file import destination, write_whole
 
 #: Beyond this a heading is no title, and would not fit the cover.
 _LONGEST_TITLE = 200
-#: Files that say a folder holds a microscope's images. A PNG or JPEG is as often a figure.
-_RAW_IMAGES = (GROUP_IMAGE_EXTS | {".czi", ".nd2"}) - {".png", ".jpg", ".jpeg"}
 
 
 def export_report(ctx, params) -> dict:
@@ -30,7 +27,7 @@ def export_report(ctx, params) -> dict:
     title = " ".join(params.title.split())
     if len(title) > _LONGEST_TITLE:
         raise Refused(f"The title has {len(title)} characters. Keep it to {_LONGEST_TITLE}.")
-    dest = _destination(params.destination)
+    dest = destination(params.destination, [".pdf"], "The report is one PDF file.", "PDF")
     there = _what_is_there(ctx, dest, params.replace)
     if params.replace and not params.approved:
         return {"would_replace": there, "plots": [{"id": r.id, "title": r.title} for r in records]}
@@ -65,30 +62,6 @@ def _chosen(ctx, ids: list[str]) -> list:
     return [by_id[plot] for plot in ids] or records
 
 
-def _destination(given: str) -> Path:
-    path = Path(given).expanduser()
-    if not path.is_absolute():
-        raise Refused(f"{given!r} is not an absolute path.")
-    path = path.resolve()
-    if path.suffix.lower() != ".pdf":
-        raise Refused(f"{path} does not end in .pdf. The report is one PDF file.")
-    if path.is_dir():
-        raise Refused(f"{path} is a folder. Give the PDF file's own name.")
-    if not path.parent.is_dir():
-        raise Refused(f"The folder {path.parent} does not exist. The report is written only into a folder that does.")
-    refuse_among_raw_images(path.parent)
-    return path
-
-
-def refuse_among_raw_images(folder: Path) -> None:
-    """Refuse to write in *folder*, which is there, when it or one it is in holds a microscope's images."""
-    inputs = next((f for f in (folder, *folder.parents) if f.name.lower() == "in" and (f.parent / "out").is_dir()), None)
-    if inputs is None and any(Path(name).suffix.lower() in _RAW_IMAGES for name in os.listdir(folder)):
-        inputs = folder
-    if inputs is not None:
-        raise Refused(f"{inputs} holds raw images, and nothing is written there. Choose another folder.")
-
-
 def _what_is_there(ctx, dest: Path, replace: bool) -> dict | None:
     """The earlier report *dest* already is, or ``None`` when nothing is there. Anything else there is refused."""
     if not dest.exists():
@@ -105,21 +78,4 @@ def _what_is_there(ctx, dest: Path, replace: bool) -> dict | None:
 
 
 def _write(ctx, records, dest: Path, title: str):
-    """Write the PDF beside *dest* and move it into place whole, so a failure leaves what was there."""
-    # A name of its own: two workers writing one destination do not share a half-written file.
-    try:
-        handle, name = tempfile.mkstemp(prefix=".allwell-report-", suffix=".tmp", dir=dest.parent)
-    except OSError as exc:
-        raise Refused(f"{dest.parent} cannot be written to: {exc.strerror}.") from exc
-    os.close(handle)
-    part = Path(name)
-    try:
-        built = ctx.features.query("saved_plots.stored_report", ctx, records, part, title=title)
-        # mkstemp makes a file only its owner can read; the report gets what a new file here would have.
-        umask = os.umask(0)
-        os.umask(umask)
-        part.chmod(0o666 & ~umask)
-        part.replace(dest)
-    finally:
-        part.unlink(missing_ok=True)
-    return built
+    return write_whole(dest, lambda part: ctx.features.query("saved_plots.stored_report", ctx, records, part, title=title), over=True)

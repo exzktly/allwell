@@ -46,8 +46,9 @@ from pathlib import Path
 from queue import Queue
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "scripts"))
+sys.path[:0] = [str(REPO / "scripts"), str(REPO)]
 import lane_needed  # noqa: E402
+from services.subprocess_kill import own_process_group_kwargs  # noqa: E402
 
 #: Set when the run is stopped: every test run in progress ends itself, and no other starts.
 _stop = threading.Event()
@@ -173,7 +174,7 @@ def run_tests(tree: Path, tests: list[str], timeout: float | None, workers: int 
            "ALLWELL_TEST_RESULTS_DIR": str(out)}
     with open(log, "w", encoding="utf-8") as handle:
         proc = subprocess.Popen(["bash", "scripts/test.sh", *tests, "-x"], cwd=tree, env=env, stdout=handle,
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, **own_process_group_kwargs())
         began = None
         while proc.poll() is None:
             if began is None and "JUnit report ->" in log.read_text(encoding="utf-8"):     # printed past the gate

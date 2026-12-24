@@ -530,18 +530,18 @@ def test_the_answer_says_which_hour_each_figure_prints(gated, tmp_path, monkeypa
     try:
         one = _make(ctx, tmp_path / "one", [BAR, CELLS, POINTS], channel_y="gfp", timepoints_h=[24.0])
         assert len(written) == 6 and all("98 h" in text for text in written.values()), written
-        assert [name for name, text in written.items() if "24 h" in text] == [
-            "scatter_aggregate_zeta_t24_0.png", "scatter_aggregate_alpha_t24_0.png"], "in their legend"
+        assert not any("24 h" in text for text in written.values()), written
         written.clear()
         several = _make(ctx, tmp_path / "several", [CELLS, POINTS], channel_y="gfp", settings={"sc_split_tp": False})
     finally:
         ctx.state.plot.time_scale, ctx.state.plot.time_offset = was
     said = one["time_correction"]
     assert [(t["timepoint_h"], t["corrected_h"]) for t in said["timepoints"]] == [(24.0, 98.0)]
-    assert said["figures_print"][BAR] == "corrected_h" and said["figures_print"][CELLS].startswith("corrected_h in the title")
+    assert said["figures_print"] == {BAR: "corrected_h", CELLS: "corrected_h", POINTS: "corrected_h"}
     assert said["tables_and_file_names_have"] == "timepoint_h" and "t24" in one["runs"][0]["files"]["zeta"][0]
     assert several["figures_made"] == len(written) == 4
-    assert not any("98" in text or "194" in text for text in written.values()), written
+    assert all("98 h" in text or "194 h" in text for text in written.values()), written
+    assert not any("24 h" in text or "48 h" in text for text in written.values()), written
     # A figure of several timepoints has no point where there was no cell to count, and does not say so.
     cells, points = several["runs"]
     assert points["timepoints_with_no_value"] == {

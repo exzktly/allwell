@@ -344,8 +344,8 @@ def test_side_views_are_counted_and_a_flat_field_is_said(viewer_app, tmp_path, m
     # Each run draws its own channel; the figures are counted by field before the first is drawn.
     drawn = []
     monkeypatch.setattr(SideViewsBatchExportPanel, "_figure_of", lambda self, *a: (drawn.append(a[-1]), whole(self, *a))[1])
-    both = _make_to_none(ctx, kinds=[SIDES], destination=str(tmp_path / "both"), groups=groups)
-    assert [r["channel"] for r in both["runs"]] == list(dict.fromkeys(drawn)) and len(drawn) == 12 and "dapi" in drawn
+    both = _make_to_none(ctx, kinds=[SIDES], destination=str(tmp_path / "both"), groups=groups, channels=["gfp", "dapi"])
+    assert [r["channel"] for r in both["runs"]] == ["gfp", "dapi"] == list(dict.fromkeys(drawn)) and len(drawn) == 12
     monkeypatch.setattr(asked, "MAX_FIGURES", 5)
     with pytest.raises(Refused, match="This is 6 figures"):
         _make_to_none(ctx, kinds=[SIDES], destination=str(tmp_path / "n"), groups=groups, channels=["gfp"])

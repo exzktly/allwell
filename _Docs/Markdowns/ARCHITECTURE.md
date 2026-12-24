@@ -28805,7 +28805,8 @@ and not guessed, an id that is a digest, everything worked out again at the star
   `util.nanowell_anchors.wells_with_unused_anchors`, forced and nothing else, under the options `pipeline_info.json` records. The
   nanowell section and this module read those through one function (`nanowell_controls.recorded_values`). The options the form then gives
   are read back as the pipeline reads them and compared with the record (`settings_digest.settings_difference`): one that differs
-  is a refusal that names it. The anchors are part of the plan's id, and the form names each with who set it.
+  is a refusal that names it. A background radius the last run scaled from the pixel size is left for the run to scale again.
+  The anchors are part of the plan's id, and the form names each with who set it.
 - **Every other setting of the form (`agent_form.py`).** `settings.other` is a mapping of the form's own control names to
   values, checked and applied by `agent/settings.py` (§8's specs; *Every setting, for an agent*). `WindowlessForm` is put
   together from the form's own section mixins over the form's typed state, so what stops a run is what stops it under the

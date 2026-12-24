@@ -55,7 +55,8 @@ def settle_rerun(said: RunSettings, info: dict | None, data: Dataset, folder: st
     if not wells:
         raise Refused("No anchor was set, moved or cleared since the last run, so there is nothing to run again. "
                       "nanowell_problems lists what is in doubt, and set_nanowell_anchor sets an anchor.")
-    state, warnings = _state_of(recorded, info or {}, data), []
+    recorded = {**recorded, "background_radius": info.get("background_radius") or recorded.get("background_radius")}
+    state, warnings = _state_of(recorded, data), []
     state.input_dir, state.remote_name = folder, remote
     state.only_wells = state.force_wells = ", ".join(wells)
     if state.nanowell.get(REGISTRATION) and (recorded.get("nanowell_registration_carried")
@@ -73,7 +74,7 @@ def settle_rerun(said: RunSettings, info: dict | None, data: Dataset, folder: st
     return Settled(opts, origin, [], [*warnings, *form.said], form, in_force)
 
 
-def _state_of(recorded: dict, info: dict, data: Dataset) -> AnalyzeFormState:
+def _state_of(recorded: dict, data: Dataset) -> AnalyzeFormState:
     """A form's state holding what *recorded* says, as ``_apply_pipeline_info`` leaves the page's."""
     modules = nanowell_modules()
     if modules is None:
@@ -92,9 +93,8 @@ def _state_of(recorded: dict, info: dict, data: Dataset) -> AnalyzeFormState:
     for name in _BLANK_BELOW_ZERO:
         if _below_zero(recorded.get(name)):
             setattr(state, name, "")
-    block = info.get("background_radius") or recorded.get("background_radius")
     for channel in ("nir", "fluor"):
-        if radius_was_scaled(block, channel):
+        if radius_was_scaled(recorded.get("background_radius"), channel):
             setattr(state, f"tophat_radius_{channel}", "")
     if state.focus_min in ("0", "0.0"):
         state.focus_min = ""
@@ -131,7 +131,11 @@ def _refuse_other_settings(recorded: dict, opts: dict, command, *, registration_
         raise Refused("The settings of the last run cannot be used again: the pipeline would refuse them now. Plan a run with "
                       "settings of your own, or have the person press Re-run anchored wells… on the Nanowells page.")
     now = vars(now)
-    differs = [key for key in settings_difference(recorded, now) if not (registration_left_out and key == REGISTRATION)]
+    # A radius the last run scaled from the pixel size is scaled again by the run, which this comparison comes before.
+    settled_later = {f"tophat_radius_{channel}" for channel in ("nir", "fluor")
+                     if radius_was_scaled(recorded.get("background_radius"), channel) and not opts.get(f"tophat_radius_{channel}")}
+    differs = [key for key in settings_difference(recorded, now)
+               if key not in settled_later and not (registration_left_out and key == REGISTRATION)]
     if (recorded.get("csv_prefix") or "measurements") != opts["csv_prefix"]:
         differs.append("csv_prefix")
     if differs:

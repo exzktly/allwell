@@ -166,6 +166,14 @@ def test_no_name_stands_off_the_stitched_image(ctx):
     assert drawn["names"] and all(x < edge["right_um"] and y < edge["bottom_um"] for x, y in drawn["names"].values())
 
 
+def test_an_anchor_that_is_set_leaves_no_mark_on_the_picture(ctx):
+    """It may have been set wrongly, and the next look is to be as free of it as the first."""
+    asked = {"well": "B01", "timepoint_h": 0}
+    first = pixels(answer(ctx, "nanowell_anchor_view", **asked))
+    set_at(ctx, MISTAKEN, (741.0, 741.0))
+    assert (pixels(answer(ctx, "nanowell_anchor_view", **asked)) == first).all()
+
+
 def test_a_look_goes_where_it_is_sent(ctx):
     names = answer(ctx, "nanowell_anchor_view", well="A01", timepoint_h=0, names=True)["drawn"]["names"]
     name, at = next(iter(names.items()))
@@ -285,6 +293,49 @@ def test_it_is_refused_while_a_window_has_the_dataset_open(ctx, plate, monkeypat
         set_at(ctx, MISTAKEN, (700.0, 700.0))
     assert not anchors_path(plate.inp).exists()
 
+def test_the_other_timepoints_are_compared_by_the_stage_and_a_contradicted_one_is_not(ctx, plate, monkeypatch):
+    """A well whose stage stood 172 um further right at 24h shows the same nanowell one place over there."""
+    from types import SimpleNamespace
+
+    from review.features.nanowell import _agent_anchor_set as setting
+
+    shown = view.Shown(ctx, "B01", 0.0)
+    blocks = shown.data.grids["B01"]
+    at = setting.origin_at(shown.data, "B01", "24h")
+    here = blocks["0h"].get("stage_offset_um") or (0.0, 0.0)
+    blocks["0h"]["stage_offset_um"] = blocks["24h"]["stage_offset_um"] = here
+    assert setting._others(ctx, shown, at)["agree"] is True
+    blocks["24h"]["stage_offset_um"] = (here[0] + shown.pitch, here[1])
+    assert setting._others(ctx, shown, at)["agree"] is False
+    assert setting._others(ctx, shown, (at[0] + shown.pitch, at[1]))["agree"] is True
+    denied = SimpleNamespace(cells={("B01", "24h"): SimpleNamespace(state=setting.qc.CONTRADICTED)})
+    monkeypatch.setattr(setting.qc, "plate_qc", lambda _records: denied)
+    assert setting._others(ctx, shown, at)["compared"] == []
+
+
+def test_an_anchor_that_cannot_be_saved_is_a_refusal(ctx, plate, monkeypatch):
+    import util.nanowell_anchors as anchors
+
+    def full(*_args, **_more):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(anchors, "set_anchor", full)
+    with pytest.raises(Refused, match="could not be saved.*no space left.*Nothing was changed"):
+        set_at(ctx, MISTAKEN, (700.0, 700.0))
+
+
+def test_a_square_marked_by_hand_is_no_longer_in_doubt():
+    from types import SimpleNamespace
+
+    from review.features.nanowell import _agent_problems as problems
+
+    def listed(method):
+        block = {"status": "ok", "origin_agreement": "conflict", "origin_method": method}
+        records = SimpleNamespace(grids={"B01": {"0h": block}}, times_h={})
+        return len(problems._disagreed(records, [])["timepoints"])
+
+    assert (listed("fiducial"), listed("manual")) == (1, 0)
+
 
 # ── the run for them ──
 
@@ -369,3 +420,23 @@ def test_each_recorded_setting_is_in_force_again(ctx, plate, runs, key, value, o
     from analyze.domain.run_options import same_setting
 
     assert same_setting(planned(runs, plate)["settings"]["read_from_the_dataset"][option], value)
+
+
+def test_what_the_last_run_settled_by_itself_is_settled_again(ctx, plate, runs, monkeypatch):
+    """A radius scaled from the pixel size, and boxes that were empty, are left for the run to settle again."""
+    set_at(ctx, MISTAKEN, (700.0, 700.0))
+    path = plate.out / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    recorded = info["execution_options"]
+    assert (recorded["focus_min"], recorded["stardist_prob_thresh"]) == (0.0, -1.0)
+    recorded.update(tophat_radius_nir=61, tophat_radius_fluor=61)
+    block = {"method": "none", "pixel_size_um": 1.0, **{c: {"radius_px": 61, "source": "scaled", "radius_um": 61.0} for c in ("nir", "fluor")}}
+    info["background_radius"] = recorded["background_radius"] = block
+    path.write_text(json.dumps(info))
+    from analyze import agent_anchor_rerun as rerun
+
+    judge, seen = rerun._refuse_other_settings, {}
+    monkeypatch.setattr(rerun, "_refuse_other_settings", lambda was, opts, *a, **k: (seen.update(opts), judge(was, opts, *a, **k)))
+    planned(runs, plate)
+    assert {key: seen[key] for key in ("stardist_prob_thresh", "stardist_nms_thresh", "tophat_radius_nir", "tophat_radius_fluor",
+                                       "focus_min") if seen[key]} == {}

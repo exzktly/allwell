@@ -381,7 +381,10 @@ def _open(item: Item, worker, folder: Path, look: Section, kept: dict) -> None:
 
     # The app keeps fast copies of the tables beside them. For the check they go into its own state folder.
     keep_locally(resolve(folder).out_dir, "the check writes nothing beside the results")
-    told = kept["dataset"] = _ask(worker, "open_dataset", OpenDataset(str(folder)))
+    try:
+        told = kept["dataset"] = _ask(worker, "open_dataset", OpenDataset(str(folder)))
+    except Refused as why:
+        return item.problem(f"All-Well does not open it: {why}")
     ctx = worker.app._ctx
     look.scrub.may_say(*(c["name"] for c in told["channels"]), *(c["label"] for c in told["channels"]))
     look.scrub.number((g["name"] for g in told["groups"]), "group")
@@ -503,7 +506,10 @@ def plate_map(look: Section, given: Given) -> None:
 
 
 def _map(item: Item, given: Given, look: Section) -> None:
-    told = jsonable(_ask(_app().Worker(), "read_plate_map", ReadPlateMap(str(given.plate_map))))
+    try:
+        told = jsonable(_ask(_app().Worker(), "read_plate_map", ReadPlateMap(str(given.plate_map))))
+    except Refused as why:
+        return item.problem(f"All-Well does not read it: {why}")
     variables = told["proposal"]["variables"]
     if not told["wells"]:
         return item.problem("Nothing in the file could be read as a plate map.", notes=told["notes"], not_used=told["not_used"])

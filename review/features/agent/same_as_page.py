@@ -2,7 +2,7 @@
 
 Each kind of plot is asked for as an agent asks, with nothing named that need not be, and then its page is opened in the
 same app as a person opens it. What is held against each other is every mark and word on the two figures and every number
-read off them; of a test, its numbers. :func:`on`, :func:`differ` and :func:`tested` are how the suite does it on made-up
+read off them; of a test, its numbers. :func:`on`, :func:`differ` and :func:`asked_both` are how the suite does it on made-up
 datasets (``tests/test_agent_is_the_page_app.py``), and the check a person runs on their own (``agent/check``).
 
 Nothing is saved: the dataset is open under the worker's write suspension. It leaves the pages where it opened them, so it is
@@ -194,7 +194,7 @@ def _stats_page():
     return importlib.import_module("review.features.stats.controller")
 
 
-def tested(ctx, ask: Callable, asked: CompareGroups, of_wells: dict[str, list[str]], page: dict) -> tuple[dict, list, list, str]:
+def asked_both(ctx, ask: Callable, asked: CompareGroups, of_wells: dict[str, list[str]], page: dict) -> tuple[dict, list, list, str]:
     """*asked* answered for an agent by *ask*, and the same by the page's *Run test* with *page*'s other settings on it: the
     answer, what the engine gave the agent, what it gave the page, and the page's report."""
     stats_page = _stats_page()
@@ -239,7 +239,7 @@ def _test(ctx, label: str, channel: str, hours: float) -> dict:
         return ctx.features.query(service, ctx, params)
 
     try:
-        got, agents, pages, report = tested(ctx, ask, asked, groups, settings)
+        got, agents, pages, report = asked_both(ctx, ask, asked, groups, settings)
     except Refused as why:
         return {"same": None, "says": f"The agent did not run it, so there is nothing to hold against the page: {why}"}
     if spec["kind"] in ("pairwise", "ks"):

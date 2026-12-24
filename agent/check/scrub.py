@@ -58,7 +58,7 @@ class Scrubber:
         self.names = names
         self._roles: dict[str, str] = {}
         self._may: set[str] = set()
-        self._pattern: re.Pattern | None = None
+        self._patterns: dict[bool, re.Pattern] | None = None
         self._counts: dict[str, int] = {}
         for name in _of_the_person():
             self.hide(name, "<user>")
@@ -74,7 +74,7 @@ class Scrubber:
             return
         for form in {text, text.replace("\\", "/"), text.replace("/", "\\"), text.replace("\\", "\\\\")}:
             self._roles.setdefault(form.lower(), role)
-        self._pattern = None
+        self._patterns = None
 
     def hide_path(self, path: Path | str, role: str) -> None:
         """Hide a file or folder of the person's: where it is, and what it is called."""
@@ -122,21 +122,29 @@ class Scrubber:
         return key if re.fullmatch(r"[a-z][a-z_]*", key) else self.text(key)
 
     def text(self, text: str) -> str:
-        text = self._known().sub(lambda found: self._roles[found.group().lower()], text) if self._roles else text
-        text = _MAIL.sub("<address>", _PATHS.sub("<path>", text))
+        # Folders that are known first, then whatever else is a path or an address, and names last: a name taken out of the middle
+        # of a path would leave the rest of it standing.
+        text = _MAIL.sub("<address>", _PATHS.sub("<path>", self._known(paths=True).sub(self._role, text)))
+        text = self._known(paths=False).sub(self._role, text)
         done, at = [], 0
         for role in _ROLE.finditer(text):
             done += [self._words(text[at:role.start()]), role.group()]
             at = role.end()
         return "".join([*done, self._words(text[at:])])
 
-    def _known(self) -> re.Pattern:
-        if self._pattern is None:
+    def _role(self, found: re.Match) -> str:
+        return self._roles[found.group().lower()]
+
+    def _known(self, *, paths: bool) -> re.Pattern:
+        if self._patterns is None:
             # A long name is found inside another word too; a short one ("ab") only as a word of its own.
-            forms = [re.escape(name) if len(name) > 5 else rf"(?<![^\W_]){re.escape(name)}(?![^\W_])"
-                     for name in sorted(self._roles, key=len, reverse=True)]
-            self._pattern = re.compile("|".join(forms), re.IGNORECASE)
-        return self._pattern
+            forms: dict[bool, list[str]] = {True: [], False: []}
+            for name in sorted(self._roles, key=len, reverse=True):
+                forms["/" in name or "\\" in name].append(
+                    re.escape(name) if len(name) > 5 else rf"(?<![^\W_]){re.escape(name)}(?![^\W_])")
+            # With no name, a pattern that nothing matches.
+            self._patterns = {which: re.compile("|".join(of) or r"(?!)", re.IGNORECASE) for which, of in forms.items()}
+        return self._patterns[paths]
 
     def _words(self, text: str) -> str:
         allowed = words_of_the_source()

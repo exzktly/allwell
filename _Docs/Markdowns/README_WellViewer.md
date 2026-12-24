@@ -13702,6 +13702,7 @@ standard way of giving an assistant such as Claude a tool on your computer.
 | [What needs your approval](#what-needs-your-approval) | the forms, and what is never done to your raw images |
 | [What Claude cannot do](#what-claude-cannot-do) | what stays in All-Well's own window |
 | [If it does not connect](#if-it-does-not-connect) | messages and what to do |
+| [Checking All-Well on your own files](#checking-all-well-on-your-own-files) | a result you can send to somebody who helps you |
 
 ### Connecting Claude
 
@@ -14025,6 +14026,66 @@ the line from `uv` on by itself, and it prints the reason.
 | `… is newer than this server` | Install the extension of the app's version |
 
 ---
+
+### Checking All-Well on your own files
+
+One command looks at how well All-Well works on your computer and on your own files, and writes what it finds to a few files
+you can send to whoever helps you with All-Well. It is for All-Well run from its source; the built app does not have it. It
+works whether or not you use Claude.
+
+It changes none of your files, and it sends nothing: you do that, after looking at what it wrote.
+
+In the terminal where you start All-Well, in its folder and with its environment active, type the line for what you have. Use
+your own folders, and put quotation marks around one whose name holds a space.
+
+**A nanowell plate, or any dataset, that is already analysed.** Name the folder that holds `in` and `out`:
+
+```
+python allwell_check.py --dataset "D:\Microscopy\plate 1" --pictures
+```
+
+**CZI files that are not analysed yet.** Name the folder they lie in. With `--try-run` it also converts one well at one
+timepoint and analyses it, in its own folder. For a nanowell plate, say which size it is, `100um` or `50um`; for any other plate,
+leave `--nanowells` out:
+
+```
+python allwell_check.py --czi "D:\Microscopy\scans" --try-run --nanowells 100um
+```
+
+You can give both in one line, and add these:
+
+| Add | To |
+|---|---|
+| `--plate-map "D:\Plate maps\plate 1.xlsx"` | see what All-Well reads from your plate map |
+| `--remote cluster` | try to sign in to a connection you saved in All-Well, by its name there. No job is started |
+| `--pictures` | get pictures too: the middle of some arrays, and the plots it drew |
+| `--names` | keep the names of your groups, treatments and variables in the result |
+| `--minutes 180` | give each part more time than it has by itself (15 minutes to 2 hours) |
+| `--output "D:\check 1"` | put the result in another new folder. Otherwise it is a folder `allwell-check-` with the date and time, where you are |
+| `--setting z_import=max_projection` | answer something the trial run asks. The result says what was asked and which answers there are |
+
+**How long it takes.** Two to three minutes on a small test plate. On a full plate, opening the dataset and drawing every plot take
+as long as they do in the window, so leave it half an hour or more. A trial run without a graphics card can take long, and the
+first analysis on a computer downloads the segmentation model, as All-Well itself does. Ctrl+C stops it at any time and keeps
+what is done.
+
+**What you get.** At the end the terminal lists every check as `OK`, `PROBLEM`, or `NOT CHECKED` with the reason, and then the
+files:
+
+| File | Holds |
+|---|---|
+| `check.json` | every verdict with its reasons and numbers: the computer and its packages, what was read from the CZI files, what failed in the run and why, how the central squares were found, and whether each plot and test Claude gets is the one All-Well's own page shows |
+| `squares_1.png`, … | with `--pictures`: the middle of up to 48 arrays, numbered. All those where you set the square by hand, some that All-Well is unsure of, and some it calls good |
+| `plots_1.png` | with `--pictures`: the plots, without the names on them |
+| `fiducial_answers.json` | what each numbered picture is, and where All-Well and you put the square. **Send this one last**, after the pictures have been judged, because it gives the answers away |
+
+A `PROBLEM` is something to look into and not always a fault: a plate with one unfinished well has one.
+
+**Before you send it, look at it.** `check.json` opens in any text editor or browser. The names of your folders, files, computer,
+user, connection, groups and treatments are left out: a mark in angle brackets such as `<dataset>` stands where one was, and `[…]`
+where a word was that All-Well does not know. Well names, channel names, times and counts are in it. The squares are parts
+of your images, so leave out `--pictures` if nobody may see them. The folder `not for sending`, which a trial run leaves, holds the
+small dataset it made. Open it in All-Well if you like, and delete it when you are done.
 
 ## Statistics primer: Rare responders
 

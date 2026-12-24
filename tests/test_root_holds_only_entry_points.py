@@ -76,6 +76,10 @@ ROOT_MODULES = {
         "subprocess dispatcher. That dispatch is how a helper which is *not* a "
         "root module still gets run inside a frozen bundle, where "
         "`sys.executable` is the .app binary rather than an interpreter",
+    "allwell_check.py":
+        "entry point — the check a person runs on their own files (`python "
+        "allwell_check.py --dataset … --czi …`), and sends the result of. "
+        "The work is agent/check/run.py",
     "allwell_report.py":
         "entry point — the headless report (`python allwell_report.py "
         "--dataset … --output …`), and in the frozen bundle the target of the "

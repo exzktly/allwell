@@ -344,9 +344,9 @@ def _say(out: Path, found: dict, args, work: Path) -> None:
     if (out / pictures.ANSWERS).is_file():
         print(f"Send this only after the pictures have been judged, since it says what is on them:\n  {pictures.ANSWERS}  "
               f"{_size(out / pictures.ANSWERS)}")
-    pictured = len(held) > 1
+    of_theirs = (out / pictures.ANSWERS).is_file()
     print("Names of folders, files, people, computers" + ("" if args.names else ", groups and treatments") + " were left out. "
-          + ("The pictures show parts of your images." if pictured else "No image is in it.") + " All of it is plain text and "
+          + ("The pictures of the squares are parts of your images." if of_theirs else "No image of yours is in it.") + " All of it is plain text and "
           "pictures: look through it before you send it.")
     if (work / TRIAL).is_dir():
         print(f"The trial run's own dataset is in {work / TRIAL}. It is not for sending; delete it when you like.")

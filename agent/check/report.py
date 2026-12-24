@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent.check.scrub import Scrubber
+from agent.check.scrub import Plain, Scrubber
 from agent.protocol import Refused, jsonable
 from util.json_write import write_json_atomic
 
@@ -60,7 +60,7 @@ class Section:
 
     def expect(self, *checks: str) -> None:
         """Name *checks* now, so that one never reached is in the result as not checked."""
-        self.items += [Item(check) for check in checks if all(i.check != check for i in self.items)]
+        self.items += [Item(Plain(check)) for check in checks if all(i.check != check for i in self.items)]
         self.save()
 
     def look(self, check: str, at: Callable, *args) -> None:

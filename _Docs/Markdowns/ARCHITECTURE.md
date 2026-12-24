@@ -1807,6 +1807,8 @@ allwell/
 ├── process_microscopy.py        ← the analysis pipeline orchestrator + its CLI (decomposed; see §6.2)
 ├── allwell_report.py            ← `python allwell_report.py` — draw a dataset's saved plots without a
 │                                  window (Saved Plots → *The headless report*)
+├── allwell_check.py             ← `python allwell_check.py` — a check a person runs on their own files, to send the
+│                                  result of (Saved Plots → *The check on a person's own files*)
 ├── allwell_agent.py             ← `python allwell_agent.py` — the headless worker an AI agent works through,
 │                                  one JSON line per request (Saved Plots → *The agent worker*)
 ├── all_well_launcher.py         ← the module PyInstaller boots + the --run-pipeline / --run-zipper
@@ -1829,6 +1831,8 @@ allwell/
 │   ├── jobs.py                 ← long work as a process of its own that outlives the worker: start, status, stop,
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
+│   ├── check/                  ← the check a person runs on their own files (allwell_check.py): run.py (the command),
+│   │                             sections.py, report.py, scrub.py (what may be written), pictures.py
 │   ├── run_errors.py           ← why wells failed, one entry a cause, and which run each record belongs to (§6c)
 │   ├── turns.py                ← the agent's own queue: whose turn it is, its order, and the person's queue, read only
 │   ├── links.py                ← what a job says its dataset will hold, for a step planned before it is there
@@ -2667,7 +2671,8 @@ review/
 │   ├── agent/        describe.py  ← ``agent.describe``: what the open dataset holds (no page)
 │   │                 draw.py   ← ``agent.draw_plot``: one plot drawn for an AI agent
 │   │                 draw_multivariate.py, draw_spatial.py ← ``agent.draw_multivariate``, ``agent.draw_spatial``: a view of
-│   │                    those pages; _page_figure.py: what the two share; _draw_groups.py: a request's groups, for every plot
+│   │                    those pages; _page_figure.py: what the two share; _draw_groups.py: a request's groups, for every plot;
+│   │                    same_as_page.py: whether an answer is what the page shows
 │   │                 field_image.py ← ``agent.field_image``: a field's image with its cells' outlines
 │   │                 _field_picture.py ← that picture's pixels (numpy and Pillow only)
 │   │                 image_grid.py, image_movie.py ← ``agent.image_grid``, ``agent.image_movie``: the Image Table's picture and
@@ -2847,7 +2852,7 @@ review/
 │   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
 │   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py, _agent_page.py,
 │   │                 _agent_look.py, _agent_view.py, _agent_stats.py, _agent_settings.py, _agent_save.py,
-│   │                 _agent_problems.py, _agent_anchor_view.py, _agent_anchor_set.py ← an AI agent's nanowell figures,
+│   │                 _agent_problems.py, _agent_anchor_view.py, _agent_anchor_set.py, _agent_check.py ← an AI agent's nanowell figures,
 │   │                 tests and pictures, the page's settings for each, and finding and marking an array's central square
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
@@ -6039,6 +6044,38 @@ the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests
 
 `tests/test_agent_batch_export_app.py` and `test_agent_batch_export_modes_app.py` (slow lane) hold the pictures and tables against
 the page's own export byte for byte, the tables against `draw_plot` and `draw_nanowells`, and every control of each mode against `list_settings`.
+
+#### The check on a person's own files (`allwell_check.py`, `agent/check/`)
+
+Real plates stay on the computer of the person who has them. `python allwell_check.py` looks at them there and writes a
+result that somebody who cannot see them can judge. It is run from source only; the packaged app has no way to start it.
+
+- **One process per section** (`run.py`): the computer, the CZI files, the dataset, the central squares, the plate map, the remote.
+  The parent starts itself again with `--section`, relays its lines, ends it when its time is up, and writes `check.json` after
+  each. The child keeps its items in a file as it goes (`report.Section`), so one that crashes, hangs or is stopped with Ctrl+C
+  leaves what it had. A section names its checks before it makes them, and one never reached is NOT CHECKED.
+- **Nothing is checked twice.** A section calls the worker's `METHODS_HERE` in its own process, so it finds what an agent finds.
+  What needs the open page is a service. `agent.same_as_page` asks for a plot or a test as an agent does, opens the page, and
+  compares every mark, word and value; `agent.nanowells_same_as_page` compares what the nanowell page's drawing was given, for its
+  views and tests. `tests/test_agent_is_the_page_app.py` uses the same functions on made-up plates. `agent.nanowell_quality`
+  counts the QC view's classes and says for each doubtful timepoint which evidence disagreed and by how many nanowells;
+  `agent.nanowell_places` says where a hand and the run put the square. Where no group is shown, two are made in memory. An answer
+  leaves out a group that has no nanowell and counts its wells in its notes, so then the page is compared with the other
+  groups, without the notes.
+- **What may be written** (`scrub.py`) is decided by what a text may hold and not by what is known to be private: a word must
+  be one of the source's, or one the section vouches for (a channel, a package's version), else it is `[…]`. Names that are
+  known (folders, user, computer, connections, groups) are replaced by their role first, since a name can be an ordinary word.
+  Every section's items go through it on their way to the disk; the plots' texts go through it before they are drawn as a
+  picture, and sheets are painted anew from pixels, so no file's metadata comes along.
+- **The pictures of the squares** (`pictures.py`) are `nanowell_anchor_view`'s unmarked ones, six to a sheet under neutral
+  numbers in an order that says nothing. Which timepoint each is, and where the run and a person put the square, is in
+  `fiducial_answers.json`, so they can be judged blind.
+- **The person's files are only read.** The output folder may not lie in what is looked at, the worker opens a dataset with its
+  writing suspended, and `parquet_cache.keep_locally` puts the row cache in the check's own state folder. That folder, with logs and
+  scratch, lies in `not for sending` inside the output and is removed at the end, except for a trial run's dataset.
+
+`tests/test_allwell_check.py` runs the whole command with a made-up name in every place that can hold one and searches every
+byte of the output for them; `tests/test_allwell_check_nanowells.py` does the nanowell half and the trial run.
 
 #### Exporting the gallery (`features/saved_plots/_report.py`, `_deck.py`)
 

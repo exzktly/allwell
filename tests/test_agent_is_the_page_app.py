@@ -19,7 +19,7 @@ pytest.importorskip("PySide6")
 
 from agent.protocol import (  # noqa: E402
     CompareGroups, DrawNanowells, DrawPlot, Group, NanowellTest, NanowellView, OpenDataset, Refused, jsonable)
-from review.features.agent.same_as_page import differ, go_to, on, pairs_of, seen_at, tested  # noqa: E402
+from review.features.agent.same_as_page import asked_both, differ, go_to, on, pairs_of, seen_at  # noqa: E402
 from review.features.nanowell._agent_check import (  # noqa: E402
     apart, as_an_answer_says, of_extremes, of_view, open_as, until_idle, without_what_only_one_can_say)
 from tests.fixtures.compare_dataset import CTRL, DRUG, MID  # noqa: E402
@@ -199,7 +199,7 @@ def _tested(worker, ctx, controller, spec: dict, channel: str) -> list:
     unit = "field" if ctx.state.plot.use_fov_replicates else "well"
     asked = CompareGroups(groups=[Group(n, w) for n, w in of_wells.items()], channel=channel, timepoint_h=24.0, test=spec["label"],
                           replicate_unit=unit, settings=settings)
-    got, agents, pages, report = tested(ctx, worker.ask, asked, of_wells, page)
+    got, agents, pages, report = asked_both(ctx, worker.ask, asked, of_wells, page)
     if spec["kind"] in ("pairwise", "ks"):
         assert not pages + agents
         mine, theirs = pairs_of(ctx, got)
@@ -290,3 +290,46 @@ def test_every_nanowell_view_and_test_is_the_pages(worker, tmp_path):
     fresh = _nanowells(worker, plain)
     assert [what for what in saved if saved[what] == fresh[what]] == []
     assert _nanowells(worker, mine) == saved
+
+
+def test_the_check_a_person_runs_sees_a_page_that_is_not_the_agents(worker, tmp_path, monkeypatch):
+    """``agent.same_as_page``, by which ``allwell_check.py`` compares: the same where nothing is wrong, and said where one is."""
+    from review.features.agent import same_as_page as check
+
+    ctx = _open(worker, _cells_plate(tmp_path / "plain"))
+    plot, test = {"plot": "Bar Plots"}, {"test": "t-test (Welch, unequal var)", "channel": "gfp", "timepoint_h": 24.0}
+
+    def same(asked: dict) -> tuple:
+        told = ctx.features.query("agent.same_as_page", ctx, asked)
+        return told["same"], told["says"]
+
+    assert same(plot) == (True, "The same marks, words and values.") and same(test) == (True, "The same numbers.")
+    really = check.go_to
+
+    def another(ctx, page):
+        really(ctx, page)
+        if page == "Bar Plots":
+            check.draw._card(ctx, page).figure.axes[0].set_title("Something else")
+
+    monkeypatch.setattr(check, "go_to", another)
+    told, says = same(plot)
+    assert told is False and "Something else" in says
+    monkeypatch.setattr(check, "pairs_of", lambda _ctx, got: ([("a", "b", 0.5, None)], [("a", "b", 0.51, None)]))
+    assert same(test)[0] is False
+
+
+def test_a_picture_of_a_plot_can_be_made_without_its_names():
+    from matplotlib.figure import Figure
+    from matplotlib.text import Text
+
+    from review.features.agent.same_as_page import picture_without_names
+
+    fig = Figure()
+    ax = fig.add_subplot()
+    ax.bar([0, 1], [1, 2], label="Zorbinol")
+    ax.set_xticks([0, 1], ["Zorbinol", "B01"])
+    ax.set_title("Zorbinol, 24 h")
+    ax.legend()
+    assert picture_without_names(fig, lambda text: text.replace("Zorbinol", "group 1")).startswith(b"\x89PNG")
+    words = [text.get_text() for text in fig.findobj(Text)]
+    assert not [word for word in words if "Zorbinol" in word] and {"group 1", "B01", "group 1, 24 h"} <= set(words)

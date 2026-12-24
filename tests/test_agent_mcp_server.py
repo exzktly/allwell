@@ -231,7 +231,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
             "restore": {"dataset": "/d", "name": "mine", "place": 1, "saved": {"name": "mine", "a later key": [1]},
                         "cells_left": 4, "put_back": [["B02", "1", "24.0", "7"]], "take_out": []}},
         "try_segmentation": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "image": str(tmp_path / "data" / "one.tif"),
-                             "method": "cellpose", "settings": {"seg_prob": 0.3, "binary": True}, "max_px": 333, "download_model": True},
+                             "method": "cellpose", "settings": {"seg_prob": 0.3, "binary": True}, "max_px": 333},
         "draw_nanowells": {"groups": GROUPS, "metric": "signal", "channel": "rfp", "timepoint_h": 48.0,
                            "first_timepoint_h": 6.5, "axis": "time", "style": "violin", "responding_above": 2.5,
                            "rules": RULES, "dpi": 120, "settings": {"moving": 3, "excluded_wells": ["A02"]}},

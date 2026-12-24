@@ -636,8 +636,6 @@ class TrySegmentation:
     #: ``{name: value}`` for the page's other controls, by the names ``list_settings`` gives.
     settings: dict = field(default_factory=dict)
     max_px: int = 800
-    #: The person has been told that StarDist's model will be fetched.
-    download_model: bool = False
     #: The job an earlier answer to this same request named.
     job_id: str | None = None
 

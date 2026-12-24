@@ -5649,8 +5649,8 @@ dataset, or one image file (`image`), for which no dataset need be open (`allwel
   result. A try writes nothing in a dataset, so nobody has to approve it. The labels are kept in `tries/` of the state folder
   by a digest of the pixels, both thresholds and the app's version: the same try is segmented once, and a result can not be
   taken for another's. The newest `tries.KEEP` stay.
-- **Nothing is fetched unasked.** Where the model's weights are not on the computer (`stardist_cache.pretrained_weights`)
-  the request is refused with where they would go, until it is asked with `download_model`.
+- **A missing model is downloaded as the page downloads it**, without asking. While it is, the job's stage says so: the job
+  looks for the weights first (`stardist_cache.pretrained_weights`).
 - **The run's cells.** The labels are `pipeline.stardist.segment_nuclei`'s on `process_microscopy.correct_single_frame`'s
   image, as in a run. Where a run would differ (a reference it makes otherwise, a phase channel it does not correct, debris it
   keeps in the table) the answer's `notes` say so. `as_a_run` spells every setting out, because the Analyze form does not start

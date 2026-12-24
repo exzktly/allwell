@@ -39,8 +39,6 @@ _YOUNG_S = 600.0
 _INSTALL = ("StarDist is not installed where All-Well runs ({missing} missing), so nothing can be segmented here. Install what "
             "All-Well's requirements.txt lists into the Python that All-Well runs with, or use the packaged app. An analysis on "
             "a saved connection can still use StarDist there.")
-_DOWNLOAD = ("StarDist's model is not on this computer yet, and this would download it from the internet into {folder}. An "
-             "analysis on this computer needs it too. Tell the person, and ask again with download_model true.")
 _IF_IT_STOPS = "Ask try_segmentation for the same thing again to start it anew."
 
 
@@ -88,7 +86,7 @@ def _files(wanted: Wanted) -> tuple[Path, Path]:
     return _folder() / f"{pixels}.npy", _folder() / f"{asked}.npz"
 
 
-def segmented(wanted: list[Wanted], *, reads: Path, title: str, download_model: bool, job_id: str | None) -> list[Found] | Going:
+def segmented(wanted: list[Wanted], *, reads: Path, title: str, job_id: str | None) -> list[Found] | Going:
     """What StarDist finds in each of *wanted*, or the job that is still at it. *reads* is the folder the images are in.
 
     *job_id* is a job an earlier answer named: how that one ended is said, where without it a failed one is begun again.
@@ -106,7 +104,7 @@ def segmented(wanted: list[Wanted], *, reads: Path, title: str, download_model: 
         begun = jobs.read(jobs.jobs_dir() / known / "job.json")
         if begun is not None and begun["kind"] == KIND and names <= _names(begun) and jobs.state(known) in jobs.LIVE:
             return _going(known)
-    _refuse_unless_it_can(download_model)
+    _refuse_unless_it_can()
     _clear_away()
     return _begin(missing, reads, title)
 
@@ -132,14 +130,11 @@ def _asked_of(job_id: str, names: set[str]) -> Going | None:
     return None         # done, and what it found has been cleared away since
 
 
-def _refuse_unless_it_can(download_model: bool) -> None:
-    from pipeline.stardist_cache import _stardist_cache_models_dir, pretrained_weights
+def _refuse_unless_it_can() -> None:
     from services.frame_preview import missing_stardist_deps
 
     if missing := missing_stardist_deps():
         raise Refused(_INSTALL.format(missing=", ".join(missing)))
-    if not download_model and not pretrained_weights():
-        raise Refused(_DOWNLOAD.format(folder=_stardist_cache_models_dir()))
 
 
 def _begin(missing: list[tuple[Wanted, Path, Path]], reads: Path, title: str) -> Going:

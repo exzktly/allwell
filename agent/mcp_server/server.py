@@ -1597,21 +1597,20 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                         "cells. seg_nms: lower keeps fewer overlapping ones. Left out: as the page opens, with the "
                         "background subtraction of a default run and the model's own thresholds.")] = {},
         max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 800,
-        download_model: Annotated[bool, Field(
-            description="Give true only when this tool said that StarDist's model must be downloaded and the person agreed.")] = False,
     ) -> Annotated[CallToolResult, TryAnswer]:
         """Segment one field with the settings given and show the outlines, before a run of hours. Writes nothing in the dataset.
 
         It is All-Well's Playground page: call it again with other settings to compare them. "drawn" gives the cells found, how
         many the size bounds leave, the spread of their diameters and areas (in µm where the pixel size is known), the seconds
         StarDist took, and the_run_found, the cell count of the dataset's own run. "as_a_run" is the same settings for
-        plan_run's settings, word for word; its notes say where a run would differ. Tell the person what was tried. If StarDist
+        plan_run's settings, word for word; its notes say where a run would differ. Tell the person what was tried. The
+        first try on a computer may download StarDist's model, as All-Well itself does. If StarDist
         takes longer than this call can wait, the answer has "going" and no picture: call again with the same arguments.
         """
         clock = asyncio.get_running_loop().time
         began = clock()
         params = {"well": well, "fov": fov, "timepoint_h": timepoint_h, "channel": channel, "image": image, "method": method,
-                  "settings": settings, "max_px": max_px, "download_model": download_model}
+                  "settings": settings, "max_px": max_px}
         answer = await ask("try_segmentation", **params)
         while going := answer.get("going"):
             status = await job(going["job_id"])

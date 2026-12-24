@@ -390,13 +390,13 @@ def test_without_stardist_the_answer_says_what_to_install(ctx, stardist, monkeyp
     assert "(stardist, tensorflow missing)" in said and "requirements.txt" in said and stardist == []
 
 
-def test_the_model_is_not_downloaded_before_somebody_is_told(ctx, stardist, tmp_path):
+def test_a_missing_model_is_downloaded_as_the_page_does_and_said_while_it_is(ctx, stardist, tmp_path, monkeypatch):
     import shutil
 
     shutil.rmtree(tmp_path / "keras")
-    said = refusal(ctx)
-    assert "would download it from the internet into" in said and str(tmp_path / "keras") in said and stardist == []
-    assert ask(ctx, download_model=True)[1]["cells"]["found"] == 3
+    stages = []
+    monkeypatch.setattr(_Job, "progress", lambda _self, **how: stages.append(how["stage"]))
+    assert ask(ctx)[1]["cells"]["found"] == 3 and "downloading the StarDist model" in stages
 
 
 def test_a_job_that_failed_is_said_and_not_begun_again(ctx, stardist, monkeypatch):

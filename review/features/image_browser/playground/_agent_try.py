@@ -76,7 +76,7 @@ def try_segmentation(ctx, params: TrySegmentation) -> dict:
                 raise Refused(page.state.seg_stage_note)
             wanted = tries.Wanted(frame, page.state.seg_prob_thresh, page.state.seg_nms_thresh)
             answer = tries.segmented([wanted], reads=_folder_read(ctx, params), title=f"Trying a segmentation on {place}",
-                                     download_model=params.download_model, job_id=params.job_id)
+                                     job_id=params.job_id)
             if isinstance(answer, tries.Going):
                 return {"going": jsonable(answer)}
             found = answer[0]

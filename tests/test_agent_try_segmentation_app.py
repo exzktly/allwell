@@ -100,10 +100,9 @@ def test_the_worker_shows_what_the_playground_shows_and_changes_nothing(tmp_path
     with AgentProcess(tmp_path, _WITH_A_PERSON) as worker:
         assert "try_segmentation" in worker.hello["methods"]
         assert worker.ask("try_segmentation")["error"]["message"].startswith("No dataset is open.")
-        # The model is not here yet, and nothing is fetched before that is said.
-        said = worker.ask("try_segmentation", image=str(loose))["error"]["message"]
-        assert "would download it from the internet into" in said and not list((tmp_path / "keras").rglob("*.h5"))
-        alone = _tried(worker, image=str(loose), download_model=True)["drawn"]
+        # The model is not here yet, and is fetched as the page fetches it.
+        assert not list((tmp_path / "keras").rglob("*.h5"))
+        alone = _tried(worker, image=str(loose))["drawn"]
         assert alone["cells"]["found"] == 3 and list((tmp_path / "keras").rglob("*.h5"))
 
         assert worker.ask("open_dataset", path=str(root))["ok"]
@@ -135,7 +134,7 @@ def test_a_run_with_the_settings_that_were_tried_finds_the_same_cells(tmp_path, 
     shutil.copytree(root / "in", fresh / "in")
     with AgentProcess(tmp_path) as worker:
         assert worker.ask("open_dataset", path=str(root))["ok"]
-        drawn = _tried(worker, settings=settings, download_model=True)["drawn"]
+        drawn = _tried(worker, settings=settings)["drawn"]
         assert drawn["cells"]["found"] == cells
         ask = {"path": str(fresh), "settings": {**drawn["as_a_run"], "plate": "ordinary", "wells": ["A01"]}}
         planned = worker.ask("plan_run", **ask)

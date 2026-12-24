@@ -13808,8 +13808,8 @@ are above it and how sure the separation is. Nothing is saved until you ask for 
 settings you name, and answers with the outlines on the image, how many cells were found and how large they are. The settings
 can go into an analysis as they are. It also works on one image file that was never analysed, such as a TIFF, but not on an
 image inside a zip archive. The Playground finds cells with StarDist only: to see what Cellpose finds, ask for an analysis of
-one well. The first try takes longer, because StarDist has to start. If its model is not on your computer yet, Claude has to
-tell you before it is downloaded. Nothing is written in your dataset.
+one well. The first try takes longer, because StarDist has to start. If its model is not on your computer yet, it is
+downloaded first, as the Playground does. Nothing is written in your dataset.
 
 A test of a **ratio** counts only the cells whose ratio is above 50, on the Statistics page and for Claude alike. That number is fixed, and
 the cutoffs of Cell Gating do not change it. For a ratio near 1, choose *Mean (all cells)*, which uses every counted cell.

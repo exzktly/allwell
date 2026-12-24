@@ -112,10 +112,9 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
 
     # *Highlight saved cells* (one saved set drawn solid over the faded cloud, ``_cell_rings``) is the last of the Display
     # page's specs above.
-    # Rectangular-gate state (drawn via the Properties sidebar's Gates section):
-    # a list of {x0,y0,x1,y1} data-space boxes, the arm flag, and the live
-    # matplotlib RectangleSelector (rebuilt after each redraw).
-    ctx.state.cell_gating.scatter_gates = []   # gate geometry — persisted, stays on app/state
+    # Rectangular-gate state (drawn via the Properties sidebar's Gates section): the arm flag and the live matplotlib
+    # RectangleSelector (rebuilt after each redraw). The boxes themselves are ``ctx.state.cell_gating.scatter_gates``,
+    # which a dataset's file fills, so a page built after a dataset was opened must leave them as they are.
     # Live gate-interaction objects → runtime holder (stamps app._scatter_gate_*).
     ctx.runtime.scatter.gate_draw_mode = False
     ctx.runtime.scatter.gate_selector = None

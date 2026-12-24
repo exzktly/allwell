@@ -4108,7 +4108,9 @@ choice applies once, when the menu closes.
   alternatives: while the scatter gates decide inclusion the intensity minimums
   are greyed out and nothing applies them — every plot, statistic and export
   uses the cells the **Included for analysis** line counts — and the values you
-  typed are kept for when you switch back. A gate drawn
+  typed are kept for when you switch back. The gates you draw are saved with the
+  dataset as you draw them, whether or not you use them here; one that is not
+  used changes no number. A gate drawn
   on nanowell metrics (on the nanowell scatter, or on the "Nanowell ▸" axes)
   keeps every cell whose own nanowell lies inside it at that cell's timepoint.
   The nanowell values it reads count every cell the other gates keep, *before*
@@ -4449,7 +4451,8 @@ starts at 0, because an ON/OFF brightness cut has no meaning for the channel
 nuclei are *found* with — every segmented cell is by construction a detection in
 it, so a non-zero cut there only hides nuclei from the Image Table's
 "> threshold" view. Whichever channel it is, a value you set yourself always wins
-over the starting one.
+over the starting one. If the starting number is the one you want, click in its box and
+press Enter: it is then saved as your cutoff.
 
 Two helpers sit beside the fraction-on section:
 
@@ -13751,15 +13754,21 @@ changed, and can put it back. It cannot do that while the dataset is open in a w
 
 **You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
 without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,
-choice of your gates, fields and quality filters. The answer has the exact counts and says what your dataset has saved instead,
+choice of your gates, fields and quality filters, and can draw a gate for that one answer. The answer has the exact counts and says what your dataset has saved instead,
 which stays as it is. Every test of the Statistics page can be asked for; for Dunnett's test, a paired test and the two-way ANOVA
 Claude has to say which group is the control, or which sample variables to use.
 
 **Claude can also save them, when you ask it to.** It can set or remove the dataset's ON cutoffs and inclusion floors, choose the
 fields and quality filters, and add, move, rename, use or remove the gates of the Scatter Plot. Your figures use them from then on.
 Ask Claude to undo it and everything is put back as it was. It is refused while the dataset is open in an All-Well window on this
-computer. Gates and cutoffs are never copied from one dataset to another. All-Well keeps a drawn gate only while it is used, so
-Claude is refused when no gate would be used any more, and has to remove them instead.
+computer. Gates and cutoffs are never copied from one dataset to another.
+
+**Claude can suggest a cutoff.** Tell it which well is your positive and which your negative control: *"find the GFP cutoff that best
+separates B02 from C04 at 24 h"*. It runs the optimizer of [Cell Gating](#cell-gating) and answers with the cutoff, how many cells of each well
+are above it and how sure the separation is. Nothing is saved until you ask for it.
+
+A test of a **ratio** counts only the cells whose ratio is above 50, on the Statistics page and for Claude alike. That number is fixed, and
+the cutoffs of Cell Gating do not change it. For a ratio near 1, choose *Mean (all cells)*, which uses every counted cell.
 
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.

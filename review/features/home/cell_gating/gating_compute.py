@@ -712,7 +712,7 @@ def _optimize_thresh_frac_on_between_wells(
                              support_floor=floor)
 
 
-def format_optimizer_result(result, well_a: str, well_b: str) -> str:
+def format_optimizer_result(result, well_a: str, well_b: str, *, taken: str = "applied") -> str:
     """The optimizer's one-line readout. Pure: a result and two names in.
 
     Reports the cut, what it leaves standing in each well as a **count over the
@@ -724,7 +724,7 @@ def format_optimizer_result(result, well_a: str, well_b: str) -> str:
     plateau, the empty valley between the two populations, and every cut inside
     it classifies identically; printing one number out of a run of two hundred
     as though the scan had found a peak is the false precision this line exists
-    to avoid.
+    to avoid. *taken* is what became of the reported cut: the window applies it.
     """
     from pipeline.threshold_optimize import OBJECTIVE_SUPPORTED
 
@@ -747,9 +747,9 @@ def format_optimizer_result(result, well_a: str, well_b: str) -> str:
         # wrong one is worse than saying nothing: the bounded path reports the
         # midpoint of the run (``plateau_pick``) while the fold-change path
         # reports ``np.argmax``'s first index, which is the run's bottom edge.
-        picked = ("the midpoint of the run around the best is what was applied"
+        picked = (f"the midpoint of the run around the best is what was {taken}"
                   if result.objective == OBJECTIVE_SUPPORTED else
-                  "the lowest of them is what was applied")
+                  f"the lowest of them is what was {taken}")
         line += (f" {result.tie_count:,} cuts scored that same best, {shape} "
                  f"{result.tie_span:.4g} intensity unit(s); {picked}.")
     return line

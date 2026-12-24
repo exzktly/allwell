@@ -99,27 +99,6 @@ class InspectInput:
 
 
 @dataclass(frozen=True)
-class CellRules:
-    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
-
-    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
-    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
-    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
-    that count, ``[]`` all of them. ``quality`` is ``{name: value}`` for the quality filters, by the names
-    ``list_settings`` gives for them.
-    """
-
-    on_cutoffs: dict = field(default_factory=dict)
-    spot_cutoffs: dict = field(default_factory=dict)
-    spot_cutoffs_3d: dict = field(default_factory=dict)
-    inclusion_floors: dict = field(default_factory=dict)
-    gates_to_count: list[str] | None = None
-    gates_to_be_on: list[str] | None = None
-    fields: list[str] | None = None
-    quality: dict = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class Gate:
     """A gate drawn on two measured values of a cell: a box, its edges inside."""
 
@@ -132,6 +111,29 @@ class Gate:
     y_max: float
     x_property: str = "Mean Intensity"
     y_property: str = "Mean Intensity"
+
+
+@dataclass(frozen=True)
+class CellRules:
+    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
+
+    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
+    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    that count, ``[]`` all of them. ``gates_to_draw`` are gates for this request alone, each of which one of the two lists above
+    has to name. ``quality`` is ``{name: value}`` for the quality filters, by the names
+    ``list_settings`` gives for them.
+    """
+
+    on_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs_3d: dict = field(default_factory=dict)
+    inclusion_floors: dict = field(default_factory=dict)
+    gates_to_count: list[str] | None = None
+    gates_to_be_on: list[str] | None = None
+    fields: list[str] | None = None
+    gates_to_draw: list[Gate] = field(default_factory=list)
+    quality: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -230,6 +232,30 @@ class CompareGroups:
     statistic: Statistic = "mean"
     cells: CellRules | None = None
     settings: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SuggestCutoff:
+    """The ON cutoff that best separates two wells of known answer, by Cell Gating's optimizer. Nothing is saved.
+
+    ``value_min`` and ``value_max`` left out span both wells' values. ``control`` and one of ``baseline_h`` and
+    ``baseline_first`` (each well's own first timepoint) normalize the two wells' shares ON before they are compared.
+    """
+
+    channel: str
+    positive_well: str
+    negative_well: str
+    timepoint_h: float | None = None
+    value_min: float | None = None
+    value_max: float | None = None
+    specificity_weight: float = 1.0
+    max_points: int = 20001
+    control: str | None = None
+    control_operator: Literal["ratio", "subtract"] = "ratio"
+    baseline_h: float | None = None
+    baseline_first: bool = False
+    baseline_operator: Literal["ratio", "subtract"] = "ratio"
+    order: Literal["ctrl_first", "t0_first"] = "ctrl_first"
 
 
 @dataclass(frozen=True)
@@ -894,6 +920,7 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "list_settings": ListSettings,
     "compare_groups": CompareGroups,
+    "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
@@ -939,7 +966,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})

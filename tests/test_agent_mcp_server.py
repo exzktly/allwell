@@ -173,6 +173,8 @@ def test_only_what_the_worker_answers_is_offered(tmp_path):
 
 CELLS = {"on_cutoffs": {"rfp": 40.0}, "spot_cutoffs": {"rfp": None}, "spot_cutoffs_3d": {"rfp": 3.0},
          "inclusion_floors": {"gfp": 5.5}, "gates_to_count": [], "gates_to_be_on": ["Both"], "fields": ["3"],
+         "gates_to_draw": [{"name": "Mine", "x": "gfp", "y": "rfp", "x_min": 1.5, "x_max": 2.5, "y_min": 3.5, "y_max": 4.5,
+                            "x_property": "Max Intensity", "y_property": "Mean Intensity"}],
          "quality": {"qc_enabled": True, "qc_min_area": 80.5, "size_class_1_label": "T", "qc_max_area": None}}
 
 
@@ -191,6 +193,10 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
                            "replicate_unit": "field", "statistic": "fraction_on",
                            "settings": {"control": "a"}, "cells": CELLS},
+        "suggest_cutoff": {"channel": "rfp", "positive_well": "B02", "negative_well": "C04", "timepoint_h": 48.0, "value_min": 1.5,
+                           "value_max": 90.0, "specificity_weight": 4.0, "max_points": 500, "control": "a",
+                           "control_operator": "subtract", "baseline_h": 6.5, "baseline_first": True,
+                           "baseline_operator": "subtract", "order": "t0_first"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},

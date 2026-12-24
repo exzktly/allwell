@@ -134,7 +134,6 @@ def _edited(ctx, path: Path, params: SaveCellRules, before: SavedCellRules) -> t
     was, quality_was = cell_gating.live_block(ctx), _cell_rules.quality_of(ctx)
     said = _drawn_gates.edit(ctx, add=params.add_gates, change=params.change_gates, remove=params.remove_gates)
     asked = _cell_rules.put(ctx, params.cells or CellRules(), list(ctx.state.channel.fluor_channels), to_keep=True)
-    _need_kept(ctx, params, asked)
     now, after = cell_gating.live_block(ctx), before
     if now != was:
         # The run's record of the Z setting is beside the gates in the file, and the app stamps the block with it.
@@ -145,16 +144,3 @@ def _edited(ctx, path: Path, params: SaveCellRules, before: SavedCellRules) -> t
     changes = [{key: row[key] for key in ("rule", "channel", "saved", "value") if key in row} for row in asked.changes]
     return after, changes, said + [row["in_words"] for row in asked.changes]
 
-
-def _need_kept(ctx, params: SaveCellRules, asked) -> None:
-    """Refuse what the app would leave out of the file: a gate no layer uses, and a cutoff that is where the app starts."""
-    gating = ctx.state.cell_gating
-    if gating.scatter_gates and not (gating.use_scatter_gates or gating.use_scatter_thresh):
-        names = ", ".join(repr(_drawn_gates.name_of(g)) for g in gating.scatter_gates)
-        raise Refused(f"All-Well keeps a dataset's gates only while one of them is used, so {names} would be lost. Say in cells which "
-                      "gates_to_count or gates_to_be_on, or name them in remove_gates.")
-    for channel in (params.cells.on_cutoffs if params.cells else {}):
-        row = next(r for r in asked.changes if r["rule"] == "on_cutoffs" and r["channel"] == channel)
-        if row["value"] is not None and _cell_rules.is_the_starting_cutoff(ctx, channel, row["value"]):
-            raise Refused(f"{row['value']:g} is the ON cutoff All-Well starts {channel} at, and a dataset that has it is read as having "
-                          "none of its own, so it cannot be saved. It can be given for one figure or test, or save a number beside it.")

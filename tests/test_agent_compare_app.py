@@ -90,3 +90,44 @@ def test_the_worker_compares_as_the_page_does_and_carries_no_gate_over(tmp_path)
         assert worker.ask("open_dataset", path=str(gated))["ok"]
         assert worker.ask("compare_groups", **asked)["result"] == first
     assert (_snapshot(gated), _snapshot(plain)) == before
+
+
+@pytest.mark.parametrize("statistic, page_word", [("mean", "Mean (above threshold)"), ("fraction_on", "Fraction above threshold")])
+def test_a_ratio_is_tested_as_the_page_s_run_button_tests_it(viewer_app, qtbot, tmp_path, statistic, page_word):
+    """Peak brightness for each spot, which is above 50 in some cells of every well, and the cutoffs Cell Gating has are others."""
+    import json
+
+    from agent.protocol import CompareGroups, Group
+    from review.domain.batch_models import BarGroup
+    from tests.fixtures.rules_dataset import build_rules_dataset, per_well
+    from tests.test_agent_draw_plot_app import _let_saves_run_out
+
+    ratio = "ratio:per spot"
+    folder = build_rules_dataset(tmp_path / "plate", cell_gating={"thresh_frac_on": {"gfp": 60.0, ratio: 90.0}})
+    (folder / "ratios.json").write_text(json.dumps([{
+        "name": "per spot", "numerator_channel": "gfp", "numerator_metric": "max_intensity", "denominator_channel": "gfp",
+        "denominator_metric": "smfish_count"}]))
+    viewer_app._load_path(folder)
+    _let_saves_run_out()
+    ctx = viewer_app._ctx
+    assert ctx.state.cell_gating.thresh_frac_on[ratio] == 90.0
+    # A01 has no cell above 50, so it gives a mean of nothing.
+    of_wells = {"Ctrl": ["A03", "A02"], "Drug": ["B02", "B01"]}
+    groups = [Group(name, wells) for name, wells in of_wells.items()]
+    asked = CompareGroups(groups=groups, channel=ratio, timepoint_h=24, test=WELCH, replicate_unit="well", statistic=statistic)
+    got = ctx.features.query("agent.compare_groups", ctx, asked)
+    ctx.runtime.centre.build_pending("Statistics")
+    from review.features.agent._stats_page import channel_entries
+
+    stats = ctx.state.feature_slice("stats")
+    stats.set_groups([BarGroup(name, solo_wells=wells) for name, wells in of_wells.items()])
+    stats.timepoint, stats.channel, stats.test, stats.statistic = "24", channel_entries(ctx)[ratio], WELCH, page_word
+    ctx.widgets.get("_stats_run_btn").click()
+    assert stats.latest_run()[0]["p"] == got["comparisons"][0]["p"]
+    # By hand, from the files: ON above 50, and not above 90 nor by the channel's own 60.
+    value = lambda c: c["gfp_max_intensity"] / c["gfp_smfish_count"] if c["gfp_smfish_count"] else float("nan")  # noqa: E731
+    cells = [per_well(folder, wells, value, keep=lambda c: c["gfp_smfish_count"] > 0) for wells in of_wells.values()]
+    of = {"mean": lambda v: sum(x for x in v if x > 50) / sum(x > 50 for x in v), "fraction_on": lambda v: sum(x > 50 for x in v) / len(v)}
+    a, b = ([of[statistic](v) for v in arm.values()] for arm in cells)
+    assert all(0 < sum(x > 50 for x in v) < len(v) for arm in cells for v in arm.values()), "some cells of every well are left out"
+    assert got["comparisons"][0]["p"] == pytest.approx(scipy.stats.ttest_ind(a, b, equal_var=False).pvalue)

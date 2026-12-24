@@ -95,28 +95,6 @@ class Group(BaseModel):
 SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
 
 
-class CellRules(BaseModel):
-    """Which cells count and which are ON. What is left out stays as the dataset has it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
-                                                                '{"gfp": 40}. null: none.')
-    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
-    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
-    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
-    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
-    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
-    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
-    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
-                                                                          'list_settings("Quality filters") gives.')
-
-
-def rules(cells: CellRules | None) -> dict | None:
-    """As the worker reads them."""
-    return cells.model_dump() if cells else None
-
-
 class Gate(BaseModel):
     """A box on two measured values of a cell."""
 
@@ -131,6 +109,30 @@ class Gate(BaseModel):
     y_max: float
     x_property: str = Field("Mean Intensity", description="Which measure of the channel, as All-Well names it.")
     y_property: str = "Mean Intensity"
+
+
+class CellRules(BaseModel):
+    """Which cells count and which are ON. What is left out stays as the dataset has it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
+                                                                '{"gfp": 40}. null: none.')
+    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
+    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
+    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
+    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
+    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
+    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
+    gates_to_draw: list[Gate] = Field([], description="Gates for this request alone. Name each in gates_to_count or "
+                                                      "gates_to_be_on too.")
+    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
+                                                                          'list_settings("Quality filters") gives.')
+
+
+def rules(cells: CellRules | None) -> dict | None:
+    """As the worker reads them."""
+    return cells.model_dump() if cells else None
 
 
 class GateChange(BaseModel):
@@ -1211,6 +1213,36 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("compare_groups", groups=[g.model_dump() for g in groups], channel=channel,
                               timepoint_h=timepoint_h, test=test, replicate_unit=replicate_unit, statistic=statistic,
                               settings=settings, cells=rules(cells)))
+
+    @tool
+    async def suggest_cutoff(
+        channel: Annotated[str, Field(description="The channel or ratio the cutoff is for.")],
+        positive_well: Annotated[str, Field(description="A well whose cells should be ON. The person says which.")],
+        negative_well: Annotated[str, Field(description="A well whose cells should not be ON. The person says which.")],
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out: all of them together.")] = None,
+        value_min: Annotated[float | None, Field(description="The lowest cutoff to try. Left out: the wells' lowest value.")] = None,
+        value_max: Annotated[float | None, Field(description="The highest cutoff to try. Left out: the wells' highest value.")] = None,
+        specificity_weight: Annotated[float, Field(
+            description="What a cell ON in the negative well costs, against one missed in the positive well.")] = 1.0,
+        max_points: Annotated[int, Field(description="The most cutoffs to try, 10 or more.")] = 20001,
+        control: Annotated[str | None, Field(description="A well or group both wells' shares ON are normalized to.")] = None,
+        control_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a control.")] = "ratio",
+        baseline_h: Annotated[float | None, Field(description="Normalize each well to its own share ON at this timepoint.")] = None,
+        baseline_first: Annotated[bool, Field(description="The same, to each well's first timepoint.")] = False,
+        baseline_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a baseline.")] = "ratio",
+        order: Annotated[Literal["ctrl_first", "t0_first"], Field(description="With both: which is applied first.")] = "ctrl_first",
+    ) -> Annotated[CallToolResult, Answer]:
+        """Suggest a channel's ON cutoff: the one that best separates a positive from a negative control well.
+
+        It is the optimizer of Cell Gating. Ask the person which wells are the two controls; never pick them yourself. The
+        answer gives the cutoff, each well's share of cells above it and how sure the separation is. Nothing is saved:
+        save_cell_rules saves it, once the person agrees.
+        """
+        return said(await ask("suggest_cutoff", channel=channel, positive_well=positive_well, negative_well=negative_well,
+                              timepoint_h=timepoint_h, value_min=value_min, value_max=value_max,
+                              specificity_weight=specificity_weight, max_points=max_points, control=control,
+                              control_operator=control_operator, baseline_h=baseline_h, baseline_first=baseline_first,
+                              baseline_operator=baseline_operator, order=order))
 
     @tool
     async def field_image(

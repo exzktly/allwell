@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import copy
 import json
 
 import numpy as np
@@ -612,6 +613,11 @@ def test_a_stack_is_shown_as_measured_or_at_the_plane_or_projection_asked_for(qt
     ctx.runtime.view_state.pending = {"Image Table": saved_page(fixed_vals={"plane": plane_token("plane", 1)}, crop=None, active_wells=["A01"], active_timepoints=[])}
     drawn = ask(ctx, wells=["A01"], timepoints_h=[0], fovs=["F001"])[1]
     assert drawn["windows"]["GFP"]["images_highest"] == 20 and drawn["z"].startswith("Z:2") and "plane" in drawn["from_the_saved_page"]
+    deep = {"Image Table": saved_page(fixed_vals={"plane": plane_token("plane", 8)}, crop=None, active_wells=["A01"], active_timepoints=[])}
+    ctx.runtime.view_state.pending = copy.deepcopy(deep)
+    drawn = ask(ctx, wells=["A01"], timepoints_h=[0], fovs=["F001"])[1]
+    assert drawn["windows"]["GFP"]["images_highest"] == 50 and "Image Table: Plane 9 is not in this stack (5 planes). Using 5." in drawn["notes"]
+    assert ctx.runtime.view_state.pending == deep, "what is saved is left as it was"
 
 
 def test_a_whole_volume_is_shown_on_its_middle_plane_unless_another_is_named(qtbot, tmp_path):

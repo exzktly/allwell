@@ -14066,7 +14066,8 @@ You can give both in one line, and add these:
 
 **How long it takes.** Two to three minutes on a small test plate. On a full plate, opening the dataset and drawing every plot take
 as long as they do in the window, so leave it half an hour or more. A trial run without a graphics card can take long, and the
-first analysis on a computer downloads the segmentation model, as All-Well itself does. Ctrl+C stops it at any time and keeps
+first analysis on a computer downloads the segmentation model, as All-Well itself does. Each line starts with
+the time it began, and a part that is still going says so every five minutes. Ctrl+C stops it at any time and keeps
 what is done.
 
 **What you get.** At the end the terminal lists every check as `OK`, `PROBLEM`, or `NOT CHECKED` with the reason, and then the

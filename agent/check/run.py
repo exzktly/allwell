@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from agent.check import pictures
-from agent.check.report import NOT_CHECKED, PROBLEM, Section, worst, write_small
+from agent.check.report import NOT_CHECKED, PROBLEM, Section, clock, lasted, worst, write_small
 from agent.check.scrub import Plain, Scrubber
 from agent.check.sections import SECTIONS, Given, hide_host
 from services.subprocess_kill import child_kwargs, kill_tree
@@ -40,6 +40,8 @@ STATE = "state"
 TRIAL = "trial run"
 TITLES = {"computer": "The computer", "images": "CZI files", "dataset": "The analysed dataset", "fiducials": "The central squares",
           "plate_map": "The plate map", "remote": "The remote"}
+#: How often a section that has not ended is said to be still going.
+_STILL_S = float(os.environ.get("ALLWELL_CHECK_STILL_S", 300))
 #: How long each section may take, in minutes, and one with a trial run.
 MINUTES = {"computer": 15, "images": 15, "dataset": 60, "fiducials": 30, "plate_map": 5, "remote": 5}
 TRIAL_MINUTES = 120
@@ -211,11 +213,11 @@ def check(args: argparse.Namespace) -> int:
     def keep() -> None:
         _write(out, given, args, scrub, found, stopped, time.monotonic() - began)
 
-    print(f"The result goes to {out}\nNothing of yours is changed. Ctrl+C stops early and keeps what is done.", flush=True)
+    print(f"Started at {clock()}. The result goes to {out}\nNothing of yours is changed. Ctrl+C stops early and keeps what is done.", flush=True)
     keep()
     try:
         for name in todo:
-            print(f"\n{TITLES[name]} (at most {minutes[name]:g} minutes)", flush=True)
+            print(f"\n{clock()}  {TITLES[name]} (it may take up to {minutes[name]:g} minutes, and is ended then)", flush=True)
             found[name] = _run(name, work, minutes[name] * 60, scrub)
             keep()
     except KeyboardInterrupt:
@@ -245,13 +247,18 @@ def _run(name: str, work: Path, limit_s: float, scrub: Scrubber) -> dict:
     # Passed on by a thread: on Windows the child has no console to write to, and a pipe nobody reads fills up.
     telling = threading.Thread(target=_pass_on, args=(process.stdout,), daemon=True)
     telling.start()
-    late, until = False, time.monotonic() + limit_s + _GRACE_S
+    began = told = time.monotonic()
+    late, until = False, began + limit_s + _GRACE_S
     try:
         # In short waits, since Windows gives Ctrl+C to this process only between two of them.
         while process.poll() is None and not late:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(0.3)
-            late = time.monotonic() > until and process.poll() is None
+            now = time.monotonic()
+            late = now > until and process.poll() is None
+            if now - told >= _STILL_S:
+                told = now
+                print(f"  {clock()}  still working, {lasted(now - began)} into this part", flush=True)
     finally:
         if process.poll() is None:
             kill_tree(process)

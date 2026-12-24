@@ -5,6 +5,7 @@ the central squares, is ``tests/test_allwell_check_nanowells.py``.
 
 from __future__ import annotations
 
+import re
 import hashlib
 import json
 import os
@@ -151,6 +152,18 @@ def test_nothing_of_the_persons_is_changed(looked):
 def test_the_terminal_names_the_files_to_send(looked):
     assert "check.json" in looked["said"].split("Send these:")[1] and "plots_1.png" in looked["said"].split("Send these:")[1]
     assert "PROBLEM     The analysed dataset" in looked["said"]
+
+
+def test_a_person_watching_sees_when_each_part_and_step_began_and_how_long_it_took(looked):
+    said = looked["said"]
+    assert re.search(r"^Started at \d\d:\d\d\. The result goes to ", said, re.M)
+    assert re.search(r"^\d\d:\d\d  The analysed dataset \(it may take up to [\d.]+ minutes, and is ended then\)$", said, re.M)
+    assert re.search(r"^  \d\d:\d\d  Open it …\n +(OK|PROBLEM), after \d+ (s|min)$", said, re.M)
+
+
+def test_a_part_that_takes_long_says_it_is_still_going(tmp_path):
+    said = _command(tmp_path, "--output", tmp_path / "result", ALLWELL_CHECK_STILL_S="0.5").stdout
+    assert re.search(r"^  \d\d:\d\d  still working, \d+ s into this part$", said, re.M), said
 
 
 def test_names_stay_only_when_the_person_says_so(tmp_path):

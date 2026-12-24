@@ -6,6 +6,7 @@ import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from agent.check.scrub import Plain, Scrubber
@@ -71,7 +72,7 @@ class Section:
             item.says = "The section's time was up before it was reached."
             self.save()
             return
-        print(f"    {check} …", flush=True)
+        print(f"  {clock()}  {check} …", flush=True)
         item.says = "It was begun and did not end."
         self.save()
         began = time.monotonic()
@@ -83,9 +84,19 @@ class Section:
             item.problem(f"All-Well failed here: {type(exc).__name__}: {exc}", traceback=frames_of(exc))
         item.seconds = round(time.monotonic() - began, 1)
         self.save()
+        print(f"         {item.verdict}, after {lasted(item.seconds)}", flush=True)
 
     def save(self) -> None:
         write_json_atomic(self.path, self.scrub(jsonable([vars(item) for item in self.items])))
+
+
+def clock() -> str:
+    """The time of day beside each line a person watches, so that they can tell how long it has been there."""
+    return f"{datetime.now():%H:%M}"
+
+
+def lasted(seconds: float) -> str:
+    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min"
 
 
 def frames_of(exc: BaseException) -> list[str]:

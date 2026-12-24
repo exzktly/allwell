@@ -20212,7 +20212,7 @@ draws a frame that has no label map rather than aborting: the image without outl
 Delete / Crop / Edit disabled with that reason (`review_image/renderer.set_cell_editing`). On a nanowell run the
 Nanowells feature's `segmentation.nanowell_overlay` service (`features/nanowell/overlay_compute.py`) adds each counted
 cell as a dot and each nanowell the tile owns as a one-pixel rim, placed by the grid record's tile placement over the
-pixel size, and names the cell of each dot (`NanowellOverlay.cell_ids`), which the agent's field image needs to tell kept
+pixel size, less a half because a pixel is drawn about its index and measured at its middle (as in the crops of `image_compute`), and names the cell of each dot (`NanowellOverlay.cell_ids`), which the agent's field image needs to tell kept
 cells from excluded ones; without the feature the line says the overlays are not in this build. Nothing draws a label map
 synthesised from points — points look like points.
 

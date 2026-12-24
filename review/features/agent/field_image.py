@@ -15,11 +15,11 @@ cell are counted and named, and the second is drawn in its own color, because a 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
-from agent.protocol import FieldImage, Refused, need
+from agent.protocol import FieldImage, Refused, in_any_case, need
 from domain.image_identity import normalize_fov, normalize_tp
 from domain.tp_match import tp_close, tp_close_mask
 from pipeline.zstack import plane_number
@@ -168,7 +168,7 @@ class _Images:
         and may be the one somebody wants to look at, so what has an image counts as well."""
         dataset = self.ctx.state.dataset
         need(params.well, sorted(dataset.well_paths), "well")
-        self._check_channel(params.channel)
+        params = replace(params, channel=self._channel(params.channel))
         held = {(frame_load.norm_token(f), frame_load.norm_token(t))
                 for corrected in (True, False) for f, t in self.of(params.well, params.channel, corrected=corrected)}
         fields = sorted({*dataset.summaries[params.well].fovs, *(f for f, _t in held)}, key=_by_number)
@@ -177,14 +177,17 @@ class _Images:
         hours, token = self._timepoint(params, {t for _f, t in held})
         return _Place(params.well, fov, token, hours, params.channel)
 
-    def _check_channel(self, name: str) -> None:
+    def _channel(self, name: str) -> str:
+        """The channel as the dataset's files are looked up by it. Any letter case is taken: the app writes GFP for gfp."""
         channel, info = self.ctx.state.channel, self.ctx.state.dataset.pipeline_info
         names = list(dict.fromkeys(c for c in (*channel.fluor_channels, *channel.smfish_channels,
                                                frame_load.phase_channel(info)) if c))
-        if name in {*(r.key() for r in channel.ratio_metrics), *channel.shape_features}:
+        if (hit := in_any_case(name, names)) is not None:
+            return hit
+        if in_any_case(name, [*(r.key() for r in channel.ratio_metrics), *channel.shape_features]):
             raise Refused(f"{name!r} is calculated from the measurements and has no image of its own. "
                           f"Available: {', '.join(names)}.", names)
-        need(name, names, "channel")
+        return need(name, names, "channel")
 
     def _timepoint(self, params: FieldImage, imaged: set[str]) -> tuple[float, str]:
         """``(hours, the token the files and rows carry)``. The table says which token has which hours."""
@@ -488,8 +491,10 @@ def _nanowell_points(ctx, place: _Place, look: _Look, scale: float, cells: _Cell
     del stated["in_the_label_map_but_not_measured"]
     ring = theme.Colors.accent
     return _Outlines(
-        rings=tuple(((x + 0.5) * scale, (y + 0.5) * scale, r * scale, _rgb(ring)) for x, y, r, _state in overlay.rims),
-        points=tuple((*at[c], _rgb(cells.inks[cells.kind(c)])) for c in order),
+        # Drawn by picture pixel indices, which are half a pixel less than a place measured from the picture's corner.
+        rings=tuple(((x + 0.5) * scale - 0.5, (y + 0.5) * scale - 0.5, r * scale, _rgb(ring))
+                    for x, y, r, _state in overlay.rims),
+        points=tuple((at[c][0] - 0.5, at[c][1] - 0.5, _rgb(cells.inks[cells.kind(c)])) for c in order),
         stated={**stated, "colors": {**stated["colors"], "nanowell": _hex(ring)}, "nanowells": len(overlay.rims),
                 "measured_without_a_position": placed, "excluded_cells": cells.excluded(at)})
 

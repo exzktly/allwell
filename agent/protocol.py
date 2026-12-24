@@ -72,6 +72,13 @@ def need(value, allowed, what: str) -> Any:
     return value
 
 
+def in_any_case(name: str, allowed) -> str | None:
+    """The one of *allowed* that *name* is, whatever the case of either, or ``None``: the app writes GFP where its files
+    are looked up by gfp."""
+    wanted = name.strip().casefold()
+    return next((a for a in allowed if a.casefold() == wanted), None)
+
+
 @dataclass(frozen=True)
 class Group:
     """Wells drawn or tested together under one name."""

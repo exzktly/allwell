@@ -26,26 +26,6 @@ from . import controls
 #: Column headings, in order.
 COLUMNS = ("Stage", "Well", "Field", "Time", "Problem", "Decision")
 
-_STATE_WORDS = {
-    tc.STATE_OPEN: "open",
-    tc.STATE_ACCEPTED: "accepted",
-    tc.STATE_EXCLUDED: "field excluded",
-}
-
-
-def _decision_text(ctx, row) -> str:
-    state = tc.row_state(ctx, row)
-    words = _STATE_WORDS[state]
-    if state == tc.STATE_EXCLUDED:
-        meta = tc.excluded_fields(ctx).get(
-            tc.field_key(row.well, row.fov, row.timepoint)) or {}
-        reason = str(meta.get("reason") or "")
-        return f"{words} — {reason}" if reason else words
-    if row.exclude_refusal and state == tc.STATE_OPEN:
-        return f"{words} — cannot exclude: {row.exclude_refusal}"
-    return words
-
-
 def build_triage_subtab(ctx, parent: QWidget) -> None:
     layout = parent.layout() or QVBoxLayout(parent)
     layout.setSpacing(theme.Spacing.sm)
@@ -96,7 +76,7 @@ def build_triage_subtab(ctx, parent: QWidget) -> None:
         table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             cells = (row.stage, row.well, row.fov, row.timepoint, row.detail,
-                     _decision_text(ctx, row))
+                     tc.decision_text(ctx, row))
             for j, text in enumerate(cells):
                 item = QTableWidgetItem(str(text))
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)

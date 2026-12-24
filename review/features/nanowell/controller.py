@@ -2117,12 +2117,12 @@ def _anchor_change(ctx, change, failure: str) -> tuple[str, str] | None:
     return changed
 
 
-def set_anchor_at(ctx, x_um: float, y_um: float) -> None:
+def set_anchor_at(ctx, x_um: float, y_um: float, made_by: str | None = None) -> None:
     """Anchor the shown well at the shown timepoint at the well-frame point clicked (``in/nanowell_anchors.json``):
-    the run snaps it to the nearest nanowell, so it need only land on the central square."""
+    the run snaps it to the nearest nanowell, so it need only land on the central square. *made_by* marks an agent's."""
     from util.nanowell_anchors import set_anchor
 
-    changed = _anchor_change(ctx, lambda path, well, tp: set_anchor(path, well, tp, (float(x_um), float(y_um))),
+    changed = _anchor_change(ctx, lambda path, well, tp: set_anchor(path, well, tp, (float(x_um), float(y_um)), made_by),
                              "The anchor could not be saved")
     if changed is not None:
         aq.anchor_set(ctx, *changed)                 # the Resolve walk, when walking, moves on to the next

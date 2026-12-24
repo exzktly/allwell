@@ -13,7 +13,7 @@ tool moves a tile. Qt-free.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from util.nanowell_anchors import Anchor, AnchorsFileError, anchors_path, read_anchors, write_anchors
@@ -54,7 +54,7 @@ def carry_anchors(sources, dest_in_dir: Path, emit: Callable[[str], None]) -> in
             if key in carried and carried[key].position() != anchor.position():
                 raise ValueError(f"The nanowell anchors cannot be carried: both datasets anchor {new_well} at "
                                  f"{new_tp}, at different positions")
-            carried[key] = Anchor(new_well, new_tp, anchor.x_um, anchor.y_um)
+            carried[key] = replace(anchor, well=new_well, timepoint=new_tp)
     if carried:
         write_anchors(anchors_path(dest_in_dir), carried)
         emit(f"Carried {len(carried)} nanowell anchor(s) set by hand"

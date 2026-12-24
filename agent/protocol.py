@@ -516,6 +516,69 @@ class NanowellView:
     settings: dict = field(default_factory=dict)
 
 
+#: The classes of the Nanowells page's *QC* view that need a look, by its own names (``qc_compute``).
+NanowellProblem = Literal["not_addressed", "contradicted", "inconclusive", "partial", "not_located", "anchor_waiting"]
+
+
+@dataclass(frozen=True)
+class NanowellProblems:
+    """The timepoints the Nanowells page's *QC* view says need a look, and the anchors that are set. Empty lists: all."""
+
+    wells: list[str] = field(default_factory=list)
+    problems: list[NanowellProblem] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class NanowellAnchorView:
+    """One well's stitched image at one timepoint with nothing drawn on it, for finding the central square by its shape.
+
+    It shows the middle of the stitched image, ``across`` nanowells wide, or as much round ``center_x_um``, ``center_y_um`` or
+    the nanowell called ``center_on``. ``names`` writes a neutral name beside every place a nanowell can be."""
+
+    well: str
+    timepoint_h: float
+    across: float | None = None
+    center_on: str | None = None
+    center_x_um: float | None = None
+    center_y_um: float | None = None
+    names: bool = False
+    picture_from: Literal["montage", "tiles"] = "montage"
+
+
+@dataclass(frozen=True)
+class SavedAnchor:
+    """The anchor of one well at one timepoint: ``set_nanowell_anchor``'s ``before`` and ``after``. No position: none is set."""
+
+    dataset: str
+    well: str
+    timepoint: str
+    x_um: float | None
+    y_um: float | None
+    set_by: Literal["person", "agent"] | None
+
+
+@dataclass(frozen=True)
+class SetNanowellAnchor:
+    """Say where a well's central square is at one timepoint: at the nanowell ``name`` of ``nanowell_anchor_view``'s
+    picture, or at a point. ``clear`` takes the anchor away, and ``restore`` puts an earlier answer's ``before`` back."""
+
+    well: str | None = None
+    timepoint_h: float | None = None
+    name: str | None = None
+    x_um: float | None = None
+    y_um: float | None = None
+    clear: bool = False
+    replace_the_persons: bool = False
+    restore: SavedAnchor | None = None
+
+
+@dataclass(frozen=True)
+class QcTriage:
+    """Home's *QC Triage* table. No ``wells``: every row."""
+
+    wells: list[str] = field(default_factory=list)
+
+
 @dataclass(frozen=True)
 class NanowellTestDesign:
     """Whether :class:`NanowellTest` could detect anything, from the well counts alone."""
@@ -991,7 +1054,8 @@ class PlanRun:
     """What analysing a dataset would do. Writes nothing in it.
 
     The dataset is *path*, or what the job *after_job* makes. *run_on* is a saved connection's name or
-    ``this computer``. *replace* analyses wells again whose results are there and finished.
+    ``this computer``. *replace* analyses wells again whose results are there and finished. *rerun_for_anchors* is the
+    Nanowells page's *Re-run anchored wells…*: the last run's settings, over the wells whose anchors no run has used yet.
     """
 
     path: str | None = None
@@ -999,6 +1063,7 @@ class PlanRun:
     settings: RunSettings = field(default_factory=RunSettings)
     run_on: str | None = None
     replace: bool = False
+    rerun_for_anchors: bool = False
 
 
 @dataclass(frozen=True)
@@ -1011,6 +1076,7 @@ class StartRun:
     settings: RunSettings = field(default_factory=RunSettings)
     run_on: str | None = None
     replace: bool = False
+    rerun_for_anchors: bool = False
     approved: bool = False
 
 
@@ -1470,6 +1536,9 @@ METHODS: dict[str, type] = {
     "nanowell_image": NanowellImage,
     "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
+    "qc_triage": QcTriage,
+    "nanowell_problems": NanowellProblems,
+    "nanowell_anchor_view": NanowellAnchorView,
     "list_conversion_settings": ListConversionSettings,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
@@ -1514,6 +1583,7 @@ METHODS: dict[str, type] = {
     "save_ratios": SaveRatios,
     "save_spot_counts": SaveSpotCounts,
     "save_nanowell_settings": SaveNanowellSettings,
+    "set_nanowell_anchor": SetNanowellAnchor,
     "save_plot": SavePlot,
     "remove_saved_plot": RemoveSavedPlot,
     "shutdown": Shutdown,
@@ -1522,7 +1592,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

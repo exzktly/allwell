@@ -499,6 +499,22 @@ def row_state(ctx, row: TriageRow) -> str:
     return STATE_OPEN
 
 
+_STATE_WORDS = {STATE_OPEN: "open", STATE_ACCEPTED: "accepted", STATE_EXCLUDED: "field excluded"}
+
+
+def decision_text(ctx, row: TriageRow) -> str:
+    state = row_state(ctx, row)
+    words = _STATE_WORDS[state]
+    if state == STATE_EXCLUDED:
+        meta = excluded_fields(ctx).get(
+            field_key(row.well, row.fov, row.timepoint)) or {}
+        reason = str(meta.get("reason") or "")
+        return f"{words} — {reason}" if reason else words
+    if row.exclude_refusal and state == STATE_OPEN:
+        return f"{words} — cannot exclude: {row.exclude_refusal}"
+    return words
+
+
 def rerun_wells(rows) -> list[str]:
     """The wells a rerun of *rows* should be limited to and forced on."""
     return sorted({r.well for r in rows if r.can_rerun and r.well})

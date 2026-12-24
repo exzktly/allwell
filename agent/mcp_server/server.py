@@ -37,6 +37,7 @@ from agent.protocol import (
     MultivariateView,
     NanowellAt,
     NanowellKind,
+    NanowellProblem,
     NanowellTestName,
     PlotKind,
     Refused,
@@ -263,6 +264,19 @@ class SavedDefinitions(BaseModel):
     groups: list[dict[str, Any]] | None
     current_group_id: str | None
     variables: dict[str, Any] | None
+
+
+class SavedAnchor(BaseModel):
+    """The "before" of a set_nanowell_anchor answer. Pass it back unchanged; do not write one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str
+    well: str
+    timepoint: str
+    x_um: float | None
+    y_um: float | None
+    set_by: Literal["person", "agent"] | None
 
 
 class SavedNanowellSettings(BaseModel):
@@ -643,6 +657,9 @@ SavedConnection = Annotated[str, Field(description="A slurm connection's name, a
 Replace = Annotated[bool, Field(
     description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
                 "asked for that.")]
+ForAnchors = Annotated[bool, Field(
+    description="Run again, with the last run's own settings, exactly the wells whose nanowell anchors were set, moved or cleared "
+                "since, as Re-run anchored wells on the Nanowells page does. Their results are replaced.")]
 FirstDataset = Annotated[str, Field(description="The absolute path of dataset 1, the folder that holds in.")]
 SecondDataset = Annotated[str, Field(description="The absolute path of dataset 2.")]
 NewDataset = Annotated[str | None, Field(description=(
@@ -1014,6 +1031,8 @@ def run_lines(plan: dict) -> list:
                       *([f"The settings are those All-Well suggests for this sample: {_in_words(suggested)}"] if suggested else [])],
                      "line(s) on the settings", 1),
               f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
+    if plan.get("rerun_for_anchors") is not None:
+        lines += _anchors_told(plan)
     if plan["after_job"]:
         lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
     if would["keeps_wells"]:
@@ -1026,6 +1045,15 @@ def run_lines(plan: dict) -> list:
     lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
                  "Results that will be replaced: none")
     return _quoting([*lines, *_notes(plan), "", "The raw images are only read."], plan)
+
+
+def _anchors_told(plan: dict) -> list:
+    """What a run for anchors is, and each anchor it uses. One an agent set is nobody's word but the agent's."""
+    whose = {"agent": "set by an AI agent", "person": "set by a person"}
+    anchors = [f"{one['well']} at {one['timepoint']} ({whose[one['set_by']]})" for one in plan["rerun_for_anchors"]]
+    return ["This runs wells AGAIN, with the last run's settings, because the marks of their nanowell arrays' central square changed. "
+            "Every timepoint of these wells gets its nanowell addresses anew.",
+            _lost(f"Marks it uses ({len(anchors)}): ", anchors) if anchors else "Marks it uses: none. They were cleared."]
 
 
 #: Settings the lines above them on the form say already.
@@ -2140,6 +2168,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
 
+    _add_what_needs_a_look(tool, ask, said, picture)
     job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
     _add_connection_tests(tool, ask, said)
     _add_host_storage(tool, ask, said)
@@ -2404,7 +2433,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
 
     @tool
     async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
-                       run_on: RunOn = None, replace: Replace = False) -> Annotated[CallToolResult, Answer]:
+                       run_on: RunOn = None, replace: Replace = False,
+                       rerun_for_anchors: ForAnchors = False) -> Annotated[CallToolResult, Answer]:
         """Work out what analysing a plate would do. Writes nothing in the dataset.
 
         The answer lists the wells, timepoints and channels found; every setting in force under "said",
@@ -2414,21 +2444,24 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         All-Well's default and who chose them. If needs_an_answer is not empty, put each question to the person and call
         this again with the settings it names; do not answer for them, because a wrong answer measures the wrong thing
         without an error. Otherwise plan_id is what start_run takes. A run always covers every timepoint.
+        After set_nanowell_anchor use rerun_for_anchors, with path and no settings.
         """
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
-                                     run_on=run_on, replace=replace))
+                                     run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors))
 
     async def ask_about_the_run(ctx: Context, plan_id: str, path: str | None, after_job: str | None,
-                                settings: RunSettings, run_on: str | None, replace: bool) -> Elicit[RunApproval]:
+                                settings: RunSettings, run_on: str | None, replace: bool,
+                                rerun_for_anchors: bool = False) -> Elicit[RunApproval]:
         must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
         plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
-                                settings=settings.model_dump(), replace=replace, approved=False)
+                                settings=settings.model_dump(), replace=replace, rerun_for_anchors=rerun_for_anchors,
+                                approved=False)
         return Elicit(questions.question(run_lines, plan_id, plan, answering=bool(ctx.input_responses)), RunApproval)
 
     async def start_run(
         plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
         path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
-        replace: Replace = False, *, approval,
+        replace: Replace = False, rerun_for_anchors: ForAnchors = False, *, approval,
     ) -> Annotated[CallToolResult, Answer]:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
@@ -2441,7 +2474,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """
         must_be_approved(approval, "run", "run")
         return said(await ask("start_run", plan_id=plan_id, path=path, after_job=after_job, settings=settings.model_dump(),
-                              run_on=run_on, replace=replace, approved=True))
+                              run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors, approved=True))
 
     start_run.__annotations__["approval"] = Annotated[ElicitationResult[RunApproval], Resolve(ask_about_the_run)]
     tool(start_run, STARTS_WRITING)
@@ -2924,6 +2957,67 @@ def _add_sample_data(tool: Callable, ask: Callable, said: Callable, within: Call
     tool(start_sample, DOWNLOADS)
 
 
+def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, picture: Callable) -> None:
+    """The tools that list what is wrong with a plate, and that find a nanowell array's central square."""
+
+    async def qc_triage(
+        wells: Annotated[list[str], Field(description="Only these wells. Empty: every row, with those of the whole plate.")] = [],
+    ) -> Annotated[CallToolResult, Answer]:
+        """List every known problem of the open dataset, as the QC Triage page does: failed and missing fields, blurred fields,
+        nanowell timepoints without addresses.
+
+        Each row has the stage it arose in, the well, field and timepoint, the problem in the app's words, and what the person
+        has decided about it. This tool records no decision: accepting a problem or leaving out a field is the person's, on that
+        page. For what is wrong with nanowell arrays and how to mend it use nanowell_problems.
+        """
+        return said(await ask("qc_triage", wells=wells))
+
+    tool(qc_triage)
+
+    async def nanowell_problems(
+        wells: Annotated[list[str], Field(description="Only these wells. Empty: all.")] = [],
+        problems: Annotated[list[NanowellProblem], Field(description="Only these kinds. Empty: all.")] = [],
+    ) -> Annotated[CallToolResult, Answer]:
+        """List the timepoints of a nanowell plate whose addresses are missing or in doubt, as the Nanowells page's QC view does.
+
+        A nanowell's address counts from the array's central nanowell, which is square. Where the run missed that square or
+        took another nanowell for it, the timepoint has no addresses or wrong ones, and nanowells cannot be followed over
+        time. "is" says what is wrong and "do_this" what the app tells a person to do, in its own words. Where an_anchor_can_help
+        is true, look with nanowell_anchor_view and mark the square with set_nanowell_anchor. "anchors" are those already set,
+        and by whom. "wells_to_run_again" have anchors no run has used yet: plan_run with rerun_for_anchors puts them to use. A
+        timepoint that is its well's reference can be wrong without being listed here.
+        """
+        return said(await ask("nanowell_problems", wells=wells, problems=problems))
+
+    tool(nanowell_problems)
+
+    async def nanowell_anchor_view(
+        well: Annotated[str, Field(description="The well.")],
+        timepoint_h: Annotated[float, Field(description="The timepoint in hours, as open_dataset lists it.")],
+        across: Annotated[float | None, Field(description="How many nanowells wide the picture is, 2 to 24. Left out: 8.")] = None,
+        center_on: Annotated[str | None, Field(description='Center on this name of an earlier picture, such as "n41".')] = None,
+        center_x_um: Annotated[float | None, Field(description="Center on this point. Left out: the middle of the image.")] = None,
+        center_y_um: Annotated[float | None, Field(description="The same, downwards.")] = None,
+        names: Annotated[bool, Field(description="Write a neutral name under every place a nanowell can be, also where the run "
+                                                 "detected none.")] = False,
+        picture_from: Annotated[Literal["montage", "tiles"], Field(description='"montage": the image the run stitched. "tiles": the '
+                                                                        "microscope's own images, sharper up close.")] = "montage",
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show a nanowell array's stitched image with nothing drawn on it, to find its central square by its shape.
+
+        Look for the one nanowell with four straight sides; all others are round. It is near the middle of the stitched image,
+        where the first picture is. Cells or debris can cover part of it, and dirt round a round nanowell is not a square. If you
+        see none, make the picture wider, then move it outwards step by step until "all_of_it_shown" or every side has been seen.
+        Once you see the square, ask for the same picture with names, read the name under it, and look close up (center_on, across
+        3) that it is the right one. What the run took for the square is withheld here, because it may be wrong: do not look it
+        up in nanowell_view first. When no square is clearly visible, set nothing and tell the person which well and timepoint.
+        """
+        return await picture("nanowell_anchor_view", well=well, timepoint_h=timepoint_h, across=across, center_on=center_on,
+                             center_x_um=center_x_um, center_y_um=center_y_um, names=names, picture_from=picture_from)
+
+    tool(nanowell_anchor_view)
+
+
 def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callable) -> None:
     """The tools that read a plate map, and those that write a report or change what the open dataset has saved."""
 
@@ -3149,6 +3243,29 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
     save_spot_counts.__annotations__["approval"] = Annotated[ElicitationResult[CountsApproval], Resolve(ask_about_the_counts)]
     tool(save_spot_counts, CHANGES_SAVED)
 
+    async def set_nanowell_anchor(
+        well: Annotated[str | None, Field(description="The well.")] = None,
+        timepoint_h: Annotated[float | None, Field(description="The timepoint in hours.")] = None,
+        name: Annotated[str | None, Field(description="The name under the square in nanowell_anchor_view's picture.")] = None,
+        x_um: Annotated[float | None, Field(description="Instead of a name: the middle of the square, in the picture's um.")] = None,
+        y_um: Annotated[float | None, Field(description="The same, downwards.")] = None,
+        clear: Annotated[bool, Field(description="Take the anchor of this well and timepoint away.")] = False,
+        replace_the_persons: Annotated[bool, Field(
+            description="Replace or clear an anchor a person set. Only when the person asked for just that.")] = False,
+        restore: Annotated[SavedAnchor | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: puts that anchor back. With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Mark a nanowell array's central square at one timepoint, for the next run to count addresses from.
+
+        Set one only when you have seen the square itself in nanowell_anchor_view's picture of this very timepoint. When it is not
+        clearly visible, leave the timepoint as it is and tell the person which one. An anchor changes no image and no result
+        until plan_run with rerun_for_anchors is started. "choice" says how far your choice is from what the run took for the
+        square, and whether the well's other timepoints agree. A disagreement with the run alone is what an anchor is for;
+        tell the person of any other. "before" puts things back by restore.
+        """
+        return said(await ask("set_nanowell_anchor", well=well, timepoint_h=timepoint_h, name=name, x_um=x_um, y_um=y_um, clear=clear,
+                              replace_the_persons=replace_the_persons, restore=restore.model_dump() if restore else None))
+
     async def save_nanowell_settings(
         kind: Annotated[NanowellKind, Field(description="Which of the page's pictures or tests the settings are of, as in "
                                                         "list_settings.")] = "Nanowells",
@@ -3169,6 +3286,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                               restore=restore.model_dump() if restore else None))
 
     tool(save_nanowell_settings, CHANGES_SAVED)
+    tool(set_nanowell_anchor, CHANGES_SAVED)
 
     async def save_plot(
         figure_id: Annotated[str, Field(description="The figure_id of the answer that drew the figure. The last few are "

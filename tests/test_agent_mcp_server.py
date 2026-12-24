@@ -63,6 +63,7 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
             "image_movie": (False, False), "save_cell_list": (True, False),
             "save_cell_rules": (True, False), "save_ratios": (True, False), "save_spot_counts": (True, False), "save_nanowell_settings": (True, False),
+            "set_nanowell_anchor": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("delete_host_storage", "approved"), ("delete_host_storage", "plan_id"),
@@ -270,6 +271,10 @@ def test_every_argument_reaches_the_worker(tmp_path):
                           "projection": "mean", "window_low": 1.5, "window_high": 90.0, "saved_window": True, "rules": RULES,
                           "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
+        "qc_triage": {"wells": ["B02"]},
+        "nanowell_problems": {"wells": ["B02"], "problems": ["contradicted"]},
+        "nanowell_anchor_view": {"well": "B02", "timepoint_h": 48.0, "across": 5.5, "center_on": "n41", "center_x_um": 1.5,
+                                 "center_y_um": 2.5, "names": True, "picture_from": "tiles"},
         "list_conversion_settings": {"source": str(tmp_path / "data" / "plate"), "settings": SETTINGS},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                             "settings": SETTINGS},
@@ -290,9 +295,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "list_run_settings": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
                               "replace": True, "group": "Z stack"},
         "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
-                     "replace": True},
+                     "replace": True, "rerun_for_anchors": True},
         "start_run": {"plan_id": "7c1e", "path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN,
-                      "run_on": "hpc", "replace": True},
+                      "run_on": "hpc", "replace": True, "rerun_for_anchors": True},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "suspend_job": {"job_id": str(tmp_path / "data" / "one")},
@@ -350,6 +355,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "save_spot_counts": {"channel": "rfp", "threshold": 20.5},
         "save_nanowell_settings": {"kind": "Nanowell array", "settings": {"layer_cells": True},
                                    "restore": {"dataset": "/d", "settings": {"metric": "n", "layers": {"cells": False}}}},
+        "set_nanowell_anchor": {
+            "well": "B02", "timepoint_h": 48.0, "name": "n41", "x_um": 1.5, "y_um": 2.5, "clear": True, "replace_the_persons": True,
+            "restore": {"dataset": "/d", "well": "B02", "timepoint": "48h", "x_um": 1.0, "y_um": 2.0, "set_by": "person"}},
         "save_plot": {"figure_id": "fig-1", "title": "Dose of drug"},
         "remove_saved_plot": {"plot_id": "p7"},
     }

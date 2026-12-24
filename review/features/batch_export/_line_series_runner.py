@@ -126,7 +126,7 @@ def collect_line_series_for_group(
     # Same helper the on-tab collector uses, so the exported figure and the
     # on-screen one are the same plot.
     _norm_kw = dict(fc=fc, n_per_fov=fc_n_per_fov, baseline_tp=fc_baseline_tp,
-                    op_ctrl=fc_op_ctrl, op_t0=fc_op_t0)
+                    op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, order=_fc.parse_fc_order(ctx))
 
     def _normalize(pts: list, member_key: str) -> list:
         return normalize_member_pts(pts, denoms, member_key, **_norm_kw)

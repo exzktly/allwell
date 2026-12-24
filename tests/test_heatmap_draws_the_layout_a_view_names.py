@@ -16,7 +16,7 @@ from review.features.heatmap.models import PLATE_DEFAULT_NAME, HeatmapLayout
 
 def _ctx(name, layouts):
     return SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=layouts)),
-                           state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name=name),
+                           state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name=name, restored_layout=None),
                                                  dataset=SimpleNamespace(well_paths={"B02": 1, "A01": 1})))
 
 

@@ -23,7 +23,7 @@ def draw(ctx, ax_mean, ax_frac, ax_n, ax_cdf, legend_kw: dict) -> bool:
     from review.core.observation_band import (
         FOLD_CHANGE_NOT_APPLIED, FOOTER_GID, chosen_metric, effective_observations, nanowell_table_for, write_footer,
     )
-    from review.core.plot_style import tokens_for
+    from review.core.plot_style import show_panel_key, tokens_for
     from review.data.observations import observation_groups
     from review.domain import fold_change as _fc
     from review.domain.observation import (
@@ -74,9 +74,10 @@ def draw(ctx, ax_mean, ax_frac, ax_n, ax_cdf, legend_kw: dict) -> bool:
     ax_n.set_ylabel("N nanowells")
     ax_cdf.set_title(f"{label} CDF over nanowells (all timepoints)", color=title_fg)
     ax_cdf.set_xlabel(label)
-    for ax in (ax_mean, ax_frac, ax_n, ax_cdf):
+    shown = ctx.state.plot.legend_visible            # which panels draw a key, as for cells
+    for panel, ax in (("mean", ax_mean), ("frac", ax_frac), ("n", ax_n), ("cdf", ax_cdf)):
         if ax.get_legend_handles_labels()[0]:
-            ax.legend(**legend_kw)
+            show_panel_key(ax.legend(**legend_kw), shown.get(panel, True))
     used, total, excluded = scoped_counts(table, key, wells)
     lines = [footer_line(NANOWELLS, used, total, excluded), *table.notes]
     missing = wells_without_value(medians)

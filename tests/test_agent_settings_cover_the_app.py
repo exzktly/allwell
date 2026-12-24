@@ -224,3 +224,14 @@ def test_an_input_a_plot_page_builds_without_a_spec_is_known():
 def test_the_scan_sees_an_input_however_it_is_named(source):
     assert [where for where, _name in scan.inputs_built(ast.parse(source), scan.input_classes())] == ["page"]
     assert scan.inputs_built(ast.parse("def page():\n    QPushButton('Go')\n    b.setCheckable(False)"), scan.input_classes()) == set()
+
+
+def test_every_plot_has_a_file_that_tries_each_of_its_settings():
+    """One a plot, so that the slow lane can deal them out: a plot added to the cases without its file would be tried by none."""
+    from pathlib import Path
+
+    from tests._agent_settings_cases import REQUESTS
+
+    kinds = [node.value.value for path in Path(__file__).parent.glob("test_agent_settings_of_*_app.py")
+             for node in parse_source(path).body if isinstance(node, ast.Assign) and node.targets[0].id == "KIND"]
+    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if how == "offered")

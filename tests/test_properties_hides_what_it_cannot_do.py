@@ -335,7 +335,7 @@ def _drawn_heatmap(monkeypatch):
             heatmap=types.SimpleNamespace(
                 tp_values=[0.0], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                 repset_avg=False, log_scale=False, show_error=False,
-                label_from_sample_map=False, active_layout_name="Block"),
+                label_from_sample_map=False, active_layout_name="Block", restored_layout=None),
         ),
         runtime=types.SimpleNamespace(heatmap=types.SimpleNamespace(
             layouts=[layout], global_range_cache=None, label_drag=None,

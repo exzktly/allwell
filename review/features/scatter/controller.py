@@ -59,7 +59,8 @@ from review.features.scatter._layout import (
 )
 from review.features.scatter import _axes, _observations
 from ui import theme
-from util.timepoint import hours_label
+from review.domain.time_rescale import rescale_for
+from review.features.scatter._hours import hours, note
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -175,12 +176,13 @@ def redraw_scatter(
 
     ax_scatter.set_xlabel(_col_label(col_x) + scatter_log_suffix(prefs, "x"))
     ax_scatter.set_ylabel(_col_label(col_y) + scatter_log_suffix(prefs, "y"))
+    rescale = rescale_for(ctx.state.plot)
     if not tps_list:
         tp_tag = ""
     elif len(tps_list) == 1:
-        tp_tag = f" ({hours_label(tps_list[0])})"
+        tp_tag = f" ({hours(tps_list[0], rescale)}{note(rescale, ', ')})"
     else:
-        tp_tag = f" ({hours_label(min(tps_list))}–{hours_label(max(tps_list))}, {len(tps_list)} tps)"
+        tp_tag = f" ({hours(min(tps_list), rescale)}–{hours(max(tps_list), rescale)}, {len(tps_list)} tps{note(rescale)})"
     ax_scatter.set_title(
         f"Scatter: {_col_label(col_x)} vs {_col_label(col_y)}{tp_tag}"
         f"{gate_filter_title_suffix(ctx)}",
@@ -353,13 +355,14 @@ def redraw_scatter_agg(
         # Format axes
         ax_agg.set_xlabel(stat_x)
         ax_agg.set_ylabel(stat_y)
-        tp_range = f"{hours_label(min(timepoints_h))} to {hours_label(max(timepoints_h))}" if timepoints_h else ""
+        rescale = rescale_for(ctx.state.plot)
+        tp_range = " to ".join(hours(t, rescale) for t in (min(timepoints_h), max(timepoints_h))) if timepoints_h else ""
         ax_agg.set_title(
-            f"Per-well aggregate ({tp_range})" if tp_range else "Per-well aggregate",
+            f"Per-well aggregate ({tp_range}{note(rescale)})" if tp_range else "Per-well aggregate",
             color=_title_fg,
         )
         ax_agg.grid(True, alpha=0.3, color=_grid)
-        draw_scatter_agg_legends(ax_agg, scatter_data, _title_fg)
+        draw_scatter_agg_legends(ax_agg, scatter_data, _title_fg, rescale)
         # Every point here is a mean ± spread on both axes, which is exactly
         # what the Properties → Overlays switch states. Drawn after the axis
         # formatting so the headroom it adds is measured against the limits

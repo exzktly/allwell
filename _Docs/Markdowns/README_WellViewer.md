@@ -5822,13 +5822,16 @@ and what you picked from the timepoint list, so a downstream script reads the
 same numbers whatever these are set to.
 
 **A figure with no time axis names the corrected hour in its title.** The Heat
-Map, the Distribution tab, Response Curves and the Batch Export scatter figures
-all name their timepoints rather than drawing an axis of them, so the title is
+Map, the Distribution tab, Response Curves and the Scatter figures (the tab's and
+Batch Export's) all name their timepoints rather than drawing an axis of them, so the title is
 the only place the hour appears — which makes it the only place the correction
 can be stated, not a reason to leave it out. Each of those titles carries the
 whole correction beside the number, the way a corrected axis carries it in its
 axis label: `24 h, filename value × 4`. Set nothing and they read the
-plain `6 h` they always read.
+plain `6 h`. The key of a Scatter figure colored by time, the key of its per-well
+points and the percentages a gate shows per timepoint are in the same corrected
+hours. With one panel per group the figure has no title, so the correction stands
+at its foot, after the X label: `· hours: filename value × 4`.
 
 **Response Curves names its hours in four places, and all four move together.**
 That tab draws a curve per timepoint, so the hour appears in the title, in every
@@ -5878,6 +5881,10 @@ Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value
 normalized to the control at the same timepoint, then re-normalized to
 its own pre-control baseline at t0.
+
+**Order** says which of the two is applied first (*Control first* or *Baseline first*), on Bar Plots, Line Graphs and
+Response Curves alike. It changes a value only when one of them divides and the other subtracts; with two ratios, or two
+differences, both orders give the same number.
 
 On Line Graphs the normalization applies to all three stacked panels —
 **mean**, **fraction-on**, and **N-events** — each divided by the
@@ -6018,7 +6025,8 @@ Curves and Batch Export show the per-sample ratio without it.
 
 A sample that is itself another sample's control draws as a flat 1.0 (0 for
 subtract) with a propagated error bar, which is the ΔΔCt convention; the
-**Controls: hide from plot** toggle leaves it out instead. There is no
+**Controls: hide from plot** toggle leaves it out instead, on Bar Plots, Line Graphs
+and Response Curves. There is no
 option to draw it raw, because a raw control beside ratio bars would put two
 units on one axis.
 
@@ -6275,7 +6283,10 @@ per-cell distribution, or a **histogram** of it.
     top-left corner. Nothing is dropped but the precision, and you are told it
     was — compare fewer groups, or make the plot taller, to read the numbers.
   - **Order** ▸ **Reset** — restore the default order after you **drag bars to
-    reorder** them.
+    reorder** them. The Appearance tab's order list (**Replicate set order**, or
+    **Well order** when wells are drawn) shows the same order and sets it too:
+    move a row and press **Apply**. The bars' order is their own, apart from
+    the one Line Graphs and the other plots share.
   - The shared [Fold-change](#fold-change-normalization) dropdowns, applied in
     all three view modes.
 - **Optimal use** — reorder so your control condition reads first; switch to
@@ -6316,7 +6327,8 @@ average intensity of the ON cells and there are none to average.
 - **Keys.** The Mean panel's key names every trace, and the CDF panel's names its
   traces and the threshold line. The Fraction and N panels draw the same traces in
   the same colors, so they draw no key of their own until you right-click the
-  panel, which shows or hides its key (right-click again to hide it).
+  panel, which shows or hides its key (right-click again to hide it). A key you
+  hid stays hidden when the plot is drawn again.
 - **What the screen draws, and what a file gets.** Two shortcuts keep a
   full-plate selection responsive, and both are screen-only. Each panel's key
   names the first twelve traces and ends with a row saying how many it did not
@@ -6877,7 +6889,9 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Needs** — a well selection, a channel, and a timepoint (**t (h)**).
 - **Controls** — **Mode** (*Histogram*, *Histogram + KDE*, *KDE only*, *CDF*,
   *Violin (per group)*, or *Histogram (per group)*); **Layout** (*Overlay* all
-  wells, or *Faceted (one per group)*); **Bins** count; the **Log x axis** / **Log y axis**
+  wells, or *Faceted (one per group)*); **Bins** count (2–5,000, default 40;
+  a saved view that asks for more is drawn with 5,000, and the log drawer says
+  so); the **Log x axis** / **Log y axis**
   switches; **Pool replicates**; the timepoint picker; the channel-wide
   threshold reference line.
 - **A log x axis and values at or below zero** — a logarithmic axis cannot show a value
@@ -6961,7 +6975,11 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     Intensity (ThreshFracOn) and smFISH Count (ThreshCountOn). They grey out for
     Total / Max / Min / Std intensity, because the cutoff is a *mean* intensity
     and cutting a total with it would compare two different scales; those fall
-    back to *Mean (all cells)*.
+    back to *Mean (all cells)*. A saved view and a saved plot keep the
+    aggregation, and a saved plot keeps the grid it was drawn on too. When that
+    grid is not the one you have now, the summary says *restored* and
+    **Back to my own grid** leaves it; your own grid is never changed by a
+    restore.
   - **Timepoint** dropdown (reads e.g. `Timepoint: 4 h`). The timepoint you
     were on is remembered with the dataset and comes back as *the same hour*, not
     the same position in the list — so extending a plate with more timepoints
@@ -10460,7 +10478,7 @@ rather than a single panel.
   under it name only what that figure used, so a figure of cell counts lists no
   channel. Timepoints are written as **Interval per timepoint** and **Offset**
   correct them, with the correction beside them (*98 h, filename value × 4 + 2*);
-  Nanowells, Scatter and Image Table figures print the filename's own hour, so
+  Nanowells and Image Table figures print the filename's own hour, so
   there the two differ and the note says why. Plots saved by earlier versions
   are described the same way.
 - **Clear all** asks first, and only clears if you say yes. If the
@@ -13744,7 +13762,7 @@ computer. Gates and cutoffs are never copied from one dataset to another. All-We
 Claude is refused when no gate would be used any more, and has to remove them instead.
 
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
-and figures show the corrected one, as in your window. The Scatter Plot and the nanowell figures print the file names' hours.
+and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.
 
 **Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
 be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code

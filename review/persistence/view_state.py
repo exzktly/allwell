@@ -150,6 +150,10 @@ def snapshot(ctx) -> dict:
         "active_channel": str(ctx.state.channel.active_channel or ""),
         "active_metric": str(ctx.state.channel.active_metric or ""),
         "use_sem": bool(ctx.state.plot.use_sem),
+        # Which error bar every plot draws, and whether it draws one: chosen on one page and read by all of them
+        # (``plot_state.error_bar_settings``), so they are the view's and not the Bar page's.
+        "err_kind": str(ctx.state.plot.bar_err_kind or "sem"),
+        "show_mode": str(ctx.state.plot.bar_show_mode or "mean_spread"),
         "use_fov_replicates": bool(ctx.state.plot.use_fov_replicates),
         "show_threshold_line": bool(ctx.state.plot.show_threshold_line),
         "show_significance": bool(ctx.state.plot.show_significance),
@@ -404,15 +408,13 @@ def _restore_selected_wells(ctx, state: dict, failed: list[str]) -> None:
 
 
 def _restore_what_a_member_is(ctx, state: dict) -> None:
-    """The choices every plot reads and :func:`snapshot` does not hold: *Observations*, its nanowell *Metric*, whether a
-    group's wells are pooled and the kind of error bar (which the Bar page's own block has, for its page). Only a state
-    that says what they are has them applied: a saved plot's record (``saved_plots/collect.py``, ``features/agent/draw.py``), which must not take
-    them from whatever the window shows. A saved view says nothing about them."""
+    """The choices every plot reads and :func:`snapshot` does not hold: *Observations*, its nanowell *Metric* and whether a
+    group's wells are pooled. Only a state that says what they are has them applied: a saved plot's record
+    (``saved_plots/collect.py``, ``features/agent/draw.py``), which must not take them from whatever the window shows.
+    A saved view says nothing about them."""
     plot = ctx.state.plot
     if isinstance(state.get("pool_replicates"), bool):
         plot.bar_pool_replicates = state["pool_replicates"]
-    if state.get("err_kind") in ("none", "sem", "sd", "ci95"):
-        plot.bar_err_kind = state["err_kind"]
     if state.get("nanowell_metric"):
         plot.nanowell_metric = str(state["nanowell_metric"])
     if state.get("observations") in ("cells", "nanowells"):
@@ -421,6 +423,23 @@ def _restore_what_a_member_is(ctx, state: dict) -> None:
         plot.observations = state["observations"]
         # The page may already be the current one, so no page change shows its controls the choice.
         refresh_current(ctx)
+
+
+def _restore_error_bars(ctx, state: dict) -> dict[str, dict]:
+    """The error bars' kind, and whether they are drawn, for every plot at once; returns the pages' blocks, which then say
+    nothing about them. A bar page's block has them too, and is all that an older state has: left there they would wait
+    for that page to be opened, so the plot restored would be drawn without them, and a choice made meanwhile undone."""
+    plot = ctx.state.plot
+    blocks = state.get("tabs")
+    tabs = {str(k): dict(v) for k, v in blocks.items() if isinstance(v, dict)} if isinstance(blocks, dict) else {}
+    said = {key: block.pop(key) for block in tabs.values() for key in ("bar_err_kind", "bar_show_mode") if key in block}
+    kind = state.get("err_kind", said.get("bar_err_kind"))
+    if kind in ("none", "sem", "sd", "ci95"):
+        plot.bar_err_kind = kind
+    mode = state.get("show_mode", said.get("bar_show_mode"))
+    if mode in ("mean", "mean_spread", "all_pts"):
+        plot.bar_show_mode = mode
+    return tabs
 
 
 def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
@@ -479,6 +498,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
             swallowed()
 
     _restore_what_a_member_is(ctx, state)
+    tabs = _restore_error_bars(ctx, state)
     if "use_sem" in state:
         try:
             ctx.state.plot.use_sem = bool(state["use_sem"])
@@ -729,9 +749,8 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         _logger.debug("view_state: active_val_col re-derive failed", exc_info=True)
 
     # Stash per-tab state for deferred apply on first tab visit.
-    tabs = state.get("tabs") or {}
-    if isinstance(tabs, dict) and tabs:
-        ctx.runtime.view_state.pending = {str(k): dict(v) for k, v in tabs.items() if isinstance(v, dict)}
+    if tabs:
+        ctx.runtime.view_state.pending = tabs
 
     # Active tab is restored last so its on-change hook triggers any
     # lazy build with cross-cutting state already in place. Drives the

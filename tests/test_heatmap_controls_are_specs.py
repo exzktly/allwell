@@ -289,7 +289,7 @@ def test_reading_the_grid_size_leaves_the_chosen_layout_active():
 
     plate = HeatmapLayout(name="Plate", rows=2, cols=3)
     ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
-                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate")))
+                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate", restored_layout=None)))
     store = HeatmapStore(ctx)
     assert (store.read("heatmap.grid_rows"), store.read("heatmap.grid_cols")) == lv.DEFAULT_GRID
     assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]
@@ -308,7 +308,7 @@ def test_the_layout_row_s_summary_leaves_the_chosen_layout_active():
 
     plate = HeatmapLayout(name="Plate", rows=2, cols=3)
     ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
-                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate")))
+                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate", restored_layout=None)))
     assert lv.grid_summary(ctx) == f"{lv.DEFAULT_GRID[0]} × {lv.DEFAULT_GRID[1]}"
     assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]
 
@@ -328,6 +328,6 @@ def test_the_labels_row_s_summary_leaves_the_chosen_layout_active():
 
     plate = HeatmapLayout(name="Plate", rows=2, cols=3)
     ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
-                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate")))
+                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate", restored_layout=None)))
     assert labels_view.summary(ctx) == "" and labels_view.label_text(ctx, "row", 1) == "2"
     assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]

@@ -24,6 +24,7 @@ from review.domain.selections_model import (
 from review.domain.bar_colors import apply_bar_color_mode, mono_bar_color
 from review.core.channel_state_controller import get_all_fluor_gates, on_cutoff_for_column
 from review.core.empty_state_copy import NO_DATASET_MESSAGE
+from review.core.plot_orchestrator import refresh_order_lists
 from review.data.data_loading import get_rows
 from review.domain.time_rescale import format_scaled as _rescale_tp
 from review.domain.time_rescale import rescale_for as _time_rescale_for
@@ -1433,6 +1434,7 @@ def redraw_bars(ctx) -> None:
     # user just created a replicate set, which otherwise never refreshed the
     # button's visibility.
     refresh_bar_layout_btn_state(ctx)
+    refresh_order_lists(ctx, ctx.runtime.barplot.fig)
 
     _ch = ctx.state.channel.active_channel.upper()
     from review.data.metric_labels import (

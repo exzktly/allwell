@@ -147,6 +147,14 @@ def _value_of(params: dict) -> str:
     return "nanowell" if params.get("observations") == "nanowells" else "cell"
 
 
+def _error_bars(params: dict) -> tuple[str, bool]:
+    """The error bars' kind, and whether they were drawn (``plot_state.error_bar_settings``). One choice for every plot;
+    a record written before the view stated it has it in the Bar page's block."""
+    bars = _block("Bar Plots", params)
+    kind = str(params.get("err_kind") or bars.get("bar_err_kind") or "")
+    return kind, kind != "none" and (params.get("show_mode") or bars.get("bar_show_mode")) != "mean"
+
+
 def _band(params: dict) -> str:
     return "" if params.get("use_sem") is None else spread_label(params["use_sem"])
 
@@ -155,7 +163,8 @@ def _bars(params: dict, block: dict) -> Described:
     shown = next((name for key, name in (("swarm", "beeswarm"), ("violin", "violin"), ("histogram", "histogram"))
                   if block.get(key)), "")
     when = _hours(params, block.get("timepoint_selections") or block.get("timepoint"))
-    draws_band = not shown and block.get("bar_err_kind") != "none" and block.get("bar_show_mode") != "mean"
+    kind, draws_band = _error_bars(params)
+    draws_band = draws_band and not shown
     measure, measures, lines = _measured(params, *_shared(params))
     if when:
         lines.append(f"Timepoints: {when}")
@@ -164,7 +173,7 @@ def _bars(params: dict, block: dict) -> Described:
     if block.get("relative_to"):
         lines.append("Then relative to: one value of a sample variable")
     title = f"{measure}{f' at {when}' if when else ''} by {grouping(params)}{f', {shown}' if shown else ''}"
-    band = spread_kind_label(str(block.get("bar_err_kind") or ""), bool(params.get("use_sem"))) \
+    band = spread_kind_label(kind, bool(params.get("use_sem"))) \
         if draws_band and params.get("use_sem") is not None else ""
     return Described(title, lines, measures, True, band, bool(params.get("show_significance", True)))
 
@@ -225,9 +234,10 @@ def _heatmap(params: dict, block: dict) -> Described:
         lines.append(f"Layout: {block['active_layout_name']}")
     if block.get("log_scale"):
         lines.append("Color scale: logarithmic")
-    # The error bars' kind is one app-wide choice, stored with the Bar tab's settings (``plot_state.error_bar_settings``).
-    kind = str(_block("Bar Plots", params).get("bar_err_kind") or "")
-    band = spread_kind_label(kind, bool(params.get("use_sem"))) if block.get("show_error") and kind != "none" else ""
+    if block.get("aggregation"):
+        lines.append(f"Each square: {block['aggregation']}")
+    kind, draws_band = _error_bars(params)
+    band = spread_kind_label(kind, bool(params.get("use_sem"))) if block.get("show_error") and draws_band else ""
     return Described(f"Heat map: {measure}{f' at {when}' if when else ''}", lines, measures, False, band, samples=False)
 
 

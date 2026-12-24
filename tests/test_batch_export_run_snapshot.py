@@ -189,6 +189,7 @@ def test_the_multi_tp_scatter_aggregate_draws_each_point_in_its_timepoint_colour
             dataset=SimpleNamespace(
                 well_labels={"A01": "A01"}, well_paths={"A01": "/x"}),
             plot=SimpleNamespace(use_sem=True, use_fov_replicates=False)))
+        _tps_note = ScatterBatchExportPanel._tps_note
         _sc_agg_x_cb = _sc_agg_metric_x_cb = None
         _sc_agg_y_cb = _sc_agg_metric_y_cb = None
 

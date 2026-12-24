@@ -62,7 +62,7 @@ class InForce:
             if self._put_back(name) and render(record()).png == done.png:
                 self.idle.append(name)
             # A replay of the figure's own record is the state it was drawn from, whatever putting one back moved; the
-            # Heat Map's grid is no part of a record.
+            # Heat Map's grid is the page's own again, not one the replay brought.
             if layout is not None:
                 self.page.grid.put(layout)
             done = render(made)

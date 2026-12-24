@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
@@ -76,10 +76,6 @@ WITHHELD = {
 }
 
 
-#: More bins than a figure has pixels across, at any size All-Well draws one.
-MOST_BINS = 5000
-
-
 @dataclass
 class Page:
     """One plot's settings, with what a request does around them."""
@@ -123,7 +119,7 @@ def _sources(ctx, kind: str, own_groups: bool, grid: HeatGrid | None) -> Iterato
         controls = import_module(module)
         # Scatter Plot's own store also holds what its nanowell pickers offer.
         store = _scatter_binder(ctx).store if kind == "Scatter Plot" else getattr(controls, store_name)(ctx)
-        yield Source(lambda: [_within_memory(spec) for spec in controls.SPECS], store, refuses=_needs_cutoff(ctx),
+        yield Source(lambda: controls.SPECS, store, refuses=_needs_cutoff(ctx),
                      no_use=_other_points(aggregate) if kind == "Scatter Plot" else lambda _spec: "")
     if kind == "Bar Plots":
         yield Source(lambda: _relative_specs().values(), store)
@@ -139,12 +135,6 @@ def _sources(ctx, kind: str, own_groups: bool, grid: HeatGrid | None) -> Iterato
         yield Source(grid.specs, grid)
         yield Source(lambda: _named_labels(grid), store)
     yield _style_source(ctx, "scatter_agg" if aggregate else _STYLE[kind])
-
-
-def _within_memory(spec: ControlSpec) -> ControlSpec:
-    """*spec*, with an end to a count of bins that has none. The Distribution page takes any number, and a person would stop
-    at one that is slow; a billion, asked for by a slip, takes every byte of the computer and All-Well with it."""
-    return replace(spec, maximum=MOST_BINS) if spec.id == "bins" and spec.maximum > MOST_BINS else spec
 
 
 def _band_specs(kind: str) -> list[ControlSpec]:

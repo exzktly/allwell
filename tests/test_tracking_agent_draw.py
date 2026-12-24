@@ -397,6 +397,28 @@ def test_long_curves_and_lists_are_cut_and_the_answer_says_by_how_much():
     assert av.cut([1], "wells", 3) == {"wells": [1]}
 
 
+def test_what_makes_the_figure_less_than_it_looks_is_said(ctx, monkeypatch):
+    from dataclasses import replace
+
+    from review.features.tracking import _agent_page, controller
+
+    cover, drawing = controller.page_coverage, _agent_page.AskedPage.draw
+
+    def with_a_line(page):
+        drawing(page)
+        page.figure.text(0, 0, "Includes cells edited in the track editor.")._aw_grouping_notice = True
+        page.figure.text(0, 0, "Another line.")
+
+    monkeypatch.setattr(controller, "page_coverage", lambda c: replace(cover(c), fields_left_out=(("A01", "003", "it was not tracked"),)))
+    monkeypatch.setattr(_agent_page.AskedPage, "draw", with_a_line)
+    monkeypatch.setattr(ctx.state.dataset, "persistence_doc_degraded", True)
+    drawn = draw(ctx)
+    assert drawn["fields_not_tracked"] == [{"well": "A01", "field": "003", "why": "it was not tracked"}]
+    assert "A01 field 003: it was not tracked." in drawn["page_says"][0]
+    assert "Includes cells edited in the track editor." in drawn["page_says"] and "Another line." not in drawn["page_says"]
+    assert drawn["warnings"][-1].startswith("The file of saved groups, plots and settings could not be read")
+
+
 def test_no_text_is_cut_at_the_edge_of_the_picture(ctx):
     import io
 

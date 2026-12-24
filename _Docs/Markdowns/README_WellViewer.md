@@ -13884,7 +13884,7 @@ and figures show the corrected one, as in your window. The nanowell figures prin
 
 **Many features at once, places and tracks.** *"Do the treatments separate in a PCA of the shape features?"* draws the
 [Multivariate](#multivariate-analysis) page's views, and *"are the cells of the drug wells clustered?"* the [Spatial](#spatial-analysis) page's. For a dataset
-whose cells were tracked, *"how fast do the cells move in each group?"* draws the [Tracking](#the-tracking-page) page's traces, lineage,
+whose cells were tracked, *"how fast do the cells move in each group?"* draws the Tracking page's traces, lineage,
 divisions and motility, and Claude can list the tracks. These answers give the numbers of each well as well as the picture, and
 test nothing: for a p-value, ask for a comparison of groups.
 
@@ -13939,7 +13939,7 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 - Add, change or delete a remote connection, test one, install All-Well on a host, or handle a password or key.
 - Suspend and resume a run, or clean up what All-Well keeps on a host. It can stop a run; planning the same run again keeps the
   wells that were finished.
-- Correct tracks by hand, or delete loose images after zipping them.
+- Edit tracks by hand, or delete loose images after zipping them.
 - Use the smFISH, 3-D view, QC Triage, Ratios, Sample Map, Review CSV and Pipeline Info pages. It can draw and test a ratio you made
   on the Ratios page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see

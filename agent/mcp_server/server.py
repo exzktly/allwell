@@ -2233,10 +2233,10 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                                                              "that exists, or an earlier batch's with other kinds or channels. It "
                                                              "holds no raw images. Leave out only with saved_plots.")] = None,
         channels: Annotated[list[str], Field(description="Channels or ratios, as open_dataset lists them; each is a figure of its "
-                                                         "own, and the x axis of the scatter kinds. Empty means every "
-                                                         "channel.")] = [],
-        channel_y: Annotated[str | None, Field(description="The scatter kinds only, which need it: the channel on the y "
-                                                           "axis.")] = None,
+                                                         "own, and the x axis of the scatter kinds. Empty means the one "
+                                                         "the page is on.")] = [],
+        channel_y: Annotated[str | None, Field(description="The scatter kinds only: the channel on the y axis. Leave "
+                                                           "out for the page's.")] = None,
         variable: Annotated[str | None, Field(description="Response Curves only, which needs it: the numeric sample variable on "
                                                           "the x axis.")] = None,
         groups: Annotated[list[Group], Field(description="The groups, each with its wells. Empty means what the Batch Export page "

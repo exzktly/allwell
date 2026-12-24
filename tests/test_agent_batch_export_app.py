@@ -329,7 +329,6 @@ def test_what_is_refused_is_refused_before_a_file_is_written(gated, tmp_path, mo
     assert "kinds has 'Bar Plots' more than once" in _refused(ctx, out, [BAR, BAR])
     assert "Line Graphs does not use timepoints_h" in _refused(ctx, out, [BAR, LINE], timepoints_h=[24.0])
     assert "(cells) does not use replicate_unit" in _refused(ctx, out, [CELLS], channel_y="gfp", replicate_unit="well")
-    assert "(cells) needs channel_y" in _refused(ctx, out, [CELLS])
     assert "Bar Plots does not use channel_y" in _refused(ctx, out, [BAR], channel_y="gfp")
     assert "yfp" in _refused(ctx, out, [BAR], channels=["yfp"])
     assert "yfp" in _refused(ctx, out, [CELLS], channel_y="yfp")
@@ -451,21 +450,36 @@ def test_what_a_request_leaves_open_and_what_only_one_kind_has(gated, tmp_path, 
     from types import SimpleNamespace
 
     from review.features.agent import batch_export as asked
-    from review.features.agent._batch_page import MODES, BatchPage
+    from review.features.agent._batch_page import MODES, BatchPage, _build_panel
 
     ctx, _folder = gated
-    # With no channel named: every one, and each of the others against the y axis's.
-    said = _make(ctx, tmp_path / "all", [LINE, CELLS], channels=[], channel_y="gfp", settings={"fmt": "svg"})
-    assert [(r["kind"], r["channel"], r.get("channel_y")) for r in said["runs"]] == [
-        (LINE, "gfp", None), (LINE, "mcherry", None), (LINE, "dapi", None), (CELLS, "mcherry", "gfp"), (CELLS, "dapi", "gfp")]
+    # With no channel named: what the page's own form of each kind opens on.
+    channel, was = ctx.state.channel, ctx.state.channel.active_channel
+    for active in ("gfp", "mcherry"):
+        channel.active_channel = active
+        said = _make(ctx, tmp_path / f"all_{active}", [LINE, CELLS], channels=[], settings={"fmt": "svg"})
+        assert [(r["kind"], r["channel"], r.get("channel_y")) for r in said["runs"]] == [
+            (LINE, active, None), (CELLS, "gfp", "mcherry")]
+        for run in said["runs"]:
+            panel = _build_panel(ctx, MODES[run["kind"]].key, None)
+            assert [pick.channel for pick in panel._picks.values()] == [c for c in (run["channel"], run.get("channel_y")) if c]
+            panel.deleteLater()
+    channel.active_channel = was
+    assert _make(ctx, tmp_path / "y", [CELLS], channels=[], channel_y="gfp")["runs"][0]["channel_y"] == "gfp"
+    # The page's channel is none of the images', or the dataset has one channel.
+    with monkeypatch.context() as patch:
+        patch.setattr(channel, "active_image_channel", "mcherry")
+        assert asked._channel_of_the_page(ctx, "Segmentation (side views)") == "mcherry"
+        patch.setattr(channel, "active_image_channel", "gone")
+        assert asked._channel_of_the_page(ctx, "Segmentation (side views)") == "gfp"
+        patch.setattr(channel, "fluor_channels", ["gfp"])
+        patch.setattr(channel, "ratio_metrics", [])
+        assert asked._second_channel(ctx) == "gfp"
     # What all runs say alike is said once, and what they do not by each.
     assert [s["name"] for s in said["settings_in_force"]] == ["fmt"] and "settings_in_force" not in said["runs"][0]
     assert said["time_correction"] is None
     rows = [{"n": 1, "same": 5}, {"n": 2, "same": 5}]
     assert (asked._once(rows, "same"), asked._once(rows, "n"), rows) == (5, None, [{"n": 1}, {"n": 2}])
-    with monkeypatch.context() as patch:
-        patch.setattr(ctx.state.channel, "fluor_channels", ["gfp"])
-        assert "no channel to draw against gfp" in _refused(ctx, tmp_path / "n", [CELLS], channels=[], channel_y="gfp")
     assert "Z99" in _refused(ctx, tmp_path / "n", [BAR], groups=[*GROUPS, type(GROUPS[0])("more", ["Z99"])])
     assert "Nanowells does not use cells" in _why(asked, ctx, ["Nanowells"], cells=CellRules())
     # A file nobody put there is none.

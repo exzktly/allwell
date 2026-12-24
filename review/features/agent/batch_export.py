@@ -51,7 +51,7 @@ from ._batch_page import (
     need_kind,
 )
 from ._cell_rules import for_this_request
-from ._cutoffs import own_cutoff, starting_cutoff, with_given_cutoffs
+from ._cutoffs import own_cutoff, starting_cutoff
 from ._draw_filters import NONE_SAVED, in_force
 from ._draw_params import Offered, _check_groups, named_timepoints
 from ._draw_values import _means
@@ -106,7 +106,7 @@ def batch_export(ctx, params: BatchExport) -> dict:
 
 def _counted(ctx, channel: str, lifted: bool) -> dict:
     """The gates and cutoffs in force for *channel*. With none saved the page cuts it at the value All-Well starts it at."""
-    said = in_force(ctx, with_given_cutoffs(ctx, _saved_gates(ctx)), channel)
+    said = in_force(ctx, _saved_gates(ctx), channel)
     starts_at = starting_cutoff(ctx, channel)
     # A start at 0 cuts nothing, and the page draws no share of it.
     if lifted or not starts_at or ctx.state.cell_gating.use_scatter_thresh or own_cutoff(ctx, channel) is not None:
@@ -144,8 +144,6 @@ def _check_shape(ctx, params: BatchExport) -> None:
             raise Refused(f"{kind} does not use cells: {mode.no_cells}. Leave it out.{apart}")
         if mode.no_saving and (params.deck or params.saved_plots):
             raise Refused(f"{kind} goes into no deck and not into Saved Plots: {mode.no_saving}.{apart}")
-        if mode.two_channels and params.channel_y is None:
-            raise Refused(f"{kind} needs channel_y, the channel on its y axis.")
         if mode.needs_variable and params.variable is None:
             raise Refused(f"{kind} needs variable, the numeric sample variable on its x axis.")
     if params.variable is not None and not any(m.needs_variable for m in modes.values()):
@@ -187,22 +185,15 @@ def _wanted(ctx, params: BatchExport) -> list[Wanted]:
     if params.variable is not None:
         numeric = {v.name: v.id for v in _numeric_variables(ctx)}
         variable = numeric[need(params.variable, sorted(numeric), "numeric variable")]
-    channels = params.channels or list(ctx.state.channel.fluor_channels)
     out, tables = [], {}
     for kind in params.kinds:
-        two = MODES[kind].two_channels
         figures = given or of_the_page or ({TOGETHER: list(groups)} if MODES[kind].together else {name: [name] for name in groups})
-        if kind == "Nanowells":
-            channels_here = _nanowell_channels(params, channels)
-        else:
-            channels_here = _image_channels(ctx) if kind == "Segmentation (side views)" and not params.channels else channels
-        # With no channel named, each of the others is drawn against the y axis's.
-        for channel in [c for c in channels_here if params.channels or not two or c != params.channel_y]:
-            out.append(Wanted(kind, figures, groups, list(timepoints), channel, params.channel_y if two else None,
+        channels = params.channels or [_channel_of_the_page(ctx, kind)]
+        on_y = (params.channel_y or _second_channel(ctx)) if MODES[kind].two_channels else None
+        for channel in _nanowell_channels(params, channels) if kind == "Nanowells" else channels:
+            out.append(Wanted(kind, figures, groups, list(timepoints), channel, on_y,
                               params.replicate_unit, dict(params.settings), variable if MODES[kind].needs_variable else "",
                               params.rules or NanowellRules(), new, bool(of_the_page), tables))
-    if not out:
-        raise Refused(f"There is no channel to draw against {params.channel_y}. Name channels.")
     return out
 
 
@@ -214,6 +205,23 @@ def _check_figures(given: dict[str, list[str]], groups: dict[str, list[str]]) ->
             need(group, groups, f"group in figure {name!r}")
         if len(set(on_it)) < len(on_it):
             raise Refused(f"Figure {name!r} names a group more than once.")
+
+
+def _channel_of_the_page(ctx, kind: str) -> str:
+    """The channel the page's *kind* begins on: the app's own where the list has it, else the first of the list, which is
+    also the x axis the scatter kinds begin on."""
+    state = ctx.state.channel
+    if kind == "Segmentation (side views)":
+        names, own = {c: c for c in _image_channels(ctx)}, state.active_image_channel
+    else:
+        names, own = _channel_labels(ctx), state.active_channel
+    first = next(iter(names))
+    return first if MODES[kind].two_channels else next((name for name, label in names.items() if own in (name, label)), first)
+
+
+def _second_channel(ctx) -> str:
+    """The y axis the page's scatter kinds begin on: the second channel of their list, or the only one."""
+    return list(_channel_labels(ctx))[:2][-1]
 
 
 def _image_channels(ctx) -> list[str]:

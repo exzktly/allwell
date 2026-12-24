@@ -865,9 +865,9 @@ class BatchExport:
     """Many figures of the open dataset in one go, by Batch Export's own runs: for each of ``kinds`` and ``channels``, one
     figure per group (and per timepoint, metric or field, where the kind makes one for each), with a table of its numbers.
 
-    Written into new folders inside ``destination``, one for each kind and channel. ``channels`` empty means every channel;
-    ``channel_y`` is the y axis of the scatter kinds, ``variable`` the x axis of Response Curves and ``rules`` the nanowells
-    of Nanowells. ``figures`` says which groups share a figure. With neither, they are the page's saved export groups,
+    Written into new folders inside ``destination``, one for each kind and channel. ``channels`` empty means the
+    one the page is on; ``channel_y`` is the y axis of the scatter kinds, ``variable`` the x axis of Response Curves and
+    ``rules`` the nanowells of Nanowells. ``figures`` says which groups share a figure. With neither, they are the page's saved export groups,
     or else a figure for each group and one curve of them all. What is left out is as the page has it: the saved view, the
     starting ON cutoff of a channel with none, the Nanowells page's Subset, to which ``rules`` add.
     ``settings`` is for every one of ``kinds``, by the names ``list_settings`` gives.

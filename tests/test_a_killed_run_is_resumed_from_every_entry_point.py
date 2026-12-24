@@ -106,7 +106,7 @@ def test_the_predicate_reads_the_journal_as_well_as_the_suspend_record():
     assert "unfinished_runs" in src, (
         "only the suspend record is consulted, so a run the app was killed "
         "during is never offered incrementally")
-    assert "load_all" in src, "the suspend record is no longer consulted"
+    assert "_suspended_runs" in src, "the suspend record is no longer consulted"
 
 
 def test_the_input_directory_is_read_from_the_journal_not_guessed(tmp_path, monkeypatch):

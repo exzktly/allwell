@@ -174,6 +174,11 @@ _NOT_COMPARED = frozenset({
     "remote_batch_size", "remote_upload_ahead"})
 
 
+def compared_of(opts: dict) -> dict:
+    """The Analyze options that decide what a run measures and how."""
+    return {k: v for k, v in opts.items() if k not in _NOT_COMPARED}
+
+
 def _run(spec: dict, after: list[str]) -> Step:
     opts = dict(spec.get("opts") or {})
     if opts.get("force") or opts.get("incremental") or opts.get("force_wells"):
@@ -194,7 +199,7 @@ def _run(spec: dict, after: list[str]) -> Step:
         **({"tile_grid": opts["nanowell_grid"], "scan_order": opts.get("nanowell_scan") or None}
            if nanowell and opts.get("nanowell_grid") else {}),
         **{name: int(value) if name == "min_nucleus_area_px" else float(value) for name, value in boxes.items()}})
-    compared = {k: v for k, v in opts.items() if k not in _NOT_COMPARED}
+    compared = compared_of(opts)
     if spec.get("auto_detect") is False:
         # The person chose these on the form, and the app would not read them from the input again.
         settings = dataclasses.replace(settings, channels=list(opts.get("fluor_tokens") or []) or None)
@@ -205,8 +210,8 @@ def _run(spec: dict, after: list[str]) -> Step:
                                       run_on=where), compared)
 
 
-def refuse_other_options(asked: dict, planned: dict) -> None:
-    """Refuse a run whose recipe names an option that an agent's run would have another value for, naming each."""
+def other_options(asked: dict, planned: dict) -> list[str]:
+    """Each option of *asked* that the run *planned* would have another value for, with both."""
     def same(a: object, b: object) -> bool:
         if a == b or (a in ("", None, [], False) and b in ("", None, [], False)) or str(a) == str(b):
             return True
@@ -215,7 +220,12 @@ def refuse_other_options(asked: dict, planned: dict) -> None:
         except ValueError:
             return False
 
-    other = [f"{name} {value!r} (it would be {planned.get(name)!r})" for name, value in sorted(asked.items())
-             if not same(value, planned.get(name))]
+    return [f"{name} {value!r} (it would be {planned.get(name)!r})" for name, value in sorted(asked.items())
+            if not same(value, planned.get(name))]
+
+
+def refuse_other_options(asked: dict, planned: dict) -> None:
+    """Refuse a run whose recipe names an option that an agent's run would have another value for, naming each."""
+    other = other_options(asked, planned)
     if other:
         _refuse("analyze", f"it was saved with settings an agent cannot give a run: {', '.join(other)}.")

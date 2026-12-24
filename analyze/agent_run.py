@@ -29,11 +29,12 @@ import queue
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent import app_jobs, jobs, links, open_windows, plans, samples
-from agent.job_process import Failed, Job, Short, Stopped
+from agent.job_process import Failed, Job, Short, Stopped, Suspended
 from agent.protocol import ListRunSettings, PlanRun, Refused, RunSettings, StartRun, need, read_params
 from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 from analyze import tracking_hook
@@ -69,6 +70,8 @@ SIGN_IN_LIMIT_S = 30.0
 _WANTS_A_PERSON = re.compile(r"permission denied|host key verification failed|remote host identification has changed"
                              r"|too many authentication failures|passphrase|keyboard-interactive|password", re.IGNORECASE)
 _LOOK_EVERY_S = 0.5
+#: How long after a host could not be asked to suspend a run it is asked again.
+_ASK_TO_SUSPEND_AGAIN_S = 15.0
 
 
 @dataclass
@@ -682,7 +685,8 @@ def start(request: StartRun, job_id: str | None = None) -> dict:
         app_job=None if request.settings.sample_settings else app_jobs.of_run(worked.spec), job_id=job_id,
         title=f"Analyse {n} well{'' if n == 1 else 's'} of {worked.folder.name}{where}",
         if_it_stops="Wells already measured are whole and are kept. Look at the result and at run_errors for what is missing, "
-                    "then call plan_run with the same settings: it keeps the finished wells and runs the rest." + goes_on)
+                    "then call plan_run with the same settings: it keeps the finished wells and runs the rest. plan_resume gives "
+                    "those settings if you do not have them." + goes_on)
     # They may be more than the person was shown: a conversion that has ended since has images to say something about.
     return {**begun, "warnings": worked.warnings}
 
@@ -703,8 +707,13 @@ def run(instructions: dict, job: Job) -> dict:
         dry_run_cleanup=spec.dry_run_cleanup, selective_channels=spec.selective_channels, journal_spec=spec.to_json(),
         # What links cells on this computer. The runner checks it before anything is written.
         local_track_python=_tracking_python(worked))
-    reasons = _follow(runner, job)
+    reasons, suspended = _follow(runner, job)
     result = _measured(worked, before)
+    if suspended and result["shortfall"]:       # one that was at its end anyway is done, and has nothing to go on with
+        raise Suspended("It was suspended, as asked: the images that were being measured are finished, and what was measured is "
+                        "kept.", result,
+                        f"To go on, call plan_resume with {worked.folder} and then start_run with what it answers: the finished "
+                        "wells are kept and the rest are run. The person can also resume it, on All-Well's Analyze page.")
     if runner.was_stopped:
         unsure = runner.stop_unconfirmed
         raise Stopped("It was stopped." + (f" {worked.host.name} did not confirm that its part has stopped: {unsure}"
@@ -730,12 +739,22 @@ def _live(line: str) -> str:
     return f"{'Sending' if way == 'up' else 'Fetching'} {well}: {share:.0%}"
 
 
-def _follow(runner: PipelineRunner, job: Job) -> list[str]:
-    """Pass on what the run says until it has ended, and stop it when that is asked. The errors it gave, in order.
+def _follow(runner: PipelineRunner, job: Job) -> tuple[list[str], bool]:
+    """Pass on what the run says until it has ended, and stop or suspend it when that is asked. The errors it gave, in order,
+    and whether it ended as a suspended run does.
 
     ``attention`` in the progress names each well that failed or came out short, as soon as the run says so."""
     tracker, reasons, attention, stopping = ProgressTracker(), [], [], False
+    suspended, asked_at = False, None
     while True:
+        # As the Analyze page's Suspend: not before the pipeline runs and its output folder is known, since till then there
+        # is nothing to leave in order. A host that could not be asked is asked again, which the page leaves to the person.
+        if (job.suspend_asked() and not stopping and runner.is_running and runner.last_output_dir is not None
+                and not runner.was_suspended
+                and (asked_at is None or time.monotonic() - asked_at >= _ASK_TO_SUSPEND_AGAIN_S)):
+            asked_at = time.monotonic()
+            job.progress(stage="Suspending: finishing the images it is measuring")
+            runner.suspend()
         if job.stop_asked() and not stopping:
             stopping = True
             job.progress(stage="Stopping")
@@ -747,7 +766,9 @@ def _follow(runner: PipelineRunner, job: Job) -> list[str]:
             continue
         if kind == "finished":
             runner.wait_for_teardown()
-            return reasons
+            return reasons, suspended
+        if kind == "suspended":
+            suspended = True
         if kind == "error":
             reasons.append(str(value))
         if kind not in ("line", "error", "done"):

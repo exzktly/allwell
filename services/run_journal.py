@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,7 +65,8 @@ from pathlib import Path
 from services.remote_config import default_state_dir
 from util.json_write import try_write_json_atomic
 from util.aw_safe import swallowed
-from util.state_dir import adopt_legacy_file, legacy_config_dirs
+from util.process_identity import process_started, still_running
+from util.state_dir import adopt_legacy_file, legacy_config_dirs, other_state_dir
 
 _LOG = logging.getLogger(__name__)
 
@@ -403,7 +405,8 @@ def open_run(
     # directory whose journal cannot be read costs one wasted read, while a
     # missing entry costs the offer entirely.
     _index_upsert(str(output_dir), opened_at=now, closed_at=None,
-                  outcome=None, mode=str(mode))
+                  outcome=None, mode=str(mode),
+                  by={"pid": os.getpid(), "started": process_started(os.getpid())})
     # The token, not a bare success flag: every later write says which run it
     # belongs to by handing this back. ``None`` for a record that was not
     # written, which is falsy exactly where the old ``bool`` was.
@@ -816,7 +819,7 @@ def _load_index() -> list[dict]:
 
 def _index_upsert(
     output_dir: str, *, opened_at: float, closed_at: float | None,
-    outcome: str | None, mode: str,
+    outcome: str | None, mode: str, by: dict | None = None,
 ) -> bool:
     """Replace this output directory's index entry, newest first."""
     from services.suspend_record import same_dir
@@ -829,12 +832,54 @@ def _index_upsert(
         "closed_at": closed_at,
         "outcome": outcome,
         "mode": mode,
+        #: The process at work on it, while one is.
+        **({"by": by} if by else {}),
     }
     return _atomic_write_json(index_path(), [entry, *keep][:_INDEX_MAX])
 
 
+def _load_other_index(*, going_on: bool = False) -> list[dict]:
+    """The entries of the index beside this one. The app and the agent worker keep one each, and either may go on with a
+    run the other began. A run that the other is at work on now is left out: it is not unfinished, it is going on,
+    unless *going_on* asks for those too."""
+    try:
+        raw = json.loads((other_state_dir() / INDEX_FILENAME).read_text())
+    except (OSError, ValueError):
+        return []
+    entries = [e for e in raw if isinstance(e, dict) and e.get("output_dir")] if isinstance(raw, list) else []
+    return entries if going_on else [e for e in entries if not (e.get("closed_at") is None and _is_at_work(e.get("by")))]
+
+
+def _is_at_work(by: object) -> bool:
+    return isinstance(by, dict) and isinstance(by.get("pid"), int) and still_running(by["pid"], by.get("started"))
+
+
+def _load_both_indexes() -> list[dict]:
+    """The newest entry of each output directory, of both indexes: an entry says nothing once the other has run the same
+    plate since. This index's own is preferred where both have the same run, because a dismissal is written there."""
+    from services.suspend_record import same_dir
+
+    kept = _load_index()
+    for theirs in _load_other_index():
+        ours = next((e for e in kept if same_dir(str(e["output_dir"]), str(theirs["output_dir"]))), None)
+        if ours is None or _opened(theirs) > _opened(ours):
+            kept = [e for e in kept if e is not ours] + [theirs]
+    return kept
+
+
+def _opened(entry: dict) -> float:
+    return float(entry.get("opened_at") or 0.0)
+
+
+def run_by_the_other_since(output_dir: Path | str, at: float) -> bool:
+    """Whether the other of the two that keep an index (:func:`_load_other_index`) ran *output_dir* after *at*."""
+    from services.suspend_record import same_dir
+
+    return any(_opened(e) > at and same_dir(str(e["output_dir"]), str(output_dir)) for e in _load_other_index())
+
+
 def unfinished_runs() -> list[dict]:
-    """Index entries for runs that did not finish, newest first.
+    """Index entries for runs that did not finish, newest first, the agent's among them.
 
     Two shapes qualify and the distinction matters to what the user is told,
     not to whether they are offered. An entry with no ``closed_at`` is a run the
@@ -858,11 +903,18 @@ def unfinished_runs() -> list[dict]:
     whether to *offer* filter on ``dismissed`` themselves.
     """
     entries = [
-        e for e in _load_index()
+        e for e in _load_both_indexes()
         if e.get("closed_at") is None or e.get("outcome") in UNFINISHED_OUTCOMES
     ]
     entries.sort(key=lambda e: float(e.get("opened_at") or 0.0), reverse=True)
     return entries
+
+
+def suspended_or_going_on() -> list[dict]:
+    """Index entries, of the app and of the agent worker, of runs that would still use what was made for them elsewhere: those
+    suspended, and those with no end on record, the ones at work now among them. Not one whose offer the user dismissed."""
+    return [e for e in _load_index() + _load_other_index(going_on=True)
+            if not e.get("dismissed") and (e.get("closed_at") is None or e.get("outcome") == "suspended")]
 
 
 def forget(output_dir: Path | str) -> bool:
@@ -904,8 +956,8 @@ def dismiss(output_dir: Path | str) -> bool:
     from services.suspend_record import same_dir
 
     target = str(output_dir)
-    entries = _load_index()
-    for e in entries:
-        if same_dir(str(e.get("output_dir")), target):
-            e["dismissed"] = True
+    # The other index is only read, so the answer about a run of the other's is kept as an entry of this one.
+    shown = [e for e in _load_both_indexes() if same_dir(str(e["output_dir"]), target)]
+    entries = [*({**e, "dismissed": True} for e in shown),
+               *(e for e in _load_index() if not same_dir(str(e["output_dir"]), target))]
     return _atomic_write_json(index_path(), entries)

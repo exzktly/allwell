@@ -204,21 +204,31 @@ PERSONS_QUEUE = ("These jobs are the person's, in All-Well's own Job Queue. All-
                  "last saved them. If one should go first or go away, ask the person to do that on the Job Queue page.")
 
 
-def persons_queue() -> dict:
-    """The person's queue as its file has it. Not read through ``load_queue``, which takes a running job for one a crash left."""
+#: What :func:`persons_jobs` raises for a queue file it cannot make sense of.
+UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def persons_jobs() -> list:
+    """The jobs of the person's queue, as its file has them; raises one of :data:`UNREADABLE`."""
     import json
 
     from agent.persons_files import app_folder
-    from services.job_kinds import KIND_LABEL
-    from services.job_lanes import folders
     from services.job_queue import JobSpec, queue_path
 
     path = queue_path(app_folder())
     if not path.is_file():
-        return {"jobs": [], "note": "The person's own Job Queue is empty."}
+        return []
+    return [JobSpec.from_json(entry) for entry in json.loads(path.read_text(encoding="utf-8")).get("jobs") or []]
+
+
+def persons_queue() -> dict:
+    """The person's queue as its file has it. Not read through ``load_queue``, which takes a running job for one a crash left."""
+    from services.job_kinds import KIND_LABEL
+    from services.job_lanes import folders
+
     try:
-        found = [JobSpec.from_json(entry) for entry in json.loads(path.read_text(encoding="utf-8")).get("jobs") or []]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        found = persons_jobs()
+    except UNREADABLE as exc:
         return {"jobs": [], "note": f"The person's own Job Queue could not be read ({type(exc).__name__}), so what is in it is "
                                     "not known."}
     told = []

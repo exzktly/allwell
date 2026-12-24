@@ -9,10 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from util.state_dir import gui_state_dir
-
-#: Set by the worker before it takes a folder of its own, and inherited by every job it starts.
-APP_FOLDER_ENV = "ALLWELL_APP_STATE_DIR"
+from util.state_dir import APP_FOLDER_ENV, gui_state_dir
 
 
 def app_folder() -> Path:

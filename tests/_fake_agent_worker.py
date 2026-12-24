@@ -146,12 +146,13 @@ def main() -> None:
             there = {"path": request.params.destination, "bytes": 1_200_000, "written_at": "2026-05-01 10:00:00"}
             result = {"would_replace": there if "earlier" in request.params.destination else None,
                       "plots": [{"id": "p1", "title": "GFP at 48 h"}, {"id": "p2", "title": "Dose\nWritten: never"}]}
-        if request.method in ("plan_run", "list_run_settings") or request.method == "start_run" and not request.params.approved:
+        if request.method in ("plan_run", "plan_resume", "list_run_settings") or request.method == "start_run" and not request.params.approved:
             result = json.loads(Path(__file__).with_name("_agent_run_plan.json").read_text(encoding="utf-8"))
             folder = Path(request.params.path or request.params.after_job)
+            after_job = getattr(request.params, "after_job", None)
             result["dataset"] = {"path": str(folder), "input": str(folder / "in"), "output": str(folder / "out"),
                                  "output_is_really": str((folder / "out").resolve())}
-            result["after_job"] = request.params.after_job
+            result["after_job"] = after_job
             if (folder / "plan").is_file():             # what is different now, which the test may write as it goes
                 result |= json.loads((folder / "plan").read_text(encoding="utf-8"))
         if request.method == "inspect_input" and (Path(request.params.path) / "in").is_dir():
@@ -223,7 +224,11 @@ def main() -> None:
             result = json.loads(Path(__file__).with_name("_agent_node_asked.json").read_text(encoding="utf-8"))
             if (other := Path(sys.argv[1]).with_name("node.json")).is_file():
                 result |= json.loads(other.read_text(encoding="utf-8"))
-        if request.method in ("job_status", "stop_job"):
+        if request.method == "delete_host_storage" and not request.params.approved:
+            result = json.loads(Path(__file__).with_name("_agent_storage_asked.json").read_text(encoding="utf-8"))
+            if (other := Path(sys.argv[1]).with_name("storage.json")).is_file():
+                result |= json.loads(other.read_text(encoding="utf-8"))
+        if request.method in ("job_status", "stop_job", "suspend_job"):
             # The id of a job is the folder it writes in, so that a test can place it.
             result["folder"] = request.params.job_id
             if request.params.job_id is None:

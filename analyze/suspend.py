@@ -124,6 +124,11 @@ _INCREMENTAL_NOTE = ("Resuming continues it, computing only the "
                      "field/timepoint groups still missing.")
 
 
+def _suspended_runs() -> list[SuspendedRun]:
+    """The suspended runs on record that an AI agent's worker has not gone on with since (``analyze/agent_resume.py``)."""
+    return [r for r in load_all() if not run_journal.run_by_the_other_since(r.output_dir, r.suspended_at)]
+
+
 def _unfinished_parts(out_dir: str, journal) -> tuple[str, str, str, str]:
     """``(kicker, title, detail, headline)`` for a run the journal calls unfinished.
 
@@ -628,7 +633,8 @@ class AnalyzeSuspendMixin:
                 resolved = str(plan.output_dir)
         return resolved
 
-    def _suspended_offers(self, *, only_dir: str = "") -> list[_Resumable]:
+    @staticmethod
+    def _suspended_offers(*, only_dir: str = "") -> list[_Resumable]:
         """Suspended runs on record, newest first; one folder's when named.
 
         A run the job queue started is skipped for the same reason
@@ -650,12 +656,13 @@ class AnalyzeSuspendMixin:
                 detail=f"It got {run.progress()}. {_INCREMENTAL_NOTE}",
                 at=float(getattr(run, "suspended_at", 0.0) or 0.0),
             )
-            for run in load_all()
+            for run in _suspended_runs()
             if not run.queued
             and (not only_dir or same_dir(run.output_dir, only_dir))
         ]
 
-    def _journal_offers(self, *, only_dir: str = "") -> list[_Resumable]:
+    @staticmethod
+    def _journal_offers(*, only_dir: str = "") -> list[_Resumable]:
         """Unfinished runs the index knows of, newest first; one folder's when named.
 
         The folder filter is applied to the index entry, before the journal it
@@ -806,7 +813,7 @@ class AnalyzeSuspendMixin:
         """
         from services import run_journal as _journal
 
-        if any(same_dir(r.input_dir, raw_input) for r in load_all()):
+        if any(same_dir(r.input_dir, raw_input) for r in _suspended_runs()):
             return self._UNFINISHED_CAUSE["suspended"]
         for entry in _journal.unfinished_runs():
             out = str(entry.get("output_dir") or "")
@@ -832,7 +839,7 @@ class AnalyzeSuspendMixin:
     def _unfinished_output_dirs(self, raw_input: str) -> list[str]:
         """The output folders of the unfinished runs of *raw_input* — a suspended one, and every run the journal
         holds open or closed unfinished — for :func:`pipeline.run_report.wells_left_part_way` to look in."""
-        folders = [r.output_dir for r in load_all() if same_dir(r.input_dir, raw_input) and r.output_dir]
+        folders = [r.output_dir for r in _suspended_runs() if same_dir(r.input_dir, raw_input) and r.output_dir]
         for entry in run_journal.unfinished_runs():
             out = str(entry.get("output_dir") or "")
             if not out:

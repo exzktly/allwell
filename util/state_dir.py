@@ -143,6 +143,11 @@ def is_windows() -> bool:
 #: Overrides :func:`gui_state_dir` outright when set.
 STATE_DIR_ENV = "ALLWELL_STATE_DIR"
 
+#: The agent worker's own folder inside the app's.
+AGENT_SUBDIR = "agent"
+#: The app's folder, for the agent worker and the jobs it starts: it sets this before it takes a folder of its own.
+APP_FOLDER_ENV = "ALLWELL_APP_STATE_DIR"
+
 #: Set to ``"1"`` by the desktop app (``allwell.py``) at import, and inherited
 #: by every process it starts on this machine. See :func:`on_the_desktop`.
 DESKTOP_ENV = "ALLWELL_DESKTOP"
@@ -200,6 +205,13 @@ def gui_state_dir() -> Path:
         if os.access(d, os.W_OK):
             return d
     return Path(tempfile.gettempdir())
+
+
+def other_state_dir() -> Path:
+    """Where the other of the two that work on this computer keeps its records: for the app the agent worker's folder,
+    for the agent worker the app's. Only to read."""
+    app = os.environ.get(APP_FOLDER_ENV, "").strip()
+    return Path(app) if app else gui_state_dir() / AGENT_SUBDIR
 
 
 def gui_temp_dir() -> Path:

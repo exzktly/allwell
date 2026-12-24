@@ -248,6 +248,37 @@ def test_a_stopped_slurm_run_leaves_no_job_and_goes_on_when_started_again(cluste
     assert not sent & {"A03.zip", "B01.zip"}, sent
 
 
+class _Suspends(_Watched):
+    """Asks for a suspend, not a stop, once *stop_on* was said."""
+
+    def stop_asked(self):
+        return False
+
+    def suspend_asked(self):
+        return _Watched.stop_asked(self)
+
+
+def test_a_suspended_slurm_run_brings_its_wells_back_and_is_resumed(cluster, tmp_path):
+    from analyze import agent_resume
+    from agent.job_process import Suspended
+
+    inp, out = field_plate(tmp_path)
+    raw, job = _hashes(inp), _Suspends(tmp_path, stop_on="[remote] batch 2: upload complete")
+    with pytest.raises(Suspended) as ended:
+        R.run(dataclasses.asdict(_request(inp.parent)), job)
+    kept = ended.value.result["wells_measured"]
+    assert kept and set(kept) < set(FIELD_WELLS) and cluster.jobs() == [], job.lines[-20:]
+    assert any("suspend requested on the host" in line for line in job.lines)
+
+    planned = agent_resume.plan(P.PlanResume(str(inp.parent)))
+    assert planned["run_on"]["name"] == planned["start_with"]["run_on"] == "standin"
+    assert planned["would_do"]["keeps_wells"] == kept and planned["resumes"]["run"] == "Suspended run"
+    done = {w: (out / f"measurements_{w}.csv.gz").stat().st_mtime_ns for w in kept}
+    result = R.run({"plan_id": planned["plan_id"], "approved": True, **planned["start_with"]}, _Watched(tmp_path))
+    assert result["wells_measured"] == list(FIELD_WELLS) and _hashes(inp) == raw
+    assert done == {w: (out / f"measurements_{w}.csv.gz").stat().st_mtime_ns for w in kept}
+
+
 def test_an_unfinished_well_is_named_and_measured_again_without_being_forced(cluster, tmp_path):
     """Forced wells change the run's address on the host, and with it the way back to a run that is still going."""
     inp, out = field_plate(tmp_path, ("A01", "A02"))
@@ -301,7 +332,7 @@ def test_a_node_that_dies_leaves_a_partial_run(cluster, tmp_path):
 
 def test_a_login_refused_in_the_middle_is_said_as_one(tmp_path, monkeypatch, cluster):
     inp, _out = field_plate(tmp_path, ("A01",))
-    monkeypatch.setattr(R, "_follow", lambda runner, job: ["standin: Permission denied (publickey)."])
+    monkeypatch.setattr(R, "_follow", lambda runner, job: (["standin: Permission denied (publickey)."], False))
     monkeypatch.setattr(R.PipelineRunner, "start", lambda *a, **k: None)
     with pytest.raises(R.Failed, match="The person must sign in themselves"):
         R.run(dataclasses.asdict(_request(inp.parent)), Job(tmp_path))

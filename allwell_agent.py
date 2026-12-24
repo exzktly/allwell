@@ -52,6 +52,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
+from util.state_dir import AGENT_SUBDIR
 
 _logger = logging.getLogger("allwell.agent")
 
@@ -61,7 +62,7 @@ WITHOUT_A_DATASET = {"agent.read_plate_map"}
 #: The services that work on an image file named in the request with no dataset open, on the app as it starts.
 ON_AN_IMAGE_ALONE = {"agent.try_segmentation"}
 #: The worker's folder inside the app's state folder.
-STATE_SUBDIR = "agent"
+STATE_SUBDIR = AGENT_SUBDIR
 
 
 class DialogRefused(Refused):
@@ -397,6 +398,36 @@ def _stop_job(_worker: Worker, params) -> dict:
     return jobs.stop(params.job_id, params.force)
 
 
+def _suspend_job(_worker: Worker, params) -> dict:
+    from agent import jobs
+
+    return jobs.suspend(params.job_id)
+
+
+def _plan_resume(_worker: Worker, params) -> dict:
+    from analyze.agent_resume import plan
+
+    return plan(params)
+
+
+def _test_connection(_worker: Worker, params) -> dict:
+    from analyze.agent_connection import test
+
+    return test(params)
+
+
+def _list_host_storage(_worker: Worker, params) -> dict:
+    from analyze.agent_storage import show
+
+    return show(params)
+
+
+def _delete_host_storage(_worker: Worker, params) -> dict:
+    from analyze.agent_storage import delete
+
+    return delete(params)
+
+
 def _node_status(_worker: Worker, params) -> dict:
     from analyze.agent_node import status
 
@@ -537,6 +568,11 @@ METHODS_HERE: dict[str, Callable | str] = {
     "start_run": _start_run,
     "job_status": _job_status,
     "stop_job": _stop_job,
+    "suspend_job": _suspend_job,
+    "plan_resume": _plan_resume,
+    "test_connection": _test_connection,
+    "list_host_storage": _list_host_storage,
+    "delete_host_storage": _delete_host_storage,
     "node_status": _node_status,
     "request_node": _request_node,
     "release_node": _release_node,

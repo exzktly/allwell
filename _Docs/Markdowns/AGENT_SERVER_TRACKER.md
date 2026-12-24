@@ -18,9 +18,9 @@ no total is typed anywhere. File references drift: find the named function first
 Estimate: 55 h in all, most of it spent by test runs waiting for one another; the rows not done are about 20 to 32 h of it,
 of which R13's pages (AG46 to AG50, AG56) are about 9 to 14 h.
 
-Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG19 -> AG25 -> AG27 -> AG50 -> AG13.
+Critical path: AG0 -> AG1 -> AG7 -> AG11 -> AG19 -> AG25 -> AG27 -> AG55 -> AG57 -> AG13.
 
-Of that chain AG50 and AG13 are not done; AG28 -> AG56 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
+Of that chain AG57 and AG13 are not done; AG28 -> AG56 -> AG13 and AG38 -> AG46 -> AG13 are as many steps. The full lanes and AG13 come last.
 
 ## 1. Rows
 

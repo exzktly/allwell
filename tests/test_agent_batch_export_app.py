@@ -24,6 +24,7 @@ from tests.test_agent_draw_plot_app import (
     _dataset,
     _expected,
     _files,
+    _give_doses,
     _leave_a_busy_view,
     _let_saves_run_out,
     _live,
@@ -51,7 +52,7 @@ def gated(viewer_app, tmp_path, monkeypatch):
 
 def _make(ctx, destination, kinds, **params) -> dict:
     params = {"groups": GROUPS, "channels": ["mcherry"], **params}
-    return ctx.features.query("agent.batch_export", ctx, BatchExport(destination=str(destination), kinds=kinds, **params))
+    return ctx.features.query("agent.batch_export", ctx, BatchExport(destination=destination and str(destination), kinds=kinds, **params))
 
 
 def _refused(ctx, destination, kinds, **params) -> str:
@@ -103,6 +104,8 @@ def test_the_tables_hold_what_draw_plot_states(gated, tmp_path):
         assert bar["groups_with_no_value"] == {"bar_zeta_t0.png": ["zeta"], "bar_alpha_t0.png": ["alpha"],
                                                "bar_alpha_t48.png": ["alpha"]}
         assert "groups_with_no_value" not in line and "groups_with_no_value" not in points
+        assert line["timepoints_with_no_value"] == {"batch_zeta.png": {"zeta": [0.0]}, "batch_alpha.png": {"alpha": [0.0, 48.0]}}
+        assert "timepoints_with_no_value" not in bar and "timepoints_with_no_value" not in points
         assert line["files"] == {"zeta": ["batch_zeta.png"], "alpha": ["batch_alpha.png"]}
         assert unit in bar["value_is"] and "ON cells" in bar["value_is"]
         for run, plot, tables in ((bar, BAR, [t[:-4] + ".csv" for names in bar["files"].values() for t in names]),
@@ -126,11 +129,17 @@ def test_the_tables_hold_what_draw_plot_states(gated, tmp_path):
                 if (r["member"], tp) == ("alpha", 48.0):
                     assert r["mean_mcherry_mean_intensity"] == "" and shown["value"] is None
                 assert float(r["threshold"]) == CUTOFF
-        drawn = _drawn(ctx, "Scatter Plot", channel_y="gfp", replicate_unit=unit, settings={"mode": "aggregate"})
+        # draw_plot takes no replicate_unit for this plot, and follows the dataset's.
+        saved = ctx.state.plot.use_fov_replicates
+        ctx.state.plot.use_fov_replicates = unit == "field"
+        drawn = _drawn(ctx, "Scatter Plot", channel_y="gfp", settings={"plotting_points": "aggregate"})
+        ctx.state.plot.use_fov_replicates = saved
         for name in [n for names in points["files"].values() for n in names]:
             (row,) = _table(f"{points['folder']}/{name[:-4]}.csv")
             shown = drawn[row["group"], float(row["timepoint_h"])]
-            assert (float(row["x"]), float(row["y"])) == pytest.approx((shown["x"], shown["y"]), rel=1e-5)
+            assert (float(row["x"]), float(row["y"])) == pytest.approx((shown["value"], shown["value_y"]), rel=1e-5)
+            for cell, key in (("x_sem", "spread"), ("y_sem", "spread_y")):
+                _close(_num(row[cell]), shown[key], (name, cell))
         assert said["cells_counted"]["mcherry"] and set(said["cells_counted"]) == {"mcherry", "gfp"}
     _let_saves_run_out()
     _assert_same(ctx, before)
@@ -202,7 +211,7 @@ def test_what_is_refused_is_refused_before_a_file_is_written(gated, tmp_path, mo
     said = _refused(ctx, out, [BAR, LINE], settings={"display": "Violin"})
     assert "display" in said and "this is of Line Graphs" in said
     assert "timepoints_h" in _refused(ctx, out, [BAR], settings={"timepoints": ["24"]})
-    assert "save_plot" in _refused(ctx, out, [BAR], settings={"to_gallery": True})
+    assert "saved_plots" in _refused(ctx, out, [BAR], settings={"to_gallery": True})
     assert "abc" in _refused(ctx, out, [BAR], settings={"axes_mean_high": "abc"})
     # Everything the page checks itself, in its own words.
     every = {f"axes_{k}_included": False for k in ("mean", "frac", "n")}
@@ -233,8 +242,11 @@ def test_what_is_refused_is_refused_before_a_file_is_written(gated, tmp_path, mo
     # Too many, counted before any is drawn.
     monkeypatch.setattr(asked, "MAX_FIGURES", 5)
     assert "This is 6 figures, and one request makes at most 5" in _refused(ctx, out, [BAR])
+    monkeypatch.setattr(asked, "MAX_FIGURES_TWICE", 5)
+    assert "with a deck or Saved Plots makes at most 5" in _refused(ctx, out, [BAR], deck=True)
+    assert "with a deck or Saved Plots makes at most 5" in _refused(ctx, out, [BAR], saved_plots=True)
     monkeypatch.setattr(asked, "MAX_FIGURES", 6)
-    assert _make(ctx, out, [BAR])["figures_made"] >= 5
+    assert _make(ctx, out, [BAR])["figures_made"] == 6
     # The same folder again: refused for what is there, and taken for what is not.
     assert "bar_mcherry is already there" in _refused(ctx, out, [LINE, BAR])
     assert _make(ctx, out, [LINE])["figures_made"] == 2
@@ -246,7 +258,7 @@ def test_what_is_refused_is_refused_before_a_file_is_written(gated, tmp_path, mo
 
 def _refused_at(ctx, destination: str) -> str:
     with pytest.raises(Refused) as said:
-        ctx.features.query("agent.batch_export", ctx, BatchExport(destination, [BAR], ["mcherry"], groups=GROUPS))
+        ctx.features.query("agent.batch_export", ctx, BatchExport([BAR], ["mcherry"], groups=GROUPS, destination=destination))
     return str(said.value)
 
 
@@ -271,6 +283,9 @@ def test_a_request_out_of_time_or_with_a_failure_says_what_is_missing(gated, tmp
     (left,) = said["not_started_for_want_of_time"]
     assert left["kind"] == BAR and left["stopped_after_figures"] == 1 and not (tmp_path / "stopped").exists()
     monkeypatch.setattr(asked, "STOP_S", 1e9)
+    monkeypatch.setattr(asked, "STOP_BEFORE_A_DECK_S", 3.0)
+    said = _make(ctx, tmp_path / "decked", [BAR], deck=True)
+    assert [r["stopped_after_figures"] for r in said["not_started_for_want_of_time"]] == [1]
     # A figure that fails takes its run with it, as on the page; the other kind's stay.
 
     def fails(self, fig, path, fmt, **kw):
@@ -287,6 +302,94 @@ def test_a_request_out_of_time_or_with_a_failure_says_what_is_missing(gated, tmp
         _make(ctx, tmp_path / "none", [BAR])
     assert not (tmp_path / "none").exists()
     _assert_same(ctx, before)
+
+
+def test_what_a_request_leaves_open_and_what_only_one_kind_has(gated, tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from review.features.agent import batch_export as asked
+    from review.features.agent._batch_page import MODES, BatchPage
+
+    ctx, _folder = gated
+    # With no channel named: every one, and each of the others against the y axis's.
+    said = _make(ctx, tmp_path / "all", [LINE, CELLS], channels=[], channel_y="gfp", settings={"fmt": "svg"})
+    assert [(r["kind"], r["channel"], r.get("channel_y")) for r in said["runs"]] == [
+        (LINE, "gfp", None), (LINE, "mcherry", None), (LINE, "dapi", None), (CELLS, "mcherry", "gfp"), (CELLS, "dapi", "gfp")]
+    # What all runs say alike is said once, and what they do not by each.
+    assert [s["name"] for s in said["settings_in_force"]] == ["fmt"] and "settings_in_force" not in said["runs"][0]
+    assert said["time_correction"] is None
+    with monkeypatch.context() as patch:
+        patch.setattr(ctx.state.channel, "fluor_channels", ["gfp"])
+        assert "no channel to draw against gfp" in _refused(ctx, tmp_path / "n", [CELLS], channels=[], channel_y="gfp")
+    assert "Z99" in _refused(ctx, tmp_path / "n", [BAR], groups=[*GROUPS, type(GROUPS[0])("more", ["Z99"])])
+    assert "Nanowells does not use cells" in _why(asked, ctx, ["Nanowells"], cells=CellRules())
+    # A file nobody put there is none.
+    (tmp_path / "mac").mkdir()
+    (tmp_path / "mac" / ".DS_Store").write_text("x")
+    assert _make(ctx, tmp_path / "mac", [LINE])["all_made"]
+    # Two channels whose names make one folder name.
+    pair = [SimpleNamespace(mode=MODES[BAR], channel=c, channel_y=None, kind=BAR) for c in ("a b", "A.b")]
+    assert [f.name for f in asked._folders(Path(tmp_path), pair)] == ["bar_a_b", "bar_A_b_2"]
+    # One run refused when its turn comes: the other is made, and the answer is of both.
+    whole = BatchPage.run
+
+    def run(self, *a, **k):
+        if self.wanted.kind == BAR:
+            raise Refused("the cells changed")
+        return whole(self, *a, **k)
+
+    monkeypatch.setattr(BatchPage, "run", run)
+    said = _make(ctx, tmp_path / "half", [BAR, LINE])
+    assert said["not_made"] == [{"kind": BAR, "channel": "mcherry", "reason": "the cells changed"}] and not said["all_made"]
+    assert [r["kind"] for r in said["runs"]] == [LINE]
+
+
+def _why(asked, ctx, kinds, **params) -> str:
+    """The refusal of a kind this dataset has no data for."""
+    with pytest.raises(Refused) as said:
+        asked._check_shape(ctx, BatchExport(kinds=kinds, destination="/x", groups=GROUPS, **params))
+    return str(said.value)
+
+
+def test_the_answer_says_which_hour_each_figure_prints(gated, tmp_path, monkeypatch):
+    from matplotlib.text import Text
+
+    from review.features.batch_export.base_panel import BatchExportPanel
+
+    ctx, _folder = gated
+    written: dict[str, str] = {}
+    whole = BatchExportPanel._save_figure
+
+    def spy(self, fig, path, fmt, **kw):
+        fig.canvas.draw()
+        written[path.name] = " | ".join(t.get_text() for t in fig.findobj(Text) if t.get_visible())
+        return whole(self, fig, path, fmt, **kw)
+
+    monkeypatch.setattr(BatchExportPanel, "_save_figure", spy)
+    was = ctx.state.plot.time_scale, ctx.state.plot.time_offset
+    ctx.state.plot.time_scale, ctx.state.plot.time_offset = 4.0, 2.0
+    try:
+        one = _make(ctx, tmp_path / "one", [BAR, CELLS, POINTS], channel_y="gfp", timepoints_h=[24.0])
+        assert len(written) == 6 and all("98 h" in text for text in written.values()), written
+        assert [name for name, text in written.items() if "24 h" in text] == [
+            "scatter_aggregate_zeta_t24_0.png", "scatter_aggregate_alpha_t24_0.png"], "in their legend"
+        written.clear()
+        several = _make(ctx, tmp_path / "several", [CELLS, POINTS], channel_y="gfp", settings={"sc_split_tp": False})
+    finally:
+        ctx.state.plot.time_scale, ctx.state.plot.time_offset = was
+    said = one["time_correction"]
+    assert [(t["timepoint_h"], t["corrected_h"]) for t in said["timepoints"]] == [(24.0, 98.0)]
+    assert said["figures_print"][BAR] == "corrected_h" and said["figures_print"][CELLS].startswith("corrected_h in the title")
+    assert said["tables_and_file_names_have"] == "timepoint_h" and "t24" in one["runs"][0]["files"]["zeta"][0]
+    assert several["figures_made"] == len(written) == 4
+    assert not any("98" in text or "194" in text for text in written.values()), written
+    # A figure of several timepoints has no point where there was no cell to count, and does not say so.
+    cells, points = several["runs"]
+    assert points["timepoints_with_no_value"] == {
+        "scatter_aggregate_zeta_all_tps.png": {"zeta": [0.0]}, "scatter_aggregate_alpha_all_tps.png": {"alpha": [0.0, 48.0]}}
+    assert cells["timepoints_with_no_value"] == {
+        "scatter_cells_zeta_all_tps.png": {"zeta": [0.0]}, "scatter_cells_alpha_all_tps.png": {"alpha": [0.0, 48.0]}}
 
 
 def test_no_cutoff_is_an_empty_cell_and_not_a_share_of_one(gated, tmp_path):
@@ -306,11 +409,15 @@ def test_every_control_of_the_page_is_offered_or_a_field_or_withheld(gated):
     from review.features.agent._batch_page import FIELDS, MODES, PAGE, WITHHELD, Wanted, _named, batch_page
 
     ctx, _folder = gated
+    _give_doses(ctx)
     for kind, mode in MODES.items():
-        wanted = Wanted(kind, {"zeta": ["zeta"]}, NAMES, list(TPS), "mcherry", "gfp" if mode.two_channels else None)
+        if kind == "Nanowells":         # on a nanowell plate, in test_agent_batch_export_modes_app
+            continue
+        wanted = Wanted(kind, {"zeta": ["zeta"]}, NAMES, list(TPS), "" if mode.no_cells else "mcherry",
+                        "gfp" if mode.two_channels else None, variable="dose" if mode.needs_variable else "")
         with batch_page(ctx, wanted) as page:
             on_it = {_named(page.panel, b.spec).id for b in page.panel._cmd_binder.controls() if b.spec.valued}
-        assert len(on_it) > 12
-        said = ctx.features.query("agent.list_settings", ctx, ListSettings(kind=PAGE + kind, channel="mcherry"))
+        assert len(on_it) > (3 if mode.no_cells else 12)
+        said = ctx.features.query("agent.list_settings", ctx, ListSettings(kind=PAGE + kind, channel=None if mode.no_cells else "mcherry"))
         listed = {name for group in said["groups"] for name in json.dumps(group).split('"')}
         assert on_it - listed - set(FIELDS) - set(WITHHELD) == set(), kind

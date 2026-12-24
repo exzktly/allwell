@@ -17,7 +17,7 @@ from review.core.timepoint_sync import plottable_timepoints
 from review.domain.batch_models import BarGroup
 from review.domain.plot_members import plot_replicate_sets
 
-from ._batch_page import MODES, PAGE, Wanted, batch_page
+from ._batch_page import MODES, PAGE, Wanted, batch_page, need_kind
 from ._draw_params import KINDS
 from ._drawn_gates import every_gate
 from ._quality_page import defaults as quality_defaults
@@ -93,16 +93,27 @@ def _of_a_batch(ctx, params: ListSettings) -> dict:
     """The settings of one kind of figure of Batch Export, which are not those of the plot it exports."""
     if ctx.features.get("Batch Export") is None:
         raise Refused("This build of All-Well has no Batch Export.")
-    channels = list(channel_entries(ctx))
-    if not channels:
-        raise Refused("This dataset has no channel to plot.")
-    kind, channel = params.kind.removeprefix(PAGE), need(params.channel or channels[0], channels, "channel")
+    kind = params.kind.removeprefix(PAGE)
+    mode = MODES[kind]
+    need_kind(ctx, kind)
+    if mode.no_cells:
+        if params.channel is not None:
+            raise Refused(f"What can be set on {params.kind} does not depend on a channel, so leave channel out.")
+        channels, channel = [""], ""
+    else:
+        channels = list(channel_entries(ctx))
+        if not channels:
+            raise Refused("This dataset has no channel to plot.")
+        channel = need(params.channel or channels[0], channels, "channel")
+    variables = _numeric_variables(ctx) if mode.needs_variable else []
+    if mode.needs_variable and not variables:
+        raise Refused(f"{kind} needs a sample variable with numeric values, and this dataset has none.")
     sets = {rs.name: list(rs.wells) for rs in plot_replicate_sets(ctx)} or {"every well": sorted(ctx.state.dataset.well_paths or {})}
-    other = next((c for c in channels if c != channel), channel) if MODES[kind].two_channels else None
+    other = next((c for c in channels if c != channel), channel) if mode.two_channels else None
     wanted = Wanted(kind, {name: [name] for name in sets}, sets, list(plottable_timepoints(ctx)), channel, other,
-                    settings=dict(params.settings))
+                    settings=dict(params.settings), variable=variables[0].id if variables else "")
     with batch_page(ctx, wanted) as page:
-        return {"kind": params.kind, "channel": channel, **page.settings.listed(params.group, page.before),
+        return {"kind": params.kind, "channel": channel or None, **page.settings.listed(params.group, page.before),
                 "settings_in_force": page.said()}
 
 

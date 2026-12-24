@@ -254,7 +254,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "batch_export": {"destination": str(tmp_path / "data" / "figures"), "kinds": ["Scatter Plot (cells)", "Bar Plots"],
                          "channels": ["gfp", "phase"], "channel_y": "rfp", "groups": GROUPS,
                          "figures": [{"name": "Both", "groups": ["Ctrl", "Drug"]}], "timepoints_h": [48.0, 6.5],
-                         "replicate_unit": "field", "settings": {"fmt": "pdf"}, "cells": CELLS},
+                         "replicate_unit": "field", "settings": {"fmt": "pdf"}, "cells": CELLS, "variable": "Dose",
+                         "rules": RULES, "deck": True, "saved_plots": True},
         "save_groups": {
             "add": GROUPS, "replace": [{"name": "Old", "wells": ["C01"]}], "remove": ["Gone"],
             "rename": [{"name": "a", "new_name": "b"}], "remove_variables": ["Dose"],
@@ -294,6 +295,22 @@ def test_every_argument_reaches_the_worker(tmp_path):
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
         "plan_concatenate", "move_job", "save_recipe"))]
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
+
+
+def test_a_batch_goes_into_an_allowed_folder_or_into_saved_plots_alone(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "data" / "link").symlink_to(tmp_path / "secret")
+
+    async def scenario(client):
+        for given in (tmp_path / "secret" / "figs", tmp_path / "data" / "link" / "figs"):
+            result = await client.call_tool("batch_export", {"kinds": ["Bar Plots"], "destination": str(given)})
+            assert result.is_error and f"{given} is outside the folders" in words(result)
+        assert not (await client.call_tool("batch_export", {"kinds": ["Bar Plots"], "saved_plots": True})).is_error
+
+    talk(tmp_path, scenario)
+    (sent,) = [r["params"] for r in asked(tmp_path) if r["method"] == "batch_export"]
+    assert (sent["destination"], sent["saved_plots"], sent["deck"], sent["rules"], sent["cells"]) == (None, True, False, None, None)
 
 
 def test_an_argument_the_tool_does_not_have_is_refused(tmp_path):

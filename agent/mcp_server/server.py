@@ -1004,7 +1004,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                 if params[name] is not None:
                     # What a job is still making need not be there yet.
                     params[name] = (allowed.check_new if params.get("after_jobs") else allowed.check)(params[name])
-            if "destination" in params:
+            if params.get("destination") is not None:
                 params["destination"] = allowed.check_new(params["destination"])
                 # The images go into this folder of it, which may be there already and be a link.
                 allowed.check_new(f"{params['destination']}/in")
@@ -2043,40 +2043,53 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
     tool(export_report, STARTS_WRITING)
 
     async def batch_export(
-        destination: Annotated[str, Field(description="The absolute path of a folder for the figures: a new one in a folder that "
-                                                      "exists, or an earlier batch's with other kinds or channels. It holds no "
-                                                      "raw images.")],
         kinds: Annotated[list[BatchKind], Field(description="Which figures to make.")],
+        destination: Annotated[str | None, Field(description="The absolute path of a folder for the figures: a new one in a folder "
+                                                             "that exists, or an earlier batch's with other kinds or channels. It "
+                                                             "holds no raw images. Leave out only with saved_plots.")] = None,
         channels: Annotated[list[str], Field(description="Channels or ratios, as open_dataset lists them; each is a figure of its "
                                                          "own, and the x axis of the scatter kinds. Empty means every "
                                                          "channel.")] = [],
         channel_y: Annotated[str | None, Field(description="The scatter kinds only, which need it: the channel on the y "
                                                            "axis.")] = None,
+        variable: Annotated[str | None, Field(description="Response Curves only, which needs it: the numeric sample variable on "
+                                                          "the x axis.")] = None,
         groups: Annotated[list[Group], Field(description="The groups, each with its wells. Empty means the groups saved with the "
                                                          "dataset.")] = [],
         figures: Annotated[list[FigureGroups], Field(description="Which groups are drawn together, to compare them on one "
-                                                                 "figure. Empty means a figure for each group.")] = [],
-        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours, each a figure of its own. Empty means all. "
-                                                               "Not for Line Graphs, which always draws them all.")] = [],
+                                                                 "figure. Empty means a figure for each group, and one of them "
+                                                                 "all for Response Curves.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours. Empty means all. Not for Line Graphs, "
+                                                               "Nanowells and side views.")] = [],
         replicate_unit: Annotated[ReplicateUnit | None, Field(description="What the spread is over. Leave out for what the "
                                                                           "dataset is set to.")] = None,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Any other setting, for every one of kinds, by the names list_settings gives for "Batch Export: …", for '
                         'example {"property": "Total Intensity", "fmt": "pdf", "axes_frac_included": false}.')] = {},
         cells: Cells = None,
+        rules: Annotated[NanowellRules | None, Field(description="Nanowells only: conditions beyond the base rules, and whether to "
+                                                                 "lift those.")] = None,
+        deck: Annotated[bool, Field(description="Also a PowerPoint deck of each kind and channel, beside its files.")] = False,
+        saved_plots: Annotated[bool, Field(description="Also put every figure in the dataset's Saved Plots, as a picture. "
+                                                       "export_report then makes one PDF of them.")] = False,
     ) -> Annotated[CallToolResult, Answer]:
         """Make many figures of the open dataset in one go, as All-Well's Batch Export does, each with its numbers in a CSV file.
 
         Use it when the person wants files of many figures; draw_plot shows one here. Each kind and channel gets a new folder
         inside destination, and no file is ever written over. A bar chart or line graph has a panel of the share and one of
         the number of ON cells under its means: when the channel has no ON cutoff those are blank, so leave them out
-        (axes_frac_included and axes_n_included false) or give a cutoff in cells. At most 120 figures a request, and it
-        stops itself after two minutes. If all_made is false, tell the person what not_made names and why, and ask again
-        for not_started_for_want_of_time. The dataset is not changed. Needs an open dataset.
+        (axes_frac_included and axes_n_included false) or give a cutoff in cells. Nanowells draws the metrics in its setting
+        nw_metrics and needs nw_cut_<metric>, the value above which a nanowell responds, for each: ask the person for it. At
+        most 120 figures a request, 60 with deck or saved_plots, and it stops itself after two minutes. If all_made is false,
+        tell the person what not_made names and why, and ask again for not_started_for_want_of_time. Tell them too what
+        groups_with_no_value and timepoints_with_no_value name: a figure does not say it. The dataset is changed only by
+        saved_plots. Needs an open dataset.
         """
-        return said(await ask("batch_export", destination=destination, kinds=kinds, channels=channels, channel_y=channel_y,
-                              groups=[g.model_dump() for g in groups], figures=[f.model_dump() for f in figures],
-                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, settings=settings, cells=rules(cells)))
+        return said(await ask("batch_export", kinds=kinds, destination=destination, channels=channels, channel_y=channel_y,
+                              variable=variable, groups=[g.model_dump() for g in groups],
+                              figures=[f.model_dump() for f in figures], timepoints_h=timepoints_h,
+                              replicate_unit=replicate_unit, settings=settings,
+                              cells=cells.model_dump() if cells else None, rules=rules.model_dump() if rules else None, deck=deck, saved_plots=saved_plots))
 
     tool(batch_export, ADDS_TO_SAVED)
 

@@ -21,8 +21,8 @@ client's pipes are there, so the descriptors are used and never those objects.
 **The dataset is changed only by the requests that say so.** A write suspension over it
 (``allwell_report.suspended_roots``) is held from before the load until another dataset is open. ``WritesSuspended`` meets
 every save of analysis state; only the ``.aw_parquet`` read cache is added. ``save_groups``,
-``save_cell_rules``, ``save_plot`` and ``remove_saved_plot`` each let their own blocks through it (``review/persistence/checked_update.py``), and are
-refused while a window on this computer has the dataset open (``agent/open_windows.py``).
+``save_cell_rules``, ``save_plot``, ``batch_export`` into Saved Plots and ``remove_saved_plot`` each let their own blocks
+through it (``review/persistence/checked_update.py``), and are refused while a window on this computer has the dataset open (``agent/open_windows.py``).
 
 **Work that takes long is not done here.** The MCP server kills this process whenever a request overruns, so converting
 files or analysing a plate is a job in a process of its own (``agent/jobs.py``), which this one starts, reads about and stops.

@@ -41,10 +41,12 @@ NanowellTestName = Literal["rare", "welch", "student", "mannwhitney", "ks", "dun
 #: What of the Nanowells page has settings to list: one entry for each picture or test an agent can ask it for.
 NanowellKind = Literal["Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes", "Nanowell gallery"]
 #: The figures Batch Export makes, by the names its page gives its modes (``batch_export/_modes.py``).
-BatchKind = Literal["Bar Plots", "Line Graphs", "Scatter Plot (cells)", "Scatter Plot (aggregate)"]
+BatchKind = Literal["Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot (cells)", "Scatter Plot (aggregate)",
+                    "Nanowells", "Segmentation (side views)"]
 #: The same as pages to list the settings of: a figure of Batch Export has other settings than the plot of that name.
-BatchPage = Literal["Batch Export: Bar Plots", "Batch Export: Line Graphs", "Batch Export: Scatter Plot (cells)",
-                    "Batch Export: Scatter Plot (aggregate)"]
+BatchPage = Literal["Batch Export: Bar Plots", "Batch Export: Line Graphs", "Batch Export: Response Curves",
+                    "Batch Export: Scatter Plot (cells)", "Batch Export: Scatter Plot (aggregate)", "Batch Export: Nanowells",
+                    "Batch Export: Segmentation (side views)"]
 #: What settings can be listed of: a plot, the tests of ``compare_groups``, what ``CellRules`` holds, the Nanowells page, or
 #: one of Batch Export's figures.
 SettingsPage = Literal[PlotKind, "Statistics", "Cell Gating", "Quality filters", NanowellKind, BatchPage]
@@ -797,14 +799,14 @@ class FigureGroups:
 @dataclass(frozen=True)
 class BatchExport:
     """Many figures of the open dataset in one go, by Batch Export's own runs: for each of ``kinds`` and ``channels``, one
-    figure per group (and per timepoint, where the kind makes one for each), with a table of its numbers.
+    figure per group (and per timepoint, metric or field, where the kind makes one for each), with a table of its numbers.
 
     Written into new folders inside ``destination``, one for each kind and channel. ``channels`` empty means every channel;
-    ``channel_y`` is the y axis of the scatter kinds. ``figures`` says which groups share a figure; empty is a figure for each.
+    ``channel_y`` is the y axis of the scatter kinds, ``variable`` the x axis of Response Curves and ``rules`` the nanowells
+    of Nanowells. ``figures`` says which groups share a figure; empty is a figure for each, and one curve of them all.
     ``settings`` is for every one of ``kinds``, by the names ``list_settings`` gives.
     """
 
-    destination: str
     kinds: list[BatchKind]
     channels: list[str] = field(default_factory=list)
     channel_y: str | None = None
@@ -814,6 +816,11 @@ class BatchExport:
     replicate_unit: ReplicateUnit | None = None
     settings: dict = field(default_factory=dict)
     cells: CellRules | None = None
+    variable: str | None = None
+    rules: NanowellRules | None = None
+    destination: str | None = None
+    deck: bool = False
+    saved_plots: bool = False
 
 
 @dataclass(frozen=True)

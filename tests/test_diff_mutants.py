@@ -48,12 +48,13 @@ def _git(root: Path, *args: str) -> str:
 def _repo(tmp_path: Path, branch: str = _BRANCH, test: str = _TEST) -> Path:
     root = tmp_path / "repo"
     for rel in ("scripts/test.sh", "scripts/lane_needed.py", "scripts/run_estimate.py", "scripts/diff_mutants.py",
-                "tests/_lanes.py", "tests/_lane_files.py", "tests/_results_log.py", "services/__init__.py",
-                "services/subprocess_kill.py", "util/__init__.py", "util/aw_safe.py", "util/bounded_run.py",
+                "tests/_lanes.py", "tests/_lane_files.py", "tests/_results_log.py", "services/subprocess_kill.py",
+                "util/__init__.py", "util/aw_safe.py", "util/bounded_run.py",
                 "util/foreign_python.py"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, root / rel)
     (root / ".gitignore").write_text("__pycache__/\n")
+    (root / "services" / "__init__.py").write_text("")      # the real one imports the whole package
     (root / "pyproject.toml").write_text("[tool.pytest.ini_options]\npythonpath = ['.']\ntestpaths = ['tests']\n")
     (root / "app.py").write_text(_BASE)
     (root / "tests" / "conftest.py").write_text("")

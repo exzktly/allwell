@@ -1,38 +1,38 @@
 """An agent's run settings: what the person said, on a form nobody has touched, with what is left to ask.
 
-:func:`settle` fills an ``AnalyzeFormState`` the way a person fills the form and hands it to the form's own
-``analyze.domain.run_options``, so an agent's run and a person's with the same values are the same command. It never
+:func:`settle` fills an ``AnalyzeFormState`` the way a person fills the form and hands it to the form without its window
+(``analyze.agent_form``), so an agent's run and a person's with the same values are the same command, stopped by the same
+checks. What the request has a field for is put there first; every other setting is then set by the control's own name. It never
 reads a form that is open, a preset, a sidecar or ``QSettings``: the state starts from :func:`fresh_state`, and each
-option that then differs has an origin, which is one of the three below. What decides which images are measured and how,
+option that then differs has an origin, which is one of those below. What decides which images are measured and how,
 and is neither said nor written in the dataset, is a question and never a default.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
+from types import SimpleNamespace
 
 from agent import plans
 from agent.protocol import Refused, RunSettings, need
+from agent.settings import REQUEST, Setting
 from analyze.advanced_controls import EXISTING_OUTPUT_OPTIONS
-from analyze.domain.fields import _numeric_option_errors
+from analyze.agent_form import CHANGES_NO_RESULT, FIELDS, WindowlessForm, role_name, settings_of
 from analyze.domain.job_edit import _opts_as_pinfo_keys
-from analyze.domain.run_options import run_options, same_setting
+from analyze.domain.run_options import same_setting
 from analyze.form_controls import (
     CELLPOSE_MODEL_OPTIONS,
     CLASSICAL_FOREGROUND_OPTIONS,
     CLASSICAL_SEEDS_OPTIONS,
-    AnalyzeFormStore,
     seg_method_options,
 )
 from analyze.form_state import AnalyzeFormState, ChannelState
 from analyze.nanowell_hook import nanowell_modules
-from analyze.tracking_hook import tracking_options
-from analyze.z_stack_controls import option_values as z_option_values
+from analyze.tracking_hook import local_tracking_module
 from pipeline.zstack_record import handling_phrase
 from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
-from services.run_detect import channel_option_errors
 from util.channel_roles import LABELFREE_METHODS, guess_channel_role
-from util.well_token import canonical_well_label
+from util.well_token import blank_wells_for_run, canonical_well_label
 
 #: The origins a setting can have, by the name the answer lists it under. The last is there only for a sample's own settings.
 SAID, READ, DEFAULT, SAMPLE = "said", "read_from_the_dataset", "app_defaults", "from_the_sample"
@@ -48,7 +48,7 @@ GRID = {"tile_grid": "nanowell_grid", "scan_order": "nanowell_scan", "tile_overl
 
 @dataclass
 class Dataset:
-    """What is known of the images to be analysed, read from them or promised by the conversion that is making them."""
+    """What is known of the images to be analysed, read from them or promised by the job that is making them."""
 
     schema: str
     separator: str
@@ -65,6 +65,10 @@ class Dataset:
     suggested: dict | None = None
     #: The acquisition record, which decides whether a volume can be measured in 3-D.
     record: dict | None = None
+    #: What the scan of the images says of their stacks (``analyze.z_stack_controls.scan_facts``).
+    z: dict = field(default_factory=dict)
+    #: Whether the images are still being made, so that nothing can be asked of them.
+    waiting: bool = False
 
 
 @dataclass
@@ -75,6 +79,10 @@ class Settled:
     origin: dict[str, str]
     questions: list[dict]
     warnings: list[str] = field(default_factory=list)
+    #: The form these options were collected from.
+    form: WindowlessForm | None = None
+    #: Each setting that is not All-Well's default, with where it came from (:func:`_not_default`).
+    in_force: list[dict] = field(default_factory=list)
 
 
 def fresh_state() -> AnalyzeFormState:
@@ -94,21 +102,20 @@ def fresh_state() -> AnalyzeFormState:
 
 
 def options_of(state: AnalyzeFormState, z_planes: int) -> dict:
-    """The run options the form would collect from *state*."""
-    nanowells = nanowell_modules()
-    nanowell = nanowells[0].option_values(state) if nanowells is not None else {}
-    return run_options(state, background_map="", nanowell=nanowell, tracking=tracking_options(state),
-                       z=z_option_values(AnalyzeFormStore(state), z_planes))
+    """The run options the form would collect from *state* over images of *z_planes* planes."""
+    return WindowlessForm(state, probe=SimpleNamespace(planes=z_planes, has_stacks=z_planes > 1))._collect_run_options()
 
 
 class _Filling:
     """One request being turned into a form state."""
 
-    def __init__(self, said: RunSettings, data: Dataset, folder: str) -> None:
+    def __init__(self, said: RunSettings, data: Dataset, folder: str, remote: str | None) -> None:
         self.said, self.data = said, data
         self.form_state = fresh_state()
-        self.form_state.input_dir = folder
-        self.origin = {"filename_schema": READ, "filename_sep": READ}
+        self.form_state.input_dir, self.form_state.remote_name = folder, remote
+        for name, value in {"z_stacks": data.z_planes, **data.z}.items():
+            setattr(self.form_state, name, value)
+        self.origin = dict.fromkeys(("filename_schema", "filename_sep"), READ if said.filename_schema is None else SAID)
         self.questions: list[dict] = []
         self.warnings: list[str] = []
 
@@ -141,8 +148,9 @@ class _Filling:
         self.form_state.nanowell_on, self.form_state.method_locked, self.form_state.seg_method = True, True, LABELFREE
         self.origin["segmentation_method"] = SAID
         if said.nanowell_format is None:
-            self.ask(["nanowell_format"], "Which nanowells does the plate have: 100 µm or 50 µm? The acquisition record does "
-                                          "not say, and a wrong size counts the wrong places.", ["100um", "50um"])
+            self.ask(["nanowell_format"], "Which nanowells does the plate have: 100 µm or 50 µm, or another size (custom, "
+                                          "with its diameter and pitch in other)? The acquisition record does not say, and a "
+                                          "wrong size counts the wrong places.", ["100um", "50um", "custom"])
         self.put("nanowell_format", "nanowell_format", said.nanowell_format)
         self.put("nanowell_cell_diameter_um", "nanowell_cell_diameter_um", said.cell_diameter_um)
         self._tiles()
@@ -239,6 +247,9 @@ class _Filling:
     def z(self) -> None:
         if self.said.z_handling is not None and self.data.z_planes <= 1:
             raise Refused("z_handling chooses how Z stacks are measured, and these images hold one plane each.")
+        if self.data.waiting and self.said.z_handling in ("plane", "volume"):
+            raise Refused(f"z_handling {self.said.z_handling} rests on which planes the images hold and how far apart they are, "
+                          "which is known once the job that makes them has ended. Plan the run then.")
         self.put("z_handling", "z_handling", self.said.z_handling)
         if self.data.z_planes > 1 and self.said.z_handling is None:
             self.warnings.append(f"The images are stacks of {self.data.z_planes} planes. Nobody chose how to measure them, so "
@@ -274,7 +285,7 @@ _CHOSEN = {"segmentation_method": "seg_method", "classical_foreground": "classic
            "z_handling": "z_handling", "z_volume_method": "z_volume_method", "track_model": "track_model"}
 
 
-def _as_the_sample(said: RunSettings, data: Dataset, folder: str) -> Settled:
+def _as_the_sample(said: RunSettings, data: Dataset, folder: str, remote: str | None) -> Settled:
     """The run options of the Sample Data page's suggestion for *data*, as the form has them once the page has filled it.
 
     Whatever of the suggestion the form then does not hold is a refusal: a sample has a known result under its own settings
@@ -282,13 +293,13 @@ def _as_the_sample(said: RunSettings, data: Dataset, folder: str) -> Settled:
     if data.suggested is None:
         raise Refused("sample_settings is for a dataset that list_samples or start_sample names as a sample with settings of its "
                       "own, and this is none. Leave it out and give the settings.")
-    given = [f.name for f in fields(said) if f.name not in ("sample_settings", "wells") and getattr(said, f.name) is not None
+    given = [f.name for f in fields(said) if f.name not in ("sample_settings", "wells") and getattr(said, f.name) not in (None, {})
              and (f.name, getattr(said, f.name)) != ("plate", "ordinary")]
     if given:
         raise Refused(f"{', '.join(given)} cannot be combined with sample_settings, which sets everything but wells. Give one or "
                       "the other.")
-    form, wanted = _Filling(said, data, folder), data.suggested
-    state = form.form_state
+    filling, wanted = _Filling(said, data, folder, remote), data.suggested
+    state = filling.form_state
     state.filename_schema, state.filename_sep = data.schema, data.separator
     for key, name in {**_TYPED, **_CHOSEN}.items():
         if key in wanted:
@@ -298,43 +309,134 @@ def _as_the_sample(said: RunSettings, data: Dataset, folder: str) -> Settled:
     state.track_on, state.track_mode = bool(wanted["track"]), wanted["track"] or state.track_mode
     state.track_drift = not wanted["track_no_drift"]
     state.z_record, state.z_stacks = data.record, data.z_planes
-    form.wells()
-    opts = options_of(state, data.z_planes)
+    filling.wells()
+    form = WindowlessForm(state, waiting=data.waiting)
+    opts = form._collect_run_options()
     spelled = _opts_as_pinfo_keys(opts)
     lost = [f"{key} {value}" for key, value in wanted.items() if not same_setting(spelled.get(key), value)]
     if lost:
         raise Refused(f"The sample's own settings cannot be used on this dataset: {', '.join(lost)} would not be in force. The "
                       "dataset or this build of All-Well is not what they were made for.")
-    form.origin |= {key: SAMPLE for key in opts if key in wanted}
-    form.origin |= {name: SAMPLE for name in ("auto_threshold", "run_check")}
-    return Settled(opts, form.origin, [])
+    filling.origin |= {key: SAMPLE for key in opts if key in wanted}
+    filling.origin |= {name: SAMPLE for name in ("auto_threshold", "run_check")}
+    in_force = [one if one["from"] == REQUEST else {**one, "from": "the sample"} for one in _not_default(form, said, filling.origin)]
+    return Settled(opts, filling.origin, [], [], form, in_force)
 
 
-def settle(said: RunSettings, data: Dataset, folder: str) -> Settled:
-    """The run options for *said* over *data*, the dataset in *folder*."""
+def settle(said: RunSettings, data: Dataset, folder: str, *, remote: str | None = None, replace: bool = False) -> Settled:
+    """The run options for *said* over *data*, the dataset in *folder*, on the connection *remote* or this computer."""
     if said.sample_settings:
-        return _as_the_sample(said, data, folder)
-    form = _Filling(said, data, folder)
-    form.form_state.filename_schema, form.form_state.filename_sep = data.schema, data.separator
-    form.plate()
-    form.method()
-    form.refuse_what_would_not_be_used()
-    form.channels()
-    form.wells()
-    form.z()
-    opts = options_of(form.form_state, data.z_planes)
-    if "z_handling" not in form.origin and opts["z_handling"]:
-        form.origin["z_handling"] = DEFAULT
-    if not form.questions:
-        problems = [*_numeric_option_errors(opts), *channel_option_errors(opts)]
-        if problems:
-            raise Refused(" ".join(problems))
-    if data.pixel_size_um is None and not form.form_state.nanowell_on:
-        form.warnings.append("No pixel size is recorded for these images, so whatever All-Well would size in micrometres, "
-                             "such as the background radius, keeps its default in pixels.")
+        return _as_the_sample(said, data, folder, remote)
+    filling = _Filling(said, data, folder, remote)
+    filling.form_state.filename_schema, filling.form_state.filename_sep = data.schema, data.separator
+    filling.plate()
+    filling.method()
+    filling.refuse_what_would_not_be_used()
+    filling.channels()
+    filling.wells()
+    filling.z()
+    form = WindowlessForm(filling.form_state, waiting=data.waiting)
+    form.replacing = replace
+    opts = form._collect_run_options()
+    if "z_handling" not in filling.origin and opts["z_handling"]:
+        filling.origin["z_handling"] = DEFAULT
+    in_force: list[dict] = []
+    if filling.questions:
+        # What a setting can be depends on the answers. Only a name that is none is refused before they are there.
+        rows = [role_name(channel) for channel in data.channels]
+        settings_of(form).need_offered({name: value for name, value in said.other.items() if name not in rows})
+    else:
+        _track_here(form, asked=said.other.get("analyze_track_on") is True)
+        _take(form, said.other)
+        if data.waiting:
+            _refuse_wells_not_promised(said.other, data.wells)
+        now = form._collect_run_options()
+        filling.origin |= {name: SAID for name, value in now.items() if name not in opts or value != opts[name]}
+        opts = now
+        filling.warnings += form.said
+        in_force = _not_default(form, said, filling.origin)
+    if data.pixel_size_um is None and not filling.form_state.nanowell_on:
+        filling.warnings.append("No pixel size is recorded for these images, so whatever All-Well would size in micrometres, "
+                                "such as the background radius, keeps its default in pixels.")
     if data.shortfall:
-        form.warnings.append(data.shortfall)
-    return Settled(opts, form.origin, form.questions, form.warnings)
+        filling.warnings.append(data.shortfall)
+    return Settled(opts, filling.origin, filling.questions, filling.warnings, form, in_force)
+
+
+def _track_here(form: WindowlessForm, *, asked: bool) -> None:
+    """Put on the form what this computer can do about tracking, which the form's own check would. Asking the Python that
+    tracks takes seconds, so it is done only for a run that would track here."""
+    tracking_local = local_tracking_module()
+    if tracking_local is None:
+        return
+    from services.tracking_env import LocalTracking, check_local_tracking, static_problem
+
+    state, python = form._form_state, tracking_local.saved_python()
+    result = LocalTracking(python, static_problem(python))
+    if result.problem is None and not (asked and state.remote_name is None and not state.nanowell_on):
+        state.track_local = "checking"
+        return
+    if result.problem is None:
+        result = check_local_tracking(python)
+    state.track_local, state.track_local_result = tracking_local.state_of(result), result
+
+
+def _untouched(form: WindowlessForm) -> dict[str, Setting]:
+    """Every control of a form of the same channels that nobody has touched."""
+    state = form._form_state
+    fresh = fresh_state()
+    fresh.channels = [ChannelState(name=row.name, phase=row.name == form.phase_as_read) for row in state.channels]
+    return settings_of(WindowlessForm(fresh), whole=True).every()
+
+
+def defaults_of(form: WindowlessForm) -> dict:
+    """What every control of *form* reads before anything is said, as an agent gives it."""
+    return {name: setting.said() for name, setting in _untouched(form).items()}
+
+
+#: Settings that name wells whose images a run needs.
+_NAME_WELLS = ("analyze_background_well", "analyze_pos_control_well", "analyze_neg_control_well", "analyze_nanowell_empty_well")
+
+
+def _refuse_wells_not_promised(other: dict, wells: dict[str, int]) -> None:
+    """The form asks the images which wells there are. Of a dataset still being made, that job's plan says it."""
+    for name in _NAME_WELLS:
+        missing = [w for w in blank_wells_for_run(str(other.get(name, "")), "") if canonical_well_label(w) not in wells]
+        if missing:
+            raise Refused(f"{name} names {', '.join(missing)}, and the job that makes the dataset makes {', '.join(wells)}.")
+
+
+def _take(form: WindowlessForm, other: dict) -> None:
+    """Set the controls *other* names, and refuse what the form would not run or what would change nothing."""
+    settings, untouched = settings_of(form), _untouched(form)
+    settings.apply(other)
+    problems = form.problems()
+    if problems:
+        raise Refused(" ".join(problems))
+    for name, setting in settings.offered().items():
+        if name in other and setting.said() != untouched[name].said() and form.changes_nothing(name, untouched[name].held()):
+            raise Refused(f"{name} ({setting.label()}) would change nothing in this run, with the other settings as they are. "
+                          "Leave it out.")
+
+
+#: Said by another part of the plan: where the run goes, and what *Plate type* says already.
+_STATED_ELSEWHERE = frozenset({"analyze_run_on", "analyze_nanowell_mode"})
+#: The controls that hold what was read from the dataset, by the option whose origin says so.
+_READ_INTO = {"analyze_filename_schema": "filename_schema", "analyze_seg_channel": "nuclear_token"}
+
+
+def _not_default(form: WindowlessForm, said: RunSettings, origin: dict[str, str]) -> list[dict]:
+    """Each setting that is not at All-Well's default, as ``agent.settings`` states one, and whether results depend on it."""
+    settings, defaults = settings_of(form, whole=True), defaults_of(form)
+    now = {name: setting.said() for name, setting in settings.every().items()}
+    given = {name: now[name] for name, where in FIELDS.items() if name in now and getattr(said, where, None) is not None}
+    before = {**defaults, **{name: now[name] for name, option in _READ_INTO.items() if origin.get(option) == READ}}
+    def default_reads(name: str) -> dict:
+        reads = settings.every()[name].reads(defaults[name])
+        return {"default_reads": reads["reads"]} if reads else {}
+
+    return [{**one, **default_reads(one["name"]), "changes_results": one["name"] not in CHANGES_NO_RESULT}
+            for one in settings.not_default({**given, **said.other}, defaults, before) if one["name"] not in _STATED_ELSEWHERE]
 
 
 def _in_use(name: str, opts: dict, data: Dataset, remote: bool) -> bool:
@@ -345,7 +447,9 @@ def _in_use(name: str, opts: dict, data: Dataset, remote: bool) -> bool:
         "classical_": method == "classical_threshold",
         "expected_nucleus_": method == "classical_threshold" and data.pixel_size_um is not None,
         "cellpose_": method.startswith("cellpose") and not nanowell, "nanowell_scan": bool(opts.get("nanowell_grid")),
-        "nanowell_": nanowell, "track_": bool(opts.get("track")), "remote_": remote,
+        "nanowell_": nanowell,
+        **dict.fromkeys(("shape_features", "qc_", "measure_focus", "focus_", "tophat_dtype", "phase_output"), not nanowell),
+        "track_": bool(opts.get("track")), "remote_": remote,
         **dict.fromkeys(("tophat_radius_", "no_tophat_", "fft_", "mesh_"), opts["background"] != "none")}
     return next((used for prefix, used in groups.items() if name.startswith(prefix)), True)
 

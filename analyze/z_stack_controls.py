@@ -26,7 +26,7 @@ from dataclasses import replace
 from analyze.form_controls import row_choice, row_text
 from analyze.z_volume_rule import range_text, stride_of, whole_number
 from analyze.z_volume_rule import three_d_blocked as rule_blocked
-from pipeline.zstack import EVERY_PLANE, REDUCTIONS, plane_index
+from pipeline.zstack import EVERY_PLANE, REDUCTIONS, plane_index, plane_number
 from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
 from ui.controls import spec as k
@@ -229,6 +229,17 @@ SMFISH_FILTER = row_choice(
             "alone.", visible=_whole_volume_and_smfish, disabled=_no_stacks)
 
 SPECS: tuple[ControlSpec, ...] = (MEASURE_ON, PLANE, PLANES, STEP, Z_STEP, PIXEL_SIZE, VOLUME_METHOD, SMFISH_FILTER)
+
+
+def scan_facts(probe) -> dict:
+    """What the scan of an input (*probe*) says of its stacks, by the form state's field."""
+    depth = int(probe.planes) if probe.has_stacks else 1
+    subset = bool(depth > 1 and probe.planes_subset)
+    kept = (tuple(plane_number(i) for i in probe.planes_kept)
+            if subset and probe.planes_kept and len(probe.planes_kept) == depth else None)
+    return {"z_stacks": depth, "z_projected": probe.z_import == "max_projection" and not probe.has_stacks, "z_kept": kept,
+            "z_acquired": probe.acquired_planes if subset else None, "z_kept_unknown": subset and kept is None,
+            "z_record": probe.record if probe.has_stacks else None}
 
 
 def option_values(store, depth: int | None) -> dict:

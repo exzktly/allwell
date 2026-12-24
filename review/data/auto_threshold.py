@@ -544,6 +544,7 @@ def apply_auto_thresholds_to_pipeline_info(
     """
     from review.domain.gating_state import (
         COUNT_CUTOFF_BANKS,
+        SET_AT_START_KEY,
         build_gating_block,
         read_gating_params,
         read_nuclear_token,
@@ -611,6 +612,8 @@ def apply_auto_thresholds_to_pipeline_info(
         # one of the three sites that must pass the token.
         seg_channel_token=read_nuclear_token(out_dir),
         fov_selection=existing_fovs,
+        # A cutoff somebody set to its channel's starting value stays theirs, and an estimate that equals one is no default.
+        own_cutoffs={*(existing.get(SET_AT_START_KEY) or ()), *written},
         **carried_count_cutoffs,
     )
     save_gating_to_pipeline_info(out_dir, block)

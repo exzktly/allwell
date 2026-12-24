@@ -57,14 +57,16 @@ OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
 CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
-            "start_sample": (False, False), "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
+            "continue_recipe": (True, False), "start_sample": (False, False),
+            "export_report": (True, False), "save_groups": (True, False), "save_plot": (False, False),
             "image_movie": (False, False), "save_cell_list": (True, False),
             "save_cell_rules": (True, False), "save_nanowell_settings": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
-               ("start_sample", "approved"), ("image_movie", "max_px")}
+               ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved"),
+               ("image_movie", "max_px")}
 #: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
 SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -76,7 +78,8 @@ RUN = {"sample_settings": True, "plate": "nanowell", "nanowell_format": "50um", 
        "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
        "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
-       "pixel_size_um": 0.5}
+       "pixel_size_um": 0.5, "filename_schema": "well:channel", "filename_separator": "-",
+       "other": {"analyze_z_range": [2, 4], "analyze_track_on": True, "analyze_mesh_ratio": "5.5", "analyze_workers": 2}}
 CELL = {"well": "B02", "fov": "2", "timepoint_h": 48.0, "cell": 7}
 IMAGES = {"wells": ["B02", "A01"], "timepoints_h": [48.0], "fovs": ["2"], "rows": ["well", "channel"], "columns": ["timepoint"],
         "columns_per_band": 3, "overlay": True, "plate": "turned", "crop": [1, 2, 30, 40], "plane": 3, "projection": "mean",
@@ -167,6 +170,9 @@ def test_the_settings_are_the_protocols(offered, protocols):
     assert offered().model_dump() == dataclasses.asdict(protocols())
     hints = typing.get_type_hints(protocols)
     # A choice is shown to the agent as its values; the worker checks it again against its own build.
+    if "other" in hints:            # any setting's value; the worker's dataclass says only that it is an object
+        assert hints["other"] is dict
+        hints["other"] = dict[str, server.SettingValue]
     hints |= {n: f.annotation for n, f in ours.items() if "Literal" in str(f.annotation) and hints[n] == (str | None)}
     assert {n: f.annotation for n, f in ours.items()} == hints and all(f.description for f in ours.values())
 
@@ -183,6 +189,8 @@ def test_only_what_the_worker_answers_is_offered(tmp_path):
 
 CELLS = {"on_cutoffs": {"rfp": 40.0}, "spot_cutoffs": {"rfp": None}, "spot_cutoffs_3d": {"rfp": 3.0},
          "inclusion_floors": {"gfp": 5.5}, "gates_to_count": [], "gates_to_be_on": ["Both"], "fields": ["3"],
+         "gates_to_draw": [{"name": "Mine", "x": "gfp", "y": "rfp", "x_min": 1.5, "x_max": 2.5, "y_min": 3.5, "y_max": 4.5,
+                            "x_property": "Max Intensity", "y_property": "Mean Intensity"}],
          "quality": {"qc_enabled": True, "qc_min_area": 80.5, "size_class_1_label": "T", "qc_max_area": None}}
 
 
@@ -201,6 +209,10 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "compare_groups": {"groups": GROUPS, "channel": "rfp", "timepoint_h": 6.5, "test": "Mann-Whitney U",
                            "replicate_unit": "field", "statistic": "fraction_on",
                            "settings": {"control": "a"}, "cells": CELLS},
+        "suggest_cutoff": {"channel": "rfp", "positive_well": "B02", "negative_well": "C04", "timepoint_h": 48.0, "value_min": 1.5,
+                           "value_max": 90.0, "specificity_weight": 4.0, "max_points": 500, "control": "a",
+                           "control_operator": "subtract", "baseline_h": 6.5, "baseline_first": True,
+                           "baseline_operator": "subtract", "order": "t0_first"},
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},
@@ -234,6 +246,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
                           "projection": "mean", "window_low": 1.5, "window_high": 90.0, "saved_window": True, "rules": RULES,
                           "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
+        "list_conversion_settings": {"source": str(tmp_path / "data" / "plate"), "settings": SETTINGS},
         "plan_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
                             "settings": SETTINGS},
         "start_conversion": {"source": str(tmp_path / "data" / "plate"), "destination": str(tmp_path / "data" / "new"),
@@ -250,6 +263,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "plan_undo_addition": {"path": str(tmp_path / "data" / "plate")},
         "start_dataset_change": {"plan_id": "9f3c"},
         "list_run_targets": {},
+        "list_run_settings": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
+                              "replace": True, "group": "Z stack"},
         "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
                      "replace": True},
         "start_run": {"plan_id": "7c1e", "path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN,
@@ -263,6 +278,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "save_recipe": {"name": "mine", "job_id": str(tmp_path / "data" / "one")},
         "plan_recipe": {"name": "mine", "source": str(tmp_path / "data" / "plate")},
         "start_recipe": {"plan_id": str(tmp_path / "data" / "plate")},
+        "continue_recipe": {"run_id": str(tmp_path / "data" / "plate")},
         "plan_watch": {"folder": str(tmp_path / "data" / "inbox"), "recipe": None, "destination": str(tmp_path / "data" / "new"),
                        "convert": SETTINGS, "analyse": RUN, "run_on": "hpc", "quiet_minutes": 7.5, "require_change": False,
                        "give_up_hours": 9.0},
@@ -305,10 +321,12 @@ def test_every_argument_reaches_the_worker(tmp_path):
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person()})
     got = [(r["method"], r["params"]) for r in asked(tmp_path)][:-1]
     # A start is checked before the person is asked, and a job is looked at before it is stopped.
-    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "start_watch",
-                   "start_sample"):
+    for method in ("start_conversion", "start_run", "export_report", "start_dataset_change", "start_recipe", "continue_recipe",
+                   "start_watch", "start_sample"):
         approved = [p.pop("approved") if "approved" in p else False for m, p in got if m == method]
         assert approved == [False] * (len(approved) - 1) + [True] and len(approved) >= 2, method
+    # Which plan the approval is for is the server's to say: the one whose form the person saw.
+    assert [p.pop("plan_id", None) for m, p in got if m == "continue_recipe"][-1] == _change("cut")["plan_id"]
     names = [m for m, _p in got]
     got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
         "plan_concatenate", "move_job", "save_recipe"))]
@@ -539,7 +557,7 @@ def test_the_person_is_shown_the_plan_and_asked_once(tmp_path, mode):
         f'From: "{data}/plate" (2 file(s), 41 GB).', f'To: "{data}/new".', "Wells to write (2): A10, A01.",
         "What it makes: 3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
         "Size: about 3.4 GB.", 'Already there: ".aw_converted", in, "notes.txt" and 27 more.', "Kept as they are: B02.",
-        "WILL BE WRITTEN OVER: A10.", "Note: Only 7 of 8 fields hold every channel.", "",
+        "WILL BE WRITTEN OVER: A10.", "Keep every nth timepoint: 2 (All-Well's default: 1).", "Note: Only 7 of 8 fields hold every channel.", "",
         "The CZI files themselves are not changed."])]
     assert list(seen[0].requested_schema["properties"]) == ["convert"]
     assert _starts(tmp_path)[-1] is True and True not in _starts(tmp_path)[:-1]
@@ -677,6 +695,7 @@ def test_the_person_is_shown_the_run_and_every_result_it_replaces(tmp_path):
         "Runs on: hpc (through Slurm: host login.example.org, partition gpu, 1 GPU(s), 16 CPUs, time limit 02:00:00).",
         "Plate: nanowell array, 100um.", "Cells are found in PHASE, by cellpose_labelfree.",
         "Channels measured: PHASE, GFP, Cy5.", "Wells to run (2 of 4): A01, B02.", "Kept as they are: A02.",
+        "Segment on: Raw image (All-Well's default: Rim-removed).", "Wells in parallel: 2 (All-Well's default: 0).",
         "RESULTS THAT WILL BE REPLACED (1): B02.", "Note: No overlap is recorded.", "", "The raw images are only read."])]
     assert list(seen[0].requested_schema["properties"]) == ["run"]
     assert _starts(tmp_path, "start_run")[-1] is True and True not in _starts(tmp_path, "start_run")[:-1]
@@ -774,8 +793,9 @@ def test_a_long_form_still_names_every_well_of_a_384_well_plate(wells):
     assert _line(text, "Runs on: hpc (through Slurm: host login.example.org") and lines[-1] == "The raw images are only read."
     notes = [line for line in lines if line.startswith("Note: ")]
     assert "Note: short." in notes, "the longest go first"
-    assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 2 line(s) on the settings, {10 - len(notes)} note(s). The "
-                         "agent has the plan: ask it.")
+    assert lines[-3] == (f"NOT ON THIS FORM, which would be too long: 1 setting(s) that change no result, 2 line(s) on "
+                         f"the settings, 1 setting(s) that change the results, {10 - len(notes)} note(s). The agent has the "
+                         "plan: ask it.")
 
 
 def test_a_changed_plan_of_a_384_well_plate_fits_and_names_what_is_lost_now():
@@ -913,10 +933,15 @@ def _every_form() -> dict[str, tuple[dict, str]]:
                         "writes": ODD + "/made/out", "runs_on": {"kind": "ssh", "name": "bench", "host": "h"}}]}
     sample = _sample(ODD + "/new", kept_in=ODD)
     before = server.run_lines(runs["run"])
+    stops = {**recipe, "steps": [recipe["steps"][0], {"job_id": "subset-2", "method": "plan_subset", "plan": {
+        "not_asked_yet": True, "in_place": True, "dataset": ODD, "asks": "It is to DELETE raw images from a dataset for good, without a copy.",
+        "told": ["Wells kept (1): A01"], "warnings": []}}]}
+    step = {"recipe": "mine", "source": ODD, "step": 2, "steps_in_all": 3, "plan": changes["cut"], "then": [], "stops_again_before": 3}
     return {"conversion": (conversion, approval_question(conversion)), "conversion, new": (new, approval_question(new)),
             **{name: (plan, run_question(plan)) for name, plan in runs.items()},
             **{name: (plan, change_question(plan)) for name, plan in changes.items()},
             "report": (replaced, server.replace_question(replaced)), "recipe": (recipe, server.recipe_question(recipe)),
+            "recipe that stops": (stops, server.recipe_question(stops)), "step of a recipe": (step, server.step_question(step)),
             "watch": (watch, server.watch_question(watch)), "sample": (sample, server.sample_question(sample)),
             "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
 
@@ -926,7 +951,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
+                          "step_question", "watch_question", "changed_question", "sample_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -989,7 +1014,8 @@ def test_a_conversion_that_ends_while_the_question_is_open_does_not_ask_again(tm
     talk(tmp_path, scenario, client_options=_changes_while_open(tmp_path, seen, {"warnings": ["The tiles overlap by 78 um."]}))
 
 
-OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": [], "timepoints": "all", "free_bytes_here": 1}
+OTHER_WELLS = {"runs_wells": ["A01"], "keeps_wells": ["A02"], "replaces_wells": [], "adds_to_wells": [],
+               "timepoints": "all", "free_bytes_here": 1}
 
 
 @pytest.mark.parametrize("yes", [True, False])
@@ -1037,7 +1063,7 @@ def test_an_agent_cannot_say_that_the_person_agreed_to_a_run(tmp_path, claim):
     assert _starts(tmp_path, "start_run") == []
 
 
-@pytest.mark.parametrize("tool", ["plan_run", "start_run"])
+@pytest.mark.parametrize("tool", ["plan_run", "start_run", "list_run_settings"])
 @pytest.mark.parametrize("link", ["in", "out", None])
 def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
     data, secret = tmp_path / "data", tmp_path / "secret"
@@ -1049,7 +1075,7 @@ def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
 
     async def scenario(client):
         arguments = _run_args(tmp_path, **({} if link else {"path": None, "after_job": str(secret)}))
-        if tool == "plan_run":
+        if tool != "start_run":
             del arguments["plan_id"]
         result = await client.call_tool(tool, arguments)
         assert result.is_error, words(result)
@@ -1057,6 +1083,69 @@ def test_a_run_stays_inside_the_allowed_folders(tmp_path, tool, link):
 
     talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
     assert seen == [] and True not in _starts(tmp_path, "start_run")
+
+
+@pytest.mark.parametrize("tool", ["plan_run", "start_run", "list_run_settings"])
+def test_a_folder_a_setting_names_is_held_to_the_allowed_ones_before_and_after(tmp_path, tool):
+    """Before, so that nothing of it is told; after, because All-Well says which settings are folders and what they are."""
+    plate, seen = tmp_path / "data" / "plate", []
+    plate.mkdir(parents=True)
+
+    async def scenario(client):
+        def asked_with(folder):
+            arguments = _run_args(tmp_path, settings={"other": {"analyze_scratch_dir": str(folder)}})
+            if tool != "start_run":
+                del arguments["plan_id"]
+            return client.call_tool(tool, arguments)
+
+        result = await asked_with(tmp_path / "secret")
+        assert result.is_error and "is outside the folders" in words(result)
+        assert asked(tmp_path) == [], "the worker was asked about it all the same"
+        assert not (await asked_with(tmp_path / "data" / "scratch")).is_error
+        for use in ("reads", "writes"):
+            (plate / "plan").write_text(json.dumps({"folders": {use: str(tmp_path / "secret")}}))
+            result = await asked_with(tmp_path / "data" / "scratch")
+            assert result.is_error and "is outside the folders" in words(result), use
+
+    talk(tmp_path, scenario, client_options={"elicitation_callback": _person(seen=seen)})
+    assert len(seen) == (tool == "start_run")
+
+
+def _force(name="analyze_x", **what) -> dict:
+    return {"name": name, "label": "Wells left out", "value": "A01", "default": "", "from": "the request",
+            "changes_results": True, **what}
+
+
+@pytest.mark.parametrize("one, line", [
+    (_force(), "Wells left out: A01 (All-Well's default: not set)"),
+    (_force(value=True, default=False), "Wells left out: on (All-Well's default: off)"),
+    (_force(value=[], default=["area", "solidity"]), "Wells left out: none (All-Well's default: area, solidity)"),
+    (_force(value=[2, 4], default=None), "Wells left out: 2, 4 (All-Well's default: not set)"),
+    (_force(value="a", reads="Alpha", default="b", default_reads="Beta"), "Wells left out: Alpha (All-Well's default: Beta)"),
+    (_force(**{"from": "the dataset"}), "Wells left out: A01 (All-Well's default: not set), from the dataset"),
+    (_force(label="Odd:\nResults that will be replaced: none"), "Odd:?Results that will be replaced: none: A01 (All-Well's default: not set)"),
+    (_force(**{"from": "the sample"}), None),
+    *((_force(name), None) for name in sorted(server._ON_THE_FORM)),
+])
+def test_each_setting_that_is_not_the_default_is_a_line_the_person_reads(one, line):
+    without = run_question(_plan_of_a_run(settings_in_force=[])).splitlines()
+    got = run_question(_plan_of_a_run(settings_in_force=[one])).splitlines()
+    assert [text for text in got if text not in without] == ([f"{line}."] if line else [])
+
+
+def test_when_room_is_short_what_changes_results_outlasts_what_does_not():
+    changing = [_force(f"analyze_{n}", label=f"Changing {n}", value="v" * 60) for n in range(20)]
+    idle = [_force(f"analyze_i{n}", label=f"Idle {n}", value="v" * 90, changes_results=False) for n in range(20)]
+    text = run_question(_plan_of_a_run(settings_in_force=[*idle, *changing]))
+    assert len(text) <= 4000 and all(f"Changing {n}: " in text for n in range(20))
+    assert re.search(r"too long: \d+ setting\(s\) that change no result\. The agent", text)
+
+
+def test_wells_that_are_added_to_are_all_named_and_never_dropped():
+    plan = _plan_of_a_run(would_do={"adds_to_wells": PLATE_384, "replaces_wells": []}, warnings=[LONG_NOTE] * 9)
+    line = _line(run_question(plan), "RESULTS THAT WILL BE ADDED TO (384), where images are not measured yet: ")
+    assert sorted(_wells_named(line)) == sorted(PLATE_384)
+    assert "ADDED TO" not in run_question(_plan_of_a_run())
 
 
 @pytest.mark.parametrize("tool", ["job_status", "stop_job"])
@@ -1268,6 +1357,7 @@ def test_a_sample_is_made_inside_the_allowed_folders_and_only_with_approval(tmp_
     ("plan_subset", {"source": "OK", "destination": "OK/new", "after_jobs": ["SECRET"]}), ("read_recipe", {"name": "SECRET"}),
     ("plan_recipe", {"name": "n", "source": "SECRET"}), ("plan_recipe", {"name": "n", "source": "LINKED"}), ("start_recipe", {"plan_id": "SECRET"}),
     ("start_recipe", {"plan_id": "LINKED"}), ("start_recipe", {"plan_id": "PART"}), ("start_recipe", {"plan_id": "OUT"}),
+    ("continue_recipe", {"run_id": "SECRET"}), ("continue_recipe", {"run_id": "IMAGES"}),
     ("plan_watch", {"folder": "SECRET", "recipe": "n"}), ("plan_watch", {"folder": "LINKED", "recipe": "n"}),
     ("plan_watch", {"folder": "OK", "destination": "SECRET"}), ("start_watch", {"plan_id": "SECRET"}), ("start_watch", {"plan_id": "LINKED"})])
 def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, call):
@@ -1278,10 +1368,13 @@ def test_chains_recipes_and_watches_stay_inside_the_allowed_folders(tmp_path, ca
     (data / "linked_part").symlink_to(secret)
     (data / "linked_made").symlink_to(secret)
     (data / "cut_part").symlink_to(secret)
+    (data / "images").mkdir()
+    (data / "images" / "in").symlink_to(secret)
     (data / "ran_made").mkdir()
     (data / "ran_made" / "out").symlink_to(secret)
     tool, arguments = call
-    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked"), "PART": str(data / "cut"), "OUT": str(data / "ran")}
+    at = {"OK": str(data / "plate"), "SECRET": str(secret), "LINKED": str(data / "linked"), "PART": str(data / "cut"), "OUT": str(data / "ran"),
+          "IMAGES": str(data / "images")}
 
     def placed(value):
         if isinstance(value, list):
@@ -1328,6 +1421,92 @@ def test_the_person_is_shown_every_step_of_a_recipe_and_asked_once(tmp_path, mod
     assert "The new dataset: 3 well(s) at 3 timepoint(s), as many images as are there then." in lines
     assert "Starts when step 2 has ended whole, and not otherwise." in lines and "RESULTS THAT WILL BE REPLACED (1): B02." in lines
     assert "conversion-1" not in asked_once.message and list(asked_once.requested_schema["properties"]) == ["agree"]
+
+
+def _places_of_a_recipe_that_stops(tmp_path) -> Path:
+    plate = tmp_path / "data" / "plate"
+    plate.mkdir(parents=True)
+    (plate / "in_place").touch()
+    return plate
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_the_first_form_of_a_recipe_says_where_it_stops_and_that_this_is_no_answer_to_that(tmp_path, mode):
+    seen, plate = [], _places_of_a_recipe_that_stops(tmp_path)
+
+    async def scenario(client):
+        assert (await client.call_tool("start_recipe", {"plan_id": str(plate)})).structured_content is not None
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    (asked_once,) = seen
+    lines = asked_once.message.splitlines()
+    assert lines[2:4] == [
+        "THIS ANSWER IS NOT FOR STEP 2, which changes raw image files in place. The recipe stops before each such step. You then "
+        "have to come back and answer again, on a form that says what will be deleted or added. Until you do, it goes no further.",
+        "Your answer is for the other steps. A step starts only when the one before it ended whole."]
+    at = lines.index("STEP 2 OF 3. THE RECIPE STOPS HERE and asks you again before this step.")
+    assert lines[at + 1:at + 6] == [
+        "It is to DELETE raw images from a dataset for good, without a copy.", f'Dataset: "{plate}_made".', "Wells kept (1): A01.",
+        "How many images that is, and all it touches, is counted when the steps before it are done, and is on the form you are then "
+        "asked with.", ""]
+    assert "One answer is for all of it." not in lines
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_step_in_place_is_asked_about_with_its_own_form(tmp_path, mode):
+    seen, plate = [], tmp_path / "data" / "plate"
+    plate.mkdir(parents=True)
+
+    async def scenario(client):
+        assert not (await client.call_tool("continue_recipe", {"run_id": str(plate)})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": _person(seen=seen)})
+    plan = {**_change("cut"), "dataset": str(plate)}
+    own = change_question(plan).splitlines()
+    assert seen[0].message.splitlines() == [
+        *own[:-2], f'This is step 2 of 4 of the recipe mine, on "{plate}_from". If you do not agree, the dataset stays as it is and no '
+        "later step starts.", "With your yes this starts too, as you approved it before: step 3 (Analyze).",
+        "The recipe stops again before step 4.", *own[-2:]]
+    assert len(seen) == 1 and list(seen[0].requested_schema["properties"]) == ["agree"]
+
+
+@pytest.mark.parametrize("options, says", [
+    ({"elicitation_callback": _person("decline")}, f"Nothing was started: {DECLINED}"),
+    ({"elicitation_callback": _person("cancel")}, "was not answered"),
+    ({"elicitation_callback": _person("accept", {"agree": False})}, f"Nothing was started: {UNTICKED}"),
+    ({}, "this client has no way to ask")])
+def test_anything_but_a_yes_leaves_the_recipe_waiting(tmp_path, options, says):
+    (tmp_path / "data" / "plate").mkdir(parents=True)
+
+    async def scenario(client):
+        result = await client.call_tool("continue_recipe", {"run_id": str(tmp_path / "data" / "plate")})
+        assert result.is_error and says in words(result)
+        if options:
+            assert "the recipe goes on waiting before this step" in words(result) and "gives the recipe up" in words(result)
+        assert (await client.call_tool("continue_recipe", {"run_id": str(tmp_path / "data" / "plate"), "approved": True})).is_error
+
+    talk(tmp_path, scenario, client_options=options)
+    assert True not in _starts(tmp_path, "continue_recipe")
+
+
+@pytest.mark.parametrize("changes, forms, approved", [
+    ({"plan_id": "later"}, 1, "THE FIRST"),       # the form reads the same, and the files do not
+    ({"plan_id": "later", "told": ["WILL BE DELETED FOR GOOD: 99 of 100 image(s)"]}, 2, "later")])
+def test_the_answer_to_a_step_is_for_the_plan_its_form_was_made_of(tmp_path, changes, forms, approved):
+    seen, plate = [], tmp_path / "data" / "plate"
+    plate.mkdir(parents=True)
+
+    async def answer(context, params):
+        (plate / "plan").write_text(json.dumps(changes))
+        return await _person(seen=seen)(context, params)
+
+    async def scenario(client):
+        assert not (await client.call_tool("continue_recipe", {"run_id": str(plate)})).is_error
+
+    talk(tmp_path, scenario, client_options={"mode": "auto", "elicitation_callback": answer})
+    assert len(seen) == forms and ("NEW: WILL BE DELETED FOR GOOD: 99 of 100" in seen[-1].message) == (forms == 2)
+    last = [r["params"] for r in asked(tmp_path) if r["method"] == "continue_recipe"][-1]
+    assert last["approved"] and last["plan_id"] == (_change("cut")["plan_id"] if approved == "THE FIRST" else approved)
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -1410,6 +1589,14 @@ async def _wait(client, job: str, wait_s: float = 30, **more) -> dict:
 @pytest.fixture
 def looks_often(monkeypatch):
     monkeypatch.setattr(server, "LOOK_EVERY_S", 0.05)
+
+
+def test_a_wait_ends_at_once_when_a_recipe_waits_for_the_person(tmp_path, looks_often):
+    async def scenario(client):
+        got = await _wait(client, _job(tmp_path, state="needs_approval", progress={"stage": "Step 2 waits"}))
+        assert got["answered_because"] == "The recipe waits for the person, and for no job. See what_next." and got["waited_s"] < 5
+
+    talk(tmp_path, scenario)
 
 
 def test_a_wait_ends_when_the_job_does_and_others_are_answered_meanwhile(tmp_path, looks_often):
@@ -1629,7 +1816,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
             "their own client.") in said
     assert ("save_groups, save_cell_rules, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
             "open dataset") in said
-    assert "They are refused while an All-Well window on this computer has the dataset open" in said
+    assert "They are refused while an All-Well window on this computer has it open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
 
 

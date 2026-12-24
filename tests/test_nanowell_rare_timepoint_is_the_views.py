@@ -18,6 +18,7 @@ from matplotlib.figure import Figure
 
 from review.features.nanowell import _rare_controller as rc
 from review.features.nanowell import controller as nwc
+from tests._rare_once import rare_analysed_once  # noqa: E402,F401  (autouse: one analysis per distinct input)
 
 TPS = [f"t{i}" for i in range(5)]
 SITES = 12

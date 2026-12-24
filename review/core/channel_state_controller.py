@@ -35,7 +35,7 @@ from review.data.data_loading import (
 )
 from review.domain.channel_roles import default_fluor_channel, order_fluor_channels
 from review.domain.gating_state import (
-    COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
+    FRAC_BANK, COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
     resolve_gate_key,
 )
 from review.domain.heatmap_metrics import (
@@ -1416,6 +1416,9 @@ def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:
         edit.setText(str(float(value)))
     finally:
         edit.blockSignals(blocked)
+    if bank is FRAC_BANK:
+        # A person moved a quick-edit, so the number is theirs even where it is the one the channel starts at.
+        ctx.state.cell_gating.own_cutoffs.add(resolve_gate_key(ctx.state.cell_gating, channel))
     ctx.features.call(bank.changed_service, ctx)
 
 

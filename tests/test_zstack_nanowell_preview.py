@@ -22,6 +22,7 @@ from tests._nanowell_stack import fluor_stack, stack_tiles, threshold_volume_seg
 from tests.test_nanowell_cli import SCHEMA, WELL
 from tests.test_zstack_nanowell_geometry import FOCUS, TP, _plate
 from util.acquisition_record import read_record_file
+from tests._located_once import located_once  # noqa: F401  (autouse: one detection per distinct input)
 
 SETTINGS = nr.NanowellSettings("100um")
 MAX, PLANE_4 = ZSpec("max"), ZSpec("plane", 4, None, 1)

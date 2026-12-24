@@ -25,15 +25,18 @@ import os
 import shutil
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from functools import cached_property
 from pathlib import Path
 from typing import Any, ClassVar
 
 from agent import links, open_windows, plans
 from agent.job_process import Job, Stopped
 from agent.protocol import ConversionSettings, Refused
+from datasets.core.agent_settings import in_force
 from datasets.core.convert_marker import converted_wells, refusal_before_reading
 from datasets.core.watched_source import is_ignored
 from pipeline.explode_common import ExplodeCancelled, planes_kept
+from ui.controls.spec import ControlSpec
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 
 #: The settings that say how a grid was walked. Only the person knows them, and a wrong one puts images in wrong wells
@@ -47,6 +50,11 @@ HOW_IT_WAS_SCANNED = (
     "The images are laid over a grid of wells in the order they were taken. Ask the person how the plate was scanned: "
     "how many rows and columns of wells, which well it began at (origin), whether it went along rows or down columns "
     "(direction), and whether every second line ran backwards (serpentine).")
+
+
+def no_path(*_args: Any) -> str:
+    """Stands in for what a page's path boxes ask of its window, where only what its controls are is wanted."""
+    return ""
 
 
 def plain(params: Any) -> dict:
@@ -118,7 +126,8 @@ class Conversion(ABC):
         "The wells already converted are whole and are kept. Call plan_conversion with the same settings and "
         "destination and start again: it converts the rest.")
 
-    def __init__(self, source: Path, dest: Path, settings: ConversionSettings) -> None:
+    def __init__(self, source: Path, dest: Path | None, settings: ConversionSettings) -> None:
+        #: No *dest* is for looking at the source alone, which is all that listing the settings needs.
         self.source, self.dest, self.settings = source, dest, settings
         self.params: Any = None
         #: Every file that is read, and with them those that are only protected.
@@ -166,6 +175,24 @@ class Conversion(ABC):
     def convert(self, job: Job, on_well: Callable[[str, int, int], None]) -> dict:
         """Do it, and answer with what was made and what is short."""
 
+    @abstractmethod
+    def page(self) -> dict[str, ControlSpec]:
+        """The control specs of the converter's page."""
+
+    def choices(self, name: str) -> list:
+        """What the files offer for the setting *name*, where it is a list of what they hold."""
+        of = {"timepoint_subset": "timepoints", "well_subset": "wells"}.get(name)
+        return list(self.seen.get(of, ())) if of else []
+
+    @cached_property
+    def seen(self) -> dict:
+        """:meth:`found`, read once the request was worked out."""
+        return self.found() or {}
+
+    def no_use(self, name: str) -> str:
+        """Why the setting *name* would change nothing for these files, or ``""``."""
+        return ""
+
     def not_offered(self) -> list[str]:
         """What the page can do with such files and an agent may not."""
         return []
@@ -180,8 +207,16 @@ class Conversion(ABC):
             raise Refused(f"{', '.join(given)} cannot be used here: this source is {self.NOUN}, and converting that has no "
                           "such setting. Leave it out.")
 
+    def refuse_idle_settings(self) -> None:
+        """A setting these files have no use for is refused by name: accepted, it would read as in force."""
+        for one in in_force(self):
+            if why := self.no_use(one["name"]):
+                raise Refused(f"{one['name']} ({one['label']}) would change nothing here: {why} Leave it out.")
+
     def keep_clear(self) -> None:
         """The destination's own checks, made before anything is asked."""
+        if self.dest is None:
+            return
         keep_off_the_raw_files(self.dest, sorted({*self.files, *self.beside}))
         can_be_made(self.dest)
 
@@ -237,6 +272,7 @@ class Conversion(ABC):
             "left_out": self.left_out,
             "not_offered": self.not_offered(),
             "settings": plain(self.params) if settled else None,
+            "settings_in_force": in_force(self) if settled else None,
             "summary": self.summary() if settled else None,
             "timepoints_kept": self.timepoints() if settled else None,
             "destination": {"path": str(self.dest), "exists": self.dest.exists(), "holds": plans.named(names),
@@ -292,6 +328,18 @@ class PackedConversion(Conversion):
         if problems:
             raise Refused(" ".join(problems))
 
+    #: The Z planes of the deepest stack, once the files were read.
+    depth: int | None = None
+
+    def no_use(self, name: str) -> str:
+        if name in GRID_SETTINGS and "well_source" in self.SETTINGS and self.settings.well_source == "file":
+            return "it is for well_source \"grid\", and the wells come from the files' own names."
+        if name in ("z_import", "z_plane_stride", "z_plane_indices") and self.depth is not None and self.depth <= 1:
+            return "the files hold one Z plane."
+        if name == "timepoint_stride" and len(self.seen.get("timepoints", ())) == 1:
+            return "the files hold one timepoint."
+        return ""
+
     def ask_about_wells(self, unnamed: str) -> bool:
         """Ask what only the person knows of where the wells lie; *unnamed* is why the files do not say it."""
         settings = self.settings
@@ -305,7 +353,7 @@ class PackedConversion(Conversion):
         return bool(unsaid)
 
     def ask_about_planes(self, depth: int, these: str) -> None:
-        params = self.params
+        params, self.depth = self.params, depth
         if depth <= 1 and (params.z_plane_stride > 1 or params.z_plane_indices):
             raise Refused(f"z_plane_stride and z_plane_indices choose among Z planes, and {these} one plane.")
         if depth > 1 and self.settings.z_import is None:
@@ -321,6 +369,8 @@ class PackedConversion(Conversion):
             raise Refused(str(exc)) from exc
 
     def look_at_the_destination(self) -> None:
+        if self.dest is None:
+            return
         dest, source, params, tool = self.dest, self.source, self.params, self.TOOL
         if self.questions:
             # An earlier conversion there is recognised by its settings, which are not settled yet.

@@ -109,27 +109,6 @@ class InspectInput:
 
 
 @dataclass(frozen=True)
-class CellRules:
-    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
-
-    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
-    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
-    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
-    that count, ``[]`` all of them. ``quality`` is ``{name: value}`` for the quality filters, by the names
-    ``list_settings`` gives for them.
-    """
-
-    on_cutoffs: dict = field(default_factory=dict)
-    spot_cutoffs: dict = field(default_factory=dict)
-    spot_cutoffs_3d: dict = field(default_factory=dict)
-    inclusion_floors: dict = field(default_factory=dict)
-    gates_to_count: list[str] | None = None
-    gates_to_be_on: list[str] | None = None
-    fields: list[str] | None = None
-    quality: dict = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class Gate:
     """A gate drawn on two measured values of a cell: a box, its edges inside."""
 
@@ -142,6 +121,29 @@ class Gate:
     y_max: float
     x_property: str = "Mean Intensity"
     y_property: str = "Mean Intensity"
+
+
+@dataclass(frozen=True)
+class CellRules:
+    """Which cells count and which of them are ON, for one request. What is left out stays as the dataset has it.
+
+    ``on_cutoffs``, ``spot_cutoffs``, ``spot_cutoffs_3d`` and ``inclusion_floors`` are ``{channel: number}``, a cell being ON
+    (or counting at all) strictly above it; ``None`` for a number takes the channel's off. ``gates_to_count`` and
+    ``gates_to_be_on`` name saved scatter gates a cell has to lie in, and ``[]`` uses none. ``fields`` are the fields of view
+    that count, ``[]`` all of them. ``gates_to_draw`` are gates for this request alone, each of which one of the two lists above
+    has to name. ``quality`` is ``{name: value}`` for the quality filters, by the names
+    ``list_settings`` gives for them.
+    """
+
+    on_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs: dict = field(default_factory=dict)
+    spot_cutoffs_3d: dict = field(default_factory=dict)
+    inclusion_floors: dict = field(default_factory=dict)
+    gates_to_count: list[str] | None = None
+    gates_to_be_on: list[str] | None = None
+    fields: list[str] | None = None
+    gates_to_draw: list[Gate] = field(default_factory=list)
+    quality: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -240,6 +242,30 @@ class CompareGroups:
     statistic: Statistic = "mean"
     cells: CellRules | None = None
     settings: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SuggestCutoff:
+    """The ON cutoff that best separates two wells of known answer, by Cell Gating's optimizer. Nothing is saved.
+
+    ``value_min`` and ``value_max`` left out span both wells' values. ``control`` and one of ``baseline_h`` and
+    ``baseline_first`` (each well's own first timepoint) normalize the two wells' shares ON before they are compared.
+    """
+
+    channel: str
+    positive_well: str
+    negative_well: str
+    timepoint_h: float | None = None
+    value_min: float | None = None
+    value_max: float | None = None
+    specificity_weight: float = 1.0
+    max_points: int = 20001
+    control: str | None = None
+    control_operator: Literal["ratio", "subtract"] = "ratio"
+    baseline_h: float | None = None
+    baseline_first: bool = False
+    baseline_operator: Literal["ratio", "subtract"] = "ratio"
+    order: Literal["ctrl_first", "t0_first"] = "ctrl_first"
 
 
 @dataclass(frozen=True)
@@ -635,6 +661,14 @@ class PlanConversion:
 
 
 @dataclass(frozen=True)
+class ListConversionSettings:
+    """What can be set of a conversion of *source*, with *settings* in force: no destination is needed for it."""
+
+    source: str
+    settings: ConversionSettings = field(default_factory=ConversionSettings)
+
+
+@dataclass(frozen=True)
 class StartConversion:
     """The plan's own inputs and the ``plan_id`` it answered with.
 
@@ -744,7 +778,7 @@ class RunSettings:
     sample_settings: bool = False
     #: ``nanowell``: every well holds an array of nanowells, whose cells are counted on the phase image.
     plate: Literal["ordinary", "nanowell"] | None = None
-    nanowell_format: Literal["100um", "50um"] | None = None
+    nanowell_format: Literal["100um", "50um", "custom"] | None = None
     #: The channel cells are found in: a nuclear or cell stain, or the phase image where cells are found label-free.
     segmentation_channel: str | None = None
     #: The channels measured. ``None`` is every channel besides the segmentation channel.
@@ -759,12 +793,31 @@ class RunSettings:
     cell_diameter_um: float | None = None
     #: The wells to analyse. ``None`` is all of them.
     wells: list[str] | None = None
-    z_handling: Literal["max", "mean", "best_focus"] | None = None
+    z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = None
     #: The four that place a nanowell plate's tiles where its acquisition record does not.
     tile_grid: str | None = None
     scan_order: str | None = None
     tile_overlap_percent: float | None = None
     pixel_size_um: float | None = None
+    #: How the file names are read, where All-Well reads them wrongly by itself. Not with ``after_job``.
+    filename_schema: str | None = None
+    filename_separator: str | None = None
+    #: ``{name: value}`` for every other setting of the Analyze form, by the names ``list_run_settings`` gives.
+    other: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ListRunSettings:
+    """The settings ``RunSettings.other`` takes, as :class:`ListSettings` lists a plot's: their names by group, or with
+    *group* everything about those of one group. They are read with the rest of the request in force, as in :class:`PlanRun`.
+    """
+
+    path: str | None = None
+    after_job: str | None = None
+    settings: RunSettings = field(default_factory=RunSettings)
+    run_on: str | None = None
+    replace: bool = False
+    group: str | None = None
 
 
 @dataclass(frozen=True)
@@ -860,9 +913,20 @@ class PlanRecipe:
 
 @dataclass(frozen=True)
 class StartRecipe:
-    """Begin every step, as :class:`PlanRecipe` planned them. Without *approved* it answers with the checked plan."""
+    """Begin every step, as :class:`PlanRecipe` planned them, or those before the first one in place. Without *approved* it
+    answers with the checked plan."""
 
     plan_id: str
+    approved: bool = False
+
+
+@dataclass(frozen=True)
+class ContinueRecipe:
+    """The step in place that the recipe *run_id* has stopped before, planned from the files there are. With *approved*, and
+    the *plan_id* of the plan the person was shown, begin it and the steps after it, up to the next one in place."""
+
+    run_id: str
+    plan_id: str | None = None
     approved: bool = False
 
 
@@ -1057,6 +1121,7 @@ METHODS: dict[str, type] = {
     "draw_plot": DrawPlot,
     "list_settings": ListSettings,
     "compare_groups": CompareGroups,
+    "suggest_cutoff": SuggestCutoff,
     "field_image": FieldImage,
     "image_grid": ImageGrid,
     "image_movie": ImageMovie,
@@ -1068,6 +1133,7 @@ METHODS: dict[str, type] = {
     "nanowell_image": NanowellImage,
     "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
+    "list_conversion_settings": ListConversionSettings,
     "plan_conversion": PlanConversion,
     "start_conversion": StartConversion,
     "plan_concatenate": PlanConcatenate,
@@ -1077,6 +1143,7 @@ METHODS: dict[str, type] = {
     "plan_undo_addition": PlanUndoAddition,
     "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
+    "list_run_settings": ListRunSettings,
     "plan_run": PlanRun,
     "start_run": StartRun,
     "job_status": JobStatus,
@@ -1088,6 +1155,7 @@ METHODS: dict[str, type] = {
     "save_recipe": SaveRecipe,
     "plan_recipe": PlanRecipe,
     "start_recipe": StartRecipe,
+    "continue_recipe": ContinueRecipe,
     "plan_watch": PlanWatch,
     "start_watch": StartWatch,
     "list_samples": ListSamples,
@@ -1106,7 +1174,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
+ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "image_grid", "image_movie",
                                     "cell_images", "cell_lists", "save_cell_list",
                                     "draw_nanowells",

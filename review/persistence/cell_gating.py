@@ -57,7 +57,7 @@ def live_block(ctx) -> dict:
         stored_fluor_gates(ctx),
         # ``thresh_frac_on`` carries every non-default Cell Gating row (fluor
         # channels + ``ratio:<name>`` keys); ``build_gating_block`` drops any at
-        # the default, so passing the typed slice reproduces the historical block.
+        # the default that nobody set (``own_cutoffs``).
         dict(cg.thresh_frac_on),
         scatter_gates=cg.scatter_gates or None,
         use_scatter_gates=cg.use_scatter_gates,
@@ -69,6 +69,7 @@ def live_block(ctx) -> dict:
         # diff each value against the right one.
         seg_channel_token=seg_channel_token_of(ctx),
         fov_selection=_sorted_or_none(cg.fov_selection),
+        own_cutoffs=cg.own_cutoffs,
         # Each count cutoff bank (the voxel count's, the 3-D spot count's) is its own keyword and its own sidecar row.
         **count_cutoff_values(cg),
     )
@@ -244,6 +245,7 @@ def restore_gating_block(ctx, block) -> None:
     cg.fluor_gates.clear()
     for bank in CUTOFF_BANKS:
         getattr(cg, bank.values_attr).clear()
+    cg.own_cutoffs.clear()
     cg.scatter_gates = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
@@ -322,7 +324,7 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
-    from review.domain.gating_state import CUTOFF_BANKS
+    from review.domain.gating_state import CUTOFF_BANKS, FRAC_BANK, SET_AT_START_KEY
     # ``cell_area_threshold`` is retired from this block — the QC layer now owns
     # cell-area gating and migrates any legacy value (see QCParams.from_pipeline_info).
     applied = False
@@ -347,6 +349,8 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
                 except (ValueError, TypeError):
                     continue
                 getattr(cg, bank.values_attr)[str(ch)] = fval
+                if bank is FRAC_BANK and ch in (block.get(SET_AT_START_KEY) or ()):
+                    cg.own_cutoffs.add(str(ch))
                 applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already

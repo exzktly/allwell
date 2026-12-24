@@ -220,7 +220,10 @@ def writing_in(folder: Path, *, waiting: bool = True) -> str | None:
 def _forget_old() -> None:
     known = every()
     live = {job_id for job_id in known if state(job_id) in LIVE}
-    followed = set().union(*map(ancestors, live))       # one that waits still has to read how these ended
+    from agent import recipe_runs
+
+    # One that waits still has to read how these ended, and so has a recipe that waits for the person.
+    followed = set().union(*map(ancestors, live)) | recipe_runs.kept_jobs()
     ended = [job_id for job_id in known if job_id not in live | followed]
     for job_id in ended[KEEP:]:
         with swallow("forgetting an old job"):       # another worker may be at it too

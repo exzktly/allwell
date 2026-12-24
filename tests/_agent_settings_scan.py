@@ -44,11 +44,10 @@ def pattern_of(node: ast.expr | None) -> str:
     return "*"
 
 
-def specs_made(tree: ast.Module) -> dict[str, bool]:
-    """``{id pattern: whether it holds a value}`` for each spec *tree* makes."""
+def _makers(tree: ast.Module) -> tuple[dict[str, tuple[str, int, bool]], set[ast.Call]]:
+    """``({function: (the parameter that is the id, its position, whether the spec holds a value)}, the calls inside)``."""
     makers: dict[str, tuple[str, int, bool]] = {}
     inside: set[ast.Call] = set()
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
         params = [a.arg for a in (*fn.args.args, *fn.args.kwonlyargs)]
         for call in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and called(n) == "ControlSpec"):
@@ -56,8 +55,24 @@ def specs_made(tree: ast.Module) -> dict[str, bool]:
             if isinstance(spec_id, ast.Name) and spec_id.id in params:
                 makers[fn.name] = (spec_id.id, params.index(spec_id.id), _valued(call))
                 inside.add(call)
+    return makers, inside
+
+
+def _imported_makers(tree: ast.Module, modules: dict[str, ast.Module]) -> dict[str, tuple[str, int, bool]]:
+    """The makers *tree* takes from other modules of the app, by the names it calls them."""
+    found = {}
+    for node in (n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module in modules):
+        theirs = _makers(modules[node.module])[0]
+        found |= {a.asname or a.name: theirs[a.name] for a in node.names if a.name in theirs}
+    return found
+
+
+def specs_made(tree: ast.Module, modules: dict[str, ast.Module] | None = None) -> dict[str, bool]:
+    """``{id pattern: whether it holds a value}`` for each spec *tree* makes, with makers from *modules* where it imports one."""
+    makers, inside = _makers(tree)
+    makers = {**_imported_makers(tree, modules or {}), **makers}
     found: dict[str, bool] = {}
-    for call in calls:
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
         if called(call) == "ControlSpec" and call not in inside:
             found[pattern_of(_argument(call, "id", 0))] = _valued(call)
         elif called(call) in makers:
@@ -74,9 +89,9 @@ def _valued(call: ast.Call) -> bool:
 def every_valued_spec() -> dict[str, set[str]]:
     """``{module: the id patterns of the controls it makes that hold a value}``, without the machinery of ``ui/controls``."""
     out = {}
-    for path in python_sources():
-        name = module_name(path)
-        if not name.startswith("ui.controls") and (ids := {i for i, valued in specs_made(parse_source(path)).items() if valued}):
+    modules = {module_name(path): parse_source(path) for path in python_sources()}
+    for name, tree in modules.items():
+        if not name.startswith("ui.controls") and (ids := {i for i, valued in specs_made(tree, modules).items() if valued}):
             out[name] = ids
     return out
 

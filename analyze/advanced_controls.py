@@ -256,6 +256,30 @@ DRY_RUN_CLEANUP = row_check(
              "removing anything. Useful for confirming what auto-delete will do "
              "on a shared remote before committing to it."))
 
+#: What a row says of its control where the row, and not the control, carries the tooltip, by the control's id.
+ROW_HELP: dict[str, str] = {
+    TF_THREADS.id: (
+        "TensorFlow threads each worker may use. 0 picks 4 (2 on a Mac using Metal), capped at the cores "
+        "available."),
+    WORKERS.id: (
+        "How many worker processes run at once, each on one well. 0 divides the available cores by the "
+        "threads per worker."),
+    BATCH_SIZE.id: (
+        "Process this many wells at a time on the remote; Upload ahead says how much of the next batch is "
+        "sent while one runs. 0 sends one well per worker, worked out from the Workers field or the CPUs and "
+        "GPUs in the scheduler command; the run log says what it chose."),
+    UPLOAD_AHEAD.id: (
+        "What of the next batch is uploaded while one runs on the node.\n"
+        "• Whole next batch while one runs (the default): the node never waits for an upload after the first "
+        "batch; the remote holds about two batches of input (2N wells).\n"
+        "• One well as each finishes: one well of the next batch is uploaded in place of each finished well "
+        "removed from the remote, so the remote holds about one batch (N); the node may wait for the rest "
+        "when a batch ends. A nanowell run keeps a batch's wells until it ends, so its next batch goes up "
+        "then.\n"
+        "• Nothing ahead: each batch is uploaded only after the one before it has finished."),
+    STARDIST_TILE_PX.id: TILE_HELP,
+}
+
 SPECS: tuple[ControlSpec, ...] = (
     CSV_PREFIX, RUN_CHECK, PHASE_REFERENCE, TOPHAT_SOURCE_DTYPE, TF_THREADS, WORKERS, STARDIST_TILE_PX, CPU_ONLY,
     ALLOW_LOW_DISK, SCRATCH_BROWSE, EXISTING_OUTPUT, ONLY_WELLS, SKIP_WELLS, FORCE_WELLS, AUTO_THRESHOLD,

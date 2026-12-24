@@ -1836,6 +1836,7 @@ allwell/
 │   ├── app_jobs.py             ← a job as the app's queue writes it, and a recipe's step as an agent's request
 │   ├── steps.py                ← several steps planned as one and started as one, for a recipe and a watch
 │   ├── recipes.py              ← recipes listed, read, saved and run
+│   ├── recipe_runs.py          ← a recipe with a step in place: it stops there, and goes on once that step is approved
 │   ├── watches.py              ← a folder watched, and what was approved started once it settles
 │   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
@@ -1852,6 +1853,8 @@ allwell/
 │   │                              responsibility callers can see (§6.1)
 │   ├── tab.py                  ← the pane itself — AnalyzeTab, assembled from the mixins below
 │   ├── form.py                 ← form builders + _collect_run_options
+│   ├── agent_form.py           ← the form without its window, for an AI agent's run: its controls as settings,
+│   │                              and its own checks (§6c)
 │   ├── agent_run.py            ← an AI agent's run: what it would do, starting it, the job that does it (§6c)
 │   ├── agent_run_settings.py   ← ... the form's options for it, where each came from, and what is asked
 │   ├── agent_inspect.py        ← a folder of raw images told to an AI agent, and what `agent_run` reads of one (§6c)
@@ -1958,7 +1961,8 @@ allwell/
 │   │                              raw_dataset (an in-only dataset, for Concatenate and Subset),
 │   │                              pending_inputs (an input a queued job has still to write),
 │   │                              watched_source (which file a converter handed a watched
-│   │                              folder reads), agent_conversion and agent_change (what
+│   │                              folder reads), agent_settings (a conversion's settings as an AI agent
+│   │                              sees them), agent_conversion and agent_change (what
 │   │                              every conversion, and every other work on datasets, that
 │   │                              an AI agent asks for has in common), agent_in_place (the same
 │   │                              for its three ways of changing raw archives)
@@ -2668,6 +2672,7 @@ review/
 │   │                 export_report.py ← ``agent.export_report``: saved plots to one PDF
 │   │                 save_groups.py ← ``agent.save_groups``: groups and sample variables into the open dataset
 │   │                 save_cell_rules.py ← ``agent.save_cell_rules``: gates, cutoffs and quality filters into the open dataset
+│   │                 suggest_cutoff.py ← ``agent.suggest_cutoff``: Cell Gating's optimizer, saving nothing
 │   │                 _cell_rules.py ← the same rules for one request; _drawn_gates.py: a gate's own edits;
 │   │                    _quality_page.py: the quality filters as settings
 │   │                 _stats_page.py, _other_tests.py ← what the Statistics page has beside its pairwise tests
@@ -2784,7 +2789,7 @@ review/
 │   │   │              tabs after it are one sub-package each, enumerated from
 │   │   │              the registry — the same shape as image_browser)
 │   │   ├── cell_gating/  controller.py, tab_view.py, renderer.py, fov_view.py,
-│   │   │                 optimizer_view.py, opt_curve_view.py, gating_compute.py,
+│   │   │                 optimizer_view.py, optimize_compute.py, opt_curve_view.py, gating_compute.py,
 │   │   │                 threshold_table_view.py
 │   │   │                      ← split by layer: the tab builder wires controls
 │   │   │                        to the controller, which owns the two QThread
@@ -2975,7 +2980,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_cell_rules.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `save_groups.py`, `save_cell_rules.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5216,8 +5221,11 @@ written on the page's state with the page not told of it, and that state is put 
 - **The cutoff is the dataset's or there is none.** A saved ON cutoff, or scatter gates that say which cells are ON, select
   the cells of a mean or median as on the page. A channel at the app's starting cutoff has none of its own and is cut nowhere:
   the mean is then the page's *Mean (all cells)*, the median has no counterpart there, and `fraction_on` is refused. The value
-  decides, not whether the channel has a row in `thresh_frac_on`, because building Cell Gating writes the starting value there
-  for every channel. `statistics_page_setting` names the page's Statistic that gives the same numbers.
+  decides, or that the cutoff was set (`own_cutoffs`, §5.7), and not whether the channel has a row in `thresh_frac_on`, because
+  building Cell Gating writes the starting value there for every channel.
+- **A ratio is tested as the page tests it.** `stats.controller.threshold_for_val_col` keeps the cells whose ratio is above a fixed 50,
+  which is neither channel's cutoff nor the one Cell Gating holds for the ratio. The agent takes the number through that call, its answer
+  says what it is and that a cutoff saved for the ratio is not used, and a cutoff given for a ratio is refused. `statistics_page_setting` names the page's Statistic that gives the same numbers.
 - **Each sample says where it came from.** `ReplicateStat.well` and `.fov` name the replicate. A well or field that gave no
   value is listed with the reason: nothing measured then, no value in the channel, everything left out by gates and filters,
   or no cell ON. A well whose field labels cannot be trusted is one replicate with no field name, and a note says why.
@@ -5279,8 +5287,11 @@ outside `held_view`. Three things tell a request's rule from the dataset's:
 
 - `state.feature_slice("agent").asked` (`Asked`) holds what was changed, beside what the dataset has. Each change is answered under
   `for_this_request` with `in_words`: what was applied, that it is for this request alone, and what the dataset has saved.
-- A cutoff given with a request is in force whatever its number. `_cutoffs.own_cutoff` reads the app's starting 50 as none except
-  for a channel in `Asked.cut`.
+- A cutoff given with a request is in force whatever its number. `_cutoffs.own_cutoff` reads the app's starting 50 as none unless the
+  channel is in `CellGatingState.own_cutoffs`, where a request's goes for its length.
+- `gates_to_draw` are gates of the request itself (`agent.protocol.Gate`, made by `_drawn_gates.made` as a saved one is). Each has to be
+  named by `gates_to_count` or `gates_to_be_on`, and is answered with its corners. A name that a saved gate has is refused. A layer that
+  uses every gate of the dataset goes on using those alone.
 - A rule that would change nothing in the answer is refused: a cutoff of a channel the request is not of, one of the wrong kind for the
   value drawn or tested, a floor while drawn gates say what counts, a cutoff while they say what is ON, a cutoff given in `cells`
   and in `settings`, a quality filter with nothing to judge.
@@ -5405,6 +5416,8 @@ pages' controls read it again. Nothing is saved: a cutoff given here is that fig
 | Somebody… | An agent has it | What fails until then |
 |---|---|---|
 | adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
+| adds a control to the Analyze form | at once: `plan_run` takes it in `settings.other` | `test_agent_run_every_setting.py`, until it has a value to be compared with the form under |
+| adds a control to a converter's page | when it is a field of `ConversionSettings` | `test_agent_dataset_tools.py` |
 | adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it |
 | builds an input on a plot's page by hand, with no spec | when it is made a spec, or described in `_settings_extra.py` | the same file, until it is one of them or its reason is in `WITHOUT_A_SPEC` |
 | adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
@@ -5459,9 +5472,14 @@ the Scatter Plot (`_drawn_gates.py`). The rules are put on the app's state, and 
 both are read again by the app's readers and applied to the rows. `before` and `after` are the two blocks as the files hold them
 (`SavedCellRules`), with the dataset they belong to: `restore` of another dataset's is refused, since gates and cutoffs are each
 dataset's own. A gate is a box on two measured values with its edges inside, and it holds in every well. A gate that is renamed keeps
-its use, and a layer whose last gate is removed is switched off and said to be. Two things the file cannot hold are refused:
-gates when no layer uses one, which the app leaves out of the block, and an ON cutoff that is the app's starting value, which reads
-as none. `tests/test_agent_save_cell_rules.py` opens the dataset again after each change and counts from the CSVs.
+its use, and a layer whose last gate is removed is switched off and said to be. A gate that no layer uses is saved all the same, and so is an ON
+cutoff at the app's starting value. `describe` and the figures name the gates that are drawn and not used (`gates_not_used`). `tests/test_agent_save_cell_rules.py` opens the dataset again after each change and counts from the CSVs.
+
+**`agent.suggest_cutoff`** (`suggest_cutoff.py`) saves nothing. It runs the optimizer of Cell Gating (`optimize_compute.scan`) on the two
+wells the request names as positive and negative control, with every setting of the window as an argument, and answers with the cutoff the
+window would apply, each well's cells above it, the separation and the window's own line. The wells have no default. A fold change to a
+control without cells, which the window drops, is refused, and so is an operator or order with nothing to work on.
+`tests/test_agent_suggest_cutoff_app.py` presses *Optimize* with the same settings.
 
 **`agent.save_plot`** files a kept figure under the agent's title. First its record is replayed on the dataset as it is,
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
@@ -8117,7 +8135,8 @@ recorded so their output is reused, and keying on an output column would undo
 that for every plate analysed before it, so the shortfall is made visible here
 instead. The optimizer — fourteen controls answering an
 occasional question — is not on the tab at all: `optimizer_view` builds it into
-its own **non-modal** window (non-modal because its answer is judged against the
+its own **non-modal** window over `optimize_compute.py`, which reads the wells, fits the range, refuses and scans without a widget, on the
+window's worker thread and for an agent's `suggest_cutoff` alike (non-modal because its answer is judged against the
 CDFs behind it), hidden, at tab-build time, so every optimizer widget handle
 registers at the same moment as the rest and the refreshers that repopulate
 those combos on a data change need no build-state guard.
@@ -8586,7 +8605,7 @@ Every "save state into the dataset folder" path lives under
 
 | File on disk | Module | What it holds |
 |--------------|--------|---------------|
-| `pipeline_info.json::cell_gating` | `cell_gating.py` | Cell-area + per-channel `fluor_gates` + `thresh_frac_on` + `thresh_count_on`, plus the scatter-gate inclusion state (`use_scatter_gates` + `scatter_gates`, each gate carrying its `x_col`/`y_col`) written only when that mode is on, and `fov_selection` — the sorted FOV labels every calculation is restricted to (`CellGatingState.fov_selection`, the `FOV_Pass` layer), written only while a selection is set; no key means every field. Only values that differ from their default are written, and the ThreshFracOn default is per-channel: `domain/gating_state.default_thresh_frac_on` returns 50.0 for a readout channel and 0.0 for the dataset's nuclear/segmentation channel (`pipeline_info.json::nuclear_token`, held on `ChannelState.seg_channel_token` and reached through `channel_state_controller.seg_channel_token_of`). That channel is what nuclei are *found* with, so an ON/OFF brightness cut on it has no meaning and the readout default only hid nuclei from the Image Table's "≥ ON threshold" view; the pipeline's own auto-threshold pass writes it `0` for the same reason. The block builder has to know which channel it is, or a nuclear cutoff the user deliberately raised to 50 would diff as "at default" and be dropped. `thresh_count_on` is the same shape for the *count* metrics — a separate row because a spot tally and a brightness are different scales — and needs no such channel knowledge: `default_thresh_count_on` answers -1.0 for every channel. A sidecar written without the key is not migrated; the accessor's default applies, which is the value that lets a count plot draw at all. Three call sites build this block — `persistence/cell_gating.py`, the saved-plot capture (`features/saved_plots/collect.py`) and the auto-threshold pass (`data/auto_threshold.py`) — and the latter two reconstruct it from named keys rather than editing in place, so a key neither reads is deleted on write. **Two keys say which Z setting its values belong to** (names and rules in `pipeline/zstack_record.py`): `thresh_frac_on_auto` (`{channel: {"value", "z_setting"}}`) records each value the auto-threshold pass wrote itself and the whole Z setting it was estimated on, and `z_setting_at_save` is the Z setting (`z_setting`: handling, plane under *One plane*, range, stride) the sidecar's `z` block named when the user last saved the block, or the earlier setting a run stamped when it changed the setting over gates and thresholds the user had set and no stamp. `domain/gating_state.save_gating_to_pipeline_info` is Review's one writer of both: it keeps a channel's record only while the saved value still equals it (a value the user changed is theirs, and the pass may not replace it), stamps the current setting when the sidecar holds a `z` block and the block holds something the user set (`has_user_gating`), and keeps a stamp a run left when it holds none. `_apply_thresholds_to_pipeline_info` writes a channel that is absent, or one whose value equals its record and whose recorded setting differs from the run's (`z_setting` of the four Z options on the pass's args, which a remote run's local pass rebuilds from its argv); a value with no record is the user's, so a sidecar written before the record existed keeps every threshold. A remote run's fetch applies the same rule (`merge_threshold_estimates`, via `merge_fetched_cell_gating`, §6.2m) to the host's estimates over the local block, and writes the stamp and `z_previous` by `previous_setting_and_stamp`, the decision `merge_z_block` makes. Home reads the stamp against the `z` block (`home.collect.z_rescale_notice`, one rung of `next_step` after the record's shortfalls; its button opens Cell Gating, where the QC controls are) and says the gates were set on another setting; for a focus cut Review dropped it reads `QcState.focus_cut_reset_from`, set by the loader for that session only, and offers **Open QC**. |
+| `pipeline_info.json::cell_gating` | `cell_gating.py` | Cell-area + per-channel `fluor_gates` + `thresh_frac_on` + `thresh_count_on`, plus the drawn gates (`scatter_gates`, each carrying its `x_col`/`y_col`, with each layer's choice of them), written whenever there are any, from the moment one is drawn, moved, renamed or cleared on the Scatter Plot (`scatter/gating._notify_gates_changed`). Whether a layer *uses* them is `use_scatter_gates` and `use_scatter_thresh`, each written only while on, and a reader asks the flags: gates in a file with neither flag decide nothing. They do count as something the user set (`has_user_gating`), so a run that changes the Z setting names them among what to check. Then `fov_selection` — the sorted FOV labels every calculation is restricted to (`CellGatingState.fov_selection`, the `FOV_Pass` layer), written only while a selection is set; no key means every field. Only values that differ from their default are written, but for a ThreshFracOn cutoff that a person set to the very number its channel starts at. `CellGatingState.own_cutoffs` names the channels whose cutoff was set: typed or confirmed with Enter in its box (`_note_cutoffs_set`), set by a quick-edit, by Auto-threshold or by the optimizer, or given by an agent. Such a cutoff is written like any other, where an older All-Well reads the same number, and its channel is named in `thresh_frac_on_set` (`gating_state.SET_AT_START_KEY`). The row alone does not say who set it: a run writes the nuclear channel's `0` too, and that reads as no cutoff. The page writes each channel's starting value into the slice as it is built, and that sets nothing. `tests/test_gates_and_cutoffs_are_kept_app.py` closes the window and opens another. The ThreshFracOn default is per-channel: `domain/gating_state.default_thresh_frac_on` returns 50.0 for a readout channel and 0.0 for the dataset's nuclear/segmentation channel (`pipeline_info.json::nuclear_token`, held on `ChannelState.seg_channel_token` and reached through `channel_state_controller.seg_channel_token_of`). That channel is what nuclei are *found* with, so an ON/OFF brightness cut on it has no meaning and the readout default only hid nuclei from the Image Table's "≥ ON threshold" view; the pipeline's own auto-threshold pass writes it `0` for the same reason. The block builder has to know which channel it is, or a nuclear cutoff the user deliberately raised to 50 would diff as "at default" and be dropped. `thresh_count_on` is the same shape for the *count* metrics — a separate row because a spot tally and a brightness are different scales — and needs no such channel knowledge: `default_thresh_count_on` answers -1.0 for every channel. A sidecar written without the key is not migrated; the accessor's default applies, which is the value that lets a count plot draw at all. Three call sites build this block — `persistence/cell_gating.py`, the saved-plot capture (`features/saved_plots/collect.py`) and the auto-threshold pass (`data/auto_threshold.py`) — and the latter two reconstruct it from named keys rather than editing in place, so a key neither reads is deleted on write. **Two keys say which Z setting its values belong to** (names and rules in `pipeline/zstack_record.py`): `thresh_frac_on_auto` (`{channel: {"value", "z_setting"}}`) records each value the auto-threshold pass wrote itself and the whole Z setting it was estimated on, and `z_setting_at_save` is the Z setting (`z_setting`: handling, plane under *One plane*, range, stride) the sidecar's `z` block named when the user last saved the block, or the earlier setting a run stamped when it changed the setting over gates and thresholds the user had set and no stamp. `domain/gating_state.save_gating_to_pipeline_info` is Review's one writer of both: it keeps a channel's record only while the saved value still equals it (a value the user changed is theirs, and the pass may not replace it), stamps the current setting when the sidecar holds a `z` block and the block holds something the user set (`has_user_gating`), and keeps a stamp a run left when it holds none. `_apply_thresholds_to_pipeline_info` writes a channel that is absent, or one whose value equals its record and whose recorded setting differs from the run's (`z_setting` of the four Z options on the pass's args, which a remote run's local pass rebuilds from its argv); a value with no record is the user's, so a sidecar written before the record existed keeps every threshold. A remote run's fetch applies the same rule (`merge_threshold_estimates`, via `merge_fetched_cell_gating`, §6.2m) to the host's estimates over the local block, and writes the stamp and `z_previous` by `previous_setting_and_stamp`, the decision `merge_z_block` makes. Home reads the stamp against the `z` block (`home.collect.z_rescale_notice`, one rung of `next_step` after the record's shortfalls; its button opens Cell Gating, where the QC controls are) and says the gates were set on another setting; for a focus cut Review dropped it reads `QcState.focus_cut_reset_from`, set by the loader for that session only, and offers **Open QC**. |
 | `pipeline_info.json::smfish_thresholds` | `smfish.py` | Per-channel smFISH spot-detection threshold (`{channel: float}`). Saved only on a successful Apply Global Threshold so the value the spinbox shows matches the spot counts baked into the per-well CSVs; it is also the threshold at which the Tracking feature counts an edited cell's spots (`data/smfish_frames.saved_thresholds` is the one reader). Restored on dataset open and on channel-combo switch. |
 | `pipeline_info.json::sample_definitions` | `sample_definitions.py` (top level) | Saved selections + replicate sets / groups + well labels + notes. **Auto-saves** on edit via the registry (`autosave_to_pipeline_info`, a silent variant — no dialogs/toast, no-op without a data dir) in addition to the explicit Save button; well-label cells and the Notes box commit on `editingFinished` / focus-out (not per keystroke), discrete rep-set/group edits via `rebuild_all`. **The block written back carries the labels of wells this load cannot see.** `load_from_pipeline_info` hydrates a label only for a token in `dataset.well_paths`, which is right — a label for a well that is not here has nothing to attach to — but rebuilding the block from that pruned map alone meant opening one plate's `out/` folder, or any other load that sees a subset of the wells, and touching a single label erased every other well's label from the only place it existed. `_labels_to_write(ds, keep_absent=True)` merges the on-disk map back in: a token this dataset **holds** takes the live value including its absence, so clearing a label still deletes it, and a token it does not hold keeps whatever the file says. The file is the stash here — unlike `view_state`'s `absent_wells`, there is no session state to leak across a dataset swap. One caller passes `keep_absent=False`, through `autosave_forgetting_absent_labels`: the "Sample definitions" reset scope, which is the user asking for every label to go and would otherwise read them all back out of the file it is about to overwrite. |
 | `persistence.json::crop_region` | `crop_region.py` | The crop rectangle drawn on the Segmentation tab (`DatasetState.crop_region`, source-mask pixel tuple) **and the frames it is scoped to** (`DatasetState.crop_scope_*`, `null` per field meaning every value). Written as `{"region": [...], "scope": {...}}`; a bare four-element list is the older shape and reads as an unscoped crop. The scope is persisted because it is part of what a saved crop *means* — reloading the region without it would widen a two-well crop to the whole plate and move every number downstream, where the drag-delete's scope is deliberately transient by the opposite argument (it arms a gesture, not a stored verdict). A malformed scope resolves to un-armed rather than to a guess: an unreadable scope must widen to the documented default, never narrow to a set nobody chose. Feeds the `Crop_Pass` inclusion layer; an absent / cleared crop removes the section. |
@@ -21580,7 +21599,9 @@ returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracki
 `_apply_tracking_settings`, `_local_tracking_python`, `open_local_tracking_setup`, `_recheck_local_tracking`,
 `_refuse_local_tracking`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
 `--track` flag. A queued or resumed job that asks to track on this computer is refused there by `_refuse_local_tracking`
-with a sentence that names no card the build lacks (`tracking_hook.NOT_IN_BUILD`). What the
+with a sentence that names no card the build lacks (`tracking_hook.NOT_IN_BUILD`). An agent's run, which has no form, reaches the section's controls and this computer's
+tracking state through the same file (`tracking_controls_module`, `local_tracking_module`), which answer `None` in a build
+without the feature. What the
 real section does is under *This computer's state on the Analyze form* and the paragraphs after it.
 
 A fixed sentence says already-analysed wells are not tracked; a
@@ -28079,7 +28100,7 @@ four asks for approval: a change of groups or of the page's settings can be put 
   such an app at the start and says it is older and what to install. An app that knows more is used.
   `PROTOCOL_VERSION` is raised only when something both know changes its meaning or shape.
 - **The queue, recipes and watches** are one part of `build_tools` (`_add_the_queue_recipes_and_watches`): `list_jobs`,
-  `move_job`, `list_recipes`, `read_recipe`, `save_recipe`, `plan_recipe`, `start_recipe`, `plan_watch` and `start_watch`. Every
+  `move_job`, `list_recipes`, `read_recipe`, `save_recipe`, `plan_recipe`, `start_recipe`, `continue_recipe`, `plan_watch` and `start_watch`. Every
   folder in a plan's answer is held against the allowed ones, those a stored recipe names too. The form of `start_recipe` states
   each step as the form of that step alone would; the form of `start_watch` states the folder, the steps and their settings,
   where it writes and runs, that nobody will be asked then, and what has to stay on. A plan is made again until what the
@@ -28266,12 +28287,49 @@ approved job as the app's queue would, so `save_recipe` is the app's own `recipe
 
 To run one, `app_jobs.request_of` turns each step into the request an agent would have made for it, and `steps.plan` gives
 each to that request's planner, a later one on the promise of an earlier. So whatever refuses the request refuses the step.
-What no request can say is refused by name: a step in place, a run that replaces or adds to results, Validate with or
+What no request can say is refused by name: loose images grouped in place, a run that replaces or adds to results, Validate with or
 without its repairs, a watch inside a recipe, a conversion of what another step makes, a setting an agent cannot give. An
 option of the Analyze form that an agent's own plan would settle otherwise is refused with both values
 (`refuse_other_options`). A recipe that leaves a question open gets no plan id, since it cannot be given an answer. All steps
 are planned before the person is asked, once, and the jobs' ids are fixed in the plan, so starting it twice meets the first.
 When a step cannot begin, those before it are stopped.
+
+### A recipe that stops for the person (`agent/recipe_runs.py`)
+
+A recipe can hold Subset and Concatenate in place, and approving the recipe does not approve them: what such a step deletes or
+adds is not known before the steps ahead of it are done. `start_recipe` starts the steps before the first one in place and
+answers with a `run_id`. No process waits for the person. `recipe_runs/<run_id>.json` in the state folder holds the approved
+record, whose jobs' ids are fixed, and whether the run was given up. How far the run is, is worked out from its jobs each time
+(`_where`), so a restart changes nothing: `running`, `needs_approval`, `done`, `failed` (a step did not end whole, or a start was
+cut short between two steps) or `stopped` (given up). The jobs of a run on record are not forgotten (`jobs._forget_old`), and a run
+that is not over is kept however long the person takes.
+
+- **Planned before it can be known.** `plan_recipe` looks at the step from afar (`agent_change.look_ahead`,
+  `InPlace.answer_ahead`): the tool's own planner reads the stand-in of what the step before promises, the answer says in words
+  what is to be kept or added and gives no number of images, and what the dataset will hold after it (`InPlace.leaves`) is what the
+  later steps are planned on. Only a step of a recipe that is being planned may do so (`links.only_planned`); the same request by
+  itself takes no `after_jobs`. An addition to a dataset with results promises nothing, so no step can follow it in a recipe.
+- **`continue_recipe` is the one way past the stop.** When every step before it has ended whole, `go_on` plans the step in place as
+  the same request by itself is planned, from the files and with every check (`plan_the_edit`), and plans the steps after it, up to
+  the next one in place, on what it will leave. Those have to have the ids they were approved with, or `steps.as_approved` says
+  what is otherwise and nothing starts: the edit cannot be undone, so it is not begun for a recipe that cannot go on. A conversion
+  names its timepoints only when it has read the images, so the approved plans count them; what the edit leaves is then marked
+  `links.NAMED_SINCE` (`agent_change._leaves`), and the later steps are held to the number and not to the names. The person
+  sees the step's own form (`server.step_question`, which is `in_place_lines` with what goes on after a yes). The approval names the
+  plan its form was made of, which the server remembers and no argument can give; if the files are others by then it is refused.
+- **Nothing starts twice.** One call at a time looks at a run and starts its steps (a lock file for each run), a step starts only when
+  the run waits before it, and a job's fixed id starts at most one job ever. If a later step cannot be started, those begun after the
+  edit are stopped, and the edit itself goes on.
+- **A no, or no answer, stores nothing.** The run goes on waiting, and is asked about again only by another call. `stop_job` with the
+  `run_id` gives it up; while a step is at work that is refused, and stopping the step's job ends the run.
+- **Told in the same places as a job.** `job_status` takes the `run_id`, and the status of a step's job says how its recipe stands
+  (`note_of`); `list_jobs` has the runs that wait for the person after the jobs.
+- **A step that reads a dataset changed in place follows the change**, whichever job its stored link names
+  (`steps._after_the_edits`). An edit approved by itself names no job, so `save_recipe` links it by its dataset
+  (`recipes._link_the_edits`).
+
+A watch refuses every step in place, since nobody is there when it works (`app_jobs.refuse_in_place`). The app's own Job Queue is not
+like this: it runs a recipe's step in place when its turn comes, as part of what the person queued.
 
 ### A watch (`agent/watches.py`)
 
@@ -28298,7 +28356,12 @@ three that read packed files.
 
 - **What a source is** comes from the file names in it. A folder that holds two formats, one TIFF file that may be a whole
   scan or one image, and several ND2 or OME-TIFF files are questions (`format`, `source`). A setting the format has no
-  use for is refused by name, so that it is not taken to be in force.
+  use for is refused by name, so that it is not taken to be in force, and so is one these files have no use for
+  (`Conversion.no_use`: a Z choice for one plane, a grid where the files name the wells).
+- **Every setting is a field of the request.** `datasets/core/agent_settings.py` says what each one is, with the label, help and
+  choices of the page's own control specs (`Conversion.page`), and words for the pickers the pages build by hand.
+  `list_conversion_settings` lists them for a source, with the timepoints and wells the files hold as choices; it needs no destination. A plan has
+  `settings_in_force`, as a run's has. `tests/test_agent_dataset_tools.py` fails for a control of a page that is no field.
 - **Asked, not guessed.** Where a page starts from a value a person can see and correct, the plan answers with
   `needs_an_answer`: the settings that would answer it, and a question. It does so for wells the files do not name and
   for how a grid was walked, for a Z stack nobody chose for, for one CZI file with others beside it, and for CZI files
@@ -28391,9 +28454,9 @@ protects the only copy of the images. They keep the plan, id and `start_dataset_
 - **One approval for one change.** The form (`server.in_place_lines`) begins with `asks`, the sentence that says what is
   at stake, then `told`, every name under `deletes` and `named` (the wells that stay, are added to or are put back),
   `explains`, the notes, and `last`. Only `explains` and the notes can be left out of a form that would be too long: a cut of
-  300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs`,
-  promises nothing (`makes` is empty), so nothing can be planned to follow it, and recipes and watches refuse such a step
-  (`app_jobs.refuse_in_place`).
+  300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs` and
+  promises nothing (`makes` is empty), so nothing can be planned to follow it. A watch refuses such a step, and a recipe stops
+  before it and asks (`agent/recipe_runs.py`).
 - **It never waits in the queue.** `before_starting` refuses while any other job of an agent on this computer has not ended, or
   one elsewhere touches the dataset (`turns.would_wait_for`). It is asked before the form is shown, at the start, and in the
   job. The job works the plan out again from every file as its last act before the first byte is written.
@@ -28459,6 +28522,24 @@ and not guessed, an id that is a digest, everything worked out again at the star
   dataset. The answer lists every setting in force under `said`, `read_from_the_dataset` or `app_defaults` (and a sample's under
   `from_the_sample`); one that has no
   effect with the chosen method is left out, and one the person gave that would have none is refused.
+- **Every other setting of the form (`agent_form.py`).** `settings.other` is a mapping of the form's own control names to
+  values, checked and applied by `agent/settings.py` (§8's specs; *Every setting, for an agent*). `WindowlessForm` is put
+  together from the form's own section mixins over the form's typed state, so what stops a run is what stops it under the
+  Run button, in the same words. `_specs` reads the controls off the sections, so one that is added there reaches an agent with no edit; what
+  is written by hand is `FIELDS` (the request has a field for it, and the control's name is refused with that field's), `WITHHELD`
+  (the two that ask a run to read the names itself, which a plan has done), `CHANGES_NO_RESULT`, `FOLDERS`, and
+  `unused`, for a control the form leaves out by hiding a section or leaves on screen though no run reads it. `list_run_settings` lists them, first by
+  name and then a group at a time, with the reason under `not_now` for one that cannot be set. `tests/test_agent_run_every_setting.py` sets
+  every one of them on a real `AnalyzeTab` and holds the two specs and the two command lines equal, and fails for a control no value is given for.
+- **A watch and a recipe.** A watch checks `settings.other` before there are images (`before_the_images`), taking the channels, wells and
+  stacks it names at their word, and tells the person each; it takes neither a folder nor a choice about results that are there. A saved
+  conversion holds whatever its form held, so `without_idle` leaves out what the files have no use for, where the same setting asked for
+  directly is refused.
+- **What the plan says of them.** `settings_in_force` has each setting that is not All-Well's default, who chose it (`the
+  request`, `the dataset`, `the app`, or `the sample` under `sample_settings`), and `changes_results`. The approval form has a line for each,
+  and one line for a sample's own together. When the form is too long, the settings that
+  change no result go first, and how many went is said; wells whose results are replaced or added to never go. Folders that settings
+  name are under `folders`, and the server holds them to the ones the person allowed. The scratch folder is refused among the raw images.
 - **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
   answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
   them, with the pixel size; and where to run, when a connection is saved. A nanowell plate finds cells on its phase
@@ -28466,7 +28547,9 @@ and not guessed, an id that is a digest, everything worked out again at the star
 - **Results.** A well is *kept* when both the pipeline's skip rule and `remote_finished_wells.finished_here` call it
   finished under these settings (for a remote run the second, with the host's own arguments). Every other well that has
   output is named as *replaced* and, on this computer, forced, so that what is named is what is done. `replace` forces all.
-  `--incremental`, which changes results no plan named, is never used. A plan with nothing to run is refused.
+  *Force these wells* names wells to replace. *Fill in what's missing* (`--incremental`) keeps the finished wells and names the others that have
+  output as *added to*; it is refused where no well lacks anything, and for a well measured under other settings, whose rows would not be comparable.
+  A plan with nothing to run is refused.
 - **Raw images are never written** (`_keep_off_the_raw_images`). `out` is refused, by device and inode, when it is a
   folder of the input, holds one or lies in one, and so is a results folder holding a link that leads out of it or a second
   name of an input file. A linked folder inside `in` counts as the folder it leads to, and its files are part of the plan;
@@ -28545,8 +28628,9 @@ on datasets, each tool once through the real worker and a real job, with the sou
 `test_agent_in_place.py` what changes raw archives, with the job's process killed at each point.
 `test_agent_turns.py` has whose turn it is, with processes that do nothing else; `test_agent_chains.py` a chain of four jobs from CZI
 files, saved as a recipe, run on other files and then by a watch, all through the real worker and pipeline; and
-`test_agent_recipes.py` what recipes and watches refuse. `test_agent_samples.py` has the sample datasets, on stand-in archives
-from a web server of its own. `test_agent_mcp_server.py` (the tools
+`test_agent_recipes.py` what recipes and watches refuse;
+`test_agent_recipe_runs.py` a recipe that stops before a step in place, with real jobs and every image compared. `test_agent_samples.py` has the sample
+datasets, on stand-in archives from a web server of its own. `test_agent_mcp_server.py` (the tools
 through a client, and the process over real pipes) needs `mcp`, so it skips in the suite's environment. It is
 run from the repository root, in an environment made from `requirements-agent.txt` plus pytest:
 
@@ -31418,11 +31502,11 @@ you're in before you type the command.
   prints the split in a few seconds.
 - **Gated lanes** (`tests/_lanes.py`). Four rosters run outside the fast lane,
   each as a lane of its own, and only when a change can reach them:
-  - **Nanowell end-to-end** (`NANOWELL_E2E_FILES`, ~410 tests; `conftest.py`
+  - **Nanowell end-to-end** (`NANOWELL_E2E_FILES`, ~490 tests; `conftest.py`
     re-exports the roster). Each renders synthetic tiles and runs the real
     lattice and site detection, so a test body is seconds to a minute;
-    together about 2,400 s of work on a 4-CPU container (10 min 22 s wall),
-    with `test_nanowell_run.py` the largest file at about 460 s. Marked
+    together about 1,900 s of work on a 4-CPU container (8 min 21 s wall),
+    with `test_nanowell_run.py` the largest file at about 270 s. Marked
     `nanowell_e2e`; **`scripts/test.sh --nanowell`** runs them, distributed by
     test rather than by file so the largest file does not set the wall time.
     The rendering helpers are part of that cost and are kept cheap on purpose:
@@ -31436,6 +31520,18 @@ you're in before you type the command.
     for byte, and a remembered render against a fresh one, with each caller
     handed its own arrays; then each against a time bound its slow form
     overshoots several times over.
+    A detection takes seconds and many tests need one only to have a located
+    well to check something else on, so seven files import `located_once`
+    (`tests/_located_once.py`): it hands out a deep copy of a worker's earlier
+    `nanowell_run.locate_timepoint` result when the images' bytes, the record,
+    the settings and every argument are the same, and runs the detection
+    whenever a test has patched anything in `pipeline` that a detection could use.
+    A file whose subject is the detection, its threads, its reads or a resumed
+    run does not import it.
+    `tests/test_a_detection_is_remembered_by_its_whole_input.py` holds the key
+    and the list of modules left out of the patch check. `tests/_rare_once.py`
+    does the same for the Rare responders analysis on six Nanowells page files,
+    held by `tests/test_the_rare_analysis_is_remembered_by_its_whole_input.py`.
     The Z-stack work's stacks have a 3-D painter held the same way:
     `tests/_nanowell_stack.paint_cell_3d` adds an ellipsoid (an XY radius in
     pixels, a Z radius in planes, a centre between planes if need be) to every
@@ -31461,11 +31557,10 @@ you're in before you type the command.
     the bar's opening plane (about 20 s on top of the runs it shares). A painted cell adds only 1.0 to the phase stack because a stronger
     one, painted on a blurred plane, has sharp edges that move a tile's best
     focus off the real focus plane.
-  - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~1,030 tests in sixty-three
+  - **Nanowell features** (`NANOWELL_FEATURE_FILES`, ~2,780 tests in 174
     files). Every other nanowell test: the Analyze form's Nanowells section, the
     Nanowells page and its views, the Playground's array search, Review's
-    nanowell data, tile registration. About 530 s of work — a third of what the
-    fast lane spent before the split. Marked `nanowell_feature`;
+    nanowell data, tile registration. About 1,770 s of work. Marked `nanowell_feature`;
     **`scripts/test.sh --nanowell-features`**, by file.
   - **Remote / HPC** (`REMOTE_FILES`, ~800 tests in sixty-eight files): ssh,
     rsync, the remote runner and its batches, Slurm, the bootstrap, the Remotes
@@ -31663,7 +31758,13 @@ you're in before you type the command.
     every change are about a third of the lane's test time, and selection leaves
     about 41% of it out on average after about 40 s of selecting; eight of the
     61 ran whole. An unanswerable question runs everything.
-  - **How a selection reaches pytest**, for this lane and the gated ones alike:
+  - **One BLAS thread per process.** `scripts/test.sh` sets
+    `OPENBLAS_NUM_THREADS=1` unless the caller set it, because numpy otherwise
+    starts one thread per CPU in every xdist worker: three detection files run
+    side by side took 247 s of CPU with it and 409 s without.
+  - **How a selection reaches pytest**, for this lane and the gated ones alike
+    (a gated lane that runs whole hands over its roster the same way, so its
+    workers do not import the rest of `tests/`):
     `scripts/test.sh` writes the selected files to a temporary file and runs
     `pytest -p tests._lane_files --lane-files=<path>` with no test arguments.
     pytest walks `tests/` once, and the plugin's `pytest_ignore_collect` skips
@@ -32304,12 +32405,21 @@ help while `qtbot` still holds the app).
    the container past its memory and the kernel killed their workers. There are
    four slots (flock locks on files under
    `${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}`, kept on file
-   descriptors 5 to 8, which survive the `exec`, so they are freed exactly when
-   the run's pytest ends). A run takes one per xdist worker, the CPU count for
-   `auto`, and two for the every-page tour, which renders three cases at a time
-   in subprocesses; it starts only when its slots are free and
+   descriptors 4 to 9, which survive the `exec`, so they are freed exactly when
+   the run's pytest ends; the memory sampler, which outlives it, closes them). A
+   slot is one xdist worker, and a run starts only when
    `ALLWELL_TEST_GATE_MIN_MB` (4,000) plus 1,500 MB per slot is free, against a
-   measured lane-worker peak of about 2.7 GB. A run started by another run
+   measured lane-worker peak of about 2.7 GB. `scripts/run_estimate.py --size`
+   calls a run heavy (the whole fast lane, or over 5,000 tests, counted from the
+   recorded `.collected` lists), light (up to three test files) or ordinary. Heavy
+   runs hold the `heavy` lock and so go one at a time; each then takes every free
+   slot, at least two and no more than the CPUs or the memory allow, and runs that
+   many workers. A light run takes one slot and one worker; an ordinary one takes a
+   slot per worker, the CPU count by default. A worker count set by hand
+   (`ALLWELL_TEST_WORKERS` or `-n`) wins in all three. The every-page tour takes
+   two slots, since it renders three cases at a time in subprocesses. When every
+   slot is taken and the `heavy` lock is held, a one-slot run takes the `spare`
+   lock instead of waiting out the lane. A run started by another run
    inherits `ALLWELL_TEST_GATE_HELD` and passes through, since waiting for its
    parent's slot would never end; `ALLWELL_TEST_GATE=0` turns the gate off. `tests/test_test_runs_share_a_gate.py` drives it.
 
@@ -32382,6 +32492,31 @@ help while `qtbot` still holds the app).
    real pytest, serial, under xdist and killed with SIGKILL, and the watch over
    records that change under a stand-in clock.
 
+   `scripts/fleet_status.py` puts those verdicts in one table with the rest of
+   what a coordinating session checks on: this checkout and each worktree in
+   `.claude/worktrees/*` (branch, head, the age of its last commit, how many files
+   are uncommitted), each lane's newest run of the last 12 hours with the time it
+   should end at the rate it has kept, the test gate's held slots (probed with a
+   shared lock dropped at once), free disk and memory, and the newest commit on an
+   `origin/wip/` branch, which is the backup loop's last pass. Times are Pacific, or
+   in `ALLWELL_STATUS_TZ`. It changes nothing and exits 0.
+   `tests/test_fleet_status.py` drives it over fixture worktrees and records.
+
+   `scripts/diff_mutants.py` measures whether the tests of a change would notice
+   it breaking. For each statement the branch adds to a Python file outside
+   `tests/` it makes one mutant (an `if` or `while` condition negated, a returned
+   value replaced by `None`, any other simple statement deleted) and runs the
+   fast-lane files that `lane_needed.reach_all` says a change to that statement's
+   definition reaches, through `scripts/test.sh` and so through the gate. It works
+   in temporary worktrees of a snapshot commit made with an index of its own, so
+   nothing in the checkout moves. It first runs the tests unbroken, since tests
+   that already fail would call every mutant killed. `--max` (40) bounds the mutants
+   with an even spread, `--timeout` (120 s, counted from the gate) each one's
+   tests, and `--jobs` (3) how many run at once; what was cut off or left out is
+   printed and never counted as killed. The whole-tree guards, the gated lanes and
+   the full-app files are not run. `tests/test_diff_mutants.py` drives it over a
+   fixture repository.
+
    A run also **says what it will cost before it starts**. The record's head line
    carries `workers=N`, and `scripts/run_estimate.py`, called by
    `scripts/test.sh` before pytest, turns the lane's finished runs into
@@ -32392,8 +32527,11 @@ help while `qtbot` still holds the app).
    is nothing to go on, and never stops a run. On a branch that changes the
    harness together with feature code, `scripts/change_scope.py
    --harness-warning` (exit 4) warns at the start of every run that every lane
-   runs whole, and `scripts/preflight.sh` fails unless
-   `ALLWELL_HARNESS_WITH_FEATURE=1`. Harness means what `lane_needed.py` runs a
+   runs whole, and the same decision as a check, `--harness-gate`, fails both
+   `scripts/preflight.sh` and CI's ruff job, unless
+   `ALLWELL_HARNESS_WITH_FEATURE=1` is set (CI's step sets it when the pull request
+   carries the `harness-with-feature` label, read from the API so that a re-run
+   sees a label added since). Harness means what `lane_needed.py` runs a
    lane whole for; `scripts/`, `tests/`, `.github/`, `.claude/`, documents,
    `version.py` and `pyproject.toml` are not feature code.
    `tests/test_runs_state_their_cost_first.py` holds both.
@@ -32741,7 +32879,7 @@ installs that stack by hand.
 `resume` and `compact`** (its `matcher` in `.claude/settings.json`). It installs
 nothing: it prints the steps a resumed or compacted session must take for each
 open PR it owns — read the queued notifications, re-subscribe, read the check
-runs and the merge state directly, and keep a check-in armed — naming the
+runs and the merge state directly, and arm a check-in while its CI runs — naming the
 current branch. A `SessionStart` hook's standard output is added to the
 session's context, so the steps reach the session every time rather than
 depending on it remembering CLAUDE.md §6. It exists because PR events that fire

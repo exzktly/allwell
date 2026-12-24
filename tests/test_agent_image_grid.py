@@ -333,12 +333,27 @@ def test_outlines_masks_and_cells_above_the_cutoff(ctx, figures):
     on = {**ONE, "channels": [{"channel": "gfp", "show": "threshold"}]}
     figures.clear()
     drawn = ask(ctx, **on, settings=NO_BAR)[1]
-    assert drawn["channels"] == {"GFP (binary)": {"show": "threshold", "outlines": False, "on_above": GATE}} and drawn["windows"] == {}
+    assert drawn["channels"] == {"GFP (binary)": {"show": "threshold", "outlines": False, "on_above": GATE, "of": "gfp_mean_intensity"}} and drawn["windows"] == {}
     np.testing.assert_array_equal(cells(figures[0])[0][..., 0] > 0, np.isin(counted, [1, 2]))
     figures.clear()
     ask(ctx, **{**ONE, "channels": [{"channel": "gfp", "outlines": True}]}, settings=NO_BAR)
     white = (cells(figures[0])[0] == 255).all(axis=-1)
     assert white[10, 25] and white[50, 100] and not white[85, 30:50].any() and not white[60, 100]
+
+
+def test_without_a_saved_cutoff_the_pages_starting_one_cuts_and_is_said_to_be_that(ctx, figures):
+    drawn = ask(ctx, **{**ONE, "channels": [{"channel": "gfp", "show": "threshold"}]})[1]
+    [said] = drawn["channels"].values()
+    assert (said["on_above"], said["of"]) == (50.0, "gfp_mean_intensity")
+    assert said["cutoff_is"] == "All-Well's starting one, because this dataset has none saved for the channel" and "and_in" not in said
+    counted = np.where(labels_of("1") == 4, 0, labels_of("1"))
+    np.testing.assert_array_equal(cells(figures[0])[0][..., 0] > 0, counted > 0)
+    ctx.state.cell_gating.use_scatter_thresh = True
+    assert _image_page.cutoff_of(ctx, "GFP")["and_in"] == "the gates chosen for the ON cutoff"
+    ctx.state.channel.active_metric = "smfish_count"
+    ctx.state.cell_gating.thresh_count_on["gfp"] = 7.0
+    said = _image_page.cutoff_of(ctx, "GFP")
+    assert (said["on_above"], said["of"]) == (7.0, "gfp_smfish_count") and "cutoff_is" not in said
 
 
 # ── what is missing ──────────────────────────────────────────────────────────
@@ -478,7 +493,6 @@ def test_the_settings_are_listed_from_the_pages_own_controls(ctx):
     ({"timepoints_h": [30]}, "30"),
     ({"timepoints_h": [24, 24]}, "is named twice."),
     ({"fovs": ["7"]}, "7"),
-    ({"channels": [{"channel": "gfp", "show": "threshold"}]}, "no ON cutoff for GFP"),
     ({"channels": [{**MASK, "outlines": True}]}, "the cells are filled shapes"),
     ({"channels": [{**MASK, "window_low": 3}]}, "it takes no window, colors or log"),
     ({"channels": [{**MASK, "log": True}]}, "it takes no window, colors or log"),

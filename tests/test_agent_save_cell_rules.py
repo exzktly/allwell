@@ -136,13 +136,41 @@ def test_a_cutoff_is_taken_away_with_null(opened, plate):
     assert got["in_words"] == ["No ON cutoff was applied for gfp."]
 
 
-def test_the_starting_cutoff_cannot_be_saved(opened, plate):
-    """The file has no way to say it: the app leaves it out, and reads none."""
+@pytest.mark.parametrize(("channel", "start"), [("gfp", 50.0), ("dapi", 0.0)])
+def test_a_cutoff_at_the_starting_value_is_the_datasets_once_it_is_saved(opened, plate, channel, start):
+    """The number a channel starts at counts as none until somebody sets it; the file is what remembers that somebody did."""
+    from review.features.agent._cutoffs import own_cutoff
+
     ctx = opened(plate)
-    assert refusal(ctx, plate, cells={"on_cutoffs": {"gfp": 50}}).startswith("50 is the ON cutoff All-Well starts gfp at")
-    assert refusal(ctx, plate, cells={"on_cutoffs": {"dapi": 0}}).startswith("0 is the ON cutoff All-Well starts dapi at")
-    save(ctx, cells={"on_cutoffs": {"dapi": 50}})
-    assert info(plate)["cell_gating"]["thresh_frac_on"] == {"dapi": 50}
+    ctx.state.cell_gating.thresh_frac_on[channel] = start       # as the page writes it when it is built
+    assert own_cutoff(ctx, channel) is None
+    got = save(ctx, cells={"on_cutoffs": {channel: start}})
+    assert info(plate)["cell_gating"]["thresh_frac_on"] == {channel: start} == got["after"]["gating"]["thresh_frac_on"]
+    assert f"A cell is ON when its {channel} is > {start:g}." in got["in_words"][0]
+    again = opened(plate)
+    assert own_cutoff(again, channel) == start == own_cutoff(ctx, channel)
+    # Another edit of the file keeps it, and null takes it off again.
+    save(again, cells={"on_cutoffs": {"mcherry": 33}})
+    assert info(plate)["cell_gating"]["thresh_frac_on"] == {channel: start, "mcherry": 33}
+    save(again, cells={"on_cutoffs": {channel: None}})
+    assert again.state.cell_gating.own_cutoffs == set()
+    assert info(plate)["cell_gating"]["thresh_frac_on"] == {"mcherry": 33} and own_cutoff(again, channel) is None
+
+
+def test_gates_that_nothing_uses_are_kept(opened, plate):
+    ctx = opened(plate)
+    before = measured(ctx, timepoint_h=48)
+    got = save(ctx, add_gates=[GATE])
+    block = info(plate)["cell_gating"]
+    assert [g["name"] for g in block["scatter_gates"]] == ["Bright"] and "use_scatter_gates" not in block
+    assert [(g["name"], g["says_which_cells_count"], g["makes_a_cell_on"]) for g in got["now"]["every_drawn_gate"]] == [
+        ("Bright", False, False)]
+    assert measured(ctx, timepoint_h=48) == before == measured(opened(plate), timepoint_h=48)
+    save(ctx, cells={"gates_to_count": ["Bright"]})
+    assert measured(ctx, timepoint_h=48) != before
+    save(ctx, cells={"gates_to_count": []})
+    again = opened(plate)
+    assert measured(again, timepoint_h=48) == before and [g["name"] for g in again.state.cell_gating.scatter_gates] == ["Bright"]
 
 
 def test_nothing_is_saved_for_a_dataset_opened_after_one_with_gates(opened, plate, tmp_path):
@@ -229,7 +257,6 @@ def test_a_gate_is_removed_and_with_the_last_one_a_layer_uses_the_layer(opened, 
 
 
 @pytest.mark.parametrize(("asked", "says"), [
-    ({"add_gates": [GATE]}, "All-Well keeps a dataset's gates only while one of them is used, so 'Bright' would be lost."),
     ({"add_gates": [{**GATE, "x_min": 80}]}, "x_min of gate 'Bright' (80) has to be below its x_max (80)."),
     ({"add_gates": [{**GATE, "y_max": float("inf")}]}, "params.add_gates[0].y_max must be a finite number."),
     ({"add_gates": [{**GATE, "x": "cy5"}]}, "Unknown channel on x 'cy5'."),
@@ -244,7 +271,8 @@ def test_a_gate_is_removed_and_with_the_last_one_a_layer_uses_the_layer(opened, 
     ({"change_gates": [{"name": "Own", "x_min": 90}]}, "x_min of gate 'Own' (90) has to be below its x_max (80)."),
     ({"remove_gates": ["Nope"]}, "Unknown gate 'Nope'. Available: Own."),
     ({"remove_gates": ["Own"], "change_gates": [{"name": "Own", "x_min": 1}]}, "'Own' is changed in two ways"),
-    ({"cells": {"gates_to_count": []}}, "All-Well keeps a dataset's gates only while one of them is used, so 'Own' would be lost."),
+    ({"cells": {"gates_to_draw": [GATE], "gates_to_count": ["Bright"]}},
+     "gates_to_draw holds gates for one figure or test. Give a gate to save in add_gates."),
     ({}, "Nothing was asked for: give cells the rules to save"),
     ({"cells": {}}, "Nothing was asked for: give cells the rules to save"),
 ])

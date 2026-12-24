@@ -23,12 +23,13 @@ from typing import Any
 import numpy as np
 
 from ui import theme
-from core.safe import swallowed
+from core.safe import swallow, swallowed
 from domain.tp_match import tp_close_mask
 from review.domain.gates import in_gate as _in_gate, norm_gate as _norm_gate
 from review.features.scatter.collect import timepoint_color_map
 from review.domain.time_rescale import OFF, rescale_for
 from review.features.scatter._hours import hours
+from review.persistence.cell_gating import save_to_pipeline_info
 
 
 # ── density ──────────────────────────────────────────────────────────────────
@@ -428,6 +429,10 @@ def _notify_gates_changed(ctx) -> None:
     ``cell_browser.gates_changed_cb`` (the live gate-sourced gallery, N1). All
     are optional.
     """
+    # A gate belongs to the dataset from the moment it is drawn, whether or not a layer of Cell Gating uses it. A save
+    # that is refused has already put the gates of the file in place, and the listeners below then show those.
+    with swallow("save the drawn gates"):
+        save_to_pipeline_info(ctx)
     # A gate change alters the scatter-gate on-population, so cached stats keyed
     # off it are stale — drop the cache (audit S4). The cache key also folds in
     # the gate signature; invalidating here keeps the cache from accumulating

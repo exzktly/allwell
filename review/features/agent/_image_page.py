@@ -50,6 +50,7 @@ _Table, _Channel, _Axis, _Spec, _plane_token, _spec_from = lazy_names(
 _prefetch = lazy(f"{_PACKAGE}._prefetch", "_prefetch_cell_arrays")
 _pool = lazy(f"{_PACKAGE}._auto_lut", "_compute_auto_luts")
 _new_channel, _start = lazy_names(f"{_PACKAGE}.builder_view", "new_channel_spec", "_default_spec")
+_gate_columns = lazy("review.features.image_browser.review_image.collect", "_binary_gate_columns")
 _last_time = lazy(f"{_PACKAGE}.build_layout", "_last_timepoint_set")
 _load_cell, _axis_values = lazy(f"{_PACKAGE}.export", "_load_cell_array"), lazy(f"{_PACKAGE}.grid_layout", "_axis_dim_values")
 _page_base, _window_of, _snapshot_plane, _reset, _show_of, _mask = lazy_names(
@@ -458,11 +459,20 @@ def _channel(ctx: AskedTable, asked: GridChannel) -> GridChannel:
             raise Refused(f"{name} cannot be shown so: {why}.")
     if None not in (asked.window_low, asked.window_high) and asked.window_low >= asked.window_high:
         raise Refused(f"The brightness window of {name} must rise, and {asked.window_low:g} to {asked.window_high:g} does not.")
-    if asked.show == "threshold" and own_cutoff(ctx, name.lower()) is None and not ctx.state.cell_gating.use_scatter_thresh:
-        raise Refused(f"This dataset has no ON cutoff for {name}, so no cell of it is ON or OFF. save_cell_rules saves one.")
     if asked.colors is not None:
         need(asked.colors, import_module(f"{_PACKAGE}.image_compose").LUT_COLOR_NAMES, "color map")
     return replace(asked, channel=name)
+
+
+def cutoff_of(page: AskedTable, channel: str) -> dict:
+    """What a cell of *channel* has to be above to be drawn with ``threshold``, as the page asks it."""
+    column, cutoff = _gate_columns(page, channel)
+    said = {"on_above": cutoff, "of": column}
+    if column.endswith("_intensity") and own_cutoff(page, channel.lower()) is None:
+        said["cutoff_is"] = "All-Well's starting one, because this dataset has none saved for the channel"
+    if page.state.cell_gating.use_scatter_thresh:
+        said["and_in"] = "the gates chosen for the ON cutoff"
+    return said
 
 
 # ── the layout ───────────────────────────────────────────────────────────────

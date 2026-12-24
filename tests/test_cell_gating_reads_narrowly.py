@@ -190,7 +190,7 @@ def test_a_repeat_reads_nothing_and_a_new_ratio_reads_again(ctx, monkeypatch):
 
 
 def test_the_optimizer_timepoints_are_the_whole_frame_s(ctx, monkeypatch):
-    from review.features.home.cell_gating.controller import _well_timepoints
+    from review.features.home.cell_gating.optimize_compute import _well_timepoints
     from review.features.home.cell_gating.gating_compute import _distinct_timepoints
 
     _layers_on(ctx)
@@ -205,7 +205,7 @@ def test_the_optimizer_timepoints_are_the_whole_frame_s(ctx, monkeypatch):
 
 @pytest.mark.parametrize("channel_key", ["mcherry", RATIO.key()])
 def test_the_optimizer_range_is_the_whole_frame_s(ctx, monkeypatch, channel_key):
-    from review.features.home.cell_gating.controller import _well_value_extent
+    from review.features.home.cell_gating.optimize_compute import _well_value_extent
     from review.features.home.cell_gating.gating_compute import (
         _distinct_timepoints,
         _valid_values_for_channel,

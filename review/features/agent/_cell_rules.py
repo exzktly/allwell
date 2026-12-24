@@ -14,7 +14,7 @@ import copy
 import math
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 
 from agent.protocol import CellRules, Refused, need
 from review.core.lazy import lazy, lazy_names
@@ -24,7 +24,8 @@ from review.domain.gating_state import (
 )
 from review.domain.viewer_state import resolve_pipeline_info_path
 
-from ._cutoffs import own_cutoff, starting_cutoff
+from ._cutoffs import own_cutoff
+from ._drawn_gates import in_words, made, name_of
 from ._quality_page import put as put_quality
 from ._quality_page import spoken
 
@@ -42,8 +43,6 @@ class Asked:
 
     #: ``[{"rule", "channel", "value", "saved", "in_words"}]``.
     changes: list[dict] = field(default_factory=list)
-    #: The channels given an ON cutoff, by the key they are held under: one is in force whatever its number.
-    cut: set[str] = field(default_factory=set)
     #: Whether the dataset has gates or cutoffs of its own.
     saved: bool = False
     #: Whether this is a change of the dataset, not of one request.
@@ -100,10 +99,6 @@ def quality_of(ctx):
     return _params_of(ctx)
 
 
-def is_the_starting_cutoff(ctx, channel: str, value: float) -> bool:
-    return math.isclose(value, starting_cutoff(ctx, channel), abs_tol=1e-9)
-
-
 def _nothing_written(ctx):
     data_dir = ctx.state.dataset.data_dir
     if ctx.persistence is None or not data_dir:
@@ -127,6 +122,8 @@ def put(ctx, rules: CellRules, channels: list[str], *, to_keep: bool = False) ->
     """Write *rules* on the app's state. *to_keep*: as a change of the dataset, which the caller saves."""
     gating = ctx.state.cell_gating
     out = Asked(saved=_has_any(ctx), to_keep=to_keep)
+    if rules.gates_to_draw:
+        _draw_gates(ctx, out, rules)
     gates = [str(g.get("name") or "") for g in gating.scatter_gates]
     _put_gates(gating, out, rules.gates_to_count, gates, "gates_to_count", "use_scatter_gates", "gating_choices", "counts")
     _put_gates(gating, out, rules.gates_to_be_on, gates, "gates_to_be_on", "use_scatter_thresh", "thresh_choices", "is ON")
@@ -152,10 +149,32 @@ def put(ctx, rules: CellRules, channels: list[str], *, to_keep: bool = False) ->
     return out
 
 
+def _draw_gates(ctx, out: Asked, rules: CellRules) -> None:
+    """Draw the gates of this request beside the dataset's, where they are gone again when it ends."""
+    if out.to_keep:
+        raise Refused("gates_to_draw holds gates for one figure or test. Give a gate to save in add_gates.")
+    gating, used = ctx.state.cell_gating, {*(rules.gates_to_count or ()), *(rules.gates_to_be_on or ())}
+    there = [name_of(g) for g in gating.scatter_gates]
+    for choices in ("gating_choices", "thresh_choices"):
+        # None is every gate there is, which one drawn for this request is not to join unnamed.
+        if getattr(gating, choices) is None:
+            setattr(gating, choices, set(there))
+    for new, gate in zip(rules.gates_to_draw, made(ctx, rules.gates_to_draw), strict=True):
+        name = gate["name"]
+        if name in there:
+            raise Refused(f"This dataset has a gate called {name!r} already, drawn and saved. Give the gate of this request another name.")
+        if name not in used:
+            raise Refused(f"Gate {name!r} would change nothing: name it in gates_to_count, or in gates_to_be_on.")
+        gating.scatter_gates.append(gate)
+        out.changes.append({
+            "rule": "gates_to_draw", "value": {**asdict(new), "name": name}, "saved": None,
+            "in_words": f"Gate {name!r} was drawn for this request alone and is not saved: a cell is inside it when {in_words(gate)}."})
+
+
 def _has_any(ctx) -> bool:
     gating = ctx.state.cell_gating
-    return bool(any(v != DEFAULT_FLUOR_GATE for v in gating.fluor_gates.values()) or gating.use_scatter_gates
-                or gating.use_scatter_thresh or gating.fov_selection is not None
+    return bool(any(v != DEFAULT_FLUOR_GATE for v in gating.fluor_gates.values()) or gating.scatter_gates
+                or gating.fov_selection is not None
                 or any(own_cutoff(ctx, ch) is not None for ch in gating.thresh_frac_on)
                 or any(v != bank.default("") for bank in (COUNT_BANK, SPOTS3D_BANK)
                        for v in getattr(gating, bank.values_attr).values()))
@@ -213,10 +232,11 @@ def _put_cutoff(ctx, out: Asked, rule: str, bank, channel: str, value: float | N
         of, what = f"{channel} {bank.quantity}", f"{bank.quantity} cutoff"
     if value is None:
         held.pop(key, None)
+        gating.own_cutoffs -= {key} if bank is FRAC_BANK else set()
     else:
         held[key] = value
         if bank is FRAC_BANK:
-            out.cut.add(key)
+            gating.own_cutoffs.add(key)
     out.add(rule, value, saved,
             f"A cell is ON when its {of} is {CUT_SYMBOL} {value:g}." if value is not None else f"No {what} was applied for {channel}.",
             f"The dataset's saved {what} for {channel} is {saved:g}, and it is unchanged." if saved is not None else

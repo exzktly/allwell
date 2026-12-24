@@ -277,7 +277,7 @@ def test_auto_threshold(qtbot, panel, monkeypatch):
 
 
 def test_the_optimizer(qtbot, panel, monkeypatch):
-    from review.features.home.cell_gating import controller
+    from review.features.home.cell_gating import optimize_compute
 
     import numpy as np
     import pandas as pd
@@ -285,7 +285,7 @@ def test_the_optimizer(qtbot, panel, monkeypatch):
     ctx, shown = panel
     threads: list = []
     read_threads: list = []
-    _record_thread(monkeypatch, controller, "_optimize_thresh_frac_on_between_wells", threads)
+    _record_thread(monkeypatch, optimize_compute, "_optimize_thresh_frac_on_between_wells", threads)
     rt = ctx.runtime.cell_gating
     # Two wells built to be separable, so the scan finds a cut rather than
     # refusing: a test accepting either outcome cannot tell applied from not.
@@ -302,7 +302,7 @@ def test_the_optimizer(qtbot, panel, monkeypatch):
         return pd.DataFrame({"area_px": [100] * len(values), "Included": [1] * len(values),
                              f"{channel}_mean_intensity": values})
 
-    monkeypatch.setattr(controller, "get_rows", _rows)
+    monkeypatch.setattr(optimize_compute, "get_rows", _rows)
     rt.opt_well_a_combo.setCurrentIndex(0)
     rt.opt_min_edit.setText("0")
     rt.opt_max_edit.setText("5000")
@@ -318,6 +318,7 @@ def test_the_optimizer(qtbot, panel, monkeypatch):
     assert text.startswith("Optimized"), text
     assert 400.0 < ctx.state.cell_gating.thresh_frac_on[channel] < 1200.0
     assert ctx.state.cell_gating.thresh_frac_on[channel] != before.get(channel)
+    assert channel in ctx.state.cell_gating.own_cutoffs, "the applied cut is the person's, whatever its number"
 
 
 def test_a_pass_that_ends_before_start_returns_still_closes_its_popup(qtbot, panel, monkeypatch):
@@ -416,3 +417,15 @@ def test_cancelling_auto_threshold_changes_nothing_and_frees_the_button(qtbot, p
     wait_for_panel_jobs(qtbot, ctx)
     assert ctx.state.cell_gating.thresh_frac_on == before, "a cancelled pass applied thresholds"
     assert btn.isEnabled() and btn.text() == "Auto-threshold all channels"
+
+
+def test_an_auto_threshold_that_lands_on_the_starting_value_is_the_datasets(qtbot, panel, monkeypatch):
+    """The person asked for the estimate, so 50 is then a cutoff like any other and not the number nobody chose."""
+    from review.data import auto_threshold
+
+    ctx, _shown = panel
+    monkeypatch.setattr(auto_threshold, "compute_auto_thresholds", lambda *_a, **_k: {"gfp": 50.0})
+    assert "gfp" not in ctx.state.cell_gating.own_cutoffs
+    ctx.runtime.cell_gating.auto_btn.click()
+    wait_for_panel_jobs(qtbot, ctx)
+    assert ctx.state.cell_gating.thresh_frac_on["gfp"] == 50.0 and ctx.state.cell_gating.own_cutoffs == {"gfp"}

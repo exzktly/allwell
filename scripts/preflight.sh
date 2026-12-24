@@ -40,18 +40,11 @@ SCOPE=$(printf '%s\n' "$scope_out" | head -1)
 printf '%s\n' "$scope_out" | sed 's/^/   /' 
 
 # A harness change beside feature code makes every lane run whole on every round, so it fails here unless the mix is
-# meant (ALLWELL_HARNESS_WITH_FEATURE=1).
+# meant (ALLWELL_HARNESS_WITH_FEATURE=1). CI's ruff job runs the same check.
 step "harness and feature code"
 mix_status=0
-python scripts/change_scope.py --harness-warning 2>&1 | sed 's/^scripts\/test.sh: /   /' || mix_status=$?
-if (( mix_status != 4 )); then
-    echo "   not mixed"
-elif [[ -n "${ALLWELL_HARNESS_WITH_FEATURE:-}" ]]; then
-    echo "   allowed (ALLWELL_HARNESS_WITH_FEATURE is set)"
-else
-    fail "harness and feature code on one branch — move the harness change to its own pull request, or run with \
-ALLWELL_HARNESS_WITH_FEATURE=1 scripts/preflight.sh"
-fi
+python scripts/change_scope.py --harness-gate 2>&1 | sed 's/^/   /' || mix_status=$?
+(( mix_status == 4 )) && fail "harness and feature code on one branch — move the harness change to its own pull request"
 
 step "ruff"
 if [[ "$SCOPE" != code ]]; then

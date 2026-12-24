@@ -193,7 +193,7 @@ def _shared(line: list[dict | None], same: dict) -> dict:
 
 def _channels(page: ip.AskedTable) -> dict:
     return {token: {"show": spec["render"], "outlines": spec["boundary"],
-                    **({"on_above": ip.own_cutoff(page, spec["channel"].lower())} if spec["render"] == "threshold" else {})}
+                    **(ip.cutoff_of(page, spec["channel"]) if spec["render"] == "threshold" else {})}
             for token, spec in page.table.channel_opts.items()}
 
 

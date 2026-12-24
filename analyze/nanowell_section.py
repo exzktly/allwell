@@ -112,12 +112,7 @@ class AnalyzeNanowellSectionMixin:
         row.layout().addStretch(1)
 
         self._nanowell_field_rows = [row.parentWidget()]
-        row = self._row(sec, "Array geometry", tooltip=(
-            "Hexagonal lattice in a circle: the array is found at the plate format's diameter, as a hexagonal "
-            "lattice inside a circular outline. Infer from the image: the nanowells are found by their contrast "
-            "(light wells on a dark lattice) and the lattice kind (hexagonal or square), pitch, orientation and the "
-            "array's outline are read from where they are; the format's pitch and diameter are only compared with "
-            "what is measured, and a disagreement is reported."))
+        row = self._row(sec, "Array geometry", tooltip=nc.ROW_HELP[nc.GEOMETRY.id])
         self._nanowell_geometry_cb = self._spec_control(row, nc.GEOMETRY)
         # As the scan combo: sized to a short prefix, so the longest label does not widen the narrow sidebar.
         self._nanowell_geometry_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -132,7 +127,7 @@ class AnalyzeNanowellSectionMixin:
             if key not in _COUNT_FIELDS:                # the count's own rows sit with segmentation (above)
                 self._nanowell_field_rows.append(self._nanowell_edit_row(sec, key, label, attr, tip))
         self._nanowell_field_rows.append(self._build_nanowell_fluor_background_row(sec))
-        row = self._row(sec, "Scan order", tooltip="Only with a tile grid: where the stage started and how it ran.")
+        row = self._row(sec, "Scan order", tooltip=nc.ROW_HELP[nc.SCAN_ORDER.id])
         self._nanowell_scan_cb = self._spec_control(row, nc.SCAN_ORDER, stretch=1)
         # "bottom right column serpentine" is wider than the sidebar's field column: the closed combo elides
         # it, the list shows it whole, and the tooltip names the current choice.
@@ -212,47 +207,27 @@ class AnalyzeNanowellSectionMixin:
         heading = QLabel("Nanowell cell count (Cellpose, on the “Phase” channel)", row)
         heading.setWordWrap(True)
         row.layout().addWidget(heading, 1)
-        row = self._row(box, "Cellpose model", tooltip=(
-            "The model the cell count segments with. cpsam: Cellpose-SAM, Cellpose 4's model, which the app "
-            "installs. cyto3: Cellpose 3's generalist. livecell_cp3: the Cellpose 3 model trained on phase-contrast "
-            "images of eight cell lines (LIVECell). cyto3 and livecell_cp3 run only where Cellpose 3 is installed; "
-            "on Cellpose 4 the run refuses them by name rather than segmenting with another model. Compare them on "
-            "your plate with Test detection, whose crops show the run's own segmentation. Weights download on first "
-            "use."))
+        row = self._row(box, "Cellpose model", tooltip=nc.ROW_HELP[nc.CELLPOSE_MODEL.id])
         self._nanowell_model_cb = self._spec_control(row, nc.CELLPOSE_MODEL)
         self._nanowell_model_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_model_cb.setMinimumContentsLength(12)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
-        row = self._row(box, "Segment on", tooltip=(
-            "What the cell count's model is given. Raw image: each tile as imaged, what Cellpose's models were "
-            "trained on; only a cell centred inside a nanowell is counted. Rim-removed: each nanowell divided by the "
-            "empty-nanowell picture, which removes the rim but is a ratio image no model was trained on. Compare the "
-            "two on one well with Test detection."))
+        row = self._row(box, "Segment on", tooltip=nc.ROW_HELP[nc.SEGMENT_ON.id])
         self._nanowell_segment_on_cb = self._spec_control(row, nc.SEGMENT_ON)
         self._nanowell_segment_on_cb.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_segment_on_cb.setMinimumContentsLength(12)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
-        row = self._row(box, "Segment", tooltip=(
-            "How much of each tile the model is given. Each nanowell: one call per nanowell, on a crop just larger "
-            "than it, scaled with its whole tile's brightness range, so the lattice between nanowells is never "
-            "segmented — much faster with Cellpose-SAM. Whole tile: one call on the whole tile, which is how earlier "
-            "runs counted. Only a cell whose centre lies inside a nanowell is counted either way. Compare the two on "
-            "one well with Test detection."))
+        row = self._row(box, "Segment", tooltip=nc.ROW_HELP[nc.SEGMENT_SCOPE.id])
         self._nanowell_segment_scope_cb = self._spec_control(row, nc.SEGMENT_SCOPE)
         self._nanowell_segment_scope_cb.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_segment_scope_cb.setMinimumContentsLength(12)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
-        row = self._row(box, "Resize", tooltip=(
-            "Whether Cellpose resizes each image before segmenting it. To the cell diameter: by 30 ÷ the cell "
-            "diameter in pixels, so a cell reaches the 30 pixels Cellpose's models work at — for cells smaller than "
-            "that, an enlargement that multiplies the pixels the network runs on (x2 is four times the work). "
-            "None: each image is segmented as imaged, much faster for small cells, at whatever the model makes of "
-            "cells at that size. Compare the two counts on one well before a plate-wide run."))
+        row = self._row(box, "Resize", tooltip=nc.ROW_HELP[nc.RESIZE.id])
         self._nanowell_resize_cb = self._spec_control(row, nc.RESIZE)
         self._nanowell_resize_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_resize_cb.setMinimumContentsLength(12)

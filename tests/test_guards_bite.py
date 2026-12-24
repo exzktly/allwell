@@ -8636,8 +8636,13 @@ Estimate: 5 h
     ("| b | A1 |", "| b | Z9 |", "A2 depends on Z9, which is no row"),
     ("| b | A1 |", "| b | A3 |", "has a cycle"),
     ("| c | A1, A2 |", "| c | A1 to A2 |", "has a range"),
+    ("| d | A1 | todo |", "| the worm Dataset | A1 | in progress |", "A4 is about data and has left 'open' with no"),
+    ("| d | A1 | todo |", "| two fixtures | A1 | done |", "A4 is about data and has left 'open' with no"),
+    ("| d | A1 | todo |", "| a sample. Data checked: 12 nuclei | A1 | done |", "must say what was measured and the date"),
+    ("| d | A1 | todo |", "| a sample. Data checked: 2026-12-23 | A1 | done |", "must say what was measured and the"),
 ], ids=["scope", "smallest", "full-time", "choice", "estimate", "estimate-time", "critical-path", "short-chain",
-        "not-a-chain", "depends-column", "unknown-row", "cycle", "range"])
+        "not-a-chain", "depends-column", "unknown-row", "cycle", "range", "data-unchecked", "data-done-unchecked",
+        "data-check-undated", "data-check-empty"])
 def test_tracker_guard_names_what_is_missing(monkeypatch, tmp_path, old, new, said):
     assert _TRACKER.count(old) == 1
     bad = _write(tmp_path, "NEW_TRACKER.md", _TRACKER.replace(old, new))
@@ -8646,6 +8651,25 @@ def test_tracker_guard_names_what_is_missing(monkeypatch, tmp_path, old, new, sa
     with pytest.raises(AssertionError) as caught:
         module.test_every_tracker_states_its_cost()
     assert "NEW_TRACKER.md: " in str(caught.value) and said in str(caught.value), str(caught.value)
+
+
+@pytest.mark.parametrize("row", [
+    "| the worm dataset | A1 | open |",                                     # nobody has started it
+    "| the worm dataset | A1 | declined: too large |",
+    "| resample the axis | A1 | done |",                                    # not about data
+    "| the worm dataset. **Data checked:** 12 nuclei in frame 0, 2026-12-23 | A1 | in progress |",
+])
+def test_tracker_guard_passes_a_data_row_that_is_unstarted_or_checked(row):
+    module = importlib.import_module("tests.test_trackers_state_their_cost")
+    text = _TRACKER.replace("| d | A1 | todo |", row)
+    assert row in text and module.problems_of(text) == []
+
+
+def test_tracker_guard_reads_the_what_column_too():
+    module = importlib.import_module("tests.test_trackers_state_their_cost")
+    text = _TRACKER.replace("| Row | Item | Depends |", "| Row | What it changes | Depends |")
+    text = text.replace("| d | A1 | todo |", "| unpack the archive | A1 | done |")
+    assert module.problems_of(text) == ["row A4 is about data and has left 'open' with no 'Data checked:' note"]
 
 
 def test_tracker_guard_passes_a_complete_tracker_and_notices_a_stale_exemption(monkeypatch, tmp_path):

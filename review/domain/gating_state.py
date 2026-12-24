@@ -34,9 +34,15 @@ cutoff; a sidecar written before that column existed has no such row, and the de
 (``review.data.fov_selection``); it is written only while a selection is set,
 so its absence means every field counts.
 
-Only non-default values are persisted; channels at default are omitted. The
-``scatter_gates`` / ``use_scatter_gates`` pair is written only when the
-scatter-gate inclusion mode is on and at least one gate exists.
+Only non-default values are persisted, with one exception: an ON cutoff a person
+set to the very value the channel starts at (50, or 0 for the nuclear channel) is
+written, and a ``thresh_frac_on`` row that is in the file is the person's whatever
+its number. A channel with none is absent. A version of All-Well that knows
+nothing of this reads the same number either way.
+
+``scatter_gates`` holds every drawn gate, used or not. ``use_scatter_gates`` and
+``use_scatter_thresh`` say which layers use them, and each is written only while it
+is on: a file with gates and neither flag has gates that decide nothing.
 When every parameter is at default, the block is removed entirely so the
 sidecar stays tidy.
 """
@@ -46,7 +52,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -59,6 +65,9 @@ _logger = logging.getLogger("review.domain.gating_state")
 
 PIPELINE_INFO_FILENAME = "pipeline_info.json"
 CELL_GATING_KEY = "cell_gating"
+#: The block's list of the channels whose ON cutoff was set to the very value the channel starts at. The value itself is in
+#: ``thresh_frac_on``, where an older All-Well reads it. The list is needed because a run writes the nuclear channel's 0 there too.
+SET_AT_START_KEY = "thresh_frac_on_set"
 
 
 def pipeline_info_available(out_dir: Path) -> bool:
@@ -235,6 +244,7 @@ def build_gating_block(
     thresh_count_on: dict[str, float] | None = None,
     fov_selection: list | None = None,
     thresh_spots3d_on: dict[str, float] | None = None,
+    own_cutoffs: Collection[str] = (),
 ) -> dict[str, Any]:
     """Snapshot non-default gating values as a JSON-friendly dict.
 
@@ -242,10 +252,13 @@ def build_gating_block(
     use that to decide whether to remove the block from the sidecar.
 
     ``scatter_gates`` (the rectangular gates drawn on the Scatter Plot, each a
-    ``{x0,y0,x1,y1,x_col,y_col}`` dict) and ``use_scatter_gates`` are persisted
-    only when the inclusion mode is on *and* gates exist — unlike the scalar
-    thresholds there is no "default" value to diff against, so the on-mode flag
-    is the gate that keeps default state out of the sidecar.
+    ``{x0,y0,x1,y1,x_col,y_col}`` dict) are persisted whenever there are any, with
+    each layer's choice of them; ``use_scatter_gates`` and ``use_scatter_thresh``
+    only while the layer is on. A reader asks the flags whether gates decide anything.
+
+    ``own_cutoffs`` names the channels whose ON cutoff a person set
+    (``CellGatingState.own_cutoffs``): theirs is written even at the starting value, and is then named in
+    :data:`SET_AT_START_KEY`.
 
     ``seg_channel_token`` is the dataset's nuclear/segmentation channel, whose
     ThreshFracOn default differs (see :func:`default_thresh_frac_on`). It has to
@@ -275,18 +288,19 @@ def build_gating_block(
     for bank, values in ((FRAC_BANK, thresh_frac_on), (COUNT_BANK, thresh_count_on), (SPOTS3D_BANK, thresh_spots3d_on)):
         off_default = {
             str(ch): float(val) for ch, val in (values or {}).items()
-            if not _is_default(val, bank.default(ch, seg_channel_token))
+            if not _is_default(val, bank.default(ch, seg_channel_token)) or (bank is FRAC_BANK and ch in own_cutoffs)
         }
         if off_default:
             block[bank.values_attr] = off_default
+        if (at_start := sorted(
+                ch for ch, val in off_default.items() if _is_default(val, bank.default(ch, seg_channel_token)))):
+            block[SET_AT_START_KEY] = at_start
 
     if fov_selection is not None:
         from util.fov import sort_key as fov_sort_key
         block["fov_selection"] = sorted({str(f) for f in fov_selection}, key=fov_sort_key)
 
-    # Persist the gates when EITHER scatter-gate layer (inclusion / fraction-on
-    # thresholding) is on — both consume the same selected gate(s).
-    if (use_scatter_gates or use_scatter_thresh) and scatter_gates:
+    if scatter_gates:
         block["scatter_gates"] = [dict(g) for g in scatter_gates]
         # Per-layer selected gates (by name); omitted ⇒ all gates (union). An
         # explicit (possibly empty) list selects exactly those names.

@@ -10,6 +10,10 @@
   "left_out": [],
   "not_offered": [],
   "settings": {"z_import": null},
+  "settings_in_force": [
+    {"name": "timepoint_stride", "label": "Keep every nth timepoint", "value": 2, "default": 1, "from": "the request",
+     "changes_results": true}
+  ],
   "summary": "3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
   "timepoints_kept": ["0h", "6h"],
   "destination": {

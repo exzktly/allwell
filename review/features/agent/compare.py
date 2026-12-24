@@ -8,7 +8,8 @@ from what they returned, never from the request.
 
 **Which cells a value is of.** The dataset's own gates and ON cutoffs apply and are stated. A readout channel with no
 cutoff saved starts at 50 in the app, which is All-Well's number and not the dataset's, so here it is cut nowhere: the
-mean is then the tab's *Mean (all cells)*, and a fraction above the cutoff is refused.
+mean is then the tab's *Mean (all cells)*, and a fraction above the cutoff is refused. A ratio is tested as the page tests
+it, through the page's own ``threshold_for_val_col``: on the cells where the ratio itself is above one fixed number.
 
 **What could not be computed is ``None`` with a reason beside it**, and a well or field that gave no value is named: a
 test on three of four wells must not read like one on all four.
@@ -38,10 +39,10 @@ from review.domain.time_rescale import stated as both_hours
 from util.timepoint import label as timepoint_label
 
 from ._cell_rules import asked, for_this_request, said
-from ._cutoffs import starting_cutoff
+from ._cutoffs import own_cutoff, starting_cutoff
 from ._other_tests import answer as _other_test
 from ._stats_page import Chosen, Value, channel_entries, choose
-from .describe import _gates, _notices, _quality_filters, _selected_gates
+from .describe import _gates, _not_used_in_words, _notices, _quality_filters, _selected_gates, _unused_gates
 
 _test_labels, _test_spec, _per_cell, _replicates, _pair_tests, _adjust, _effects = lazy_names(
     "review.features.stats.controller", "test_labels", "test_spec", "collect_group_per_cell_values",
@@ -206,13 +207,19 @@ def _check_groups(groups, wells: list[str]) -> None:
             holder[well] = group.name
 
 
-def _settings(ctx, params: CompareGroups, value: Value) -> _Settings:
+def timepoint_of(ctx, hours: float) -> float:
+    """The dataset's own timepoint at *hours*, or :class:`Refused` with those it has."""
     offered = get_timepoints_with_rows(ctx)
-    timepoint = next((t for t in offered if tp_close(t, params.timepoint_h)), None)
+    timepoint = next((t for t in offered if tp_close(t, hours)), None)
     if timepoint is None:
-        if why := why_not_a_filename_hour(params.timepoint_h, offered, rescale_for(ctx.state.plot)):
+        if why := why_not_a_filename_hour(hours, offered, rescale_for(ctx.state.plot)):
             raise Refused(why, list(offered))
-        need(params.timepoint_h, offered, "timepoint in hours")
+        need(hours, offered, "timepoint in hours")
+    return timepoint
+
+
+def _settings(ctx, params: CompareGroups, value: Value) -> _Settings:
+    timepoint = timepoint_of(ctx, params.timepoint_h)
     cutoff = value.cutoff
     in_use = _WITH_CUTOFF if cutoff is not None or _thresh_on_col(ctx) else _ALL_CELLS
     for name in ("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d"):
@@ -291,15 +298,26 @@ def _refuse_too_few(stated: list[dict], settings: _Settings) -> None:
     if all(g["n"] >= 2 for g in stated):
         return
     counts = ", ".join(f"{g['name']!r} n = {g['n']}" for g in stated)
+    every = (f" {_sentence(_pages_own(settings.value))} Ask for mean_all to use every counted cell."
+             if settings.value.fixed and settings.statistic != "mean_all" else "")
     none = [f"{' field '.join(str(v) for k, v in row.items() if k != 'why' and v)}: {row['why']}"
             for g in stated for row in g["without_a_value"]]
     more = f"; and {len(none) - MAX_REASONS} more" if len(none) > MAX_REASONS else ""
     said = f" No value from {'; '.join(none[:MAX_REASONS])}{more}." if none else ""
     raise Refused(f"Every group needs at least 2 replicates, and with {settings.unit}s as replicates they have: {counts}."
-                  f"{said}")
+                  f"{said}{every}")
 
 
 # ── the answer ───────────────────────────────────────────────────────────────
+def _pages_own(value: Value) -> str:
+    return (f"the Statistics page tests a ratio on the cells where it is above {value.cutoff:g}, a fixed number and not a cutoff of "
+            "either channel")
+
+
+def _sentence(words: str) -> str:
+    return f"{words[0].upper()}{words[1:]}."
+
+
 def _cutoff(ctx, settings: _Settings) -> dict:
     """When a cell counts as ON, in number and words."""
     if _thresh_on_col(ctx):
@@ -308,8 +326,12 @@ def _cutoff(ctx, settings: _Settings) -> dict:
         return {"on_above": None, "on_inside_gates": names,
                 "is": f"A cell is ON when it lies inside a scatter gate: {', '.join(names)}."}
     if math.isfinite(settings.cutoff):
-        return {"on_above": settings.cutoff,
-                "is": f"A cell is ON when its {settings.value.words} is above {settings.cutoff:g}."}
+        said = f"A cell is ON when its {settings.value.words} is above {settings.cutoff:g}."
+        if settings.value.fixed:
+            said = f"{said} {_sentence(_pages_own(settings.value))}"
+            if (own := own_cutoff(ctx, settings.value.channel)) is not None:
+                said += f" The cutoff that Cell Gating has saved for this ratio, {own:g}, is not used here."
+        return {"on_above": settings.cutoff, "is": said}
     channel, by = settings.value.words, settings.value.cut_by
     if not by:
         return {"on_above": None, "is": f"{channel} has no ON cutoff: every counted cell is used."}
@@ -379,7 +401,8 @@ def _notes(ctx, settings: _Settings) -> list[str]:
     """What a reader must know before quoting the numbers."""
     out = [FIELDS_ARE_NOT_SAMPLES] if settings.use_fov else []
     if not _gates(ctx) and asked(ctx) is None:
-        out.append(NO_GATES)
+        unused = _unused_gates(ctx)
+        out.append(f"No gates were applied. {_not_used_in_words(unused)}" if unused else NO_GATES)
     if is_nanowell_run(ctx.state.dataset.pipeline_info):
         out.append(NOT_BY_NANOWELL)
     return out + _notices(ctx.state.dataset)

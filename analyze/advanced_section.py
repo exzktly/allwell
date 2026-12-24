@@ -57,18 +57,12 @@ class AnalyzeAdvancedSectionMixin:
     # ── performance ─────────────────────────────────────────────────────────
     def _build_performance_rows(self, sec: QWidget) -> None:
         self._subheading(sec, "Performance")
-        tf_row = self._row(
-            sec, "Threads per worker",
-            tooltip="TensorFlow threads each worker may use. 0 picks 4 (2 on a "
-                    "Mac using Metal), capped at the cores available.")
+        tf_row = self._row(sec, "Threads per worker", tooltip=adv.ROW_HELP[adv.TF_THREADS.id])
         self._tf_threads_edit = self._spec_entry(tf_row, adv.TF_THREADS)
         self._field_note(tf_row, "0 = auto")
         tf_row.layout().addStretch(1)
 
-        w_row = self._row(
-            sec, "Wells in parallel",
-            tooltip="How many worker processes run at once, each on one well. "
-                    "0 divides the available cores by the threads per worker.")
+        w_row = self._row(sec, "Wells in parallel", tooltip=adv.ROW_HELP[adv.WORKERS.id])
         self._workers_edit = self._spec_entry(w_row, adv.WORKERS)
         self._field_note(w_row, "0 = auto")
         w_row.layout().addStretch(1)

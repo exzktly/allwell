@@ -36,7 +36,7 @@ PAGES = {
     "Segmentation": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
     "Image Table": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
     "Cell Browser": "how a person looks through images; field_image and nanowell_image say how theirs are shown",
-    "Playground": "tries segmentation on one image; a run's own settings are AG28's",
+    "Playground": "try_segmentation takes its settings, and list_settings lists them",
     "Sample Map": "save_groups gives the groups and the sample variables",
     "Ratios": "adds a calculated channel to the dataset, which no request does",
     "Pipeline Info": "shows what a run was given and sets nothing",
@@ -103,11 +103,13 @@ def _offered_or_said() -> set[str]:
     from review.features.barplot import ratio_baseline_view
     from review.features.export import _pref_controls, controls
     from review.features.heatmap.labels_view import label_specs
+    from review.features.image_browser.playground import _agent_page as playground
     from review.features.qc import controls as qc_controls
     from review.features.stats import controls as stats_controls
 
     specs = [*controls.SPECS, *_pref_controls.SPECS, *statistics_specs.specs(), *ratio_baseline_view.specs().values(),
              *label_specs("row", 1), *label_specs("col", 1), *stats_controls.SPECS, *qc_controls.specs(), *_quality_page._specs(),
+             *playground._specs(),
              # A channel's row: its role is a setting, and its name says which channels a run measures (``channels``).
              *agent_form._specs(), *form_controls.channel_specs(0)]
     for kind in pages.KINDS_WITH_SETTINGS:

@@ -59,7 +59,8 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
 NOT_OFFERED = {("start_conversion", "approved"), ("start_run", "approved"), ("export_report", "approved"),
                ("start_dataset_change", "approved"), ("start_recipe", "approved"), ("start_watch", "approved"),
-               ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved")}
+               ("continue_recipe", "approved"), ("continue_recipe", "plan_id"), ("start_sample", "approved"),
+               ("try_segmentation", "job_id")}
 #: What this server does by itself, with no counterpart in the worker: waiting would hold up every other request there.
 SERVERS_OWN = {("job_status", "wait_s")}
 SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B02", "direction": "col", "serpentine": False,
@@ -204,6 +205,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "field_image": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "outlines": False,
                         "max_px": 333, "stage": "raw", "window_low": 1.5, "window_high": 90.0, "plane": 3,
                         "projection": "mean"},
+        "try_segmentation": {"well": "B02", "fov": "3", "timepoint_h": 48.0, "channel": "rfp", "image": str(tmp_path / "data" / "one.tif"),
+                             "method": "cellpose", "settings": {"seg_prob": 0.3, "binary": True}, "max_px": 333, "download_model": True},
         "draw_nanowells": {"groups": GROUPS, "metric": "signal", "channel": "rfp", "timepoint_h": 48.0,
                            "first_timepoint_h": 6.5, "axis": "time", "style": "violin", "responding_above": 2.5,
                            "rules": RULES, "dpi": 120, "settings": {"moving": 3, "excluded_wells": ["A02"]}},
@@ -286,6 +289,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
     }
     (tmp_path / "data" / "later").mkdir(parents=True, exist_ok=True)
     (tmp_path / "data" / "map.xlsx").write_bytes(b"PK")
+    (tmp_path / "data" / "one.tif").write_bytes(b"II")
     assert list(calls) == OFFERED
 
     async def scenario(client):
@@ -1592,6 +1596,53 @@ def test_a_wait_ends_when_the_job_does_and_others_are_answered_meanwhile(tmp_pat
 
     talk(tmp_path, scenario)
     assert len(told) >= 3 and {t[1:] for t in told} == {(30, "Wells")} and [t[0] for t in told] == sorted({t[0] for t in told})
+
+
+def test_a_try_waits_for_its_job_and_answers_with_the_picture(tmp_path, looks_often):
+    """The stand-in worker answers field "slow" with the job named by the fov until a job_id is given."""
+    told = []
+
+    async def progress(_done, _total, message):
+        told.append(message)
+
+    async def scenario(client):
+        job = _job(tmp_path, state="running", progress={"stage": "segmenting"})
+        waiting = asyncio.create_task(client.call_tool("try_segmentation", {"well": "slow", "fov": job, "settings": {"seg_prob": 0.4}},
+                                                       progress_callback=progress))
+        await asyncio.sleep(0.5)
+        assert not waiting.done()
+        _job(tmp_path, state="done")
+        got = await asyncio.wait_for(waiting, 5)
+        assert not got.is_error, words(got)
+        assert got.structured_content["drawn"] and "going" not in got.structured_content and len(got.content) == 2
+
+    talk(tmp_path, scenario)
+    assert set(told) == {"segmenting"}
+    tried = [r["params"] for r in asked(tmp_path) if r["method"] == "try_segmentation"]
+    assert [t.pop("job_id", None) for t in tried] == [None, str(tmp_path / "data" / "one")] and tried[0] == tried[1]
+
+
+def test_a_try_that_takes_too_long_says_so_and_ends(tmp_path, looks_often, monkeypatch):
+    monkeypatch.setattr(server, "TRY_WAIT_S", 0.3)
+
+    async def scenario(client):
+        job = _job(tmp_path, state="waiting")
+        got = await asyncio.wait_for(client.call_tool("try_segmentation", {"well": "slow", "fov": job}), 5)
+        assert not got.is_error and got.structured_content["going"] == {"job_id": job, "state": "waiting", "stage": None}
+        assert "Call try_segmentation again with the same arguments" in got.structured_content["what_next"]
+        (tmp_path / "secret").mkdir()
+        outside = await client.call_tool("try_segmentation", {"well": "slow", "fov": str(tmp_path / "secret")})
+        assert outside.is_error and "is not one this server may use" in words(outside)
+        file = await client.call_tool("try_segmentation", {"image": str(tmp_path / "secret")})
+        assert file.is_error and "is outside the folders" in words(file)
+
+    talk(tmp_path, scenario)
+
+
+def test_the_states_of_a_job_that_goes_on_are_the_workers():
+    from agent import jobs
+
+    assert set(server.GOING) == jobs.LIVE
 
 
 def test_a_wait_that_is_over_says_that_the_job_goes_on(tmp_path, looks_often):

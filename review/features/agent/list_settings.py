@@ -36,6 +36,11 @@ def list_settings(ctx, params: ListSettings) -> dict:
         if listed is None:
             raise Refused("This build of All-Well has no Nanowells page.")
         return listed
+    if params.kind == "Playground":
+        listed = ctx.features.query("agent.playground_settings", ctx, params, default=None)
+        if listed is None:
+            raise Refused("This build of All-Well has no Playground page.")
+        return listed
     if params.kind not in KINDS:
         return jsonable(_of_a_page(ctx, params))
     channels = list(ctx.state.channel.fluor_channels)

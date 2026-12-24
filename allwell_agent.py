@@ -58,6 +58,8 @@ _logger = logging.getLogger("allwell.agent")
 NO_DATASET = "No dataset is open. Call open_dataset first."
 #: The services that also answer with no dataset open, given ``None`` for its context.
 WITHOUT_A_DATASET = {"agent.read_plate_map"}
+#: The services that work on an image file named in the request with no dataset open, on the app as it starts.
+ON_AN_IMAGE_ALONE = {"agent.try_segmentation"}
 #: The worker's folder inside the app's state folder.
 STATE_SUBDIR = "agent"
 
@@ -214,7 +216,11 @@ class Worker:
 
     def ask(self, service: str, params) -> dict:
         """What the ``agent.*`` *service* answers about the open dataset, or without one if it can (no app is built)."""
-        if not self.is_open:
+        alone = service in ON_AN_IMAGE_ALONE and params.image is not None
+        if not self.is_open and alone and self.app._ctx.state.dataset.data_dir is not None:
+            raise Refused("The last dataset could not be opened, and All-Well may still hold a part of it. Open a dataset, and "
+                          "then ask about the image again.")
+        if not self.is_open and not alone:
             if service not in WITHOUT_A_DATASET:
                 raise Refused(NO_DATASET)
             from review.features.registry import build_feature_registry
@@ -477,6 +483,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "compare_groups": "agent.compare_groups",
     "suggest_cutoff": "agent.suggest_cutoff",
     "field_image": "agent.field_image",
+    "try_segmentation": "agent.try_segmentation",
     "draw_nanowells": "agent.draw_nanowells",
     "test_nanowells": "agent.test_nanowells",
     "nanowell_image": "agent.nanowell_image",

@@ -160,6 +160,8 @@ class PlaygroundState:
     # chance to describe something the renderer did not do). Keys are documented
     # by ``controller._display_facts``.
     display_facts: dict = field(default_factory=dict)
+    #: The read-out as it was last written (``controller._set_frame_status``).
+    status_text: str = ""
 
     # per-render caches (rebuilt on change; never persisted)
     raw_arr: object = None              # last-loaded raw frame

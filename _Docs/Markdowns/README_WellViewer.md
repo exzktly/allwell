@@ -13774,6 +13774,14 @@ computer. Gates and cutoffs are never copied from one dataset to another.
 separates B02 from C04 at 24 h"*. It runs the optimizer of [Cell Gating](#cell-gating) and answers with the cutoff, how many cells of each well
 are above it and how sure the separation is. Nothing is saved until you ask for it.
 
+**Claude can try segmentation settings on one field** before you start a run of hours: *"find the nuclei in A01, field 2, and show me"*,
+*"try a lower probability"*, *"do these settings split the touching cells?"*. It uses the [Playground](#playground) as it opens, with the
+settings you name, and answers with the outlines on the image, how many cells were found and how large they are. The settings
+can go into an analysis as they are. It also works on one image file that was never analysed, such as a TIFF, but not on an
+image inside a zip archive. The Playground finds cells with StarDist only: to see what Cellpose finds, ask for an analysis of
+one well. The first try takes longer, because StarDist has to start. If its model is not on your computer yet, Claude has to
+tell you before it is downloaded. Nothing is written in your dataset.
+
 A test of a **ratio** counts only the cells whose ratio is above 50, on the Statistics page and for Claude alike. That number is fixed, and
 the cutoffs of Cell Gating do not change it. For a ratio near 1, choose *Mean (all cells)*, which uses every counted cell.
 

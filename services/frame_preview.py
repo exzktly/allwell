@@ -182,10 +182,18 @@ def model_prob_threshold() -> float | None:
     ``None`` until something has loaded a model this session, which is the
     honest answer rather than a guess.
     """
-    thr = getattr(_GUI_STARDIST_MODEL, "thresholds", None)
-    prob = getattr(thr, "prob", None)
+    return _model_threshold("prob")
+
+
+def model_nms_threshold() -> float | None:
+    """The pretrained model's own overlap threshold, or ``None``, as :func:`model_prob_threshold` reads its other one."""
+    return _model_threshold("nms")
+
+
+def _model_threshold(name: str) -> float | None:
+    value = getattr(getattr(_GUI_STARDIST_MODEL, "thresholds", None), name, None)
     try:
-        return float(prob) if prob is not None else None
+        return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
 

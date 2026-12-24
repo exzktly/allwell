@@ -413,6 +413,13 @@ class PictureAnswer(Answer):
     drawn: dict[str, Any] = Field(description="What is in the picture: names, settings in force, values and n.")
 
 
+class TryAnswer(Answer):
+    """What a try found, or, while StarDist is still at it, how far it is."""
+
+    drawn: dict[str, Any] | None = Field(default=None, description="What is in the picture: the frame, the settings in force and the cells.")
+    going: dict[str, Any] | None = Field(default=None, description="The job that is still segmenting. There is no picture yet.")
+
+
 Folder = Annotated[str, Field(description="The absolute path of the folder.")]
 Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
 Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
@@ -470,6 +477,10 @@ JobId = Annotated[str, Field(description="The job_id the tool that started the j
 LONGEST_WAIT_S = 110
 #: How often a waiting call looks at the job. Each look is a short request of its own, so other calls go in between.
 LOOK_EVERY_S = 2.0
+#: How long a try waits for StarDist before it answers that it is still going. What comes before and after takes time too.
+TRY_WAIT_S = 100.0
+#: The states of a job that has not ended (``agent.jobs.LIVE``, whose module does not run in this Python).
+GOING = ("waiting", "starting", "running", "stopping")
 
 STARTS_WRITING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
                                  open_world_hint=False)
@@ -1057,9 +1068,9 @@ class _QuestionsAsked:
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
 
-    async def ask(method: str, **params) -> dict:
+    async def ask(method: str, /, **params) -> dict:
         try:
-            for name in {"path", "source"} & params.keys():
+            for name in {"path", "source", "image"} & params.keys():
                 if params[name] is not None:
                     # What a job is still making need not be there yet.
                     params[name] = (allowed.check_new if params.get("after_jobs") else allowed.check)(params[name])
@@ -1099,7 +1110,10 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return CallToolResult(content=[text, *pictures], structured_content=result)
 
     async def picture(method: str, **params) -> CallToolResult:
-        result = dict(await ask(method, **params))
+        return with_its_pictures(method, await ask(method, **params))
+
+    def with_its_pictures(method: str, answer: dict) -> CallToolResult:
+        result = dict(answer)
         png = result.pop("png", None)
         if not isinstance(png, str) or not isinstance(result.get("drawn"), dict):
             raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
@@ -1218,7 +1232,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def list_settings(
         kind: Annotated[SettingsPage, Field(description="Which figure to list the settings of (\"Nanowells\" is draw_nanowells, "
                                                         "\"Nanowell test\" test_nanowells, the other three nanowell_view), or "
-                                                        "\"Statistics\", \"Cell Gating\" (gates, cutoffs) or \"Quality filters\".")],
+                                                        "\"Statistics\", \"Cell Gating\" (gates, cutoffs), \"Quality filters\" or "
+                                                        "\"Playground\" (try_segmentation).")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
         channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
@@ -1323,6 +1338,56 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return await picture("field_image", well=well, fov=fov, timepoint_h=timepoint_h, channel=channel,
                              outlines=outlines, max_px=max_px, stage=stage, window_low=window_low, window_high=window_high,
                              plane=plane, projection=projection)
+
+    @tool
+    async def try_segmentation(
+        ctx: Context,
+        well: Annotated[str | None, Field(description="A well id. Left out: the well All-Well's Playground page opens on.")] = None,
+        fov: Annotated[str | None, Field(description="The field of view. Left out: the page's first.")] = None,
+        timepoint_h: Annotated[float | None, Field(description="The timepoint in hours. Left out: the first.")] = None,
+        channel: Annotated[str | None, Field(
+            description="The channel to find cells in, usually the nuclear stain. Left out: the page's first, which need not be "
+                        "that one, so name it.")] = None,
+        image: Annotated[str | None, Field(
+            description="The absolute path of one image file (such as a TIFF) that was never analysed, in place of well, fov, "
+                        "timepoint_h and channel. No dataset need be open. A file inside a zip archive cannot be opened.")] = None,
+        method: Annotated[str, Field(
+            description="stardist_nuclei is the only method the page has. For Cellpose, plan a run on one well.")] = "stardist_nuclei",
+        settings: Annotated[dict[str, SettingValue], Field(
+            description='The page\'s settings, by the names list_settings("Playground") gives, for example {"seg_prob": 0.3, '
+                        '"seg_nms": 0.2, "background": "robust_mesh", "radius": 50}. seg_prob: lower finds more and fainter '
+                        "cells. seg_nms: lower keeps fewer overlapping ones. Left out: as the page opens, which corrects "
+                        "nothing and uses the model's own thresholds.")] = {},
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 800,
+        download_model: Annotated[bool, Field(
+            description="Give true only when this tool said that StarDist's model must be downloaded and the person agreed.")] = False,
+    ) -> Annotated[CallToolResult, TryAnswer]:
+        """Segment one field with the settings given and show the outlines, before a run of hours. Writes nothing in the dataset.
+
+        It is All-Well's Playground page: call it again with other settings to compare them. "drawn" gives the cells found, how
+        many the size bounds leave, the spread of their diameters and areas (in µm where the pixel size is known), the seconds
+        StarDist took, and the_run_found, the cell count of the dataset's own run. "as_a_run" is the same settings for
+        plan_run's settings, word for word; its notes say where a run would differ. Tell the person what was tried. If StarDist
+        takes longer than this call can wait, the answer has "going" and no picture: call again with the same arguments.
+        """
+        clock = asyncio.get_running_loop().time
+        began = clock()
+        params = {"well": well, "fov": fov, "timepoint_h": timepoint_h, "channel": channel, "image": image, "method": method,
+                  "settings": settings, "max_px": max_px, "download_model": download_model}
+        answer = await ask("try_segmentation", **params)
+        while going := answer.get("going"):
+            status = await job(going["job_id"])
+            stage = (status.get("progress") or {}).get("stage")
+            if status["state"] not in GOING:
+                answer = await ask("try_segmentation", **params, job_id=going["job_id"])
+            elif clock() - began >= TRY_WAIT_S:
+                return said({"going": {"job_id": going["job_id"], "state": status["state"], "stage": stage},
+                             "what_next": "StarDist is still at it, by itself. Call try_segmentation again with the same "
+                                          "arguments for the picture. stop_job stops it."})
+            else:
+                await ctx.report_progress(clock() - began, TRY_WAIT_S, stage)
+                await asyncio.sleep(LOOK_EVERY_S)
+        return with_its_pictures("try_segmentation", answer)
 
     @tool
     async def draw_nanowells(

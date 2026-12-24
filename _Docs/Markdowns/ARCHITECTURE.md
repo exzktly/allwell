@@ -1841,6 +1841,7 @@ allwell/
 │   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
+│   ├── tries.py                ← StarDist on single frames in a job, and what it found, for `try_segmentation`
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
 │                                  (requirements-agent.txt): tools, allowed folders, worker supervision, finding the
@@ -5569,6 +5570,37 @@ whole number.
 
 `tests/test_agent_field_image.py` holds each of these on `tests/fixtures/field_image_dataset.py`, whose wells, fields,
 times and channels all differ; `test_agent_field_image_app.py` (slow lane) goes through the worker, beside the page.
+
+#### Trying a segmentation for an agent (`features/image_browser/playground/_agent_try.py`)
+
+`agent.try_segmentation(ctx, TrySegmentation)` answers with what the Playground shows once a person has opened it, gone to a
+frame, set its controls and pressed *Segment*: the page's picture and read-out, how many cells there are and how large, the
+seconds StarDist took, and `as_a_run`, the same settings in the names `plan_run` takes. The frame is a field of the open
+dataset, or one image file (`image`), for which no dataset need be open (`allwell_agent.ON_AN_IMAGE_ALONE`).
+
+- **The page's own code, on a state of the request's own.** `_agent_page.AskedPage.open()` puts a new `PlaygroundState` on
+  `ctx.state.playground`, with the runtime's frame key and the shared Z view, for as long as the request works, and puts the
+  app's back. Nothing of a request is left for the next, or for the page. The settings are the page's specs
+  (`controls.SPECS`) on its store, whose `redraw` does nothing here: the frame is corrected and drawn once, when all are in.
+  The colour map is a picker with no spec, so `_agent_page.COLORMAP` describes it.
+- **What the page only notes, a request is refused for**: a threshold outside 0 to 1, a brightness that is no number, a
+  setting without a use as the others are, a reference well that gives no field.
+- **StarDist runs in a job** (`agent/tries.py`, kind `segmentation-try`, in a lane of its own), because the first
+  segmentation of a process loads TensorFlow and the worker answers one request at a time. The request answers `going` with
+  the job's id; the MCP server asks for the job until it has ended and then asks the same request again, which finds the
+  result. A try writes nothing in a dataset, so nobody has to approve it. The labels are kept in `tries/` of the state folder
+  by a digest of the pixels, both thresholds and the app's version: the same try is segmented once, and a result can not be
+  taken for another's. The newest `tries.KEEP` stay.
+- **Nothing is fetched unasked.** Where the model's weights are not on the computer (`stardist_cache.pretrained_weights`)
+  the request is refused with where they would go, until it is asked with `download_model`.
+- **The run's cells.** The labels are `pipeline.stardist.segment_nuclei`'s on `process_microscopy.correct_single_frame`'s
+  image, as in a run. Where a run would differ (a reference it makes otherwise, a phase channel it does not correct, debris it
+  keeps in the table) the answer's `notes` say so. `as_a_run` spells every setting out, because the Analyze form does not start
+  from what the page starts from.
+
+`tests/test_agent_try_segmentation.py` holds these with a stand-in for StarDist (`tests/fixtures/stand_in_stardist`);
+`tests/test_agent_try_segmentation_app.py` (slow lane) goes through the worker and the job, beside the page, and compares the
+labels with those of a real run given `as_a_run`.
 
 #### Nanowells for an agent (`features/nanowell/_agent_draw.py`, `_agent_rare.py`)
 
@@ -28191,7 +28223,8 @@ The process is looked for before the result is read, since a job that ends betwe
 One job at a time may write in a folder, above it or below it; a second is refused, naming the first, unless it follows
 that one (`after`). `stop_job` writes
 `stop`, which the job polls, and waits `STOP_WAIT_S`. With `force` it then kills the job's process group. The 50 newest
-ended jobs are kept.
+ended jobs are kept, and the `KEEP_BRIEF` newest of those started as *brief*, which are counted apart so that many small
+questions push no run off the record.
 
 ### Whose turn it is (`agent/turns.py`)
 
@@ -28200,7 +28233,7 @@ that process, so no program has to stay open to run the queue. Every waiting pro
 lock, whether it may begin, and then writes `began.json`. It may when every job it follows has ended whole, when no job that
 has begun or stands ahead of it uses a folder in conflict with its own, and when it is the first of its lane that can. The
 lanes and the conflicts are the Job Queue page's (`services/job_lanes.py`): one local job at a time, one on a remote host, and
-a lane of its own for a watch. A job whose predecessor failed, was stopped, died or ended short ends as `failed`, names it,
+a lane of its own for a watch and for the segmentation tries. A job whose predecessor failed, was stopped, died or ended short ends as `failed`, names it,
 and has done nothing. `list_jobs` says what each waits for, `move_job` writes a place into `order.json` for one that has not
 begun, never ahead of a job it follows, and `stop_job` takes a waiting one out.
 

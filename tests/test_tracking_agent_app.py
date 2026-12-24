@@ -71,5 +71,5 @@ def test_the_worker_gives_what_the_page_shows_of_the_dataset_as_saved(viewer_app
     assert drawn["A01"] == 0 and drawn["A02"] > 0 and drawn["B01"] > 0, "the saved floor leaves no cell of A01"
     from review.features.tracking._table_page import plan_table
 
-    assert plan_table(ctx, st).rows == listed["table"]["rows"][:len(plan_table(ctx, st).rows)]
-    assert listed["table"]["rows_in_all"] == len(plan_table(ctx, st).rows)
+    rows = plan_table(ctx, st).rows
+    assert (listed["table"]["rows"], listed["table"]["rows_in_all"], listed["table"]["next_first_row"]) == (rows[:50], len(rows), 51)

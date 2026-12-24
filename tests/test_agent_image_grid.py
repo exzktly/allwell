@@ -598,7 +598,7 @@ def _z(ctx, **asked) -> tuple[dict, dict]:
 
 
 def test_a_stack_is_shown_as_measured_or_at_the_plane_or_projection_asked_for(qtbot, tmp_path):
-    from review.domain.z_view import plane_token
+    from review.features.image_browser.image_table.state import plane_token
     from tests._page_datasets import image_plate
 
     ctx = opened(qtbot, image_plate(tmp_path / "p", planes=5, handling="max"))       # plane n is brightest at 10 n

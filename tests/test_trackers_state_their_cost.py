@@ -8,7 +8,10 @@ chain of dependent rows, so nothing put the cost in front of the person paying i
   ``Choice:`` line recording what the user chose;
 * an ``Estimate:`` line with the expected wall time;
 * rows in a table whose first column is the row id and which has a ``Depends`` column, and a ``Critical path:`` line
-  naming a longest chain of dependent rows (``A1 -> A2 -> A4``), computed here from that column.
+  naming a longest chain of dependent rows (``A1 -> A2 -> A4``), computed here from that column;
+* for a row whose Item or What cell mentions a dataset, sample, archive or fixture, a ``Data checked:`` note in the
+  row once it has left ``open``, saying what was measured in the data and on which date. A sample dataset was once
+  downloaded, converted, given a preset and wired to a page before anyone measured that it held no nuclei to count.
 """
 from __future__ import annotations
 
@@ -49,20 +52,49 @@ def _labelled(text: str, label: str) -> str | None:
     return found[1].strip() if found else None
 
 
-def _rows(text: str) -> dict[str, str]:
-    """``{row id: its Depends cell}`` from every table that has a ``Depends`` column."""
-    rows: dict[str, str] = {}
-    column = None
+#: What makes a row one about data, and the note such a row carries once work on it starts.
+_DATA = re.compile(r"\b(?:datasets?|samples?|archives?|fixtures?)\b", re.I)
+_DATA_CHECKED = re.compile(r"\bData checked\b\**:\**\s*(?P<note>[^|]*)")
+_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+#: The first word of a State cell whose row nobody has started, or never will.
+_NOT_STARTED = frozenset({"open", "todo", "declined", "removed"})
+
+
+def _table(text: str) -> dict[str, dict[str, str]]:
+    """``{row id: {column: cell}}`` from every table that has a ``Depends`` column."""
+    rows: dict[str, dict[str, str]] = {}
+    header: list[str] | None = None
     for line in text.splitlines():
         if not line.lstrip().startswith("|"):
-            column = None
+            header = None
             continue
         cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
-        if column is None:
-            column = cells.index("Depends") if "Depends" in cells else -1
-        elif column >= 0 and not set(cells[0]) <= set("-: ") and len(cells) > column:
-            rows[cells[0].strip("*` ")] = cells[column]
+        if header is None:
+            header = cells
+        elif "Depends" in header and not set(cells[0]) <= set("-: ") and len(cells) > header.index("Depends"):
+            rows[cells[0].strip("*` ")] = dict(zip(header, cells))
     return rows
+
+
+def _rows(text: str) -> dict[str, str]:
+    """``{row id: its Depends cell}``."""
+    return {row: cells["Depends"] for row, cells in _table(text).items()}
+
+
+def _data_problems(table: dict[str, dict[str, str]]) -> list[str]:
+    """The started rows about data that do not say what was measured in it, and when."""
+    problems = []
+    for row, cells in table.items():
+        about = " ".join(cell for column, cell in cells.items() if column.startswith(("Item", "What")))
+        state = (re.findall(r"[a-z]+", cells.get("State", "").lower()) or [""])[0]
+        if state in _NOT_STARTED or not _DATA.search(about):
+            continue
+        note = _DATA_CHECKED.search(" | ".join(cells.values()))
+        if note is None:
+            problems.append(f"row {row} is about data and has left 'open' with no 'Data checked:' note")
+        elif not _DATE.search(note["note"]) or not re.search(r"[A-Za-z]{3}", note["note"]):
+            problems.append(f"row {row}: its 'Data checked:' note must say what was measured and the date (YYYY-MM-DD)")
+    return problems
 
 
 def _chain_problems(rows: dict[str, str], stated: str) -> list[str]:
@@ -124,7 +156,7 @@ def problems_of(text: str) -> list[str]:
         problems.append("no 'Critical path:' line")
     elif rows:
         problems += _chain_problems(rows, stated)
-    return problems
+    return problems + _data_problems(_table(text))
 
 
 def test_every_tracker_states_its_cost():

@@ -1120,6 +1120,9 @@ a migration, a sweep:
    **A tracker states its cost before the work starts**: a `## Scope` section with `Smallest:` and `Full:` versions,
    each with a wall-time estimate, and the user's `Choice:`; an `Estimate:` line; a `Depends` column; and a
    `Critical path:` line naming the longest chain of rows (`tests/test_trackers_state_their_cost.py`).
+   **A row about data says what is in it first** (§6.4 #4): a row whose Item or What mentions a dataset, sample, archive
+   or fixture carries a `Data checked:` note, saying what was measured and the date, before it leaves `open`. The same
+   test holds it.
 8. **Once the user has asked for parallel workers on a tracker, keep them on
    it.** When a round of workers reports, merge it, and in the same turn start
    the next round on the rows that are now unblocked and do not share files —

@@ -50,12 +50,12 @@ from agent.protocol import (
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements made from them. The tools that read a dataset change none of its files. save_groups,
-save_cell_rules, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
-saved with the open dataset: groups, variables, gates, cutoffs, filters, spot counts, cell lists, plots, the Nanowells page. They are refused
+save_cell_rules, save_ratios, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
+saved with the open dataset: groups, variables, gates, cutoffs, filters, ratios, spot counts, cell lists, plots, the Nanowells page. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
 start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
-only by in_place, for a person who asked for that.
+only by in_place, for a person who asked for it.
 
 To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
 elsewhere. One dataset is open at a time.
@@ -73,7 +73,7 @@ the wells can give a verdict. Ask which group is the control, and whether a resp
 person has not said.
 
 Each plot and nanowell picture has more settings than its tool's arguments: averages, axes, colors. When the
-person's words need one, look it up with list_settings; never say a figure cannot be drawn otherwise without looking.
+person's words need one, look it up with list_settings before saying a figure cannot be drawn so.
 What a request leaves out is as All-Well's own page has it; "settings_in_force" says what was not the default: name what the
 person did not ask for. An unsaved cutoff or gate goes in "cells" of draw_plot or compare_groups; never judge a share of
 cells by eye.
@@ -182,6 +182,43 @@ class SavedCellRules(BaseModel):
     dataset: str
     gating: dict[str, Any] | None
     quality: dict[str, Any] | None
+
+
+class Ratio(BaseModel):
+    """numerator / max(denominator, epsilon), for each cell."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    numerator: str = Field(description="A channel.")
+    denominator: str = Field(description="A channel.")
+    numerator_metric: str = Field("mean_intensity", description="mean_intensity, total_intensity, max_intensity or smfish_count.")
+    denominator_metric: str = "mean_intensity"
+    epsilon: float = Field(0.0, description="The least the denominator is taken to be. At 0 a cell whose denominator is 0 has no "
+                                            "value.")
+
+
+class RatioChange(BaseModel):
+    """What is left out stays."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    new_name: str | None = None
+    numerator: str | None = None
+    denominator: str | None = None
+    numerator_metric: str | None = None
+    denominator_metric: str | None = None
+    epsilon: float | None = None
+
+
+class SavedRatios(BaseModel):
+    """The "before" of an earlier save_ratios answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str
+    ratios: list[dict[str, Any]] | None
 
 
 class RenameGroup(BaseModel):
@@ -3059,6 +3096,27 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                               restore=restore.model_dump() if restore else None))
 
     tool(save_cell_rules, CHANGES_SAVED)
+
+    async def save_ratios(
+        add: Annotated[list[Ratio], Field(description="Ratios to make.")] = [],
+        change: Annotated[list[RatioChange], Field(description="Ratios an agent made that get another definition or name.")] = [],
+        remove: Annotated[list[str], Field(description="Names of ratios an agent made, to take away.")] = [],
+        restore: Annotated[SavedRatios | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: puts the ratios back. With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Make, change or remove ratios of two channels, as All-Well's Ratios page does. All of a request is saved, or none of it.
+
+        This writes to the dataset, and the person sees the ratio in All-Well as one more channel. draw_plot and compare_groups
+        take it at once, by the "channel" in the answer. Tell the person how many cells have no value. A new ratio's ON
+        cutoff starts at 50, so nearly no cell of a ratio near 1 is ON: ask the person for a cutoff and save it with
+        save_cell_rules, or use the mean of all cells. Only ratios an agent made can be changed or removed
+        ("made_by_agent"); the others are the person's. "still_named_elsewhere" lists saved settings, such as a cutoff, that
+        name a ratio by a name it no longer has. Keep "before": passing it back as restore undoes the change exactly.
+        """
+        return said(await ask("save_ratios", add=[r.model_dump() for r in add], change=[r.model_dump() for r in change],
+                              remove=remove, restore=restore.model_dump() if restore else None))
+
+    tool(save_ratios, CHANGES_SAVED)
 
     #: The plan the person was shown, by the channel and the threshold.
     counts_shown: dict[tuple, str] = {}

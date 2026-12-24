@@ -201,6 +201,49 @@ class SaveCellRules:
 
 
 @dataclass(frozen=True)
+class Ratio:
+    """A row of the Ratios page: *numerator / max(denominator, epsilon)* of two measures of two channels, cell by cell."""
+
+    name: str
+    numerator: str
+    denominator: str
+    numerator_metric: str = "mean_intensity"
+    denominator_metric: str = "mean_intensity"
+    epsilon: float = 0.0
+
+
+@dataclass(frozen=True)
+class RatioChange:
+    """Another name or definition for the ratio ``name``. What is left out stays."""
+
+    name: str
+    new_name: str | None = None
+    numerator: str | None = None
+    denominator: str | None = None
+    numerator_metric: str | None = None
+    denominator_metric: str | None = None
+    epsilon: float | None = None
+
+
+@dataclass(frozen=True)
+class SavedRatios:
+    """A dataset's ratios as its file holds them, ``None`` for a file that has no such part: ``save_ratios``' ``before`` and ``after``."""
+
+    dataset: str
+    ratios: list[dict] | None
+
+
+@dataclass(frozen=True)
+class SaveRatios:
+    """Changes to the ratios saved with the dataset, all of them made or none. ``restore`` is the ``before`` of an earlier answer, alone."""
+
+    add: list[Ratio] = field(default_factory=list)
+    change: list[RatioChange] = field(default_factory=list)
+    remove: list[str] = field(default_factory=list)
+    restore: SavedRatios | None = None
+
+
+@dataclass(frozen=True)
 class DrawPlot:
     """One figure. ``channel_y`` is Scatter Plot's second axis; ``variable`` is Response Curves' x axis.
 
@@ -1468,6 +1511,7 @@ METHODS: dict[str, type] = {
     "batch_export": BatchExport,
     "save_groups": SaveGroups,
     "save_cell_rules": SaveCellRules,
+    "save_ratios": SaveRatios,
     "save_spot_counts": SaveSpotCounts,
     "save_nanowell_settings": SaveNanowellSettings,
     "save_plot": SavePlot,
@@ -1478,7 +1522,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

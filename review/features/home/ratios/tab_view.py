@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from review.domain.ratio_models import RatioMetric
+from review.domain.ratio_models import EPSILON_MAX, EPSILON_PLACES, RATIO_METRICS, RatioMetric, marks_kept, named_once
 from review.features.home.ratios import controls
 from ui.controls.binding import Binder
 from ui.controls.build import render_action_row
@@ -40,9 +40,6 @@ from ui import metrics, theme
 _TABLE_MIN_H = 140
 #: The ε column is sized for this reading: a large ε at the six places the spin box shows.
 _EPS_FIT_TEXT = "1000.000000"
-
-
-_METRIC_CHOICES: list[str] = ["mean_intensity", "total_intensity", "max_intensity", "smfish_count"]
 
 
 class RatioMetricsPanel(QWidget):
@@ -181,8 +178,8 @@ class RatioMetricsPanel(QWidget):
         table.setCellWidget(row, 4, den_metric_cb)
 
         eps_spin = DoubleSpinBox(table)
-        eps_spin.setRange(0.0, 1e9)
-        eps_spin.setDecimals(6)
+        eps_spin.setRange(0.0, EPSILON_MAX)
+        eps_spin.setDecimals(EPSILON_PLACES)
         eps_spin.setSingleStep(0.01)
         eps_spin.setValue(float(ratio.epsilon))
         eps_spin.setToolTip(
@@ -206,7 +203,7 @@ class RatioMetricsPanel(QWidget):
 
     def _metric_combo(self, current: str) -> QComboBox:
         cb = QComboBox()
-        for m in _METRIC_CHOICES:
+        for m in RATIO_METRICS:
             cb.addItem(m)
         idx = cb.findText(current)
         if idx >= 0:
@@ -224,7 +221,6 @@ class RatioMetricsPanel(QWidget):
 
     def _collect_ratios(self) -> list[RatioMetric]:
         out: list[RatioMetric] = []
-        seen_names: set = set()
         for row in range(self._table.rowCount()):
             name_w = self._table.cellWidget(row, 0)
             num_chan_w = self._table.cellWidget(row, 1)
@@ -233,11 +229,6 @@ class RatioMetricsPanel(QWidget):
             den_metric_w = self._table.cellWidget(row, 4)
             eps_w = self._table.cellWidget(row, 5)
             name = (name_w.text() if name_w else "").strip()
-            if not name:
-                continue
-            if name in seen_names:
-                raise ValueError(f"Duplicate ratio name: {name!r}")
-            seen_names.add(name)
             out.append(RatioMetric(
                 name=name,
                 numerator_channel=num_chan_w.currentText().strip().lower(),
@@ -246,7 +237,8 @@ class RatioMetricsPanel(QWidget):
                 denominator_metric=den_metric_w.currentText().strip().lower(),
                 epsilon=float(eps_w.value()),
             ))
-        return out
+        # What the user left as it was stays marked as an agent's; what they changed is theirs.
+        return marks_kept(named_once(out), self._app._app_state.channel.ratio_metrics or [])
 
     def _on_apply(self) -> None:
         try:

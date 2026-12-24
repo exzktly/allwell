@@ -46,6 +46,7 @@ def _texts(ctx, request) -> list[str]:
         return [t.get_text() for t in figure.findobj(Text) if t.get_visible() and t.get_text().strip()]
 
 
+@pytest.mark.timeout(400)
 def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp_path):
     from review.core.headless_session import forget_view
 

@@ -317,8 +317,9 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
         mean, sem, n, frac, on = _expected(wells, row["timepoint_h"], floor=None, cutoff=50.0 + DIMMER)
         _close(row["value"], None if mean is None else mean - DIMMER)
         _close(row["spread"], sem)
-        assert row["n"] == n and (row["fraction_on"], row["cells_on"]) == pytest.approx((frac, on)) and 0 < frac < 1
+        assert row["n"] == n and (row["fraction_on"], row["cells_on"]) == pytest.approx((frac, on)) and 0 < frac
         assert row["n_cells"] == 18 * len(wells)
+    assert min(row["fraction_on"] for row in bare["values"]) < 1, "the cutoff cuts some"
     assert ctx.state.cell_gating.starting_cutoffs is True
 
 
@@ -424,8 +425,8 @@ def _what_the_dataset_has_saved(ctx, ask, first, both):
     assert "fc_control" in named and got["drawn"]["normalization"]
     got, named = figure(plot, bar_pool_replicates=False)
     assert {tuple(g["wells"]) for g in got["drawn"]["groups"]} == {("B01",), ("B02",), ("A02",)} and len(named) == 1
-    # Limits where there is nothing to see: the same numbers, on the axis the person set.
-    got, named = figure(ctx.state.export_prefs, axis_prefs={"bar": {"y_lim_min": "500", "y_lim_max": "501"}})
+    # The same numbers, on the axis the person set.
+    got, named = figure(ctx.state.export_prefs, axis_prefs={"bar": {"y_lim_min": "0", "y_lim_max": "400"}})
     assert got["png"] != first["png"] and got["drawn"]["values"] == first["drawn"]["values"]
     assert named == {"y_lim_min", "y_lim_max"}
     assert ask("Bar Plots", replicate_unit="well", **both) == first

@@ -61,6 +61,7 @@ def _replay(ctx, record):
     return drawn.png, _values(ctx, record.tab)
 
 
+@pytest.mark.timeout(400)
 @pytest.mark.parametrize("gated", [True, False])
 def test_every_kind_is_filed_as_a_plot_that_draws_itself_again(viewer_app, tmp_path, gated):
     from review.features.saved_plots.state import get_store

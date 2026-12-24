@@ -1356,8 +1356,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         settings: Annotated[dict[str, SettingValue], Field(
             description='The page\'s settings, by the names list_settings("Playground") gives, for example {"seg_prob": 0.3, '
                         '"seg_nms": 0.2, "background": "robust_mesh", "radius": 50}. seg_prob: lower finds more and fainter '
-                        "cells. seg_nms: lower keeps fewer overlapping ones. Left out: as the page opens, which corrects "
-                        "nothing and uses the model's own thresholds.")] = {},
+                        "cells. seg_nms: lower keeps fewer overlapping ones. Left out: as the page opens, with the "
+                        "background subtraction of a default run and the model's own thresholds.")] = {},
         max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 800,
         download_model: Annotated[bool, Field(
             description="Give true only when this tool said that StarDist's model must be downloaded and the person agreed.")] = False,

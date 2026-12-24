@@ -72,6 +72,13 @@ def _version(command: list[str]) -> tuple[int, int] | None:
         return None
 
 
+_NO_PYTHON = ("The part that talks to Claude needs Python 3.11 or newer. None was found, and one could not be fetched. Install "
+              "Python 3.12 from python.org, which can stand beside the Python that All-Well uses, and run this again")
+#: uv trusts only the certificates it brings, so behind an office network or a virus scanner that signs traffic itself its
+#: downloads fail with "invalid peer certificate". These make it trust what the computer trusts; the second is the older name.
+_TRUST = {"UV_SYSTEM_CERTS": "1", "UV_NATIVE_TLS": "1"}
+
+
 def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
     """The command that makes an empty environment at *env* with a Python that is new enough.
 
@@ -91,11 +98,9 @@ def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
 def fetch_uv(env: Path) -> str:
     """uv, installed beside *env* in a folder of its own, so that nothing is added to All-Well's environment."""
     place = env.with_name(env.name + "-uv")
-    otherwise = ("The part that talks to Claude needs Python 3.11 or newer. None was found, and one could not be fetched. Install "
-                 "one from python.org, which can stand beside the Python that All-Well uses, and run this again")
     if not python_in(place).is_file():
-        _run([sys.executable, "-m", "venv", str(place)], otherwise)
-    _run([str(python_in(place)), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "uv"], otherwise)
+        _run([sys.executable, "-m", "venv", str(place)], _NO_PYTHON)
+    _run([str(python_in(place)), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "uv"], _NO_PYTHON)
     return str(python_in(place).with_name("uv.exe" if os.name == "nt" else "uv"))
 
 
@@ -111,7 +116,8 @@ def make_environment(env: Path, tell=print) -> Path:
         if command is None:
             tell("Fetching Python 3.12 for it, since this one is older than it needs. All-Well's own stays as it is")
             command = how_to_make(env, fetch_uv(env))
-        _run(command, "The environment could not be made")
+        fetched = "--seed" in command
+        _run(command, _NO_PYTHON if fetched else "The environment could not be made", {**os.environ, **_TRUST} if fetched else None)
     tell("Installing what the server needs")
     _run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(REQUIREMENTS)],
          "What the server needs could not be installed")

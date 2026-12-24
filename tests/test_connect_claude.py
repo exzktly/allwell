@@ -132,7 +132,7 @@ def _only_an_old_python(monkeypatch, says=lambda command: ""):
     ran = []
     monkeypatch.setattr(C.shutil, "which", lambda name: name if name == sys.executable else None)
     monkeypatch.setattr(C, "_version", lambda command: (3, 10))
-    monkeypatch.setattr(C, "_run", lambda command, otherwise, env=None: (ran.append((command, otherwise)), says(command))[1])
+    monkeypatch.setattr(C, "_run", lambda command, otherwise, env=None: (ran.append((command, otherwise, env)), says(command))[1])
     return ran
 
 
@@ -141,11 +141,14 @@ def test_with_only_an_old_python_a_newer_one_is_fetched_beside_all_well_s_own(tm
     C.make_environment(env, told.append)
     place = tmp_path / "agent-env-uv"
     uv = str(C.python_in(place).with_name("uv.exe" if C.os.name == "nt" else "uv"))
-    assert [command[:1] + command[1:4] for command, _ in ran] == [
+    assert [command[:1] + command[1:4] for command, *_ in ran] == [
         [sys.executable, "-m", "venv", str(place)], [str(C.python_in(place)), "-m", "pip", "install"],
         [uv, "venv", "--seed", "--python"], [str(C.python_in(env)), "-m", "pip", "install"]]
     assert ran[1][0][-1] == "uv" and ran[2][0][-1] == str(env)
     assert "Fetching Python 3.12" in told[1]
+    # uv alone trusts only its own certificates, and an office network's or a virus scanner's then stops the download.
+    assert [None if env is None else env["UV_SYSTEM_CERTS"] for *_, env in ran] == [None, None, "1", None]
+    assert "python.org" in ran[2][1]
 
 
 def test_where_a_newer_python_cannot_be_fetched_it_says_what_to_install(tmp_path, monkeypatch):

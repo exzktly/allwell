@@ -350,13 +350,15 @@ def test_a_timepoint_from_the_small_picture_beside_full_ones_has_its_own_window(
 
 
 # ── what is left alone ───────────────────────────────────────────────────────
-def test_the_pages_saved_window_is_named_and_not_applied(ctx):
-    st = ctx.state.feature_slice("nanowell")
-    st.display_ranges["phase"] = (50.0, 900.0)
-    drawn = ask(ctx, INSIDE)[1]
-    assert drawn["saved_page_settings_not_applied"] == ["Display range: 50 to 900"] and drawn["window"]["low"] == 100
-    assert ask(ctx, INSIDE, window_low=50, window_high=900)[1]["saved_page_settings_not_applied"] == []
-    assert ask(ctx, INSIDE, channel="gfp")[1]["saved_page_settings_not_applied"] == []
+def test_the_pages_saved_window_is_the_pictures_for_its_own_channel(ctx):
+    def window(**asked):
+        said = ask(ctx, INSIDE, **asked)[1]["window"]
+        return said["low"], said["high"]
+
+    own, other = window(), window(channel="gfp")
+    assert own[0] == 100
+    ctx.state.feature_slice("nanowell").display_ranges["phase"] = (50.0, 900.0)
+    assert (window(), window(window_low=60, window_high=800), window(channel="gfp")) == ((50.0, 900.0), (60.0, 800.0), other)
 
 
 def test_it_writes_nothing(qtbot, copy):

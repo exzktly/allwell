@@ -328,25 +328,18 @@ def groups_of_the_page(ctx) -> tuple[dict[str, list[str]], dict[str, list[str]]]
 
 
 @contextmanager
-def cut_where_the_page_does(ctx, lifted: list[str]) -> Iterator[None]:
-    """Until the block ends, every channel at its own ON cutoff or at the one All-Well starts it at, and the *lifted* ones, by
-    the request, at none."""
+def cut_where_the_page_does(ctx) -> Iterator[None]:
+    """Until the block ends, no channel that starts at 0 and has no ON cutoff of its own holds one: Cell Gating writes down
+    where each channel it lists starts, and a 0 written so would read as a cutoff."""
     gating = ctx.state.cell_gating
-    kept, starting = dict(gating.thresh_frac_on), gating.starting_cutoffs
-    without = {resolve_gate_key(gating, channel) for channel in lifted}
+    kept = dict(gating.thresh_frac_on)
     try:
         for channel in _channel_labels(ctx):
-            key, starts_at = resolve_gate_key(gating, channel), starting_cutoff(ctx, channel)
-            if own_cutoff(ctx, channel) is None and not starts_at:
-                # Cell Gating writes down where each channel it lists starts. A 0 written so would read as a cutoff.
-                gating.thresh_frac_on.pop(key, None)
-            elif lifted and key not in without:
-                gating.thresh_frac_on.setdefault(key, starts_at)
-        if lifted:
-            gating.starting_cutoffs = False
+            if own_cutoff(ctx, channel) is None and not starting_cutoff(ctx, channel):
+                gating.thresh_frac_on.pop(resolve_gate_key(gating, channel), None)
         yield
     finally:
-        gating.thresh_frac_on, gating.starting_cutoffs = kept, starting
+        gating.thresh_frac_on = kept
 
 
 def _fill_in(page: BatchPage) -> None:

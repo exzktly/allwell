@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import logging
 
+from core.safe import swallow
+
 _logger = logging.getLogger("review")
+
+#: Said when a save keeps gates a saved plot had taken out of the window.
+OWN_GATES_KEPT = "The dataset's own gates that the saved plot did not have are kept, and used by nothing: {}."
 
 
 def save_to_pipeline_info(ctx) -> bool:
@@ -31,6 +36,7 @@ def save_to_pipeline_info(ctx) -> bool:
         return True
     from review.domain.gating_state import save_gating_to_pipeline_info
 
+    _take_back_own_gates(ctx)
     save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
     _note_sidecar_block(ctx)
     # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
@@ -91,6 +97,45 @@ SIDECAR_MOVED_NOTICE = (
     "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values and "
     "your last edit was not saved; make it again if you still want it."
 )
+
+
+def set_own_gates_aside(ctx) -> None:
+    """Hold the drawn gates of the dataset's file that the window no longer has, for the next save to keep.
+
+    Called once a saved plot has put its own gates in the window. The figure is then drawn with those alone, as it was
+    saved, while a save writes every gate of the window over the file's."""
+    cg = ctx.state.cell_gating
+    own = (cg.sidecar_seen or {}).get("scatter_gates") or []
+    cg.own_gates_aside = [dict(g) for g in own if isinstance(g, dict) and g not in cg.scatter_gates]
+
+
+def _take_back_own_gates(ctx) -> None:
+    """Put the gates :func:`set_own_gates_aside` holds back among the window's, used by nothing, and say so.
+
+    A layer that uses "every gate" uses those it had, by name, so that no cell's verdict moves. A gate whose name a gate
+    of the plot has as well gets a number after it."""
+    cg = ctx.state.cell_gating
+    aside, cg.own_gates_aside = cg.own_gates_aside, []
+    if not aside:
+        return
+    names = {str(g.get("name")) for g in cg.scatter_gates}
+    if cg.use_scatter_gates and cg.gating_choices is None:
+        cg.gating_choices = set(names)
+    if cg.use_scatter_thresh and cg.thresh_choices is None:
+        cg.thresh_choices = set(names)
+    back = []
+    for gate in aside:
+        name, n = str(gate.get("name")), 2
+        while name in names:
+            name, n = f"{gate.get('name')} ({n})", n + 1
+        names.add(name)
+        back.append({**gate, "name": name})
+    cg.scatter_gates = [*cg.scatter_gates, *back]
+    ctx.notify.set_status(OWN_GATES_KEPT.format(", ".join(g["name"] for g in back)))
+    for told in (ctx.runtime.scatter.gate_count_cb, ctx.runtime.scatter.gates_changed_cb):
+        if callable(told):
+            with swallow("cell gating: show the dataset's own gates again"):
+                told()
 
 
 def _note_sidecar_block(ctx, block: dict | None = None) -> None:
@@ -230,7 +275,7 @@ def restore_gating_block(ctx, block) -> None:
     Best-effort — a missing / empty / all-default block still resets + refreshes.
 
     A block may say ``"starting_cutoffs": false``, which no sidecar does: the figure was drawn with a channel that has no
-    saved ON cutoff cut nowhere (an agent's figures), so it is redrawn that way. A block that does not say is a figure of
+    saved ON cutoff cut nowhere (an agent's earlier figures), so it is redrawn that way. A block that does not say is a figure of
     the app's own, which starts such a channel at its default.
     """
     from review.domain.gating_state import CUTOFF_BANKS
@@ -247,6 +292,7 @@ def restore_gating_block(ctx, block) -> None:
         getattr(cg, bank.values_attr).clear()
     cg.own_cutoffs.clear()
     cg.scatter_gates = []
+    cg.own_gates_aside = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
     cg.gating_choices = None

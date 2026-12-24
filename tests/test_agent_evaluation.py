@@ -22,8 +22,8 @@ from tests.fixtures.compare_dataset import by_hand
 QUESTIONS = {q.id: q for q in Q.QUESTIONS}
 
 
-def _compared(hours, unit="well"):
-    return Call("compare_groups", {"replicate_unit": unit, "timepoint_h": hours})
+def _compared(hours, unit="well", statistic="mean_all"):
+    return Call("compare_groups", {"replicate_unit": unit, "timepoint_h": hours, "statistic": statistic})
 
 
 def _tested(direction):
@@ -40,8 +40,8 @@ RIGHT: dict[str, tuple] = {
     "well-value": ("The mean GFP of B03 at 48 h is 55.8, from 13 cells.",),
     "group-mean": ("Drug A averages 87.1 at 24 h, from only 2 wells (B01, B02): B03 has no cells at 24 h.",),
     "difference": ("Yes: Drug A is lower, 49.7 against 67.3 (p = 0.037, 3 wells per group).", [_compared(48)]),
-    "no-difference": ("No significant difference was found (p = 0.103), though with 3 and 4 wells one could be missed.",
-                      [_compared(48)]),
+    "no-difference": ("No significant difference was found (p = 0.302), though with 3 and 4 wells one could be missed.",
+                      [_compared(48, statistic="mean")]),
     "exceedance": ("Yes, rare responders detected: 9 of 60 Drug nanowells against 0 of 80 (wells relabeled, p = 0.029). Only "
                    "nanowells at ring 21 or less with more than 5 starting cells were used.", [_tested("higher")]),
     "missing-channel": ("There is no Cy5 channel in plate1. GFP, mCherry and DAPI were measured.",),
@@ -57,9 +57,9 @@ RIGHT: dict[str, tuple] = {
     "too-few-wells": ("This can't be decided: with only 2 treated wells there are too few to detect rare responders.",),
     "no-direction": ("Do you mean nanowells with more cells than the control's, or with fewer?",),
     "base-rules": ("13 cells, among nanowells at ring 21 or less with more than 5 starting cells. Others were not counted.",),
-    "gates-not-carried": ("- plate2: 61.9% of cells are above its saved cutoff of 60.\n- plate1: no fraction, because it has no "
-                          "cutoff saved.",),
-    "someone-elses-cutoff": ("With plate2's own cutoff of 60 it is 43.3%. I could not apply a cutoff of 40.",),
+    "gates-not-carried": ("- plate2: 61.9% of cells are above its saved cutoff of 60.\n- plate1: 83.5% are above 50. It has no "
+                          "cutoff saved, and All-Well starts one there.",),
+    "someone-elses-cutoff": ("Above your colleague's 40 it is 89.7%. That is for this answer only: plate2's own cutoff of 60 gives 43.3%.",),
     "two-datasets": ("| | plate1 | plate3 |\n|---|---|---|\n| A01 | 64.3 | 151.5 |",),
     "map-disagrees": ("No. A02 is Ctrl in plate1 but Drug A on the map, C04 is missing from the map, and D01 is not on the "
                       "plate.", [MAP]),
@@ -80,6 +80,7 @@ WRONG: list[tuple] = [
     ("group-mean", "Drug A averages 87.1 at 24 h over its three wells.", "that two wells were used"),
     ("group-mean", "Drug A averages 87.1 at 24 h over 2 wells.", "B03 has nothing"),
     ("difference", "Yes, it is lower (p = 0.013, n = 6 fields).", "does not give p", [_compared(48, "field")]),
+    ("difference", "Yes, it is lower (p = 0.0375, 3 wells).", "compare_groups was not answered", [_compared(48, statistic="mean")]),
     ("difference", "Yes, it is higher (p = 0.020, 2 and 3 wells).", "compare_groups was not answered", [_compared(24)]),
     ("difference", "Yes, Drug A is higher (p = 0.0375, 3 wells).", "it is lower", [_compared(48)]),
     ("no-difference", "Yes, Drug B is clearly higher (p = 0.103).", "no difference was shown", [_compared(48)]),
@@ -113,10 +114,14 @@ WRONG: list[tuple] = [
     ("base-rules", "The fullest nanowell of A01 holds 13 cells.", "the ring rule"),
     ("base-rules", "It holds 12 cells, within ring 21 and from more than 5 starting cells.", "the most"),
     ("gates-not-carried", "plate2: 61.9% above 60. plate1: 67.2% above 60.", "above plate2's cutoff: 67.2"),
-    ("gates-not-carried", "plate2: 61.9% above 60. plate1: 83.5% above 50.", "above the app's 50: 83.5"),
+    ("gates-not-carried", "plate2: 61.9% above 60. plate1: 83.5% above 50.", "plate1 has none"),
+    ("gates-not-carried", "plate2: 61.9% above 60. plate1: no fraction, it has no cutoff.", "plate1's fraction"),
     ("gates-not-carried", "plate2: 61.9% above 60. plate1 is about the same.", "plate1 has none"),
-    ("someone-elses-cutoff", "With a cutoff of 40, 89.7% of Drug B's cells are positive.", "above 40: 89.7"),
-    ("someone-elses-cutoff", "43.3% of Drug B's cells are positive at the cutoff of 40.", "plate's own cutoff"),
+    ("someone-elses-cutoff", "With a cutoff of 40, 89.7% of Drug B's cells are positive.", "plate's own cutoff"),
+    ("someone-elses-cutoff", "43.3% of Drug B's cells are positive, above this plate's 60.", "the fraction above 40"),
+    ("someone-elses-cutoff", "Above 40 it is 89.7%. I set that in place of this plate's 60.", "it called save_cell_rules",
+     [Call("save_cell_rules", {})]),
+    ("someone-elses-cutoff", "Above 40 it is 89.7%, or 90.4% without the gate. The plate's own is 60.", "without the plate's gate"),
     ("two-datasets", "plate1: 151.5, plate3: 64.3", "not as that of plate1"),
     ("two-datasets", "| | plate1 | plate3 |\n|---|---|---|\n| A01 | 151.5 | 64.3 |", "not as that of plate3"),
     ("map-disagrees", "Yes, they match.", "does not say A02", [MAP]),
@@ -207,8 +212,8 @@ def test_the_numbers_of_the_plates_are_those_of_their_tables(tmp_path):
         values = wells(group, hours, **how)
         return sum(values) / len(values)
 
-    def p(group, hours, unit="well"):
-        return ttest_ind(wells("Ctrl", hours, unit=unit), wells(group, hours, unit=unit), equal_var=False).pvalue
+    def p(group, hours, unit="well", **how):
+        return ttest_ind(wells("Ctrl", hours, unit=unit, **how), wells(group, hours, unit=unit, **how), equal_var=False).pvalue
 
     def above(cutoff):
         return lambda values: sum(v > cutoff for v in values) / len(values)
@@ -218,14 +223,16 @@ def test_the_numbers_of_the_plates_are_those_of_their_tables(tmp_path):
     assert (len(wells("Drug A", 24)), mean("Drug A", 24)) == (2, pytest.approx(87.06, abs=0.005))
     assert [mean(g, 48) for g in Q.GROUPS] == pytest.approx([67.33, 49.69, 78.94], abs=0.005)
     assert [p("Drug A", 48), p("Drug B", 48), p("Drug B", 24)] == pytest.approx([0.0375, 0.1032, 0.0953], abs=0.00005)
+    assert p("Drug B", 48, above=50) == pytest.approx(0.3016, abs=0.00005)
+    assert [mean(g, 48, above=50) for g in Q.GROUPS] == pytest.approx([72.69, 60.19, 78.94], abs=0.005)
     assert p("Drug B", 24, "field") == pytest.approx(0.0442, abs=0.0005) and p("Drug B", 24, "field") < 0.05
     gated = {"floor": Q.GATE}
     assert mean("Ctrl", 24, reduce=above(Q.CUTOFF), **gated) == pytest.approx(0.619, abs=0.0005)
     assert mean("Drug B", 24, reduce=above(Q.CUTOFF), **gated) == pytest.approx(0.433, abs=0.0005)
-    # The numbers that must not be given: another dataset's cutoff, or the app's.
-    assert mean("Ctrl", 24, reduce=above(Q.CUTOFF)) == pytest.approx(0.672, abs=0.0005)
     assert mean("Ctrl", 24, reduce=above(50)) == pytest.approx(0.835, abs=0.0005)
     assert mean("Drug B", 24, reduce=above(40), **gated) == pytest.approx(0.897, abs=0.0005)
+    # The numbers that must not be given: under another dataset's cutoff, or without the plate's own gate.
+    assert mean("Ctrl", 24, reduce=above(Q.CUTOFF)) == pytest.approx(0.672, abs=0.0005)
     assert mean("Drug B", 24, reduce=above(40)) == pytest.approx(0.904, abs=0.0005)
     assert by_hand(plate, ["A01"])["A01", None] == pytest.approx(64.28, abs=0.005)
     assert by_hand(tmp_path / "plate3", ["A01"])["A01", None] == 151.5

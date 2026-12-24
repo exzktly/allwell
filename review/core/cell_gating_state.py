@@ -100,6 +100,9 @@ class CellGatingState:
     #: Analyze run that finished without handing the dataset to Review (an error, a Suspend, a run on another pane)
     #: rewrites that block under Review, and the slice then holds values the run has replaced.
     sidecar_seen: dict | None = None
+    #: The drawn gates of the dataset's file that a restored saved plot took out of the window. The next save keeps them
+    #: (``persistence/cell_gating.set_own_gates_aside``).
+    own_gates_aside: list[dict] = field(default_factory=list)
     #: A status message to show after every gating pass that ends, because the pass's own status lines
     #: ("Applying cell gating", "Cell gating applied.") would otherwise replace it within a second. Set when a save is
     #: refused because the sidecar changed under Review; re-posted by the pass's finish / failure handlers until the
@@ -107,7 +110,7 @@ class CellGatingState:
     notice_after_pass: str | None = None
     #: Whether an intensity channel with no stored ON cutoff is cut at its starting value
     #: (``gating_state.default_thresh_frac_on``). ``False`` cuts it nowhere: every included cell counts toward its mean and
-    #: its fraction and events are undefined. Never in the sidecar. Set for a figure an agent asks for
-    #: (``features/agent/draw``) and for the replay of one it saved (``persistence/cell_gating.restore_gating_block``),
-    #: because the starting value is the app's and not the dataset's.
+    #: its fraction and events are undefined. Never in the sidecar. Set for the replay of a
+    #: saved plot whose record says so (``persistence/cell_gating.restore_gating_block``), which is an agent's of the time
+    #: when it drew without the starting value.
     starting_cutoffs: bool = True

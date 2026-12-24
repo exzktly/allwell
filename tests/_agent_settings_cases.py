@@ -23,7 +23,7 @@ from domain.selections_format import make_selection
 from tests.test_agent_draw_plot_app import GROUPS, WELLS, _dataset
 
 REQUESTS = {
-    "Bar Plots": {}, "Line Graphs": {}, "Distribution": {"timepoints_h": [24.0]}, "Scatter Plot": {"channel_y": "gfp"},
+    "Bar Plots": {"timepoints_h": [0.0, 24.0, 48.0]}, "Line Graphs": {}, "Distribution": {"timepoints_h": [24.0]}, "Scatter Plot": {"channel_y": "gfp"},
     "Heat Map": {"timepoints_h": [24.0], "groups": [], "replicate_unit": "field"},
     "Response Curves": {"variable": "Dose", "timepoints_h": [24.0, 48.0], "groups": [Group(w, [w]) for w in WELLS]},
 }
@@ -120,6 +120,7 @@ def plate(viewer_app, tmp_path):
     _more_columns(folder)
     viewer_app._load_path(folder)
     _give_variables(viewer_app._ctx)
+    viewer_app._ctx.state.heatmap.active_layout_name = "Plate (default)"        # a new layout is empty, and so is its page
     with (folder / "mini_B01.csv").open() as cells:
         cell_sets.add_set(viewer_app._ctx, [("B01", r["fov"], r["timepoint"], r["nucleus_id"]) for r in csv.DictReader(cells)],
                           name="Kept cells")

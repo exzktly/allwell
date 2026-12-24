@@ -463,8 +463,9 @@ class Settings:
 
     def not_default(self, given: Mapping[str, Any], defaults: Mapping[str, Any],
                     before: Mapping[str, Any]) -> list[dict]:
-        """Each setting that is not at its default, with where it came from. *before* is what each read without *given*:
-        a setting that is not in *given* and was the same before is the dataset's; one that moved followed another."""
+        """Each setting that is not at its default, or that *given* moved, with where it came from. *before* is what each
+        read without *given*: a setting that is not in *given* and was the same before is the dataset's; one that moved followed
+        another."""
         out = []
         for name, setting in self.offered().items():
             value, default = setting.said(), defaults.get(name)
@@ -478,7 +479,9 @@ class Settings:
                 source = DATASET if value == before.get(name) else APP
             # One that another setting brought along was in no list of defaults, and as it came it says nothing.
             brought = name not in defaults and name not in given
-            if value != default and not brought:
+            # The request's own is said at the default too, where it stands in place of what the dataset has.
+            replaces = name in given and name in before and value != before[name]
+            if (value != default or replaces) and not brought:
                 out.append({"name": name, "label": setting.label(), "value": value, **setting.reads(value),
                             "default": default, "from": source})
         return out

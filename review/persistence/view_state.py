@@ -24,6 +24,7 @@ import logging
 
 from review.persistence import _doc, member_names
 from review.core.channel_state_controller import set_active_channel
+from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
 
 _logger = logging.getLogger("review")
@@ -147,7 +148,7 @@ def snapshot(ctx) -> dict:
             ),
         },
         "active_centre_tab": _current_leaf_tab(ctx),
-        "active_channel": str(ctx.state.channel.active_channel or ""),
+        "active_channel": _channel_key(ctx.state.channel),
         "active_metric": str(ctx.state.channel.active_metric or ""),
         "use_sem": bool(ctx.state.plot.use_sem),
         # Which error bar every plot draws, and whether it draws one: chosen on one page and read by all of them
@@ -709,8 +710,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     ch = state.get("active_channel")
     if isinstance(ch, str) and ch:
         try:
-            ctx.state.channel.active_channel = ch
-            set_active_channel(ctx, ch)
+            _restore_channel(ctx, ch)
         except Exception:
             failed.append("active channel")
             _logger.debug("view_state: active_channel restore failed", exc_info=True)
@@ -936,6 +936,42 @@ def default_replicate_unit(ctx) -> None:
         refresh_fov_btn_state(ctx)
 
 
+def _channel_key(channel) -> str:
+    """The active channel as :func:`restore` can find it again. A ratio is the active one by its bare name, which is no
+    channel's; its key names it."""
+    return str(channel.active_val_col if is_ratio_key(channel.active_val_col) else channel.active_channel or "")
+
+
+def _restore_channel(ctx, saved: str) -> None:
+    channel = ctx.state.channel
+    named = _named_channel(channel, saved)
+    if not is_ratio_key(named):
+        channel.active_channel = named
+    set_active_channel(ctx, named)
+
+
+def _named_channel(channel, saved: str) -> str:
+    """*saved* as :func:`set_active_channel` takes it. A view saved with a ratio's bare name means the ratio."""
+    if is_ratio_key(saved) or saved in channel.fluor_channels:
+        return saved
+    ratio = next((r for r in channel.ratio_metrics if r.name == saved), None)
+    return saved if ratio is None else ratio.key()
+
+
+#: Pages whose settings are a section of the document of their own, written at each change: ``{page: section}``.
+_OWN_SECTIONS = {"Nanowells": "nanowell"}
+
+
+def _without_pages_of_their_own(ctx, state: dict) -> dict:
+    """*state* without its copy of a page's settings where the dataset has the page's own section. The copy is as old as the
+    last time the window was closed; put on the page at its first visit, it would undo what was saved in the section since."""
+    tabs = state.get("tabs")
+    if not isinstance(tabs, dict):
+        return state
+    stale = {page for page, section in _OWN_SECTIONS.items() if isinstance(_doc.get_section(ctx, section), dict)}
+    return {**state, "tabs": {page: block for page, block in tabs.items() if page not in stale}}
+
+
 def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
@@ -965,7 +1001,7 @@ def load_from_data_dir(ctx) -> None:
         state = migrated
     try:
         # The dataset-arrival path, and the only one that lands on Home.
-        restore(ctx, state, prefer_home=True)
+        restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True)
     except Exception:
         _logger.exception("view_state: restore failed; continuing with defaults")
 

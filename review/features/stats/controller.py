@@ -208,13 +208,7 @@ def collect_group_replicates(
     ``n`` and the plotted spread can never disagree.
     """
     val_col = val_col or ctx.state.channel.active_val_col
-    if threshold is None:
-        try:
-            threshold = float(on_cutoff_for_column(
-                ctx, val_col, channel=ctx.state.channel.active_channel))
-        except Exception:
-            threshold = float(ctx.state.channel.threshold)
-    threshold = float(threshold)
+    threshold = threshold_for_val_col(ctx, val_col) if threshold is None else float(threshold)
 
     reps = group_replicate_stats(
         ctx, grp.wells, target_t, use_fov=use_fov,
@@ -259,13 +253,7 @@ def collect_group_per_cell_values(
     *threshold* otherwise.
     """
     val_col = val_col or ctx.state.channel.active_val_col
-    if threshold is None:
-        try:
-            threshold = float(on_cutoff_for_column(
-                ctx, val_col, channel=ctx.state.channel.active_channel))
-        except Exception:
-            threshold = float(ctx.state.channel.threshold)
-    threshold = float(threshold)
+    threshold = threshold_for_val_col(ctx, val_col) if threshold is None else float(threshold)
     chunks: list[np.ndarray] = []
     for lbl in grp.wells:
         if lbl not in ctx.state.dataset.well_paths:
@@ -880,10 +868,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
                 )
                 return
 
-    try:
-        threshold = float(app._stats_active_threshold())
-    except Exception:
-        threshold = float(app._app_state.channel.threshold)
+    threshold = float(app._stats_active_threshold())
     try:
         val_col = app._stats_active_val_col()
     except Exception:
@@ -1622,15 +1607,9 @@ def stats_refresh_colors(ctx) -> None:
 
 
 def threshold_for_val_col(ctx, val_col: str) -> float:
-    """The ON cutoff for a value column (the per-channel Cell-Gating cut).
-
-    Ratio columns have no per-channel cut → the global threshold. Everything
-    else defers to ``on_cutoff_for_column``, which picks ThreshFracOn or
-    ThreshCountOn from what the column measures. Keyed off the passed
-    ``val_col`` (not the live widget) so it's reusable at Saved-Plot re-run
-    time."""
-    if is_ratio_key(val_col):
-        return float(ctx.state.channel.threshold)
+    """The ON cutoff of a value column, a ratio's among them: the one Cell Gating has for it, which its plots use too
+    (``on_cutoff_for_column``). Keyed off the passed ``val_col`` (not the live widget) so it's reusable at Saved-Plot
+    re-run time."""
     return float(on_cutoff_for_column(ctx, val_col))
 
 

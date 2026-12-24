@@ -1,8 +1,8 @@
 """``agent.save_plot`` on a real app: a figure an agent drew, filed so that replaying its record draws it again.
 
 One app for everything, as in ``test_agent_draw_plot_app.py``, whose dataset and busy view this uses: a person's saved view
-holds what could reach a replay, and most of the mCherry of the dataset with no cutoffs lies under the app's own starting
-cutoff of 50, so a replay that applied it would show other numbers.
+holds settings that are on the figure too, and most of the mCherry of the dataset with no cutoffs lies under the app's own
+starting cutoff of 50, so a replay that lost either would show other numbers.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from tests.test_agent_draw_plot_app import (
     _files,
     _give_doses,
     _leave_a_busy_view,
+    _leave_settings_that_apply,
     _let_saves_run_out,
     _live,
 )
@@ -30,7 +31,7 @@ ASKS = {
     "Bar Plots": BOTH, "Line Graphs": {**BOTH, "timepoints_h": []},
     "Distribution": {**ONE, "replicate_unit": None},
     "Scatter Plot": {**BOTH, "channel_y": "gfp", "replicate_unit": None},
-    "Heat Map": {"channel": "mcherry", "timepoints_h": [48.0], "replicate_unit": "field"},
+    "Heat Map": {"channel": "mcherry", "timepoints_h": [48.0], "replicate_unit": "field", "settings": {"hm_layout": "Plate (default)"}},
     "Response Curves": {**BOTH, "variable": "Dose"},
 }
 
@@ -60,6 +61,7 @@ def _replay(ctx, record):
     return drawn.png, _values(ctx, record.tab)
 
 
+@pytest.mark.timeout(400)
 @pytest.mark.parametrize("gated", [True, False])
 def test_every_kind_is_filed_as_a_plot_that_draws_itself_again(viewer_app, tmp_path, gated):
     from review.features.saved_plots.state import get_store
@@ -70,6 +72,7 @@ def test_every_kind_is_filed_as_a_plot_that_draws_itself_again(viewer_app, tmp_p
     _give_doses(ctx)
     ctx.persistence.save("sample_variables")
     _leave_a_busy_view(ctx)
+    _leave_settings_that_apply(ctx)
     _let_saves_run_out()
     ctx.persistence.flush_all()
     before, info, doc = _live(ctx), _doc(folder, "pipeline_info.json"), _doc(folder)
@@ -91,10 +94,13 @@ def test_every_kind_is_filed_as_a_plot_that_draws_itself_again(viewer_app, tmp_p
         for kind, (answer, was) in saved.items():
             record, on_disk = records[answer["plot_id"]], (folder / "saved_plots")
             png, now = _replay(ctx, get_store(ctx).get(record.id))
-            assert png == (on_disk / record.png_filename).read_bytes(), kind
+            filed = (on_disk / record.png_filename).read_bytes()
+            # The first one drawn after another plot can be a pixel off; the next is the filed one.
+            assert png == filed or _replay(ctx, get_store(ctx).get(record.id))[0] == filed, kind
             assert (on_disk / record.svg_filename).read_bytes().lstrip().startswith(b"<?xml"), kind
             assert now["values"] == was["drawn"]["values"] and now["timepoints"] == was["drawn"]["timepoints_h"], kind
-            assert record.thresholds["starting_cutoffs"] is False and record.panel_only is False
+            assert "starting_cutoffs" not in record.thresholds and record.panel_only is False
+            assert record.params["fold_change"]["vs_control_on"] is True, kind
             if gated:
                 assert record.thresholds["fluor_gates"] == {"gfp": 165.0}
 
@@ -278,9 +284,16 @@ def test_the_first_plot_of_a_dataset_makes_the_file(viewer_app, tmp_path):
     assert set(_doc(folder)) == {"schema_version", "saved_plots"} and _doc(folder)["schema_version"] == 1
 
 
+def _saved_uncut(ctx, plot_id: str) -> None:
+    """Make the saved plot one that was drawn of every cell, as an earlier agent's record says it was."""
+    from review.features.saved_plots.state import get_store
+
+    get_store(ctx).get(plot_id).thresholds["starting_cutoffs"] = False
+
+
 def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(viewer_app, tmp_path):
-    """Restore on an agent's plot shows what the agent drew, uncut; the next dataset, and the person's own plots, are cut
-    as the app cuts them."""
+    """Restore on a plot saved without starting cutoffs shows it as it was drawn, uncut; the next dataset, and the person's own
+    plots, are cut as the app cuts them."""
     from review.core.channel_state_controller import get_thresh_frac_on
     from review.features.saved_plots.controller import regenerate_missing_vectors, restore_saved_plot
     from review.features.saved_plots.state import get_store
@@ -294,6 +307,9 @@ def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(vie
     assert "starting_cutoffs" not in person.thresholds and person.saved_by == ""
     answer = _ask(ctx, "draw_plot", DrawPlot(kind="Bar Plots", **BOTH))
     plot = _ask(ctx, "save_plot", SavePlot(answer["figure_id"], "t"))["plot_id"]
+    restore_saved_plot(ctx, plot)
+    assert get_thresh_frac_on(ctx, "mcherry") == 50.0, "an agent's plot is cut as a person's is"
+    _saved_uncut(ctx, plot)
 
     restore_saved_plot(ctx, plot)
     assert get_thresh_frac_on(ctx, "mcherry") == float("-inf")

@@ -1,7 +1,7 @@
 """How a picture of nanowells looks at the images, for a request: its channel, which plane of a Z stack, and the brightness.
 
-What the request leaves out is as the page opens a dataset. The **Display range** a person saved on the page is used when the
-request asks for it (``saved_window``), and named in the answer when it was not.
+What the request leaves out is as the page opens a dataset, the **Display range** a person saved on the page for the channel
+included. With none saved the brightness is taken from the picture, as on the page.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from review.domain.z_view import ZView
 
 from . import full_montage_compute as fmc
 from . import z_bar_compute as zbc
-from .controller import channel_display_key
+from .controller import channel_display_key, page_image_channel
 from .distribution_compute import match_channel
 
 PHASE = "phase"
@@ -63,7 +63,7 @@ def saved_range(ctx, data, channel: str) -> tuple[float, float] | None:
 
 
 def window(ctx, data, params, channel: str) -> tuple[tuple[float, float] | None, str]:
-    """``(the brightness window asked for, what it is)``; ``None`` for one taken from the picture."""
+    """``(the brightness window asked for, else the one saved, what it is)``; ``None`` for one taken from the picture."""
     low, high = params.window_low, params.window_high
     if params.saved_window:
         if low is not None or high is not None:
@@ -73,24 +73,18 @@ def window(ctx, data, params, channel: str) -> tuple[tuple[float, float] | None,
         return saved, SAVED_RANGE
     if (low is None) != (high is None):
         raise Refused("Give window_low and window_high together, or neither.")
-    if low is None:
-        return None, OWN_RANGE
+    if low is None:             # an unset one is what the page has
+        return (saved, SAVED_RANGE) if (saved := saved_range(ctx, data, channel)) is not None else (None, OWN_RANGE)
     if not high > low:
         raise Refused(f"The brightness window must rise, and {low:g} to {high:g} does not.")
     return (float(low), float(high)), ASKED_RANGE
 
 
-def saved_not_used(ctx, data, channel: str, used) -> list[str]:
-    """The saved Display range in the page's words, where the picture has another."""
-    saved = saved_range(ctx, data, channel)
-    return [] if saved is None or tuple(saved) == tuple(used or ()) else [
-        f"Display range{f' of {channel}' if channel else ''}: {saved[0]:g} to {saved[1]:g}"]
-
-
 def put_on(page, ctx, params) -> None:
     """The channel, plane and brightness of *params* on a request's page, for a picture the page itself draws."""
     st = page.st
-    st.image_channel = channel = image_channel(st.data, params.image_channel)
+    channel = page_image_channel(st) if params.image_channel is None else image_channel(st.data, params.image_channel)
+    st.image_channel = channel
     st.z_view = plane_view(st.data, params, st.well, st.timepoint, channel)
     chosen, page.window_is = window(ctx, st.data, params, channel)
     if chosen is not None:

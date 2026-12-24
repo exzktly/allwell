@@ -112,18 +112,18 @@ def test_the_quality_filters_and_the_pages_settings_are_saved_beside_each_other(
     assert where in refused(save, ctx, {"rim_focus": False})
     used = lambda **kw: draw(ctx, groups=[{"name": "One", "wells": ["A01"]}], metric="n", timepoint_h=24, **kw)["values"][0]["nanowells"]  # noqa: E731
     focused = used()
-    page = save(ctx, {"cohort": True})
+    page = save(ctx, {"excluded_wells": ["A02"]})
     rules = answer(ctx, "save_cell_rules", cells={"quality": {"nanowell_focus": False}})
-    assert held(folder)["nanowell"]["cohort"] is True
+    assert held(folder)["nanowell"]["excluded_wells"] == ["A02"]
     unfocused = used()
     assert unfocused > focused, "the figure counts by the filter now saved"
     assert used(settings={"rim_focus": True}) == focused, "a figure's own setting goes before the dataset's"
-    second = save(ctx, {"moving": 3})
+    second = save(ctx, {"stats_test": "ks"}, kind="Nanowell test")
     assert "Nanowell" not in second["changes"][0]["name"] and used() == unfocused
     answer(ctx, "save_cell_rules", restore=rules["before"])
-    assert used() == focused and held(folder)["nanowell"]["moving"] == 3
+    assert used() == focused and held(folder)["nanowell"]["stats_test"] == "ks"
     save(ctx, restore=page["before"])
-    assert "nanowell" not in held(folder) and page_state(opens()).cohort is False
+    assert "nanowell" not in held(folder) and page_state(opens()).excluded_wells == []
 
 
 def test_the_settings_of_each_picture_are_saved_by_its_kind(opens, folder):
@@ -151,22 +151,24 @@ def test_a_display_range_is_saved_and_is_then_the_saved_window(opens):
     ctx = opens()
     got = save(ctx, {"image_channel": "GFP", "display_range_value": [100, 9000]}, kind="Nanowell extremes")
     assert {"name": "display_range_value", "label": "Display range", "was": [], "is": [100.0, 9000.0]} in got["changes"]
-    crop = {"nanowells": [{"well": "A01", "q": 0, "r": 0}], "timepoints_h": [24], "saved_window": True}
+    crop = {"nanowells": [{"well": "A01", "q": 0, "r": 0}], "timepoints_h": [24]}
     fresh = opens()
     window = answer(fresh, "nanowell_image", channel="GFP", **crop)["drawn"]["window"]
     assert (window["low"], window["high"]) == (100.0, 9000.0)
-    assert "No Display range is saved" in refused(answer, fresh, "nanowell_image", channel="phase", **crop)
+    assert "No Display range is saved" in refused(answer, fresh, "nanowell_image", channel="phase", saved_window=True, **crop)
     save(fresh, {"image_channel": "GFP", "display_range_value": []}, kind="Nanowell extremes")
     assert not page_state(opens()).display_ranges
 
 
-def test_a_figure_takes_nothing_from_what_was_saved(opens):
+def test_a_figure_is_what_the_page_would_draw_with_what_was_saved(opens):
     ctx = opens()
     asked = {"groups": [{"name": "g", "wells": ["A01", "A02"]}], "metric": "count_fc", "timepoint_h": 24}
     plain = answer(ctx, "draw_nanowells", **asked)["drawn"]
-    save(ctx, {"cohort": True, "excluded_wells": ["A02"]})
-    got = answer(ctx, "draw_nanowells", **asked)["drawn"]
-    assert got["values"] == plain["values"] and "Fixed cohort" in got["saved_page_settings_not_applied"]
+    save(ctx, {"excluded_wells": ["A02"]})
+    for opened in (ctx, opens()):
+        got = answer(opened, "draw_nanowells", **asked)["drawn"]
+        assert got["values"] == [r for r in plain["values"] if r["well"] == "A01"] and len(plain["values"]) == 2
+        assert {(r["name"], r["from"]) for r in got["settings_in_force"]} == {("excluded_wells", "the dataset")}
 
 
 @pytest.mark.parametrize("asked, words", [

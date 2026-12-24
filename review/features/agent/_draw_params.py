@@ -1,4 +1,4 @@
-"""Which params each plot takes, and whether a request's are ones it can draw.
+"""Which params each plot takes, and whether a request's are ones it can draw. One that is not given is the page's own.
 
 Two steps, both before anything is touched: :func:`check_shape` needs no dataset, :func:`check_names` checks every name
 against the open one. A param the kind does not use is refused by name — a setting that was silently dropped comes back
@@ -33,19 +33,19 @@ class KindSpec:
     no_groups: str = ""
     no_timepoints: str = ""
     no_replicate_unit: str = ""
-    #: It draws exactly one timepoint, so a dataset with several must have one named.
+    #: It draws exactly one timepoint.
     one_timepoint: bool = False
-    needs_channel_y: bool = False
-    needs_variable: bool = False
+    takes_channel_y: bool = False
+    takes_variable: bool = False
 
 
 KINDS: dict[str, KindSpec] = {
     "Bar Plots": KindSpec(),
     "Line Graphs": KindSpec(no_timepoints="it always draws every timepoint of the dataset"),
     "Distribution": KindSpec(one_timepoint=True, no_replicate_unit="it pools the cells of a group's wells"),
-    "Scatter Plot": KindSpec(needs_channel_y=True, no_replicate_unit="it draws one point per cell"),
+    "Scatter Plot": KindSpec(takes_channel_y=True, no_replicate_unit="it draws one point per cell"),
     "Heat Map": KindSpec(one_timepoint=True, no_groups="it draws the plate layout, one square per well"),
-    "Response Curves": KindSpec(needs_variable=True),
+    "Response Curves": KindSpec(takes_variable=True),
 }
 
 
@@ -76,14 +76,10 @@ def check_shape(params: DrawPlot) -> KindSpec:
         raise _unused(kind, "timepoints_h", spec.no_timepoints)
     if params.replicate_unit is not None and spec.no_replicate_unit:
         raise _unused(kind, "replicate_unit", spec.no_replicate_unit)
-    if params.channel_y is not None and not spec.needs_channel_y:
+    if params.channel_y is not None and not spec.takes_channel_y:
         raise _unused(kind, "channel_y", "it draws one channel")
-    if params.variable is not None and not spec.needs_variable:
+    if params.variable is not None and not spec.takes_variable:
         raise _unused(kind, "variable", "only Response Curves has a sample variable on its x axis")
-    if spec.needs_channel_y and params.channel_y is None:
-        raise Refused(f"{kind} needs channel_y, the channel on its y axis.")
-    if spec.needs_variable and params.variable is None:
-        raise Refused(f"{kind} needs variable, the numeric sample variable on its x axis.")
     if spec.one_timepoint and len(params.timepoints_h) > 1:
         raise Refused(f"{kind} draws one timepoint; timepoints_h names {len(params.timepoints_h)}.")
     _check_groups(params.groups)
@@ -106,9 +102,11 @@ def _check_groups(groups: Iterable) -> None:
             raise Refused(f"Group {name!r} lists {', '.join(twice)} more than once.")
 
 
-def check_names(params: DrawPlot, offered: Offered) -> list[float]:
-    """Refuse a name the dataset does not have; the timepoints to draw, as the dataset spells them."""
-    need(params.channel, offered.channels, "channel")
+def check_names(params: DrawPlot, offered: Offered) -> list[float] | None:
+    """Refuse a name the dataset does not have; the timepoints named, as the dataset spells them, or ``None`` with none
+    named, which leaves them the page's."""
+    if params.channel is not None:
+        need(params.channel, offered.channels, "channel")
     if params.channel_y is not None:
         need(params.channel_y, offered.channels, "channel_y")
     for group in params.groups:
@@ -119,10 +117,7 @@ def check_names(params: DrawPlot, offered: Offered) -> list[float]:
     if not offered.timepoints:
         raise Refused("This dataset has no timepoints, so there is nothing to draw.", [])
     if not params.timepoints_h:
-        if KINDS[params.kind].one_timepoint and len(offered.timepoints) > 1:
-            raise Refused(f"{params.kind} draws one timepoint, so timepoints_h must name one. "
-                          f"Available: {', '.join(f'{t:g}' for t in offered.timepoints)}.", list(offered.timepoints))
-        return list(offered.timepoints)
+        return None
     return named_timepoints(params.timepoints_h, offered)
 
 

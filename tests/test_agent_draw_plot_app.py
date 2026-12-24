@@ -31,7 +31,7 @@ DOSES = {"A02": 10.0, "B01": 1.0, "B02": 1.0}
 def _dataset(folder, *, gated: bool):
     build_mini_dataset(folder, n_fovs=3)
     if not gated:
-        # Most of its mCherry is under 50, the app's own starting cutoff, so that cutoff would show if it were applied.
+        # Most of its mCherry is under 50, which is where the app starts a cutoff, so whether that is applied shows.
         for path in folder.glob("mini_*.csv"):
             rows = list(csv.DictReader(path.open()))
             for row in rows:
@@ -164,27 +164,29 @@ def _give_doses(ctx):
 
 
 def _leave_a_busy_view(ctx):
-    """A person's saved view with everything in it that could reach an agent's figure."""
-    from review.domain.control_ref import ControlRef
-
+    """A person's saved view that names other groups, wells, timepoints, channels and another unit than a request does."""
     ctx.window._sel_add(name="zeta", wells=["A01"], replicates=None, source="user", make_current=True)
     ctx.window._sel_add(name="kept", wells=["A02", "B01"], replicates=None, source="user", make_current=True)
     ctx.state.selection.selections[-1]["hidden"] = True
     ctx.state.selection.selected_wells = {"A01"}
     ctx.state.selection.active_solo_wells = {"A01"}
     plot = ctx.state.plot
-    plot.fc_vs_control_on, plot.fc_control = True, ControlRef.legacy("zeta")
-    plot.fc_vs_t0_on = True
     plot.group_by_variable = "line"
     plot.time_scale = 2.0
-    plot.observations = "nanowells"
-    plot.use_sem = False
-    plot.bar_pool_replicates = False
     plot.use_fov_replicates = True
     plot.focus_timepoint = 48.0
     ctx.state.scatter.ch_x = "DAPI"
     ctx.state.response.channel, ctx.state.response.x_variable_id = "DAPI", "other"
-    ctx.state.export_prefs.axis_prefs = {"bar": {"y_lim_min": "500", "y_lim_max": "501"}}
+
+
+def _leave_settings_that_apply(ctx):
+    """What a request says nothing of, so every figure of the dataset has it."""
+    from review.domain.control_ref import ControlRef
+
+    plot = ctx.state.plot
+    plot.fc_vs_control_on, plot.fc_control = True, ControlRef.legacy("alpha")
+    plot.use_sem = False
+    ctx.state.export_prefs.axis_prefs = {"bar": {"y_lim_min": "0", "y_lim_max": "3"}}
 
 
 @pytest.fixture
@@ -223,9 +225,8 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     empty = drawn["values"][-1]
     assert (empty["n"], empty["n_cells"], empty["value"], empty["cells_on"]) == (0, 0, None, None)
     assert drawn["observation"] == "cell" and drawn["nanowell_subset"] is None and drawn["normalization"] is None
-    assert drawn["saved_view_settings_not_applied"] == [
-        "fold change vs control", "fold change vs a timepoint", "group by variable",
-        "nanowells as observations", "replicates drawn separately", "error-bar choice", "figure and axis settings"]
+    assert {(r["name"], r["value"]) for r in drawn["settings_in_force"] if r["from"] == "the dataset"} == {
+        ("time_interval", 48.0), ("plotting_on_cutoff", CUTOFF)}
     counted = drawn["cells_counted"]
     assert counted["inclusion_floors"] == {"gfp": FLOOR} and counted["on_cutoff"] == CUTOFF and counted["saved"]
     assert counted["in_words"] == ["A cell counts only when its gfp is > 165.", "A cell is ON when its mcherry is > 86."]
@@ -256,7 +257,7 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
         _close(row["y_median"], statistics.median(g for g, _m in cells) if cells else None)
     _assert_same(ctx, before)
 
-    grid = ask("Heat Map", timepoints_h=[24.0], replicate_unit="field")
+    grid = ask("Heat Map", timepoints_h=[24.0], replicate_unit="field", settings={"hm_layout": "Plate (default)"})
     assert grid["drawn"]["layout"] == "Plate (default)" and grid["drawn"]["groups"] is None
     assert [(r["wells"], r["row"], r["column"]) for r in grid["drawn"]["values"]] == [
         (["A01"], 0, 0), (["A02"], 0, 1), (["B01"], 1, 0), (["B02"], 1, 1)]
@@ -289,34 +290,36 @@ def test_each_plot_states_what_it_drew_and_leaves_nothing_behind(viewer_app, ask
     assert other["drawn"]["values"][0]["value"] == pytest.approx(statistics.fmean(m for _g, m in _cells("B02", 24.0) if m > CUTOFF))
     assert other["drawn"]["groups"] == [{"name": "zeta", "wells": ["B02"]}]
     assert ask("Bar Plots", replicate_unit="well", **both) == first
-    # The saved axis limits (500 to 501, where nothing is) were not on the figure: without them it is the same picture.
-    limits, ctx.state.export_prefs.axis_prefs = ctx.state.export_prefs.axis_prefs, {}
-    assert ask("Bar Plots", replicate_unit="well", **both)["png"] == first["png"]
-    ctx.state.export_prefs.axis_prefs = limits
 
     # One well a square and wells as replicates: no square has a spread, and none is said to be 0.
-    ones = ask("Heat Map", timepoints_h=[24.0], replicate_unit="well")["drawn"]["values"]
+    ones = ask("Heat Map", timepoints_h=[24.0], replicate_unit="well", settings={"hm_layout": "Plate (default)"})["drawn"]["values"]
     assert [(row["n"], row["spread"]) for row in ones] == [(_expected([w], 24.0)[2], None) for w in WELLS]
     ones = ask("Response Curves", variable="Dose", groups=GROUPS[1:], timepoints_h=[24.0], replicate_unit="well")
     assert [(row["n"], row["spread"]) for row in ones["drawn"]["values"]] == [(1, None)]
     _what_a_hold_holds(ctx, before, files, gated)
 
     _refusals(ctx, ask, monkeypatch, before)
+    # The timepoint the page is on, where one is needed and none is named.
+    assert ask("Distribution", groups=GROUPS)["drawn"]["timepoints_h"] == [48.0]
+    _what_the_dataset_has_saved(ctx, ask, first, both)
     _what_the_app_would_plot(ctx, ask)
 
-    # A dataset with nothing saved, opened after one with a gate: no gate, no cutoff, and it says so.
+    # A dataset with nothing saved, opened after one with a gate: no gate, the cutoff the app starts at, and it says so.
     viewer_app._load_path(plain)
     bare = ask("Bar Plots", replicate_unit="well", **both)["drawn"]
-    assert bare["cells_counted"]["in_words"] == ["This dataset has no gates or cutoffs saved, so none were applied."]
-    assert bare["cells_counted"]["on_cutoff"] is None and not bare["cells_counted"]["saved"]
+    assert bare["cells_counted"]["in_words"] == [
+        "This dataset has no gates, so none were applied.", "A cell is ON when its mcherry is > 50.",
+        "This dataset has no ON cutoff saved for mcherry, so the one All-Well starts it at, 50, is in force."]
+    assert bare["cells_counted"]["on_cutoff"] == 50.0 and not bare["cells_counted"]["saved"]
     assert bare["observation"] == "cell" and bare["replicate_unit"] == "well"
     for row in bare["values"]:
         wells = {g.name: g.wells for g in GROUPS}[row["group"]]
-        mean, sem, n, _frac, _on = _expected(wells, row["timepoint_h"], floor=None, cutoff=-math.inf)
-        _close(row["value"], mean - DIMMER)
+        mean, sem, n, frac, on = _expected(wells, row["timepoint_h"], floor=None, cutoff=50.0 + DIMMER)
+        _close(row["value"], None if mean is None else mean - DIMMER)
         _close(row["spread"], sem)
-        assert row["n"] == n and row["fraction_on"] is None and row["cells_on"] is None
+        assert row["n"] == n and (row["fraction_on"], row["cells_on"]) == pytest.approx((frac, on))
         assert row["n_cells"] == 18 * len(wells)
+    assert len({row["fraction_on"] for row in bare["values"]}) > 1, "the cutoff cuts some"
     assert ctx.state.cell_gating.starting_cutoffs is True
 
 
@@ -349,10 +352,9 @@ def _refusals(ctx, ask, monkeypatch, before):
         ("Unknown timepoint 25.0. Available: 0.0, 24.0, 48.0.", "Bar Plots", {"groups": group, "timepoints_h": [25.0]}),
         ("Unknown numeric variable 'Line'. Available: Dose, Other dose.", "Response Curves",
          {"variable": "Line", "groups": group}),
-        ("Distribution draws one timepoint, so timepoints_h must name one. Available: 0, 24, 48.", "Distribution",
-         {"groups": group}),
         # A02 has no cells at 48 h, so nothing is on the figure, and the app says why in its own words.
-        ("Bar Plots has nothing on it. No well has a mean intensity to draw.", "Bar Plots", {"groups": [Group("a", ["A02"])], "timepoints_h": [48.0]}),
+        ("Bar Plots has nothing on it. No well has a mean intensity to draw. It is of 48 h; timepoints_h can also name 0 h, 24 h.",
+          "Bar Plots", {"groups": [Group("a", ["A02"])], "timepoints_h": [48.0]}),
         ("Response Curves has nothing on it. No group has a Dose value", "Response Curves",
          {"variable": "Dose", "groups": [Group("a", ["A01"])], "timepoints_h": [24.0]}),
     ):
@@ -391,9 +393,43 @@ def _refusals(ctx, ask, monkeypatch, before):
 
     # Long answers are cut, and the cut is counted.
     monkeypatch.setattr(draw, "MAX_ROWS", 2)
-    cut = ask("Bar Plots", groups=GROUPS)["drawn"]
+    cut = ask("Bar Plots", groups=GROUPS, timepoints_h=[0.0, 24.0, 48.0])["drawn"]
     assert len(cut["values"]) == 2 and cut["values_cut"] == 4
     monkeypatch.undo()
+
+
+def _what_the_dataset_has_saved(ctx, ask, first, both):
+    """Settings the request does not name are the dataset's, one at a time, and are said to be."""
+    from review.domain.control_ref import ControlRef
+
+    def figure(owner, **values):
+        kept = {name: getattr(owner, name) for name in values}
+        for name, value in values.items():
+            setattr(owner, name, value)
+        got = ask("Bar Plots", replicate_unit="well", **both)
+        for name, value in kept.items():
+            setattr(owner, name, value)
+        return got, {r["name"] for r in got["drawn"]["settings_in_force"] if r["from"] == "the dataset"} - usual
+
+    usual = {r["name"] for r in first["drawn"]["settings_in_force"]}
+    was = {(r["group"], r["timepoint_h"]): r for r in first["drawn"]["values"]}
+    plot = ctx.state.plot
+    got, named = figure(plot, use_sem=False)
+    assert named == {"spread_kind"} or len(named) == 1, named
+    for row in got["drawn"]["values"]:
+        sem = was[row["group"], row["timepoint_h"]]["spread"]
+        _close(row["spread"], None if sem is None else sem * math.sqrt(row["n"]))
+    got, named = figure(plot, fc_vs_control_on=True, fc_control=ControlRef.legacy("alpha"))
+    now = {(r["group"], r["timepoint_h"]): r["value"] for r in got["drawn"]["values"]}
+    assert now["zeta", 24.0] == pytest.approx(was["zeta", 24.0]["value"] / was["alpha", 24.0]["value"])
+    assert "fc_control" in named and got["drawn"]["normalization"]
+    got, named = figure(plot, bar_pool_replicates=False)
+    assert {tuple(g["wells"]) for g in got["drawn"]["groups"]} == {("B01",), ("B02",), ("A02",)} and len(named) == 1
+    # The same numbers, on the axis the person set.
+    got, named = figure(ctx.state.export_prefs, axis_prefs={"bar": {"y_lim_min": "0", "y_lim_max": "400"}})
+    assert got["png"] != first["png"] and got["drawn"]["values"] == first["drawn"]["values"]
+    assert named == {"y_lim_min", "y_lim_max"}
+    assert ask("Bar Plots", replicate_unit="well", **both) == first
 
 
 def _what_the_app_would_plot(ctx, ask):

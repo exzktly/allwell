@@ -162,7 +162,7 @@ def test_a_closer_look_is_of_the_nanowell_asked_for(ctx, monkeypatch):
     ({"image_channel": "GFP", "settings": {"array_image": "tiles", "array_positions": "lattice"}}, "Lattice positions have no image under them"),
     ({"image_channel": "GFP", "settings": {"array_positions": "lattice"}}, "the array's image is not drawn"),
     ({"plane": 2, "settings": {"array_image": "tiles"}}, "single planes"),
-    ({"well": None}, "is of one well"),
+    ({"well": None}, "No groups were named, and the Nanowells page of this dataset shows none."),
     ({"groups": GROUPS}, "groups is of the view gallery"),
     ({"value_low": 3}, "value_low is of the view gallery"),
     ({"timepoints_h": [0]}, "timepoints_h is of the view extremes and gallery"),
@@ -242,7 +242,7 @@ def drawn_popout(qtbot, page, st):
 
 def test_the_hexagon_is_the_pages_own(qtbot, ctx, page, monkeypatch):
     drawn = spy(monkeypatch, wnc, "render_composite")
-    got = view(ctx, "gallery", settings=HEX)["drawn"]
+    got = view(ctx, "gallery", settings=HEX, timepoints_h=[24])["drawn"]
     (args, kw) = drawn[-1]
     drawn.clear()
     st = the_pages_window(qtbot, page, **HEX)
@@ -269,8 +269,6 @@ def test_each_setting_of_the_hexagon_changes_the_picture(ctx, name, value):
 
 
 def test_the_rows_are_the_pages_own_and_come_in_pages(qtbot, ctx, page, monkeypatch):
-    from review.features.nanowell.state import NanowellState
-
     drawn = spy(monkeypatch, wnc, "render_site_rows")
     got = view(ctx, "gallery", timepoints_h=[0, 24])["drawn"]
     (args, kw) = drawn[-1]
@@ -285,14 +283,7 @@ def test_the_rows_are_the_pages_own_and_come_in_pages(qtbot, ctx, page, monkeypa
     assert [r["value"] for r in got["shown"]] == [9.0, 9.0, 8.0, 8.0] and got["not_a_real_array"] is None
     assert got["range"] == {"low": 8.0, "high": 9.0} and got["nanowells_in_range"] == 4
 
-    monkeypatch.setattr(NanowellState, "popout_rows", 3)
-    whole = NanowellState.__init__
-
-    def three(self, *a, **k):
-        whole(self, *a, **k)
-        self.popout_rows = 3
-
-    monkeypatch.setattr(NanowellState, "__init__", three)
+    page_state(ctx).popout_rows = 3
     second = view(ctx, "gallery", page=2)["drawn"]
     assert (second["pages"], [r["value"] for r in second["shown"]]) == (2, [8.0])
     assert "2 pages, so there is no page 3" in refused(view, ctx, "gallery", page=3)
@@ -304,7 +295,7 @@ def test_the_gallery_takes_the_range_as_it_is_given(ctx):
 
 
 @pytest.mark.parametrize("asked, words", [
-    ({"groups": []}, "Name the groups"),
+    ({"groups": []}, "No groups were named, and the Nanowells page of this dataset shows none."),
     ({"value_low": None}, "Give value_low, value_high or both"),
     ({"value_low": 9, "value_high": 3}, "9 is above 3"),
     ({"value_low": 40}, "No nanowell has a value from 40"),
@@ -329,14 +320,16 @@ def test_a_closer_look_waits_for_the_tiles_at_full_resolution(ctx, monkeypatch):
     assert np.array_equal(picture(view(ctx, "array", **asked)), want)
 
 
-def test_a_plane_a_person_left_on_the_page_is_named_and_not_used(ctx):
+def test_a_plane_a_person_left_on_the_page_is_not_used(ctx):
+    """The Z bar is not saved with a dataset: its page opens on what the run measured."""
     from review.domain.z_view import ZView
 
+    want = crops(ctx, NINE)
     page_state(ctx).z_view = ZView("plane", 1)
-    assert "The plane or projection chosen on the page's Z bar" in crops(ctx, NINE)["drawn"]["saved_page_settings_not_applied"]
+    assert crops(ctx, NINE) == want
 
 
-def test_an_array_whose_images_are_gone_is_refused(qtbot, plate, tmp_path):
+def test_an_array_whose_images_are_gone_is_drawn_without_one_or_refused_where_the_request_is_about_the_image(qtbot, plate, tmp_path):
     import shutil
 
     copy = shutil.copytree(plate, tmp_path / "copy")
@@ -345,7 +338,16 @@ def test_an_array_whose_images_are_gone_is_refused(qtbot, plate, tmp_path):
         archive.unlink()
     for source in ("montage", "tiles"):
         assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": source}), source
-    assert view(ctx, "array", settings={"array_image": "off"})["drawn"]["window"] is None
+    for about_it in ({"image_channel": "GFP"}, {"window_low": 0, "window_high": 9}):
+        assert "Set array_image to off" in refused(view, ctx, "array", settings={"array_image": "tiles"}, **about_it), about_it
+    alone = view(ctx, "array", settings={"array_image": "off"})
+    assert alone["drawn"]["window"] is None
+    # With nothing said of an image, the nanowells alone and the reason, as the page has it.
+    got = view(ctx, "array")
+    assert got["drawn"]["image"].startswith("The nanowells are drawn without an image. ") and len(got["drawn"]["image"]) > 60
+    assert (alone["drawn"]["image"] or "").count("without an image") == 0 and got["drawn"]["window"] is None
+    for name in ("nanowells", "nanowells_at_this_timepoint"):
+        assert got["drawn"][name] == alone["drawn"][name]
 
 
 def test_the_phase_image_is_named_in_any_case(ctx):
@@ -369,25 +371,51 @@ def test_a_picture_can_be_saved_in_the_report(ctx, kind):
 
 # ── the saved Display range ──────────────────────────────────────────────────
 @pytest.mark.parametrize("kind", ["array", "extremes", "gallery"])
-def test_the_saved_display_range_is_used_only_when_asked_for(ctx, kind):
+def test_the_saved_display_range_is_the_pictures_unless_the_request_has_one(ctx, kind):
     more = {"settings": {"array_image": "tiles"}} if kind == "array" else {}
+    assert view(ctx, kind, **more)["drawn"]["window"]["low"] != 300.0
     assert "No Display range is saved on the Nanowells page for phase" in refused(view, ctx, kind, saved_window=True, **more)
     page_state(ctx).display_ranges[nwc.channel_display_key(page_state(ctx), "")] = (300.0, 4000.0)
     got = view(ctx, kind, saved_window=True, **more)["drawn"]
     assert (got["window"]["low"], got["window"]["high"]) == (300.0, 4000.0) and "saved on the Nanowells page" in got["window"]["is"]
-    assert not any("Display range" in said for said in got["saved_page_settings_not_applied"])
-    plain = view(ctx, kind, **more)["drawn"]
-    assert "Display range: 300 to 4000" in plain["saved_page_settings_not_applied"]
-    assert plain["window"]["low"] != 300.0
+    assert view(ctx, kind, **more)["drawn"]["window"] == got["window"]
+    assert view(ctx, kind, window_low=1, window_high=2, **more)["drawn"]["window"]["low"] == 1.0
+    assert view(ctx, kind, image_channel="GFP", **more)["drawn"]["window"]["low"] != 300.0, "another channel's"
     assert "not both" in refused(view, ctx, kind, saved_window=True, window_low=1, window_high=2, **more)
 
 
-def test_crops_take_the_saved_display_range_when_asked(ctx):
+def test_crops_take_the_saved_display_range(ctx):
     st = page_state(ctx)
     assert "No Display range is saved" in refused(crops, ctx, NINE, saved_window=True)
     st.display_ranges[nwc.channel_display_key(st, "")] = (300.0, 4000.0)
-    assert crops(ctx, NINE, saved_window=True)["drawn"]["window"]["low"] == 300.0
-    assert "Display range: 300 to 4000" in crops(ctx, NINE)["drawn"]["saved_page_settings_not_applied"]
+    assert crops(ctx, NINE, saved_window=True)["drawn"]["window"]["low"] == 300.0 == crops(ctx, NINE)["drawn"]["window"]["low"]
+
+
+# ── what is left out is the page's ───────────────────────────────────────────
+@pytest.mark.parametrize("kind", ["array", "extremes", "gallery"])
+def test_what_a_view_leaves_out_is_as_the_page_has_it(ctx, kind):
+    from domain.selections_format import make_selection
+
+    st = page_state(ctx)
+    st.metric, st.well, st.image_channel = "count_fc", "A02", "GFP"
+    st.extremes_tps, st.popout_tps, st.extremes_n = ["24h"], ["24h"], 1
+    ctx.state.selection.selections = [make_selection(name=g["name"], wells=g["wells"]) for g in GROUPS]
+    asked = {"array": {"settings": {"array_image": "tiles"}}, "extremes": {}, "gallery": {"value_low": 1.2}}[kind]
+    drawn = answer(ctx, "nanowell_view", view=kind, timepoint_h=24, **asked)["drawn"]
+    assert (drawn["metric"], drawn["image_of"]) == ("count_fc", "GFP")
+    if kind != "gallery":
+        assert drawn["well"] == "A02"
+    if kind != "array":
+        assert [c["h"] for c in drawn["columns"]] == [24.0]
+        assert [c["h"] for c in answer(ctx, "nanowell_view", view=kind, timepoint_h=24, timepoints_h=[0, 24], **asked)["drawn"]["columns"]] == [0.0, 24.0]
+    if kind == "extremes":
+        assert len(drawn["largest"]) == 1
+
+
+def test_a_pop_out_saved_with_no_timepoint_asks_for_one(ctx):
+    page_state(ctx).popout_tps_none = True
+    assert "The page's pop-out is saved with Timepoints: None" in refused(view, ctx, "gallery")
+    assert [c["h"] for c in view(ctx, "gallery", timepoints_h=[24])["drawn"]["columns"]] == [24.0]
 
 
 # ── more on a crop ───────────────────────────────────────────────────────────

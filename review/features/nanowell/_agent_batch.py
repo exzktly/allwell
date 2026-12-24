@@ -25,7 +25,7 @@ from . import _agent_page as ap
 from . import controller as nwc
 from . import distribution_compute as dc
 from . import subset_compute as ss
-from .series_compute import EARLIEST
+from .series_compute import EARLIEST, baseline_text
 
 
 #: What of the page's state Batch Export draws with.
@@ -38,11 +38,15 @@ class BatchPlate:
     def __init__(self, ctx, groups: dict[str, list[str]], rules: NanowellRules, data) -> None:
         self.data, self.groups = data, groups
         self.sizes = nwc.size_rule(ctx)
-        #: The page's Subset, as a run reads it, unless the request lifts it.
-        self.base = ss.Subset() if rules.lift_base_rules else ctx.state.feature_slice("nanowell").subset
-        self.lifted = rules.lift_base_rules
-        _base, every = nd._rules(ctx, rules, data, self.sizes)
-        self.rules = [rule for rule in every if rule.source != "dataset"]        # the page's Subset, which base is
+        st = ctx.state.feature_slice("nanowell")
+        #: What the rules read of a page: here the dataset's own.
+        self.page = SimpleNamespace(st=st, state=ctx.state, lift_asked=rules.lift_base_rules)
+        self.own = nd.own_subset(self.page)
+        #: A first timepoint here is one the request's setting names.
+        self.params, self.force = None, SimpleNamespace(given={"baseline"})
+        #: The page's Subset, as a run reads it; none where the request lifted the base rules.
+        self.base, self.rules = nd._rules(self.page, rules, data, self.sizes)
+        self.lifted = self.own is None and rules.lift_base_rules
         self.wells = list(dict.fromkeys(w for wells in groups.values() for w in wells))
         self.baseline = EARLIEST
         self.verdicts = None
@@ -93,8 +97,7 @@ class BatchPlate:
 
     def _rules_note(self) -> str:
         """The figure's sentence of what the request changed; the page's own Subset it says as the page does."""
-        base = self.base if self.lifted else ss.DEFAULT
-        return nd._rules_note(SimpleNamespace(base=base, rules=self.rules, verdicts=self.verdicts, sizes=self.sizes))
+        return nd._rules_note(self)
 
     def rules_said(self) -> dict:
         """Every rule in force, in the app's words."""
@@ -114,6 +117,17 @@ class BatchPlate:
                 "saved_page_settings_not_applied": self.left_out}
 
 
+def _left_out(st, wells: list[str]) -> list[str]:
+    """What the page has saved and Batch Export does not draw with, in the page's words."""
+    excluded = [w for w in st.excluded_wells if w in wells]
+    return [text for on, text in (
+        (st.baseline != EARLIEST, f"Baseline: {baseline_text(st.baseline)}"),
+        (st.moving >= 2, f"Moving average over {st.moving} timepoints{', centered' if st.moving_centred else ''}"),
+        (st.baseline_moving >= 2, f"Baseline window of {st.baseline_moving} timepoints"),
+        (st.cohort, "Fixed cohort"), (bool(st.control), f"Control: {st.control}"),
+        (bool(excluded), f"Exclude well: {', '.join(excluded)}")) if on]
+
+
 @contextmanager
 def nanowell_batch(ctx, groups: dict[str, list[str]], rules: NanowellRules, tables: dict) -> Iterator[BatchPlate]:
     """The page's state with the tables of *groups*, until the block ends. *tables* keeps what was read for the request's next
@@ -124,10 +138,7 @@ def nanowell_batch(ctx, groups: dict[str, list[str]], rules: NanowellRules, tabl
     if "data" not in tables:
         tables["data"] = nd.read_tables(ctx, wells)
     plate = BatchPlate(ctx, groups, rules, tables["data"])
-    fresh = ap.fresh_state(plate.data, groups, "distribution")
-    plate.left_out = nd.settings_left_out(ctx, SimpleNamespace(
-        asked=fresh, wells=wells, baseline=EARLIEST, page=SimpleNamespace(state=SimpleNamespace(plot=ctx.state.plot))),
-        SimpleNamespace(), "")
+    plate.left_out = _left_out(st, wells)
     kept = {f.name: getattr(st, f.name) for f in fields(st)}
     try:
         st.data, st.loaded_for, st.loaded_wells = plate.data, (str(ctx.state.dataset.data_dir), EARLIEST), set(wells)

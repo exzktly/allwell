@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterable
 
 from agent.protocol import Group, Refused
@@ -23,17 +24,26 @@ def groups_asked(ctx, given: Iterable[Group], empty: str = "") -> list[tuple[str
     return shown
 
 
-def put_groups(ctx, groups: list[tuple[str, list[str]]], *, keep_the_selections: bool = False) -> None:
-    """Make *groups* what the app plots. *keep_the_selections* leaves the dataset's own groups and only lights the wells."""
-    sel = ctx.state.selection
-    names: set[str] = set()
-    ids: set[str] = set()
-    colors: set[str] = set()
-    if not keep_the_selections:
-        sel.selections = [make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
-                                         used_colors=colors, fallback_color_idx=i)
-                          for i, (name, wells) in enumerate(groups)]
+def put_groups(ctx, groups: list[tuple[str, list[str]]]) -> None:
+    """Show *groups* and no other. One the dataset has, by name and wells, is that one, with its color; the dataset's others are
+    hidden, as on the Groups list, so a control among them still is one."""
+    sel, plot = ctx.state.selection, ctx.state.plot
+    held = {s.get("name"): s for s in sel.selections}
+    ids, colors = {str(s.get("id")) for s in sel.selections}, {str(s.get("color")) for s in sel.selections}
+    shown, names = [], set()
+    for i, (name, wells) in enumerate(groups):
+        own = held.get(name)
+        if own is not None and sorted(own.get("wells") or ()) == sorted(wells):
+            names.add(name)
+            shown.append({**copy.deepcopy(own), "hidden": False, "name_is_verbatim": True})
+        else:
+            shown.append(make_selection(name=name, wells=wells, name_is_verbatim=True, used_names=names, used_ids=ids,
+                                        used_colors=colors, fallback_color_idx=i))
+    asked = {name for name, _wells in groups}
+    sel.selections = [*shown, *({**copy.deepcopy(s), "hidden": True} for s in sel.selections if s.get("name") not in asked)]
     sel.active_solo_wells, sel.current_selection_id = set(), None
     # The figure's footers count over the selected wells, so they are the wells drawn.
     sel.selected_wells = {w for _name, wells in groups for w in wells}
     ctx.runtime.view_state.absent_wells = ctx.runtime.view_state.absent_solo = set()
+    # What stands in a group's place, and the order a person dragged the dataset's own groups into.
+    plot.group_by_variable, plot.bar_order, plot.line_order_rsets, plot.line_order_wells = "", None, [], []

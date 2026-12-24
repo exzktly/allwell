@@ -281,6 +281,16 @@ def test_what_is_not_default_says_who_set_it():
     assert rows["limit"]["value"] == {"1": 4}
 
 
+def test_a_setting_asked_back_to_the_default_is_said_where_the_dataset_has_another():
+    page, settings = _page()
+    defaults = settings.values()
+    page.held["style"] = "--"
+    before = settings.values()
+    given = {"style": "-", "tight": False}                  # tight stands as it was
+    settings.apply(given)
+    assert [(r["name"], r["value"], r["from"]) for r in settings.not_default(given, defaults, before)] == [("style", "-", REQUEST)]
+
+
 def test_a_range_is_a_first_and_a_last_within_what_the_page_says():
     class Store:
         held: object = None

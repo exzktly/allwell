@@ -1,21 +1,20 @@
 """The nanowells an agent's figure or test is of: read, filtered by the rules in force, and counted.
 
-**The rules.** The app's own base rules (``subset_compute.DEFAULT``: ring at most 21, more than 5 starting cells) always
-apply. The dataset's active subset and the request's conditions are added to them, each judged on its own and then
-combined, so nothing in either can let a nanowell in that the base rules leave out: an "any of these" subset joined to
-the base rules as one list would. Only the request can lift the base rules, and the answer, its first warning and the
-figure then say so.
+**The rules.** The nanowells are those of the page's own *Subset*, as it is saved with the dataset. A dataset with none
+saved opens on All-Well's base rules (``subset_compute.DEFAULT``: ring at most 21, more than 5 starting cells). The request's
+conditions are added to it, each set judged on its own and then combined, so nothing in one can let a nanowell in that
+another leaves out: an "any of these" subset joined to the rest as one list would. Only the request can lift the base rules
+where they are in force, and the answer, its first warning and the figure then say so.
 
 **Nothing of the page is written or waited for.** The tables are read here, on the calling thread, by the calls the
-page's own load makes, and handed to the page's draw function with every setting as an argument. The settings a request
-gives are put on a page of its own (``_agent_page``), and what that page then holds is what is handed over. So there is no
-setting to put back, no earlier result to mistake for this one, and no choice of a person's in an answer that is not named
-in it: :func:`settings_left_out` lists what the page has saved and this did not use.
+page's own load makes, and handed to the page's draw function with every setting as an argument. A request has a copy of the
+page as the dataset has it saved (``_agent_page``). What the request names is put on it, and what that page then holds is
+what is handed over (:attr:`Plate.params`). So there is no setting to put back and no earlier result to mistake for this one.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pandas as pd
@@ -23,7 +22,6 @@ import pandas as pd
 from agent.protocol import NanowellCondition, NanowellRules, Refused, need
 from domain.image_identity import normalize_fov
 from domain.tp_match import tp_close
-from review.core import decoration_specs
 from review.core.lazy import lazy_names
 from review.domain import nanowell_rim_focus as rim
 from review.domain.qc_params import is_nanowell_run
@@ -37,14 +35,16 @@ from . import controller as nwc
 from . import distribution_compute as dc
 from . import moving_compute as mvc
 from . import subset_compute as ss
-from .collect import is_volume, load_nanowell_data
-from .distribution_style_compute import AUTO
-from .series_compute import EARLIEST, baseline_at, baseline_text, baseline_timepoint
+from . import statistics_compute as sc
+from .collect import is_volume, load_nanowell_data, nanowell_dir, nanowell_wells
+from .series_compute import baseline_at, baseline_timepoint
 
 #: What every answer to an agent checks and states alike. The Agent feature is removable, so it is reached when called.
 _check_dpi, _check_groups = lazy_names("review.features.agent._draw_params", "check_dpi", "_check_groups")
 _gates, _notices, _quality_filters = lazy_names("review.features.agent.describe", "_gates", "_notices", "_quality_filters")
 
+#: ``{what a request compares: the page's unit}``, by what the page's *Compare* list calls the samples.
+UNITS = {"groups": sc.WELLS, "wells": sc.NANOWELLS}
 #: The request's words for a condition's timepoint, as ``subset_compute.ATS`` keys.
 _AT = {"first": "baseline"}
 LIFTED = ("The base rules were LIFTED because the request said so: nanowells at every ring and with any number of starting "
@@ -69,11 +69,13 @@ class Plate:
     groups: dict[str, list[str]]
     #: ``series_compute.site_metrics`` of every nanowell of the wells.
     metrics: pd.DataFrame
-    #: Those that pass every rule but the base ones, which the page's draw function applies itself.
+    #: Those that pass every rule but the page's Subset, which the page's draw function applies itself.
     added: pd.DataFrame
     #: Those that pass every rule: what a figure or test must turn out to be of.
     kept: pd.DataFrame
+    #: The page's Subset in force: the dataset's own, or no conditions where the request lifted the base rules.
     base: object
+    #: What the request adds to it.
     rules: list[RuleSet]
     baseline: str
     first_h: float | None
@@ -87,12 +89,23 @@ class Plate:
     #: The request's own page, and its settings as they were put on it.
     page: ap.AskedPage
     force: ap.InForce
+    #: The request with every field it did not name as the page has it.
+    params: object
     notes: list[str] = field(default_factory=list)
 
     @property
     def asked(self) -> object:
         """What the request's page holds (``state.NanowellState``)."""
         return self.page.st
+
+    @property
+    def own(self) -> RuleSet | None:
+        """The dataset's own Subset where it is another than the base rules All-Well starts with."""
+        return own_subset(self.page)
+
+    @property
+    def lifted(self) -> bool:
+        return self.own is None and not self.base.is_active()
 
     @property
     def wells(self) -> list[str]:
@@ -104,17 +117,45 @@ class Tables:
     """What was read for one request, for each time its figure is made: with its settings, and with one of them left out."""
 
     data: object = None
+    #: The groups the page shows, once a request has named none, and the selected wells that have no table.
+    shown: dict = field(default_factory=dict)
+    without: list[str] = field(default_factory=list)
     gates: dict = field(default_factory=dict)
     metrics: dict = field(default_factory=dict)
 
 
 # ── reading ──────────────────────────────────────────────────────────────────
 def read_plate(ctx, params, view: str = "distribution", tables: Tables | None = None) -> Plate:
-    """The nanowells of ``params.groups`` under the rules and settings in force, or :class:`Refused`."""
+    """The nanowells of ``params.groups``, or of the groups the page shows, under the rules and settings in force, or
+    :class:`Refused`."""
     _check_dpi(params.dpi)
-    plate = judged(ctx, params, _groups(ctx, params.groups), view, tables)
+    tables = tables or Tables()
+    if params.groups:
+        groups = _groups(ctx, params.groups)
+    else:
+        need_nanowell_run(ctx)
+        groups = tables.shown = tables.shown or pages_groups(ctx, view, tables)
+    plate = judged(ctx, params, groups, view, tables)
     _need_nanowells(plate, plate.kept, "that passes the rules")
+    if tables.without:
+        plate.notes.append(f"Selected without a nanowell table, so not in the result: {', '.join(tables.without)}.")
     return plate
+
+
+def pages_groups(ctx, view: str, tables: Tables) -> dict[str, list[str]]:
+    """The groups the page shows when a person opens the dataset, or :class:`Refused` in the page's words for none."""
+    page = ap.AskedPage(ctx, ap.saved_state(ctx, None, None, view), view)
+    folder = nanowell_dir(Path(ctx.state.dataset.data_dir))
+    have = set() if folder is None else set(nanowell_wells(folder))
+    active = nwc.active_wells(page)
+    tables.without = [w for w in active if w not in have]
+    wells = [w for w in active if w in have]
+    page.st.data = tables.data = read_tables(ctx, wells or sorted(have & set(ctx.state.dataset.well_paths)))
+    groups = nwc.replicate_groups(page, wells) if wells else {}
+    if groups and nwc.page_groups(page):
+        return groups
+    why = nwc.nanowell_empty_reason(page)
+    raise Refused(f"No groups were named, and the Nanowells page of this dataset shows none. {why.title} {why.hint}")
 
 
 def judged(ctx, params, groups: dict[str, list[str]], view: str = "distribution", tables: Tables | None = None) -> Plate:
@@ -124,16 +165,18 @@ def judged(ctx, params, groups: dict[str, list[str]], view: str = "distribution"
         tables.data = read_tables(ctx, [w for members in groups.values() for w in members])
     data = tables.data
     rescale = rescale_for(ctx.state.plot)
-    first = None if params.first_timepoint_h is None else timepoint_named(data, params.first_timepoint_h, rescale, "first timepoint")
-    page = _page(ctx, params, data, groups, view, EARLIEST if first is None else baseline_at(first), rescale)
-    force = ap.InForce.put(page, getattr(params, "settings", {}), own_baseline=first is not None)
-    groups = _groups_left(page, groups)
+    page = ap.AskedPage(ctx, ap.saved_state(ctx, data, groups, view), view)
+    named = _put(page, ctx, params, rescale)
+    force = ap.InForce.put(page, getattr(params, "settings", {}), named)
+    page.names_groups = bool(getattr(params, "groups", True))
+    groups = _groups_left(page, groups, page.names_groups)
+    params = _filled(page, params)
     baseline, focus = page.st.baseline, nwc.focus_rule(page)
     first = baseline_timepoint(baseline)
     sizes = nwc.size_rule(ctx)
-    base, rules = _rules(ctx, params.rules, data, sizes)
+    base, rules = _rules(page, params.rules, data, sizes)
     # A rule on a gate drawn on nanowell metrics judges a nanowell on the counts that gate itself was judged on.
-    gated = any(ss.is_gate(c.field) for rule in rules for c in rule.subset.conditions)
+    gated = any(ss.is_gate(c.field) for subset in (base, *(rule.subset for rule in rules)) for c in subset.conditions)
     if not tables.gates:
         tables.gates = {"gate": nwc.gate_tally(ctx, data, sizes=sizes),
                         "ungated": nwc.gate_tally(ctx, data, scatter_gates=False, sizes=sizes) if gated else None}
@@ -151,50 +194,100 @@ def judged(ctx, params, groups: dict[str, list[str]], view: str = "distribution"
     plate = Plate(data=data, gate=gate, groups=groups, metrics=metrics, added=metrics[ss.combined(passes) == 1],
                   kept=metrics[verdict == 1], base=base, rules=rules, baseline=baseline,
                   first_h=None if first is None else hours_of(data, first), sizes=sizes, verdicts=sites,
-                  rescale=rescale, focus=focus, page=page, force=force)
-    plate.notes = [n for n in (_rules_note(plate), _excluded_note(plate), cg.note(gate), rim.note(metrics, focus, wells)) if n]
+                  rescale=rescale, focus=focus, page=page, force=force, params=params)
+    plate.notes = [n for n in (_rules_note(plate), page.metric_note, _excluded_note(plate), cg.note(gate),
+                               rim.note(metrics, focus, wells)) if n]
     return plate
 
 
-def _page(ctx, params, data, groups, view: str, baseline: str, rescale: TimeRescale) -> ap.AskedPage:
-    """The page as All-Well starts it, with the request's own fields on it: what can be set depends on them."""
-    metric = getattr(params, "metric", "n")
-    chosen = {"metric": metric, "baseline": baseline, "axis": getattr(params, "axis", "wells"),
-              "dist_style": getattr(params, "style", AUTO), "control": getattr(params, "control", None) or ""}
-    if hasattr(params, "test"):
-        chosen["stats_test"] = params.test
-    if hasattr(params, "metric"):
-        chosen["channel"] = measured_channel(data, params) or ""
-        if params.timepoint_h is not None:
-            chosen["timepoint"] = timepoint_named(data, params.timepoint_h, rescale)
+def _put(page: ap.AskedPage, ctx, params, rescale: TimeRescale) -> list[str]:
+    """What *params* names on its page, by the page's own setters. Returns the names in ``_agent_page.OWN_IF_NAMED`` it uses.
+
+    What can be set besides depends on these, so they come first. A part of the page that is shown only under another choice
+    is reached by that choice: naming a timepoint for the Distribution view chooses *Along x: Wells*, and naming a direction
+    or a donor chooses the Rare responders test."""
+    st, data, named = page.st, page.st.data, []
+    page.lift_asked = params.rules.lift_base_rules
+    if params.first_timepoint_h is not None:
+        st.baseline = baseline_at(timepoint_named(data, params.first_timepoint_h, rescale, "first timepoint"))
+        named.append("first_timepoint_h")
     if getattr(params, "well", None):
-        chosen["well"] = params.well
-    page = ap.AskedPage(ctx, ap.fresh_state(data, groups, view, **chosen), view)
-    if view in look.PICTURES:
+        st.well = params.well
+    if hasattr(params, "metric"):
+        _put_metric(page, params, rescale)
+    if hasattr(params, "axis"):
+        st.axis = params.axis or ("wells" if params.timepoint_h is not None or st.metric in dc.PER_NANOWELL else st.axis)
+        st.dist_style = params.style or st.dist_style
+        if params.responding_above is not None:
+            st.thresholds[nwc.drawn_metric_column(page)] = params.responding_above
+            named.append("responding_above")
+    if hasattr(params, "test"):
+        _put_test(page, params)
+    if page.about in look.PICTURES:
         look.put_on(page, ctx, params)
-    return page
+    return named
 
 
-def _groups_left(page: ap.AskedPage, groups: dict[str, list[str]]) -> dict[str, list[str]]:
-    """*groups* without the wells the request excludes, in the order it named them."""
+def _put_metric(page: ap.AskedPage, params, rescale: TimeRescale) -> None:
+    st, data = page.st, page.st.data
+    if params.metric is None:
+        st.metric, _channel, page.metric_note = nwc.resolve_metric(
+            st.view, st.metric, nwc.page_channel_name(page), data.channels, is_volume(data))
+    else:
+        st.metric = params.metric
+    st.channel = measured_channel(page, params) or st.channel
+    if params.timepoint_h is not None:
+        st.timepoint = timepoint_named(data, params.timepoint_h, rescale)
+
+
+def _put_test(page: ap.AskedPage, params) -> None:
+    st = page.st
+    if params.control is not None:
+        nwc.set_control(page, params.control)
+    if (test := params.test or ("rare" if params.direction or params.donor else None)) is not None:
+        nwc.set_stats_test(page, test)          # which takes a group named as a control for one where none is chosen
+    st.stats_unit = UNITS.get(params.compare, st.stats_unit)
+    st.rare_direction = params.direction or st.rare_direction
+
+
+def _filled(page: ap.AskedPage, params):
+    """*params* with each field it leaves out as the page has it."""
+    st = page.st
+    if not hasattr(params, "metric"):
+        return params
+    column = nwc.drawn_metric_column(page)
+    every = {"metric": st.metric, "channel": measured_channel(page, params), "axis": st.axis, "style": st.dist_style,
+             "responding_above": st.thresholds.get(column), "test": st.stats_test, "control": st.control,
+             "compare": next(word for word, unit in UNITS.items() if unit == st.stats_unit), "direction": st.rare_direction}
+    return replace(params, **{name: value for name, value in every.items() if hasattr(params, name)})
+
+
+def _groups_left(page: ap.AskedPage, groups: dict[str, list[str]], named: bool) -> dict[str, list[str]]:
+    """*groups* without the wells excluded on the page, in the order they came. One *named* in the request that has none
+    left is refused; one of the page's own is not shown there either."""
     left = nwc.page_groups(page)
-    if gone := [name for name in groups if name not in left]:
-        raise Refused(f"excluded_wells leaves no well of {', '.join(map(repr, gone))}. Leave the group out, or exclude fewer.")
+    if (gone := [name for name in groups if name not in left]) and named:
+        raise Refused(f"Every well of {', '.join(map(repr, gone))} is excluded on the Nanowells page (excluded_wells). Leave the "
+                      "group out, or give excluded_wells in settings.")
     return left
 
 
 def _excluded_note(plate: Plate) -> str:
-    wells = plate.asked.excluded_wells
-    return f"Excluded, as asked: {', '.join(wells)}." if wells else ""
+    given = plate.page.st.given_groups
+    wells = [w for w in plate.asked.excluded_wells if any(w in of for of in given.values())]
+    how = "as asked" if "excluded_wells" in plate.force.given else "as saved on the Nanowells page"
+    return f"Excluded, {how}: {', '.join(wells)}." if wells else ""
 
 
 def _need_nanowells(plate: Plate, rows: pd.DataFrame, which: str) -> None:
-    """Refuse a group with no nanowell in *rows*, and note a well with none: the page draws neither and says nothing."""
-    have = set(rows["well"])
-    for name, wells in plate.groups.items():
-        if not have & set(wells):
-            raise Refused(f"Group {name!r} has no nanowell {which}. {_all_rules_text(plate)}")
-    without = [w for w in plate.wells if w not in have]
+    """Refuse a group of the request with no nanowell in *rows*, and note a well with none: the page draws neither and says
+    nothing. A group of the page's own that has none is left out with its wells, unless nothing is left."""
+    have, without = set(rows["well"]), plate.wells
+    empty = [name for name, wells in plate.groups.items() if not have & set(wells)]
+    if empty and (plate.page.names_groups or len(empty) == len(plate.groups)):
+        raise Refused(f"Group {empty[0]!r} has no nanowell {which}. {_all_rules_text(plate)}")
+    plate.groups = {name: wells for name, wells in plate.groups.items() if name not in empty}
+    without = [w for w in without if w not in have]
     note = f"No nanowell {which} in {', '.join(without)}, so {'it is' if len(without) == 1 else 'they are'} not in the result."
     if without and note not in plate.notes:
         plate.notes.append(note)
@@ -266,10 +359,12 @@ def timepoint_said(data, timepoint: str) -> dict:
 
 
 def first_said(plate: Plate) -> dict:
-    """The first timepoint as it was used: one, or with none asked for each well's own earliest."""
+    """The first timepoint as it was used, and who chose it."""
     named = baseline_timepoint(plate.baseline)
     if named is not None:
-        return {**timepoint_said(plate.data, named), "is": "the first timepoint asked for"}
+        asked = getattr(plate.params, "first_timepoint_h", None) is not None or "baseline" in plate.force.given
+        return {**timepoint_said(plate.data, named),
+                "is": "the first timepoint asked for" if asked else "the Baseline saved on the Nanowells page"}
     if words := ap.baseline_words(plate.baseline):
         return {"h": None, "name": None, "is": words}
     earliest = {w: (plate.data.timepoints(w) or [None])[0] for w in plate.wells}
@@ -280,32 +375,31 @@ def first_said(plate: Plate) -> dict:
 
 
 # ── metric and channel ───────────────────────────────────────────────────────
-def measured_channel(data, params) -> str | None:
-    """The request's channel as the tables spell it, or ``None`` for a metric that has none. The page would take another
-    channel than one the plate lacks; here that is refused."""
-    metric = params.metric
+def measured_channel(page: ap.AskedPage, params) -> str | None:
+    """The channel of the page's metric as the tables spell it: the request's, else the page's. ``None`` for a metric that has
+    none. The page would take another channel than one the plate lacks; here that is refused."""
+    metric, data = page.st.metric, page.st.data
     need(metric, dc.available_metrics(data), "nanowell metric")
     if not dc.METRICS[metric][1]:
         if params.channel is not None:
             raise Refused(f"{metric} has no channel, so channel does not apply to it.")
         return None
-    if params.channel is None:
-        raise Refused(f"{metric} is measured per channel, so name one. Available: {', '.join(data.channels) or 'none'}.",
-                      list(data.channels))
-    channel = dc.match_channel(params.channel, data.channels)
+    if params.channel is None and (own := nwc.page_channel(page)) is not None:
+        return own
+    channel = dc.match_channel(params.channel or "", data.channels)
     if channel is None:
         need(params.channel, data.channels, "channel with nanowell measurements")
     return channel
 
 
-def check_metric(plate: Plate, params) -> tuple[str | None, str | None]:
-    """``(channel, timepoint)`` for the request's metric. The page would take another timepoint than one the metric has no
-    value at; here that is refused."""
-    metric, data = params.metric, plate.data
-    channel = measured_channel(data, params)
+def check_metric(plate: Plate, asked) -> tuple[str | None, str | None]:
+    """``(channel, timepoint)`` of what is drawn: the timepoint the request names, else the page's. *asked* is the request as
+    it came. A timepoint the metric has no use for is refused, because the page does not show the control there."""
+    params, data = plate.params, plate.data
+    metric, channel = params.metric, params.channel
     along_time = getattr(params, "axis", "wells") == "time"
     if metric in dc.PER_NANOWELL:
-        if params.timepoint_h is not None or along_time:
+        if params.timepoint_h is not None or getattr(asked, "axis", None) == "time":
             what = 'axis "time"' if along_time else "timepoint_h"
             raise Refused(f"{metric} is one value per nanowell, not one per timepoint, so {what} does not apply to it.")
         return channel, None
@@ -313,17 +407,18 @@ def check_metric(plate: Plate, params) -> tuple[str | None, str | None]:
         if params.timepoint_h is not None:
             raise Refused('With axis "time" every timepoint is drawn, so timepoint_h does not apply.')
         return channel, None
-    if params.timepoint_h is None:
-        raise Refused(f"Name a timepoint_h. Available: {', '.join(hours_label(h) for h in _hours(data))}.", _hours(data))
-    timepoint = timepoint_named(data, params.timepoint_h, plate.rescale)
-    if plate.first_h is not None and hours_of(data, timepoint) < plate.first_h:
-        raise Refused(f"The first timepoint asked for ({hours_label(plate.first_h)}) is after timepoint_h "
-                      f"({hours_label(params.timepoint_h)}).")
-    if metric in dc.BASELINE_METRICS and timepoint == first_said(plate)["name"]:
-        raise Refused(f"{hours_label(params.timepoint_h)} is the first timepoint, which {metric} is measured from, so it "
-                      "says nothing there. Choose a later timepoint_h.")
-    _need_nanowells(plate, plate.kept[plate.kept["timepoint"] == timepoint], f"that passes the rules at {hours_label(params.timepoint_h)}")
+    timepoint = nwc.shown_timepoint(plate.page)[1]
+    if metric in dc.BASELINE_METRICS and timepoint == (first := first_said(plate))["name"]:
+        plate.notes.append(f"{said_of(data, timepoint)} is {first['is']}, which {metric} is measured from, so it says nothing "
+                           "there. A later timepoint does.")
+    _need_nanowells(plate, plate.kept[plate.kept["timepoint"] == timepoint], f"that passes the rules at {said_of(data, timepoint)}")
     return channel, timepoint
+
+
+def said_of(data, timepoint: str) -> str:
+    """*timepoint* in hours, or by its name where that says none."""
+    hours = hours_of(data, timepoint)
+    return timepoint if hours is None else hours_label(hours)
 
 
 def _hours(data) -> list[float]:
@@ -331,13 +426,18 @@ def _hours(data) -> list[float]:
 
 
 # ── the rules ────────────────────────────────────────────────────────────────
-def _rules(ctx, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet]]:
-    """The base rules in force, and what is added to them."""
-    st = ctx.state.feature_slice("nanowell")
-    rules = []
-    own = nwc.page_subset(ctx, st)
-    if own.is_active() and own != ss.DEFAULT:
-        rules.append(RuleSet("dataset", own, ss.saved_name_of(st.saved_subsets, st.subset) or None))
+def own_subset(page: ap.AskedPage) -> RuleSet | None:
+    """The dataset's own Subset, ``None`` where it is the base rules All-Well starts with. One with no conditions is the
+    page's *All nanowells*."""
+    st = page.st
+    own = nwc.page_subset(page, st)
+    return None if own == ss.DEFAULT else RuleSet("dataset", own, ss.saved_name_of(st.saved_subsets, st.subset) or None)
+
+
+def _rules(page: ap.AskedPage, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet]]:
+    """The page's Subset in force, and what the request adds to it."""
+    ctx, st, rules = page, page.st, []
+    own = own_subset(page)
     for name in asked.saved:
         need(name, sorted(st.saved_subsets), "saved subset in rules.saved")
         if asked.saved.count(name) > 1:
@@ -354,6 +454,8 @@ def _rules(ctx, asked: NanowellRules, data, sizes) -> tuple[object, list[RuleSet
         rules.append(RuleSet("request", ss.bind_gates(subset, gates)))
     elif asked.match != "all":
         raise Refused("rules.match says how conditions combine, and there are none.")
+    if own is not None:
+        return own.subset, rules
     return (ss.Subset() if asked.lift_base_rules else ss.DEFAULT), rules
 
 
@@ -395,7 +497,7 @@ def _texts(plate: Plate, subset) -> list[str]:
 
 def judgement(plate: Plate, rows: pd.DataFrame) -> dict:
     """What each set of rules says of the one nanowell *rows* is of, and which conditions it fails or has no value for. The
-    base rules are answered for also when they were lifted."""
+    base rules are answered for also when they were lifted, and are ``None`` where the dataset has a Subset of its own."""
     def of(subset) -> dict:
         each = {plate.sizes.name(c.text()): ss.decisions(rows, ss.Subset((c,)), plate.data).iloc[0] for c in subset.conditions}
         return {"passes": _yes_no(ss.decisions(rows, subset, plate.data).iloc[0]),
@@ -404,7 +506,9 @@ def judgement(plate: Plate, rows: pd.DataFrame) -> dict:
 
     v = plate.verdicts
     mine = (v["well"] == rows["well"].iloc[0]) & (v["nw_q"] == rows["nw_q"].iloc[0]) & (v["nw_r"] == rows["nw_r"].iloc[0])
-    return {"passes_every_rule": _yes_no(v.loc[mine, "verdict"].iloc[0]), "base": of(ss.DEFAULT),
+    own = plate.own
+    return {"passes_every_rule": _yes_no(v.loc[mine, "verdict"].iloc[0]), "base": of(ss.DEFAULT) if own is None else None,
+            **({"dataset": of(own.subset)} if own is not None else {}),
             **{rule.source: of(rule.subset) for rule in plate.rules if rule.source != "saved"},
             **({"saved": saved} if (saved := {rule.name: of(rule.subset) for rule in plate.rules if rule.source == "saved"}) else {})}
 
@@ -418,8 +522,14 @@ def _joined(plate: Plate, subset) -> str:
     return (" and " if subset.match == "all" else " or ").join(_texts(plate, subset))
 
 
+ALL_NANOWELLS = "All nanowells, the Subset saved with this dataset"
+
+
 def _all_rules_text(plate: Plate) -> str:
-    said = [f"Base rules: {_joined(plate, plate.base)}." if plate.base.is_active() else LIFTED]
+    if plate.own is not None:
+        said = [f"The dataset's own Subset: {_joined(plate, plate.base)}." if plate.base.is_active() else f"{ALL_NANOWELLS}."]
+    else:
+        said = [LIFTED if plate.lifted else f"Base rules: {_joined(plate, plate.base)}."]
     said += [f"By {_whose(rule)}: {_joined(plate, rule.subset)}." for rule in plate.rules]
     return " ".join(said)
 
@@ -429,8 +539,10 @@ def _whose(rule: RuleSet) -> str:
 
 
 def _rules_note(plate: Plate) -> str:
-    """The figure's sentence about what was added to the base rules, or that they were lifted."""
-    said = [] if plate.base.is_active() else [LIFTED]
+    """The figure's sentence about what the request added to the page's Subset, or that it lifted the base rules."""
+    said = [LIFTED] if plate.lifted else []
+    if plate.page.lift_asked and not plate.lifted:
+        said.append("There were no base rules to lift: this dataset has a Subset of its own, which was used.")
     if plate.rules:
         total, kept = len(plate.verdicts), int((plate.verdicts["verdict"] == 1).sum())
         also = "; ".join(f"{_joined(plate, r.subset)} ({_whose(r)})" for r in plate.rules)
@@ -440,8 +552,8 @@ def _rules_note(plate: Plate) -> str:
 
 def subset_label(plate: Plate) -> str:
     """The line at the figure's top left: every rule the nanowells passed."""
-    base = ss.figure_label(plate.base) if plate.base.is_active() else "Base rules lifted on request"
-    return "; also ".join([base, *(_joined(plate, rule.subset) for rule in plate.rules)])
+    own = "Base rules lifted on request" if plate.lifted else nwc.page_subset_label(plate.asked)
+    return "; also ".join(filter(None, [own, *(_joined(plate, rule.subset) for rule in plate.rules)]))
 
 
 def rules_said(plate: Plate) -> dict:
@@ -453,10 +565,12 @@ def rules_said(plate: Plate) -> dict:
                 **({"name": rule.name} if rule.source != "request" else {})}
 
     by = {rule.source: rule for rule in plate.rules}
-    return {"is": "A nanowell is used only if it passes the base rules, the dataset's own and the request's.",
+    own = plate.own
+    return {"is": "A nanowell is used only if it passes the Subset of the dataset's Nanowells page and the request's rules. "
+                  "The base rules are the Subset of a dataset with none of its own.",
             "first_timepoint": first_said(plate),
-            "base": {"applied": plate.base.is_active(), "conditions": _texts(plate, ss.DEFAULT)},
-            "dataset": said(by.get("dataset")), "request": said(by.get("request")),
+            "base": {"applied": own is None and not plate.lifted, "lifted": plate.lifted, "conditions": _texts(plate, ss.DEFAULT)},
+            "dataset": said(own) if own is None or own.subset.is_active() else {**said(own), "name": "All nanowells"}, "request": said(by.get("request")),
             "saved": [said(rule) for rule in plate.rules if rule.source == "saved"]}
 
 
@@ -472,48 +586,18 @@ def nanowells_said(plate: Plate) -> list[dict]:
             for name, wells in plate.groups.items()]
 
 
-# ── what a person's page holds that was not used ─────────────────────────────
-def settings_left_out(ctx, plate: Plate, params, column: str) -> list[str]:
-    """The Nanowells page's saved choices that would have changed this figure or test, in the page's words: those that
-    differ from what the request's own page holds."""
-    st, own, plot = ctx.state.feature_slice("nanowell"), plate.asked, ctx.state.plot
-    left_out = [w for w in st.excluded_wells if w in plate.wells]
-    drawn = {name: getattr(plate.page.state.plot, name) for name in decoration_specs.FIELDS}
-    pairs = [
-        (st.baseline not in (plate.baseline, EARLIEST), f"Baseline: {baseline_text(st.baseline)}"),
-        (st.moving >= 2 and (st.moving, st.moving_centred) != (own.moving, own.moving_centred),
-         f"Moving average over {st.moving} timepoints{', centered' if st.moving_centred else ''}"),
-        (st.baseline_moving >= 2 and st.baseline_moving != own.baseline_moving,
-         f"Baseline window of {st.baseline_moving} timepoints"),
-        (st.cohort and not own.cohort, "Fixed cohort"),
-        (bool(st.control) and st.control != own.control, f"Control: {st.control}"),
-        (bool(left_out), f"Exclude well: {', '.join(left_out)} (used here, because the request names them)")]
-    if hasattr(params, "style"):
-        above = st.thresholds.get(column)
-        pairs += [(getattr(plot, name) not in ("", drawn[name]), decoration_specs.TITLES[name])
-                  for name in decoration_specs.FIELDS]
-        pairs += [(above is not None and above != params.responding_above, f"Responding above: {above}"),
-                  (st.dist_style not in (AUTO, params.style), f"Show: {st.dist_style}"),
-                  (params.style == "violin" and st.violin_smooth != own.violin_smooth, "Violin smoothing"),
-                  (params.style == "histogram" and st.hist_bins != own.hist_bins, "Histogram bins")]
-    else:
-        rare = getattr(params, "test", None) == "rare"
-        pairs += [(rare and st.rare_direction != params.direction, f"Responders {st.rare_direction}"), (rare and bool(st.rare_donor), "Donor")]
-    return [text for on, text in pairs if on]
-
-
+# ── what every answer states ──────────────────────────────────────────────────
 def time_correction(plate: Plate) -> dict | None:
     """Both hours of each timepoint, where the dataset's Interval and Offset correct those of the file names."""
     return stated(_hours(plate.data), plate.rescale)
 
 
-def common(ctx, plate: Plate, params, column: str) -> dict:
+def common(ctx, plate: Plate) -> dict:
     """What both answers state about the nanowells and settings behind them."""
     return {"time_correction": time_correction(plate),
             "rules": rules_said(plate), "nanowells": nanowells_said(plate),
             "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
             "settings_in_force": plate.force.said(),
-            "saved_page_settings_not_applied": settings_left_out(ctx, plate, params, column),
             "notes": [*plate.notes, *_notices(ctx.state.dataset)]}
 
 
@@ -524,11 +608,13 @@ def averaging(plate: Plate) -> dict:
             "baseline_moving": mvc.baseline_window_for(st.moving, st.baseline_moving, plate.baseline, st.moving_centred)}
 
 
-def draw_arguments(plate: Plate, params, channel: str | None, timepoint: str | None) -> dict:
-    """The keywords of ``controller.draw_view`` that say which nanowells and values are drawn, every one stated."""
-    return {"subset_label": subset_label(plate), "subset": plate.base, "groups": plate.groups, "metric": params.metric,
+def draw_arguments(plate: Plate, channel: str | None, timepoint: str | None) -> dict:
+    """The keywords of ``controller.draw_view`` that say which nanowells and values are drawn, and how they are named."""
+    st, page = plate.asked, plate.page
+    return {"subset_label": subset_label(plate), "subset": plate.base, "groups": plate.groups, "metric": plate.params.metric,
             "channel": channel, "timepoint": timepoint or "", "baseline": plate.baseline, **averaging(plate),
-            "well": "", "well_timepoint": "", "gate": plate.gate, "sizes": plate.sizes, "note": " ".join(plate.notes)}
+            "control": st.control, "names": nwc._page_names(page, st.view, st.well), "swarm_spacing": nwc.swarm_spacing_of(page),
+            "selected": [tuple(site) for site in st.selected_sites], "well": "", "well_timepoint": "", "gate": plate.gate, "sizes": plate.sizes, "note": " ".join(plate.notes)}
 
 
 def page_figure(width: float, height: float):

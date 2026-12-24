@@ -17,7 +17,7 @@ def nanowell_settings(ctx, params: ListSettings) -> dict:
         "every well": sorted(ctx.state.dataset.well_paths or {})}
     data = nd.read_tables(ctx, [w for wells in groups.values() for w in wells])
     about = ap.KINDS[params.kind]
-    page = ap.AskedPage(ctx, ap.fresh_state(data, groups, about), about)
+    page = ap.AskedPage(ctx, ap.saved_state(ctx, data, groups, about), about)
     force = ap.InForce.put(page, params.settings)
     return jsonable({"kind": params.kind, "channel": None, **force.settings.listed(params.group, force.defaults),
                      "settings_in_force": force.said()})

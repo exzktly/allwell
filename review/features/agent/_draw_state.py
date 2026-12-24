@@ -2,8 +2,8 @@
 
 A plot reads shared state, so drawing one for an agent means describing it there. :func:`held_view` copies every slice a
 plot reads, yields, and puts the copies back in place — the slices keep their identity, because pages hold references to
-them. :func:`make_neutral` then takes off what a person's saved view would add to the figure (a normalization, a
-grouping by variable, axis limits), and answers with the names of what it took off, so the reply can say so.
+them. Inside it :func:`open_page` gives the page what the dataset has saved for it, as a person's first visit does.
+:func:`make_neutral` takes the saved view off again, for reading what All-Well starts each setting at.
 """
 
 from __future__ import annotations
@@ -15,9 +15,11 @@ from dataclasses import fields
 
 from core.safe import swallow
 from review.core import background_read
+from review.core.channel_state_controller import set_active_metric
 from review.domain.state_defaults import restore_defaults
 from review.domain.time_rescale import CORRECTION_FIELDS
 from review.domain.viewer_state import resolve_pipeline_info_path
+from review.persistence import view_state
 
 #: The state slices a plot reads its settings from. ``dataset`` and ``qc`` are the data's own and stay as they are.
 _SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets",
@@ -121,17 +123,27 @@ def _tell_controls(ctx) -> None:
             sidebar._resync_plot_state_segments()
 
 
+def open_page(ctx, kind: str) -> None:
+    """Go to the page *kind* of the dataset as it was opened: what the dataset has saved for that page is taken up on the
+    first visit (``view_state.apply_pending_tab_state``)."""
+    view_state._activate_tab(ctx, kind)
+    view_state.apply_pending_tab_state(ctx, kind)
+
+
 def make_neutral(ctx) -> list[str]:
-    """Take the saved view off the figure; what was in force and is not any more, by name.
+    """Take the saved view off the pages, which leaves each setting where All-Well starts it; what was in force and is not any
+    more, by name.
 
     The dataset's own replicate unit is kept, and so are its gates and cutoffs, which are part of the data, and the
     correction of its hours, which says when its images were taken.
     """
-    plot = ctx.state.plot
+    channel, plot = ctx.state.channel, ctx.state.plot
     taken = [label for label, is_on in _TAKEN_OFF if is_on(plot)]
     if any(ctx.state.export_prefs.axis_prefs.values()):
         taken.append("figure and axis settings")
     restore_defaults(plot, keep=CORRECTION_FIELDS | {"use_fov_replicates", "held_for", "fc_dirty_scopes"})
+    if channel.active_channel in channel.fluor_channels:
+        set_active_metric(ctx, "mean_intensity")
     ctx.state.export_prefs.axis_prefs = {}
     keep = {"bar": {"tp_selections"}, "distribution": {"tp_options"}, "heatmap": {"tp_values", "active_layout_name"},
             "response": {"tp_selections"}, "scatter": set()}

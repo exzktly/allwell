@@ -41,6 +41,10 @@ def settle(ctx, limit_s: float = SETTLE_LIMIT_S) -> None:
         _pump()
 
 
+#: The state slices that hold a page's settings and nothing of a dataset's file.
+_PAGES = ("bar", "scatter", "distribution", "response", "stats")
+
+
 def forget_view(ctx) -> None:
     """Put every view setting back to the app's own before another dataset opens.
 
@@ -48,9 +52,16 @@ def forget_view(ctx) -> None:
     data, the replicate unit and the metric among it, unless the new dataset saved its own. In a window that is a
     preference; here it would make an answer about one dataset depend on which was opened before it.
     """
-    from review.persistence.reset_scopes import reset_view
+    from review.persistence.reset_scopes import reset_view, restore_slice_defaults
 
     reset_view(ctx)
+    # What the plots and the Statistics page are set to is theirs alone, and *Reset view* leaves some of it.
+    for name in _PAGES:
+        if (page := ctx.state.feature_slice(name)) is not None:
+            restore_slice_defaults(page, name)
+    # The bars' timepoint is remembered in a hidden list too, and is the first one ticked on the next dataset.
+    if (shown := ctx.runtime.barplot.tp_cb) is not None:
+        shown.clear()
     channel = ctx.state.channel
     fresh = type(channel)()
     channel.active_channel, channel.active_metric = fresh.active_channel, fresh.active_metric

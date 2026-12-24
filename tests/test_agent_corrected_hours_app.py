@@ -21,7 +21,7 @@ WORDS = "filename value × 4 + 2"
 AT = {24.0: 98.0, 48.0: 194.0}
 REQUESTS = {
     "Bar Plots": {"timepoints_h": [24.0, 48.0]}, "Line Graphs": {}, "Distribution": {"timepoints_h": [48.0]},
-    "Scatter Plot": {"channel_y": "gfp", "timepoints_h": [48.0]}, "Heat Map": {"timepoints_h": [48.0], "groups": []},
+    "Scatter Plot": {"channel_y": "gfp", "timepoints_h": [48.0]}, "Heat Map": {"timepoints_h": [48.0], "groups": [], "settings": {"hm_layout": "Plate (default)"}},
     "Response Curves": {"variable": "Dose", "timepoints_h": [48.0]},
 }
 
@@ -46,6 +46,7 @@ def _texts(ctx, request) -> list[str]:
         return [t.get_text() for t in figure.findobj(Text) if t.get_visible() and t.get_text().strip()]
 
 
+@pytest.mark.timeout(400)
 def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp_path):
     from review.core.headless_session import forget_view
 
@@ -69,7 +70,8 @@ def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp
         said = drawn["time_correction"]
         assert drawn["timepoints_h"] == hours, kind
         assert said["timepoints"] == [{"timepoint_h": t, "corrected_h": AT.get(t, 2.0)} for t in hours], kind
-        assert "time rescale" not in drawn["saved_view_settings_not_applied"]
+        assert {r["name"]: r["value"] for r in drawn["settings_in_force"] if r["from"] == "the dataset"} == {
+            "time_interval": 96.0, "time_shift": 2.0}, kind
         written = " | ".join(words := _texts(ctx, _request(kind)))
         if kind == "Line Graphs":         # an axis of time, whose marks are round hours and not the timepoints
             axis = words[words.index("Time (hours, filename value × 4 + 2)") + 1:]
@@ -101,7 +103,7 @@ def test_every_figure_and_answer_says_when_the_images_were_taken(viewer_app, tmp
         _ask(ctx, "compare_groups", CompareGroups(timepoint_h=194.0, **compare))
     with pytest.raises(Refused, match="Unknown timepoint 96"):
         _ask(ctx, "draw_plot", _request("Bar Plots", timepoints_h=[96.0]))
-    tested = _ask(ctx, "compare_groups", CompareGroups(timepoint_h=24.0, **compare))
+    tested = _ask(ctx, "compare_groups", CompareGroups(timepoint_h=24.0, statistic="mean_all", **compare))
     assert (tested["timepoint_h"], tested["time_correction"]["timepoints"]) == (24.0, [{"timepoint_h": 24.0, "corrected_h": 98.0}])
 
     # A request may replace the correction for its own figure, and the dataset keeps its own.

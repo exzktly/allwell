@@ -1,9 +1,9 @@
 """``agent.draw_nanowells``: a group's nanowells well by well, as the Nanowells page's Distribution view draws them.
 
 The page's own draw function (``nanowell.controller.draw_view``) is called on a figure made here, with every setting as an
-argument, so nothing of the page is changed (``_agent_data``). What it drew is then read from the model it returns and
-held against the request and against the rules' own count, and a figure that differs or shows nothing is refused.
-"""
+argument, so nothing of the page is changed (``_agent_data``). What the request leaves out is the page's. What it drew is
+then read from the model it returns and held against the request and against the rules' own count, and a figure that differs
+or shows nothing is refused."""
 
 from __future__ import annotations
 
@@ -34,23 +34,24 @@ def draw_nanowells(ctx, params: DrawNanowells) -> dict:
     """The figure *params* asks for as ``png`` (base64), ``drawn`` and ``figure_id``, or :class:`Refused`."""
     tables = nd.Tables()
     made = _figure(ctx, params, tables)
-    plate, model = made.plate, made.model
-    plate.force.find_idle(lambda settings: _figure(ctx, replace(params, settings=settings), tables).png, made.png)
+    plate, model, params_in, params = made.plate, made.model, params, made.plate.params
+    plate.force.find_idle(lambda settings: _figure(ctx, replace(params_in, settings=settings), tables).png, made.png)
     column = metric_column(params.metric, made.channel)
+    marks = _marks(made.fig)
     rows = _values(plate, model, made.summary, params)
     drawn = {
         "kind": "Nanowells, Distribution", "observation": "nanowell", "metric": model.metric, "metric_is": model.label,
         "channel": made.channel, "axis": model.axis,
         "timepoint": nd.timepoint_said(plate.data, model.timepoint) if model.timepoint else None,
-        "style": params.style, "marks_drawn": _marks(made.fig),
+        "style": params.style, "marks_drawn": marks,
         # A slot too narrow for all of its dots shows "+N" under it.
-        "dots_not_shown": model.n_used - sum(len(e[1]) for e in made.hits.entries) if params.style == "beeswarm" else None,
+        "dots_not_shown": model.n_used - sum(len(e[1]) for e in made.hits.entries) if marks == ["beeswarm"] else None,
         "groups": _groups(plate, params, column, made.summary),
         "group_value_is": "The mean over the group's wells of each well's own value, each well counted once, with a 95% "
                           "Student-t interval over the wells (null with fewer than two).",
         "responding_above": model.responding_above,
         "values": rows[:MAX_ROWS], "values_cut": max(0, len(rows) - MAX_ROWS),
-        **nd.common(ctx, plate, params, column),
+        **nd.common(ctx, plate),
     }
     return jsonable({"png": base64.b64encode(made.png).decode("ascii"), "drawn": drawn,
                      "figure_id": keep_figure(ctx, made.fig, drawn)})
@@ -71,16 +72,19 @@ def _figure(ctx, params: DrawNanowells, tables) -> _Made:
     """The page's figure of *params*, held against them."""
     plate = nd.read_plate(ctx, params, "distribution", tables)
     channel, timepoint = nd.check_metric(plate, params)
-    fig = nd.page_figure(*_SIZE_IN)
+    params = plate.params
+    fig = plate.page.takes(nd.page_figure(*_SIZE_IN))
     decoration = decoration_for(plate.page, plate.groups)
     hits, model = nwc.draw_view(
-        fig, "distribution", plate.added, plate.data, axis=params.axis, control="", dist_style=params.style,
+        fig, "distribution", plate.added, plate.data, axis=params.axis, dist_style=params.style,
         violin_smooth=plate.asked.violin_smooth, hist_bins=plate.asked.hist_bins, decoration=decoration,
-        responding_above=params.responding_above, **nd.draw_arguments(plate, params, channel, timepoint))
+        hist_log=nwc._y_log_drawn(plate.page, fig),
+        responding_above=params.responding_above, **nd.draw_arguments(plate, channel, timepoint))
     if hits is None:
         raise Refused(f"Nothing could be drawn. {nd.said_instead(fig)}")
     summary = summary_of(plate, params, channel, timepoint, params.responding_above)
     _compare(plate, params, timepoint, model, hits, summary, order_groups(plate.groups, decoration))
+    plate.page.style(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=params.dpi, facecolor=fig.get_facecolor())
     return _Made(plate, channel, fig, hits, model, summary, buf.getvalue())

@@ -21,7 +21,8 @@ from .compare import timepoint_of
 _OPTIMIZER = "review.features.home.cell_gating.optimize_compute"
 _channels, _refusal, _fitted, _scan, _cutoff_of, _timepoints = lazy_names(
     _OPTIMIZER, "channels", "refusal", "fitted_range", "scan", "cutoff_of", "timepoints_of")
-_in_words = lazy_names("review.features.home.cell_gating.gating_compute", "format_optimizer_result")[0]
+_in_words, _wrong_way_round = lazy_names(
+    "review.features.home.cell_gating.gating_compute", "format_optimizer_result", "wells_the_wrong_way_round")
 _members = lazy_names("review.core.fold_change_controls_view", "_all_member_labels")[0]
 
 
@@ -58,14 +59,8 @@ def suggest_cutoff(ctx, params: SuggestCutoff) -> dict:
             "max_points": params.max_points, "normalized": note.strip(" ()") or None},
         "in_words": [f"A cell would be ON when its {channel} is {CUT_SYMBOL} {cutoff:g}.",
                      _in_words(result, *wells, taken="suggested")],
-        "notes": [*_swapped(result, wells), *_notes(ctx, params)],
+        "notes": [*filter(None, [_wrong_way_round(result, wells[0])]), *_notes(ctx, params)],
     }
-
-
-def _swapped(result, wells) -> list[str]:
-    """The optimizer refuses wells given the wrong way round, but not once their shares are normalized."""
-    return [] if result.frac_a > result.frac_b else [
-        f"At this cutoff {wells[0]}, the positive well, has the smaller share ON, so the two wells may be the wrong way round."]
 
 
 def _notes(ctx, params: SuggestCutoff) -> list[str]:
@@ -76,8 +71,6 @@ def _notes(ctx, params: SuggestCutoff) -> list[str]:
                   "that its quality filters or its choice of fields leave out are not counted."]
     if params.timepoint_h is None:
         out.append("All timepoints were taken together.")
-    if channel not in ctx.state.channel.fluor_channels:
-        out.append("A ratio's cutoff can be saved only by the person, on Cell Gating.")
     return out
 
 

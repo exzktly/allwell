@@ -397,13 +397,13 @@ def test_one_timepoint_goes_by_the_name_it_has_elsewhere(tmp_path):
 
 
 def test_a_nanowell_test_without_its_control_or_direction_reaches_the_worker_without_them(tmp_path):
-    """Which refuses it: neither is needed by every test, so the schema cannot. The server fills in nothing."""
+    """Which has the page's for each, or refuses: the server fills in nothing."""
     async def scenario(client):
         await client.call_tool("test_nanowells", {"groups": GROUPS, "metric": "n"})
 
     talk(tmp_path, scenario)
     sent = asked(tmp_path)[0]["params"]
-    assert (sent["test"], sent["control"], sent["direction"], sent["compare"]) == ("rare", None, None, None)
+    assert (sent["test"], sent["control"], sent["direction"], sent["compare"]) == (None, None, None, None)
 
 
 def test_only_what_changes_nothing_is_asked_again_of_a_new_worker(tmp_path):

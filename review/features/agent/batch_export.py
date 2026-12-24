@@ -35,7 +35,6 @@ from review.core.timepoint_sync import plottable_timepoints
 from review.data.frame_load import phase_channel
 from review.domain.plot_members import plot_replicate_sets_loaded
 from review.domain.fold_change import fold_change_suffix_for
-from review.domain.gating_state import CUT_SYMBOL
 from review.domain.time_rescale import figure_timepoints_label, rescale_for, stated, why_not_a_filename_hour
 from util.state_dir import gui_temp_dir
 
@@ -51,14 +50,15 @@ from ._batch_page import (
     need_kind,
 )
 from ._cell_rules import for_this_request
-from ._cutoffs import own_cutoff, starting_cutoff
-from ._draw_filters import NONE_SAVED, in_force
+from ._cutoffs import on_in_words, own_cutoff, starting_cutoff
+from ._draw_filters import in_force
 from ._draw_params import Offered, _check_groups, named_timepoints
-from ._draw_values import _means
+from ._draw_values import METRIC, _means
 from ._new_file import refuse_among_raw_images
-from .draw import _saved_gates, groups_of
+from .draw import groups_of
 from .save_plot import file_figures, need_a_place
 
+_saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
 _numeric_variables = lazy("review.features.response.controller", "numeric_variables")
 _needs_channel = lazy("review.features.nanowell._agent_batch", "needs_channel")
 
@@ -82,9 +82,8 @@ def batch_export(ctx, params: BatchExport) -> dict:
     wanted = _wanted(ctx, params)
     # Of the kinds that count cells: the others say what they are of in their own words.
     channels = list(dict.fromkeys(c for w in wanted if not w.mode.no_cells for c in (w.channel, w.channel_y) if c))
-    lifted = [c for c, value in (params.cells.on_cutoffs if params.cells else {}).items() if value is None]
-    with for_this_request(ctx, params.cells, channels), cut_where_the_page_does(ctx, lifted):
-        cells = {c: _counted(ctx, c, c in lifted) for c in channels}
+    with for_this_request(ctx, params.cells, channels), cut_where_the_page_does(ctx):
+        cells = {c: _counted(ctx, c) for c in channels}
         batch = _Batch(ctx, params, wanted, cells, started)
         if destination is None:
             with tempfile.TemporaryDirectory(prefix="allwell_batch_", dir=str(gui_temp_dir())) as scratch:
@@ -104,17 +103,17 @@ def batch_export(ctx, params: BatchExport) -> dict:
     return jsonable(_answer(ctx, params, destination, wanted, cells, runs, not_made, left))
 
 
-def _counted(ctx, channel: str, lifted: bool) -> dict:
-    """The gates and cutoffs in force for *channel*. With none saved the page cuts it at the value All-Well starts it at."""
+def _counted(ctx, channel: str) -> dict:
+    """The gates and cutoffs in force for *channel*. One that starts at 0 is cut by nothing until a cutoff is set, and the page
+    draws no share of it."""
     said = in_force(ctx, _saved_gates(ctx), channel)
-    starts_at = starting_cutoff(ctx, channel)
-    # A start at 0 cuts nothing, and the page draws no share of it.
-    if lifted or not starts_at or ctx.state.cell_gating.use_scatter_thresh or own_cutoff(ctx, channel) is not None:
+    if ctx.state.cell_gating.use_scatter_thresh or own_cutoff(ctx, channel) is not None:
         return said
-    none = (NONE_SAVED, f"This dataset has no ON cutoff saved for {channel}, so none was applied.", f"No ON cutoff was applied for {channel}.")
-    words = [w for w in said["in_words"] if w not in none]
-    return {**said, "on_cutoff": starts_at, "on_cutoff_is_the_starting_one": True, "in_words": [
-        *words, f"A cell is ON when its {channel} is {CUT_SYMBOL} {starts_at:g}, where All-Well starts: no ON cutoff is saved for {channel}."]}
+    if starting_cutoff(ctx, channel):
+        return {**said, "on_cutoff_is_the_starting_one": True}
+    words = said["in_words"][:-len(on_in_words(ctx, channel, METRIC)[1])]
+    return {**said, "on_cutoff": None,
+            "in_words": [*words, f"This dataset has no ON cutoff saved for {channel}, and All-Well starts it at none."]}
 
 
 # ── the request ────────────────────────────────────────────────────────────

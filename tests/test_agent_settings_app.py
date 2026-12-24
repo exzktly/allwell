@@ -69,15 +69,15 @@ def test_a_figure_with_settings_is_saved_drawn_again_and_leaves_the_app_as_it_wa
     limits = _ask(ctx, "Line Graphs", y_lim_max={"1": 400})
     assert _in_force(limits) == {"y_lim_max": {"1": 400}}
     grouped = ctx.features.query("agent.draw_plot", ctx, DrawPlot(
-        kind="Bar Plots", channel="mcherry", settings={"group_by": "line"}))["drawn"]
+        kind="Bar Plots", channel="mcherry", timepoints_h=[24.0, 48.0], settings={"group_by": "line"}))["drawn"]
     assert {g["name"]: sorted(g["wells"]) for g in grouped["groups"]} == {"HeLa": ["A01", "A02"], "K562": ["B01", "B02"]}
     grid = draw(ctx, request("Heat Map", grid_rows=1, grid_cols=2, hm_wells_row_0="B01+B02, A02", hm_label_row_0="mine"))
     assert [(sorted(r["wells"]), r["row"], r["column"]) for r in grid["drawn"]["values"]] == [(["B01", "B02"], 0, 0), (["A02"], 0, 1)]
     assert grid["drawn"]["layout"] == "Plate (default), changed"
-    # The plate takes no groups from a request, so what it averages over are the dataset's own: A02 is in one with B01.
+    # The plate takes no groups from a request, so what it averages over are the dataset's own: by Line, B01 is with B02.
     alone, averaged, joined = ([r["value"] for r in _ask(
         ctx, "Heat Map", grid_rows=1, grid_cols=1, hm_wells_row_0=wells, **more)["values"]]
-        for wells, more in (("A02", {}), ("A02", {"repset_avg": True}), ("A02+B01", {})))
+        for wells, more in (("B01", {}), ("B01", {"repset_avg": True}), ("B01+B02", {})))
     assert averaged == joined != alone
     _assert_same(ctx, before, "after settings of the other plots")
 

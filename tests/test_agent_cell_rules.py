@@ -16,7 +16,8 @@ from review.data.well_summary import summarize_frame
 from review.features.agent.compare import NO_GATES
 from review.features.home.cell_gating.controller import cell_gating_recompute_now
 from tests._minimal_shell import load_dataset, minimal_shell
-from tests.fixtures.compare_dataset import CTRL, DRUG, build_compare_dataset, by_hand
+from tests.fixtures.compare_dataset import CTRL, DRUG, build_compare_dataset
+from tests.fixtures.compare_dataset import by_hand as in_the_files
 
 GROUPS = [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}]
 WELCH = "t-test (Welch, unequal var)"
@@ -53,6 +54,12 @@ def refusal(ctx, cells: dict, **asked) -> str:
     return str(caught.value)
 
 
+def by_hand(folder, wells, *, reduce=None, above=50.0, **how) -> dict:
+    """The files' own values. The mean is of the cells above 50, where the page starts every readout channel, unless a test says
+    otherwise; a count or a share made with *reduce* is over every cell."""
+    return in_the_files(folder, wells, reduce=reduce, above=None if reduce else above, **how)
+
+
 def values(got: dict, i: int = 0) -> dict:
     return {(r["well"], r.get("field")): r["value"] for r in got["groups"][i]["replicates"]}
 
@@ -77,7 +84,7 @@ def share(above: float):
 @pytest.mark.parametrize("saved", [None, 88.0])
 @pytest.mark.parametrize("asked", [40.0, 50.0])
 def test_a_cutoff_for_one_request_gives_the_share_above_it(ctx, plate, saved, asked):
-    """50 is the number All-Well starts at, which it takes for none everywhere else."""
+    """50 is the number All-Well starts at: named in a request it is the request's, and not said to be the start."""
     if saved:
         ctx.state.cell_gating.thresh_frac_on["gfp"] = saved
     before = _held(ctx)
@@ -97,7 +104,7 @@ def test_a_cutoff_for_one_request_gives_the_share_above_it(ctx, plate, saved, as
     if saved:
         assert ask(ctx, statistic="fraction_on")["cutoff"]["on_above"] == 88.0
     else:
-        assert "no cutoff of its own for gfp" in ask(ctx)["cutoff"]["is"]
+        assert "no ON cutoff saved for gfp, so the one All-Well starts it at, 50," in ask(ctx)["cutoff"]["is"]
     assert "for_this_request" not in ask(ctx, statistic="fraction_on" if saved else "mean")
 
 
@@ -110,13 +117,15 @@ def test_a_cell_exactly_at_the_cutoff_is_not_on(ctx, plate):
     assert by_hand(plate, ["A01"], reduce=share(edge)) != by_hand(plate, ["A01"], reduce=lambda v: sum(x >= edge for x in v) / len(v))
 
 
-def test_a_saved_cutoff_can_be_left_out_of_one_request(ctx, plate):
+def test_a_saved_cutoff_left_out_of_one_request_leaves_the_one_the_page_starts_at(ctx, plate):
     ctx.state.cell_gating.thresh_frac_on["gfp"] = 60.0
     got = ask(ctx, cells={"on_cutoffs": {"gfp": None}})
     assert values(got) == pytest.approx(by_hand(plate, CTRL)) != pytest.approx(by_hand(plate, CTRL, above=60.0))
-    assert got["cutoff"] == {"on_above": None, "is": "No ON cutoff was applied for gfp: every counted cell is used."}
+    assert got["cutoff"] == {"on_above": 50.0, "is": (
+        "A cell is ON when its gfp is above 50. The saved ON cutoff for gfp was left out of this request, so the one All-Well starts "
+        "it at is in force.")}
     assert got["for_this_request"][0]["in_words"] == (
-        "No ON cutoff was applied for gfp. This is for this request alone. The dataset's saved ON cutoff for gfp is 60, and it "
+        "The ON cutoff saved for gfp was taken off, so the one All-Well starts it at, 50, is in force. This is for this request alone. The dataset's saved ON cutoff for gfp is 60, and it "
         "is unchanged.")
 
 
@@ -140,7 +149,7 @@ def test_a_floor_for_one_request_leaves_cells_out_and_comes_off_again(ctx, plate
         "30, and it is unchanged.")
     assert values(ask(ctx)) == values(plain) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 30.0)))
     assert _held(ctx) == before
-    assert got["cutoff"]["is"].startswith("This dataset has no cutoff of its own for gfp"), "a floor says nothing of the cutoff"
+    assert "This dataset has no ON cutoff saved for gfp" in got["cutoff"]["is"], "a floor says nothing of the cutoff"
     for none in (None, 0):
         got = ask(ctx, cells={"inclusion_floors": {"mcherry": none}})
         assert values(got) == pytest.approx(by_hand(plate, CTRL)) and got["for_this_request"][0]["value"] is None
@@ -254,7 +263,7 @@ def test_a_gate_of_one_request_stands_beside_the_saved_ones(ctx, plate):
     wide = {**DRAWN, "y_min": 40.0}
     got = ask(ctx, cells={"gates_to_draw": [wide], "gates_to_be_on": ["Mine"]}, statistic="mean_all")
     assert [g["name"] for g in got["gates"]] == ["High", "Top"]
-    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 50.0)))
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, above=None, floor=("mcherry", 50.0)))
     got = ask(ctx, cells={"gates_to_draw": [wide], "gates_to_count": ["Mine", "Top"]})
     assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 40.0)))
     assert got["for_this_request"][1]["saved"] == ["High", "Top"]

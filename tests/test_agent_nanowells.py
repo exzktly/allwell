@@ -22,6 +22,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from agent.protocol import METHODS, Refused, encode_result, read_params  # noqa: E402
+from domain.selections_format import make_selection  # noqa: E402
 from review.features.nanowell import _agent_data as nd  # noqa: E402
 from review.features.nanowell import rare_export_compute as rx  # noqa: E402
 from review.features.nanowell import subset_compute as ss  # noqa: E402
@@ -110,7 +111,7 @@ def conditions(*rows, **more) -> dict:
 # ── the figure ───────────────────────────────────────────────────────────────
 def test_a_beeswarm_is_of_the_nanowells_the_base_rules_keep(ctx):
     got = draw(ctx)
-    assert (got["axis"], got["style"], got["marks_drawn"], got["dots_not_shown"]) == ("wells", "beeswarm", ["beeswarm"], 0)
+    assert (got["axis"], got["style"], got["marks_drawn"], got["dots_not_shown"]) == ("wells", "auto", ["beeswarm"], 0)
     assert got["timepoint"] == {"h": 10.0, "name": "t_d", "recorded_h": 10.0}
     assert [(r["group"], r["well"]) for r in got["values"]] == [(g["name"], w) for g in GROUPS for w in g["wells"]]
     for row in got["values"]:
@@ -124,7 +125,7 @@ def test_a_beeswarm_is_of_the_nanowells_the_base_rules_keep(ctx):
         assert (group["name"], group["wells"], value["wells"], value["nanowells"]) == (
             asked["name"], asked["wells"], len(asked["wells"]), 20 * len(asked["wells"]))
         assert value["value"] == pytest.approx(statistics.mean(statistics.median(late(w)) for w in asked["wells"]))
-    assert got["rules"]["base"] == {"applied": True, "conditions": ["Ring (steps from the centre) ≤21", "Starting cells ≥6"]}
+    assert got["rules"]["base"] == {"applied": True, "lifted": False, "conditions": ["Ring (steps from the centre) ≤21", "Starting cells ≥6"]}
     assert (got["rules"]["dataset"], got["rules"]["request"]) == (None, None)
     assert got["rules"]["first_timepoint"] == {"h": 0.0, "name": "t_c", "recorded_h": 0.0,
                                                "is": "the earliest timepoint of every well"}
@@ -201,6 +202,20 @@ def test_dots_that_do_not_fit_are_counted(ctx, monkeypatch):
 def test_a_metric_of_one_channel_is_read_in_that_channel(ctx):
     got = draw(ctx, metric="signal", channel="gfp")
     assert got["channel"] == "GFP" and got["values"][1]["max"] == 100.0 * max(late("B01"))
+    assert draw(ctx, metric="signal")["channel"] == "GFP", "the page's"
+
+
+@pytest.mark.parametrize(("asked", "is_"), [({"timepoint_h": 0}, "0 h is the earliest timepoint of every well"),
+                                            ({"timepoint_h": 5, "first_timepoint_h": 5}, "5 h is the first timepoint asked for")])
+def test_a_change_at_the_timepoint_it_is_measured_from_is_drawn_and_said_to_say_nothing(ctx, asked, is_):
+    got = draw(ctx, metric="count_fc", **asked)
+    assert {r["median"] for r in got["values"]} == {1.0}
+    assert f"{is_}, which count_fc is measured from, so it says nothing there. A later timepoint does." in got["notes"]
+
+
+def test_a_request_with_no_timepoint_has_the_pages(ctx):
+    assert draw(ctx, timepoint_h=None)["axis"] == "time", "as the page opens"
+    assert draw(ctx, timepoint_h=None, axis="wells")["timepoint"]["h"] == 10.0, "the latest"
 
 
 def test_a_one_value_per_nanowell_metric_has_no_timepoint(ctx):
@@ -226,20 +241,34 @@ def test_an_any_rule_cannot_let_in_what_the_base_rules_leave_out(ctx):
     assert by_well(got)["A01"] == {"well": "A01", "nanowells": 23, "kept": 3, "left_out": 19, "no_value_for_a_rule": 1}
 
 
-def test_the_datasets_active_subset_is_added_and_only_narrows(ctx):
+def test_the_datasets_own_subset_is_in_force_alone_and_a_request_narrows_it(ctx):
     st = page_state(ctx)
     st.subset = ss.Subset((ss.Condition("ring", "ge", 20.0),), "any")
     st.saved_subsets = {"Edge": st.subset}
-    got = draw(ctx, rules=conditions({"field": "ring", "op": "le", "a": 20}))
-    assert by_well(got)["A01"]["kept"] == 1                     # ring 20 alone
-    assert got["rules"]["dataset"]["conditions"] == ["Ring (steps from the centre) ≥20"]
-    assert got["rules"]["dataset"]["name"] == "Edge" and got["rules"]["request"]["conditions"] == ["Ring (steps from the centre) ≤20"]
-
-
-def test_a_page_set_to_every_nanowell_does_not_lift_the_base_rules(ctx):
-    page_state(ctx).subset = ss.Subset()
     got = draw(ctx)
-    assert by_well(got)["A01"]["kept"] == 20 and got["rules"]["dataset"] is None and got["rules"]["base"]["applied"]
+    # Ring 22, which the base rules would leave out, is in it.
+    assert by_well(got)["A01"]["kept"] == 3 and got["values"][3]["max"] == 90 and got["notes"][0].startswith("The field labels")
+    rules = got["rules"]
+    assert (rules["base"]["applied"], rules["base"]["lifted"], rules["request"]) == (False, False, None)
+    assert rules["dataset"] == {"conditions": ["Ring (steps from the centre) ≥20"], "match": "any", "name": "Edge"}
+    narrowed = draw(ctx, rules=conditions({"field": "ring", "op": "le", "a": 21}))
+    assert by_well(narrowed)["A01"]["kept"] == 2
+    assert narrowed["rules"]["request"]["conditions"] == ["Ring (steps from the centre) ≤21"]
+    assert narrowed["notes"][0].startswith("Kept only if also: Ring (steps from the centre) ≤21 (the request's rule).")
+    assert rare(ctx)["treatments"][0]["cutoff"]["value"] == 90
+    said = refused(draw, ctx, rules=conditions({"field": "ring", "op": "le", "a": 3}))
+    assert "The dataset's own Subset: Ring (steps from the centre) ≥20. By the request's rule: Ring" in said
+
+
+@pytest.mark.parametrize("lift", [False, True])
+def test_a_page_set_to_every_nanowell_uses_every_nanowell(ctx, lift):
+    page_state(ctx).subset = ss.Subset()
+    got = draw(ctx, rules={"lift_base_rules": lift})
+    assert by_well(got)["A01"]["kept"] == 23 and not got["rules"]["base"]["applied"] and not got["rules"]["base"]["lifted"]
+    assert got["rules"]["dataset"] == {"conditions": [], "match": "all", "name": "All nanowells"}
+    none = "There were no base rules to lift: this dataset has a Subset of its own, which was used."
+    assert (none in got["notes"]) is lift
+    assert rare(ctx, rules={"lift_base_rules": lift})["warnings"] == []
 
 
 def test_only_the_request_lifts_the_base_rules_and_the_answer_leads_with_it(ctx):
@@ -322,24 +351,19 @@ def test_a_well_with_nothing_left_is_named_and_a_group_with_nothing_is_refused(c
 
 # ── what is refused of a figure ──────────────────────────────────────────────
 REFUSALS = [
-    ({"groups": []}, "at least one group"),
+    ({"groups": []}, "No groups were named, and the Nanowells page of this dataset shows none. No nanowell wells selected."),
     ({"groups": [{"name": "a", "wells": ["Z09"]}]}, "Unknown well in group 'a' 'Z09'"),
     ({"groups": [{"name": "a", "wells": ["A01"]}, {"name": "b", "wells": ["A01"]}]}, "A01 is in two groups, 'a' and 'b'"),
     ({"groups": [{"name": "a", "wells": []}]}, "a"),
     ({"metric": "cells"}, "Unknown nanowell metric 'cells'"),
     ({"metric": "volume"}, "Unknown nanowell metric 'volume'"),
     ({"channel": "GFP"}, "n has no channel"),
-    ({"metric": "signal"}, "signal is measured per channel"),
     ({"metric": "signal", "channel": "rfp"}, "'rfp'"),
-    ({"timepoint_h": None}, "Name a timepoint_h. Available: 0 h, 5 h, 10 h"),
     ({"timepoint_h": 7}, "Unknown timepoint in hours 7"),
     ({"first_timepoint_h": 7}, "Unknown first timepoint in hours 7"),
     ({"axis": "time"}, "timepoint_h does not apply"),
     ({"metric": "growth_rate"}, "timepoint_h does not apply to it"),
     ({"metric": "growth_rate", "timepoint_h": None, "axis": "time"}, 'axis "time" does not apply to it'),
-    ({"metric": "count_fc", "timepoint_h": 0}, "is the first timepoint, which count_fc is measured from"),
-    ({"metric": "count_fc", "timepoint_h": 5, "first_timepoint_h": 5}, "is the first timepoint"),
-    ({"timepoint_h": 0, "first_timepoint_h": 5}, "is after timepoint_h"),
     ({"dpi": 10}, "dpi must be from"),
 ]
 
@@ -418,31 +442,71 @@ def test_a_figure_that_is_not_the_one_asked_for_is_refused(ctx, monkeypatch, wro
 
 
 # ── a person's page ──────────────────────────────────────────────────────────
-def test_what_a_person_saved_on_the_page_is_named_and_changes_nothing(ctx):
-    plain, test = draw(ctx), rare(ctx)
-    assert plain.pop("saved_page_settings_not_applied") == [] == test.pop("saved_page_settings_not_applied")
+def test_what_a_person_saved_on_the_page_is_what_a_request_gives(ctx):
     st = page_state(ctx)
-    st.baseline, st.moving, st.moving_centred, st.baseline_moving, st.cohort = "tp:t_a", 3, True, 2, True
+    st.baseline, st.moving, st.moving_centred, st.cohort = "tp:t_a", 3, True, True
     st.control, st.excluded_wells, st.rare_direction, st.rare_donor = "Weak", ["B01"], "lower", "none"
-    st.dist_style, st.thresholds, st.metric, st.axis = "violin", {"n": 12.0}, "count_fc", "time"
-    ctx.state.plot.colour_by_variable = ctx.state.plot.split_by_variable = "v1"
+    st.dist_style, st.thresholds, st.metric, st.axis, st.stats_test = "violin", {"n": 12.0}, "n", "time", "rare"
     before = copy.deepcopy(st.to_config())
-    after, tested = draw(ctx), rare(ctx)
-    shared = ["Baseline: t_a", "Moving average over 3 timepoints, centered", "Baseline window of 2 timepoints", "Fixed cohort",
-              "Control: Weak", "Exclude well: B01 (used here, because the request names them)"]
-    assert after.pop("saved_page_settings_not_applied") == [*shared, "Color by", "Split by", "Responding above: 12.0", "Show: violin"]
-    assert tested.pop("saved_page_settings_not_applied") == [*shared, "Responders lower", "Donor"]
-    assert (after, tested) == (plain, test)
+    got = answer(ctx, "draw_nanowells", groups=GROUPS)["drawn"]
+    assert (got["metric"], got["axis"], got["style"], got["responding_above"]) == ("n", "time", "violin", 12.0)
+    assert got["rules"]["first_timepoint"] == {"h": 5.0, "name": "t_a", "recorded_h": 5.0,
+                                               "is": "the Baseline saved on the Nanowells page"}
+    rows = {(r["well"], r["timepoint_h"]): r for r in got["values"]}
+    # A centered window of three is whole only at the middle timepoint.
+    kept = [q for q in range(1, 22)]
+    means = [statistics.mean(COUNTS["B02"][tp][q] for tp in ("t_c", "t_a", "t_d")) for q in kept if q != 2]
+    assert rows["B02", 5.0]["nanowells"] == 20 and rows["B02", 5.0]["median"] == pytest.approx(statistics.median(means))
+    assert "B01" not in {r["well"] for r in got["values"]}
+    assert "Excluded, as saved on the Nanowells page: B01." in got["notes"]
+    assert {(r["name"], r["from"]) for r in got["settings_in_force"]} == {
+        (name, "the dataset") for name in ("moving_kind", "moving", "cohort", "excluded_wells", "responding")}
+    st.moving = 1
+    tested = answer(ctx, "test_nanowells", groups=GROUPS)["drawn"]
+    assert (tested["control"], tested["direction"], tested["control_guessed"], tested["timepoint"]["h"]) == ("Weak", "lower", False, 10.0)
+    assert "The Fixed cohort does not apply to the rare-responder tests." in tested["notes"]
+    st.moving = 3
     assert st.to_config() == before, "a request changed the page"
 
 
-@pytest.mark.parametrize(("style", "field", "words"), [("violin", "violin_smooth", "Violin smoothing"),
-                                                       ("histogram", "hist_bins", "Histogram bins")])
-def test_a_styles_own_setting_is_named_only_for_that_style(ctx, style, field, words):
+def test_a_field_of_the_request_goes_before_what_is_saved(ctx):
     st = page_state(ctx)
-    setattr(st, field, getattr(st, field) + 5)
-    assert draw(ctx, style=style)["saved_page_settings_not_applied"] == [words]
-    assert draw(ctx)["saved_page_settings_not_applied"] == []
+    st.baseline, st.dist_style, st.thresholds, st.axis, st.control = "tp:t_a", "violin", {"n": 12.0}, "time", "Weak"
+    got = draw(ctx, first_timepoint_h=0, style="histogram", responding_above=30)
+    assert (got["axis"], got["style"], got["responding_above"], got["rules"]["first_timepoint"]["h"]) == ("wells", "histogram", 30.0, 0.0)
+    assert got["rules"]["first_timepoint"]["is"] == "the first timepoint asked for"
+    assert rare(ctx)["control"] == "Untreated"
+    # Taken away for one figure: a saved cut is a setting where the request does not use its own field for it.
+    assert draw(ctx, settings={"responding": ""})["responding_above"] is None
+
+
+def test_a_control_that_was_only_taken_by_its_name_is_said(ctx):
+    got = answer(ctx, "test_nanowells", groups=TWO, direction="higher")["drawn"]
+    assert (got["control"], got["control_guessed"]) == ("Untreated", True)
+    assert any(note.startswith("⚠ Untreated was taken as the control because of its name") for note in got["notes"])
+    assert page_state(ctx).control == "" == page_state(ctx).control_guessed
+    nobody = [{"name": "One", "wells": DRUG}, {"name": "Two", "wells": CONTROL}]
+    assert "Name it in control." in refused(answer, ctx, "test_nanowells", groups=nobody, direction="higher")
+
+
+# ── the groups the page shows ───────────────────────────────────────────────
+def test_with_no_groups_named_those_of_the_page_are_drawn(ctx):
+    ctx.state.selection.selections = [make_selection(name=n, wells=w) for n, w in (("Drug", DRUG), ("Untreated", CONTROL))]
+    got = answer(ctx, "draw_nanowells", timepoint_h=10)["drawn"]
+    named = draw(ctx, groups=[{"name": g["name"], "wells": g["wells"]} for g in got["groups"]])
+    assert {g["name"]: sorted(g["wells"]) for g in got["groups"]} == {"Drug": sorted(DRUG), "Untreated": sorted(CONTROL)}
+    assert got["values"] == named["values"]
+    st = page_state(ctx)
+    st.excluded_wells = list(DRUG)          # the page shows the other group alone, and so does the answer
+    assert [g["name"] for g in answer(ctx, "draw_nanowells")["drawn"]["groups"]] == ["Untreated"]
+    said = refused(draw, ctx, groups=TWO)
+    assert said == ("Every well of 'Drug' is excluded on the Nanowells page (excluded_wells). Leave the group out, or give "
+                    "excluded_wells in settings.")
+    st.excluded_wells = []
+    rule = conditions({"field": "n", "op": "ge", "a": 47, "at": "latest"})          # in Drug alone
+    left = answer(ctx, "draw_nanowells", rules=rule)["drawn"]
+    assert [g["name"] for g in left["groups"]] == ["Drug"]
+    assert f"No nanowell that passes the rules in {', '.join(CONTROL)}, so they are not in the result." in left["notes"], left["notes"]
 
 
 # ── the test ─────────────────────────────────────────────────────────────────
@@ -577,9 +641,11 @@ def test_a_test_with_too_few_wells_says_it_cannot_decide(ctx):
     assert tiny["exceedance"]["p"] is None and tiny["exceedance"]["says"]
 
 
-def test_the_direction_is_never_guessed_and_the_answer_says_that_the_other_was_not_tested(ctx):
-    with pytest.raises(Refused, match="Name a direction"):
-        answer(ctx, "test_nanowells", groups=TWO, control="Untreated", metric="n", timepoint_h=10)
+def test_the_direction_left_out_is_the_pages_and_the_answer_says_that_the_other_was_not_tested(ctx):
+    asked = {"groups": TWO, "test": "rare", "control": "Untreated", "metric": "n", "timepoint_h": 10}
+    assert answer(ctx, "test_nanowells", **asked)["drawn"]["direction"] == "higher"
+    page_state(ctx).rare_direction = "lower"
+    assert answer(ctx, "test_nanowells", **asked)["drawn"]["direction"] == "lower"
     for direction, other in (("higher", "lower"), ("lower", "higher")):
         said = rare(ctx, direction=direction)["direction_is"]
         assert said.startswith(f"Only nanowells {direction} than the control's cutoff were counted. Whether a treatment has more "
@@ -670,12 +736,10 @@ def test_a_figure_of_no_values_is_refused_with_the_reason(qtbot, tmp_path):
     ctx, _window = minimal_shell(qtbot)
     load_dataset(ctx, _write_nanowell_dataset(tmp_path, counts={"A01": {k: COUNTS["A01"][k] for k in ("t_c", "t_d")}}))
     said = refused(draw, ctx, metric="growth_rate", timepoint_h=None, groups=[{"name": "a", "wells": ["A01"]}])
-    assert "No nanowell has a value of Growth rate" in said and "Why: < 3 timepoints with cells (20)" in said
+    assert "No nanowell has a value of Growth rate" in said and "Why: < 3 timepoints with cells (23)" in said
 
 
-def test_the_control_is_never_guessed(ctx):
-    with pytest.raises(Exception, match="control"):
-        answer(ctx, "test_nanowells", groups=TWO, metric="n", direction="higher", timepoint_h=10)
+def test_a_control_that_is_no_group_is_refused(ctx):
     assert "Unknown control group 'untreated'" in refused(rare, ctx, control="untreated")
     assert "at least one treatment group" in refused(rare, ctx, groups=[GROUPS[1]])
 

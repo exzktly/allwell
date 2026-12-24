@@ -29,7 +29,7 @@ from review.domain.size_classes import shape_column_label
 from review.domain.time_rescale import rescale_for, stated
 from util.fov import sort_key as fov_sort_key
 
-from ._cutoffs import own_cutoff, starting_cutoff
+from ._cutoffs import own_cutoff, ratio_keys, starting_cutoff
 
 
 def describe(ctx, _params=None) -> dict:
@@ -168,13 +168,13 @@ def _gates(ctx) -> list[dict]:
 
 
 def _cutoffs(ctx) -> list[dict]:
-    """Per channel, the value above which a cell counts as ON, from this dataset's own saved cutoffs. ``None`` where it
-    saved none: the app's window then starts at ``app_starts_at``, which an agent's figures and tests do not apply."""
+    """Per channel and ratio, the value above which a cell counts as ON, from this dataset's own saved cutoffs. ``None`` where
+    it saved none: ``app_starts_at`` is then in force, in the window as in every figure and test."""
     gating, channel = ctx.state.cell_gating, ctx.state.channel
     by_gate = [str(g.get("name") or "") for g in _selected_gates(gating, gating.thresh_choices)] \
         if gating.use_scatter_thresh else []
     out = []
-    for name in channel.fluor_channels:
+    for name in [*channel.fluor_channels, *ratio_keys(ctx)]:
         row = {"channel": name, "on_above": own_cutoff(ctx, name)}
         if row["on_above"] is None:
             row["app_starts_at"] = starting_cutoff(ctx, name)

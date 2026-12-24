@@ -49,15 +49,19 @@ def test_the_worker_draws_and_tests_the_open_plates_nanowells(tmp_path):
         assert worker.ask("draw_nanowells", **drawn)["error"]["message"].startswith("No dataset is open.")
         assert worker.ask("open_dataset", path=str(edge))["ok"]
         narrowed = worker.ask("draw_nanowells", **drawn)["result"]["drawn"]
-        assert [r["nanowells"] for r in narrowed["values"]] == [2] * 7      # rings 20 and 21
+        assert [r["nanowells"] for r in narrowed["values"]] == [3] * 7      # rings 20, 21 and 22
+        for row in narrowed["values"]:                                      # each its mean over the three timepoints
+            means = [sum(counts[row["well"]][tp][q] for tp in ("t_c", "t_a", "t_d")) / 3 for q in (20, 21, 22)]
+            assert (row["min"], row["max"]) == pytest.approx((min(means), max(means)))
         assert narrowed["rules"]["dataset"]["conditions"] == ["Ring (steps from the centre) ≥20"]
-        assert "Moving average over 3 timepoints" in narrowed["saved_page_settings_not_applied"]
+        assert ("moving", 3, "the dataset") in {(r["name"], r["value"], r["from"]) for r in narrowed["settings_in_force"]}
+        assert worker.ask("test_nanowells", **drawn, test="rare")["result"]["drawn"]["control"] == "Drug"
 
         assert worker.ask("open_dataset", path=str(plain))["ok"]
         answer = worker.ask("draw_nanowells", **drawn)["result"]
         assert base64.b64decode(answer["png"]).startswith(b"\x89PNG")
         assert [r["nanowells"] for r in answer["drawn"]["values"]] == [20] * 7
-        assert answer["drawn"]["rules"]["dataset"] is None and answer["drawn"]["saved_page_settings_not_applied"] == []
+        assert answer["drawn"]["rules"]["dataset"] is None and answer["drawn"]["settings_in_force"] == []
         tested = worker.ask("test_nanowells", **drawn, control="Untreated", direction="higher")["result"]
         assert tested["drawn"]["verdicts"] == [{"treatment": "Drug", "verdict": "rare responders detected"}]
         assert len(tested["more_png"]) == len(tested["drawn"]["pictures"]) - 1 > 0
@@ -146,8 +150,8 @@ def test_settings_pictures_and_a_save_go_through_the_worker(tmp_path):
         assert json.loads((out / "persistence.json").read_text())["nanowell"]["moving"] == 2
         assert worker.ask("open_dataset", path=str(root))["ok"]
         again = worker.ask("draw_nanowells", **asked)["result"]["drawn"]
-        assert again["values"] == plain["values"]
-        assert any("Moving average over 2 timepoints" in said for said in again["saved_page_settings_not_applied"])
+        assert again["values"] == got["values"]
+        assert [(r["name"], r["from"]) for r in again["settings_in_force"]] == [("moving", "the dataset")]
         assert worker.ask("save_nanowell_settings", restore=saved["before"])["result"]["restored"] is True
         assert "nanowell" not in json.loads((out / "persistence.json").read_text())
     after = _snapshot(root)

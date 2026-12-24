@@ -4822,6 +4822,11 @@ opened and yielded nothing readable. Since the placeholder covering the page is
 gated on the wells, a page gated on anything else could describe a dataset the
 placeholder says is not there.
 
+**A page with a section of its own in `persistence.json` goes by that.** The Nanowells page saves its settings in the `nanowell` section, and
+the view saved when the window was closed holds a copy (`_OWN_SECTIONS`). The copy is left out of what waits for the page's first visit when
+the section is there, since it may be older. The active channel is saved by its key, so a ratio (`ratio:<name>`) comes back as the ratio; a
+view that holds a ratio by its bare name is read as that ratio when no channel has the name.
+
 **Opening a dataset always lands on Home**, whatever page the last session
 ended on: the arrival of a *dataset* is the moment a reader most needs to be
 told what they just opened, and dropping them onto a plot of a plate they have
@@ -5195,7 +5200,7 @@ ends or it is sent `shutdown`. Like the headless report it is the real app offsc
   `save_cell_rules` passes it for two.
 - **One dataset does not colour the next.** A load clears the outgoing dataset's gates, cutoffs, groups and nanowell
   subset, but in a window it keeps view preferences that the new dataset did not save, and the replicate unit and the
-  metric are among them. `forget_view`, in the same module, puts the whole view tier back (`reset_scopes.reset_view`) before each open.
+  metric are among them. `forget_view`, in the same module, puts the whole view tier (`reset_scopes.reset_view`) and the settings of each plot and of the Statistics page back before each open.
 - **No dialog can hold it up.** `refuse_dialogs` replaces every call that waits for a person with one that raises
   `DialogRefused`, a `Refused` carrying the dialog's title and text, so a folder with no tables is answered in the
   loader's own words. A failed open leaves no dataset open and says so.
@@ -5225,14 +5230,12 @@ written on the page's state with the page not told of it, and that state is put 
 - **The page's functions, not the page.** Samples come from `collect_group_replicates`, which `collect_group_values` reduces
   for the page; tests, adjustment, effect sizes and the test across three or more groups are the calls `run_stats` makes.
   Every setting is an argument (`_Settings`), so the computation writes no app state. The page's groups, timepoint, unit, channel, metric and past runs neither reach the answer nor move.
-- **The cutoff is the dataset's or there is none.** A saved ON cutoff, or scatter gates that say which cells are ON, select
-  the cells of a mean or median as on the page. A channel at the app's starting cutoff has none of its own and is cut nowhere:
-  the mean is then the page's *Mean (all cells)*, the median has no counterpart there, and `fraction_on` is refused. The value
-  decides, or that the cutoff was set (`own_cutoffs`, §5.7), and not whether the channel has a row in `thresh_frac_on`, because
-  building Cell Gating writes the starting value there for every channel.
-- **A ratio is tested as the page tests it.** `stats.controller.threshold_for_val_col` keeps the cells whose ratio is above a fixed 50,
-  which is neither channel's cutoff nor the one Cell Gating holds for the ratio. The agent takes the number through that call, its answer
-  says what it is and that a cutoff saved for the ratio is not used, and a cutoff given for a ratio is refused. `statistics_page_setting` names the page's Statistic that gives the same numbers.
+- **The cutoff is the page's.** `stats.controller.threshold_for_val_col` gives it for the page and for the agent: the ON cutoff the
+  dataset has saved for the channel or the ratio, or the one All-Well starts it at (50 for a readout channel or a ratio, 0 for the
+  nuclear channel), and a spot count's own. `mean`, `median` and `fraction_on` are of the cells above it, or inside the scatter gates that
+  say which cells are ON; `mean_all` is of every counted cell. The answer says in `cutoff` which number it was and whether the dataset has
+  it saved, and `statistics_page_setting` names the page's Statistic that gives the same numbers. The replicate unit is asked for on
+  every request, and `statistics_page_replicate_unit` says which the page is set to.
 - **Each sample says where it came from.** `ReplicateStat.well` and `.fov` name the replicate. A well or field that gave no
   value is listed with the reason: nothing measured then, no value in the channel, everything left out by gates and filters,
   or no cell ON. A well whose field labels cannot be trusted is one replicate with no field name, and a note says why.
@@ -5294,8 +5297,10 @@ outside `held_view`. Three things tell a request's rule from the dataset's:
 
 - `state.feature_slice("agent").asked` (`Asked`) holds what was changed, beside what the dataset has. Each change is answered under
   `for_this_request` with `in_words`: what was applied, that it is for this request alone, and what the dataset has saved.
-- A cutoff given with a request is in force whatever its number. `_cutoffs.own_cutoff` reads the app's starting 50 as none unless the
-  channel is in `CellGatingState.own_cutoffs`, where a request's goes for its length.
+- A cutoff given with a request, for a channel or a ratio (`ratio:<name>`), is in force whatever its number, and is said to be the
+  request's. `_cutoffs.own_cutoff` says whose a cutoff is: the app's starting 50 is not the dataset's unless the channel is in
+  `CellGatingState.own_cutoffs`, where a request's goes for its length. A saved cutoff given as `null` is left out, and the starting one
+  is then in force, as on Cell Gating.
 - `gates_to_draw` are gates of the request itself (`agent.protocol.Gate`, made by `_drawn_gates.made` as a saved one is). Each has to be
   named by `gates_to_count` or `gates_to_be_on`, and is answered with its corners. A name that a saved gate has is refused. A layer that
   uses every gate of the dataset goes on using those alone.
@@ -5323,8 +5328,14 @@ which is read back from the app after the draw and never copied from the request
 above, of a record made up for the request: the record is in the store only while `saved_plots.render` runs and is
 never written. The picture is taken again from the card at the `dpi` asked for, since the replay captures at 300.
 
+**With nothing else named, the figure is the one the page shows.** A request starts from the page as a person finds it who opens
+the dataset and goes there: its saved view, groups in their order and by their names, channel or ratio, Property, timepoints,
+replicate unit, fold change, axis limits, gates and cutoffs. What the request names is that page's setting, and the answer says what
+was used and whose it was. Nothing of an earlier request or dataset is in it: a request leaves the state as it found it, and opening a
+dataset forgets the view of the one before (`forget_view`).
+
 1. **Check** (`_draw_params.py`). `KINDS` says what each plot takes. A param a plot does not use is refused with the
-   reason, a missing one is demanded, and every name is checked against the dataset, because `view_state.restore`
+   reason, one that is left out is the page's own, and every name is checked against the dataset, because `view_state.restore`
    accepts a channel that does not exist and draws an empty figure.
 
    | Plot | Groups | Timepoints | Replicate unit | Its own |
@@ -5341,11 +5352,11 @@ never written. The picture is taken again from the card at the `dpi` asked for, 
    written meanwhile. The group-statistics memo is left alone: its keys carry the wells, gates and cutoffs, so a name
    that means other wells in the next request finds nothing of this one's. `runtime.reads` is absent for the length of the draw, so Distribution
    reads its wells before it returns rather than drawing "Reading … from disk".
-3. **Make neutral** (`make_neutral`), so that a figure asked for in the same words is the same figure. Each of these can be asked for in `settings`. Fold change, Group by, nanowells as observations, the error-bar
-   choice, axis limits and the rest of a saved view come off the figure, and those that were on are named in
-   `saved_view_settings_not_applied`. What is the dataset's stays: its replicate unit unless one is asked for, the correction of its hours, and
-   its gates, cutoffs and exclusions, stated in `cells_counted` (`_draw_filters.in_force`). One observation is
-   always a cell (`observation`), with no nanowell subset in force (`nanowell_subset`).
+3. **Open the page** (`open_page`), which gives it the block the dataset's saved view keeps for it, as a person's first visit does,
+   so an answer does not depend on which pages were visited before. The gates, cutoffs and exclusions in force are stated in
+   `cells_counted` (`_draw_filters.in_force`), what one observation is in `observation`, and a nanowell subset in `nanowell_subset`.
+   `make_neutral` takes the saved view off again, inside the hold, to read what All-Well starts each setting at: that is the `default`
+   beside a setting in the answer, and never the figure.
 4. **Draw**, then **read back** (`_draw_values.READERS`, one reader per plot) from the state the renderer read and the
    collectors it calls. A channel, timepoint, group or replicate unit that differs from the request is a refusal naming
    both. This is reachable: Scatter Plot spells timepoints to one decimal, so 0.25 h is a timepoint it cannot draw.
@@ -5356,19 +5367,18 @@ own empty-state sentence. A value that was not computed is `null`: a well with n
 spread, and `n` is the number of replicates with a value, not of wells named. `values` holds at most `MAX_ROWS` rows and
 `values_cut` counts the rest.
 
-**A channel with no saved ON cutoff is drawn with none.** The app starts a readout channel at 50, which is the app's
-choice and not the dataset's, so a mean over "cells above 50" would be stated under a rule nobody set.
-`CellGatingState.starting_cutoffs`, false only while an agent's figure is drawn or a saved one is replayed, makes
-`channel_state_controller.get_thresh_frac_on` answer minus infinity for such a channel and `on_cut_not_set` true: the
-mean is over every included cell, and Fraction and Events are blank on the figure and `null` in the answer. The figure
-can therefore differ from the same tab opened by a person. A cutoff typed as exactly the starting value is not written
-to the sidecar (`build_gating_block`), so it reads as none saved. `review/features/agent/_cutoffs.py` is the one
+**A channel with no saved ON cutoff is drawn at the one All-Well starts it at**, 50, or 0 for the nuclear channel, as on the page; the
+answer says that the dataset has none saved. `review/features/agent/_cutoffs.py` is the one
 rule for whose a cutoff is, and it goes by value: the Cell Gating page writes 50 into the live state for every channel it
 lists, so finding a cutoff there proves nothing. `describe` answers from it too, with `on_above: null` and the app's
-number apart, as `app_starts_at`.
+number apart, as `app_starts_at`. `CellGatingState.starting_cutoffs` is false only while a saved plot is replayed whose record says
+`"starting_cutoffs": false`: that figure was drawn with no cutoff for such a channel, and it opens as it was drawn, the mean over every
+included cell (`channel_state_controller.get_thresh_frac_on`, `on_cut_not_set`).
+
+**A channel can be a ratio or a shape**, by the name `describe_dataset` gives it, on every plot whose page offers it.
 
 **A dataset's corrected hours are stated beside the ones its file names say.** Interval and Offset
-(`review/domain/time_rescale.py`) say when the images were taken, so `make_neutral` keeps them and the figure, its title and
+(`review/domain/time_rescale.py`) say when the images were taken, so the figure, its title and
 the saved description are in corrected hours with the app's marker. A request takes the hours of the file names everywhere. `open_dataset`, `draw_plot`,
 `compare_groups` and the two nanowell methods answer with `time_correction` (`time_rescale.stated`): `null`, or the correction in
 words and both hours of each timepoint. An hour that exists only as a corrected one is refused, naming the hour to ask for
@@ -5376,12 +5386,10 @@ words and both hours of each timepoint. An hour that exists only as a corrected 
 filename's hour, so what `compare_groups` and `test_nanowells` say in words does too; `figure_prints` says that a drawn figure has the corrected one. The correction leaves with
 its dataset (`forget_view`). `time_interval` and `time_shift` in `settings` replace it for one figure.
 
-**The Heat Map takes no groups from a request and keeps the dataset's**, which its *Average by group* setting averages.
-
-**The Heat Map draws the plate when the active layout is empty**, which it is on every dataset whose layout nobody has
-filled in (`controller.heatmap_empty_reason`); `layout` in the answer names what was drawn. The request only names the
-plate layout, and `controller.active_layout` makes it when the list has none of that name, so a record of the figure
-replays on any dataset. Scatter Plot has two cards, and the request draws on the per-cell one, `_scatter_card`.
+**The Heat Map takes no groups from a request and keeps the dataset's**, which its *Average by group* setting averages. It draws the
+layout the page has active, which `layout` in the answer names. A layout nobody has filled in is an empty page, so the request is refused
+with the page's sentence, and with the setting (`hm_layout`) that draws the whole plate. Scatter Plot has two cards, and the request draws
+on the one the page shows.
 
 The answer carries a `figure_id`. The figure is kept in the worker (`_figures.keep`, the last `MAX_FIGURES` of the load that
 is open) with the 300-dpi picture and the vector of the replay, its record's parameters and gates, a description, and the
@@ -5411,8 +5419,7 @@ would replace by something else (`extra["problem"]`, for a limit, a log base or 
 disabled on the figure as asked for, with the app's own reason; and a name that sets what a field of the request sets, naming the
 field. A setting of an axis panel takes one value for them all, or a value for each (`{"1": 40}`).
 
-**The figure is drawn twice.** First as the request without settings, which gives the defaults and the state a person would start
-from; then with them. The record of the second is made from the live state and replayed, and the settings are read again after the
+**A figure with settings is drawn twice.** First as the request without them, on the page as the dataset has it saved; then with them. The record of the second is made from the live state and replayed, and the settings are read again after the
 replay. One that the replay undoes is refused. The record holds what a saved plot of the person's does, the Heat Map's grid
 included, so `save_plot` files a figure with settings as a plot that draws itself again. A setting that leaves the
 picture as it was is said to: `changed_nothing`. Everything runs inside `held_view`, which puts the state back however it ends and has the
@@ -5430,6 +5437,11 @@ pages' controls read it again. Nothing is saved: a cutoff given here is that fig
 | adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
 | adds a Plotting leaf | when `PlotKind`, `KINDS` and `READERS` have the plot, and `_settings_pages.page_for` its sources | the same file (its leaves are the registry's) |
 | adds a statistical test to a page | when the request that runs that page's tests offers it; one that is a choice of a spec on an offered page is there at once | nothing by itself |
+
+**That an answer is the page's** is held by `tests/test_agent_is_the_page_app.py` (slow lane): every plot, every test of the Statistics
+page and every view and test of the Nanowells page that a request offers, each taken from the app's own rosters, is asked for with nothing
+named, then its page is opened in the same app, on a dataset with settings saved in it and on one with none, and every mark, word and
+number of the two are compared. A plot, a view or a test added later is compared there or fails there.
 
 What the guard cannot see, because nothing in the source says that it is a setting: a gesture on a figure, a value kept by a
 widget the app paints itself, and one that a menu's action writes. Give such a control a spec, or describe it in
@@ -5473,7 +5485,7 @@ lists the settings changed, and a restore, being a rename back, reverses them. `
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
 **`agent.save_cell_rules`** saves `cells` (the rules above) with the dataset, and adds, changes, renames and removes the gates drawn on
-the Scatter Plot (`_drawn_gates.py`). The rules are put on the app's state, and what is written is what the app would write of it:
+the Scatter Plot (`_drawn_gates.py`). An ON cutoff can be a ratio's. The rules are put on the app's state, and what is written is what the app would write of it:
 `persistence/cell_gating.live_block` for `cell_gating` in `pipeline_info.json`, `persistence/qc_params.payload` for `qc_params` in
 `persistence.json`. A block that did not change is not written. When the second file cannot be written, the first is put back. Then
 both are read again by the app's readers and applied to the rows. `before` and `after` are the two blocks as the files hold them
@@ -5492,8 +5504,8 @@ control without cells, which the window drops, is refused, and so is an operator
 inside `held_view`: the values read back and the 300-dpi picture have to be the ones drawn. Then it is filed as an ordinary record, which Restore, the
 deck and the headless report draw again. A figure that fails the check, or never had a record, is filed as its picture:
 `panel_only`, with no parameters, so nothing can redraw it as something else, and the answer gives the reason. All six
-kinds `draw_plot` draws pass. What a record of the person's does not state is stated in an agent's:
-`thresholds["starting_cutoffs"]` is `false`. `cell_gating.restore_gating_block` then builds the Cell Gating page before
+kinds `draw_plot` draws pass. A record holds what a person's does. One that says `thresholds["starting_cutoffs"]: false` was drawn with
+no cutoff for a channel that had none saved, and is drawn so again: `cell_gating.restore_gating_block` builds the Cell Gating page before
 it clears the slice, since building it writes 50 for every channel. A block without the key replays as the app draws; the
 next load, and restoring such a block, turns the starting cutoffs on again. A plot the person saves while they are off carries the key too.
 
@@ -5709,15 +5721,18 @@ is ON. `list_settings` lists either page; what it offers depends on the view, wh
 Four requests: `draw_nanowells`, `test_nanowells`, `nanowell_view` and `nanowell_image`.
 `agent.draw_nanowells(ctx, DrawNanowells)` draws the Nanowells page's Distribution view (beeswarm, violin or histogram; each
 group's wells beside each other at one timepoint, or every timepoint with a panel per group). `agent.test_nanowells(ctx,
-NanowellTest)` runs a test of its Statistics view, by default Rare responders, whose Exceedance test decides the verdict (the
-others are under *The Statistics view's other tests*). That test counts nanowells
-past the cutoff in one direction, which the request must name: there is no default, `direction_is` in the answer states
-which was tested and that the other was not, and `nanowell_test_design` lists the direction under `needs_an_answer`.
+NanowellTest)` runs a test of its Statistics view: the one the page is set to, or the one the request names. Of Rare responders, the
+Exceedance test decides the verdict (the others are under *The Statistics view's other tests*). That test counts nanowells
+past the cutoff in one direction, the request's or else the page's, and `direction_is` in the answer states
+which was tested and that the other was not; `nanowell_test_design` lists the direction under `needs_an_answer`.
 `nanowell_test_design` answers from
 the numbers of wells alone whether that verdict could be "detected" (`rare_reach_compute`); it needs no dataset, so
 `allwell_agent.METHODS_HERE` holds it as a function, which asks the `nanowell.test_design` service. The modules are in the
 Nanowells package, whose internals they use throughout, and their services are on its descriptor, so a build without the page
 does not offer them.
+
+**With nothing else named, the figure or the test is the page's**, for this dataset as it is saved: its groups, metric, channel,
+timepoint, view settings, Subset, control and excluded wells. What the request names is set on a copy of the page.
 
 **Nothing of a person's page is touched.** `_agent_data.read_plate` reads the request's wells with the page's own calls
 (`load_nanowell_data`, `gate_tally`, `site_metrics`) on the calling thread, and `controller.draw_view` draws on a figure made
@@ -5726,16 +5741,19 @@ for the request, with every setting an argument, taken from a page state made fo
 the page's own lists first (`available_metrics`, `field_choices`, `ops_for`, the dataset's timepoints), because the page
 replaces what it does not have by something it has.
 
-**Which nanowells.** The sets of rules are judged one by one (`subset_compute.decisions`, 1 in, 0 out, NaN no value) and
-joined with "all" (`combined`): the base rules (`subset_compute.DEFAULT`), the dataset's active subset when it is another one,
-each subset saved on the page that the request names (`rules.saved`), and the request's own conditions. Joined as one list, an "any" subset would let ring 30 in. The rows that pass the added rules go to
-`draw_view`, which applies the base rules itself, so the figure carries its own sentence about them. Only
-`rules.lift_base_rules` lifts the base rules; the answer's first note, the test's first warning and the figure then say so.
-A page set to *All nanowells* lifts nothing. Every answer has, per group and well, how many nanowells were kept, left out and
+**Which nanowells.** The page's Subset, as the dataset has it saved. Where none is saved that is the one the page starts with
+(`subset_compute.DEFAULT`: ring at most 21, at least 6 starting cells), which the answers call the base rules; a dataset saved with *All
+nanowells* or another Subset has no base rules. Each subset saved on the page that the request names (`rules.saved`) and the request's own
+conditions are added to it. The sets of rules are judged one by one (`subset_compute.decisions`, 1 in, 0 out, NaN no value) and
+joined with "all" (`combined`): joined as one list, an "any" subset would let ring 30 in. The rows that pass the added rules go to
+`draw_view`, which applies the page's Subset itself, so the figure carries its own sentence about it.
+`rules.lift_base_rules` lifts the base rules, and the answer's first note, the test's first warning and the figure then say so; on a
+dataset with a Subset of its own it lifts nothing, and a note says that. `rules.base` in the answer says whether they were applied or
+lifted, and `rules.dataset` what the dataset's own Subset is. Every answer has, per group and well, how many nanowells were kept, left out and
 without a value for a rule.
 
-**The page's settings, for an agent (`_agent_page.py`).** `AskedPage` stands in for `ctx` over a fresh `NanowellState`, a copy of the
-plot state's coloring and a copy of the quality filters' parameters. The page's own store and setters
+**The page's settings, for an agent (`_agent_page.py`).** `AskedPage` stands in for `ctx` over a `NanowellState` made from what the
+dataset has saved of the page (`saved_state`), a copy of the plot state and a copy of the quality filters' parameters. The page's own store and setters
 (`controls.NanowellStore`, `controller.set_*`) write a request's `settings` on it, with their limits, couplings and reasons; it has no
 widget, saves nothing, and refuses a call that would act on the app. `sources_of` gives `agent/settings.Settings` the page's specs, so a
 control added to `controls.SPECS` is offered with no edit here, once its section is one of `SECTIONS`, which says for each picture or test
@@ -5744,26 +5762,30 @@ Wells excluded are a button on the page and one setting here (`EXCLUDED`). `give
 `controller.page_groups` answers with them, and `_reader` and `_want_crops` then read images at once instead of on a worker.
 
 - Moving average (trailing or centered), the baseline's window, *First measurable*, Fixed cohort, excluded wells and the rim focus filter
-  reach the figure and every test through `averaging`, `judged` and `draw_arguments`. Rare responders refuses the Fixed cohort with the
-  page's sentence (`_rare_controller.NOT_APPLIED`), and takes the others as the page does.
+  reach the figure and every test through `averaging`, `judged` and `draw_arguments`. Rare responders does not use the Fixed cohort, as on
+  the page, and a note says so in its words (`_rare_controller.NOT_APPLIED`); it takes the others as the page does.
 - `settings_in_force` lists each setting that is not at its default and where it came from. A request with settings is made again
   without each of them in turn (`InForce.find_idle`); one without which the result is the same has `changed_nothing`.
-- `saved_page_settings_not_applied` lists what the page has saved that would have made another figure. A request takes nothing from
-  there; `rim_focus`, a filter of the dataset's, is the exception, and is listed as `the dataset`'s when it is not at its default.
+- What the page has saved is listed as `the dataset`'s. `first_timepoint_h` and `responding_above` are fields of the request and settings of
+  the page (*Baseline*, *Responding above*): a request that uses the field cannot give the setting as well (`OWN_IF_NAMED`), and the setting
+  is how one takes away what the dataset has saved.
+- What a click on the page chose for the moment, and a plane chosen on its Z bar, are not saved with a dataset and are in no answer.
 - `list_settings` with `kind` "Nanowells", "Nanowell test", "Nanowell array", "Nanowell extremes" or "Nanowell gallery" lists them
   (`_agent_settings.py`).
 
-**The Statistics view's other tests (`_agent_stats.py`).** `test` names one of `statistics_compute`'s, and `compare` is then required: "groups"
-compares groups by one value a well, "wells" compares wells by their nanowells. The page keeps that choice from its last use; the two say
-different things, so a request states it. The samples of the result are held against the request's own summary of its nanowells.
+**The Statistics view's other tests (`_agent_stats.py`).** `test` names one of `statistics_compute`'s, or is the page's, and `compare` is
+then required: "groups" compares groups by one value a well, "wells" compares wells by their nanowells. The two say
+different things, so a request states it, and the refusal of one that does not says which the page is set to. The samples of the result are held against the request's own summary of its nanowells.
 
 **The page's pictures (`_agent_view.py`).** `agent.nanowell_view(ctx, NanowellView)` draws one of three. `array` is the Array view of a well at a
 timepoint, on the montage or the raw tiles, with the page's layers, whole or centered on a nanowell. `extremes` is the Extremes view
 (`controller.compose_extremes`). `gallery` is the pop-out of a Distribution window: the nanowells whose value lies in a range, as rows of crops
 or as the hexagonal composite, a page at a time. A picture is made of at most `MAX_CROPS` crops. A field that the view has no use for is
-refused, and so is an image channel, plane or window for an array drawn on the montage, which is a phase picture of fixed brightness.
+refused, and so is an image channel, plane or window for an array drawn on the montage, which is a phase picture of fixed brightness. An
+array with no image to lie on is drawn without one, with the reason, as on the page, and refused where the request is about the image.
 `_agent_look.py` has what these share with `nanowell_image`: the image channel, the plane or projection of a Z stack, and the brightness
-window. The saved Display range is used when the request says `saved_window`, and named in the answer when it was not.
+window: the request's, else the Display range the page has saved for that channel, else the picture's own. `saved_window` insists on the
+saved one and is refused where there is none.
 
 **Saving the page's settings (`_agent_save.py`).** `agent.save_nanowell_settings` sets them on a copy of the page as the dataset has it saved, through
 the same `Settings`, and writes the `nanowell` block of `persistence.json` with `checked_update.replace_blocks`: only the keys that changed, or a
@@ -5897,14 +5919,14 @@ the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests
 - **The page is built for the run and deleted after it.** `batch_page` holds the view (`held_view`), builds the mode's panel with
   `tab_view._build_mode_panel` and writes the request's fields and settings through the panel's own binder. A group is one
   replicate set, and `figures` says which share an export group.
-- **What a request leaves out is as the page has it**, unlike `draw_plot`, which draws without the saved view. The saved view (what waits for
+- **What a request leaves out is as the page has it.** The saved view (what waits for
   its tab to be opened included) and the plot's Properties stay on, a channel with no saved ON cutoff is cut at the one All-Well starts it at, and with neither
   groups nor figures the page's saved export groups are drawn (`groups_of_the_page`), else a figure for each group of the
   dataset, or one of them all for Response Curves. Groups that are the dataset's own keep their colours and control; others take
   their place while the figures are made, with *Group by* off. The page's saved export groups are put back as they were. For the
   answer the panel is built once more per kind without the saved view (`_without_a_saved_view`): what differs is
   `settings_in_force`, `saved_properties_in_force` and `saved_view_in_force`, and `saved_view_not_in_a_batch` names what Batch
-  Export does not follow a plot in (`_DRAWN_IN`, held to the pictures by a test). `on_cutoffs` with a null takes a cutoff off, which the page cannot.
+  Export does not follow a plot in (`_DRAWN_IN`, held to the pictures by a test). `on_cutoffs` with a null takes the saved cutoff off for the request, which leaves the channel at the one All-Well starts it at. A channel that starts at 0 has none until one is set, and its shares are empty cells (`cut_where_the_page_does`).
 - **The seams in the page.** `run_here` makes a run end before `_run_batch` returns and leaves `ended` (`_run.EndedRun`:
   the outcome, its notes and each figure's file). `plan_only` makes every check of a run and starts none. `take_captures` is
   handed what the run would file in Saved Plots. `describe` says what stands beside a figure in the deck and in Saved Plots:
@@ -5923,7 +5945,7 @@ the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests
 - **Nanowells** (`features/nanowell/_agent_batch.py`): the page's state holds the tables of the request's wells
   for the length of the run, and is otherwise the dataset's: its Subset, cuts and way to draw. The base rules are in force where
   they are that Subset, as on a dataset with no saved page, and not where the page draws every nanowell. The request's `rules`
-  are applied to the metrics table before the run sees it, so they only leave more out; `lift_base_rules` lifts the Subset. A metric a view would draw
+  are applied to the metrics table before the run sees it, so they only leave more out; `lift_base_rules` lifts the base rules, and changes nothing on a dataset with a Subset of its own, which the answer says. A metric a view would draw
   another one in place of is refused.
 - **Saved Plots** gets each figure as its picture (`panel_only`), marked as an agent's: the gallery's *Restore* draws the
   plotting page's figure, whose layout is another. One run's records are written together or not at all
@@ -7973,6 +7995,10 @@ next commit would put it into this one's file (`tests/test_cell_gating_fields_fo
    `save_to_pipeline_info` and `_cell_gating_persist_params` return whether the save was refused, and the handlers that
    would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. Writing the stale slice back would have made the run's
    automatic thresholds the user's and hidden Home's Z-setting notice.
+   A restored saved plot puts its own drawn gates in the slice, and the dataset's others wait in `CellGatingState.own_gates_aside`
+   (`persistence/cell_gating.set_own_gates_aside`), so that the figure is drawn with the plot's alone. The next save takes them back into the
+   slice first, used by no layer (a layer that used every gate goes on using those it had, by name), and names them in the status line. A
+   gate whose name is taken gets a number after it. The deck's `_LiveState` and the dataset reset carry and clear them with the gates.
    With no selection set, the status-line repaint reads nothing but the slice.
    The selection is
    `CellGatingState.fov_selection` and reaches the data as the `FOV_Pass`
@@ -8300,7 +8326,8 @@ that for every plate analysed before it, so the shortfall is made visible here
 instead. The optimizer — fourteen controls answering an
 occasional question — is not on the tab at all: `optimizer_view` builds it into
 its own **non-modal** window over `optimize_compute.py`, which reads the wells, fits the range, refuses and scans without a widget, on the
-window's worker thread and for an agent's `suggest_cutoff` alike (non-modal because its answer is judged against the
+window's worker thread and for an agent's `suggest_cutoff` alike, and `gating_compute.wells_the_wrong_way_round` is the one warning, for both,
+that the positive well has the smaller share ON at the cutoff found, which can happen once a control or baseline is set (non-modal because its answer is judged against the
 CDFs behind it), hidden, at tab-build time, so every optimizer widget handle
 registers at the same moment as the rest and the refreshers that repopulate
 those combos on a data change need no build-state guard.
@@ -20405,8 +20432,8 @@ import and checks every one of those surfaces, and the inverse with it present.
   0.0, so its Fraction-above panel is 1.0 and its Events-above panel the cell count for every well.
   `channel_state_controller.on_cut_not_set` names that case (no stored cutoff, and a default of 0.0); the Bar and Line
   tabs, and Batch Export's Bar and Line exports (`observation_band.finish_cell_figure`), replace those two panels'
-  contents with `core/threshold_note.ON_CUT_NOT_SET_NOTE`. In a figure drawn for an agent every channel with no stored
-  cutoff is such a case (§5.2 *A plot for an agent*). A stored cutoff, including
+  contents with `core/threshold_note.ON_CUT_NOT_SET_NOTE`. While a saved plot that says it was drawn without starting cutoffs is
+  replayed, every channel with no stored cutoff is such a case (§5.2 *A plot for an agent*). A stored cutoff, including
   a deliberate 0, and a readout channel's non-zero default are drawn as before.
 - *"(above threshold)" is said only where a cutoff chose the cells.* `threshold_note.cut_applies(ctx, column)` is the one
   answer: a gate is thresholding, or the column's own cutoff is a finite number that can leave a cell out. A shape, a spot

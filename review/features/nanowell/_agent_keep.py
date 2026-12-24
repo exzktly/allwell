@@ -16,6 +16,8 @@ from review.core.lazy import lazy
 from review.domain.time_rescale import figure_timepoint_label, rescale_for
 from widgets.rc_lock import rc_overrides
 
+from .distribution_style_compute import AUTO
+
 #: The Agent feature is removable, so it is reached when called.
 _keep = lazy("review.features.agent._figures", "keep")
 _figure = lazy("review.features.agent.state", "DrawnFigure")
@@ -51,7 +53,7 @@ def caption(drawn: dict, rescale=None) -> str:
         lines += [f"{c['a']} vs {c['b']}: {_p(c)}" for c in drawn["comparisons"]]
     else:
         over = " over time" if drawn["axis"] == "time" else ""
-        lines = [f"{drawn['kind']}: {measured}{over}, {drawn['style']}, each {drawn['observation']} on its own"]
+        lines = [f"{drawn['kind']}: {measured}{over}, {_style(drawn)}, each {drawn['observation']} on its own"]
         lines.append(f"Responding above: {drawn['responding_above']:g}" if drawn["responding_above"] is not None else "")
     if used := drawn["settings_in_force"]:
         lines.append("Settings: " + "; ".join(f"{row['label']} {_plain(row.get('reads', row['value']))}" for row in used))
@@ -61,6 +63,11 @@ def caption(drawn: dict, rescale=None) -> str:
     lines += _rules(drawn["rules"], rescale)
     lines += [f"Cell gate: {_gate(g)}" for g in drawn["gates"]] + drawn["quality_filters"]
     return "\n".join(line for line in lines if line)
+
+
+def _style(drawn: dict) -> str:
+    """What the nanowells are drawn as, which the page's Auto chooses by how many there are."""
+    return drawn["style"] if drawn["style"] != AUTO else f"{' and '.join(drawn['marks_drawn'])} (chosen by the app)"
 
 
 def _p(comparison: dict) -> str:
@@ -82,9 +89,12 @@ def _hours(timepoint: dict, rescale) -> str:
 
 
 def _rules(rules: dict, rescale) -> list[str]:
-    base = rules["base"]
-    lines = [f"Base rules: {'; '.join(base['conditions'])}{'' if base['applied'] else ' (LIFTED: not applied)'}"]
-    added = [(f"the {source}'s rule", rules[source]) for source in ("dataset", "request")]
+    base, own = rules["base"], rules["dataset"]
+    if base["applied"] or base["lifted"]:
+        lines = [f"Base rules: {'; '.join(base['conditions'])}{' (LIFTED: not applied)' if base['lifted'] else ''}"]
+    else:
+        lines = [f"The dataset's own Subset: {('; ', ' or ')[own['match'] == 'any'].join(own['conditions']) or own['name']}"]
+    added = [("the request's rule", rules["request"])]
     added += [(f"the saved subset {rule['name']}", rule) for rule in rules["saved"]]
     for whose, rule in added:
         if rule:

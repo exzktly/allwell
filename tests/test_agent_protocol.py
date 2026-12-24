@@ -31,7 +31,7 @@ def test_one_timepoint_is_a_list_of_one_and_survives_the_wire():
 @pytest.mark.parametrize("params, says", [
     (dict(kind="Bar Plots", channel="gfp", timepoint=48), "Unknown key in params 'timepoint'"),
         (dict(kind="Bar Plots", channel="gfp", timepoint_h=48, timepoints_h=[6]), "Give either timepoint_h"),
-    (dict(kind="Bar Plots"), "params needs channel"),
+    (dict(channel="gfp"), "params needs kind"),
     (dict(kind="Bars", channel="gfp"), "Unknown params.kind 'Bars'. Available: Bar Plots, Line Graphs"),
     (dict(kind="Bar Plots", channel="gfp", timepoints_h=["48"]), "params.timepoints_h[0] must be float, not str"),
     (dict(kind="Bar Plots", channel="gfp", dpi=True), "params.dpi must be int, not bool"),

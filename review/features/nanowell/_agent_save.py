@@ -5,7 +5,7 @@ they have the page's limits and reasons. Only the page's ``nanowell`` block of `
 what the settings changed; every other block, and what the block holds besides, stays as it is in the file.
 
 ``before`` is the block as the file held it. Passed back as ``restore`` it is written back, so a person's own settings can be
-put back. An agent's own figures and tests never read them: each request starts from All-Well's defaults.
+put back. An agent's figures and tests use what is saved here, as the page does.
 """
 
 from __future__ import annotations

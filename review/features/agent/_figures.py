@@ -11,7 +11,7 @@ import hashlib
 import json
 
 from agent.protocol import Refused, jsonable
-from agent.settings import REQUEST
+from agent.settings import DATASET, REQUEST
 from review.features.agent.state import MAX_FIGURES, DrawnFigure
 from util.timepoint import hours_label
 
@@ -74,11 +74,19 @@ def caption(drawn: dict) -> str:
     parts += drawn["cells_counted"]["in_words"]
     parts += [words for words in drawn.get("cells_counted_y", {}).get("in_words", []) if words not in parts]
     parts += drawn["cells_counted"]["other_exclusions"]
-    if asked := [f"{row['label']} {row.get('reads') or _in_words(row['value'])}" for row in drawn.get("settings_in_force", [])
-                 if row["from"] == REQUEST and not row.get("changed_nothing")]:
-        more = f" and {len(asked) - _NAMED} more" if len(asked) > _NAMED else ""
-        parts.append(f"Set for this figure: {', '.join(asked[:_NAMED])}{more}")
+    if saved := _set_to(drawn, DATASET):
+        parts.append(f"As the dataset has it saved: {saved}")
+    if asked := _set_to(drawn, REQUEST):
+        parts.append(f"Set for this figure: {asked}")
     return " ".join(p if p.endswith(".") else f"{p}." for p in parts)
+
+
+def _set_to(drawn: dict, source: str) -> str:
+    """The settings in force that came from *source*, in words."""
+    asked = [f"{row['label']} {row.get('reads') or _in_words(row['value'])}" for row in drawn.get("settings_in_force", [])
+                 if row["from"] == source and not row.get("changed_nothing")]
+    more = f" and {len(asked) - _NAMED} more" if len(asked) > _NAMED else ""
+    return f"{', '.join(asked[:_NAMED])}{more}"
 
 
 def _in_words(value) -> str:

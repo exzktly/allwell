@@ -332,6 +332,7 @@ def _reset_gating_state(ctx) -> None:
     """
     cg = app._app_state.cell_gating
     cg.scatter_gates = []
+    cg.own_gates_aside = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
     cg.gating_choices = None

@@ -1,47 +1,41 @@
 """Which cells a drawn figure counts, in words and numbers: the open dataset's gates, cutoffs and exclusions.
 
 They belong to a dataset, so they are applied as they are saved and stated in every answer — with nothing saved, the
-answer says that, rather than leaving the reader to wonder. The app's starting ON cutoff is not the dataset's: a channel
-with none saved is drawn without one (``CellGatingState.starting_cutoffs``).
+answer says that, rather than leaving the reader to wonder. An ON cutoff the dataset has none of is the one All-Well starts
+at, and is said to be that.
 """
 
 from __future__ import annotations
 
-from review.domain.gating_state import CUT_SYMBOL, resolve_gate_key
+from review.domain.gating_state import CUT_SYMBOL
 from review.domain.stats_compute import _thresh_on_col
 
 from ._cell_rules import asked
-from ._cutoffs import own_cutoff
+from ._cutoffs import on_in_words
 from .describe import _not_used_in_words, _quality_filters, _unused_gates
 
-NONE_SAVED = "This dataset has no gates or cutoffs saved, so none were applied."
+NO_GATES = "This dataset has no gates, so none were applied."
 
 
-def in_force(ctx, block: dict, channel: str) -> dict:
+def in_force(ctx, block: dict, channel: str, metric: str = "mean_intensity") -> dict:
     """*block* is the gating the figure was drawn with, as ``build_gating_block`` spells it: the dataset's saved one, with
     what a setting or the request's own rules changed for this figure. Those rules are said as such, with what the dataset has
     saved in their place."""
-    # A block also says that no starting cutoff was used, which is no gate a dataset has.
-    block = {key: value for key, value in block.items() if key != "starting_cutoffs"}
     floors = dict(block.get("fluor_gates") or {}) if not block.get("use_scatter_gates") else {}
-    cutoff = own_cutoff(ctx, channel)
-    if cutoff is None:
-        # One given for this figure is stated whatever its value; a dataset's file never holds the app's starting one.
-        cutoff = (block.get("thresh_frac_on") or {}).get(resolve_gate_key(ctx.state.cell_gating, channel))
-    own = asked(ctx)
+    cutoff, own = None, asked(ctx)
     said = _what_counts(block, floors)
+    if not said:
+        unused = _unused_gates(ctx)
+        said.append(f"No gates were applied. {_not_used_in_words(unused)}" if unused else NO_GATES)
+    elif unused := _unused_gates(ctx):
+        said.append(_not_used_in_words(unused))
     if _thresh_on_col(ctx) is not None:
         said.append(f"A cell is ON inside the scatter gates: {_gates(block, 'scatter_gate_choices_thresh')}.")
-    elif cutoff is not None:
-        said.append(f"A cell is ON when its {channel} is {CUT_SYMBOL} {cutoff:g}.")
-    elif own is not None:
-        said.append(f"No ON cutoff was applied for {channel}.")
-    elif block:
-        said.append(f"This dataset has no ON cutoff saved for {channel}, so none was applied.")
-    if unused := _unused_gates(ctx):
-        said.append(_not_used_in_words(unused))
+    else:
+        cutoff, words = on_in_words(ctx, channel, metric)
+        said += words
     out = {"saved": bool(block) if own is None else own.saved, "inclusion_floors": floors, "on_cutoff": cutoff,
-           "in_words": said or [NONE_SAVED], "other_exclusions": _quality_filters(ctx)}
+           "in_words": said, "other_exclusions": _quality_filters(ctx)}
     if own is not None:
         out["for_this_request"] = own.changes
     return out

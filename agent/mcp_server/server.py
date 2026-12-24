@@ -276,6 +276,37 @@ class GridChannel(BaseModel):
     centre_on_no_change: bool = Field(False, description="For a nanowell fold change's map: the middle color is no change.")
 
 
+class CellChannel(BaseModel):
+    """One channel of a picture of single cells."""
+
+    model_config = ConfigDict(extra="forbid")
+    channel: str = Field(description="A channel, as open_dataset lists it.")
+    show: Literal["corrected", "raw"] = Field("corrected", description='"corrected": the image the run measured. "raw": the camera\'s own.')
+    window_low: float | None = Field(None, description="The value drawn black in every cell. Left out: the lowest around the cells shown.")
+    window_high: float | None = Field(None, description="The value drawn brightest. Left out: the highest around the cells shown.")
+    window_per_cell: bool = Field(False, description="Stretch each cell on its own, to see its shape. Brightness then says nothing between cells.")
+    colors: str | None = Field(None, description='A color: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
+
+
+class CellAddress(BaseModel):
+    """One cell at one timepoint, as cell_images and cell_lists give it."""
+
+    model_config = ConfigDict(extra="forbid")
+    well: str
+    fov: str
+    timepoint_h: float
+    cell: int = Field(description="The cell's number in its image.")
+
+
+class CellRange(BaseModel):
+    """Cells with a value from low to high. One of the two can be left out."""
+
+    model_config = ConfigDict(extra="forbid")
+    property: str = Field(description='A measured property, for example "GFP Mean Intensity". An unknown one is refused with the list.')
+    low: float | None = None
+    high: float | None = None
+
+
 class ConversionSettings(BaseModel):
     """How the files become a dataset. Leave out what the person has not said: what matters is then asked."""
 
@@ -1291,6 +1322,46 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                               projection=projection, settings=settings))
 
     tool(image_movie, ADDS_TO_SAVED)
+
+    @tool
+    async def cell_images(
+        channels: Annotated[list[CellChannel], Field(description="The channels to show, blended when there are several.")],
+        wells: Annotated[list[str], Field(description="The wells to look in. Left out: all.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="The timepoints to look at, in hours. Left out: all.")] = [],
+        fovs: Annotated[list[str], Field(description="The fields to look in. Left out: all.")] = [],
+        where: Annotated[list[CellRange], Field(description="Only cells whose values are in all of these ranges.")] = [],
+        sort_by: Annotated[str | None, Field(description='The property that puts the cells in order: a measured one, "Well", '
+                                                         '"Timepoint" or "FOV".')] = None,
+        highest_first: Annotated[bool, Field(description="With sort_by: false for the lowest first.")] = True,
+        also_left_out: Annotated[bool, Field(description="Also show cells that the dataset's own gates and quality filters "
+                                                         "leave out of every result.")] = False,
+        cells: Annotated[list[CellAddress], Field(description="These cells, instead of a search.")] = [],
+        saved_list: Annotated[str | None, Field(description="The cells of this saved list, instead of a search. cell_lists names them.")] = None,
+        follow: Annotated[CellAddress | None, Field(description="This cell at every timepoint of its track, instead of a search. "
+                                                                "Needs a dataset whose cells were tracked.")] = None,
+        values: Annotated[list[str], Field(description="More properties to give of each cell.")] = [],
+        count: Annotated[int, Field(description="How many cells to show, from 1 to 100.")] = 24,
+        skip: Annotated[int, Field(description="How many to pass over first, to see the next ones.")] = 0,
+        outlines: Annotated[bool, Field(description="Draw each cell's own outline.")] = True,
+        tile_shows: Annotated[Literal["centre plane", "planes", "side view"], Field(
+            description='For a dataset measured as whole volumes: the cell on its centre plane, on each of its planes, or cut '
+                        'through its depth.')] = "centre plane",
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 300 to 2000.")] = 1200,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Show single cells cut out of their images side by side, each with its values: the brightest cells, or one over time.
+
+        Search with wells, timepoints_h, where and sort_by, for example the highest "GFP Mean Intensity" first; or name the
+        cells, a saved list, or one cell to follow. Each cell in the answer has the number written over it in the picture,
+        its address and its values. "cells_found" says how many fit and "cells_not_shown" how many of them are not here. The
+        brightest cells are extremes: never present them as typical of a well. All cells share one brightness window a
+        channel, so they can be compared. Tell the person about every "why_no_picture" and "shows_less". "track" says
+        when a followed cell is lost before the images end. Needs an open dataset that is not a nanowell plate.
+        """
+        return await picture("cell_images", channels=[c.model_dump() for c in channels], wells=wells, timepoints_h=timepoints_h,
+                             fovs=fovs, where=[w.model_dump() for w in where], sort_by=sort_by, highest_first=highest_first,
+                             also_left_out=also_left_out, cells=[c.model_dump() for c in cells], saved_list=saved_list,
+                             follow=follow.model_dump() if follow else None, values=values, count=count, skip=skip,
+                             outlines=outlines, tile_shows=tile_shows, max_px=max_px)
 
 
     @tool

@@ -605,6 +605,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "field_image.py",
     "image_grid.py",
     "image_movie.py",
+    "cell_images.py",
     "plate_map.py",
     "export_report.py",
     "save_groups.py",

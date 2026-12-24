@@ -480,6 +480,68 @@ class ImageMovie(ImageGrid):
 
 
 @dataclass(frozen=True)
+class CellAddress:
+    """One measured cell at one timepoint."""
+
+    well: str
+    fov: str
+    timepoint_h: float
+    cell: int
+
+
+@dataclass(frozen=True)
+class CellChannel:
+    """One channel of ``CellImages``; the fields are ``GridChannel``'s."""
+
+    channel: str
+    show: Literal["corrected", "raw"] = "corrected"
+    window_low: float | None = None
+    window_high: float | None = None
+    window_per_cell: bool = False
+    colors: str | None = None
+
+
+@dataclass(frozen=True)
+class CellRange:
+    """Cells whose *property* is between two values, either of which can be left out."""
+
+    property: str
+    low: float | None = None
+    high: float | None = None
+
+
+@dataclass(frozen=True)
+class CellImages:
+    """Single cells cut out of their images, in one picture, with their values.
+
+    The cells are one of: those of ``wells`` that fit ``where``, in the order of ``sort_by``; the ones named in ``cells``;
+    those of a saved list; or one cell at every timepoint of its track (``follow``).
+    """
+
+    channels: list[CellChannel]
+    wells: list[str] = field(default_factory=list)
+    timepoints_h: list[float] = field(default_factory=list)
+    fovs: list[str] = field(default_factory=list)
+    where: list[CellRange] = field(default_factory=list)
+    sort_by: str | None = None
+    highest_first: bool = True
+    #: Also the cells that the dataset's own gates and filters leave out.
+    also_left_out: bool = False
+    cells: list[CellAddress] = field(default_factory=list)
+    saved_list: str | None = None
+    follow: CellAddress | None = None
+    #: Properties to give of each cell, beside those it was found by.
+    values: list[str] = field(default_factory=list)
+    count: int = 24
+    #: How many of the cells to pass over, to see the next ones.
+    skip: int = 0
+    outlines: bool = True
+    #: ``planes`` and ``side view`` are of a dataset whose cells were measured through their whole depth.
+    tile_shows: Literal["centre plane", "planes", "side view"] = "centre plane"
+    max_px: int = 1200
+
+
+@dataclass(frozen=True)
 class ConversionSettings:
     """How files become a dataset, by the names the converters' own ``ConversionParams`` use.
 
@@ -956,6 +1018,7 @@ METHODS: dict[str, type] = {
     "field_image": FieldImage,
     "image_grid": ImageGrid,
     "image_movie": ImageMovie,
+    "cell_images": CellImages,
     "draw_nanowells": DrawNanowells,
     "test_nanowells": NanowellTest,
     "nanowell_image": NanowellImage,
@@ -1001,7 +1064,7 @@ METHODS: dict[str, type] = {
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
 ABOUT_THE_OPEN_DATASET = frozenset({"save_cell_rules", "save_nanowell_settings", "nanowell_view",
                                     "describe_dataset", "draw_plot", "list_settings", "compare_groups", "field_image", "image_grid", "image_movie",
-                                    "draw_nanowells",
+                                    "cell_images", "draw_nanowells",
                                     "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "save_groups",
                                     "save_plot", "remove_saved_plot"})
 

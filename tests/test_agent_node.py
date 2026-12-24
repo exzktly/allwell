@@ -341,14 +341,14 @@ def test_a_node_a_run_is_on_is_not_released_and_an_idle_one_is(cluster, stopped)
     ways = [lambda: N.release("node-1"), lambda: allwell_agent._stop_job(None, P.StopJob("node-1", force=True))]
     # A run that has just claimed it, which the node has not noticed yet; and one the node knows of.
     for claim, state in ((claim_owner(), "idle"), ("", "busy")):
-        busy.write_text(claim)
+        busy.write_text(claim + "\n")
         said.write_text(f"state={state}\nidle_s=0\n")
         for way in ways:            # stop_job is no way round it
             with pytest.raises(P.Refused, match="A run is on the node that job node-1 keeps"):
                 way()
     assert stopped == []
     # What a run left behind whose process is gone is no run.
-    busy.write_text(claim_owner().replace(claim_owner().split()[1], "another-token"))
+    busy.write_text(claim_owner().replace(claim_owner().split()[1], "another-token") + "\n")
     said.write_text("state=idle\nidle_s=0\n")
     for way in ways:
         assert way()["state"] == "stopped"

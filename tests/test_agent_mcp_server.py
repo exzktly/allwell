@@ -1001,7 +1001,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
         assert len(lines) > 3 and all(re.search(r"""[.!?]\)?$""", line) for line in lines), (which, lines)
         # Every folder is in quotes, whole, and what ends the statement is outside them.
         paragraph = " ".join(lines)
-        assert ODD not in paragraph and paragraph.count(quoted) >= 1, which
+        assert ODD not in paragraph and (which == "node" or paragraph.count(quoted) >= 1), which
         for found in re.finditer(re.escape(quoted), paragraph):
             before, after = paragraph[:found.start()], paragraph[found.end():]
             assert re.search(r'(^|[ (])"(/big)?$', before) and re.match(r'(/[\w./]*)?"[ .,!?)]', after), (which, before[-30:], after[:30])

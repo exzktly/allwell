@@ -1,0 +1,147 @@
+"""Which node an AI agent's run goes to when the host keeps one, in the order the app runs it.
+
+The run is an agent's own (``analyze.agent_run.run``) and the keeper its job (``analyze.agent_node.keep``) or the person's
+All-Well, on the host of ``tests/test_a_failed_run_is_rerun_on_the_same_granted_node.py``: real files and real bash, with a
+stand-in scheduler. The two share no handle, as two processes do not: they meet in the files on the host.
+
+Wrong implementations these reject: a run that asks for a node of its own beside the one that is there (a second ``sbatch``,
+or a plain ``srun --partition``), one that goes on a node in use, and one whose end takes the node away.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import threading
+
+import pytest
+
+from agent import protocol as P
+from analyze import agent_node as N
+from analyze import agent_run as R
+from services import remote_hold
+from services.remote_config import write_remote
+from tests._remote_run_fixtures import _fresh_registry  # noqa: F401
+from tests._standin_remote import field_plate
+from tests.test_a_failed_run_is_rerun_on_the_same_granted_node import HOLD, _Remote, host  # noqa: F401
+from tests.test_agent_node import _until, _Watched
+
+pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+
+SETTINGS = P.RunSettings(plate="ordinary", segmentation_method="classical_threshold")
+
+
+@pytest.fixture
+def remote(tmp_path, monkeypatch, host, stop_fetchers):  # noqa: F811
+    monkeypatch.setenv("ALLWELL_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("ALLWELL_REMOTES", str(tmp_path / "remotes.toml"))
+    for module in (R, N):
+        monkeypatch.setattr(module, "_check_sign_in", lambda _host: None)
+    monkeypatch.setattr(N, "_LOOK_EVERY_S", 0.02)
+    monkeypatch.setattr(N, "_BETWEEN_THEM_S", 0.01)
+    monkeypatch.setattr(N, "HOLD_POLL_S", 0.05)
+    write_remote(host)
+    start = R.PipelineRunner.start
+
+    def started(self, *a, **k):
+        start(self, *a, **k)
+        wait = self.log_q.get
+
+        def get(*a, **k):
+            if self._remote_runner is not None:
+                stop_fetchers(self._remote_runner)
+            return wait(*a, **k)
+        self.log_q.get = get
+    monkeypatch.setattr(R.PipelineRunner, "start", started)
+    return _Remote(tmp_path, monkeypatch, host)
+
+
+def _run(tmp_path) -> tuple[_Watched, threading.Thread]:
+    """An agent's run, begun in a thread. What the stand-in host measures is nothing, which is not asked here."""
+    folder = tmp_path / "plate"
+    if not folder.exists():
+        field_plate(folder, ("A01",))
+    plate = next(folder.rglob("in")).parent
+    plan_id = R.plan(P.PlanRun(path=str(plate), run_on="gpu", settings=SETTINGS))["plan_id"]
+    job = _Watched(tmp_path)
+
+    def work():
+        try:
+            R.run({"plan_id": plan_id, "path": str(plate), "run_on": "gpu", "approved": True,
+                   "settings": {"plate": "ordinary", "segmentation_method": "classical_threshold"}}, job)
+        except Exception as exc:
+            job.lines.append(f"ended: {exc}")
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    return job, thread
+
+
+def _launches(remote) -> list[str]:
+    """What was launched on the host: each command, with the script on the host it reads in when it is a long one."""
+    launched = []
+    for command in remote.commands:
+        script = re.search(r'\. "\$HOME"(/\S+/launch\.sh)', command)
+        launched.append(remote.fake.path("~" + script.group(1)).read_text() if script else command)
+    return launched
+
+
+def test_an_agents_runs_go_to_the_node_the_agent_keeps(tmp_path, monkeypatch, remote, host):  # noqa: F811
+    monkeypatch.setattr(remote_hold, "HOLD_POLL_S", 0.05)
+    cluster = remote.cluster
+    (cluster.fake / "next_id").write_text(f"{HOLD}\n")
+    keeper, ended = _Watched(tmp_path), []
+
+    def keep():
+        try:
+            N.keep({"run_on": "gpu", "command": host.compute_launcher, "alias": host.ssh_alias}, keeper)
+        except Exception as exc:
+            ended.append(str(exc))
+    keeping = threading.Thread(target=keep, daemon=True)
+    keeping.start()
+    _until(lambda: "queued" in keeper.phases)
+    cluster.set_job(int(HOLD), "RUNNING", "None", "gpu-node-1")
+    remote_files(cluster, host)
+    _until(lambda: "granted" in keeper.phases)
+    try:
+        for n in (1, 2):            # the first fails, and the second need not queue either
+            job, thread = _run(tmp_path)
+            thread.join(60)
+            assert len(_launches(remote)) == n, job.lines
+            assert f"--jobid={HOLD}" in _launches(remote)[-1] and "--partition" not in _launches(remote)[-1]
+        assert len(cluster.sbatch_calls()) == 1, "the agent's own request is the only one"
+        assert HOLD not in [line.split()[-1] for line in cluster.scancels()], "no run's end takes the node away"
+        assert keeping.is_alive() and ended == []
+    finally:
+        keeper.stop = True
+        keeping.join(30)
+    assert ended == ["The node was released."]
+    assert [line.split()[-1] for line in cluster.scancels()][-1] == HOLD
+
+
+def test_an_agents_run_uses_the_persons_node_waits_its_turn_and_leaves_it(tmp_path, monkeypatch, remote, host):  # noqa: F811
+    """All-Well's window keeps this one, and has a run on it as the agent's begins."""
+    monkeypatch.setattr(remote_hold, "HOLD_POLL_S", 0.05)
+    cluster = remote.cluster
+    persons = remote.request_the_node(host)
+    remote_hold._NODES.clear()          # the agent's job is another process, which has no handle of it
+    busy = cluster.hold_dir(host) / "busy"
+    busy.write_text("999@another-computer the-persons-run\n")
+    job, thread = _run(tmp_path)
+    _until(lambda: any("in use" in line or "waiting" in line.lower() for line in job.lines))
+    assert _launches(remote) == [] and thread.is_alive()
+    busy.unlink()
+    thread.join(60)
+    (launch,) = _launches(remote)
+    assert f"--jobid={HOLD}" in launch and "--partition" not in launch
+    assert len(cluster.sbatch_calls()) == 1, "the person's request is the only one"
+    assert HOLD not in [line.split()[-1] for line in cluster.scancels()] and not busy.exists()
+    # And there is nothing by which the agent could give it back.
+    assert persons.state().phase == "granted"
+    with pytest.raises(P.Refused, match="There is no job"):
+        N.release(HOLD)
+
+
+def remote_files(cluster, host):  # noqa: F811
+    from tests._hold_cluster import granted_files
+
+    granted_files(cluster, host, job=int(HOLD))

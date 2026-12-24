@@ -466,6 +466,8 @@ REMOTE_FILES: dict[str, str] = {
     "test_a_slow_heartbeat_is_measured_and_tolerated.py": "A heartbeat on a slow shared filesystem is measured, given time to land, and kept out of the busy folder",
     "test_a_stuck_heartbeat_says_where_it_is_stuck.py": "A beat that never returns, and an app that was not running, each leave a line in the run log",
     "test_a_control_command_returns_at_its_timeout_on_windows.py": "A timed-out ssh control command returns at its timeout on Windows, though a process it started holds its pipes",
+    "test_agent_node.py": "A node an agent keeps: asking, waiting, ending, giving back, against the stand-in scheduler",
+    "test_agent_node_runs.py": "Which node an agent's run goes to: the one the agent keeps, or the person's, with a run on it",
     "test_agent_run_remote.py": "An agent's run on a saved connection: which there are, a host that wants a sign-in, and a Slurm run on the stand-in cluster",
     "test_a_run_stream_has_its_own_connection.py": "A run's output stream rides a connection of its own, never the shared master",
     "test_a_forced_well_keeps_the_plate_s_reuse.py": "Forcing one well redoes it; the run's address and re-attach stay the plate's",

@@ -42,6 +42,10 @@ from .state import DrawnFigure
 _saved_gates = lazy("review.features.saved_plots.collect", "_capture_gating_block")
 _saved_section = lazy("review.persistence._doc", "get_section")
 
+#: What a request is drawn at: a desk window's room. A page never shown has less, where names of groups give way to each other,
+#: and one that was shown has whatever the person's window left it, so the same request would draw differently.
+SIZE_INCHES = (11.0, 7.0)
+
 #: Longer than this and the figure is not drawn again to see which settings changed nothing on it.
 RECHECK_SECONDS = 40.0
 #: The parts of ``cells`` that say which cells are ON, which nothing on these pages is by.
@@ -232,17 +236,22 @@ def _held_page(ctx, about: About) -> Iterator[None]:
     # What it last computed can be the size of the dataset, and is replaced rather than changed.
     kept = {f.name: copy.deepcopy(value) if f.name in config else value
             for f in fields(slice_) for value in [getattr(slice_, f.name)]}
+    fig = None
     try:
         # Built and not shown: showing it would load the person's saved choices and compute them.
         if ctx.widgets.get_or_none(f"{about.prefix}_fig") is None:
             ctx.runtime.centre.build_pending(about.kind)
+        fig = ctx.widgets.get(f"{about.prefix}_fig")
+        size = tuple(fig.get_size_inches())
+        fig.set_size_inches(*SIZE_INCHES, forward=False)
         yield
     finally:
         for name, value in kept.items():
             setattr(slice_, name, value)
-        fig, binder = (ctx.widgets.get_or_none(f"{about.prefix}_{name}") for name in ("fig", "binder"))
+        binder = ctx.widgets.get_or_none(f"{about.prefix}_binder")
         if fig is not None:
             fig.clear()             # its cells are the request's
+            fig.set_size_inches(*size, forward=False)
         if binder is not None:
             binder.refresh()
 

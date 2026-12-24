@@ -4,10 +4,13 @@ request. What the views answer is in ``tests/test_agent_multivariate_and_spatial
 
 from __future__ import annotations
 
+import base64
 import copy
+import io
 from dataclasses import fields
 
 import pytest
+from PIL import Image
 
 from agent.protocol import DrawMultivariate, DrawPlot, DrawSpatial, Group, ListSettings, Refused
 from tests import _planted_cells as planted
@@ -65,11 +68,17 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     mv.mv_set_standardize(ctx, False)
     mv.mv_set_color_by(ctx, "well")
     ctx.window._notebook.setCurrentByName("Bar Plots")
+    figure = ctx.widgets.get("_mv_fig")
+    figure.set_size_inches(4.0, 3.0, forward=False)             # a small window
     _let_saves_run_out()
     before, pages, files = _live(ctx), _pages(ctx), _files(data)
     plot = ask("draw_plot", DrawPlot(kind="Bar Plots", channel="gfp", groups=GROUPS, timepoints_h=[AT]))["drawn"]
 
-    drawn = multivariate()
+    answer = ask("draw_multivariate", DrawMultivariate(features=SHAPE, groups=GROUPS, timepoint_h=AT))
+    drawn = answer["drawn"]
+    # The person's window does not decide the picture, and is as it was.
+    width, height = Image.open(io.BytesIO(base64.b64decode(answer["png"]))).size
+    assert width > 700 and height > 450 and tuple(figure.get_size_inches()) == (4.0, 3.0)
     # What the person chose is not in it, and it is said.
     assert drawn["standardized"] is True and drawn["coloured_by"] == "group"
     assert drawn["saved_view_settings_not_applied"] == ["the Multivariate page's saved choices"]

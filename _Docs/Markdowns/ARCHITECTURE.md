@@ -5265,7 +5265,7 @@ the unit. Likely controls are suggested with the reason and never chosen. `tests
 
 #### Which cells count, for one request (`features/agent/_cell_rules.py`)
 
-`draw_plot` and `compare_groups` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
+`draw_plot`, `compare_groups`, `draw_multivariate` and `draw_spatial` take `cells` (`agent.protocol.CellRules`): ON cutoffs of the intensity, the spot count and the 3-D
 spot count, inclusion floors, which of the dataset's drawn gates say what counts and what is ON, the fields that count, and the
 quality filters. A rule left out stays as the dataset has it. `null` for a channel, and an empty list, mean none.
 
@@ -5566,7 +5566,7 @@ request is described on the page's own state slice. `page_figure` opens `held_vi
 what it last computed, builds the page without showing it (showing it would load and compute the saved choices of a person), and
 puts everything back however the request ends. `PageFigure.start` begins from the page's defaults, not from what a person left there: a
 person's saved choices are named in `saved_view_settings_not_applied`. The page computes at each write of a control, so `quiet()` leaves it
-no canvas while several are written, and it computes once. `settings` go through the page's own `ControlSpec`s and Appearance panel (*Every
+no canvas while several are written, and it computes once. The figure is drawn at `SIZE_INCHES` whatever the window's size, and gets its own back. `settings` go through the page's own `ControlSpec`s and Appearance panel (*Every
 setting, for an agent*), a control of another view is refused with the view it is of, and a setting without which the picture is the same
 says `changed_nothing`, or `not_checked` when drawing again would take past `RECHECK_SECONDS`.
 

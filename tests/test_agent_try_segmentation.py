@@ -482,5 +482,9 @@ def test_every_setting_of_the_page_is_listed_with_what_it_takes(ctx):
     assert (rows["radius"]["value"], rows["radius"]["default"], rows["background"]["default"]) == ("92", "92", "robust_mesh")
     assert "not_now" not in rows["radius"] and rows["fft_small"]["not_now"]
     assert "top_hat" in rows["background"]["choices"]
+    chosen = listed(ctx, group="Correction", settings={"background": "top_hat", "radius": 31})
+    rows = {s["name"]: s for s in chosen["settings"]}
+    assert (rows["background"]["value"], rows["background"]["default"], rows["radius"]["value"]) == ("top_hat", "robust_mesh", "31")
+    assert chosen["settings_in_force"]["background"] == "top_hat" and rows["mesh_ratio"]["not_now"]
     with pytest.raises(Refused, match="do not depend on a channel"):
         listed(ctx, channel="gfp")

@@ -21,12 +21,14 @@ from review.core.lazy import lazy
 from review.data.metric_labels import METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY
 from review.domain.gating_state import count_bank_for_metric
 from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column
+from review.domain.ratio_models import is_ratio_key
 from review.domain.size_classes import shape_column_label
 
 from ._cutoffs import own_cutoff
 
 _CONTROLS, _CONTROLLER = "review.features.stats.controls", "review.features.stats.controller"
 _Store, _test_spec = lazy(_CONTROLS, "StatsStore"), lazy(_CONTROLLER, "test_spec")
+_pages_cutoff = lazy(_CONTROLLER, "threshold_for_val_col")
 
 PAGE = "Statistics"
 #: The page's controls that the request has a field for.
@@ -49,6 +51,8 @@ class Value:
     cut_by: str
     #: ``None`` where none is set.
     cutoff: float | None
+    #: Whether the page has one cutoff for every value like this, which nothing saved or asked for changes.
+    fixed: bool = False
 
     @property
     def words(self) -> str:
@@ -144,7 +148,9 @@ def _missing(settings: Settings, test: str, name: str) -> Refused:
 
 
 def value_of(ctx, channel: str, metric: str) -> Value:
-    """*channel*'s *metric*, or the one value a ratio or a shape has, which is ON by no cutoff of its own."""
+    """*channel*'s *metric*, or the one value a ratio or a shape has. A shape is ON by no cutoff; a ratio by the page's."""
+    if is_ratio_key(channel):
+        return Value(channel, "calculated", channel, "", _pages_cutoff(ctx, channel), fixed=True)
     if channel not in ctx.state.channel.fluor_channels:
         return Value(channel, "calculated", channel, "", None)
     column = f"{channel}_{metric}"

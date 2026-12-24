@@ -16,9 +16,10 @@ import tifffile
 from agent import plans
 from agent.job_process import Job
 from agent.protocol import Refused
-from datasets.core.agent_conversion import GRID_SETTINGS, HOW_IT_WAS_SCANNED, PACKED_SETTINGS, PackedConversion, ending, one_file
+from datasets.core.agent_conversion import GRID_SETTINGS, HOW_IT_WAS_SCANNED, PACKED_SETTINGS, PackedConversion, ending, no_path, one_file
 from datasets.ome_import import ome_import_compute
 from datasets.ome_import.apply import convert_with_result
+from datasets.ome_import.controls import build_specs
 from datasets.ome_import.ome_import_compute import (
     LayoutSuggestion,
     OmeImportError,
@@ -30,6 +31,7 @@ from datasets.ome_import.ome_import_compute import (
 )
 from pipeline.ome_acquisition import ome_tile_sources
 from pipeline.ome_explode import companion_files, read_end_image
+from ui.controls.spec import ControlSpec
 
 _TIFF = (".tif", ".tiff")
 
@@ -181,6 +183,18 @@ class OmeConversion(PackedConversion):
     def _holds(self) -> str:
         layout = self.layout
         return f"{layout.n_frames} frame(s) in one sequence" if layout.single_image else f"{layout.n_positions} position(s)"
+
+    def page(self) -> dict[str, ControlSpec]:
+        return build_specs(pick_source=no_path, pick_dest=no_path, dest_rule=no_path)
+
+    def no_use(self, name: str) -> str:
+        if name == "frame_order" and self.layout is not None and not self.layout.single_image:
+            return "it is for a file that is one long sequence of frames, and this one holds each position as an image."
+        if name in GRID_SETTINGS:
+            return "well_order names every well already." if self.settings.well_order else ""
+        if name == "well_source":
+            return "an OME-TIFF file names no wells, so they always come from the grid or from well_order."
+        return super().no_use(name)
 
     # ── the answer ──────────────────────────────────────────────────────────
 

@@ -4,7 +4,9 @@ Subset in place deletes images for good, Concatenate in place adds some, and an 
 (``subset/agent_in_place.py``, ``concatenate/agent_in_place.py``). Each calls the page's own code, whose order of writing is
 what protects the only copy of the images. Here is what keeps the person's approval true until the first byte is written:
 
-* it is one approval for one change. Nothing can be chained to it, and no recipe or watch can hold it;
+* it is one approval for one change. No watch can hold it, and nothing can be chained to it but by a recipe, which stops
+  before it: the change is planned and asked about only when the steps before it have ended (``agent/recipe_runs.py``).
+  Until then it is looked at from afar (:meth:`InPlace.answer_ahead`), so that the steps after it can be planned;
 * it never waits in the queue. While another job has still to end the start is refused, before the person is asked, so that
   nothing comes between their answer and the work but the job's own second look at every file;
 * nobody else may be at the dataset: no window that has it open, no analysis, no job of the person's own queue;
@@ -19,12 +21,12 @@ from abc import abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
 
-from agent import open_windows, turns
+from agent import links, open_windows, turns
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import Refused
 from agent.unfinished import refuse_unfinished_source, unfinished_addition
 from core.open_datasets import windows_with
-from datasets.core.agent_change import Change, files_of, listed
+from datasets.core.agent_change import Change, Copy, files_of, listed
 from pipeline.suspend import live_pipeline_pid
 from util.aw_safe import swallowed
 from util.well_token import canonical_well_label
@@ -53,6 +55,8 @@ class InPlace(Change):
     ERRORS: ClassVar[tuple[type[Exception], ...]]
     #: The first and the last thing the person reads.
     ASKS: ClassVar[str]
+    #: What it is to do, on the form of a recipe that is to stop before it.
+    ASKS_LATER: ClassVar[str] = ""
     LAST: ClassVar[str] = ""
     #: What to do about archives with a second name on the disk: an addition writes into the file, so into both.
     SHARES_FILES: ClassVar[bool] = True
@@ -91,13 +95,18 @@ class InPlace(Change):
 
     def work_out(self, *, running: bool) -> None:
         self.running, request = running, self.request
-        if getattr(request, "after_jobs", None):
+        after = getattr(request, "after_jobs", None) or []
+        if not all(map(links.only_planned, after)):
             raise Refused(f"{self.NAME} in place cannot wait for a job: it changes raw image files, and what it would change is "
                           "not there to be seen and approved yet. Wait until the job has ended (job_status), and ask then.")
         if getattr(request, "destination", None) is not None:
             raise Refused(f"{self.NAME} in place has no destination: it changes {self.root} itself. Leave destination out, or "
                           "leave in_place out to make a new dataset and keep this one as it is.")
+        if after:
+            self._follow_the_jobs()
         for root in self.reads:
+            if after and root in self.waiting:
+                continue
             if not root.is_dir():
                 raise Refused(f"{root} is not a folder.")
             if not running:             # the job itself is the one that is writing
@@ -106,8 +115,8 @@ class InPlace(Change):
         self._refuse_what_is_elsewhere()
         try:
             self.make_the_plan()
-        except self.ERRORS as exc:
-            raise Refused(str(exc)) from exc
+        except (*self.ERRORS, Refused) as exc:
+            raise Refused(self._by_its_name(str(exc)) if after else str(exc)) from exc
 
     def _refuse_what_is_elsewhere(self) -> None:
         archives = [p for p in (self.root / "in").glob("*") if canonical_well_label(p.name.partition(".")[0])]
@@ -140,10 +149,30 @@ class InPlace(Change):
                               "between the person's approval and the start. Ask again when that job has ended (job_status).")
 
     def record(self) -> dict:
+        if self.after:
+            return {**Copy.record(self), "in_place": True}
         return {**self.identity(self.files(), self.settings()), "in_place": True}
 
     def promise(self) -> None:
         return None
+
+    def leaves(self) -> dict | None:
+        """What the dataset will hold after it, for the steps of a recipe that come next. ``None`` where the dataset has results:
+        they stay as they are, and which of its images they are of is then for the tools that read them to say."""
+        if self.sources[0].analysed:
+            return None
+        found = Copy.promise(self)
+        return found and {**found, "analysed": [], "info": {}}
+
+    def answer_ahead(self) -> dict:
+        """The step in words, before the person is asked about it: what it keeps or adds, and no numbers of images, which
+        nobody can know yet."""
+        settled = self.plan is not None
+        return {"plan_id": self.plan_id(), "needs_an_answer": self.questions, "tool": self.TOOL, "in_place": True,
+                "not_asked_yet": True, "dataset": str(self.root), "asks": self.ASKS_LATER,
+                "settings": self.settings() if settled else None,
+                "told": [self._by_its_name(text) for text in self.told()] if settled else [],
+                "folders": self.folders(), "warnings": [self._by_its_name(text) for text in self.differ]}
 
     def title(self) -> str:
         return f"{self.NAME}, in place: {self.root.name}"

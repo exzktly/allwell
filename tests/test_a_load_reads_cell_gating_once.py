@@ -31,7 +31,7 @@ import pytest
 
 pytest.importorskip("pyarrow.parquet")
 
-_CG = "home/cell_gating/controller.py"
+_CG = ("home/cell_gating/controller.py", "home/cell_gating/optimize_compute.py")
 
 
 def _cell_gating_reader(stack) -> str | None:

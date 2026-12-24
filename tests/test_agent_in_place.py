@@ -429,8 +429,8 @@ def test_nothing_waits_for_work_in_place_and_it_waits_for_nothing(tmp_path):
     assert begun["makes"] is None and begun["app_job"]["spec"]["in_place"] is True
     with pytest.raises(P.Refused, match="makes no dataset that can be planned with"):
         links.follow(job["job_id"])
-    with pytest.raises(P.Refused, match="works in place, which changes raw image files. That is never a step of other work"):
-        recipes.save("mine", job["job_id"])
+    saved = recipes.save("mine", job["job_id"])["saved"]
+    assert saved["each_step"][0]["settings"]["in_place"] is True, "a recipe may hold it, and stops before it"
     assert app_jobs.of_change("undo_addition", P.PlanUndoAddition(str(one))) is None
 
 

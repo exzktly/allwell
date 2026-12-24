@@ -279,3 +279,33 @@ def test_what_is_not_default_says_who_set_it():
     assert {n: r["from"] for n, r in rows.items()} == {"mode": REQUEST, "limit": REQUEST, "gain": APP, "style": DATASET}
     assert rows["style"] == {"name": "style", "label": "Line", "value": "--", "reads": "Dashed", "default": "-", "from": DATASET}
     assert rows["limit"]["value"] == {"1": 4}
+
+
+def test_a_range_is_a_first_and_a_last_within_what_the_page_says():
+    class Store:
+        held: object = None
+
+        def read(self, _path):
+            return self.held
+
+        def write(self, _path, value):
+            self.held = value
+
+    def settings(store, bounds):
+        spec = ControlSpec(id="planes", kind=k.RANGE, label="Planes", place=k.appearance("Display"), bind="planes")
+        return Settings("Test Plot", lambda: [Source(lambda: [spec], store, bounds=lambda _spec: bounds)])
+
+    store = Store()
+    told = settings(store, (1, 5)).every()["planes"].described(None)
+    assert (told["value"], told["minimum"], told["maximum"]) == (None, 1, 5)
+    # Nothing is counted there, and nothing is set: no value and no limits, and not the empty range that means automatic.
+    unset = settings(store, None).every()["planes"].described(None)
+    assert unset["value"] is None and not {"minimum", "maximum"} & set(unset)
+    settings(store, (1, 5)).apply({"planes": [2.0, 4]})
+    assert store.held == (2, 4) and settings(store, (1, 5)).every()["planes"].described(None)["value"] == [2, 4]
+    for wrong, says in (([4, 2], "between 1 and 5"), ([0, 3], "between 1 and 5"), ([2, 6], "between 1 and 5"),
+                        ([2], "two whole numbers"), ([1.5, 3], "two whole numbers"), ([True, 3], "two whole numbers"),
+                        ("2-4", "two whole numbers")):
+        with pytest.raises(Refused, match=says):
+            settings(store, (1, 5)).apply({"planes": wrong})
+    assert store.held == (2, 4)

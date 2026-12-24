@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -132,13 +133,55 @@ def test_preflight_fails_on_a_mixed_branch_unless_overridden(tmp_path):
     _write(root, "app.py", "X = 2\n")
     failed = "FAILED: harness and feature code on one branch"
     run = _bash(root, _env(tmp_path), "scripts/preflight.sh", "--quick")
-    assert failed in run.stderr and "ALLWELL_HARNESS_WITH_FEATURE=1 scripts/preflight.sh" in run.stderr, run.stderr
-    assert "WARNING: this branch changes the test harness" in run.stdout and run.returncode == 1
+    assert failed in run.stderr and run.returncode == 1, run.stderr
+    assert "WARNING: this branch changes the test harness" in run.stdout, run.stdout
     run = _bash(root, _env(tmp_path, ALLWELL_HARNESS_WITH_FEATURE="1"), "scripts/preflight.sh", "--quick")
-    assert failed not in run.stderr and "allowed (ALLWELL_HARNESS_WITH_FEATURE is set)" in run.stdout, run.stdout
+    assert failed not in run.stderr and "Allowed: ALLWELL_HARNESS_WITH_FEATURE is set." in run.stdout, run.stdout
     _git(root, "checkout", "-q", "app.py")
     run = _bash(root, _env(tmp_path), "scripts/preflight.sh", "--quick")
     assert failed not in run.stderr and "not mixed" in run.stdout, run.stdout + run.stderr
+
+
+@pytest.mark.parametrize(("edits", "allowed", "status"), [
+    ({"scripts/test.sh": "\n# edited\n", "app.py": "Y = 2\n"}, False, 4),
+    ({"scripts/test.sh": "\n# edited\n", "app.py": "Y = 2\n"}, True, 0),
+    ({"scripts/test.sh": "\n# edited\n", "tests/test_one.py": "\n# its test\n"}, False, 0),
+    ({"app.py": "Y = 2\n"}, False, 0),
+], ids=["mixed", "mixed-and-allowed", "harness-only", "feature-only"])
+def test_the_gate_fails_a_mixed_branch_only(tmp_path, edits, allowed, status):
+    root = _repo(tmp_path)
+    for rel, text in edits.items():
+        _append(root, rel, text)
+    assert cs.harness_gate(cs.harness_mix("main", root), allowed)[0] == status
+
+
+def _ci_step(root: Path, tmp_path: Path, labels: str) -> subprocess.CompletedProcess:
+    """Run ci.yml's own step in *root*, against ``origin/main``, with a ``gh`` that answers *labels*."""
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    step = ci.split("- name: Harness changes land in their own pull request\n", 1)[1].split("\n      # ", 1)[0]
+    assert "if: github.event_name == 'pull_request'\n" in step
+    script = textwrap.dedent(step.split("run: |\n", 1)[1])
+    for expression, value in (("github.repository", "o/r"), ("github.event.number", "7"), ("github.base_ref", "main")):
+        script = script.replace("${{ " + expression + " }}", value)
+    assert "${{" not in script, script
+    gh = tmp_path / "bin" / "gh"
+    _write(tmp_path, "bin/gh", f"#!/bin/sh\n[ \"$2\" = repos/o/r/pulls/7 ] || exit 1\n{labels}\n")
+    gh.chmod(0o755)
+    _git(root, "update-ref", "refs/remotes/origin/main", "main")
+    env = _env(tmp_path, PATH=f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
+    return _bash(root, env, "-e", "-o", "pipefail", "-c", script)       # as GitHub runs a step
+
+
+def test_ci_fails_a_mixed_pull_request_unless_it_is_labelled(tmp_path):
+    root = _repo(tmp_path)
+    _append(root, "scripts/test.sh", "\n# edited\n")
+    assert _ci_step(root, tmp_path, "echo minor").returncode == 0
+    _write(root, "app.py", "X = 2\n")
+    run = _ci_step(root, tmp_path, "echo minor; echo not-harness-with-feature")
+    assert run.returncode == 4 and "give the pull request the harness-with-feature label" in run.stderr, run.stderr
+    assert _ci_step(root, tmp_path, "exit 1").returncode == 4, "labels that cannot be read allowed the mix"
+    run = _ci_step(root, tmp_path, "echo minor; echo harness-with-feature")
+    assert run.returncode == 0 and "Allowed" in run.stderr, run.stderr
 
 
 # ── the estimate ─────────────────────────────────────────────────────────────

@@ -12,7 +12,7 @@ from review.domain.stats_compute import _thresh_on_col
 
 from ._cell_rules import asked
 from ._cutoffs import own_cutoff
-from .describe import _quality_filters
+from .describe import _not_used_in_words, _quality_filters, _unused_gates
 
 NONE_SAVED = "This dataset has no gates or cutoffs saved, so none were applied."
 
@@ -38,6 +38,8 @@ def in_force(ctx, block: dict, channel: str) -> dict:
         said.append(f"No ON cutoff was applied for {channel}.")
     elif block:
         said.append(f"This dataset has no ON cutoff saved for {channel}, so none was applied.")
+    if unused := _unused_gates(ctx):
+        said.append(_not_used_in_words(unused))
     out = {"saved": bool(block) if own is None else own.saved, "inclusion_floors": floors, "on_cutoff": cutoff,
            "in_words": said or [NONE_SAVED], "other_exclusions": _quality_filters(ctx)}
     if own is not None:

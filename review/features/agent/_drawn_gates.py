@@ -63,14 +63,12 @@ def edit(ctx, *, add: list[Gate], change: list[GateChange], remove: list[str]) -
     renames = {}
     for asked in change:
         said.append(_change(next(g for g in gates if name_of(g) == asked.name), asked, renames))
-    for new in add:
-        gates.append(_made(ctx, new))
-        said.append(f"Gate {new.name.strip()!r} was added: a cell is inside it when {_in_words(gates[-1])}.")
-    names = [name_of(g) for g in gates]
-    if any(not n for n in renames.values()) or any(not g.name.strip() for g in add):
+    for gate in made(ctx, add):
+        gates.append(gate)
+        said.append(f"Gate {gate['name']!r} was added: a cell is inside it when {in_words(gate)}.")
+    if any(not n for n in renames.values()):
         raise Refused("A gate needs a name.")
-    if twice := sorted({n for n in names if names.count(n) > 1}):
-        raise Refused(f"There would be two gates called {', '.join(map(repr, twice))}. Give another name.")
+    _need_one_of_each(gates)
     gating.scatter_gates = gates
     for choices, switch in (("gating_choices", "use_scatter_gates"), ("thresh_choices", "use_scatter_thresh")):
         held = getattr(gating, choices)
@@ -97,8 +95,23 @@ def _change(gate: dict, asked: GateChange, renames: dict[str, str]) -> str:
         renames[asked.name] = gate["name"] = asked.new_name.strip()
         said.append(f"Gate {asked.name!r} is now called {gate['name']!r}.")
     if moved:
-        said.append(f"A cell is inside gate {gate['name']!r} when {_in_words(gate)}.")
+        said.append(f"A cell is inside gate {gate['name']!r} when {in_words(gate)}.")
     return " ".join(said)
+
+
+def made(ctx, asked: list[Gate]) -> list[dict]:
+    """The gates of a request as the page keeps one."""
+    gates = [_made(ctx, new) for new in asked]
+    if any(not g["name"] for g in gates):
+        raise Refused("A gate needs a name.")
+    _need_one_of_each(gates)
+    return gates
+
+
+def _need_one_of_each(gates: list[dict]) -> None:
+    names = [name_of(g) for g in gates]
+    if twice := sorted({n for n in names if names.count(n) > 1}):
+        raise Refused(f"There would be two gates called {', '.join(map(repr, twice))}. Give another name.")
 
 
 def _made(ctx, new: Gate) -> dict:
@@ -133,7 +146,7 @@ def _need_a_box(name: str, box: dict[str, float]) -> None:
             raise Refused(f"{axis}_min of gate {name!r} ({low:g}) has to be below its {axis}_max ({high:g}).")
 
 
-def _in_words(gate: dict) -> str:
+def in_words(gate: dict) -> str:
     box = norm_gate(gate)
     return " and ".join(f"its {_axis_words(gate[f'{axis}_col'])} is from {box[f'{axis}0']:g} to {box[f'{axis}1']:g}" for axis in _AXES)
 

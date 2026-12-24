@@ -698,6 +698,33 @@ def test_the_whole_lane_runs_when_asked_or_when_the_harness_changes(tmp_path, ho
     assert "test_b ran" in done.stdout, done.stdout + done.stderr
 
 
+def test_a_whole_gated_lane_never_imports_a_test_file_outside_its_roster(tmp_path):
+    """Every xdist worker collects for itself, so importing all of ``tests/`` for a roster of a few dozen files cost
+    each gated CI job over a minute. The stray file writes a mark when it is imported."""
+    root = _scratch_lane_repo(tmp_path)
+    (root / "tests/test_stray.py").write_text(
+        "from pathlib import Path\n\nPath('imported').write_text('x')\n\ndef test_stray():\n    pass\n",
+        encoding="utf-8")
+    done = _run_lane(root, ALLWELL_FULL_LANE="1")
+    assert "1 failed, 1 passed" in done.stdout, done.stdout + done.stderr       # test_a and test_b, the whole roster
+    assert not (root / "imported").exists()
+
+
+@pytest.mark.parametrize("given, seen", [(None, "1"), ("3", "3")])
+def test_a_run_gives_each_process_one_blas_thread_unless_told_otherwise(tmp_path, given, seen):
+    root = _scratch_lane_repo(tmp_path)
+    (root / "tests/test_a.py").write_text(
+        "import os\n\ndef test_a():\n    print('BLAS', os.environ.get('OPENBLAS_NUM_THREADS'))\n    assert False\n",
+        encoding="utf-8")
+    env = dict(os.environ, ALLWELL_TEST_WORKERS="0", ALLWELL_FULL_LANE="1")
+    env.pop("OPENBLAS_NUM_THREADS", None)
+    if given:
+        env["OPENBLAS_NUM_THREADS"] = given
+    done = subprocess.run(["bash", "scripts/test.sh", "--remote", "-p", "no:cacheprovider"], cwd=root,
+                          capture_output=True, text=True, env=env)
+    assert f"BLAS {seen}\n" in done.stdout, done.stdout + done.stderr
+
+
 @pytest.mark.parametrize("lane_args", [["--remote"], []], ids=["remote", "fast"])
 def test_a_selector_that_fails_to_load_runs_the_lane_rather_than_skipping_it(tmp_path, lane_args):
     """``lane_needed.py`` exits ``SKIP`` (3) for "nothing reached"; Python exits 1 on an exception raised while the

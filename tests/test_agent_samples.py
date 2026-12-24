@@ -316,6 +316,8 @@ def test_the_samples_own_settings_are_those_the_page_puts_on_the_form(app, host,
     settled = agent_run_settings.settle(P.RunSettings(sample_settings=True, plate="ordinary"), data, str(dest))
     assert settled.opts == collected and not settled.questions
     assert settled.opts != agent_run_settings.options_of(agent_run_settings.fresh_state(), data.z_planes)
+    assert settled.in_force and {one["from"] for one in settled.in_force} <= {"the request", "the sample"}
+    assert next(one for one in settled.in_force if one["name"] == "analyze_seg_method")["from"] == "the sample"
     # ... and on the promise alone.
     promised = agent_run_settings.settle(P.RunSettings(sample_settings=True), agent_run._promised(makes), str(dest))
     assert promised.opts == collected

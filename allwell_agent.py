@@ -306,6 +306,12 @@ def _inspect_input(_worker: Worker, params) -> dict:
     return inspect_input(params)
 
 
+def _list_conversion_settings(_worker: Worker, params) -> dict:
+    from datasets.agent_conversion import list_settings
+
+    return list_settings(params)
+
+
 def _plan_conversion(_worker: Worker, params) -> dict:
     from datasets.agent_conversion import plan
 
@@ -336,6 +342,12 @@ def _list_run_targets(_worker: Worker, _params) -> dict:
     return targets()
 
 
+def _list_run_settings(_worker: Worker, params) -> dict:
+    from analyze.agent_run import list_settings
+
+    return list_settings(params)
+
+
 def _plan_run(_worker: Worker, params) -> dict:
     from analyze.agent_run import plan
 
@@ -358,14 +370,20 @@ def _nanowell_test_design(_worker: Worker, params) -> dict:
 
 
 def _job_status(_worker: Worker, params) -> dict:
-    from agent import jobs
+    from agent import jobs, recipe_runs
 
-    return jobs.listing() if params.job_id is None else jobs.status(params.job_id)
+    if params.job_id is None:
+        return {"jobs": [*recipe_runs.waiting(), *jobs.listing()["jobs"]]}
+    if recipe_runs.is_run(params.job_id):
+        return recipe_runs.status(params.job_id)
+    return {**jobs.status(params.job_id), **recipe_runs.note_of(params.job_id)}
 
 
 def _stop_job(_worker: Worker, params) -> dict:
-    from agent import jobs
+    from agent import jobs, recipe_runs
 
+    if recipe_runs.is_run(params.job_id):
+        return recipe_runs.give_up(params.job_id)
     return jobs.stop(params.job_id, params.force)
 
 
@@ -411,6 +429,12 @@ def _start_recipe(_worker: Worker, params) -> dict:
     return recipes.start(params)
 
 
+def _continue_recipe(_worker: Worker, params) -> dict:
+    from agent import recipe_runs
+
+    return recipe_runs.go_on(params)
+
+
 def _plan_watch(_worker: Worker, params) -> dict:
     from agent import watches
 
@@ -451,6 +475,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "draw_plot": "agent.draw_plot",
     "list_settings": "agent.list_settings",
     "compare_groups": "agent.compare_groups",
+    "suggest_cutoff": "agent.suggest_cutoff",
     "field_image": "agent.field_image",
     "draw_multivariate": "agent.draw_multivariate",
     "draw_spatial": "agent.draw_spatial",
@@ -460,6 +485,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "nanowell_view": "agent.nanowell_view",
     "save_nanowell_settings": "agent.save_nanowell_settings",
     "nanowell_test_design": _nanowell_test_design,
+    "list_conversion_settings": _list_conversion_settings,
     "plan_conversion": _plan_conversion,
     "start_conversion": _start_conversion,
     "plan_concatenate": _plan_dataset_change,
@@ -469,6 +495,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "plan_repair": _plan_dataset_change,
     "start_dataset_change": _start_dataset_change,
     "list_run_targets": _list_run_targets,
+    "list_run_settings": _list_run_settings,
     "plan_run": _plan_run,
     "start_run": _start_run,
     "job_status": _job_status,
@@ -480,6 +507,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "save_recipe": _save_recipe,
     "plan_recipe": _plan_recipe,
     "start_recipe": _start_recipe,
+    "continue_recipe": _continue_recipe,
     "plan_watch": _plan_watch,
     "start_watch": _start_watch,
     "list_samples": _list_samples,

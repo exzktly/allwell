@@ -41,6 +41,7 @@ class SubsetInPlace(InPlace, Subset):
             "back.")
     LAST = ("If the work is stopped part-way, some wells are cut and others are not, and this same edit has to be finished. No image "
             "that was to stay is lost.")
+    ASKS_LATER = "It is to DELETE raw images from a dataset for good, without a copy."
     IF_IT_STOPS = ("If it had begun, some wells are cut and others are not yet. Every image that was to stay is there. " + _FINISH
                    + " That says so when there is no edit to finish.")
 
@@ -81,11 +82,11 @@ class SubsetInPlace(InPlace, Subset):
         if self.marker is None:
             return super()._read_the_names()
         # Some archives are cut already, so they no longer match the acquisition record: the edit wrote down how it read them.
-        return resolve_raw_source(raw_paths(self.root), typed_schema=str(self.marker.get("schema") or ""),
+        return resolve_raw_source(raw_paths(self.here), typed_schema=str(self.marker.get("schema") or ""),
                                   typed_sep=str(self.marker.get("separator") or ""), record_override={})
 
     def _ask_the_planner(self) -> SubsetPlan:
-        return build_subset_plan(self.root, self.root, self.filter, schema=self.schema, separator=self.separator, in_place=True)
+        return build_subset_plan(self.here, self.here, self.filter, schema=self.schema, separator=self.separator, in_place=True)
 
     # what is told
 
@@ -124,7 +125,7 @@ class SubsetInPlace(InPlace, Subset):
 
     def notes(self) -> list[str]:
         said = self._unread_names()
-        paths = paths_of(self.root)
+        paths = paths_of(self.here)
         archives = sorted((p.stat().st_size for p in in_containers(paths).values()), reverse=True)
         if archives and archives[0] > shutil.disk_usage(paths.in_dir).free:
             said.append("There may not be enough free space: a well's archive is written anew beside the old one before it takes "

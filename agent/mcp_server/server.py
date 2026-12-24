@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -64,10 +65,10 @@ person's words need one, look it up with list_settings; never say a figure canno
 "settings_in_force" says what was not the default: name what the person did not ask for. An unsaved cutoff or gate
 goes in "cells" of draw_plot or compare_groups; never judge a share of cells by eye.
 
-To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer questions to
-the person, then call start_conversion with the plan_id.
+To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer to the
+person, then call start_conversion with the plan_id.
 
-To make a new dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
+To make a dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
 plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
 validate_dataset finds All-Well can put right. start_dataset_change starts any of them by its plan_id.
 
@@ -76,13 +77,13 @@ plan_id. Give plan_run only what the person said: it states where every other se
 "partial" did not measure everything: say what is missing before anything is concluded from it.
 
 Each of these is a job. To follow one, call job_status with its job_id and wait_s 110: it answers as soon as the job ends
-or needs attention, so never call it in quick succession. A job goes on when this session ends. If one will take hours,
-tell the person after a few waits how far it is and its job_id, and end your turn. list_jobs has every job, also of earlier
+or needs attention, so never call it in quick turns. A job goes on when this session ends. If one will take hours,
+tell the person after a few waits how far it is and its job_id, then end your turn. list_jobs has every job, also of earlier
 sessions, and why one waits.
 
 Any step can be planned while a job still makes its dataset (after_job for a run, after_jobs for the others). To do a chain
 again on other files, save_recipe and plan_recipe. To start work when a microscope has finished writing a folder,
-plan_watch. The person approves a recipe or a watch once, for all it will do."""
+plan_watch. One approval covers all of either, but a recipe stops before a step in place: see continue_recipe."""
 
 
 class Group(BaseModel):
@@ -96,28 +97,6 @@ class Group(BaseModel):
 
 #: A setting's value; a mapping gives one for each panel of the figure, by its number.
 SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
-
-
-class CellRules(BaseModel):
-    """Which cells count and which are ON. What is left out stays as the dataset has it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
-                                                                '{"gfp": 40}. null: none.')
-    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
-    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
-    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
-    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
-    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
-    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
-    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
-                                                                          'list_settings("Quality filters") gives.')
-
-
-def rules(cells: CellRules | None) -> dict | None:
-    """As the worker reads them."""
-    return cells.model_dump() if cells else None
 
 
 class Gate(BaseModel):
@@ -134,6 +113,30 @@ class Gate(BaseModel):
     y_max: float
     x_property: str = Field("Mean Intensity", description="Which measure of the channel, as All-Well names it.")
     y_property: str = "Mean Intensity"
+
+
+class CellRules(BaseModel):
+    """Which cells count and which are ON. What is left out stays as the dataset has it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    on_cutoffs: dict[str, float | None] = Field({}, description='{channel: number}: a cell is ON above it, for example '
+                                                                '{"gfp": 40}. null: none.')
+    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
+    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
+    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
+    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
+    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
+    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
+    gates_to_draw: list[Gate] = Field([], description="Gates for this request alone. Name each in gates_to_count or "
+                                                      "gates_to_be_on too.")
+    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
+                                                                          'list_settings("Quality filters") gives.')
+
+
+def rules(cells: CellRules | None) -> dict | None:
+    """As the worker reads them."""
+    return cells.model_dump() if cells else None
 
 
 class GateChange(BaseModel):
@@ -324,8 +327,9 @@ class RunSettings(BaseModel):
 
     plate: Literal["ordinary", "nanowell"] | None = Field(
         default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
-    nanowell_format: Literal["100um", "50um"] | None = Field(
-        default=None, description="Nanowell plates only: the size of the nanowells.")
+    nanowell_format: Literal["100um", "50um", "custom"] | None = Field(
+        default=None, description="Nanowell plates only: the size of the nanowells. custom needs "
+                                  "analyze_nanowell_diameter_um and analyze_nanowell_pitch_um in other.")
     segmentation_channel: str | None = Field(
         default=None, description="The channel in which cells are found: usually a nuclear stain, or the phase image for a "
                                   "nanowell plate.")
@@ -345,8 +349,9 @@ class RunSettings(BaseModel):
     cell_diameter_um: float | None = Field(
         default=None, description="Nanowell plates only: the cell diameter in micrometres.")
     wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
-    z_handling: Literal["max", "mean", "best_focus"] | None = Field(
-        default=None, description="Z stacks only: measure the brightest value, the mean, or the sharpest plane.")
+    z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = Field(
+        default=None, description="Z stacks only: measure the brightest value, the mean, the sharpest plane, one plane "
+                                  "(analyze_z_plane in other), or the whole volume.")
     tile_grid: str | None = Field(
         default=None, description="Asked for when a nanowell plate's acquisition record does not place its images: rows by "
                                   'columns of images in a well, for example "5x5".')
@@ -356,6 +361,13 @@ class RunSettings(BaseModel):
         default=None, description="With tile_grid: how much neighbouring images overlap.")
     pixel_size_um: float | None = Field(
         default=None, description="With tile_grid: the width of a pixel in micrometres.")
+    filename_schema: str | None = Field(
+        default=None, description="Only where All-Well reads the file names wrongly: what each part of a name is, like "
+                                  "experiment:channel:well:fov:timepoint.")
+    filename_separator: str | None = Field(default=None, description="With filename_schema: what stands between the parts.")
+    other: dict[str, SettingValue] = Field(
+        default={}, description="Every other setting of the Analyze form, as {name: value}, by the names list_run_settings "
+                                "gives.")
 
 
 # The box is not required, as Claude's documentation asks: a client may leave an unticked one out. Left out is no.
@@ -702,7 +714,8 @@ def approval_lines(plan: dict) -> list:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
     if would["replaces_wells"]:
         lines.append(_lost("WILL BE WRITTEN OVER: ", would["replaces_wells"]))
-    return _quoting([*lines, *_left_out(plan), *_notes(plan), "", f"The {what} themselves are not changed."], plan)
+    return _quoting([*lines, *_settings_told(plan["settings_in_force"]), *_left_out(plan), *_notes(plan), "",
+                     f"The {what} themselves are not changed."], plan)
 
 
 def _left_out(plan: dict) -> list[_Line]:
@@ -752,10 +765,44 @@ def run_lines(plan: dict) -> list:
         lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
     if would["keeps_wells"]:
         lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
+    lines += _settings_told(plan["settings_in_force"])
+    if would["adds_to_wells"]:
+        added = would["adds_to_wells"]
+        lines.append(_lost(f"RESULTS THAT WILL BE ADDED TO ({len(added)}), where images are not measured yet: ", added))
     replaced = would["replaces_wells"]
     lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
                  "Results that will be replaced: none")
     return _quoting([*lines, *_notes(plan), "", "The raw images are only read."], plan)
+
+
+#: Settings the lines above them on the form say already.
+_ON_THE_FORM = {"analyze_plate_type", "analyze_nanowell_format", "analyze_seg_method", "analyze_seg_channel",
+                "analyze_only_wells",
+                # ... and of a conversion, on the layout of its wells, the names of its files and the wells it writes.
+                "well_source", "grid_rows", "grid_cols", "origin", "direction", "serpentine", "well_order", "well_subset",
+                "filename_schema", "filename_separator", "format"}
+
+
+def _settings_told(in_force: list[dict]) -> list[_Line]:
+    """Each setting that is not All-Well's default. Those no result depends on are the first to go when room is short."""
+    def reads(value: Any) -> str:
+        if isinstance(value, bool):
+            return "on" if value else "off"
+        if isinstance(value, list):
+            return ", ".join(map(str, value)) or "none"
+        return "not set" if value in ("", None) else str(value)
+
+    lines = []
+    for one in in_force:
+        if one["name"] in _ON_THE_FORM or one["from"] == "the sample":     # those have a line of their own
+            continue
+        text = (f"{one['label']}: {reads(one.get('reads', one['value']))} (All-Well's default: "
+                f"{reads(one.get('default_reads', one['default']))})")
+        if one["from"] != "the request":
+            text += f", from {one['from']}"
+        lines.append(_Line(text, "setting(s) that change the results", 2) if one["changes_results"] else
+                     _Line(text, "setting(s) that change no result", 0))
+    return lines
 
 
 def changed_question(before: list, now: list) -> str:
@@ -872,13 +919,43 @@ def recipe_question(plan: dict) -> str:
             line = line.replace(f"job {job_id}", step).replace(job_id, step)
         return line
 
+    stops = [n for n, step in enumerate(plan["steps"], 1) if step["plan"].get("not_asked_yet")]
+    answers = ([f"THIS ANSWER IS NOT FOR STEP {' OR '.join(map(str, stops))}, which changes raw image files in place. The recipe stops "
+                "before each such step. You then have to come back and answer again, on a form that says what will be deleted or "
+                "added. Until you do, it goes no further"] if stops else [])
+    whose = "Your answer is for the other steps" if stops else "One answer is for all of it"
     lines = _quoting([f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
-                      f"On: {plan['source']}", "One answer is for all of it. A step starts only when the one before it ended whole."],
-                     plan)
+                      f"On: {plan['source']}", *answers,
+                      f"{whose}. A step starts only when the one before it ended whole"], plan)
     for n, step in enumerate(plan["steps"], 1):
-        first, *others = asks.get(step["method"], change_lines)(step["plan"])
+        lines_of = later_lines if n in stops else asks.get(step["method"], change_lines)
+        first, *others = lines_of(step["plan"])
         lines += ["", f"STEP {n} OF {len(number)}. {called(first)}", *map(called, others)]
     return _form(lines)
+
+
+def later_lines(plan: dict) -> list:
+    """What the form of a recipe says of a step in place: what it is for, and that this is not the answer to it."""
+    return _quoting(["THE RECIPE STOPS HERE and asks you again before this step.", plan["asks"], f"Dataset: {plan['dataset']}",
+                     *plan["told"], *_notes(plan), "How many images that is, and all it touches, is counted when the steps before "
+                     "it are done, and is on the form you are then asked with"], plan)
+
+
+def step_lines(answer: dict) -> list:
+    """The form of a recipe's step in place: the one that change has by itself, and what goes on with it."""
+    *form, _empty, last = change_lines(answer["plan"])
+    then = ", ".join(f"step {later['step']} ({later['does']})" for later in answer["then"])
+    again = answer["stops_again_before"]
+    goes_on = [f"With your yes this starts too, as you approved it before: {then}" if then else "No other step starts with it",
+               *([f"The recipe stops again before step {again}"] if again else [])]
+    return [*form, *_quoting([f"This is step {answer['step']} of {answer['steps_in_all']} of the recipe {answer['recipe']}, on "
+                              f"{answer['source']}. If you do not agree, the dataset stays as it is and no later step starts",
+                              *goes_on], answer), "", last]
+
+
+def step_question(answer: dict) -> str:
+    """What the person reads when a recipe has stopped before a step in place."""
+    return _form(step_lines(answer))
 
 
 def watch_question(plan: dict) -> str:
@@ -935,7 +1012,9 @@ class _JobsTold:
             waited, (state, short) = clock() - began, self._to_act_on(status)
             before, short_before = self._told.get(job_id, ("", 0))
             # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
-            if state not in ("", "stopping"):
+            if state == "needs_approval":
+                why = "The recipe waits for the person, and for no job. See what_next."
+            elif state not in ("", "stopping"):
                 why = "The job has ended."
             elif status.get("server_notices"):
                 why = "All-Well was started again: see server_notices. The job is not affected."
@@ -1021,6 +1100,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         try:
             allowed.check_new(answer["dataset"]["input"])
             allowed.check_new(answer["dataset"]["output"])
+            for folder in (answer.get("folders") or {}).values():
+                allowed.check_new(folder)
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
         return answer
@@ -1239,6 +1320,36 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return said(await ask("compare_groups", groups=[g.model_dump() for g in groups], channel=channel,
                               timepoint_h=timepoint_h, test=test, replicate_unit=replicate_unit, statistic=statistic,
                               settings=settings, cells=rules(cells)))
+
+    @tool
+    async def suggest_cutoff(
+        channel: Annotated[str, Field(description="The channel or ratio the cutoff is for.")],
+        positive_well: Annotated[str, Field(description="A well whose cells should be ON. The person says which.")],
+        negative_well: Annotated[str, Field(description="A well whose cells should not be ON. The person says which.")],
+        timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out: all of them together.")] = None,
+        value_min: Annotated[float | None, Field(description="The lowest cutoff to try. Left out: the wells' lowest value.")] = None,
+        value_max: Annotated[float | None, Field(description="The highest cutoff to try. Left out: the wells' highest value.")] = None,
+        specificity_weight: Annotated[float, Field(
+            description="What a cell ON in the negative well costs, against one missed in the positive well.")] = 1.0,
+        max_points: Annotated[int, Field(description="The most cutoffs to try, 10 or more.")] = 20001,
+        control: Annotated[str | None, Field(description="A well or group both wells' shares ON are normalized to.")] = None,
+        control_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a control.")] = "ratio",
+        baseline_h: Annotated[float | None, Field(description="Normalize each well to its own share ON at this timepoint.")] = None,
+        baseline_first: Annotated[bool, Field(description="The same, to each well's first timepoint.")] = False,
+        baseline_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a baseline.")] = "ratio",
+        order: Annotated[Literal["ctrl_first", "t0_first"], Field(description="With both: which is applied first.")] = "ctrl_first",
+    ) -> Annotated[CallToolResult, Answer]:
+        """Suggest a channel's ON cutoff: the one that best separates a positive from a negative control well.
+
+        It is the optimizer of Cell Gating. Ask the person which wells are the two controls; never pick them yourself. The
+        answer gives the cutoff, each well's share of cells above it and how sure the separation is. Nothing is saved:
+        save_cell_rules saves it, once the person agrees.
+        """
+        return said(await ask("suggest_cutoff", channel=channel, positive_well=positive_well, negative_well=negative_well,
+                              timepoint_h=timepoint_h, value_min=value_min, value_max=value_max,
+                              specificity_weight=specificity_weight, max_points=max_points, control=control,
+                              control_operator=control_operator, baseline_h=baseline_h, baseline_first=baseline_first,
+                              baseline_operator=baseline_operator, order=order))
 
     @tool
     async def field_image(
@@ -1469,6 +1580,15 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     with what reads a job's status, for the tools about its place in the queue."""
 
     @tool
+    async def list_conversion_settings(source: Source, settings: Settings = ConversionSettings()) -> Annotated[
+            CallToolResult, Answer]:
+        """List what can be set of a conversion of these files: each setting's value, choices and help. Writes nothing.
+
+        One with "not_now" would change nothing for these files, for the reason it gives, and is refused if it is given.
+        """
+        return said(await ask("list_conversion_settings", source=source, settings=settings.model_dump()))
+
+    @tool
     async def plan_conversion(source: Source, destination: Destination,
                               settings: Settings = ConversionSettings()) -> Annotated[CallToolResult, Answer]:
         """Work out what converting CZI, ND2 or OME-TIFF files, or a folder of loose TIFF images, into an All-Well dataset
@@ -1658,6 +1778,13 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """A question about a run, once every folder it touches is one this server may use."""
         if params["after_job"] is not None:
             await job(params["after_job"])
+        try:
+            # A setting can name a folder. The answer names those there are; this one is not even looked at before.
+            for value in params["settings"]["other"].values():
+                if isinstance(value, str) and os.path.isabs(value):
+                    allowed.check_new(value)
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
         return within_the_allowed(await ask(method, **params))
 
     @tool
@@ -1670,16 +1797,33 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         return said(await ask("list_run_targets"))
 
     @tool
+    async def list_run_settings(
+        path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
+        replace: Replace = False,
+        group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
+                                                       "range and help. Leave out to get every group's names.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """List every setting of an analysis that plan_run takes in settings.other: segmentation, background, Z stacks,
+        tracking, filters, nanowells, resources.
+
+        Ask without a group first, then for the group that holds what the person's words need. Give what the plan has so far
+        too, because what can be set depends on it: a setting with "not_now" cannot be set until the reason it gives is gone.
+        """
+        return said(await ask_of_run("list_run_settings", path=path, after_job=after_job, settings=settings.model_dump(),
+                                     run_on=run_on, replace=replace, group=group))
+
+    @tool
     async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
                        run_on: RunOn = None, replace: Replace = False) -> Annotated[CallToolResult, Answer]:
         """Work out what analysing a plate would do. Writes nothing in the dataset.
 
         The answer lists the wells, timepoints and channels found; every setting in force under "said",
         "read_from_the_dataset" or "app_defaults", with those that are blank left to All-Well; where it would run; which
-        wells it would run, leave alone, and whose results it would replace; and every warning. If needs_an_answer is not
-        empty, put each question to the person and call this again with the settings it names; do not answer for them,
-        because a wrong answer measures the wrong thing without an error. Otherwise plan_id is what start_run takes. A run
-        always covers every timepoint.
+        wells it would run, leave alone, and whose results it would replace or add to; and every warning. Any other setting of
+        the Analyze form goes in settings.other, by the names list_run_settings gives; "settings_in_force" says which are not
+        All-Well's default and who chose them. If needs_an_answer is not empty, put each question to the person and call
+        this again with the settings it names; do not answer for them, because a wrong answer measures the wrong thing
+        without an error. Otherwise plan_id is what start_run takes. A run always covers every timepoint.
         """
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
                                      run_on=run_on, replace=replace))
@@ -1699,9 +1843,9 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
         The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
-        wells and every well whose results would be replaced. Only that answer counts: telling this tool that they agreed
-        is not approval. It is refused if anything is no longer what was planned, and if a saved connection needs the
-        person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
+        wells, the settings that are not All-Well's default, and every well whose results would be replaced or added to.
+        Only that answer counts: telling this tool that they agreed is not approval. It is refused if anything is no longer
+        what was planned, and if a saved connection needs the person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
         under warnings what is to be noted about the plate, which can be more than the person was shown. Raw images are only
         read.
         """
@@ -1747,7 +1891,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
                                                  "plain stop left it in the state \"stopping\".")] = False,
     ) -> Annotated[CallToolResult, Answer]:
         """Stop a job, or take one that waits out of the queue. It is asked to finish what it is in the middle of, so that what it
-        has made stays usable. Jobs that were to follow it do not start.
+        has made stays usable. Jobs that were to follow it do not start. The run_id of a recipe that waits for the person gives
+        that recipe up: what is done stays, and nothing more of it starts.
 
         Answers with its status. "stopping" means it has not stopped yet: look again with job_status. Stop a job only
         when the person wants it stopped.
@@ -1850,10 +1995,11 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
             if method == "plan_run":
                 within_the_allowed(answer)
                 continue
-            dest = answer["destination"]["path"]
-            folders = ([answer["source"]["path"], dest, f"{dest}/in"] if method == "plan_conversion" else
-                       [*answer["folders"]["reads"], *answer["folders"]["writes"]])
-            refuse_outside(folders)
+            if method == "plan_conversion":
+                dest = answer["destination"]["path"]
+                refuse_outside([answer["source"]["path"], dest, f"{dest}/in"])
+            else:
+                refuse_outside([*answer["folders"]["reads"], *answer["folders"]["writes"]])
         return plan
 
     @tool
@@ -1865,7 +2011,8 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
         "steps" holds the plan of every step, as plan_conversion, plan_run and the others give it. If needs_an_answer is not
         empty the recipe cannot be used as it is: put the questions to the person and plan the steps one by one. Otherwise
-        plan_id is what start_recipe takes. Tell the person about each step's warnings.
+        plan_id is what start_recipe takes. Tell the person about each step's warnings, and about "stops_before": the steps that
+        change raw image files in place, where the recipe stops until they come back and approve that step.
         """
         return said(within_the_allowed_steps(await ask("plan_recipe", name=name, source=source)))
 
@@ -1881,7 +2028,9 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
 
         The person is asked once, in their own client, and sees every step in full. Only that answer counts: telling this
         tool that they agreed is not approval. Each step is a job of its own that waits for the one before; if one fails or is
-        stopped, those after it do not start. Follow them with list_jobs. Raw images are only read.
+        stopped, those after it do not start. Follow them with list_jobs. Raw images are only read. A recipe with a step in place
+        starts only the steps before it, and answers with a run_id: follow that with job_status, and when it says
+        "needs_approval" tell the person, and call continue_recipe when they want to go on.
         """
         must_be_approved(approval, "agree", "recipe")
         return said(await ask("start_recipe", plan_id=plan_id, approved=True))
@@ -1889,6 +2038,42 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
     start_recipe.__annotations__["approval"] = Annotated[
         ElicitationResult[ChangeApproval], Resolve(ask_about_the_recipe)]
     tool(start_recipe, STARTS_WRITING)
+
+    #: By run: the form last shown, and the plan it was made of.
+    shown: dict[str, tuple[str, str]] = {}
+    questions = _QuestionsAsked()
+
+    async def ask_about_the_step(ctx: Context, run_id: str) -> Elicit[ChangeApproval]:
+        must_be_able_to_ask(ctx, "do this step in All-Well themselves, on its Datasets pane")
+        answer = await ask("continue_recipe", run_id=run_id, approved=False)
+        refuse_outside([*answer["plan"]["folders"]["reads"], *answer["plan"]["folders"]["writes"]])
+        answering = bool(ctx.input_responses)
+        form = questions.question(step_lines, run_id, answer, answering=answering)
+        # An answer is for the plan its form was made of, even when a later one reads the same.
+        if not answering or run_id not in shown or shown[run_id][0] != form:
+            shown[run_id] = form, answer["plan_id"]
+        return Elicit(form, ChangeApproval)
+
+    async def continue_recipe(
+        run_id: Annotated[str, Field(description="The run_id start_recipe answered with, which list_jobs has too.")], *, approval,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Ask the person about the step in place that a recipe has stopped before, and do it if they agree.
+
+        That step deletes images from a dataset's raw archives, or adds some. The person sees all of it, in their own client, and
+        only that answer counts: telling this tool that they agreed is not approval. With it the steps after it start too, up
+        to the next one in place. Call this only when the recipe is in the state "needs_approval" and the person wants to go
+        on. Without their yes nothing changes and the recipe goes on waiting: do not ask again unless they say so. stop_job
+        with the run_id gives the recipe up.
+        """
+        if why := why_not_approved(approval, "agree"):
+            raise ToolError(f"Nothing was started: {why} The dataset is as it is, no later step starts, and the recipe goes on "
+                            "waiting before this step. Ask them what they want before you ask again. stop_job with this run_id "
+                            "gives the recipe up.")
+        return said(await ask("continue_recipe", run_id=run_id, plan_id=shown[run_id][1], approved=True))
+
+    continue_recipe.__annotations__["approval"] = Annotated[
+        ElicitationResult[ChangeApproval], Resolve(ask_about_the_step)]
+    tool(continue_recipe, STARTS_WRITING)
 
     async def ask_of_watch(method: str, **params) -> dict:
         answer = await ask(method, **params)

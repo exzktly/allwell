@@ -206,7 +206,7 @@ NANOWELL_E2E_FILES = {
     "test_nanowell_relabel.py": "Validate relabels a dataset whose timepoints were addressed a step apart; 150 s",
     "test_nanowell_infer.py": "array inference on rendered images; 210 s",
     "test_nanowell_cli.py": "process_microscopy.main in nanowell mode, end to end; 111 s",
-    "test_nanowell_lattice_placement.py": "a tile's lattice placement against the rendered truth, on rendered plates through locate_timepoint (tracker G5); about 15 s",
+    "test_nanowell_lattice_placement.py": "a tile's lattice placement against the rendered truth, on rendered plates through locate_timepoint (tracker G5); about 100 s",
     "test_nanowell_detect.py": "lattice and site detection on rendered tiles; 52 s",
     "test_nanowell_resume.py": "a killed well resumes; 42 s",
     "test_nanowell_reanchor.py": "the end-of-run re-anchoring pass; 39 s",
@@ -235,6 +235,8 @@ NANOWELL_E2E_FILES = {
 #: above. ``scripts/test.sh --nanowell-features``. The description is each file's
 #: own docstring; membership is by subject, so no further reason is owed.
 NANOWELL_FEATURE_FILES: dict[str, str] = {
+    "test_a_detection_is_remembered_by_its_whole_input.py": "the end-to-end tests' shared detection hands a result back only for the input and the pipeline it was computed with; a stand-in detection, no rendering",
+    "test_the_rare_analysis_is_remembered_by_its_whole_input.py": "the page tests' shared Rare responders analysis hands a result back only for the input it was computed from; no page",
     "test_zstack_nanowell_card.py": "Whole volume with nanowell mode on the Analyze card and the CLI, and the cost its preflight states: nanowell_volume_cost against figures worked from the ``m8`` measurement, the sentence, the logged line through the real AnalyzeTab; builds an AnalyzeTab, no rendering",
     "test_zstack_nanowell_volume.py": "a nanowell run under Whole volume: a cell is one 3-D object counted by its voxel-mean centroid, measured over every plane, the volume columns, the footprint outlines, and Cellpose in 3-D's refusal; small arrays, no rendering",
     "test_zstack_nanowell_preview_job.py": "Test detection's job carries the form's Z values, compute hands them on, the preview locates on 2-D geometry images, and the Playground's montage reads a stack; builds the Test detection window and renders a small well",

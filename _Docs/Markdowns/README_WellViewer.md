@@ -4108,7 +4108,9 @@ choice applies once, when the menu closes.
   alternatives: while the scatter gates decide inclusion the intensity minimums
   are greyed out and nothing applies them — every plot, statistic and export
   uses the cells the **Included for analysis** line counts — and the values you
-  typed are kept for when you switch back. A gate drawn
+  typed are kept for when you switch back. The gates you draw are saved with the
+  dataset as you draw them, whether or not you use them here; one that is not
+  used changes no number. A gate drawn
   on nanowell metrics (on the nanowell scatter, or on the "Nanowell ▸" axes)
   keeps every cell whose own nanowell lies inside it at that cell's timepoint.
   The nanowell values it reads count every cell the other gates keep, *before*
@@ -4449,7 +4451,8 @@ starts at 0, because an ON/OFF brightness cut has no meaning for the channel
 nuclei are *found* with — every segmented cell is by construction a detection in
 it, so a non-zero cut there only hides nuclei from the Image Table's
 "> threshold" view. Whichever channel it is, a value you set yourself always wins
-over the starting one.
+over the starting one. If the starting number is the one you want, click in its box and
+press Enter: it is then saved as your cutoff.
 
 Two helpers sit beside the fraction-on section:
 
@@ -13741,6 +13744,13 @@ the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for
 own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
 settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
 
+**You can ask for an analysis or a conversion as you would set it up yourself, too.** Claude can set what the Analyze page's
+controls set, under *Advanced* as well: *"track the cells"*, *"no background subtraction"*, *"measure wells A1 and A2 again"*,
+*"fill in what's missing"*. It can set every option of the pages that convert files. The form you approve lists each setting that is not the usual one, and
+every well whose results would be replaced or added to. A setting that would change nothing for your images is refused, with the reason. A run always
+covers every timepoint: to analyse some of them, ask for a copy with those timepoints first. Claude cannot see or change your saved
+connections, only choose one of them.
+
 **Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
 array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),
 or single nanowells by their addresses. It can set what those views' controls set: *"with a centered moving average over 3
@@ -13751,15 +13761,21 @@ changed, and can put it back. It cannot do that while the dataset is open in a w
 
 **You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
 without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,
-choice of your gates, fields and quality filters. The answer has the exact counts and says what your dataset has saved instead,
+choice of your gates, fields and quality filters, and can draw a gate for that one answer. The answer has the exact counts and says what your dataset has saved instead,
 which stays as it is. Every test of the Statistics page can be asked for; for Dunnett's test, a paired test and the two-way ANOVA
 Claude has to say which group is the control, or which sample variables to use.
 
 **Claude can also save them, when you ask it to.** It can set or remove the dataset's ON cutoffs and inclusion floors, choose the
 fields and quality filters, and add, move, rename, use or remove the gates of the Scatter Plot. Your figures use them from then on.
 Ask Claude to undo it and everything is put back as it was. It is refused while the dataset is open in an All-Well window on this
-computer. Gates and cutoffs are never copied from one dataset to another. All-Well keeps a drawn gate only while it is used, so
-Claude is refused when no gate would be used any more, and has to remove them instead.
+computer. Gates and cutoffs are never copied from one dataset to another.
+
+**Claude can suggest a cutoff.** Tell it which well is your positive and which your negative control: *"find the GFP cutoff that best
+separates B02 from C04 at 24 h"*. It runs the optimizer of [Cell Gating](#cell-gating) and answers with the cutoff, how many cells of each well
+are above it and how sure the separation is. Nothing is saved until you ask for it.
+
+A test of a **ratio** counts only the cells whose ratio is above 50, on the Statistics page and for Claude alike. That number is fixed, and
+the cutoffs of Cell Gating do not change it. For a ratio near 1, choose *Mean (all cells)*, which uses every counted cell.
 
 If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
 and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.
@@ -13780,8 +13796,16 @@ timepoint, field, channel and Z plane that goes. *Add dataset 2 to dataset 1 in 
 archives and leaves those that are there. Read these two forms before you accept them. Close the dataset in All-Well first;
 nothing starts while it is open there, while it is being analysed, or while another of Claude's jobs has not ended. If an
 addition is cut short by a crash, Claude can ask you to undo it, which gives the archives back as they were. If an edit is cut
-short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a recipe
-or of a watched folder.
+short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a watched
+folder.
+
+**A recipe with such a step stops before it and waits for you.** The form that starts the recipe says which step that is, and your
+answer there is not for that step. When the steps before it are done, ask Claude to go on with the recipe: you are then shown that
+step's own form, with the wells and the number of images it really deletes or adds, and it starts only when you accept it. The
+steps after it follow by themselves. If you say no or do not answer, the dataset stays as it is, nothing after it starts, and the
+recipe goes on waiting, also when you close Claude or restart the computer. Ask Claude how its jobs are going to see what waits for
+you, and tell it to give the recipe up if you do not want the rest. A recipe you run yourself on the Job Queue page does not stop:
+there, a step in place runs when its turn comes.
 
 **No images of your own yet?** Ask Claude for one of the sample datasets of *Datasets ▸ Sample Data*. It lists them with their
 terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which

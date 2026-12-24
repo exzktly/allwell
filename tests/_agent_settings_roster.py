@@ -2,7 +2,8 @@
 ``tests/test_agent_settings_cover_the_app.py``: the row of the agent tracker that owes it, or the reason there is none.
 
 An id is as ``tests/_agent_settings_scan`` reads it off the source, with ``*`` for a computed part. The controls of the six
-plots are not here: they are offered, or their reason is in ``review/features/agent/_settings_pages.py``. A row that offers
+plots are not here: they are offered, or their reason is in ``review/features/agent/_settings_pages.py``. Nor are those of
+the Analyze form, whose reasons are in ``analyze/agent_form.py``. A row that offers
 a page's controls takes that page out of :data:`OWED`.
 """
 
@@ -11,33 +12,13 @@ from __future__ import annotations
 from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
 
 #: ``{row: {module: ids}}``.
-OWED: dict[str, dict[str, str]] = {
-    "AG28": {
-        "analyze.bg_map_controls": (
-            "bg_map_mode"),
-        "analyze.dialog_controls": (
-            "zmeasure_* zmeasure_quick"),
-        "analyze.form_controls": (
-            "analyze_cellpose_cellprob analyze_cellpose_diameter analyze_cellpose_flow analyze_cellpose_model "
-            "analyze_cellpose_nuclei_channel analyze_channel_*_name analyze_channel_*_role "
-            "analyze_classical_foreground analyze_classical_seeds analyze_cytoplasm analyze_expected_nucleus_um "
-            "analyze_filename_schema analyze_min_nucleus_area analyze_run_on analyze_seg_channel "
-            "analyze_seg_method analyze_stardist_nms analyze_stardist_prob"),
-        "analyze.nanowell_controls": (
-            "analyze_plate_type"),
-        "analyze.qc_controls": (
-            "analyze_shape_metrics"),
-        "analyze.z_stack_controls": (
-            "analyze_z_range"),
-        "datasets.core.packed_form": (
-            "packed_cols packed_destination packed_direction packed_experiment packed_fovs packed_origin "
-            "packed_rows packed_serpentine packed_source packed_stride packed_well_source packed_workers "
-            "packed_z_import packed_z_stride"),
-    },
-}
+OWED: dict[str, dict[str, str]] = {}
 
 #: ``{module: (why, ids)}`` of a page no agent request works on.
 NO_REQUEST: dict[str, tuple[str, str]] = {
+    "analyze.bg_map_controls": (
+        "what a click in the window that pairs blanks with wells does; the run setting bg_map_pair takes the pairs themselves.",
+        "bg_map_mode"),
     "review.features.nanowell._section_controls": (
         "the Identity view, which shows how the run told one nanowell from the next. No request draws it.",
         "identity_colour identity_mode"),
@@ -48,14 +29,18 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "the walk through timepoints that wait for an anchor, which a person sets by clicking on the image.",
         "nw_qc_problem"),
     "analyze.dialog_controls": (
-        "how long run files are kept on a computer.",
-        "storage_expire_days storage_host_days"),
+        "how long run files are kept on a computer, and which timings to take of a computer. Neither is part of a run.",
+        "storage_expire_days storage_host_days zmeasure_* zmeasure_quick"),
     "analyze.tracking_env_controls": (
         "where a program is on this computer.",
         "loctrack_path"),
     "datasets.concatenate.controls": (
         "joins two datasets in time: plan_concatenate has fields of its own for it.",
         "concat_dataset1 concat_dataset2 concat_destination concat_gap"),
+    "datasets.core.packed_form": (
+        "converts CZI and ND2 files: plan_conversion has fields of its own for it.",
+        "packed_cols packed_destination packed_direction packed_experiment packed_fovs packed_origin packed_rows "
+        "packed_serpentine packed_source packed_stride packed_well_source packed_workers packed_z_import packed_z_stride"),
     "datasets.import_loose.controls": (
         "groups loose image files into wells: plan_conversion has fields of its own for it.",
         "loose_destination loose_in_place loose_source"),
@@ -92,7 +77,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "looks at one cell's image.",
         "channel show_neighbours"),
     "review.features.home.cell_gating.optimizer_view": (
-        "a search for the cutoff that best separates two wells, which no request runs; a cutoff is given or saved as a number.",
+        "the arguments of suggest_cutoff; tests/test_agent_suggest_cutoff.py holds the two together.",
         "opt_baseline opt_channel opt_control opt_ctrl_op opt_max opt_min opt_order opt_steps opt_t0_op "
         "opt_timepoint opt_weight opt_well_a opt_well_b"),
     "review.features.home.groups.controller": (

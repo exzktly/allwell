@@ -12,12 +12,14 @@ import numpy as np
 
 from agent.job_process import Job
 from agent.protocol import Refused
-from datasets.core.agent_conversion import HOW_IT_WAS_SCANNED, PackedConversion, ending, one_file
+from datasets.core.agent_conversion import HOW_IT_WAS_SCANNED, PackedConversion, ending, no_path, one_file
 from datasets.nd2_import import nd2_import_compute
 from datasets.nd2_import.apply import convert_with_result
+from datasets.nd2_import.controls import build_specs
 from datasets.nd2_import.nd2_import_compute import Nd2ImportError, read_source, resolved_params
 from pipeline.nd2_explode import timepoint_tokens
 from pipeline.nd2_read import Nd2Reader, Nd2ReadError, read_stage_calibration
+from ui.controls.spec import ControlSpec
 
 
 class Nd2Conversion(PackedConversion):
@@ -62,6 +64,9 @@ class Nd2Conversion(PackedConversion):
             self.make_the_plan(layout)
             self.fields = dict.fromkeys(self.plan.well_labels, self.plan.fovs_per_well)
             self.writes = self.plan.selected_wells or self.plan.well_labels
+
+    def page(self) -> dict[str, ControlSpec]:
+        return build_specs(pick_source=no_path, source_rule=no_path, pick_dest=no_path, dest_rule=no_path)
 
     def found(self) -> dict | None:
         layout, plan = self.layout, self.plan

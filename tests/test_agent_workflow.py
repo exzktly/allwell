@@ -82,7 +82,7 @@ def _convert(agent, plate, folder: Path) -> tuple[str, Path]:
     assert planned["would_write"]["images"] == len(painted.WELLS) * 4 * 2 * 2
     begun = agent.do("start_conversion", **ask, plan_id=planned["plan_id"])
     (question,) = agent.asked
-    assert f"From: {plate.folder}" in question and f"To: {folder / 'plate'}" in question
+    assert f'From: "{plate.folder}"' in question and f'To: "{folder / "plate"}"' in question
     return begun["job_id"], folder / "plate"
 
 
@@ -107,13 +107,13 @@ def _run_after(agent, conversion: str) -> str:
     # person is asked once; the notes come with the answer.
     agent.person = lambda form: _once_ended(agent, conversion) and says_yes(form)
     begun = agent.do("start_run", **ask, plan_id=planned["plan_id"])
-    assert any("still being converted" in text for text in planned["warnings"])
-    assert not any("still being converted" in text for text in begun["warnings"])
+    assert any("still being made" in text for text in planned["warnings"])
+    assert not any("still being made" in text for text in begun["warnings"])
     assert any(text.startswith("Overlap: A01 at 0h, A01 at 24h, ") for text in begun["warnings"]), begun["warnings"]
     question, = agent.asked[1:]
     assert "run All-Well's analysis on a plate" in question
     assert f"Runs on: {HOST} (through Slurm: host standin, partition cpu, time limit 01:00:00)" in question
-    assert "Cells are found in PHASE" in question and f"Starts when the conversion {conversion} has ended whole" in question
+    assert "Cells are found in PHASE" in question and f"Starts when job {conversion} has ended whole" in question
     return begun["job_id"]
 
 

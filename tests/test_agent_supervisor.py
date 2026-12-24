@@ -206,7 +206,7 @@ def test_a_request_past_its_limit_ends_the_worker(tmp_path):
 
 def test_opening_has_the_longest_limit_but_for_reading_a_plate_of_czi_files():
     """Those, and a recipe that has one as a step, read every source file's directory, and keep nothing of it when they are stopped short."""
-    reads_every_file = {"plan_conversion", "start_conversion", "plan_recipe", "start_recipe"}
+    reads_every_file = {"plan_conversion", "start_conversion", "plan_recipe", "start_recipe", "continue_recipe"}
     rest = {m: s for m, s in LIMITS_S.items() if m not in reads_every_file}
     assert LIMITS_S["open_dataset"] == max([DEFAULT_LIMIT_S, *rest.values()])
     assert all(LIMITS_S[m] >= 3600 for m in reads_every_file)

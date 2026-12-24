@@ -86,7 +86,7 @@ class _Watched(Job):
 
 
 def _hashes(folder):
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir())}
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir()) if p.is_file()}
 
 
 # ── which connections there are ─────────────────────────────────────────────
@@ -305,3 +305,53 @@ def test_a_login_refused_in_the_middle_is_said_as_one(tmp_path, monkeypatch, clu
     monkeypatch.setattr(R.PipelineRunner, "start", lambda *a, **k: None)
     with pytest.raises(R.Failed, match="The person must sign in themselves"):
         R.run(dataclasses.asdict(_request(inp.parent)), Job(tmp_path))
+
+
+def test_a_slurm_run_works_with_the_settings_a_request_gave(cluster, tmp_path):
+    """Read back from what the host recorded beside the results, and for the housekeeping, from the host itself."""
+    inp, out = field_plate(tmp_path, ("A01", "A02", "A03"))
+    raw = _hashes(inp)
+    how = {"other": {"analyze_background": "none", "analyze_shape_metrics": ["area"], "analyze_skip_wells": "A02",
+                     "analyze_cleanup_remote": False}}
+    planned = _plan(inp.parent, **how)
+    assert planned["would_do"]["runs_wells"] == ["A01", "A03"]
+    told = {one["name"]: one["changes_results"] for one in planned["settings_in_force"]}
+    assert told["analyze_background"] is True and told["analyze_cleanup_remote"] is False
+    job = _Watched(tmp_path)
+    result = R.run(dataclasses.asdict(_request(inp.parent, plan_id=planned["plan_id"], **how)), job)
+    assert result["wells_measured"] == ["A01", "A03"] and result["shortfall"] is None, job.lines[-30:]
+    assert not list(out.glob("measurements_A02*")) and _hashes(inp) == raw
+    left = "leaving everything in place"
+    assert any(left in line for line in job.lines), "the host was tidied, and the person had asked for it not to be"
+    # The same settings find those wells finished, and one of them left out finds them made another way.
+    assert _plan(inp.parent, wells=["A01", "A02", "A03"], other={k: v for k, v in how["other"].items()
+                 if k != "analyze_skip_wells"})["would_do"]["keeps_wells"] == ["A01", "A03"]
+    del how["other"]["analyze_background"], how["other"]["analyze_cleanup_remote"]
+    assert _plan(inp.parent, **how)["would_do"]["replaces_wells"] == ["A01", "A03"]
+    job = _Watched(tmp_path)
+    R.run(dataclasses.asdict(_request(inp.parent, **how)), job)
+    assert not any(left in line for line in job.lines)
+
+
+def test_a_slurm_run_fills_in_what_is_missing_and_names_the_well_it_adds_to(cluster, tmp_path):
+    """A timepoint was added to A02 after both wells were measured."""
+    import pandas as pd
+
+    inp, out = field_plate(tmp_path, ("A01", "A02"))
+    R.run(dataclasses.asdict(_request(inp.parent)), _Watched(tmp_path))
+    fill_in = {"other": {"analyze_existing_output": "incremental"}}
+    with pytest.raises(P.Refused, match="nothing is left to fill in"):
+        _plan(inp.parent, **fill_in)
+    with zipfile.ZipFile(inp / "A02.zip", "a") as zf:
+        for n, channel in enumerate(("NIR", "GFP")):
+            zf.writestr(f"exp_{channel}_A02_1_T02.tif", _blobs_tif(n))
+    raw, old = _hashes(inp), pd.read_csv(out / "measurements_A02.csv.gz")
+    would = _plan(inp.parent, **fill_in)["would_do"]
+    assert (would["keeps_wells"], would["adds_to_wells"], would["replaces_wells"]) == (["A01"], ["A02"], [])
+    with pytest.raises(P.Refused, match="cannot add to A01, A02: they were measured with other settings"):
+        _plan(inp.parent, other={**fill_in["other"], "analyze_shape_metrics": ["area"]})
+    job = _Watched(tmp_path)
+    result = R.run(dataclasses.asdict(_request(inp.parent, **fill_in)), job)
+    now = pd.read_csv(out / "measurements_A02.csv.gz")
+    assert result["shortfall"] is None, job.lines[-30:]
+    assert (old["timepoint"].nunique(), now["timepoint"].nunique()) == (1, 2) and _hashes(inp) == raw

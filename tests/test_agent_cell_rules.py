@@ -8,10 +8,13 @@ import copy
 import dataclasses
 import json
 
+import pandas as pd
 import pytest
 
 from agent.protocol import CellRules, CompareGroups, Refused, encode_result, read_params
+from review.data.well_summary import summarize_frame
 from review.features.agent.compare import NO_GATES
+from review.features.home.cell_gating.controller import cell_gating_recompute_now
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.compare_dataset import CTRL, DRUG, build_compare_dataset, by_hand
 
@@ -30,6 +33,9 @@ def plate(tmp_path_factory):
 def ctx(qtbot, plate):
     ctx, _window = minimal_shell(qtbot)
     load_dataset(ctx, plate)
+    # The app's own load keeps each well's summary, which says what was measured; the shell's leaves it out.
+    for well in ctx.state.dataset.well_paths:
+        ctx.state.dataset.summaries[well] = summarize_frame(pd.read_csv(plate / f"mini_{well}.csv"))
     return ctx
 
 
@@ -156,6 +162,34 @@ def _with_gates(ctx, **on):
     assert cell_gating_recompute_now(ctx)
 
 
+def test_a_cutoff_taken_away_for_one_request_is_nobodys_there(ctx):
+    """Cell Gating writes 50 for a channel with none when it is built, and in this request that must not read as set."""
+    from review.features.agent._cell_rules import for_this_request
+    from review.features.agent._cutoffs import own_cutoff
+
+    gating = ctx.state.cell_gating
+    gating.thresh_frac_on["gfp"], gating.own_cutoffs = 50.0, {"gfp"}
+    with for_this_request(ctx, CellRules(on_cutoffs={"gfp": None}), ["gfp"]):
+        gating.thresh_frac_on["gfp"] = 50.0
+        assert own_cutoff(ctx, "gfp") is None
+    assert own_cutoff(ctx, "gfp") == 50.0
+
+
+def test_gates_that_nothing_uses_are_named(ctx):
+    from review.features.agent._cell_rules import _has_any
+    from review.features.agent.describe import _unused_gates
+
+    assert not _has_any(ctx)
+    _with_gates(ctx)
+    assert _has_any(ctx) and _unused_gates(ctx) == ["High", "Top"]
+    assert "No gates were applied. Gates High, Top are drawn on this dataset and not used." in ask(ctx)["notes"]
+    _with_gates(ctx, use_scatter_gates=True, gating_choices={"High"}, thresh_choices=None)
+    assert _unused_gates(ctx) == ["Top"], "the layer that is off uses none"
+    _with_gates(ctx, use_scatter_gates=False)
+    ctx.state.cell_gating.scatter_gates.pop()
+    assert "No gates were applied. Gate High is drawn on this dataset and not used." in ask(ctx)["notes"]
+
+
 def test_which_saved_gates_apply_can_be_said_for_one_request(ctx, plate):
     _with_gates(ctx, use_scatter_gates=True, gating_choices={"Top"})
     before = _held(ctx)
@@ -188,6 +222,57 @@ def test_gates_that_make_a_cell_on_give_way_to_a_cutoff(ctx, plate):
     assert got["for_this_request"][0]["saved"] == ["High", "Top"]
     assert refusal(ctx, {"on_cutoffs": {"gfp": 40}}) == (
         "on_cutoffs change nothing while a cell is ON inside scatter gates (High, Top). Give gates_to_be_on as [] to use a cutoff.")
+
+
+DRAWN = {"name": "Mine", "x": "gfp", "y": "mcherry", "x_min": -1e6, "x_max": 1e6, "y_min": 50.0, "y_max": 1e6}
+
+
+def test_a_gate_can_be_drawn_for_one_request(ctx, plate):
+    """Used for what the request names it for, told with its corners, and gone when the answer is."""
+    cell_gating_recompute_now(ctx)               # as opening the dataset in the app does
+    files, before = {p.name: p.read_bytes() for p in plate.iterdir() if p.is_file()}, _held(ctx)
+    got = ask(ctx, cells={"gates_to_draw": [{**DRAWN, "name": " Mine "}], "gates_to_count": ["Mine"]})
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 50.0))) != pytest.approx(by_hand(plate, CTRL))
+    drawn, used = got["for_this_request"]
+    assert drawn == {
+        "rule": "gates_to_draw", "saved": None,
+        "value": {**DRAWN, "x_property": "Mean Intensity", "y_property": "Mean Intensity"},
+        "in_words": "Gate 'Mine' was drawn for this request alone and is not saved: a cell is inside it when its gfp is from "
+                    "-1e+06 to 1e+06 and its mcherry is from 50 to 1e+06."}
+    assert used["value"] == ["Mine"] and [g["name"] for g in got["gates"]] == ["Mine"]
+    assert _held(ctx) == before and {p.name: p.read_bytes() for p in plate.iterdir() if p.is_file()} == files
+    assert values(ask(ctx)) == pytest.approx(by_hand(plate, CTRL))
+    assert refusal(ctx, {"gates_to_count": ["Mine"]}).startswith("Unknown scatter gate in gates_to_count 'Mine'")
+    got = ask(ctx, cells={"gates_to_draw": [DRAWN], "gates_to_be_on": ["Mine"]}, statistic="fraction_on")
+    assert got["cutoff"]["on_inside_gates"] == ["Mine"] and got["gates"] == []
+
+
+def test_a_gate_of_one_request_stands_beside_the_saved_ones(ctx, plate):
+    """The dataset uses every gate it has (no choice was made), and a gate drawn for ON does not join them."""
+    _with_gates(ctx, use_scatter_gates=True, gating_choices=None)
+    before = _held(ctx)
+    wide = {**DRAWN, "y_min": 40.0}
+    got = ask(ctx, cells={"gates_to_draw": [wide], "gates_to_be_on": ["Mine"]}, statistic="mean_all")
+    assert [g["name"] for g in got["gates"]] == ["High", "Top"]
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 50.0)))
+    got = ask(ctx, cells={"gates_to_draw": [wide], "gates_to_count": ["Mine", "Top"]})
+    assert values(got) == pytest.approx(by_hand(plate, CTRL, floor=("mcherry", 40.0)))
+    assert got["for_this_request"][1]["saved"] == ["High", "Top"]
+    assert _held(ctx) == before
+
+
+@pytest.mark.parametrize(("cells", "says"), [
+    ({"gates_to_draw": [{**DRAWN, "name": "Top"}], "gates_to_count": ["Top"]},
+     "This dataset has a gate called 'Top' already, drawn and saved. Give the gate of this request another name."),
+    ({"gates_to_draw": [DRAWN]}, "Gate 'Mine' would change nothing: name it in gates_to_count, or in gates_to_be_on."),
+    ({"gates_to_draw": [DRAWN, DRAWN], "gates_to_count": ["Mine"]}, "There would be two gates called 'Mine'. Give another name."),
+    ({"gates_to_draw": [{**DRAWN, "name": " "}], "gates_to_count": ["Mine"]}, "A gate needs a name."),
+    ({"gates_to_draw": [{**DRAWN, "y": "gfp"}], "gates_to_count": ["Mine"]}, "Gate 'Mine' has the same value on both axes"),
+])
+def test_a_gate_of_one_request_that_cannot_be_used_is_refused(ctx, cells, says):
+    _with_gates(ctx)
+    before = _held(ctx)
+    assert refusal(ctx, cells).startswith(says) and _held(ctx) == before
 
 
 def test_fields_for_one_request(ctx, plate):

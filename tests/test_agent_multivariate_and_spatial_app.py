@@ -80,6 +80,12 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     figure.set_size_inches(4.0, 3.0, forward=False)             # a small window
     _let_saves_run_out()
     before, pages, files = _live(ctx), _pages(ctx), _files(data)
+
+    def controls():
+        return {b.spec.id: b.adapter.value() for b in ctx.widgets.get("_mv_binder").controls()}
+
+    shown = controls()
+    assert shown["color_by"] == "well"
     plot = ask("draw_plot", bars)["drawn"]
     assert current_centre_tab(ctx) == front
 
@@ -98,7 +104,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     ask("list_settings", ListSettings(kind="Spatial"))
     ask("list_settings", ListSettings(kind="Multivariate", settings={"view": "Clustering", "cluster_count": 7}))
     # With no groups named, the dataset's own.
-    assert [g["name"] for g in multivariate(groups=[])["groups"]] == ["kept"]
+    assert [g["name"] for g in multivariate(groups=[], settings={"color_by": "group"})["groups"]] == ["kept"]
 
     _let_saves_run_out()
     _assert_same(ctx, before)
@@ -106,7 +112,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     assert ask("draw_plot", bars)["drawn"] == plot
     assert current_centre_tab(ctx) == front
     # The controls of the pages show the person's choices again.
-    assert ctx.widgets.get("_mv_binder").store.read("multivariate.color_by") == "well"
+    assert controls() == shown
 
     # The page draws so many wells at a time; the rest are named, and their group says it is not whole.
     with monkeypatch.context() as patch:

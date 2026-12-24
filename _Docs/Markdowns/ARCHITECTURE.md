@@ -30919,6 +30919,16 @@ help while `qtbot` still holds the app).
    real pytest, serial, under xdist and killed with SIGKILL, and the watch over
    records that change under a stand-in clock.
 
+   `scripts/fleet_status.py` puts those verdicts in one table with the rest of
+   what a coordinating session checks on: this checkout and each worktree in
+   `.claude/worktrees/*` (branch, head, the age of its last commit, how many files
+   are uncommitted), each lane's newest run of the last 12 hours with the time it
+   should end at the rate it has kept, the test gate's held slots (probed with a
+   shared lock dropped at once), free disk and memory, and the newest commit on an
+   `origin/wip/` branch, which is the backup loop's last pass. Times are Pacific, or
+   in `ALLWELL_STATUS_TZ`. It changes nothing and exits 0.
+   `tests/test_fleet_status.py` drives it over fixture worktrees and records.
+
    A run also **says what it will cost before it starts**. The record's head line
    carries `workers=N`, and `scripts/run_estimate.py`, called by
    `scripts/test.sh` before pytest, turns the lane's finished runs into
@@ -31278,7 +31288,7 @@ installs that stack by hand.
 `resume` and `compact`** (its `matcher` in `.claude/settings.json`). It installs
 nothing: it prints the steps a resumed or compacted session must take for each
 open PR it owns — read the queued notifications, re-subscribe, read the check
-runs and the merge state directly, and keep a check-in armed — naming the
+runs and the merge state directly, and arm a check-in while its CI runs — naming the
 current branch. A `SessionStart` hook's standard output is added to the
 session's context, so the steps reach the session every time rather than
 depending on it remembering CLAUDE.md §6. It exists because PR events that fire

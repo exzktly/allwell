@@ -55,6 +55,8 @@ python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-feature
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
+python scripts/fleet_status.py                 # the whole status table (§6.3 item 9): worktrees, each lane's newest
+                                               # run, the test gate, disk, the backup loop. A check-in is this one command
 python scripts/lane_status.py --watch --lane fast [--lane remote …]   # follow runs until they end — under the
                                                # Monitor tool, in a cloud session, so the session stays active
 ALLWELL_RESUME=1 scripts/test.sh [--lane]      # finish a run that did not: only what no run at this commit settled
@@ -491,28 +493,31 @@ a subagent:
    Three runs in one afternoon were killed that way, each a few minutes after
    the session's turn ended, with 7–12 GB of memory free; `lane_status.py`
    read each as `KILLED BY RESTART`. So in the turn that starts a long run,
-   start the Monitor tool on `python scripts/lane_status.py --watch --lane
-   <name> [--lane …]` (one `--lane` per lane the run goes through, timeout at
-   its 30-minute maximum, re-armed when it expires). Its lines are activity,
+   start the Monitor tool on `python scripts/lane_status.py --watch --every 25
+   --lane <name> [--lane …]` (one `--lane` per lane the run goes through, timeout at
+   its 30-minute maximum, re-armed when it expires; `--every 25` because each
+   progress line is a turn that re-reads the session's whole context). Its lines are activity,
    it names each failure as it lands, and it exits on the verdict that needs
    action. Every run prints this reminder on stderr as it starts when
    `CLAUDE_CODE_REMOTE` is set. A run killed anyway is finished with
    `ALLWELL_RESUME=1`, never started over.
-1. **Arm a `send_later` check-in in the same turn** as the backstop for a
-   watch that stops or a notification that is lost. Set it for about one and
-   a half times the run's expected duration, using §2's timing table: about 15
-   minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its ~87 minutes plus margin. The
-   check-in's message says to run `python scripts/lane_status.py --lane <name>`
-   and names the lane and commit, so it still makes sense after a compaction.
-   This is pre-authorized (§6).
-2. **At the check-in, run `scripts/lane_status.py` and act on its verdict —
+1. **Arm a `send_later` check-in in the same turn**, 60 minutes ahead, as the
+   backstop for a watch that stops or a notification that is lost. Sixty minutes
+   is the cadence for everything: one check-in an hour while an agent, a lane or
+   a CI run is in flight, whatever their number, and none otherwise. Check-ins
+   every 30–35 minutes, each re-reading the coordinator's whole context, were
+   among the largest costs of the session §6.4 describes. The message says to run
+   `python scripts/fleet_status.py` and names what was in flight, so it still
+   makes sense after a compaction. This is pre-authorized (§6).
+2. **At the check-in, run `scripts/fleet_status.py` and act on its verdicts —
    never on a reading of the log.** A log's last line says how far a run had
    got when it last wrote, not whether it is still going: one run here was
    reported as "41%, healthy" twenty minutes after a container restart had
    killed it. The verdict compares the record's age with the clock, the pid
-   with the container's boot time, and is the whole answer:
-   - `RUNNING`: re-arm silently for about 10 minutes.
+   with the container's boot time, and is the whole answer
+   (`scripts/lane_status.py --lane <name>` adds one run's memory and every
+   failure's name):
+   - `RUNNING`: re-arm for 60 minutes without a message.
    - `DONE (passed)` / `DONE (failed)`: report it, failures by name.
    - `HUNG`: stop it by the pid it prints (`kill -INT`, so pytest writes its
      JUnit report naming what each worker was running) and say so. A crashed or
@@ -949,13 +954,12 @@ So the subscription is a fast path for CI and reviews, and nothing more:
 **knowing how a run ended, and whether the PR still merges, is your own job,
 and the check-in is how you do it.**
 
-- **Every push to an open PR arms a check-in for when its CI should be done**:
-  about 20 minutes, which covers the fast lane's ~8 minutes and the nanowell
-  lane's ~15 (§2's table). Not 50 minutes — a 50-minute safety net is what let
-  the lost failures above sit unreported until the user saw them. At that
-  check-in read the check runs yourself (`pull_request_read`,
-  `method: "get_check_runs"`) whether or not an event arrived; if a run is still
-  going, re-arm for ten minutes rather than waiting for an event.
+- **While a PR's CI is in flight, the hourly check-in covers it** (§2,
+  *Waiting on a long run*): every push to an open PR arms one 60 minutes ahead
+  unless one is already armed. CI ends in about 20 minutes, so that one check-in
+  finds it finished. Read the check runs yourself then (`gh api
+  repos/{owner}/{repo}/commits/{sha}/check-runs`, or `pull_request_read` with
+  `method: "get_check_runs"`), whether or not an event arrived.
 - **When a session resumes or is compacted**, first call `ReadNotifications`,
   then re-call `subscribe_pr_activity` for each open PR — it is idempotent, and
   it reports when another session holds the PR — then read each PR's check runs
@@ -963,9 +967,10 @@ and the check-in is how you do it.**
   `.claude/hooks/resume-check.sh` prints these steps into the session's context
   on every `resume` and `compact` (ARCHITECTURE.md §10.6), as `[resume-check]`
   lines; when they appear, do them before anything else.
-- **Otherwise keep a `send_later` check-in armed for as long as the PR is
-  open** — about 50 minutes after the last activity once CI has finished, then
-  about every four hours.
+- **Once CI has finished and nothing else is in flight, arm nothing.** A
+  conflict that `main` creates later is then found at the next PR event, the next
+  resume, or when the user asks: read the merge state at each of those, and again
+  before telling the user a PR is ready to merge.
 
 At each check-in, and at the start of handling *any* PR event, read the PR's
 check runs and merge state before anything else:
@@ -983,10 +988,8 @@ check runs and merge state before anything else:
    paragraph on conflict markers above, run what the resolution touched, and
    push it as one round.
 
-A check-in that finds nothing new re-arms silently. Stop re-arming only when the
-PR is merged or closed, or the user says stop — not because the last few
-check-ins were quiet: a conflict is exactly the thing that arrives after a long
-quiet stretch. When CI fails on a runner problem rather than on the code (an
+A check-in that finds nothing new re-arms without a message while something is
+still in flight, and is the last one when nothing is. When CI fails on a runner problem rather than on the code (an
 outage before any test ran — Ubuntu's own mirrors being unreachable is the one
 seen here, and `scripts/install_qt_system_libs.sh` now routes around that one), note it once on the PR and re-run the failed
 jobs once; GitHub refuses a re-run while any job in the same run is still in
@@ -1236,7 +1239,9 @@ below answers one of those mistakes.
    rows since the last update, with the columns **Row** (its id and a few words naming it), **Where it is** (the step
    and any commit, measured, never remembered), **Next** (the step after it, with its usual duration) and **Expected**
    (a time or time range). Paused rows get one line naming their hand-off branch. Under the table, a **Machine
-   state** list: the test-gate slots, the disk free, and the backup loop's last pass. End with one line on what a
+   state** list: the test-gate slots, the disk free, and the backup loop's last pass. `python scripts/fleet_status.py`
+   prints that form with every cell a file on disk can answer; add the tracker rows' names and what only the agents'
+   reports say. End with one line on what a
    rejection would add, and say what moved the ETA since the last update. Read every cell from the worktrees, the
    reports and the record at the moment of writing.
 

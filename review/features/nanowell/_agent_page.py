@@ -170,15 +170,17 @@ class AskedPage:
         """What the page does to a figure it has drawn: the Appearance settings saved for this view of it."""
         from review.core.plot_style import apply_export_style_to_current
 
-        apply_export_style_to_current(self, self.takes(fig))
+        ctx = self          # the app's own functions take the request's page for their context
+        apply_export_style_to_current(ctx, self.takes(fig))
 
     def takes(self, fig):
         """*fig* as the page's figure, showing this view, so that its saved Appearance settings are found."""
         from review.core.plot_style import mark_style_view, set_pref_scope
 
+        ctx = self          # the app's own functions take the request's page for their context
         self.widgets.figure = fig
-        set_pref_scope(self, fig, "" if self.st.view == "distribution" else self.st.view)
-        mark_style_view(self, fig, self.st.view)
+        set_pref_scope(ctx, fig, "" if self.st.view == "distribution" else self.st.view)
+        mark_style_view(ctx, fig, self.st.view)
         return fig
 
     def __getattr__(self, name: str) -> Any:

@@ -30,7 +30,7 @@ def ctx(qtbot, plate):
 
 def ask(ctx, quality: dict) -> dict:
     params = {"groups": [{"name": "Ctrl", "wells": CTRL}, {"name": "Drug", "wells": DRUG}], "channel": "gfp", "timepoint_h": 24,
-              "test": "t-test (Welch, unequal var)", "replicate_unit": "well", "cells": {"quality": quality}}
+              "test": "t-test (Welch, unequal var)", "replicate_unit": "well", "statistic": "mean_all", "cells": {"quality": quality}}
     return json.loads(encode_result(1, ctx.features.query(
         "agent.compare_groups", ctx, read_params(CompareGroups, params))))["result"]
 

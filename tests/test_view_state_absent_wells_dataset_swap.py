@@ -58,7 +58,7 @@ def _make_ctx(data_dir: str, well_paths: dict):
             ),
             plot=PlotState(),
             channel=SimpleNamespace(
-                active_channel="", active_metric="", sync_val_col=lambda: None,
+                active_channel="", active_val_col="", active_metric="", sync_val_col=lambda: None,
             ),
             export_prefs=SimpleNamespace(style_prefs=None, axis_prefs={}),
         ),

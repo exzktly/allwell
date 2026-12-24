@@ -6104,6 +6104,9 @@ same pair on the line and bar CSVs. It is empty, never `0.000000`, when nothing
 could be computed: one well with Aggregate-FOVs off has a single sample of the
 fraction and nothing to vary across.
 
+**With no ON cutoff set** for the channel, no cell is ON or OFF. The fraction, its
+spread, the events columns and `threshold` are then empty.
+
 **Every error column in every export follows one rule.** A spread that was
 measured is written, including a spread of exactly `0` — that says the
 replicates agreed. A spread that could not be computed is an **empty cell**,
@@ -10838,7 +10841,8 @@ mean of.
 Off by default, and worth leaving off unless you want it: it is one row per
 cell per well rather than one per group, so it can be orders of magnitude
 larger than the summary CSV every run already writes. That summary CSV is
-unaffected either way — this is an extra file, not a replacement.
+unaffected either way — this is an extra file, not a replacement. A figure of one
+timepoint has the cells of that timepoint in its file.
 
 If a group's rows cannot be written, the figure and the summary CSV are still
 written and the run's status line says which of the four reasons it was: no
@@ -13730,6 +13734,13 @@ timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written 
 with 5 cells or fewer, are left out unless you ask for them, and every answer says how many nanowells were used. The Trajectories,
 Position, Identity and QC views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
 changed, and can put it back. It cannot do that while the dataset is open in a window.
+
+**Many figures at once.** *"Make a bar chart and a line graph of every channel for each treatment and save them as PNGs with
+their data."* Claude can make up to 120 figures in one request (60 with a deck or Saved Plots), the way [Batch Export](#batch-export) does and with its settings,
+in a new folder you name. Each kind of figure and channel gets its own folder inside it, with a table of the numbers beside the
+figure. It never writes over a file. It can also make a PowerPoint deck of each kind and channel, or put the figures in the
+dataset's Saved Plots, from where it can make one PDF of them all. They are kept there as pictures, so *Restore* does not redraw
+them. Claude tells you which figures or groups had nothing to show. Your own export groups on that page are not used or changed.
 
 **You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
 without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,

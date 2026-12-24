@@ -255,6 +255,8 @@ def test_what_the_request_names_is_not_the_saved_pages(saved):
     assert turned["rows"] == [{"well": w} for w in WELLS] and "layout" not in turned["from_the_saved_page"]
     both = ask(saved, wells=["A01"], timepoints_h=[24], fovs=["1", "2"])[1]
     assert both["columns"] == [{"field": "1"}, {"field": "2"}] and "layout" not in both["from_the_saved_page"], "it has no place for fields"
+    apart = ask(saved, wells=["A01"], timepoints_h=[24], fovs=["1", "2"], channels=[{"channel": "gfp"}, {"channel": "dapi"}])[1]
+    assert apart["rows"] == [{"field": "1"}, {"field": "2"}] and apart["columns"] == [{"channel": "GFP"}, {"channel": "DAPI"}]
 
 
 def test_a_saved_page_of_one_time_a_plate_or_a_blend_is_laid_out_as_it_was(ctx):

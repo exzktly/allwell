@@ -166,6 +166,13 @@ def test_a_well_segmented_again_takes_no_more_cells(ctx):
     assert refused(ask, ctx, name="Lasso", add=[TWO]).startswith("A01 was segmented again since Lasso was saved")
 
 
+def test_a_change_drops_the_numbers_that_were_worked_out_before_it(ctx, monkeypatch):
+    dropped = []
+    monkeypatch.setattr("review.core.selection_controller.invalidate_stats_cache", dropped.append)
+    ask(ctx, name="Lasso", add=[TWO])
+    assert len(dropped) == 1 and dropped[0] is ctx
+
+
 def test_a_change_made_elsewhere_is_never_written_over(ctx):
     path = on_disk.path_for(ctx)
     doc = file_of(ctx)

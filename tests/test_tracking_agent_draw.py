@@ -11,6 +11,8 @@ pytest.importorskip("tifffile")
 pytest.importorskip("PySide6")
 
 from agent.protocol import METHODS, Refused, encode_result, read_params  # noqa: E402
+from review.data.data_loading import get_rows  # noqa: E402
+from review.data.well_summary import summarize_frame  # noqa: E402
 from tests._minimal_shell import load_dataset, minimal_shell  # noqa: E402
 from tests.fixtures.tracked_dataset import build_tracked_dataset  # noqa: E402
 
@@ -37,6 +39,8 @@ def opened(qtbot, path):
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, path)
+    # The app's load keeps each well's summary; the minimal shell's does not.
+    ctx.state.dataset.summaries = {w: summarize_frame(get_rows(ctx, w)) for w in ctx.state.dataset.well_paths}
     return ctx
 
 
@@ -409,7 +413,7 @@ def test_with_nothing_else_asked_the_figure_is_the_pages_own(qtbot, plate, monke
     """Ruling R17, on a dataset with groups, a floor, Appearance settings and page settings that are no defaults."""
     from domain.selections_format import make_selection
     from review.core.plot_style import figure_prefs
-    from review.features.tracking import _agent_draw, controller
+    from review.features.tracking import _agent_draw, _agent_page, controller
     from review.features.tracking import _agent_values as av
     from tests._minimal_shell import build_page
 
@@ -427,6 +431,8 @@ def test_with_nothing_else_asked_the_figure_is_the_pages_own(qtbot, plate, monke
     controller._draw_view(ctx)
     pages, page_drawn = _artists(ctx.widgets.get("_tr_fig")), st.drawn
     figures = []
+    # The page's figure is as wide as its card is in this window; a name at the end of a line takes its share of that.
+    monkeypatch.setattr(_agent_page, "WIDTH_IN", ctx.widgets.get("_tr_fig").get_figwidth())
     monkeypatch.setattr(_agent_draw, "_keep", lambda _ctx, _fig, _drawn: "f")
     real = _agent_draw._make
     monkeypatch.setattr(_agent_draw, "_make", lambda page, *a: (made := real(page, *a), figures.append((page.figure, page.st.drawn)))[0])

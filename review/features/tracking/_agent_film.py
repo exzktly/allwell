@@ -17,6 +17,7 @@ from PySide6.QtGui import QImage, QPainter
 
 from agent.protocol import Group, Refused, TrackImages, jsonable, need
 from review.data.cell_crop import popup_channels
+from review.data.dataset_dims import measured_page
 from review.data.volume_mask import is_volume
 from review.domain.z_view import ZView
 
@@ -111,7 +112,7 @@ def _choose_z(page: ap.AskedPage, params: TrackImages) -> None:
     opened = track_z(page)
     numbers = list(opened.numbers or range(1, opened.depth + 1))
     need(params.plane, numbers, "plane")
-    page.state.image_view.set_z_view(ZView("plane", numbers.index(params.plane)))
+    page.state.image_view.set_z_view(ZView("plane", measured_page(params.plane - 1, opened.depth, opened.numbers)))
 
 
 def _shown(ctx, page: ap.AskedPage, film: _Film, params: TrackImages) -> dict:

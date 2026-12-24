@@ -20,6 +20,7 @@ from datetime import datetime
 from agent import open_windows
 from agent.protocol import CellAddress, ChangedCellList, ReadCellLists, Refused, SaveCellList, jsonable, need
 from domain.image_identity import CellKey, cell_row_mask, normalize_tp
+from domain.tp_match import tp_close
 from review.core import cell_sets
 from review.data import dataset_dims
 from review.data.data_loading import get_rows
@@ -160,7 +161,7 @@ def _keys(ctx, cells: list[CellAddress]) -> dict[tuple, CellAddress]:
     for cell in cells:
         need(cell.well, dataset_dims.well_options(ctx), "well")
         times = hours.setdefault(cell.well, hours_of(ctx, [cell.well]))
-        token = next((t for t, h in times.items() if abs(h - cell.timepoint_h) < 1e-6), None)
+        token = next((t for t, h in times.items() if tp_close(h, cell.timepoint_h)), None)
         if token is None:
             need(cell.timepoint_h, list(times.values()), "timepoint")
         key = CellKey.from_row({"fov": cell.fov, "timepoint": token, "nucleus_id": cell.cell}, well=cell.well).as_tuple()

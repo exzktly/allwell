@@ -61,6 +61,8 @@ _READ_FOR_WORDS = {
     ("time_axis", "nanowell/_agent_keep.py"):
         "The description saved with an agent's figure states the corrected hour beside the filename's; the figure itself "
         "prints the filename's hour, whatever Interval and Offset say.",
+    ("time_axis", "tracking/_agent_draw.py"):
+        "The answer says that Interval and Offset are not applied on this page, whose times come from the record.",
 }
 
 

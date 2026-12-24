@@ -5690,7 +5690,11 @@ functions *Apply global threshold* writes with, over every cell of the label map
 counts nothing, so threshold, overlays and the CDF are refused there. A whole-volume field above `MAX_VOXELS` is refused before it is read.
 
 `agent.save_spot_counts(ctx, SaveSpotCounts)` is *Apply global threshold*: the page's own worker (`worker.apply_global_threshold_async`),
-with exactly the wells' tables and `pipeline_info.json` let through the write suspension. `_Clock` is its cancel event and progress callback in one.
+with exactly the wells' tables and `pipeline_info.json` let through the write suspension. Without `approved` it writes nothing and answers what
+would be written, with a `plan_id` made from that and each table's inode and time of change; an approval with another `plan_id` is refused, so it
+does not hold once the threshold, the channel, a table or the recorded threshold differs. The tool asks the person with `server.counts_question`, as
+`delete_host_storage` does, and offers an agent neither argument. Counts whose threshold was never recorded may be written over, and the form says that they
+cannot be brought back. `_Clock` is its cancel event and progress callback in one.
 When the counting has not ended after `COUNT_S` the worker is cancelled, and it then writes nothing, also not later; once the writing has begun
 the clock stops nothing, because wells counted at two thresholds must not be left. The supervisor's limit for this request is far
 past that for the same reason. It is refused beside an open window, for tables above `MAX_TABLE_BYTES`, and for a dataset whose cells were edited
@@ -28310,7 +28314,7 @@ and only `server.py` imports the middle two (`tests/test_agent_server_config.py`
 own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
 destructive, and so is `start_dataset_change`; `stop_job` and `release_node` are marked as neither read-only nor destructive. `request_node` is asked for in a form too, and is marked
-as not destructive and as one that reaches beyond this computer. `save_groups`, `save_cell_rules`, `save_spot_counts`, `save_nanowell_settings` and `remove_saved_plot` are marked
+as not destructive and as one that reaches beyond this computer. Of the tools that save in the open dataset only `save_spot_counts` asks in a form. `save_groups`, `save_cell_rules`, `save_spot_counts`, `save_nanowell_settings` and `remove_saved_plot` are marked
 destructive, because they can replace or remove what is saved, and `save_plot` and `batch_export` are not, because they only add. None of the
 four asks for approval: a change of groups or of the page's settings can be put back from its answer, and only an agent's own plots can be removed.
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.

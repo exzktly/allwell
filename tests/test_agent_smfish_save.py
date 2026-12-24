@@ -43,8 +43,11 @@ def ask(qtbot, monkeypatch):
             held.append((ctx, writes_suspended(root)))
             held[0][1].__enter__()
         ctx = held[0][0]
-        return ctx.features.query("agent.save_spot_counts", ctx, read_params(
-            METHODS["save_spot_counts"], {"channel": "cy5", "threshold": 5, **asked}))
+
+        def send(**more):
+            return ctx.features.query("agent.save_spot_counts", ctx, read_params(
+                METHODS["save_spot_counts"], {"channel": "cy5", "threshold": 5, **asked, **more}))
+        return send() if asked.keys() & {"approved", "plan_id"} else send(plan_id=send()["plan_id"], approved=True)
     _ask.redraws, _ask.flushed, _ask.ctx = drawn, flushed, lambda: held[0][0]
     yield _ask
     for _ctx, closed in held:
@@ -103,6 +106,45 @@ def test_counts_with_no_recorded_threshold_are_said_to_be_gone(ask, plate):
     path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "smfish_thresholds"}))
     ask.ctx().runtime.smfish.thresholds_saved = {}          # as after opening it again
     assert "cannot be brought back" in ask(plate, threshold=20)["undo"]
+
+
+def test_without_approval_it_says_what_it_would_write_and_writes_nothing(ask, plate):
+    before = files(plate)
+    planned = ask(plate, approved=False)
+    assert planned.pop("plan_id") and planned == {
+        "folder": str(plate / "out"), "channel": "cy5", "threshold": 5, "threshold_before": None, "column": "cy5_smfish_count",
+        "also": None, "wells_to_write": ["A01", "B02"], "wells_with_counts": [], "wells_without_images": [],
+        "undo": "There were no spot counts of cy5. These columns stay: no request takes them out again."}
+    assert files(plate) == before and not ask.flushed and not ask.redraws
+    ask(plate)
+    (plate / "out" / "A01_out.zip").unlink()
+    planned = ask(plate, approved=False, threshold=20)
+    assert (planned["threshold"], planned["threshold_before"], planned["wells_with_counts"]) == (20, 5, ["B02"])
+
+
+def test_an_approval_holds_only_for_what_was_shown(ask, tmp_path):
+    root = build_smfish_dataset(tmp_path / "two")
+    plan = ask(root, approved=False)["plan_id"]
+    assert ask(root, approved=False)["plan_id"] == plan, "asking twice asks the same"
+    for changed in ({"threshold": 6}, {"plan_id": None}):
+        assert "not what the person approved" in refused(ask, root, **{"plan_id": plan, "approved": True, **changed})
+    table = root / "out" / "measurements_B02.csv"
+    table.write_bytes(table.read_bytes())           # another program wrote it, and it may hold something else
+    assert "not what the person approved" in refused(ask, root, plan_id=plan, approved=True)
+    # The same table, with another threshold recorded for the counts in it.
+    ask(root)
+    plan, runtime = ask(root, approved=False, threshold=20)["plan_id"], ask.ctx().runtime.smfish
+    path = root / "out" / "pipeline_info.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "smfish_thresholds": {"cy5": 7}}))
+    runtime.thresholds_saved = {"cy5": 7}
+    assert "not what the person approved" in refused(ask, root, threshold=20, plan_id=plan, approved=True)
+
+
+def test_a_dataset_open_in_a_window_is_refused_before_the_person_is_asked(ask, plate, monkeypatch):
+    from agent import open_windows
+
+    monkeypatch.setattr(open_windows, "windows_with", lambda *_f: 1)
+    assert refused(ask, plate, approved=False) == open_windows.REFUSED
 
 
 def test_a_whole_volume_run_gets_both_columns(ask, tmp_path):

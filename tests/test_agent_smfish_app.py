@@ -47,11 +47,15 @@ def test_the_worker_shows_and_saves_what_the_page_does(viewer_app, qtbot, tmp_pa
                 "settings": {"plotting_metric": "smFISH Count"}}
         none = worker.ask("draw_plot", **plot)
         assert not none["ok"], none["result"]["drawn"]
-        saved = worker.ask("save_spot_counts", channel="cy5", threshold=5)
+        planned = worker.ask("save_spot_counts", channel="cy5", threshold=5)["result"]
+        assert planned["wells_to_write"] == list(WELLS) and _tables(asked) == untouched
+        saved = worker.ask("save_spot_counts", channel="cy5", threshold=5, plan_id=planned["plan_id"], approved=True)
         assert saved["ok"] and saved["result"]["wells_written"] == list(WELLS)
         first = worker.ask("draw_plot", **plot)
         assert first["ok"], first
-        assert worker.ask("save_spot_counts", channel="cy5", threshold=20)["result"]["threshold_before"] == 5
+        planned = worker.ask("save_spot_counts", channel="cy5", threshold=20)["result"]
+        assert planned["wells_with_counts"] == list(WELLS) and planned["threshold_before"] == 5
+        assert worker.ask("save_spot_counts", channel="cy5", threshold=20, plan_id=planned["plan_id"], approved=True)["ok"]
         second = worker.ask("draw_plot", **plot)["result"]
         assert second["drawn"] != first["result"]["drawn"], "the counts drawn are those just saved"
         assert worker.ask("smfish_image", well="A01")["result"]["drawn"]["threshold"]["saved"] == 20

@@ -540,10 +540,13 @@ class VolumeImage:
 
 @dataclass(frozen=True)
 class SaveSpotCounts:
-    """The smFISH page's *Apply global threshold*: every well's cells counted again at *threshold*, in its own table."""
+    """The smFISH page's *Apply global threshold*: every well's cells counted again at *threshold*, in its own table.
+    ``approved`` and ``plan_id`` are as in :class:`RequestNode`."""
 
     channel: str
     threshold: float
+    plan_id: str | None = None
+    approved: bool = False
 
 
 @dataclass(frozen=True)

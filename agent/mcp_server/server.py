@@ -3390,7 +3390,8 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
         where the first picture is. Cells or debris can cover part of it, and dirt round a round nanowell is not a square: in a
         blurred picture the two look alike, so there look at the well's other timepoints too. If you see none, make the picture wider, then move it outwards step by step until "all_of_it_shown" or every side has been seen.
         Once you see the square, ask for the same picture with names, read the name under it, and look close up (center_on, across
-        3) that it is the right one. edit_image then shows it beside the run's. What the run took for the square is withheld here, because it may be wrong: do not look it
+        3) that it is the right one. The person needs to see your choice marked: edit_image puts a cross on it, beside the run's with a cross on that, and
+        show_pictures opens the result for them. What the run took for the square is withheld here, because it may be wrong: do not look it
         up in nanowell_view first. When no square is clearly visible, set nothing and tell the person which well and timepoint.
         """
         return await picture("nanowell_anchor_view", well=well, timepoint_h=timepoint_h, across=across, center_on=center_on,

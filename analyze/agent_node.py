@@ -131,32 +131,37 @@ def request(asked: RequestNode) -> dict:
                       lane=WATCH, title=f"Keep a node on {host.name}", if_it_stops=_IF_IT_STOPS)
 
 
-def keep_for_a_run(host: RemoteHost, job: Job) -> str | None:
+def keep_for_a_run(host: RemoteHost, job: Job) -> dict:
     """See that *host* has a node for the run that *job* is about to start there, asking for one where it has none, and answer
-    the agent's job that keeps it, ``None`` when there is none. It returns once the scheduler has the request, so that the run
+    ``{"job_id": the agent's job that keeps it or None, "note": what the person is to know of it}``. It returns once the scheduler has the request, so that the run
     finds it and prepares its images while the node queues. Where none can be had, the run asks for a node of its own, and
-    the job's log says why."""
+    the note and the job's log say why."""
     try:
         keeper = _keeper(host)
         if keeper is None:
             if (state := _state(_quiet(host))).live:
-                job.log(f"{host.name} has a node already (job {state.job_id}), which this run uses and leaves there.")
-                return None
+                note = f"{host.name} has a node already (job {state.job_id}), which this run uses and leaves there."
+                job.log(note)
+                return {"job_id": None, "note": note}
             keeper = jobs.start(KIND, _instructions(host), writes=None, lane=WATCH, title=f"Keep a node on {host.name}",
                                 if_it_stops=_IF_IT_STOPS)["job_id"]
         until = time.monotonic() + _ASKED_WITHIN_S
         while not job.stop_asked() and time.monotonic() < until:
             if _progress(keeper).get("scheduler_job"):
                 job.log(f"Job {keeper} keeps the node on {host.name}. It stays when this run ends.")
-                return keeper
+                return {"job_id": keeper, "note": (
+                    f"The node on {host.name} is kept, whatever became of this run, and the next run there goes to it without "
+                    "queuing. It costs what the cluster charges also while nothing runs on it, so say to the person that it is "
+                    "there: release_node with this job_id gives it back.")}
             if jobs.state(keeper) not in jobs.LIVE:
                 break
             time.sleep(_LOOK_EVERY_S)
         why = f"job {keeper}, which asked for one, did not get it to the scheduler"
     except Refused as exc:
         why = str(exc)
-    job.log(f"WARN No node is kept on {host.name}: {why}. This run asks for one of its own, which ends with the run.")
-    return None
+    note = f"No node is kept on {host.name}: {why}. This run asks for one of its own, which ends with the run."
+    job.log(f"WARN {note}")
+    return {"job_id": None, "note": note}
 
 
 def _instructions(host: RemoteHost) -> dict:

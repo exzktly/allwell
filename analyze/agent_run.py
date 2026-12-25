@@ -742,12 +742,12 @@ def run(instructions: dict, job: Job) -> dict:
     job.progress(stage="Checking the plan")
     worked = _checked(read_params(StartRun, instructions))
     before = _recorded(worked.output)
-    keeper = None
+    kept = None
     if worked.goes_to["keeps_a_node"]:
         from analyze.agent_node import keep_for_a_run
 
         job.progress(stage="Asking for a node to keep")
-        keeper = keep_for_a_run(worked.host, job)
+        kept = keep_for_a_run(worked.host, job)
     job.progress(stage="Running", done=0, total=len(worked.to_run), unit="wells")
     runner = PipelineRunner()
     spec = worked.spec
@@ -759,11 +759,8 @@ def run(instructions: dict, job: Job) -> dict:
         local_track_python=_tracking_python(worked))
     reasons, suspended = _follow(runner, job)
     result = _measured(worked, before)
-    if keeper:
-        result["node_kept"] = {"job_id": keeper, "note": (
-            f"The node on {worked.host.name} is kept, whatever became of this run, and the next run there goes to it without queuing. "
-            "It costs what the cluster charges also while nothing runs on it, so say to the person that it is there: release_node "
-            "with this job_id gives it back.")}
+    if kept:
+        result["node_kept"] = kept
     if suspended and result["shortfall"]:       # one that was at its end anyway is done, and has nothing to go on with
         raise Suspended("It was suspended, as asked: the images that were being measured are finished, and what was measured is "
                         "kept.", result,

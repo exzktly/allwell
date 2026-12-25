@@ -255,13 +255,18 @@ def test_from_czi_files_to_the_report_in_one_session(tmp_path, cluster):
         design = agent.do("nanowell_test_design", control_wells=len(given[painted.VEHICLE]), treatment_wells=[len(here)])
         assert design["treatments"][0]["possible"] is True
 
-        assert [j["job_id"] for j in agent.do("job_status")["jobs"]] == [run, conversion]
+        # The run has a job of its own ask for a node to keep, as soon as it begins.
+        listed = [j["job_id"] for j in agent.do("job_status")["jobs"]]
+        assert [job for job in listed if not job.startswith("node-")] == [run, conversion]
         converted = agent.follow(conversion, limit_s=120)
         assert converted["state"] == "done" and converted["result"]["wells"] == painted.WELLS, converted
         assert converted["result"]["shortfall"] is None
         images = _hashes((dest / "in").glob("*.zip"))
         assert len(images) == len(painted.WELLS)
         _it_was_measured_through_slurm(agent, cluster, run)
+        # This stand-in host has no sbatch, so no node can be kept: the run went on, and its answer says so.
+        kept = agent.do("job_status", job_id=run)["result"]["node_kept"]
+        assert kept["job_id"] is None and "did not get it to the scheduler" in kept["note"]
         counts = _the_counts_are_the_painted_ones(plate, dest / "out")
 
         opened = _open(agent, plate, agent.do("job_status", job_id=run)["result"]["folder_to_open"])

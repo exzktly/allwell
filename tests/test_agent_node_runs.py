@@ -26,6 +26,7 @@ from tests._remote_run_fixtures import _fresh_registry  # noqa: F401
 from tests._standin_remote import field_plate
 from tests.test_a_failed_run_is_rerun_on_the_same_granted_node import HOLD, _Remote, host  # noqa: F401
 from tests.test_agent_node import _until, _Watched
+from util.json_write import write_json_atomic
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -179,23 +180,31 @@ class _Kept(_Watched):
 
     def progress(self, **now):
         super().progress(**now)
-        (self.folder / "progress.json").write_text(json.dumps(self.seen))
+        write_json_atomic(self.folder / "progress.json", self.seen)
 
 
 def test_a_run_asks_for_a_node_first_and_leaves_it_there_when_it_fails(tmp_path, monkeypatch, remote, host, jobs_in_threads):  # noqa: F811
     monkeypatch.setattr(remote_hold, "HOLD_POLL_S", 0.05)
     cluster = remote.cluster
     (cluster.fake / "next_id").write_text(f"{HOLD}\n")
+    asks = N.keep_for_a_run
+
+    def asked_and_granted(*a):
+        # Granted between the request and the run's look: this host takes no upload, which a run whose node still queues begins with.
+        kept = asks(*a)
+        cluster.set_job(int(HOLD), "RUNNING", "None", "gpu-node-1")
+        remote_files(cluster, host)
+        return kept
+
+    monkeypatch.setattr(N, "keep_for_a_run", asked_and_granted)
     job, thread = _run(tmp_path, keep_node=None)
-    _until(lambda: len(cluster.sbatch_calls()) == 1)
-    cluster.set_job(int(HOLD), "RUNNING", "None", "gpu-node-1")
-    remote_files(cluster, host)
     thread.join(60)
     (launch,) = _launches(remote)
     assert f"--jobid={HOLD}" in launch and "--partition" not in launch
     assert any(line.startswith("ended: ") for line in job.lines), "what the stand-in measures is nothing, so the run failed"
     assert any("Job keeper0 keeps the node on gpu. It stays" in line for line in job.lines)
     assert jobs_in_threads[0][1].is_alive() and HOLD not in [line.split()[-1] for line in cluster.scancels()]
+    monkeypatch.setattr(N, "keep_for_a_run", asks)
     job, thread = _run(tmp_path, keep_node=None)
     thread.join(60)
     assert len(jobs_in_threads) == 1 == len(cluster.sbatch_calls()), "the next run goes to the same node"

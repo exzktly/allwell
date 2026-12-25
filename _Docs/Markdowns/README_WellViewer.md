@@ -14030,6 +14030,11 @@ A full plate can take many minutes to load. Claude is told to wait for it by its
 then to go on with what you asked. You need not remind it. If Claude asks before each call, choose *Always allow* for `open_dataset`. Once open,
 the dataset stays open until another one is opened or Claude is closed.
 
+### Naming your cell populations
+
+If you set **Size classes** on Home ▸ Cell Gating, Claude knows them by the names you gave them. Ask for *"the T cell fold change"* and it draws the
+Nanowells metric *T cells count fold change*. Any metric can be asked for by the name the Nanowells page shows.
+
 ### Seeing the pictures Claude draws
 
 Claude always sees the pictures All-Well draws for it, and in a current version of Claude Desktop they appear in the chat, under the call that

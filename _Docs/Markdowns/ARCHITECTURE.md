@@ -28511,6 +28511,8 @@ others asks for approval: a change of groups, rules, ratios or of the page's set
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
   never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
+- **The person's own names.** `agent.describe` lists the size classes under `size_classes` and, under `nanowells`, every metric with its key
+  and the page's label (`nanowell.metric_names`); `_agent_data.metric_named` takes either, and a refusal lists both.
 - **Loading a dataset (`server._Opening`).** `open_dataset` waits `OPEN_WAIT_S` (45 s) and then answers `loading`, while the load goes on in
   a task of its own; the same call again waits for that load. A full plate has taken four minutes. Calls are cut off at 60 s by some clients,
   and a model whose calls end so takes the server for hung, so every wait is under that. Requests about no dataset wait too, for the one worker is busy. A request about the open dataset waits for the load in the same way and is not sent before it is over, and so does the

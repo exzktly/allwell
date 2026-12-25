@@ -14,9 +14,12 @@ feature.
 
 from __future__ import annotations
 
+from review.data.dataset_dims import dataset_is_volume
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import subset_compute as ss
+from review.features.nanowell.distribution_compute import METRICS, metric_labels
 from review.features.nanowell.series_compute import BASELINES, baseline_at, baseline_text
+from review.features.nanowell.size_class_compute import ALL_COLUMNS as SIZE_METRICS
 
 #: The Subset choice that keeps every nanowell.
 ALL_NANOWELLS = ""
@@ -57,6 +60,14 @@ def scope_choices(ctx, timepoints=()) -> dict | None:
         baselines.append((st.baseline, f"{baseline_text(st.baseline)} (not in these wells)"))
     return {"subsets": subsets, "subset": current, "subset_is_default": st.subset == ss.DEFAULT,
             "baselines": baselines, "baseline": st.baseline}
+
+
+def metric_names(ctx) -> list[dict]:
+    """The metrics the page offers on this dataset: ``name``, the key a request takes, and ``label``, the page's name of it, with the
+    person's own names for their size classes. Those of size classes are left out while none are set, as they are empty then."""
+    sizes, volume = nwc.size_rule(ctx), dataset_is_volume(ctx)
+    return [{"name": key, "label": label, "needs_channel": METRICS[key][1]}
+            for key, label in metric_labels(sizes, volume).items() if sizes.active() or key not in SIZE_METRICS]
 
 
 def subset_label(ctx) -> str:

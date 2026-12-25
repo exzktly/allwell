@@ -863,3 +863,20 @@ def test_a_verdict_is_undecided_only_while_a_missing_value_could_change_it():
     nan = float("nan")
     got = ss.combined(pd.DataFrame({"a": [1, 1, 0, nan, 1], "b": [1, nan, nan, 0, 0]}, index=[3, 5, 7, 9, 11]))
     assert got.fillna(-1).to_dict() == {3: 1, 5: -1, 7: 0, 9: 0, 11: 0}
+
+
+def test_a_metric_is_taken_by_the_name_the_person_gave_the_population(ctx):
+    from review.domain.qc_params import QCParams
+    from review.domain.size_classes import SizeClassRule
+
+    kept = ctx.state.qc.params
+    ctx.state.qc.params = QCParams(size_classes=SizeClassRule.of(("DCs", 351, None), ("T cells", None, 350)))
+    try:
+        by_label, by_key = (draw(ctx, metric=m) for m in ("t cells COUNT fold change", "size_2_fc"))
+        assert by_label == by_key and by_label["metric"] == "size_2_fc" and by_label["metric_is"].startswith("T cells count fold change")
+        assert draw(ctx, metric="DCs count")["metric"] == "size_1"
+        assert draw(ctx, metric="Cell count")["metric"] == "n"
+        said = refused(draw, ctx, metric="T cell population")
+        assert "size_2_fc (T cells count fold change)" in said and "size_1 (DCs count)" in said
+    finally:
+        ctx.state.qc.params = kept

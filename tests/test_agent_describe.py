@@ -212,7 +212,10 @@ def test_nanowell_choices_are_the_saved_ones(ctx):
     from review.features.nanowell.subset_compute import Condition, Subset
 
     ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "nanowell": {"scheme_version": 1}}
-    assert describe(ctx)["nanowells"] == {
+    got = describe(ctx)["nanowells"]
+    assert {"name": "count_fc", "label": "Count fold change", "needs_channel": False} in got["metrics"]
+    assert not [m for m in got.pop("metrics") if m["name"].startswith("size_")], "no size classes are set, so those are empty"
+    assert got == {
         "saved_subsets": [], "baseline": "earliest",
         "active_subset": {"name": None, "conditions": "Ring (steps from the centre) ≤21 and Starting cells ≥6", "app_default": True}}
     st = ctx.state.feature_slice("nanowell")
@@ -220,11 +223,27 @@ def test_nanowell_choices_are_the_saved_ones(ctx):
     st.saved_subsets = {"Near": near, "Busy": busy}
     st.subset, st.baseline = busy, "tp:24h"
     rows = [{"name": "Near", "conditions": "Ring (steps from the centre) ≤21"}, {"name": "Busy", "conditions": "Starting cells ≥6"}]
-    assert describe(ctx)["nanowells"] == {"saved_subsets": rows, "active_subset": {**rows[1], "app_default": False}, "baseline": "tp:24h"}
+    assert {k: v for k, v in describe(ctx)["nanowells"].items() if k != "metrics"} == {"saved_subsets": rows, "active_subset": {**rows[1], "app_default": False}, "baseline": "tp:24h"}
     st.subset = Subset((Condition("ring", "le", 3),)).validated()
     assert describe(ctx)["nanowells"]["active_subset"] == {"name": None, "conditions": "Ring (steps from the centre) ≤3", "app_default": False}
     st.subset = Subset()
     assert describe(ctx)["nanowells"]["active_subset"] is None, "every nanowell, chosen"
+
+
+def test_the_persons_own_populations_are_named_with_the_metrics_of_each(ctx):
+    from dataclasses import replace
+
+    from review.domain.size_classes import SizeClassRule
+
+    assert describe(ctx)["size_classes"] == []
+    ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "nanowell": {"scheme_version": 1}}
+    ctx.state.qc.params = replace(ctx.state.qc.params, size_classes=SizeClassRule.of(("DCs", 351, None), ("T cells", 80, 250)))
+    got = describe(ctx)
+    assert got["size_classes"] == [{"name": "DCs", "size": "≥ 351 px"}, {"name": "T cells", "size": "80–250 px"}]
+    names = {m["name"]: m["label"] for m in got["nanowells"]["metrics"]}
+    assert names["size_2_fc"] == "T cells count fold change" and names["size_1"] == "DCs count" and "volume" not in names
+    ctx.state.qc.params = replace(ctx.state.qc.params, size_classes=SizeClassRule.of(("DCs", 351, None), ("", 80, 250)))
+    assert describe(ctx)["size_classes"] == [], "half a rule classifies nothing"
 
 
 def test_a_build_without_the_nanowells_page_does_not_say_there_are_no_subsets(ctx, monkeypatch):

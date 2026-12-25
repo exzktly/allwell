@@ -14,6 +14,7 @@ what is handed over (:attr:`Plate.params`). So there is no setting to put back a
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -214,7 +215,7 @@ def _put(page: ap.AskedPage, ctx, params, rescale: TimeRescale) -> list[str]:
     if getattr(params, "well", None):
         st.well = params.well
     if hasattr(params, "metric"):
-        _put_metric(page, params, rescale)
+        _put_metric(ctx, page, params, rescale)
     if hasattr(params, "axis"):
         st.axis = params.axis or ("wells" if params.timepoint_h is not None or st.metric in dc.PER_NANOWELL else st.axis)
         st.dist_style = params.style or st.dist_style
@@ -228,13 +229,30 @@ def _put(page: ap.AskedPage, ctx, params, rescale: TimeRescale) -> list[str]:
     return named
 
 
-def _put_metric(page: ap.AskedPage, params, rescale: TimeRescale) -> None:
+def metric_named(ctx, asked: str, volume) -> str:
+    """The page's metric *asked* is, by its key or by the name the page gives it, which holds the person's own names for their size
+    classes: "T cells count fold change". A name that is neither is refused with both of each."""
+    names = dc.metric_labels(nwc.size_rule(ctx), volume)
+    if asked in names:
+        return asked
+    found = [key for key, label in names.items() if _plain(label) == _plain(asked)]
+    if len(found) == 1:
+        return found[0]
+    raise Refused(f"Unknown nanowell metric {asked!r}. Available: "
+                  f"{', '.join(f'{key} ({label})' for key, label in names.items())}.", list(names))
+
+
+def _plain(name: str) -> str:
+    return " ".join(re.findall(r"\w+", name.casefold()))
+
+
+def _put_metric(ctx, page: ap.AskedPage, params, rescale: TimeRescale) -> None:
     st, data = page.st, page.st.data
     if params.metric is None:
         st.metric, _channel, page.metric_note = nwc.resolve_metric(
             st.view, st.metric, nwc.page_channel_name(page), data.channels, is_volume(data))
     else:
-        st.metric = params.metric
+        st.metric = metric_named(ctx, params.metric, is_volume(data))
     st.channel = measured_channel(page, params) or st.channel
     if params.timepoint_h is not None:
         st.timepoint = timepoint_named(data, params.timepoint_h, rescale)

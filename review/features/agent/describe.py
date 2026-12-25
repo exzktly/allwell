@@ -54,6 +54,7 @@ def describe(ctx, _params=None) -> dict:
         "variables": _variables(ctx, wells),
         "gates": _gates(ctx),
         "gates_not_used": _unused_gates(ctx),
+        "size_classes": _size_classes(ctx),
         "quality_filters": _quality_filters(ctx),
         "cutoffs": _cutoffs(ctx),
         "replicate_unit": "field" if ctx.state.plot.use_fov_replicates else "well",
@@ -226,6 +227,15 @@ def _quality_filters(ctx) -> list[str]:
     return out
 
 
+def _size_classes(ctx) -> list[dict]:
+    """The kinds of cell the person tells apart by size on Cell Gating, by their own names: a population they speak of may be one."""
+    qc = ctx.features.query("qc.get_params", ctx, default=None)
+    rule = getattr(qc, "size_classes", None)
+    if rule is None or not rule.active():
+        return []
+    return [{"name": c.label, "size": c.range_text(rule.unit_text)} for c in rule.classes]
+
+
 def _conditions(figure_text: str) -> str:
     """A subset's conditions without the word a figure puts before them."""
     return figure_text.removeprefix("Subset: ")
@@ -249,7 +259,8 @@ def _nanowells(ctx) -> dict | None:
     if active is not None:
         # Nobody may have chosen it: a dataset with nothing saved opens on All-Well's own.
         active = {**active, "app_default": choices["subset_is_default"]}
-    return {"saved_subsets": saved, "active_subset": active, "baseline": choices["baseline"]}
+    return {"saved_subsets": saved, "active_subset": active, "baseline": choices["baseline"],
+            "metrics": ctx.features.query("nanowell.metric_names", ctx, default=[])}
 
 
 def _notices(dataset) -> list[str]:

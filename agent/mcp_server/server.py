@@ -689,7 +689,9 @@ Hours = Annotated[float, Field(description="A timepoint in hours, as open_datase
 
 Metric = Annotated[str | None, Field(description='What is measured in each nanowell, left out the page\'s: "n" (cell count), "count_fc" (fold change of the '
                                           'cell count from the first timepoint), "growth_rate", "brightness" (needs '
-                                          "channel) and others. An unknown name is refused with the dataset's list.")]
+                                          "channel) and others: open_dataset lists all under nanowells, metrics. A population the "
+                                          'person names, such as T cells, is one of size_classes there, and its metrics carry its name: '
+                                          '"T cells count fold change". The name or the label is taken.')]
 NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
 At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Left out: the page's, which is "
                                                "the last, or the first for the view array.")]
@@ -1647,7 +1649,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """Open an analysed All-Well dataset so that the other tools can read it. Call this first.
 
         A dataset is one folder holding a plate's images and All-Well's measurements of them. The answer lists its wells,
-        channels, metrics, timepoints in hours, saved groups and sample variables, and the gates and cutoffs in force.
+        channels, metrics, timepoints in hours, saved groups and sample variables, the gates and cutoffs in force, and under size_classes the kinds of cell the person
+        named by size on Cell Gating. A population they speak of ("T cells") is most often one of those: look there first.
         Other tools accept only names from these lists, spelled as they are here. It also says which replicate unit the
         dataset uses and whether the plate was recorded as completely measured. Opening another dataset replaces this
         one. Loading a full plate takes many minutes, which is usual and no error. While the answer has "loading", call open_dataset

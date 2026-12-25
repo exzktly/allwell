@@ -2,8 +2,8 @@
 
 Everything asked for is made or nothing is. The change is worked out on what the dataset's ``pipeline_info.json`` holds,
 not on what the window shows, and only the groups, the group marked current and the ``variables`` block are written
-(``review/persistence/checked_update.py``): the well labels, notes and plate selections that share the groups' block, the
-gates and cutoffs, and every other block stay as they are in the file.
+(``review/persistence/checked_update.py``): the notes and plate selections that share the groups' block, the gates and cutoffs, and
+every other block stay as they are in the file, and so do the well labels unless ``set_labels`` names them.
 
 A group that gets another name keeps it in the settings saved beside the groups too, as when a person renames one: its
 place in the line order, the fold-change control, and the other settings that name it (``member_names.after_a_group_rename``).
@@ -24,7 +24,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from agent import open_windows
-from agent.protocol import Refused, SavedDefinitions, SaveGroups, jsonable
+from agent.protocol import Refused, SavedDefinitions, SaveGroups, jsonable, need
 from core.safe import swallowed
 from domain.selections_format import block_is_v2, make_selection, validate_repair
 from review.domain import sample_variables as sv
@@ -66,7 +66,7 @@ def save_groups(ctx, params: SaveGroups) -> dict:
         after = SavedDefinitions(
             before.dataset, edit.groups if edit.groups or before.groups is not None else None,
             _current(before, edit.groups),
-            sv.to_block(edit.variables))
+            sv.to_block(edit.variables), _labels(ctx, before, params.set_labels))
         if edit.variables == sv.from_block(before.variables):
             after = replace(after, variables=before.variables)
     open_windows.refuse_if_open(ctx.state.dataset.data_dir)
@@ -109,7 +109,7 @@ def _saved(ctx, read: dict) -> SavedDefinitions:
     block = {} if read[GROUPS_BLOCK] is ABSENT else read[GROUPS_BLOCK]
     return copy.deepcopy(SavedDefinitions(
         str(ctx.state.dataset.data_dir), block.get("selections"), block.get("current_id"),
-        None if read[VARIABLES_BLOCK] is ABSENT else read[VARIABLES_BLOCK]))
+        None if read[VARIABLES_BLOCK] is ABSENT else read[VARIABLES_BLOCK], block.get("well_labels") or {}))
 
 
 def _groups_block(was, after: SavedDefinitions):
@@ -123,7 +123,24 @@ def _groups_block(was, after: SavedDefinitions):
         block["selections"] = after.groups
         if after.current_group_id is not None or "current_id" in block:
             block["current_id"] = after.current_group_id
+    if after.well_labels is not None and (after.well_labels or block.get("well_labels")):
+        block["well_labels"] = after.well_labels
     return ABSENT if after.groups is None and not any(block.get(key) for key in _SHARED) else block
+
+
+def _labels(ctx, before: SavedDefinitions, asked: dict) -> dict:
+    """The well labels with those *asked* for, spelled as the Well Labels page saves them."""
+    labels = dict(before.well_labels or {})
+    for well, label in asked.items():
+        need(well, sorted({*(ctx.state.dataset.well_paths or {}), *labels}), "well in set_labels")
+        text = " ".join(str(label or "").split())
+        if text:
+            labels[well] = text
+        elif well not in labels:
+            raise Refused(f"{well} has no label to take away.")
+        else:
+            del labels[well]
+    return labels
 
 
 def _current(before: SavedDefinitions, groups: list[dict]) -> str | None:
@@ -163,6 +180,7 @@ def _reload(ctx, renames: dict[str, str]) -> None:
     group_rename.follow(ctx, renames)
     sel = ctx.state.selection
     sel.selections, sel.current_selection_id, sel.plot_groups = [], None, []
+    ctx.state.dataset.well_labels.clear()
     groups_io.load_from_pipeline_info(ctx)
     # The variables first: the saved order names their values.
     variables_io.load_from_data_dir(ctx)
@@ -193,7 +211,7 @@ def _restored(before: SavedDefinitions, params: SaveGroups) -> SavedDefinitions:
 def _edited(ctx, params: SaveGroups, before: SavedDefinitions) -> _Edit:
     if params == SaveGroups():
         raise Refused("Nothing was asked for: name groups to add, replace, remove or rename, variables to set or "
-                      "remove, or pass a plate map's proposal or an earlier answer's before.")
+                      "remove, wells to label, or pass a plate map's proposal or an earlier answer's before.")
     in_dataset = set(ctx.state.dataset.well_paths or {})
     edit = _Edit(validate_repair(before.groups or []), sv.from_block(before.variables), [], [], [], [])
     _check_edits(params, [g["name"] for g in edit.groups], in_dataset)
@@ -322,6 +340,9 @@ def _changes(before: SavedDefinitions, after: SavedDefinitions) -> dict:
                                     for i in both if set(was[i]["wells"]) != set(now[i]["wells"])],
         "variables_added": [new[i].name for i in new if i not in old],
         "variables_removed": [old[i].name for i in old if i not in new],
+        "labels_changed": [{"well": w, "from": (before.well_labels or {}).get(w), "to": after.well_labels.get(w)}
+                           for w in sorted({*(before.well_labels or {}), *(after.well_labels or {})})
+                           if (before.well_labels or {}).get(w) != after.well_labels.get(w)] if after.well_labels is not None else [],
         "variables_changed": _set_variables.changed(sv.from_block(before.variables), sv.from_block(after.variables)),
     }
 

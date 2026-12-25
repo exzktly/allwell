@@ -565,6 +565,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "image_grid": "agent.image_grid",
     "image_movie": "agent.image_movie",
     "cell_images": "agent.cell_images",
+    "read_cells": "agent.read_cells",
     "cell_lists": "agent.cell_lists",
     "save_cell_list": "agent.save_cell_list",
     "try_segmentation": "agent.try_segmentation",

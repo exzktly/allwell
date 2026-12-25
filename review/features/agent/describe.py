@@ -50,6 +50,7 @@ def describe(ctx, _params=None) -> dict:
         "time_correction": stated(get_timepoints_with_rows(ctx), rescale_for(ctx.state.plot)),
         "fields_per_well": {w: sorted(dataset.summaries[w].fovs, key=fov_sort_key) for w in wells},
         "groups": _groups(ctx, wells),
+        "well_labels": dict(sorted((dataset.well_labels or {}).items())),
         "variables": _variables(ctx, wells),
         "gates": _gates(ctx),
         "gates_not_used": _unused_gates(ctx),

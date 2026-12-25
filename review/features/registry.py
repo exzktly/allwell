@@ -1512,6 +1512,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.save_image": lambda: _import_attr("review.features.agent.edit_image", "save_image"),
             "agent.image_grid": lambda: _import_attr("review.features.agent.image_grid", "image_grid"),
             "agent.image_movie": lambda: _import_attr("review.features.agent.image_movie", "image_movie"),
+            "agent.read_cells": lambda: _import_attr("review.features.agent.read_cells", "read_cells"),
             "agent.cell_images": lambda: _import_attr("review.features.agent.cell_images", "cell_images"),
             "agent.cell_lists": lambda: _import_attr("review.features.agent.cell_lists", "cell_lists"),
             "agent.save_cell_list": lambda: _import_attr("review.features.agent.cell_lists", "save_cell_list"),

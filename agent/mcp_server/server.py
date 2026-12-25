@@ -298,6 +298,7 @@ class SavedDefinitions(BaseModel):
     groups: list[dict[str, Any]] | None
     current_group_id: str | None
     variables: dict[str, Any] | None
+    well_labels: dict[str, str] | None = None
 
 
 class SavedAnchor(BaseModel):
@@ -2086,6 +2087,29 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
                              outlines=outlines, tile_shows=tile_shows, max_px=max_px)
 
     @tool
+    async def read_cells(
+        wells: Annotated[list[str], Field(description="Only these wells. Empty: all.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="Only these timepoints, in hours. Empty: all.")] = [],
+        fovs: Annotated[list[str], Field(description="Only these fields. Empty: all.")] = [],
+        where: Annotated[list[CellRange], Field(description="Only cells whose values lie in all these ranges.")] = [],
+        columns: Annotated[list[str], Field(description="Columns to give, by the table's name or the app's. Empty: area and the mean of each "
+                                                        "channel, with the names of all columns there are.")] = [],
+        sort_by: Annotated[str | None, Field(description="Order by this column. Left out: by well, as in the table.")] = None,
+        highest_first: bool = True,
+        counted_only: Annotated[bool, Field(description="Only cells that the gates and filters keep in the results.")] = False,
+        count: Annotated[int, Field(description="Rows to list, 1 to 200.")] = 50,
+        skip: Annotated[int, Field(description="Rows to pass over first.")] = 0,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Read the measurement table itself, a row a cell, with any column in it, as the Review CSV page does.
+
+        For questions no other tool answers: how many cells fit a condition, which ones, what an unusual column holds.
+        "summary_of_all_matched" is of every row that matched, listed or not, with cells of different wells pooled: never compare
+        groups with it, use compare_groups. "counted" says whether a cell is in the results. cell_images shows cells by these addresses.
+        """
+        return said(await ask("read_cells", wells=wells, timepoints_h=timepoints_h, fovs=fovs, where=[w.model_dump() for w in where],
+                              columns=columns, sort_by=sort_by, highest_first=highest_first, counted_only=counted_only, count=count, skip=skip))
+
+    @tool
     async def cell_lists(
         name: Annotated[str | None, Field(description="A list, to get its cells. Left out: what lists there are.")] = None,
         count: Annotated[int, Field(description="How many of its cells to give, from 1 to 1000.")] = 200,
@@ -3499,6 +3523,9 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
             description="Make a replicate group of the wells that have the same values of all these variables, saved or set in this "
                         "request. Name every variable that tells two conditions apart: one left out pools them. Saved groups "
                         "that hold the same wells have to be named in remove.")] = [],
+        set_labels: Annotated[dict[str, str], Field(
+            description='What figures call single wells, for example {"B02": "WT, 24 h"}. Only for names the person wants: a well '
+                        "that has none is named by its variables. An empty text takes a label away.")] = {},
         plate_map: Annotated[PlateMapProposal | None, Field(
             description="The \"proposal\" of read_plate_map's answer, unchanged: its sample variables and groups are "
                         "added.")] = None,
@@ -3506,7 +3533,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
             description="The \"before\" of an earlier answer, unchanged: puts the groups and variables back as they were. "
                         "With nothing else.")] = None,
     ) -> Annotated[CallToolResult, Answer]:
-        """Change the groups and sample variables saved with the open dataset. All of a request is saved, or none of it.
+        """Change the groups, sample variables and well labels saved with the open dataset. All of a request is saved, or none of it.
 
         This writes to the dataset, and the person sees the result in All-Well. Do it when they asked for groups; before
         replacing, renaming or removing groups they made, tell them which. "changes" states what is different now, and
@@ -3519,6 +3546,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         return said(await ask("save_groups", add=[g.model_dump() for g in add], replace=[g.model_dump() for g in replace],
                               remove=remove, rename=[r.model_dump() for r in rename], remove_variables=remove_variables,
                               set_variables=[v.model_dump() for v in set_variables], groups_from_variables=groups_from_variables,
+                              set_labels=set_labels,
                               plate_map=plate_map.model_dump() if plate_map else None,
                               restore=restore.model_dump() if restore else None))
 

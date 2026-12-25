@@ -831,6 +831,22 @@ class CellRange:
 
 
 @dataclass(frozen=True)
+class ReadCells:
+    """Rows of the measurement tables, as the *Review CSV* page lists them. Empty lists: all. ``columns`` empty: the usual few."""
+
+    wells: list[str] = field(default_factory=list)
+    timepoints_h: list[float] = field(default_factory=list)
+    fovs: list[str] = field(default_factory=list)
+    where: list[CellRange] = field(default_factory=list)
+    columns: list[str] = field(default_factory=list)
+    sort_by: str | None = None
+    highest_first: bool = True
+    counted_only: bool = False
+    count: int = 50
+    skip: int = 0
+
+
+@dataclass(frozen=True)
 class CellImages:
     """Single cells cut out of their images, in one picture, with their values.
 
@@ -1475,6 +1491,8 @@ class SavedDefinitions:
     groups: list[dict] | None
     current_group_id: str | None
     variables: dict | None
+    #: ``None`` is a ``before`` from a version that did not say them: they are left as they are.
+    well_labels: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -1511,6 +1529,8 @@ class SaveGroups:
     remove_variables: list[str] = field(default_factory=list)
     set_variables: list[SetVariable] = field(default_factory=list)
     groups_from_variables: list[str] = field(default_factory=list)
+    #: ``{well: what figures call it}``. An empty text takes the label away.
+    set_labels: dict = field(default_factory=dict)
     plate_map: PlateMapProposal | None = None
     restore: SavedDefinitions | None = None
 
@@ -1698,6 +1718,7 @@ METHODS: dict[str, type] = {
     "image_grid": ImageGrid,
     "image_movie": ImageMovie,
     "cell_images": CellImages,
+    "read_cells": ReadCells,
     "cell_lists": ReadCellLists,
     "save_cell_list": SaveCellList,
     "try_segmentation": TrySegmentation,
@@ -1771,7 +1792,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"plate_briefing", "explain_value", "list_files", "edit_image", "save_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"read_cells", "plate_briefing", "explain_value", "list_files", "edit_image", "save_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

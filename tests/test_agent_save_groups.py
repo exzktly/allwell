@@ -118,7 +118,7 @@ def test_a_plate_map_is_added_beside_what_the_person_saved(plate):
 
     assert answer["wells_only_in_map"] == ["D09", "E01"] and answer["groups_left_out_as_empty"] == ["far"]
     assert answer["changes"] == {"groups_added": ["X", "10"], "groups_removed": [], "groups_renamed": [],
-                                 "groups_with_other_wells": [], "variables_added": ["Drug", "Hours"], "variables_removed": [], "variables_changed": []}
+                                 "groups_with_other_wells": [], "labels_changed": [], "variables_added": ["Drug", "Hours"], "variables_removed": [], "variables_changed": []}
     assert answer["still_named_elsewhere"] == [] and answer["after"]["groups"] == info["sample_definitions"]["selections"]
 
     # Nothing else moved: not another block, not another key of this one, not another file.
@@ -642,3 +642,40 @@ def test_groups_from_every_variable_are_the_pages(plate):
     assert _names(plate) == [(s.name, s.wells) for s in sets] and len(sets) == 3 and got["wells_without_a_value"] == left_out == ["C01", "C02"]
     assert [g.get("name_is_verbatim", False) for g in _info(plate)["sample_definitions"]["selections"]] == [
         s.name_is_verbatim for s in sets]
+
+
+# ── well labels ──────────────────────────────────────────────────────────────
+def test_labels_are_set_and_taken_away_and_put_back_with_nothing_else_moved(plate):
+    was = _info(plate)
+    answer = _ask(_ctx(plate), set_labels={"B01": "  WT,  24 h ", "A01": ""})
+    now = _info(plate)
+    assert now["sample_definitions"]["well_labels"] == {"H12": "edge", "B01": "WT, 24 h"}
+    assert {**now["sample_definitions"], "well_labels": 0} == {**was["sample_definitions"], "well_labels": 0} and now["variables"] == was["variables"]
+    assert answer["changes"]["labels_changed"] == [{"well": "A01", "from": "blank", "to": None}, {"well": "B01", "from": None, "to": "WT, 24 h"}]
+    _ask(_ctx(plate), restore=answer["before"])
+    assert _info(plate) == was
+
+
+def test_a_label_is_what_the_app_then_calls_the_well(plate):
+    from review.domain.selections_model import well_display_label
+
+    ctx = _ctx(plate)
+    _ask(ctx, set_labels={"B01": "WT"})
+    assert well_display_label(ctx, "B01") == "WT" and ctx.state.dataset.well_labels["A01"] == "blank"
+    _ask(ctx, set_labels={"B01": "", "H12": ""})
+    assert ctx.state.dataset.well_labels == {"A01": "blank"}, "one taken away is gone from the open dataset too"
+
+
+def test_a_before_from_a_version_without_labels_leaves_them(plate):
+    before = _ask(_ctx(plate), remove=["Ctrl"])["before"]
+    del before["well_labels"]
+    _ask(_ctx(plate), restore=before)
+    assert _info(plate)["sample_definitions"]["well_labels"] == SAVED["sample_definitions"]["well_labels"]
+
+
+@pytest.mark.parametrize("asked, says", [({"Z9": "x"}, "Unknown well in set_labels 'Z9'"), ({"B01": ""}, "B01 has no label to take away")])
+def test_a_label_for_no_well_or_none_to_take_is_refused(plate, asked, says):
+    before = _files(plate)
+    with pytest.raises(Refused, match=says):
+        _ask(_ctx(plate), set_labels=asked)
+    assert _files(plate) == before

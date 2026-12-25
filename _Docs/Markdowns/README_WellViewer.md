@@ -14024,6 +14024,16 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### Well labels and the rows of the table
+
+*"Call B02 'WT, 24 h' on the figures"* sets the well's label, as the **Well Labels** layer of the Sample Map does. An empty label takes it
+away, and the change can be undone like any change of the groups. A well without one is named by its variables.
+
+*"How many cells of B02 have a GFP above 900 and an area under 200?"* or *"List the ten largest cells of C03"* reads the measurement table
+itself, as **Review CSV** shows it: any column, with ranges and an order, up to 200 rows at a time and a summary of every row that matched.
+Cells that your gates and filters leave out are shown too and marked. The summary pools the cells of different wells, so Claude uses the
+Statistics page's tests, and not this, to compare groups.
+
 ### A plate briefing, an odd value, and your lab's habits
 
 Each time a dataset has loaded, Claude reminds you that you can ask for these three.

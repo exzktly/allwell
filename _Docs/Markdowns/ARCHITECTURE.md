@@ -5498,6 +5498,10 @@ variable the plots are grouped by is left alone, because there the setting means
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
+**Rows and labels.** `agent.read_cells` reads the wells' tables through `get_rows`, as the Review CSV page does, and marks each row with
+`df_included_mask`; its summary pools cells and says so. `agent.save_groups` also sets well labels (`set_labels`), which live in the groups'
+block; a `before` without `well_labels` leaves them as they are.
+
 **A briefing, a value explained, and notes.** `agent.plate_briefing` measures nothing new: it collects `agent.describe`,
 `agent.qc_triage` and `agent.nanowell_problems`, and adds what `_replicates.py` (plain arithmetic, no app) makes of the values
 `collect_group_replicates` gives the Statistics page. `agent/briefings.py` keeps the answer under a fingerprint of every results file and

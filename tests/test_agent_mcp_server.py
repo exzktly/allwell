@@ -245,6 +245,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
             "sort_by": "area", "highest_first": False, "counted_only": True, "cells": [CELL], "saved_list": "mine",
             "follow": {**CELL, "cell": 8}, "values": ["shape"], "count": 7, "skip": 3, "outlines": False,
             "tile_shows": "planes", "max_px": 555},
+        "read_cells": {"wells": ["B02"], "timepoints_h": [48.0], "fovs": ["2"], "where": [{"property": "rfp", "low": 1.5, "high": None}],
+                       "columns": ["area_px"], "sort_by": "area_px", "highest_first": False, "counted_only": True, "count": 7, "skip": 3},
         "cell_lists": {"name": "mine", "count": 9, "skip": 4},
         "save_cell_list": {
             "name": "mine", "add": [CELL], "remove": [{**CELL, "cell": 8}], "note": "bright",
@@ -360,12 +362,12 @@ def test_every_argument_reaches_the_worker(tmp_path):
             "rename": [{"name": "a", "new_name": "b"}], "remove_variables": ["Dose"],
             "set_variables": [{"name": "Line", "kind": "text", "unit": "x", "values": [{"label": "HeLa", "wells": ["A01"]},
                                                                                     {"label": None, "wells": ["A02"]}]}],
-            "groups_from_variables": ["Line"],
+            "groups_from_variables": ["Line"], "set_labels": {"A01": "WT"},
             "plate_map": {"variables": [{"name": "Dose", "kind": "number", "unit": "nM", "values": [
                 {"label": "10", "number": 10.0, "wells": ["A01"]}, {"label": "DMSO", "number": None, "wells": ["A02"]}]}],
                 "groups": GROUPS},
             "restore": {"dataset": "/d", "groups": [{"id": "ab", "a key of a later version": [1.0]}],
-                        "current_group_id": "ab", "variables": None}},
+                        "current_group_id": "ab", "variables": None, "well_labels": {"A01": "x"}}},
         "save_cell_rules": {
             "cells": CELLS, "add_gates": [{"name": "Both", "x": "gfp", "y": "rfp", "x_min": 1.0, "x_max": 2.0, "y_min": 3.0,
                                            "y_max": 4.0, "x_property": "Max Intensity", "y_property": "Median Intensity"}],

@@ -13756,11 +13756,16 @@ python scripts/connect_claude.py --allow C:\Users\me\plates
 ```
 
 It makes a small Python environment for the connecting program, starts All-Well once to try it, and then adds All-Well to
-Claude Desktop's settings. Everything else in those settings stays, and the file as it was is kept beside it. Then quit
-Claude Desktop completely, from its icon in the system tray or menu bar, and open it again.
+Claude Desktop's settings. Everything else in those settings stays, and the file as it was is kept beside it. If Claude
+Desktop is open, the command asks you to quit it first, from its icon in the system tray or menu bar: an open Claude writes over
+the change. Then open Claude Desktop and ask *"Which All-Well tools do you have?"*
 
-On Windows, do not add All-Well by hand through *Settings*, *Developer*, *Edit Config*: that button has been reported to open a
-file that Claude Desktop does not read. The command writes to every place it may read.
+If it has none, look in Claude Desktop under *Settings*, *Desktop app*, *Extensions*, *Manage*, *Local MCP servers* (older versions: *Settings*,
+*Developer*). When `all-well` is not listed there, quit Claude Desktop, run the command again and open it again.
+
+To add it by hand instead, run the command with `--dry-run` at its end: it prints the block to add and changes nothing. Put its
+`"mcpServers"` part right after the first `{` of the file which the edit button beside *Local MCP servers* opens, with a comma after it
+when more follows, save, quit Claude Desktop completely and open it again.
 
 - **The folder after `--allow`** is your own, usually the one that holds your datasets; `plates` is only an example. Claude
   can read everything in it and in the folders inside it. What a task reads and what it makes must both lie there: to go

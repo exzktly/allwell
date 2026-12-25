@@ -481,7 +481,7 @@ def test_the_run_receipt_reads_the_qc_keys_the_pipeline_writes():
     belongs to the CLI flags they come from. Three rows of the receipt showed
     "—" and the literal "None, None" for every run ever made."""
     src = (REPO_ROOT / "review" / "features" / "home" / "pipeline_info"
-           / "tab_view.py").read_text()
+           / "pipeline_info_compute.py").read_text()
     for key in ("qc_remove_debris", "qc_min_area", "qc_max_area", "qc_min_solidity"):
         assert f'qc.get("{key}")' not in src, (
             f"the receipt reads {key}, which the sidecar never writes")

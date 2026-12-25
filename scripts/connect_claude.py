@@ -17,6 +17,7 @@ button has been reported to open another file, which it does not read. So every 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -190,17 +191,45 @@ def try_it(python: Path, entry: dict) -> int:
 # ── Claude Desktop's settings file ──────────────────────────────────────────
 
 def settings_files() -> list[Path]:
-    """Every file Claude Desktop may read its servers from on this computer."""
+    """Every file Claude Desktop may read its servers from on this computer.
+
+    On Windows that depends on how it was installed: a packaged one is shown a copy of ``AppData`` of its own. So besides the
+    places known, every file of that name that a Claude already keeps is one: writing to one too many does no harm.
+    """
     if sys.platform == "darwin":
         folders = [Path.home() / "Library/Application Support/Claude"]
     elif os.name == "nt":
         roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
         local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
-        packaged = [package / "LocalCache/Roaming/Claude" for package in sorted((local / "Packages").glob("Claude_*"))]
+        packaged = [package / "LocalCache/Roaming/Claude" for package in sorted((local / "Packages").glob("*Claude*"))]
         folders = [*packaged, *(p for p in [roaming / "Claude"] if p.is_dir() or not packaged)]
+        roots = [roaming, local, *(place.parents[1] / side for place in packaged for side in ("Roaming", "Local"))]
+        folders += [kept.parent for root in roots for kept in sorted(root.glob(f"Claude*/{FILE}")) if kept.parent not in folders]
     else:
         folders = [Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "Claude"]
     return [folder / FILE for folder in folders]
+
+
+def desktop_is_open() -> bool:
+    """Whether a Claude is running. It may be Claude Code, whose program has the same name on Windows."""
+    asked = ["tasklist", "/FI", "IMAGENAME eq claude.exe", "/NH"] if os.name == "nt" else ["pgrep", "-x", "Claude"]
+    try:
+        done = run_bounded(asked, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "claude.exe" in done.stdout.lower() if os.name == "nt" else done.returncode == 0
+
+
+def wait_until_closed(tell=print, ask=input) -> None:
+    """Have the person quit Claude Desktop first: while it runs it writes its settings from memory, and an entry added is lost."""
+    if not desktop_is_open():
+        return
+    where = "near the clock (it may be behind the ^ arrow)" if os.name == "nt" else "in the menu bar"
+    tell(f"Claude Desktop seems to be open, and would write over the change. Quit it from its icon {where}: closing its window is "
+         "not enough. If only Claude Code is open, go on.")
+    if sys.stdin is not None and sys.stdin.isatty():
+        with contextlib.suppress(EOFError):
+            ask("Then press Enter here: ")
 
 
 def read_settings(path: Path) -> dict:
@@ -294,13 +323,19 @@ def connect(args: argparse.Namespace, tell=print) -> None:
     entry = entry_for(python, os.path.abspath(args.app_python), allowed)        # where it is shows only once it is made
     tell("Starting All-Well once to try it. This can take a minute")
     tell(f"It works: {try_it(python, entry)} tools are offered")
+    if files:
+        wait_until_closed(tell)
     for path in files:
         write_settings(path, entry, tell)
+    for path in files:
+        if read_settings(path).get("mcpServers", {}).get(NAME) != entry:
+            raise CannotConnect(f"Something wrote over {path} at once. Quit Claude Desktop completely and run this again.")
     if args.claude_code:
         write_claude_code(entry, tell)
     tell("Claude can read everything in: " + ", ".join(map(str, allowed)))
     tell("Start a new Claude Code session to use it." if args.claude_code else
-        "Now quit Claude Desktop completely, from its icon in the menu bar or system tray, and open it again.")
+         "Now open Claude Desktop, and ask it: Which All-Well tools do you have? If it has none, quit it completely, run this "
+         "again, and look under Settings, Desktop app, Extensions, Manage, whether all-well is listed.")
 
 
 def main(argv: list[str] | None = None) -> int:

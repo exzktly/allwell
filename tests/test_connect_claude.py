@@ -28,6 +28,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "settings_files", lambda: [config])
     monkeypatch.setattr(C, "make_environment", lambda env, tell, **_how: C.python_in(env))
     monkeypatch.setattr(C, "try_it", lambda python, entry: 30)
+    monkeypatch.setattr(C, "desktop_is_open", lambda: False)
     (tmp_path / "plates").mkdir()
     return config
 
@@ -118,6 +119,47 @@ def test_on_windows_every_file_claude_may_read_is_found(tmp_path, monkeypatch, p
     monkeypatch.setattr(C, "os", Windows)
     monkeypatch.setattr(C.sys, "platform", "win32")
     assert C.settings_files() == [places[name] / C.FILE for name in found]
+
+
+def test_on_windows_a_settings_file_claude_keeps_elsewhere_is_found_too(tmp_path, monkeypatch):
+    local, roaming = tmp_path / "Local", tmp_path / "Roaming"
+    package = local / "Packages/AnthropicPBC.Claude_x1/LocalCache"
+    kept = [local / "Claude", package / "Local/Claude", package / "Roaming/Claude-2"]
+    for folder in [*kept, local / "Other"]:
+        folder.mkdir(parents=True)
+        (folder / C.FILE).write_text("{}")
+    monkeypatch.setattr(C, "os", type("W", (), {"name": "nt", "environ": {"APPDATA": str(roaming), "LOCALAPPDATA": str(local)}}))
+    monkeypatch.setattr(C.sys, "platform", "win32")
+    found = [path.parent for path in C.settings_files()]
+    assert set(found) == {package / "Roaming/Claude", *kept} and len(found) == len(set(found))
+
+
+@pytest.mark.parametrize("at_a_terminal", [True, False])
+def test_an_open_claude_is_quit_before_its_settings_are_written(desk, tmp_path, monkeypatch, at_a_terminal, capsys):
+    _write(desk, "{}")
+    asked = []
+    monkeypatch.setattr(C, "desktop_is_open", lambda: True)
+    monkeypatch.setattr(C.sys, "stdin", type("In", (), {"isatty": lambda _self: at_a_terminal})())
+    monkeypatch.setattr("builtins.input", lambda text: asked.append((text, desk.read_text())) or "")
+    monkeypatch.setattr(C.wait_until_closed, "__defaults__", (print, lambda text: input(text)))
+    assert _connect(tmp_path) == 0
+    assert asked == ([("Then press Enter here: ", "{}")] if at_a_terminal else [])
+    assert "Quit it from its icon" in capsys.readouterr().out and "all-well" in desk.read_text()
+
+
+@pytest.mark.parametrize("name, said, code, is_open", [
+    ("nt", "claude.exe   1234 Console   1   90,000 K", 0, True), ("nt", "INFO: No tasks are running", 0, False),
+    ("posix", "812", 0, True), ("posix", "", 1, False)])
+def test_whether_claude_is_open_is_read_from_the_computer(monkeypatch, name, said, code, is_open):
+    monkeypatch.setattr(C, "os", type("O", (), {"name": name}))
+    monkeypatch.setattr(C, "run_bounded", lambda *a, **k: C.subprocess.CompletedProcess(a, code, said, ""))
+    assert C.desktop_is_open() is is_open
+
+
+def test_an_entry_that_is_lost_at_once_is_said(desk, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(C, "write_settings", lambda path, entry, tell: None)
+    assert _connect(tmp_path) == 1
+    assert "wrote over" in capsys.readouterr().err
 
 
 def test_an_old_python_is_passed_over_for_a_new_one(tmp_path, monkeypatch):

@@ -12,6 +12,13 @@ from mcp.server.apps import Apps
 URI = "ui://allwell/picture-1.html"
 META = {"ui": {"resourceUri": URI}}
 
+
+def meta_of(tool) -> dict | None:
+    """What names the page on *tool*, for one whose answer has a picture."""
+    draws = "PictureAnswer" in str(tool.__annotations__["return"]) or tool.__name__ == "try_segmentation"
+    return META if draws else None
+
+
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;background:transparent;font:13px system-ui,sans-serif}img{display:block;max-width:100%;height:auto;margin:0 0 8px}</style>
 </head><body><div id="shown"></div><script>

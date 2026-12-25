@@ -1605,9 +1605,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     tools: dict[str, Tool] = {}
 
     def tool(fn: Callable, annotations: ToolAnnotations = READ_ONLY) -> Callable:
-        # What a picture is drawn in, in a client that shows a page in the chat.
-        draws = "PictureAnswer" in str(fn.__annotations__["return"]) or fn.__name__ == "try_segmentation"
-        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations, meta=picture_view.META if draws else None)
+        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations, meta=picture_view.meta_of(fn))
 
         # The SDK drops an argument it does not know, and the call then succeeds with the default: a plausible picture
         # of something that was not asked for.

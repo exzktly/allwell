@@ -152,7 +152,7 @@ def _of_one_well(columns: _Columns, well: str, table: pd.DataFrame, needed: list
     return made
 
 
-def _plain(value):
+def _plain(value) -> str | float | int | bool | None:
     """*value* as JSON has it: a number that is missing is ``None``, and a whole one is written without a point."""
     if value is None or value is pd.NA or (isinstance(value, (float, np.floating)) and not np.isfinite(value)):
         return None

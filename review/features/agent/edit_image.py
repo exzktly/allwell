@@ -25,7 +25,7 @@ from ._new_file import destination, write_whole
 
 MOST_PANELS, MOST_MARKS = 6, 200
 #: The longest side of a saved panel. A larger region is saved smaller, and the answer's scale says so.
-MOST_SAVED_PX = 6000
+LONGEST_SAVED = 6000
 _GAP = 10
 
 
@@ -104,10 +104,10 @@ def _save(dest: Path, panels: list, columns: int, values_only: bool) -> dict:
     from PIL import Image
 
     longest = max(max(p.crop.shape[:2]) for p in panels)
-    picture = _side_by_side([p.drawn(min(MOST_SAVED_PX, max(longest, 800)), stated=False) for p in panels], columns)
+    picture = _side_by_side([p.drawn(min(LONGEST_SAVED, max(longest, 800)), stated=False) for p in panels], columns)
     write_whole(dest, lambda part: Image.fromarray(picture).save(part, "PNG"))
     return {"path": str(dest), "size_px": [picture.shape[1], picture.shape[0]], "is": "The picture, at the images' own resolution or finer."
-            if longest <= MOST_SAVED_PX else f"The picture, each panel made smaller to {MOST_SAVED_PX} pixels."}
+            if longest <= LONGEST_SAVED else f"The picture, each panel made smaller to {LONGEST_SAVED} pixels."}
 
 
 # ── reading ──────────────────────────────────────────────────────────────────

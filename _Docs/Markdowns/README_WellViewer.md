@@ -14031,7 +14031,8 @@ name. All-Well does two things about it. Where your version of Claude can show a
 itself. And on *"show me the pictures"* Claude opens them in your web browser, on one page with a line above each. Clicking the tool's name in
 the chat unfolds its answer as well.
 
-The last 300 pictures are kept as files in `agent/pictures` in All-Well's own folder, never in your dataset, and older ones are removed. To
+The last 300 pictures are kept as files, never in your dataset: in `.allwell\agent\pictures` in your home folder on Windows, and in
+`~/.allwell/agent/pictures` on macOS and Linux, and older ones are removed. To
 keep one, ask Claude to save it somewhere of your choice.
 
 ### Well labels and the rows of the table

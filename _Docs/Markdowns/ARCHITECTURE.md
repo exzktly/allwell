@@ -5499,7 +5499,7 @@ lists the settings changed, and a restore, being a rename back, reverses them. `
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
 **Pictures for the person.** A picture in a tool's answer is for the model; what the client shows the person of it differs. So the worker
-keeps every picture it sends as a file (`agent/pictures.py`, the newest 300 in the agent's own folder) and names the files in `picture_files`,
+keeps every picture it sends as a file (`agent/pictures.py`, the newest 300, outside `AppData` on Windows, whose contents a packaged Claude Desktop sees privately) and names the files in `picture_files`,
 and `show_pictures` opens a page with them in the person's browser; it opens nothing outside that folder. Beside that, the tools that draw
 name a `ui://` page (`agent/mcp_server/picture_view.py`), which a client with MCP Apps shows in the chat and posts the answer to. A client
 without it ignores the name.

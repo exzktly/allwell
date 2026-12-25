@@ -2,13 +2,14 @@
 
 A picture in a tool's answer is for the model. What a client shows the person of it differs, and Claude Desktop folds it away
 under the tool call, so a model describes a picture that the person does not see. The files are copies in the agent's own folder,
-never in a dataset, and the oldest go when there are more than :data:`MOST_KEPT`. Only files in that folder can be opened.
+never in a dataset, or in the person's home on Windows (:func:`folder`), and the oldest go when there are more than :data:`MOST_KEPT`. Only files in that folder can be opened.
 """
 
 from __future__ import annotations
 
 import base64
 import html
+import os
 import subprocess
 import sys
 import time
@@ -32,7 +33,14 @@ img{{max-width:100%;height:auto;border:1px solid #ccc}}figcaption{{margin:0 0 8p
 
 
 def folder() -> Path:
-    return gui_state_dir() / "pictures"
+    """Where the files are: a place the person's other programs see too.
+
+    Windows gives a program installed as a package, which Claude Desktop can be, its own private copy of ``AppData``, and what
+    the package starts, this process included, writes there. A browser is outside and finds nothing at such a path. So a state
+    folder inside ``AppData`` is left for one in the person's home."""
+    own = gui_state_dir() / "pictures"
+    private = [Path(os.environ[name]) for name in ("LOCALAPPDATA", "APPDATA") if os.environ.get(name)]
+    return Path.home() / ".allwell" / "agent" / "pictures" if any(own.is_relative_to(p) for p in private) else own
 
 
 def keep(method: str, result: dict) -> dict:
@@ -78,8 +86,6 @@ def open_it(page: Path) -> bool:
     """Whether the computer took *page* to open. Nothing it prints may reach stdout, which is the worker's wire."""
     try:
         if sys.platform == "win32":
-            import os
-
             os.startfile(str(page))
             return True
         if sys.platform == "darwin":

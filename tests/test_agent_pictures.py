@@ -128,3 +128,14 @@ def test_a_computer_that_refuses_to_open_it_is_no_error(monkeypatch, tmp_path):
     monkeypatch.setattr(pictures.sys, "platform", "linux")
     monkeypatch.setattr(pictures.webbrowser, "open", refuse)
     assert pictures.open_it(tmp_path / "p.html") is False
+
+
+@pytest.mark.parametrize("name", ["LOCALAPPDATA", "APPDATA"])
+def test_nothing_is_kept_in_appdata_where_a_browser_would_not_find_it(name, monkeypatch, tmp_path, opened):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setenv("ALLWELL_STATE_DIR", str(tmp_path / "AppData" / "allwell" / "agent"))
+    monkeypatch.setenv(name, str(tmp_path / "AppData"))
+    files = _drawn()["picture_files"]
+    shown = pictures.show(P.ShowPictures(files))
+    assert {Path(p).parent for p in [*files, shown["page"]]} == {tmp_path / "home" / ".allwell" / "agent" / "pictures"}
+    assert not (tmp_path / "AppData").exists() or not list((tmp_path / "AppData").rglob("*.png"))

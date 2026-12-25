@@ -112,13 +112,14 @@ def test_the_saved_connections_are_named_with_what_each_is_and_nothing_private()
     assert "secret" not in json.dumps(got) and "id_private" not in json.dumps(got)
 
 
-def test_where_to_run_is_asked_only_where_there_is_a_choice(tmp_path):
+def test_a_run_goes_to_the_first_saved_connection_unless_the_person_says_where(tmp_path):
+    """As the form's Run on opens."""
     inp, _out = field_plate(tmp_path, ("A01",))
     assert _plan(inp.parent, run_on=None)["run_on"]["name"] == "this computer"
     _save()
     got = _plan(inp.parent, run_on=None)
-    assert got["plan_id"] is None and got["needs_an_answer"][0]["options"] == ["this computer", "hpc"]
-    assert got["needs_an_answer"][0]["settings"] == ["run_on"]
+    assert got["plan_id"] and got["needs_an_answer"] == [] and got["run_on"]["name"] == "hpc"
+    assert _plan(inp.parent, run_on="this computer")["run_on"]["name"] == "this computer"
     with pytest.raises(P.Refused, match="Unknown place to run 'hpcc'"):
         _plan(inp.parent, run_on="hpcc")
 

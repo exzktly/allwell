@@ -748,7 +748,8 @@ AfterJobs = Annotated[list[str], Field(description=(
     "The job_id of each job that is still making one of the datasets named here. The work waits for them and starts only if "
     "they end whole."))]
 RunOn = Annotated[str | None, Field(
-    description='Where to run: "this computer", or a name list_run_targets gives. The person decides.')]
+    description='Where to run: "this computer", or a name list_run_targets gives. Left out: the first saved connection, as '
+                "the app's Run on opens, or this computer when none is saved. Leave it out unless the person says where.")]
 SavedConnection = Annotated[str, Field(description="A slurm connection's name, as list_run_targets gives it.")]
 Replace = Annotated[bool, Field(
     description="Measure again also the wells whose results are finished, writing over those results. Only when the person "

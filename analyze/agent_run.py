@@ -53,7 +53,7 @@ from services.input_resolution_service import probe_z_stacks, resolve_input_outp
 from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
 from services.job_lanes import LOCAL, REMOTE
-from services.remote_config import RemoteHost, launcher_time_seconds, load_remotes, render_slurm_time
+from services.remote_config import RemoteHost, default_remote_index, launcher_time_seconds, load_remotes, render_slurm_time
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
@@ -169,15 +169,15 @@ def targets() -> dict:
     return {"targets": [_target(None), *(_target(host) for host in _saved().values())]}
 
 
-def _where(run_on: str | None) -> tuple[RemoteHost | None, dict | None]:
-    """``(the host, the question)``: which of them a request means, asked only where there is a choice."""
+def _where(run_on: str | None) -> RemoteHost | None:
+    """The host a request means, ``None`` for this computer. One that names no place runs where the form's *Run on* opens: on the
+    first saved connection, and here when there is none. The form the person approves names it."""
     saved = _saved()
     if run_on is None:
-        if not saved:
-            return None, None
-        return None, plans.question(["run_on"], "Where should it run?", [HERE, *saved])
+        names = [HERE, *saved]
+        return saved.get(names[default_remote_index(len(names))])
     need(run_on, [HERE, *saved], "place to run")
-    return saved.get(run_on), None
+    return saved.get(run_on)
 
 
 def _needs_sign_in(host: RemoteHost) -> str:
@@ -375,7 +375,7 @@ def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _W
         input_dir, output_dir, data = folder / "in", folder / "out", _promised(link.makes)
     else:
         input_dir, output_dir, data = _read_dataset(folder, _names_recorded(folder) if request.rerun_for_anchors else schema)
-    host, where = _where(request.run_on)
+    host = _where(request.run_on)
     if request.rerun_for_anchors:
         settled = settle_rerun(
             request.settings, _info(output_dir), data, str(folder), input_dir, output_dir, remote=host.name if host else None,
@@ -383,7 +383,7 @@ def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _W
     else:
         settled = settle(request.settings, data, str(folder), remote=host.name if host else None, replace=request.replace)
     anchors = anchors_told(input_dir, settled.opts["only_wells"]) if request.rerun_for_anchors else None
-    worked = _Worked(folder, input_dir, output_dir, data, settled, host, [*settled.questions, *([where] if where else [])],
+    worked = _Worked(folder, input_dir, output_dir, data, settled, host, settled.questions,
                      link=link, anchors=anchors, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
     if only_settings:
         return worked
@@ -564,13 +564,13 @@ _NOT_FOR_A_WATCH = {
     **dict.fromkeys(FOLDERS, "it names a folder besides those the person is asked about when the watch is set up.")}
 
 
-def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict | None, list[dict]]:
+def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict, list[dict]]:
     """Where a run on images nobody has yet would go, and what no image will answer: for a watch, which begins one with
     nobody there. Settings that cannot go together are refused. What the images decide is judged when they are there."""
     for name, why in _NOT_FOR_A_WATCH.items():
         if name in settings.other:
             raise Refused(f"{name} cannot be set for a watch: {why} Leave it out.")
-    host, where = _where(run_on)
+    host = _where(run_on)
     roles = [m[1] for m in map(re.compile(role_name("(.+)")).fullmatch, settings.other) if m]
     stacks = settings.z_handling is not None or any(name.startswith("analyze_z_") for name in settings.other)
     channels = [settings.segmentation_channel, settings.cytoplasm_channel, *(settings.channels or []), *roles, _ANOTHER]
@@ -582,7 +582,7 @@ def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict |
     for q in asked:
         if q["settings"] == ["segmentation_channel"]:       # its reason is about the names of channels that are not there
             q |= {"question": f"{q['question'].partition('?')[0]}? There is no image yet to read it from.", "options": []}
-    return None if where else _target(host), [*asked, *([where] if where else [])]
+    return _target(host), asked
 
 
 # ── the answer ──────────────────────────────────────────────────────────────

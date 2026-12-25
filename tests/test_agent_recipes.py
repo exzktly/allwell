@@ -291,11 +291,9 @@ def test_what_the_person_must_say_is_asked_when_the_watch_is_set_up(tmp_path):
     assert planned["needs_an_answer"] == [{"settings": ["segmentation_channel"], "options": [], "question": (
         "Which channel is the nuclear stain, in which the cells are found? There is no image yet to read it from.")}]
     (tmp_path / "remotes.toml").write_text('[remote.lab]\nssh_alias = "lab"\nworkdir = "/w"\n')
-    asks = DAPI
-    planned = watch(tmp_path, analyse=asks)
-    assert [q["settings"] for q in planned["needs_an_answer"]] == [["run_on"]], "which computer is asked, as plan_run asks it"
-    planned = watch(tmp_path, analyse=asks, run_on="lab")
-    assert planned["plan_id"] and planned["steps"][1]["runs_on"]["name"] == "lab"
+    for run_on, place in ((None, "lab"), ("lab", "lab"), ("this computer", "this computer")):
+        planned = watch(tmp_path, analyse=DAPI, run_on=run_on)
+        assert planned["plan_id"] and planned["steps"][1]["runs_on"]["name"] == place
 
 
 def test_what_a_saved_conversion_keeps_and_these_files_have_no_use_for_is_left_out(tmp_path):

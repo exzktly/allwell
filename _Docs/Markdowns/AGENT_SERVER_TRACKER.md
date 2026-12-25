@@ -160,6 +160,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R31 | How is the work verified on real files, which stay on the person's computer? | Asked for by the user on 2026-12-24: "build into the app the tests you'd want to run if I were to upload example files locally ... run them in a real environment and then send you its output to verify quality" (AG63). And of its output, the same day: "I'd prefer an output of json files or images that I could send you". |
 | R32 | May an agent see and edit raw images? | Asked for by the user on 2026-12-25: "Build a more general solution, that can be used outside of the nanowell fiducial. The MCP must be able to have access to raw images or files to see and edit", and then that looking and saving be two tools. Every edit is of a copy; no original is written |
 | R33 | 2026-12-25 | Build the plate briefing, the lab notebook and the evidence behind a number (1, 2 and 5 of the list of gaps). When a dataset loads, the person is reminded that they can ask for them. |
+| R34 | 2026-12-25 | A run that names no place goes to the saved connection by default ("Make default always use remote config"): the first one, as the app's own Run on opens, and this computer only when none is saved or the person says so. The approval form names it. |
 
 ## 4. Specification
 

@@ -14030,6 +14030,11 @@ A full plate can take many minutes to load. Claude is told to wait for it by its
 then to go on with what you asked. You need not remind it. If Claude asks before each call, choose *Always allow* for `open_dataset`. Once open,
 the dataset stays open until another one is opened or Claude is closed.
 
+### Where Claude's analyses run
+
+An analysis Claude starts goes to your first saved connection, the one **Run on** opens with on the Analyze page, unless you say otherwise: *"run it on
+this computer"*, or the name of another connection. With none saved it runs on this computer. The form you approve names the place.
+
 ### Naming your cell populations
 
 If you set **Size classes** on Home ▸ Cell Gating, Claude knows them by the names you gave them. Ask for *"the T cell fold change"* and it draws the

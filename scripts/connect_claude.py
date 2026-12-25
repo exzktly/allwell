@@ -66,7 +66,10 @@ async def main():
     entry = json.loads(sys.argv[1])
     server = StdioServerParameters(command=entry["command"], args=entry["args"], env=entry["env"])
     async with Client(server) as client:
-        got = await client.call_tool("open_dataset", {"path": sys.argv[2]}, read_timeout_seconds=1200)
+        while True:
+            got = await client.call_tool("open_dataset", {"path": sys.argv[2]}, read_timeout_seconds=1200)
+            if got.is_error or "loading" not in (got.structured_content or {}):
+                break
         said = "\\n".join(getattr(part, "text", "") for part in got.content)
         print(json.dumps({"failed": bool(got.is_error), "said": said}))
 

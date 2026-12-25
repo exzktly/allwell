@@ -1754,6 +1754,84 @@ def test_a_try_that_takes_too_long_says_so_and_ends(tmp_path, looks_often, monke
     talk(tmp_path, scenario)
 
 
+def _opens(tmp_path):
+    return [r["params"]["path"] for r in asked(tmp_path) if r["method"] == "open_dataset"]
+
+
+def test_a_dataset_that_loads_for_long_is_waited_for_over_several_calls(tmp_path, looks_often, monkeypatch):
+    """Claude Desktop gives up a call that lasts as long as a full plate takes to load."""
+    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.3)
+    (tmp_path / "data" / "slow").mkdir(parents=True)
+    slow, other = str(tmp_path / "data" / "slow"), str(tmp_path / "data" / "plate")
+
+    async def scenario(client):
+        first = (await client.call_tool("open_dataset", {"path": slow})).structured_content
+        assert first["loading"]["path"] == slow and "Call open_dataset again" in first["what_next"] and "open" not in first
+        early = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp"})
+        assert early.is_error and "slow is still loading" in words(early) and "Call draw_plot again" in words(early)
+        meanwhile = await client.call_tool("open_dataset", {"path": other})
+        assert meanwhile.is_error or meanwhile.structured_content.get("open") == other
+        while "loading" in (got := (await client.call_tool("open_dataset", {"path": slow})).structured_content):
+            pass
+        assert got["open"] == slow
+
+    talk(tmp_path, scenario)
+    assert "draw_plot" not in [r["method"] for r in asked(tmp_path)]
+
+
+def test_a_load_whose_answer_nobody_fetched_is_the_next_requests_dataset(tmp_path, looks_often, monkeypatch):
+    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.1)
+    (tmp_path / "data" / "slow").mkdir(parents=True)
+    slow = str(tmp_path / "data" / "slow")
+
+    async def scenario(client):
+        assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
+        monkeypatch.setattr(server, "OPEN_WAIT_S", 30.0)
+        got = await client.call_tool("describe_dataset", {})
+        assert got.structured_content["open"] == slow
+        # And opening it again now reads it afresh.
+        assert (await client.call_tool("open_dataset", {"path": slow})).structured_content["open"] == slow
+
+    talk(tmp_path, scenario)
+    assert _opens(tmp_path) == [slow, slow]
+
+
+def test_an_answer_nobody_fetched_is_not_given_long_after(tmp_path, looks_often, monkeypatch):
+    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.1)
+    (tmp_path / "data" / "slow").mkdir(parents=True)
+    slow = str(tmp_path / "data" / "slow")
+
+    async def scenario(client):
+        assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
+        await asyncio.sleep(1.5)
+        monkeypatch.setattr(server, "OPENED_KEPT_S", 0.0)
+        assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
+
+    talk(tmp_path, scenario)
+    assert _opens(tmp_path) == [slow, slow]
+
+
+def test_a_dataset_that_is_loaded_again_after_a_crash_is_waited_for_too(tmp_path, looks_often, monkeypatch):
+    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.3)
+    (tmp_path / "data" / "slow").mkdir(parents=True)
+    slow = str(tmp_path / "data" / "slow")
+
+    async def scenario(client):
+        while "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content:
+            pass
+        assert (await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "die"})).is_error
+        waited = await client.call_tool("describe_dataset", {})
+        assert waited.is_error and "still loading" in words(waited)
+        while (got := await client.call_tool("describe_dataset", {})).is_error:
+            assert "still loading" in words(got)
+        told = got.structured_content["server_notices"]
+        assert got.structured_content["open"] == slow and "started again" in told[0] and told[1] == f"{slow} was reopened after that restart."
+
+    talk(tmp_path, scenario)
+    # Asked for, then for the plot's one more try (a read whose worker stops at once is sent again), then for describe_dataset.
+    assert _opens(tmp_path) == [slow] * 3
+
+
 def test_the_states_of_a_job_that_goes_on_are_the_workers():
     from agent import jobs
 

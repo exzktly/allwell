@@ -28470,6 +28470,10 @@ others asks for approval: a change of groups, rules, ratios or of the page's set
   names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
   default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
   never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
+- **Loading a dataset (`server._Opening`).** `open_dataset` waits `OPEN_WAIT_S` (100 s) and then answers `loading`, while the load goes on in
+  a task of its own; the same call again waits for that load. A full plate has taken four minutes, longer than Claude Desktop waits
+  for a call. A request about the open dataset waits for the load in the same way and is not sent before it is over, and so does the
+  reload after a worker was lost (`Supervisor.to_reopen`). An answer nobody fetched is given for `OPENED_KEPT_S`, then read afresh.
 - **Waiting (`_JobsTold.follow`).** `job_status` answers at once, or waits up to `wait_s`, at most `LONGEST_WAIT_S` (110 s). It asks
   the worker every `LOOK_EVERY_S`, so other calls are answered in between, and tells the client the stage each time as a
   progress notification, when the client gave a token for them. It answers earlier when the job ends or its state changes,

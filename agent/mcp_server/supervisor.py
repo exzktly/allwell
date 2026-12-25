@@ -34,7 +34,7 @@ from agent.protocol import ABOUT_THE_OPEN_DATASET, FAILED, PROTOCOL_VERSION, REF
 #: run lists every archive of the plate, and starting one may also wait for a host to answer. A batch of figures ends itself
 #: before its limit here, which is under the 180 s Claude Desktop waits. Saving spot counts gives up on its own clock, before
 #: it writes; its limit is far past that, because a worker stopped while it writes would leave wells at two thresholds.
-LIMITS_S = {"open_dataset": 600.0, "validate_dataset": 600.0, "inspect_input": 600.0, "plan_conversion": 5400.0,
+LIMITS_S = {"open_dataset": 3600.0, "validate_dataset": 600.0, "inspect_input": 600.0, "plan_conversion": 5400.0,
             "start_conversion": 5400.0, "plan_concatenate": 600.0, "plan_subset": 600.0, "plan_merge_plates": 600.0,
             "plan_repair": 600.0, "plan_undo_addition": 600.0, "start_dataset_change": 600.0, "plan_run": 600.0, "start_run": 600.0,
             "node_status": 300.0, "request_node": 300.0, "release_node": 300.0, "stop_job": 300.0,
@@ -158,6 +158,16 @@ class Supervisor:
         except asyncio.CancelledError:
             task.add_done_callback(lambda done: self._abandoned(method, params, done))
             raise
+
+    @property
+    def to_reopen(self) -> str | None:
+        """The dataset the next request about one would first have to load again, because the worker that had it is gone."""
+        gone = self._proc is not None and self._proc.returncode is not None
+        return self._to_reopen or (self._open if gone else None)
+
+    def tell_next(self, notices: list[str]) -> None:
+        """Put *notices* into the next answer."""
+        self._held = notices + self._held
 
     async def close(self) -> None:
         """End the worker: at once if it is answering something, politely if it is idle."""

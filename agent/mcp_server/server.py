@@ -31,6 +31,7 @@ from agent.mcp_server import manual
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
 from agent.protocol import (
+    ABOUT_THE_OPEN_DATASET,
     METHODS,
     BatchKind,
     GridAxis,
@@ -680,6 +681,11 @@ LONGEST_WAIT_S = 110
 LOOK_EVERY_S = 2.0
 #: How long a try waits for StarDist before it answers that it is still going. What comes before and after takes time too.
 TRY_WAIT_S = 100.0
+#: How long a call waits for a dataset to load before it answers that it is still loading, which goes on. A full plate has taken
+#: four minutes, and Claude Desktop gives a call up before that.
+OPEN_WAIT_S = 100.0
+#: How long a dataset that loaded after its caller had been answered stays the answer to the next open_dataset of it.
+OPENED_KEPT_S = 600.0
 #: The states of a job that has not ended (``agent.jobs.LIVE``, whose module does not run in this Python).
 GOING = ("waiting", "starting", "running", "stopping")
 
@@ -1375,10 +1381,88 @@ def with_its_pictures(method: str, answer: dict) -> CallToolResult:
     return said(result, *(ImageContent(type="image", data=data, mime_type="image/png") for data in pictures))
 
 
+class _Opening:
+    """A dataset being loaded, which goes on when the call that asked for it has been answered."""
+
+    def __init__(self, path: str, load, *, again: bool = False) -> None:
+        self.path = path
+        #: Loaded because the worker that had it is gone, and not because anyone asked.
+        self.again = again
+        self._clock = asyncio.get_running_loop().time
+        self._began, self._ended = self._clock(), None
+        self.task = asyncio.ensure_future(load)
+        self.task.add_done_callback(self._note_the_end)
+
+    def _note_the_end(self, task: asyncio.Task) -> None:
+        self._ended = self._clock()
+        if not task.cancelled():
+            task.exception()            # read here, or Python logs one that nobody came back for
+
+    @property
+    def old(self) -> bool:
+        return self._ended is not None and self._clock() - self._ended > OPENED_KEPT_S
+
+    @property
+    def seconds(self) -> int:
+        return round((self._ended or self._clock()) - self._began)
+
+    async def wait(self, tell=None) -> bool:
+        """Whether it is over, after waiting up to ``OPEN_WAIT_S`` for it. A caller who leaves does not stop it."""
+        until = self._clock() + OPEN_WAIT_S
+        while not self.task.done() and (left := until - self._clock()) > 0:
+            if tell is not None:
+                await tell(self.seconds)
+            await asyncio.wait({self.task}, timeout=min(left, LOOK_EVERY_S))
+        return self.task.done()
+
+
+class _Loads:
+    """The one dataset that is being loaded, waited for by whichever calls come."""
+
+    def __init__(self, worker: Supervisor, load: Callable) -> None:
+        self._worker, self._load = worker, load
+        self._now: _Opening | None = None
+
+    def _take(self, mine: _Opening) -> dict:
+        """What *mine* answered, given once. Raises what kept it from opening."""
+        if self._now is mine:
+            self._now = None
+        return mine.task.result()
+
+    async def before(self, method: str) -> None:
+        """Wait for a dataset that is loading, or that a worker now gone had open, before a request about it."""
+        if self._now is None and (lost := self._worker.to_reopen):
+            self._now = _Opening(lost, self._load(lost), again=True)
+        mine = self._now
+        if mine is None:
+            return
+        if not await mine.wait():
+            raise ToolError(f"{mine.path} is still loading, {mine.seconds} s so far, so {method} was not asked. The loading goes "
+                            f"on by itself. Call {method} again to go on waiting.")
+        if self._now is mine:
+            notices = self._take(mine).get("server_notices", [])
+            self._worker.tell_next([*notices, *([f"{mine.path} was reopened after that restart."] if mine.again else [])])
+
+    async def open(self, path: str, tell) -> dict:
+        """The answer about *path* once it has loaded, or that it is still loading."""
+        now = self._now
+        if now is not None and now.path != path and not now.task.done():
+            raise ToolError(f"All-Well is still loading {now.path}, {now.seconds} s so far, and has one dataset open at a time. "
+                            "Call open_dataset with this path again when that one has loaded.")
+        if now is None or now.path != path or now.old:
+            now = self._now = _Opening(path, self._load(path))
+        if await now.wait(tell):
+            return self._take(now)
+        return {"loading": {"path": path, "seconds_so_far": now.seconds},
+                "what_next": "The dataset is still loading, by itself, and nothing is wrong. Call open_dataset again now with the "
+                             "same path: it waits, and answers when the dataset is ready."}
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
-
     async def ask(method: str, /, **params) -> dict:
+        if method in ABOUT_THE_OPEN_DATASET:
+            await loads.before(method)
         try:
             for name in {"path", "source", "image"} & params.keys():
                 if params[name] is not None:
@@ -1395,6 +1479,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         if answer.error is not None:
             raise ToolError(" ".join([*answer.notices, explain(answer.error)])) from answer.error
         return {**answer.result, "server_notices": answer.notices} if answer.notices else answer.result
+
+    loads = _Loads(worker, lambda path: ask("open_dataset", path=path))
 
     def within(folder: str | None) -> bool:
         return _is_within(allowed, folder)
@@ -1429,17 +1515,22 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         return fn
 
     @tool
-    async def open_dataset(path: Folder) -> Annotated[CallToolResult, Answer]:
+    async def open_dataset(ctx: Context, path: Folder) -> Annotated[CallToolResult, Answer]:
         """Open an analysed All-Well dataset so that the other tools can read it. Call this first.
 
         A dataset is one folder holding a plate's images and All-Well's measurements of them. The answer lists its wells,
         channels, metrics, timepoints in hours, saved groups and sample variables, and the gates and cutoffs in force.
         Other tools accept only names from these lists, spelled as they are here. It also says which replicate unit the
         dataset uses and whether the plate was recorded as completely measured. Opening another dataset replaces this
-        one. Loading a large plate can take minutes. None of the dataset's files is changed; All-Well may add a cache
+        one. Loading a large plate can take minutes: if the answer has "loading", it goes on by itself; call open_dataset
+        again with the same path until the wells are listed. That is no error. None of the dataset's files is changed; All-Well may add a cache
         folder of its own, .aw_parquet, so that the next load is quicker.
         """
-        return said(await ask("open_dataset", path=path))
+        try:
+            path = allowed.check(path)
+        except Refused as exc:
+            raise ToolError(explain(exc)) from exc
+        return said(await loads.open(path, lambda s: ctx.report_progress(s, None, "Loading the dataset")))
 
     @tool
     async def describe_dataset() -> Annotated[CallToolResult, Answer]:

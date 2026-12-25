@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
+from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from mcp.server.mcpserver.resolve import AcceptedElicitation, DeclinedElicitation, Elicit, ElicitationResult, Resolve
@@ -3769,8 +3770,10 @@ PROMPTS: tuple[tuple[Callable[..., str], tuple[str, ...]], ...] = (
 def build_server(worker: Supervisor, allowed: Allowed, hello: Hello) -> MCPServer:
     tools = build_tools(worker, allowed)
     offered = [tools[m] for m in METHODS if m in tools and m in hello.methods]
+    in_the_chat = Apps()
+    in_the_chat.add_html_resource(picture_view.URI, picture_view.PAGE, name="picture", description="Shows the pictures of an answer in the chat.")
     server = MCPServer("allwell", title="All-Well", version=hello.app_version, instructions=INSTRUCTIONS, tools=offered,
-                       extensions=[picture_view.extension()])
+                       extensions=[in_the_chat])
 
     for prompt, uses in PROMPTS:
         if set(uses) <= set(hello.methods):

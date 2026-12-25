@@ -114,7 +114,7 @@ def test_each_computer_opens_the_page_its_own_way(platform, monkeypatch, tmp_pat
     asked = []
     monkeypatch.setattr(pictures.sys, "platform", platform)
     monkeypatch.setattr(os, "startfile", lambda p: asked.append(p), raising=False)
-    monkeypatch.setattr(pictures.subprocess, "run", lambda argv, **_k: asked.append(argv[1]) or type("R", (), {"returncode": 0}))
+    monkeypatch.setattr(pictures, "run_bounded", lambda argv, **_k: asked.append(argv[1]) or type("R", (), {"returncode": 0}))
     monkeypatch.setattr(pictures.webbrowser, "open", lambda uri: asked.append(uri) or True)
     page = tmp_path / "p.html"
     assert pictures.open_it(page) is True

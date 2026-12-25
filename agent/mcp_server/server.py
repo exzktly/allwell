@@ -2095,7 +2095,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         columns: Annotated[list[str], Field(description="Columns to give, by the table's name or the app's. Empty: area and the mean of each "
                                                         "channel, with the names of all columns there are.")] = [],
         sort_by: Annotated[str | None, Field(description="Order by this column. Left out: by well, as in the table.")] = None,
-        highest_first: bool = True,
+        highest_first: Annotated[bool, Field(description="The order of sort_by: largest first, or smallest.")] = True,
         counted_only: Annotated[bool, Field(description="Only cells that the gates and filters keep in the results.")] = False,
         count: Annotated[int, Field(description="Rows to list, 1 to 200.")] = 50,
         skip: Annotated[int, Field(description="Rows to pass over first.")] = 0,

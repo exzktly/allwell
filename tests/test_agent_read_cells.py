@@ -115,3 +115,27 @@ def test_a_well_that_cannot_be_read_is_named(ctx, monkeypatch):
     assert ask(ctx, wells=["A01", "A02"])["wells_that_could_not_be_read"] == ["A01"]
     with pytest.raises(P.Refused, match="A01 could not be read"):
         ask(ctx, wells=["A01"])
+
+
+def test_a_ratio_is_a_column_by_its_name(ctx, table, monkeypatch):
+    from review.domain.ratio_models import RatioMetric
+
+    ratio = RatioMetric("G/R", "gfp", "mean_intensity", "mcherry", "mean_intensity", epsilon=1.0)
+    monkeypatch.setattr(ctx.state.channel, "ratio_index", {ratio.key(): ratio})
+    got = ask(ctx, wells=["A01"], timepoints_h=[24.0], columns=["G/R"], count=200)
+    here = table[(table.well == "A01") & (table.timepoint_hours == 24)]
+    assert [r[ratio.key()] for r in records(got)] == pytest.approx(list(here[GFP] / here.mcherry_mean_intensity.clip(lower=1.0)))
+
+
+
+def test_a_column_without_any_value_says_so(ctx):
+    got = ask(ctx, wells=["A01", "B01"], timepoints_h=[24.0], columns=["my_score"], where=[{"property": "area_px", "low": 0.0}], fovs=["1"])
+    empty = _summary_of([float("nan")] * 3)
+    assert got["summary_of_all_matched"]["my_score"]["without_a_value"] == got["matched_by_well"]["A01"]
+    assert empty == {"n": 0, "without_a_value": 3}
+
+
+def _summary_of(values) -> dict:
+    from review.features.agent.read_cells import _summary
+
+    return _summary(pd.Series(values))

@@ -167,7 +167,9 @@ def test_a_plate_maps_proposal_and_a_before_are_the_protocols():
                          (server.ArrayPlace, protocol.ArrayPlace),
                          (server.SavedNanowellSettings, protocol.SavedNanowellSettings)):
         assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
-        assert all(f.is_required() for f in ours.model_fields.values()), "a part left out would be saved as its default"
+        # An earlier version's "before" has no labels, and None leaves the saved ones as they are.
+        optional = {name for name, f in ours.model_fields.items() if not f.is_required()} - {"well_labels"}
+        assert not optional, "a part left out would be saved as its default"
 
 
 @pytest.mark.parametrize("offered, protocols", [(ConversionSettings, ProtocolSettings), (RunSettings, ProtocolRunSettings)])

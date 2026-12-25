@@ -41,7 +41,7 @@ class _Columns:
     def __init__(self, ctx, tables: dict[str, pd.DataFrame]) -> None:
         self._ratios = ctx.state.channel.ratio_index or {}
         self.offered = list(dict.fromkeys([*(c for t in tables.values() for c in t.columns if c not in _ADDRESS), *self._ratios]))
-        self._by_name = {**{_label(c): c for c in self.offered}, **{c: c for c in self.offered}}
+        self._by_name = {**{r.name: key for key, r in self._ratios.items()}, **{_label(c): c for c in self.offered}, **{c: c for c in self.offered}}
 
     def find(self, asked: str) -> str:
         hit = in_any_case(asked, list(self._by_name)) or need(asked, self.offered, "column")
@@ -156,8 +156,6 @@ def _plain(value):
     """*value* as JSON has it: a number that is missing is ``None``, and a whole one is written without a point."""
     if value is None or value is pd.NA or (isinstance(value, (float, np.floating)) and not np.isfinite(value)):
         return None
-    if isinstance(value, np.generic):
-        value = value.item()
     return int(value) if isinstance(value, float) and value.is_integer() and abs(value) < 2**53 else value
 
 

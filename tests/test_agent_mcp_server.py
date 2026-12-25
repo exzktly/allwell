@@ -62,7 +62,7 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
             "image_movie": (False, False), "save_image": (False, False), "save_cell_list": (True, False),
-            "save_cell_rules": (True, False), "save_ratios": (True, False), "save_spot_counts": (True, False), "save_nanowell_settings": (True, False),
+            "save_cell_rules": (True, False), "save_ratios": (True, False), "save_spot_counts": (True, False), "save_triage": (True, False), "save_nanowell_settings": (True, False),
             "set_nanowell_anchor": (True, False),
             "remove_saved_plot": (True, False)}
 #: What a tool keeps to itself: no argument an agent can give may stand for the person's approval.
@@ -370,6 +370,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
                         "numerator_metric": "total_intensity", "denominator_metric": "max_intensity", "epsilon": 2.0}],
             "remove": ["Gone"], "restore": {"dataset": "/d", "ratios": [{"name": "G/R", "a key of a later version": [1.0]}]}},
         "save_spot_counts": {"channel": "rfp", "threshold": 20.5},
+        "save_triage": {"accept": ["a|B02|||"], "leave_out": ["b|B02|1|0h|"], "reopen": ["c|C04|||"], "reason": "blurred",
+                        "restore": {"dataset": "/d", "excluded_fields": [{"well": "B02", "a later key": 1}],
+                                    "accepted": {"k": {"state": "accepted"}}}},
         "save_nanowell_settings": {"kind": "Nanowell array", "settings": {"layer_cells": True},
                                    "restore": {"dataset": "/d", "settings": {"metric": "n", "layers": {"cells": False}}}},
         "set_nanowell_anchor": {
@@ -2064,7 +2067,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
     assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
             "their own client.") in said
-    assert ("save_groups, save_cell_rules, save_ratios, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
+    assert ("save_groups, save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
             "open dataset") in said
     assert "They are refused while an All-Well window on this computer has it open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS

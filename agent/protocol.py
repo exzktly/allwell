@@ -1491,6 +1491,26 @@ class SaveGroups:
 
 
 @dataclass(frozen=True)
+class SavedTriage:
+    """A dataset's *QC Triage* decisions as its file holds them: ``save_triage``' ``before`` and ``after``."""
+
+    dataset: str
+    excluded_fields: list[dict] | None
+    accepted: dict | None
+
+
+@dataclass(frozen=True)
+class SaveTriage:
+    """Decide findings, each by the ``finding`` of its ``qc_triage`` row. ``restore`` is an earlier ``before``, alone."""
+
+    accept: list[str] = field(default_factory=list)
+    leave_out: list[str] = field(default_factory=list)
+    reopen: list[str] = field(default_factory=list)
+    reason: str = ""
+    restore: SavedTriage | None = None
+
+
+@dataclass(frozen=True)
 class SavedNanowellSettings:
     """What a dataset has saved of its Nanowells page: ``save_nanowell_settings``' ``before`` and ``after``. ``settings`` is
     the block as the file holds it, ``None`` for none, and meant to be passed back unchanged."""
@@ -1669,6 +1689,7 @@ METHODS: dict[str, type] = {
     "save_cell_rules": SaveCellRules,
     "save_ratios": SaveRatios,
     "save_spot_counts": SaveSpotCounts,
+    "save_triage": SaveTriage,
     "save_nanowell_settings": SaveNanowellSettings,
     "set_nanowell_anchor": SetNanowellAnchor,
     "save_plot": SavePlot,
@@ -1683,7 +1704,7 @@ ABOUT_THE_OPEN_DATASET = frozenset({"list_files", "edit_image", "save_image", "r
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",
-                                    "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups",
+                                    "test_nanowells", "nanowell_image", "read_plate_map", "export_report", "batch_export", "save_groups", "save_triage",
                                     "save_plot", "remove_saved_plot"})
 
 

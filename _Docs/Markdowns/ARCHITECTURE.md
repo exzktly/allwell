@@ -5498,6 +5498,11 @@ variable the plots are grouped by is left alone, because there the setting means
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
+**`agent.save_triage`** (`features/home/triage/_agent_decide.py`) records decisions of the QC Triage page by a row's `finding`, which is
+its `TriageRow.key`. It changes the state with the page's own functions (`controller.put_exclusions`, `take_exclusions`,
+`put_accepted`, `take_accepted`, which the buttons call and then save), and writes both sections of `persistence.json` in one
+replacement. A row the page's button would skip refuses the whole request. When the excluded fields changed, `qc.recompute_all` runs.
+
 **`agent.save_cell_rules`** saves `cells` (the rules above) with the dataset, and adds, changes, renames and removes the gates drawn on
 the Scatter Plot (`_drawn_gates.py`). An ON cutoff can be a ratio's. The rules are put on the app's state, and what is written is what the app would write of it:
 `persistence/cell_gating.live_block` for `cell_gating` in `pipeline_info.json`, `persistence/qc_params.payload` for `qc_params` in

@@ -1,5 +1,5 @@
-"""``agent.qc_triage``: Home's *QC Triage* table, row for row, with the page's own words. Nothing is recorded: accepting a
-finding and excluding a field are the person's decisions, made on the page."""
+"""``agent.qc_triage``: Home's *QC Triage* table, row for row, with the page's own words. Nothing is recorded:
+``_agent_decide.py`` does that."""
 
 from __future__ import annotations
 
@@ -28,6 +28,6 @@ def qc_triage(ctx, params: QcTriage) -> dict:
 
 def _said(ctx, row: tc.TriageRow) -> dict:
     offers = {"rerun": row.can_rerun, "exclude_field": row.can_exclude, "set_anchor": row.can_anchor}
-    return {"stage": row.stage, "well": row.well or None, "field": row.fov or None, "timepoint": row.timepoint or None,
+    return {"finding": row.key, "stage": row.stage, "well": row.well or None, "field": row.fov or None, "timepoint": row.timepoint or None,
             "problem": row.detail, "severity": row.severity, "decision": tc.decision_text(ctx, row),
             "the_page_offers": [name for name, on in offers.items() if on]}

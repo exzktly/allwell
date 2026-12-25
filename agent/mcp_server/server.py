@@ -52,7 +52,7 @@ from agent.protocol import (
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements made from them. The tools that read a dataset change none of its files. save_groups,
-save_cell_rules, save_ratios, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
+save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
 saved with the open dataset. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
@@ -186,6 +186,16 @@ class SavedCellRules(BaseModel):
     dataset: str
     gating: dict[str, Any] | None
     quality: dict[str, Any] | None
+
+
+class SavedTriage(BaseModel):
+    """The "before" of an earlier save_triage answer, unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str
+    excluded_fields: list[dict[str, Any]] | None
+    accepted: dict[str, dict[str, Any]] | None
 
 
 class Ratio(BaseModel):
@@ -3172,8 +3182,7 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
         nanowell timepoints without addresses.
 
         Each row has the stage it arose in, the well, field and timepoint, the problem in the app's words, and what the person
-        has decided about it. This tool records no decision: accepting a problem or leaving out a field is the person's, on that
-        page. For what is wrong with nanowell arrays and how to mend it use nanowell_problems.
+        has decided about it. save_triage records a decision. For what is wrong with nanowell arrays and how to mend it use nanowell_problems.
         """
         return said(await ask("qc_triage", wells=wells))
 
@@ -3500,6 +3509,28 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         """
         return said(await ask("set_nanowell_anchor", well=well, timepoint_h=timepoint_h, name=name, x_um=x_um, y_um=y_um, clear=clear,
                               replace_the_persons=replace_the_persons, restore=restore.model_dump() if restore else None))
+
+    async def save_triage(
+        accept: Annotated[list[str], Field(description="Findings the person has seen and finds acceptable: \"finding\" of "
+                                                       "qc_triage's rows. Their cells still count.")] = [],
+        leave_out: Annotated[list[str], Field(description="Findings whose field is to be left out. Only rows whose "
+                                                          "\"the_page_offers\" has exclude_field.")] = [],
+        reopen: Annotated[list[str], Field(description="Decided findings to make open again. A field left out counts again.")] = [],
+        reason: Annotated[str, Field(description="Why, in the person's words. Needed for leave_out.")] = "",
+        restore: Annotated[SavedTriage | None, Field(
+            description="The \"before\" of an earlier answer, unchanged: puts every decision back. With nothing else.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Record the person's decisions on the QC Triage page of the open dataset. All of a request is saved, or none of it.
+
+        Leaving out a field takes its cells out of every plot, test and export, the person's too. So list the findings, say
+        which you would leave out and why, look at a flagged field with field_image if in doubt, and save only what the person
+        agreed to. Never leave out a field because of the result it gives. No image or measurement is deleted. Keep "before":
+        passing it back as restore undoes the change exactly.
+        """
+        return said(await ask("save_triage", accept=accept, leave_out=leave_out, reopen=reopen, reason=reason,
+                              restore=restore.model_dump() if restore else None))
+
+    tool(save_triage, CHANGES_SAVED)
 
     async def save_nanowell_settings(
         kind: Annotated[NanowellKind, Field(description="Which of the page's pictures or tests the settings are of, as in "

@@ -13,7 +13,7 @@ from agent.protocol import Refused
 from core.open_datasets import windows_with
 
 OPEN = ("An All-Well window on this computer has this dataset open. Reading it here is safe. A change made in the window is "
-        "seen here only after open_dataset is called again. save_groups, save_cell_rules, save_ratios, save_spot_counts, save_cell_list, "
+        "seen here only after open_dataset is called again. save_groups, save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, "
         "save_plot, remove_saved_plot, save_nanowell_settings and set_nanowell_anchor are refused until the person closes that window or opens another dataset in it.")
 NOT_OPEN = ("No All-Well window on this computer has this dataset open. A window on another computer, or of another user of "
             "this one, cannot be seen.")

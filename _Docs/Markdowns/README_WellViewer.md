@@ -14024,13 +14024,19 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### QC Triage decisions
+
+Claude can read you the [QC Triage](#qc-triage) list, show you a flagged field, and record what you decide: accept a finding, leave a
+field out with a reason, or reopen either. It can leave out only what the page itself lets you exclude. The decisions are the page's
+own: they show there, they apply to every plot, statistic and export, and *Reopen* takes them back. Ask Claude to undo one and it puts
+the decisions back exactly as they were. No image or measurement is deleted.
+
 ### What Claude cannot do
 
 - Add, change or delete a remote connection, install All-Well on a host, or handle a password or key.
 - Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
 - Turn the 3-D view in its window, or make a movie of it turning.
 - Edit tracks by hand, or delete loose images after zipping them.
-- Decide anything on the QC Triage page: it can read you the list, but accepting a problem or leaving out a field is yours.
 - Use the Sample Map and Review CSV pages.
 - Mark a nanowell array's square that is not visible, or mend an array that was turned the wrong way.
 - Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.

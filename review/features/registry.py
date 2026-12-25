@@ -1792,7 +1792,9 @@ def _features() -> list[FeatureDescriptor]:
         FeatureDescriptor(name="QC Triage", parent="Home",
                           build=_build_triage, subtab_inset=True,
                           services={"agent.qc_triage": lambda: _import_attr("review.features.home.triage._agent_triage",
-                                                                            "qc_triage")}),
+                                                                            "qc_triage"),
+                                    "agent.save_triage": lambda: _import_attr("review.features.home.triage._agent_decide",
+                                                                              "save_triage")}),
     ]
 
 

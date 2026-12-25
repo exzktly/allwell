@@ -14024,6 +14024,12 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### Opening a large plate
+
+A full plate can take many minutes to load. Claude is told to wait for it by itself, with several calls of `open_dataset` one after another, and
+then to go on with what you asked. You need not remind it. If Claude asks before each call, choose *Always allow* for `open_dataset`. Once open,
+the dataset stays open until another one is opened or Claude is closed.
+
 ### Seeing the pictures Claude draws
 
 Claude always sees the pictures All-Well draws for it, and in a current version of Claude Desktop they appear in the chat, under the call that

@@ -1800,6 +1800,7 @@ def test_a_dataset_that_loads_for_long_is_waited_for_over_several_calls(tmp_path
     async def scenario(client):
         first = (await client.call_tool("open_dataset", {"path": slow})).structured_content
         assert first["loading"]["path"] == slow and "Call open_dataset again" in first["what_next"] and "open" not in first
+        assert "Do not end your turn, ask the person whether to wait" in first["what_next"], "nobody should have to remind it"
         early = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "gfp"})
         assert early.is_error and "slow is still loading" in words(early) and "Call draw_plot again" in words(early)
         meanwhile = await client.call_tool("open_dataset", {"path": other})

@@ -756,7 +756,7 @@ Replace = Annotated[bool, Field(
                 "asked for that.")]
 KeepNode = Annotated[bool | None, Field(
     description="On a Slurm connection: ask for a node first and keep it when the run ends or fails, so that the next run need not "
-                "queue. Left out: yes, wherever a node can be kept. False only when the person wants none kept.")]
+                "queue. Left out: as the connection is set, which is yes until the person turns it off. False only when the person wants none kept.")]
 ForAnchors = Annotated[bool, Field(
     description="Run again, with the last run's own settings, exactly the wells whose nanowell anchors were set, moved or cleared "
                 "since, as Re-run anchored wells on the Nanowells page does. Their results are replaced.")]

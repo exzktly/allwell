@@ -179,7 +179,7 @@ def _goes_to(host: RemoteHost | None, keep_node: bool | None) -> dict:
     can, why_not = (False, "Only a Slurm connection keeps a node.") if host is None else can_request(host)
     if keep_node and not can:
         raise Refused(f"keep_node does not apply to {host.name if host else HERE}: {why_not}")
-    if not can or keep_node is False:
+    if not can or not (host.keep_node if keep_node is None else keep_node):
         return _target(host) | {"keeps_a_node": None}
     return _target(host) | {"keeps_a_node": {"time_limit_min": hold_time_limit_s(host, None) // 60,
                                              "idle_release_min": int(host.granted_idle_release_min)}}

@@ -271,6 +271,7 @@ class RemoteFormState:
     exclusive_node: bool = False
     jupyterhub_config_path: str = ""
     queue_wait_timeout_min: int = 0
+    keep_node: bool = True
     granted_time_limit_h: int = 0
     granted_idle_release_min: int = 0
     cache_budget_gb: int = 1
@@ -326,6 +327,7 @@ FORM_FIELDS = (
     ("compute_loc", "_compute_loc_combo", "data"), ("compute_launcher", "_compute_launcher_edit", "text"),
     ("exclusive_node", "_exclusive_cb", "checked"), ("jupyterhub_config_path", "_jhub_path_edit", "text"),
     ("queue_wait_timeout_min", "_queue_wait_spin", "value"), ("granted_time_limit_h", "_granted_limit_spin", "value"),
+    ("keep_node", "_keep_node_cb", "checked"),
     ("granted_idle_release_min", "_granted_idle_spin", "value"), ("cache_budget_gb", "_cache_budget_spin", "value"),
     ("extra_args", "_extra_args_edit", "text"), ("cpu_only", "_cpu_only_cb", "checked"),
     ("remote_project_dir", "_project_dir_edit", "text"), ("remote_staging_dir", "_staging_dir_edit", "text"),

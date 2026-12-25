@@ -388,11 +388,19 @@ class RemoteFormDialog(QDialog):
         # and how long it may sit unused. Both are per host (RemoteHost.granted_time_limit_h /
         # granted_idle_release_min). The scheduler command's own --time is a different thing: it is one run's.
         sched.add_eyebrow("Granted node")
+        self._keep_node_cb = QCheckBox("Request and keep a node when a run starts", self._scheduled_box)
+        self._keep_node_cb.setToolTip(
+            "A run on this host first requests a node, as Request a node does, and the node stays when the run ends or "
+            "fails, so the next run does not queue. It is billed until it is released. Off: a run gets a node of its "
+            "own, which ends with it."
+        )
+        self._keep_node_cb.setChecked(host.keep_node)
+        sched.add_wide(self._keep_node_cb)
         self._granted_limit_spin = SpinBox(self._scheduled_box)
         self._granted_limit_spin.setRange(*GRANTED_TIME_LIMIT_H_RANGE)
         self._granted_limit_spin.setValue(host.granted_time_limit_h)
         self._granted_limit_spin.setToolTip(
-            "How long a node from \"Request a node\" stays granted at most. Slurm ends the node at this limit "
+            "How long a kept node stays granted at most. Slurm ends the node at this limit "
             "even if a run is still going; a run that would not fit in the time left gets a fresh node instead. "
             "If your cluster's partition allows less, its limit is used."
         )
@@ -740,6 +748,7 @@ class RemoteFormDialog(QDialog):
             exclusive_node=self._state.exclusive_node,
             jupyterhub_config_path=self._state.jupyterhub_config_path.strip(),
             queue_wait_timeout_min=self._state.queue_wait_timeout_min,
+            keep_node=self._state.keep_node,
             granted_time_limit_h=self._state.granted_time_limit_h,
             granted_idle_release_min=self._state.granted_idle_release_min,
         )

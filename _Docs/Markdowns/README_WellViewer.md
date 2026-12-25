@@ -2660,6 +2660,13 @@ form, Resume, and every job in the Datasets job queue — and none of them
 queues. A run that fails or is stopped ends only itself; run it again and it lands
 on the same node.
 
+**Every run asks for one by itself.** When you start a run (or Resume one, or the job queue starts it) on such a host and it has no
+granted node, All-Well requests one first, as the button does, and the run goes to it. The node then stays when the run ends,
+**also when it fails or you stop it**, so the next run does not queue. The log says *requested for this run and kept when it ends or
+fails*. If no node can be kept, the log says why and the run asks for a node of its own. A kept node is billed until something in
+the table below releases it. To turn this off for a host, untick **Request and keep a node when a run starts** in *Edit…*,
+under *Granted node*: a run then gets a node of its own, which ends with it, unless you pressed the button.
+
 A granted node runs **one run at a time**. A second run on the same host waits
 for it (bounded by *Max queue wait*) rather than asking for a node of its own,
 because two runs on one GPU is how a model fails to load for want of memory.
@@ -2763,8 +2770,8 @@ Quitting releases the nodes that window asked for. A node it only *found* — on
 another window asked for — is not its to cancel: this window stops keeping it
 alive and, if nobody else is, it ends two minutes later.
 
-The two settings are per host, in *Add…* / *Edit…* under the scheduler command,
-in **Granted node**: **Time limit** (hours; default 24) and **Release when idle
+These settings are per host, in *Add…* / *Edit…* under the scheduler command,
+in **Granted node**: whether a run requests a node to keep, **Time limit** (hours; default 24) and **Release when idle
 after** (minutes; default 30, `0` to turn that rule off). The time limit is
 the granted node's own; it is separate from the `--time` in the scheduler command,
 which still sizes each run and is not given to the node. A partition that allows
@@ -13854,7 +13861,8 @@ your own computer are never touched. Expiry dates, *Keep* and the host's clean-u
 **A node kept between runs.** Every analysis Claude starts on a Slurm connection first asks for a node and keeps it, as *Request a
 node* in Manage Remotes does, so that a run that fails can be run again without waiting in the queue. The form you approve for the
 run says so, with what releases the node. If the host has a node already, the run uses that one. If none can be kept, the run asks
-for one of its own and its log says why. Say *"don't keep the node"* for a run that should leave none. Claude can also ask for a node
+for one of its own and its log says why. Say *"don't keep the node"* for a run that should leave none, or untick **Request and keep a node when a run starts** in the
+connection's settings, which Claude follows too. Claude can also ask for a node
 without a run: you approve a form that says the host, the partition, what is
 asked for, the time limit and what releases the node. Then:
 

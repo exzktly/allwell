@@ -10,6 +10,7 @@ or a plain ``srun --partition``), one that goes on a node in use, and one whose 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import shutil
@@ -230,6 +231,8 @@ def test_a_plan_says_the_node_it_would_keep_and_only_where_one_can_be_kept(tmp_p
         return R.plan(P.PlanRun(path=str(plate), settings=SETTINGS, **how))["run_on"]["keeps_a_node"]
 
     assert goes_to(run_on="gpu") == {"time_limit_min": host.granted_time_limit_h * 60, "idle_release_min": host.granted_idle_release_min}
+    write_remote(dataclasses.replace(host, keep_node=False))
+    assert goes_to(run_on="gpu") is None and goes_to(run_on="gpu", keep_node=True) is not None, "the person turned it off there"
     assert goes_to(run_on="gpu", keep_node=False) is goes_to(run_on="this computer") is None
     with pytest.raises(P.Refused, match="keep_node does not apply to this computer"):
         goes_to(run_on="this computer", keep_node=True)

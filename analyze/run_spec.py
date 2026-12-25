@@ -182,6 +182,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             # The interpreter that links cells on this computer; the runner checks it before anything is written.
             local_track_python=self._local_tracking_python() if remote is None else "",
             on_checked=on_checked,
+            keep_node=remote is not None and remote.keep_node,
         )
         self._run_log.runner_started()
         self.runStarted.emit(spec.to_json())

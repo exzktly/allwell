@@ -50,6 +50,7 @@ from agent.protocol import GridChannel as ProtocolGridChannel  # noqa: E402
 from agent.protocol import NanowellCondition as ProtocolCondition  # noqa: E402
 from agent.protocol import NanowellRules as ProtocolRules  # noqa: E402
 from agent.protocol import RunSettings as ProtocolRunSettings  # noqa: E402
+from tests._repo_scan import parse_source
 from tests._agent_processes import gone  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -2096,7 +2097,7 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
 # ── the picture in the chat ──────────────────────────────────────────────────
 
 #: Every tool whose answer has a picture, as ``server.py``'s own code says it: a new one that is not shown in the chat fails here.
-DRAWS = {fn.name for fn in ast.walk(ast.parse(Path(server.__file__).read_text(encoding="utf-8"))) if isinstance(fn, ast.AsyncFunctionDef)
+DRAWS = {fn.name for fn in ast.walk(parse_source(server.__file__)) if isinstance(fn, ast.AsyncFunctionDef)
          and fn.name in METHODS and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("picture", "with_its_pictures") for c in ast.walk(fn))}
 
 

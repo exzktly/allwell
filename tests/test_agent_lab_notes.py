@@ -70,3 +70,21 @@ def test_there_is_a_most(monkeypatch):
     with pytest.raises(P.Refused, match="the most that are kept"):
         save(note="Two.", topic="other")
     assert save(note="Other.", topic="other", replaces="n1")["saved"]["note"] == "Other."
+
+
+def test_a_note_that_cannot_be_saved_says_so_and_all_of_them_come_with_what_they_are(monkeypatch):
+    save(note="One.", topic="other")
+    assert N.every() == {"notes": N.read(P.LabNotes())["notes"], "what_they_are": N.WHAT_THEY_ARE}
+
+    def full(*_a, **_k):
+        raise OSError("no space")
+
+    monkeypatch.setattr(N, "write_json_atomic", full)
+    with pytest.raises(P.Refused, match="could not be saved: no space"):
+        save(note="Two.", topic="other")
+
+
+def test_a_note_with_a_part_that_is_no_text_is_a_file_that_cannot_be_read():
+    N.notes_path().write_text('{"notes": [{"id": "n1", "topic": "other", "note": 3, "saved": "2026-01-01"}]}')
+    with pytest.raises(P.Refused, match="no text"):
+        N.read(P.LabNotes())

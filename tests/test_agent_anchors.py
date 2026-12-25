@@ -552,3 +552,10 @@ def test_a_value_of_a_nanowell_plate_is_explained_with_its_array(ctx):
     told = answer(ctx, "explain_value", well="B01", channel=channel, timepoint_h=24.0)
     assert pixels(told).size and told["drawn"]["known_problems"]["nanowell_arrays"][0]["well"] == "B01"
     assert "stitched" in told["drawn"]["notes"][0]
+
+
+def test_a_briefing_names_the_wells_whose_anchors_wait_for_a_run(ctx, plate):
+    assert not [f for f in answer(ctx, "plate_briefing")["look_first"] if f["look_with"] == "plan_run"]
+    set_at(ctx, ("B01", "24h"), plate.truth[("B01", "24h")])
+    (waiting,) = [f for f in answer(ctx, "plate_briefing")["look_first"] if f["look_with"] == "plan_run"]
+    assert waiting["wells"] == ["B01"]

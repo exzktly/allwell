@@ -232,3 +232,119 @@ def test_the_picture_has_the_extreme_cells_the_typical_and_another_well_s_at_one
     assert cells[0]["well"] == "B02" and {c["well"] for c in cells} == {"B02", "A01"}
     assert shown["which_cells"][0]["are"].endswith("cells of B02") and "one of the others" in shown["which_cells"][-1]["are"]
     assert [w["cells"].split(" to ")[0] for w in shown["which_cells"]][0] == "1"
+
+
+# ── what each part says, in words ────────────────────────────────────────────
+def _triage(rows, not_listed=None):
+    def row(kind, severity, well, decision="open"):
+        return {"finding": f"{kind}|{well}|||", "severity": severity, "well": well or None, "problem": f"{kind} of {well}", "decision": decision}
+    return {"rows": [row(*r) for r in rows], "not_listed": not_listed or {}}
+
+
+def _with_triage(monkeypatch, ctx, answer) -> None:
+    was = type(ctx.features).query
+
+    def query(self, name, *args, **how):
+        return answer if name == "agent.qc_triage" else was(self, name, *args, **how)
+
+    monkeypatch.setattr(type(ctx.features), "query", query)
+
+
+def test_open_triage_findings_are_told_by_kind_with_their_wells(qtbot, tmp_path, monkeypatch):
+    ctx = shell(qtbot, write_plate(tmp_path / "plate"))
+    many = [("field_quality", "warning", f"{r}{c:02d}") for r in "BC" for c in range(1, 9)]
+    _with_triage(monkeypatch, ctx, _triage([("failed_group", "error", "D03"), ("failed_group", "error", "B02"), ("failed_group", "error", "B04", "accepted"),
+                                            ("record", "warning", ""), *many], {"B02": 3}))
+    got = ask(ctx, "plate_briefing")
+    told = {f["what"].split(":")[0]: f for f in got["look_first"] if f["look_with"] == "qc_triage"}
+    assert set(told) == {"failed group", "field quality"}
+    assert got["look_first"][0] == {"how_much": "deal with first", "what": "failed group: failed_group of D03", "wells": ["B02", "D03"], "findings": 2,
+                                    "look_with": "qc_triage"}
+    blurred = told["field quality"]
+    assert (blurred["how_much"], len(blurred["wells"]), blurred["more_wells"], blurred["findings"]) == ("look at", 12, 4, 16)
+    assert any("more findings than it lists" in said for said in got["could_not_be_judged"])
+
+
+def test_a_build_without_triage_says_so(qtbot, tmp_path, monkeypatch):
+    ctx = shell(qtbot, write_plate(tmp_path / "plate"))
+    _with_triage(monkeypatch, ctx, None)
+    assert any("no QC Triage page" in said for said in ask(ctx, "plate_briefing")["could_not_be_judged"])
+    _with_triage(monkeypatch, ctx, _triage([]))
+    assert not any("QC Triage" in said for said in ask(ctx, "plate_briefing")["could_not_be_judged"])
+
+
+def test_an_edge_effect_is_told_with_its_size_and_for_what(qtbot, tmp_path):
+    level = {f"{r}{c:02d}": 100.0 * k * (1.6 if c == 1 else 1 + c / 1000) for k, r in enumerate("BCD", 1) for c in (1, 2, 3, 4)}
+    groups = [{"name": r, "wells": [w for w in level if w[0] == r]} for r in "BCD"]
+    (edge,) = [f for f in ask(shell(qtbot, write_plate(tmp_path / "plate", level), groups), "plate_briefing")["look_first"] if "Edge" in f["what"]]
+    assert (edge["channel"], edge["how_much"]) == ("gfp", "look at")
+    assert "the mean gfp of outer wells is 1.6 times" in edge["what"] and "in 3 of 3 groups" in edge["what"]
+
+
+def test_what_the_groups_lack_is_told_and_what_could_not_be_judged_of_them(qtbot, tmp_path):
+    folder = write_plate(tmp_path / "plate")
+    few = ask(shell(qtbot, folder, [{"name": "Drug", "wells": ["B02", "B03"]}, {"name": "Other", "wells": ["C02", "C03", "C04"]}]), "plate_briefing")
+    said = [f["what"] for f in few["look_first"]]
+    assert "1 group(s) have fewer than 3 wells, which is little to test a difference with: Drug." in said
+    assert "No group is named like a control. Ask which one is." in said
+    assert any(s.startswith("Whether a well's mean gfp is odd: only 3 wells") for s in few["could_not_be_judged"])
+    assert any(s.startswith("Whether a well's number of cells is odd") for s in few["could_not_be_judged"])
+    whole = ask(shell(qtbot, folder), "plate_briefing")
+    said = " ".join(f["what"] for f in whole["look_first"])
+    assert "fewer than 3 wells" not in said and "named like a control" not in said
+    assert not any("mean gfp is odd" in s for s in whole["could_not_be_judged"])
+    assert [r["values"]["gfp"]["mean"] for r in whole["groups"]["rows"]] == pytest.approx([302 / 3, 1510 / 3, 151 / 3])
+    assert whole["groups"]["timepoint_h"] == 24.0
+
+
+def test_no_more_odd_wells_are_listed_than_the_most_and_the_rest_are_counted(qtbot, tmp_path, monkeypatch):
+    from review.features.agent import plate_briefing as B
+
+    monkeypatch.setattr(B, "MOST_ROWS", 1)
+    level = {**LEVEL, "B04": 500.0, "E02": 10.0, "E03": 10.1, "E04": 10.2, "F02": 7.0, "F03": 7.1, "F04": 7.05}
+    groups = [*SELECTIONS, {"name": "E", "wells": ["E02", "E03", "E04"]}, {"name": "F", "wells": ["F02", "F03", "F04"]}]
+    got = ask(shell(qtbot, write_plate(tmp_path / "plate", level), groups), "plate_briefing")
+    assert [f["wells"] for f in odd_in(got)] == [["B04"]]
+    assert "1 more wells have an odd mean gfp; only the 1 most often odd are listed." in got["could_not_be_judged"]
+
+
+def test_the_timepoints_compared_are_spread_over_the_run():
+    from review.features.agent.plate_briefing import _spread_out
+
+    assert _spread_out([0.0, 6.0]) == [0.0, 6.0]
+    assert _spread_out([float(h) for h in range(41)]) == [0.0, 8.0, 16.0, 24.0, 32.0, 40.0]
+
+
+def test_a_value_that_is_not_there_is_refused_with_the_reason(qtbot, tmp_path):
+    folder = write_plate(tmp_path / "plate")
+    for well, hours in (("B02", 24.0), ("B03", 0.0)):
+        table = pd.read_csv(folder / f"mini_{well}.csv")
+        table[table.timepoint_hours != hours].to_csv(folder / f"mini_{well}.csv", index=False)
+    ctx = shell(qtbot, folder)
+    asked = {"channel": "gfp", "picture": False}
+    with pytest.raises(P.Refused, match="B02 has no value to explain: no cell was measured"):
+        ask(ctx, "explain_value", well="B02", timepoint_h=24.0, **asked)
+    with pytest.raises(P.Refused, match="None of the wells it would be compared with has a value"):
+        ask(ctx, "explain_value", well="B02", timepoint_h=0.0, compare_with=["B03"], **asked)
+    alone = shell(qtbot, write_plate(tmp_path / "one", {"A01": 1.0}), [])
+    with pytest.raises(P.Refused, match="the only well"):
+        ask(alone, "explain_value", well="A01", timepoint_h=0.0, **asked)
+
+
+def test_the_known_problems_of_the_well_are_beside_its_value(qtbot, tmp_path, monkeypatch):
+    ctx = shell(qtbot, write_plate(tmp_path / "plate"))
+    held = _triage([("field_quality", "warning", "C03")])
+    held["rows"][0] |= {"field": "2", "timepoint": "24h"}
+    _with_triage(monkeypatch, ctx, held)
+    got = ask(ctx, "explain_value", well="C03", channel="gfp", timepoint_h=24.0, picture=False)["drawn"]["known_problems"]
+    assert got == {"qc_triage": [{"finding": "field_quality|C03|||", "field": "2", "timepoint": "24h", "problem": "field_quality of C03", "decision": "open"}]}
+
+
+def test_a_briefing_that_cannot_be_kept_is_given_all_the_same(qtbot, tmp_path, monkeypatch):
+    def full(*_a, **_k):
+        raise OSError("no space")
+
+    monkeypatch.setattr(briefings, "write_json_atomic", full)
+    folder = write_plate(tmp_path / "plate")
+    assert ask(shell(qtbot, folder), "plate_briefing")["dataset"]["wells"] == 9
+    assert briefings.kept(folder) == (None, False)

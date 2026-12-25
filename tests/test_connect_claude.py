@@ -156,6 +156,37 @@ def test_whether_claude_is_open_is_read_from_the_computer(monkeypatch, name, sai
     assert C.desktop_is_open() is is_open
 
 
+def _checked(monkeypatch, capsys, logs=()):
+    monkeypatch.setattr(C, "log_files", lambda: list(logs))
+    code = C.main(["--check"])
+    return code, capsys.readouterr().out
+
+
+def test_the_check_says_what_the_settings_hold_and_that_it_starts(desk, tmp_path, monkeypatch, capsys):
+    assert _connect(tmp_path) == 0
+    python = C.python_in(tmp_path / "env")
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    before = desk.read_bytes()
+    log = tmp_path / "mcp-server-all-well.log"
+    log.write_text("old\n" * 40 + "it stopped (exit code 3)")
+    code, said = _checked(monkeypatch, capsys, [log])
+    assert code == 0 and "OK: it starts, and offers 30 tools" in said and f"all-well may read: {tmp_path / 'plates'}" in said
+    assert "it stopped (exit code 3)" in said and said.count("  old") == 24 and desk.read_bytes() == before
+
+
+@pytest.mark.parametrize("held, says", [
+    (None, "is not there"), ("{}", "has no all-well in it"), ('{"mcpServers": {"all-well": {"args": ["C:\\Users"]}}}', "not valid JSON"),
+    ('{"mcpServers": {"all-well": {"command": "x"}}}', "not written as it should be"),
+    ('{"mcpServers": {"all-well": {"command": "/none/python", "args": ["--app-python", "x", "--allow", "/none/plates"], "env": {}}}}',
+     "there is no /none/plates")])
+def test_the_check_names_what_is_wrong(desk, monkeypatch, capsys, held, says):
+    if held is not None:
+        _write(desk, held.replace("\\\\", "\\"))
+    code, said = _checked(monkeypatch, capsys)
+    assert code == 1 and says in said and "has not tried to start it" in said
+
+
 def test_an_entry_that_is_lost_at_once_is_said(desk, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(C, "write_settings", lambda path, entry, tell: None)
     assert _connect(tmp_path) == 1

@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -267,6 +268,70 @@ def write_settings(path: Path, entry: dict | None, tell=print) -> None:
     tell(f"{'Took All-Well out of' if entry is None else 'Added All-Well to'} {path}")
 
 
+# ── what is wrong, when Claude has no All-Well tool ─────────────────────────
+
+def log_files() -> list[Path]:
+    """The logs Claude Desktop keeps of this server, newest last."""
+    if sys.platform == "darwin":
+        folders = [Path.home() / "Library/Logs/Claude"]
+    else:
+        folders = [path.parent / "logs" for path in settings_files()]
+        if os.name == "nt":
+            folders += [Path(os.environ.get(name) or "") / "Claude/logs" for name in ("APPDATA", "LOCALAPPDATA") if os.environ.get(name)]
+    found = {log.resolve() for folder in folders for log in folder.glob(f"*{NAME}*.log")}
+    return sorted(found, key=lambda log: log.stat().st_mtime)
+
+
+def check(tell=print) -> bool:
+    """Say what each settings file holds for All-Well, whether that starts, and what Claude logged of it. Changes nothing."""
+    works = False
+    tell(f"Claude is {'running' if desktop_is_open() else 'not running'}")
+    for path in settings_files():
+        tell(f"\n{path}")
+        if not path.is_file():
+            tell("  is not there")
+            continue
+        tell(f"  last written {datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d %H:%M:%S}")
+        try:
+            entry = read_settings(path).get("mcpServers", {}).get(NAME)
+        except CannotConnect as exc:
+            tell(f"  PROBLEM: {exc}")
+            continue
+        if entry is None:
+            tell("  PROBLEM: it has no all-well in it")
+            continue
+        works = _check_entry(entry, tell) or works
+    logs = log_files()
+    if not logs:
+        tell("\nClaude has logged nothing of All-Well, so it has not tried to start it")
+    else:
+        lines = logs[-1].read_text(encoding="utf-8", errors="replace").splitlines()
+        tell(f"\nThe end of {logs[-1]}:\n" + "\n".join("  " + line[:400] for line in lines[-25:]))
+    return works
+
+
+def _check_entry(entry, tell) -> bool:
+    try:
+        python, given = Path(entry["command"]), list(map(str, entry["args"]))
+        allowed = given[given.index("--allow") + 1:]
+        given[given.index("--app-python") + 1], entry["env"]
+    except (KeyError, TypeError, ValueError, IndexError):
+        tell(f"  PROBLEM: all-well is not written as it should be: {json.dumps(entry)[:600]}")
+        return False
+    tell("  all-well may read: " + ", ".join(allowed))
+    missing = [name for name in [str(python), *allowed] if not Path(name).exists()]
+    for name in missing:
+        tell(f"  PROBLEM: there is no {name}")
+    if missing:
+        return False
+    try:
+        tell(f"  OK: it starts, and offers {try_it(python, entry)} tools")
+        return True
+    except CannotConnect as exc:
+        tell(f"  PROBLEM: {exc}")
+        return False
+
+
 # ── Claude Code ─────────────────────────────────────────────────────────────
 
 def _claude_code(*arguments: str) -> list[str]:
@@ -351,9 +416,14 @@ def main(argv: list[str] | None = None) -> int:
                         help="download without checking who is at the other end, for this run only. For a network whose own "
                              "certificate the downloads do not accept")
     parser.add_argument("--dry-run", action="store_true", help="say what would be done, and do nothing")
+    parser.add_argument("--check", action="store_true", help="say what Claude Desktop's settings hold for All-Well, whether it "
+                                                              "starts, and what Claude logged of it, and change nothing")
     parser.add_argument("--remove", action="store_true", help="take All-Well out of Claude's settings again")
+    args = parser.parse_args(argv)
     try:
-        connect(parser.parse_args(argv))
+        if args.check:
+            return 0 if check() else 1
+        connect(args)
     except CannotConnect as exc:
         print(f"Not connected. {exc}", file=sys.stderr)
         return 1

@@ -13761,7 +13761,9 @@ Desktop is open, the command asks you to quit it first, from its icon in the sys
 the change. Then open Claude Desktop and ask *"Which All-Well tools do you have?"*
 
 If it has none, look in Claude Desktop under *Settings*, *Desktop app*, *Extensions*, *Manage*, *Local MCP servers* (older versions: *Settings*,
-*Developer*). When `all-well` is not listed there, quit Claude Desktop, run the command again and open it again.
+*Developer*). When `all-well` is not listed there, quit Claude Desktop, run the command again and open it again. To see what is wrong, run
+`python scripts/connect_claude.py --check`: it says what Claude's settings hold for All-Well, whether that starts, and what Claude
+logged, and changes nothing.
 
 To add it by hand instead, run the command with `--dry-run` at its end: it prints the block to add and changes nothing. Put its
 `"mcpServers"` part right after the first `{` of the file which the edit button beside *Local MCP servers* opens, with a comma after it

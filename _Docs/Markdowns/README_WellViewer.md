@@ -13771,7 +13771,7 @@ file that Claude Desktop does not read. The command writes to every place it may
 - `--claude-code` connects Claude Code instead, `--dry-run` only shows what would be done, and `--remove` takes All-Well out
   again.
 - The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or
-  one is downloaded beside it. All-Well's own environment is never changed.
+  one is fetched beside it, with the conda or mamba you use for All-Well if you do. All-Well's own environment is never changed.
 - Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
 
 ### From CZI files to a report

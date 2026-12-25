@@ -60,6 +60,8 @@ class CannotConnect(Exception):
 # ── the server's own environment ────────────────────────────────────────────
 
 def python_in(env: Path) -> Path:
+    if os.name == "nt" and (env / "python.exe").is_file():
+        return env / "python.exe"        # one that conda or mamba made
     return env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
@@ -84,6 +86,9 @@ def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
 
     All-Well's own is often 3.10. Then another one on this computer is looked for, and then uv, which
     fetches one. ``None``: there is neither, and :func:`fetch_uv` comes first.
+
+    Before uv comes the conda or mamba that made All-Well's own environment: what worked for that on this computer and its
+    network, without an administrator, works for this.
     """
     candidates = [[sys.executable], *([["py", "-3"]] if os.name == "nt" else []),
                   *([name] for name in ("python3", "python3.13", "python3.12", "python3.11", "python"))]
@@ -91,8 +96,22 @@ def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
         found = shutil.which(command[0])
         if found and (_version([found, *command[1:]]) or (0, 0)) >= LEAST:
             return [found, *command[1:], "-m", "venv", str(env)]
+    if uv is None and (conda := conda_command()):
+        return [conda, "create", "--yes", "--quiet", "--prefix", str(env), "--channel", "conda-forge", "python=3.12", "pip"]
     uv = uv or shutil.which("uv")
     return [uv, "venv", "--seed", "--python", "3.12", str(env)] if uv else None
+
+
+def conda_command() -> str | None:
+    """The mamba or conda of the environment this runs in, if it is one of theirs."""
+    prefix = Path(sys.prefix)
+    if not (prefix / "conda-meta").is_dir():
+        return None
+    places = [os.environ.get("MAMBA_EXE"), os.environ.get("CONDA_EXE")]
+    for root in (prefix, prefix.parent.parent):        # the base environment itself, or one in its folder "envs"
+        places += [root / "Library/bin/mamba.exe", root / "Scripts/conda.exe", root / "bin/mamba", root / "bin/conda"]
+    found = next((str(place) for place in places if place and Path(place).is_file()), None)
+    return found or shutil.which("mamba") or shutil.which("conda")
 
 
 def fetch_uv(env: Path) -> str:
@@ -116,6 +135,9 @@ def make_environment(env: Path, tell=print) -> Path:
         if command is None:
             tell("Fetching Python 3.12 for it, since this one is older than it needs. All-Well's own stays as it is")
             command = how_to_make(env, fetch_uv(env))
+        elif "--prefix" in command:
+            tell(f"Fetching Python 3.12 for it with {Path(command[0]).stem}. All-Well's own environment stays as it is. This can take "
+                 "some minutes")
         fetched = "--seed" in command
         _run(command, _NO_PYTHON if fetched else "The environment could not be made", {**os.environ, **_TRUST} if fetched else None)
     tell("Installing what the server needs")

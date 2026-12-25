@@ -121,6 +121,7 @@ def test_an_old_python_is_passed_over_for_a_new_one(tmp_path, monkeypatch):
     monkeypatch.setattr(C.shutil, "which", lambda name: name if name in (sys.executable, "python3.12", "uv") else None)
     versions = {sys.executable: (3, 10), "python3.12": (3, 12)}
     monkeypatch.setattr(C, "_version", lambda command: versions[command[0]])
+    monkeypatch.setattr(C, "conda_command", lambda: None)
     assert C.how_to_make(tmp_path)[0] == "python3.12"
     versions["python3.12"] = (3, 10)
     assert C.how_to_make(tmp_path)[:2] == ["uv", "venv"]
@@ -132,6 +133,7 @@ def _only_an_old_python(monkeypatch, says=lambda command: ""):
     ran = []
     monkeypatch.setattr(C.shutil, "which", lambda name: name if name == sys.executable else None)
     monkeypatch.setattr(C, "_version", lambda command: (3, 10))
+    monkeypatch.setattr(C, "conda_command", lambda: None)
     monkeypatch.setattr(C, "_run", lambda command, otherwise, env=None: (ran.append((command, otherwise, env)), says(command))[1])
     return ran
 
@@ -149,6 +151,45 @@ def test_with_only_an_old_python_a_newer_one_is_fetched_beside_all_well_s_own(tm
     # uv alone trusts only its own certificates, and an office network's or a virus scanner's then stops the download.
     assert [None if env is None else env["UV_SYSTEM_CERTS"] for *_, env in ran] == [None, None, "1", None]
     assert "python.org" in ran[2][1]
+
+
+@pytest.mark.parametrize("told_by", ["CONDA_EXE", "its place", "nothing"])
+def test_the_conda_that_made_all_well_s_environment_makes_this_one(tmp_path, monkeypatch, told_by):
+    root, env = tmp_path / "miniforge3", tmp_path / "agent-env"
+    own = root / "envs/allwell"
+    conda = tmp_path / "elsewhere/conda" if told_by == "CONDA_EXE" else root / "bin/conda"
+    (own / "conda-meta").mkdir(parents=True)
+    if told_by != "nothing":
+        conda.parent.mkdir(parents=True)
+        conda.write_text("")
+    for name in ("MAMBA_EXE", "CONDA_EXE"):
+        monkeypatch.delenv(name, raising=False)
+    if told_by == "CONDA_EXE":
+        monkeypatch.setenv("CONDA_EXE", str(conda))
+    find = C.conda_command
+    ran, told = _only_an_old_python(monkeypatch), []
+    monkeypatch.setattr(C, "conda_command", find)
+    monkeypatch.setattr(C.sys, "prefix", str(own))
+    if told_by == "nothing":
+        assert find() is None
+        return
+    C.make_environment(env, told.append)
+    assert ran[0][0] == [str(conda), "create", "--yes", "--quiet", "--prefix", str(env), "--channel", "conda-forge", "python=3.12", "pip"]
+    assert ran[1][0][:4] == [str(C.python_in(env)), "-m", "pip", "install"] and len(ran) == 2
+    assert "with conda" in told[1]
+
+
+def test_an_environment_that_is_not_conda_s_does_not_look_for_conda(tmp_path, monkeypatch):
+    monkeypatch.setattr(C.sys, "prefix", str(tmp_path))
+    monkeypatch.setenv("CONDA_EXE", sys.executable)
+    assert C.conda_command() is None
+
+
+def test_on_windows_the_python_of_an_environment_conda_made_is_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "os", type("Windows", (), {"name": "nt"}))
+    assert C.python_in(tmp_path) == tmp_path / "Scripts/python.exe"
+    (tmp_path / "python.exe").write_text("")
+    assert C.python_in(tmp_path) == tmp_path / "python.exe"
 
 
 def test_where_a_newer_python_cannot_be_fetched_it_says_what_to_install(tmp_path, monkeypatch):

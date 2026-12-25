@@ -14024,6 +14024,16 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### Seeing the pictures Claude draws
+
+Claude always sees the pictures All-Well draws for it, but Claude Desktop may not show them to you: it can fold them away under the tool's
+name. All-Well does two things about it. Where your version of Claude can show a page inside the chat, the picture appears under the call by
+itself. And on *"show me the pictures"* Claude opens them in your web browser, on one page with a line above each. Clicking the tool's name in
+the chat unfolds its answer as well.
+
+The last 300 pictures are kept as files in `agent/pictures` in All-Well's own folder, never in your dataset, and older ones are removed. To
+keep one, ask Claude to save it somewhere of your choice.
+
 ### Well labels and the rows of the table
 
 *"Call B02 'WT, 24 h' on the figures"* sets the well's label, as the **Well Labels** layer of the Sample Map does. An empty label takes it

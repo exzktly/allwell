@@ -211,6 +211,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "plate_briefing": {"path": str(tmp_path / "data" / "plate")},
         "explain_value": {"well": "B02", "channel": "gfp", "timepoint_h": 48.0, "statistic": "median", "compare_with": ["A01"],
                           "settings": {"property": "Median Intensity"}, "cells": CELLS, "picture": False},
+        "show_pictures": {"files": ["/p/a.png"], "captions": ["A"], "title": "T"},
         "lab_notes": {"topic": "channels"},
         "save_lab_note": {"note": "Cy5 is the dead stain.", "topic": "channels", "replaces": "n2", "remove": "n1"},
         "validate_dataset": {"path": str(tmp_path / "data" / "plate")},
@@ -2084,6 +2085,22 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
             "open dataset") in said
     assert "They are refused while an All-Well window on this computer has it open" in said
     assert "analysed dataset and change none" not in INSTRUCTIONS
+
+
+# ── the picture in the chat ──────────────────────────────────────────────────
+
+def test_what_draws_names_the_page_that_shows_it_and_the_page_is_there(tmp_path):
+    from agent.mcp_server import picture_view
+
+    async def scenario(client):
+        named = {t.name: t.meta["ui"]["resourceUri"] for t in (await client.list_tools()).tools if t.meta and "ui" in t.meta}
+        assert {"draw_plot", "edit_image", "nanowell_anchor_view", "try_segmentation", "explain_value"} <= set(named)
+        assert not {"open_dataset", "show_pictures", "save_image", "read_cells"} & set(named)
+        page, = (await client.read_resource(*set(named.values()))).contents
+        assert (page.mime_type, page.text) == ("text/html;profile=mcp-app", picture_view.PAGE)
+        assert "http" not in page.text, "it loads nothing from anywhere"
+
+    talk(tmp_path, scenario)
 
 
 # ── the manual and the prompts ──────────────────────────────────────────────

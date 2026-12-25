@@ -1679,6 +1679,15 @@ NoteTopic = Literal["plate layout", "channels", "nanowells", "analysis settings"
 
 
 @dataclass(frozen=True)
+class ShowPictures:
+    """Pictures of earlier answers (``picture_files``) to open for the person; none named: the newest answer's."""
+
+    files: list[str] = field(default_factory=list)
+    captions: list[str] = field(default_factory=list)
+    title: str = ""
+
+
+@dataclass(frozen=True)
 class LabNotes:
     """What was noted of how the person works, of one topic or all."""
 
@@ -1701,6 +1710,7 @@ METHODS: dict[str, type] = {
     "describe_dataset": DescribeDataset,
     "plate_briefing": PlateBriefing,
     "explain_value": ExplainValue,
+    "show_pictures": ShowPictures,
     "lab_notes": LabNotes,
     "save_lab_note": SaveLabNote,
     "validate_dataset": ValidateDataset,

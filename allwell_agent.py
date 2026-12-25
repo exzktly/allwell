@@ -307,6 +307,12 @@ def _validate_dataset(_worker: Worker, params) -> dict:
     return validate(params)
 
 
+def _show_pictures(_worker: Worker, params) -> dict:
+    from agent import pictures
+
+    return pictures.show(params)
+
+
 def _lab_notes(_worker: Worker, params) -> dict:
     from agent import lab_notes
 
@@ -548,6 +554,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "describe_dataset": "agent.describe",
     "plate_briefing": "agent.plate_briefing",
     "explain_value": "agent.explain_value",
+    "show_pictures": _show_pictures,
     "lab_notes": _lab_notes,
     "save_lab_note": _save_lab_note,
     "validate_dataset": _validate_dataset,
@@ -653,7 +660,11 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
         need(request.method, methods, "method")
         method, how = request.method, methods[request.method]
         result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
-        return encode_result(request.id, fit_pictures(result) if "png" in result else result)
+        if "png" in result:
+            from agent import pictures
+
+            result = pictures.keep(request.method, fit_pictures(result))
+        return encode_result(request.id, result)
     except Refused as exc:
         kind, message, available = REFUSED, str(exc), exc.available
     except Exception as exc:

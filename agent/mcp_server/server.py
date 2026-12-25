@@ -27,7 +27,7 @@ from mcp.server.mcpserver.tools import Tool
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent.mcp_server import manual
+from agent.mcp_server import manual, picture_view
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
 from agent.protocol import (
@@ -1605,7 +1605,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     tools: dict[str, Tool] = {}
 
     def tool(fn: Callable, annotations: ToolAnnotations = READ_ONLY) -> Callable:
-        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations)
+        # What a picture is drawn in, in a client that shows a page in the chat.
+        draws = "PictureAnswer" in str(fn.__annotations__["return"]) or fn.__name__ == "try_segmentation"
+        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations, meta=picture_view.META if draws else None)
 
         # The SDK drops an argument it does not know, and the call then succeeds with the default: a plausible picture
         # of something that was not asked for.
@@ -1682,6 +1684,20 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         got = await ask("explain_value", well=well, channel=channel, timepoint_h=timepoint_h, statistic=statistic, compare_with=compare_with,
                         settings=settings, cells=rules(cells), picture=picture)
         return with_its_pictures("explain_value", got) if "png" in got else said(got)
+
+    @tool
+    async def show_pictures(
+        files: Annotated[list[str], Field(description="Paths from picture_files of earlier answers, all to be seen together, in order. Empty: the "
+                                                      "newest answer's.")] = [],
+        captions: Annotated[list[str], Field(description="A line above each file, in the same order: what it shows.")] = [],
+        title: Annotated[str, Field(description="A heading for the page.")] = "",
+    ) -> Annotated[CallToolResult, Answer]:
+        """Open pictures All-Well drew in the person's own browser, on one page.
+
+        The person often does not see the pictures in an answer, although you do. When they asked to see something, or are to judge it
+        by eye, draw all of it first and then call this once. Never say a picture is shown "above" without it. It changes no data.
+        """
+        return said(await ask("show_pictures", files=files, captions=captions, title=title))
 
     @tool
     async def lab_notes(
@@ -3755,7 +3771,8 @@ PROMPTS: tuple[tuple[Callable[..., str], tuple[str, ...]], ...] = (
 def build_server(worker: Supervisor, allowed: Allowed, hello: Hello) -> MCPServer:
     tools = build_tools(worker, allowed)
     offered = [tools[m] for m in METHODS if m in tools and m in hello.methods]
-    server = MCPServer("allwell", title="All-Well", version=hello.app_version, instructions=INSTRUCTIONS, tools=offered)
+    server = MCPServer("allwell", title="All-Well", version=hello.app_version, instructions=INSTRUCTIONS, tools=offered,
+                       extensions=[picture_view.extension()])
 
     for prompt, uses in PROMPTS:
         if set(uses) <= set(hello.methods):

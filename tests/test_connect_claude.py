@@ -44,7 +44,7 @@ def _write(config: Path, text: str) -> None:
 
 def test_the_entry_starts_the_server_from_this_source(desk, tmp_path):
     assert _connect(tmp_path) == 0
-    assert json.loads(desk.read_text()) == {"mcpServers": {"all-well": {
+    assert json.loads(desk.read_text()) == {"mcpServers": {"allwell": {
         "command": str(C.python_in(tmp_path / "env")),
         "args": ["-m", "agent.mcp_server", "--app-python", sys.executable, "--allow", str(tmp_path / "plates")],
         "env": {"PYTHONPATH": str(C.REPO)}}}}
@@ -57,8 +57,22 @@ def test_everything_else_in_the_settings_stays_and_the_first_file_is_kept(desk, 
     assert _connect(tmp_path, "--allow", str(tmp_path / "more")) == 0
     new = json.loads(desk.read_text())
     assert new["theme"] == "dark" and new["mcpServers"]["other"] == {"command": "x"}
-    assert new["mcpServers"]["all-well"]["args"][-1] == str(tmp_path / "more")
+    assert new["mcpServers"]["allwell"]["args"][-1] == str(tmp_path / "more")
     assert json.loads(desk.with_name(C.FILE + C.BEFORE).read_text()) == OTHER
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_the_name_it_had_before_is_replaced_and_taken_out(desk, tmp_path, remove):
+    _write(desk, json.dumps({"mcpServers": {"all-well": {"command": "old"}, "other": {"command": "theirs"}}}))
+    assert (C.main(["--remove"]) if remove else _connect(tmp_path)) == 0
+    servers = json.loads(desk.read_text())["mcpServers"]
+    assert set(servers) == ({"other"} if remove else {"other", "allwell"})
+
+
+def test_the_check_reads_an_entry_of_the_name_before(desk, monkeypatch, capsys):
+    _write(desk, json.dumps({"mcpServers": {"all-well": {"command": "x"}}}))
+    _code, said = _checked(monkeypatch, capsys)
+    assert "the earlier name, all-well" in said and "has no allwell" not in said
 
 
 def test_removing_takes_out_that_entry_alone(desk, tmp_path, capsys):
@@ -144,7 +158,7 @@ def test_an_open_claude_is_quit_before_its_settings_are_written(desk, tmp_path, 
     monkeypatch.setattr(C.wait_until_closed, "__defaults__", (print, lambda text: input(text)))
     assert _connect(tmp_path) == 0
     assert asked == ([("Then press Enter here: ", "{}")] if at_a_terminal else [])
-    assert "Quit it from its icon" in capsys.readouterr().out and "all-well" in desk.read_text()
+    assert "Quit it from its icon" in capsys.readouterr().out and "allwell" in desk.read_text()
 
 
 @pytest.mark.parametrize("name, said, code, is_open", [
@@ -168,17 +182,17 @@ def test_the_check_says_what_the_settings_hold_and_that_it_starts(desk, tmp_path
     python.parent.mkdir(parents=True)
     python.write_text("")
     before = desk.read_bytes()
-    log = tmp_path / "mcp-server-all-well.log"
+    log = tmp_path / "mcp-server-allwell.log"
     log.write_text("old\n" * 40 + "it stopped (exit code 3)")
     code, said = _checked(monkeypatch, capsys, [log])
-    assert code == 0 and "OK: it starts, and offers 30 tools" in said and f"all-well may read: {tmp_path / 'plates'}" in said
+    assert code == 0 and "OK: it starts, and offers 30 tools" in said and f"allwell may read: {tmp_path / 'plates'}" in said
     assert "it stopped (exit code 3)" in said and said.count("  old") == 24 and desk.read_bytes() == before
 
 
 @pytest.mark.parametrize("held, says", [
-    (None, "is not there"), ("{}", "has no all-well in it"), ('{"mcpServers": {"all-well": {"args": ["C:\\Users"]}}}', "not valid JSON"),
-    ('{"mcpServers": {"all-well": {"command": "x"}}}', "not written as it should be"),
-    ('{"mcpServers": {"all-well": {"command": "/none/python", "args": ["--app-python", "x", "--allow", "/none/plates"], "env": {}}}}',
+    (None, "is not there"), ("{}", "has no allwell in it"), ('{"mcpServers": {"allwell": {"args": ["C:\\Users"]}}}', "not valid JSON"),
+    ('{"mcpServers": {"allwell": {"command": "x"}}}', "not written as it should be"),
+    ('{"mcpServers": {"allwell": {"command": "/none/python", "args": ["--app-python", "x", "--allow", "/none/plates"], "env": {}}}}',
      "there is no /none/plates")])
 def test_the_check_names_what_is_wrong(desk, monkeypatch, capsys, held, says):
     if held is not None:
@@ -295,7 +309,7 @@ def test_claude_is_given_the_python_that_was_made_and_not_the_place_it_was_expec
     monkeypatch.setattr(C, "try_it", lambda python, entry: tried.append(entry["command"]) or 30)
     assert _connect(tmp_path) == 0
     made = str(tmp_path / "env" / "python.exe")
-    assert tried == [made] and json.loads(desk.read_text())["mcpServers"]["all-well"]["command"] == made
+    assert tried == [made] and json.loads(desk.read_text())["mcpServers"]["allwell"]["command"] == made
 
 
 def test_an_environment_that_is_not_conda_s_does_not_look_for_conda(tmp_path, monkeypatch):
@@ -333,7 +347,7 @@ def test_claude_code_is_given_the_same_entry(tmp_path, monkeypatch):
     monkeypatch.setattr(C.subprocess, "run", lambda command, **_: ran.append(command) or C.subprocess.CompletedProcess(command, 1))
     monkeypatch.setattr(C, "_run", lambda command, _otherwise: ran.append(command) or "")
     C.write_claude_code({"command": "py", "args": ["-m"], "env": {}}, lambda _text: None)
-    assert ran[-1][:6] == ["claude", "mcp", "add-json", "--scope", "user", "all-well"]
+    assert ran[-1][:6] == ["claude", "mcp", "add-json", "--scope", "user", "allwell"]
     assert json.loads(ran[-1][6]) == {"type": "stdio", "command": "py", "args": ["-m"], "env": {}}
 
 

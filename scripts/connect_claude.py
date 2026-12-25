@@ -7,7 +7,7 @@ Run it with the Python that runs ``allwell.py``. No built app is needed. It
 2. starts the server once as Claude will, All-Well included, so that what does not work is said here and not in a log,
 3. adds the server to Claude Desktop's settings file, or with ``--claude-code`` to Claude Code's.
 
-Of the settings file only the entry ``all-well`` is changed. The file as it was is kept beside it, and one that cannot be
+Of the settings file only the entry ``allwell`` is changed. The file as it was is kept beside it, and one that cannot be
 read is left alone. ``--dry-run`` says what would be done and does nothing, and ``--remove`` takes the entry out again.
 
 On Windows, Claude Desktop as it is installed today keeps its settings in its package's own folder, while its *Edit Config*
@@ -33,7 +33,9 @@ from util.bounded_run import run_bounded  # noqa: E402
 from util.json_write import write_json_atomic  # noqa: E402
 from util.state_dir import gui_state_dir  # noqa: E402
 
-NAME = "all-well"
+NAME = "allwell"
+#: The entry's name before it was that one. Connecting and removing take it out, so that nobody has All-Well twice.
+EARLIER = "all-well"
 FILE = "claude_desktop_config.json"
 BEFORE = ".before-all-well"
 REQUIREMENTS = REPO / "requirements-agent.txt"
@@ -248,7 +250,7 @@ def read_settings(path: Path) -> dict:
 
 def with_entry(held: dict, entry: dict | None) -> dict:
     """*held* with *entry* as this server's, or without one."""
-    servers = {name: value for name, value in held.get("mcpServers", {}).items() if name != NAME}
+    servers = {name: value for name, value in held.get("mcpServers", {}).items() if name not in (NAME, EARLIER)}
     if entry is not None:
         servers[NAME] = entry
     return {**held, "mcpServers": servers}
@@ -257,10 +259,11 @@ def with_entry(held: dict, entry: dict | None) -> dict:
 def write_settings(path: Path, entry: dict | None, tell=print) -> None:
     held = read_settings(path)
     new = with_entry(held, entry)
-    if new == held or (entry is None and NAME not in held.get("mcpServers", {})):
+    had = {NAME, EARLIER} & set(held.get("mcpServers", {}))
+    if new == held or (entry is None and not had):
         tell(f"Nothing to change in {path}")
         return
-    if path.exists() and NAME not in held.get("mcpServers", {}):       # else the file kept earlier is the one without it
+    if path.exists() and not had:       # else the file kept earlier is the one without it
         kept = path.with_name(path.name + BEFORE)
         shutil.copy2(path, kept)
         tell(f"Kept the settings as they were in {kept}")
@@ -278,7 +281,7 @@ def log_files() -> list[Path]:
         folders = [path.parent / "logs" for path in settings_files()]
         if os.name == "nt":
             folders += [Path(os.environ.get(name) or "") / "Claude/logs" for name in ("APPDATA", "LOCALAPPDATA") if os.environ.get(name)]
-    found = {log.resolve() for folder in folders for log in folder.glob(f"*{NAME}*.log")}
+    found = {log.resolve() for folder in folders for name in (NAME, EARLIER) for log in folder.glob(f"*{name}*.log")}
     return sorted(found, key=lambda log: log.stat().st_mtime)
 
 
@@ -293,12 +296,15 @@ def check(tell=print) -> bool:
             continue
         tell(f"  last written {datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d %H:%M:%S}")
         try:
-            entry = read_settings(path).get("mcpServers", {}).get(NAME)
+            servers = read_settings(path).get("mcpServers", {})
         except CannotConnect as exc:
             tell(f"  PROBLEM: {exc}")
             continue
+        if EARLIER in servers:
+            tell(f"  it has the earlier name, {EARLIER}. Connecting again renames it")
+        entry = servers.get(NAME, servers.get(EARLIER))
         if entry is None:
-            tell("  PROBLEM: it has no all-well in it")
+            tell("  PROBLEM: it has no allwell in it")
             continue
         works = _check_entry(entry, tell) or works
     logs = log_files()
@@ -316,9 +322,9 @@ def _check_entry(entry, tell) -> bool:
         allowed = given[given.index("--allow") + 1:]
         given[given.index("--app-python") + 1], entry["env"]
     except (KeyError, TypeError, ValueError, IndexError):
-        tell(f"  PROBLEM: all-well is not written as it should be: {json.dumps(entry)[:600]}")
+        tell(f"  PROBLEM: allwell is not written as it should be: {json.dumps(entry)[:600]}")
         return False
-    tell("  all-well may read: " + ", ".join(allowed))
+    tell("  allwell may read: " + ", ".join(allowed))
     missing = [name for name in [str(python), *allowed] if not Path(name).exists()]
     for name in missing:
         tell(f"  PROBLEM: there is no {name}")
@@ -342,9 +348,10 @@ def _claude_code(*arguments: str) -> list[str]:
 
 
 def write_claude_code(entry: dict | None, tell=print) -> None:
-    there = subprocess.run(_claude_code("get", NAME), capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
-    if there:
-        _run(_claude_code("remove", "--scope", "user", NAME), "Claude Code did not take the earlier entry out")
+    there = [name for name in (NAME, EARLIER)
+             if subprocess.run(_claude_code("get", name), capture_output=True, stdin=subprocess.DEVNULL).returncode == 0]
+    for name in there:
+        _run(_claude_code("remove", "--scope", "user", name), "Claude Code did not take the earlier entry out")
     if entry is not None:
         _run(_claude_code("add-json", "--scope", "user", NAME, json.dumps({"type": "stdio", **entry})),
              "Claude Code did not take the server")
@@ -400,7 +407,7 @@ def connect(args: argparse.Namespace, tell=print) -> None:
     tell("Claude can read everything in: " + ", ".join(map(str, allowed)))
     tell("Start a new Claude Code session to use it." if args.claude_code else
          "Now open Claude Desktop, and ask it: Which All-Well tools do you have? If it has none, quit it completely, run this "
-         "again, and look under Settings, Desktop app, Extensions, Manage, whether all-well is listed.")
+         "again, and look under Settings, Desktop app, Extensions, Manage, whether allwell is listed.")
 
 
 def main(argv: list[str] | None = None) -> int:

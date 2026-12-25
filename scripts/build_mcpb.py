@@ -30,7 +30,7 @@ START = ["run", "--frozen", "--directory"]
 def manifest(version: str = __version__) -> dict:
     return {
         "manifest_version": "0.4",
-        "name": "all-well",
+        "name": "allwell",
         "display_name": "All-Well",
         "version": version,
         "description": "Work with your All-Well microscopy datasets: open, check, plot and compare them.",

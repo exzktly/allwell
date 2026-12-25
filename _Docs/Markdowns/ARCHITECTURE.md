@@ -28511,7 +28511,7 @@ group on purpose.
 
 `python scripts/connect_claude.py --allow <folder>`, run by the Python that runs `allwell.py`, makes the server's environment
 (`agent-env` in `util/state_dir.gui_state_dir`), starts the server and the worker once through a real MCP client, and only
-then writes the entry `all-well` into Claude Desktop's `claude_desktop_config.json`, or gives it to Claude Code with
+then writes the entry `allwell` (and takes out `all-well`, its name before) into Claude Desktop's `claude_desktop_config.json`, or gives it to Claude Code with
 `--claude-code`. The trial leaves out what an activated environment adds to `PATH`, because Claude starts the server
 without it. A settings file that is not understood is refused before anything is installed; otherwise only that entry
 changes, and the file as it was before the first time is kept beside it as `.before-all-well`. On Windows a packaged

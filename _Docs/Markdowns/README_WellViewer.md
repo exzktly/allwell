@@ -13736,13 +13736,13 @@ standard way of giving an assistant such as Claude a tool on your computer.
 3. Run this one line, with your own two folders in it:
 
    ```
-   claude mcp add --scope user all-well -- uv run --frozen --directory ~/AllWell-extension start.py --allow ~/plates
+   claude mcp add --scope user allwell -- uv run --frozen --directory ~/AllWell-extension start.py --allow ~/plates
    ```
 
    Name more folders after the first, separated by spaces. If All-Well is not where it is looked for, add
    `--app` and its place at the end. On Windows, write the folders out in full instead of `~`.
 4. Run `uv sync --frozen --directory ~/AllWell-extension` once, so that the first start does not wait for a download.
-   Then `claude mcp list` should show `all-well` as connected. `claude mcp remove --scope user all-well` takes it out
+   Then `claude mcp list` should show `allwell` as connected. `claude mcp remove --scope user allwell` takes it out
    again.
 
 **From a copy of the source, without a built app** (Windows, macOS and Linux)
@@ -13761,7 +13761,7 @@ Desktop is open, the command asks you to quit it first, from its icon in the sys
 the change. Then open Claude Desktop and ask *"Which All-Well tools do you have?"*
 
 If it has none, look in Claude Desktop under *Settings*, *Desktop app*, *Extensions*, *Manage*, *Local MCP servers* (older versions: *Settings*,
-*Developer*). When `all-well` is not listed there, quit Claude Desktop, run the command again and open it again. To see what is wrong, run
+*Developer*). When `allwell` is not listed there, quit Claude Desktop, run the command again and open it again. To see what is wrong, run
 `python scripts/connect_claude.py --check`: it says what Claude's settings hold for All-Well, whether that starts, and what Claude
 logged, and changes nothing.
 

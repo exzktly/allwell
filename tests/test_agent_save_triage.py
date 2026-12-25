@@ -135,3 +135,22 @@ def test_decisions_made_elsewhere_since_are_not_written_over(opened, plate):
     ctx, other = opened(plate), opened(plate)
     save(other, accept=[FAILED])
     assert "changed by another program" in refused(ctx, plate, leave_out=[BLURRED], reason="x")
+
+
+def test_a_field_whose_files_do_not_identify_it_is_not_left_out(opened, plate):
+    ctx = opened(plate)
+    ctx.state.dataset.fov_integrity["B02"] = False
+    assert "FOV labels do not identify its fields" in refused(ctx, plate, leave_out=[BLURRED], reason="x")
+
+
+def test_a_file_that_cannot_be_written_is_said_and_nothing_is_in_force(opened, plate, monkeypatch):
+    from review.features.home.triage import _agent_decide
+
+    def full(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    ctx = opened(plate)
+    had = included(ctx, "B02", "2")
+    monkeypatch.setattr(_agent_decide, "replace_blocks", full)
+    assert "nothing was changed: disk full" in refused(ctx, plate, leave_out=[BLURRED], reason="x")
+    assert included(ctx, "B02", "2") == had

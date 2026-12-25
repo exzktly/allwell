@@ -291,6 +291,7 @@ def connect(args: argparse.Namespace, tell=print) -> None:
         tell(json.dumps({"mcpServers": {NAME: entry}}, indent=2))
         return
     python = make_environment(env, tell, unchecked=args.skip_certificate_check)
+    entry = entry_for(python, os.path.abspath(args.app_python), allowed)        # where it is shows only once it is made
     tell("Starting All-Well once to try it. This can take a minute")
     tell(f"It works: {try_it(python, entry)} tools are offered")
     for path in files:

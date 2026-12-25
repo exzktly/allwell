@@ -216,6 +216,15 @@ def test_on_windows_what_conda_made_is_used_where_conda_put_it(tmp_path, monkeyp
     assert ran[-1][0][:3] == [str(env / "python.exe"), "-m", "pip"]
 
 
+def test_claude_is_given_the_python_that_was_made_and_not_the_place_it_was_expected(desk, tmp_path, monkeypatch):
+    tried = []
+    monkeypatch.setattr(C, "make_environment", lambda env, tell, **_how: env / "python.exe")
+    monkeypatch.setattr(C, "try_it", lambda python, entry: tried.append(entry["command"]) or 30)
+    assert _connect(tmp_path) == 0
+    made = str(tmp_path / "env" / "python.exe")
+    assert tried == [made] and json.loads(desk.read_text())["mcpServers"]["all-well"]["command"] == made
+
+
 def test_an_environment_that_is_not_conda_s_does_not_look_for_conda(tmp_path, monkeypatch):
     monkeypatch.setattr(C.sys, "prefix", str(tmp_path))
     monkeypatch.setenv("CONDA_EXE", sys.executable)

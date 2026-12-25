@@ -36,6 +36,8 @@ from services.remote_upload import DatasetCache
 KIND = "node"
 #: How often a job looks whether it should give the node back.
 _LOOK_EVERY_S = 0.5
+#: How long a run waits for the scheduler to have the request for the node it is to go to.
+_ASKED_WITHIN_S = 180
 #: How often, and how far apart, a released node is looked for in the scheduler's list.
 _LOOKS_AFTER_RELEASE, _BETWEEN_THEM_S = 10, 2.0
 _IF_IT_STOPS = ("No node is kept by this job any more, and the next run on this host asks for one of its own. If the job's "
@@ -125,8 +127,40 @@ def request(asked: RequestNode) -> dict:
         raise Refused(f"What would be asked for on {host.name} is not what the person approved: the connection was changed "
                       "since. Ask again.")
     # A lane of its own, which keeps no other job waiting: the runs that are to use the node must not wait for its end.
-    return jobs.start(KIND, {"run_on": host.name, "command": host.compute_launcher, "alias": host.ssh_alias}, writes=None,
+    return jobs.start(KIND, _instructions(host), writes=None,
                       lane=WATCH, title=f"Keep a node on {host.name}", if_it_stops=_IF_IT_STOPS)
+
+
+def keep_for_a_run(host: RemoteHost, job: Job) -> str | None:
+    """See that *host* has a node for the run that *job* is about to start there, asking for one where it has none, and answer
+    the agent's job that keeps it, ``None`` when there is none. It returns once the scheduler has the request, so that the run
+    finds it and prepares its images while the node queues. Where none can be had, the run asks for a node of its own, and
+    the job's log says why."""
+    try:
+        keeper = _keeper(host)
+        if keeper is None:
+            if (state := _state(_quiet(host))).live:
+                job.log(f"{host.name} has a node already (job {state.job_id}), which this run uses and leaves there.")
+                return None
+            keeper = jobs.start(KIND, _instructions(host), writes=None, lane=WATCH, title=f"Keep a node on {host.name}",
+                                if_it_stops=_IF_IT_STOPS)["job_id"]
+        until = time.monotonic() + _ASKED_WITHIN_S
+        while not job.stop_asked() and time.monotonic() < until:
+            if _progress(keeper).get("scheduler_job"):
+                job.log(f"Job {keeper} keeps the node on {host.name}. It stays when this run ends.")
+                return keeper
+            if jobs.state(keeper) not in jobs.LIVE:
+                break
+            time.sleep(_LOOK_EVERY_S)
+        why = f"job {keeper}, which asked for one, did not get it to the scheduler"
+    except Refused as exc:
+        why = str(exc)
+    job.log(f"WARN No node is kept on {host.name}: {why}. This run asks for one of its own, which ends with the run.")
+    return None
+
+
+def _instructions(host: RemoteHost) -> dict:
+    return {"run_on": host.name, "command": host.compute_launcher, "alias": host.ssh_alias}
 
 
 # ── the job ─────────────────────────────────────────────────────────────────

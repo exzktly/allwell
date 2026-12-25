@@ -13851,8 +13851,11 @@ cannot be undone. Folders that are in use, that a running, waiting or suspended 
 did not make are refused. If anything about a folder changed after you read the form, nothing is deleted. Your images and results on
 your own computer are never touched. Expiry dates, *Keep* and the host's clean-up rule are yours to set, in Manage Remotes.
 
-**A node kept between runs.** On a Slurm connection Claude can ask for a node and keep it, as *Request a node* in Manage
-Remotes does, so that several runs do not each wait in the queue. You approve a form that says the host, the partition, what is
+**A node kept between runs.** Every analysis Claude starts on a Slurm connection first asks for a node and keeps it, as *Request a
+node* in Manage Remotes does, so that a run that fails can be run again without waiting in the queue. The form you approve for the
+run says so, with what releases the node. If the host has a node already, the run uses that one. If none can be kept, the run asks
+for one of its own and its log says why. Say *"don't keep the node"* for a run that should leave none. Claude can also ask for a node
+without a run: you approve a form that says the host, the partition, what is
 asked for, the time limit and what releases the node. Then:
 
 - Runs on that host use the node, Claude's and your own, one at a time. In the same way Claude's runs use a node that your

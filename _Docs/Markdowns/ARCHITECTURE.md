@@ -28916,7 +28916,9 @@ and not guessed, an id that is a digest, everything worked out again at the star
 - **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
   answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
   them, with the pixel size. A run that names no place goes where the form's *Run on* opens, to the first saved connection
-  (`services.remote_config.default_remote_index`), and the approval form names it. A nanowell plate finds cells on its phase
+  (`services.remote_config.default_remote_index`), and the approval form names it.
+  On a Slurm connection the job first sees that the host has a kept node (`agent_node.keep_for_a_run`, a job of its own that outlives the run),
+  unless `keep_node` is false; `run_on.keeps_a_node` says so in the plan, its id and the forms of a run, a recipe and a watch. A nanowell plate finds cells on its phase
   channel and measures every other one. The pipeline has no choice of timepoints, so a run covers all of them.
 - **Results.** A well is *kept* when both the pipeline's skip rule and `remote_finished_wells.finished_here` call it
   finished under these settings (for a remote run the second, with the host's own arguments). Every other well that has

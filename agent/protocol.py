@@ -1156,6 +1156,8 @@ class PlanRun:
     The dataset is *path*, or what the job *after_job* makes. *run_on* is a saved connection's name or
     ``this computer``. *replace* analyses wells again whose results are there and finished. *rerun_for_anchors* is the
     Nanowells page's *Re-run anchored wells…*: the last run's settings, over the wells whose anchors no run has used yet.
+    *keep_node*: a run on a Slurm connection asks for a node that is kept when the run ends, or fails (:class:`RequestNode`), and
+    goes to it. ``None`` is yes wherever a node can be kept.
     """
 
     path: str | None = None
@@ -1164,6 +1166,7 @@ class PlanRun:
     run_on: str | None = None
     replace: bool = False
     rerun_for_anchors: bool = False
+    keep_node: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -1177,6 +1180,7 @@ class StartRun:
     run_on: str | None = None
     replace: bool = False
     rerun_for_anchors: bool = False
+    keep_node: bool | None = None
     approved: bool = False
 
 

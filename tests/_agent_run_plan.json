@@ -20,7 +20,7 @@
   "folders": {},
   "run_on": {
     "name": "hpc", "kind": "slurm", "host": "login.example.org", "partition": "gpu", "time_limit": "02:00:00", "cpus": 16,
-    "gpus": 1
+    "gpus": 1, "keeps_a_node": null
   },
   "would_do": {
     "runs_wells": ["A01", "B02"], "keeps_wells": ["A02"], "replaces_wells": ["B02"], "adds_to_wells": [], "timepoints": "all",

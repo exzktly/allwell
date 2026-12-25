@@ -10,6 +10,7 @@ or a plain ``srun --partition``), one that goes on a node in use, and one whose 
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import threading
@@ -56,18 +57,18 @@ def remote(tmp_path, monkeypatch, host, stop_fetchers):  # noqa: F811
     return _Remote(tmp_path, monkeypatch, host)
 
 
-def _run(tmp_path) -> tuple[_Watched, threading.Thread]:
+def _run(tmp_path, keep_node=False) -> tuple[_Watched, threading.Thread]:
     """An agent's run, begun in a thread. What the stand-in host measures is nothing, which is not asked here."""
     folder = tmp_path / "plate"
     if not folder.exists():
         field_plate(folder, ("A01",))
     plate = next(folder.rglob("in")).parent
-    plan_id = R.plan(P.PlanRun(path=str(plate), run_on="gpu", settings=SETTINGS))["plan_id"]
+    plan_id = R.plan(P.PlanRun(path=str(plate), run_on="gpu", settings=SETTINGS, keep_node=keep_node))["plan_id"]
     job = _Watched(tmp_path)
 
     def work():
         try:
-            R.run({"plan_id": plan_id, "path": str(plate), "run_on": "gpu", "approved": True,
+            R.run({"plan_id": plan_id, "path": str(plate), "run_on": "gpu", "approved": True, "keep_node": keep_node,
                    "settings": {"plate": "ordinary", "segmentation_method": "classical_threshold"}}, job)
         except Exception as exc:
             job.lines.append(f"ended: {exc}")
@@ -139,6 +140,90 @@ def test_an_agents_run_uses_the_persons_node_waits_its_turn_and_leaves_it(tmp_pa
     assert persons.state().phase == "granted"
     with pytest.raises(P.Refused, match="There is no job"):
         N.release(HOLD)
+
+
+@pytest.fixture
+def jobs_in_threads(monkeypatch):
+    """The job that keeps a node, in a thread of this process, where the stand-in cluster is."""
+    begun = []
+
+    def start(kind, instructions, **_how):
+        folder = N.jobs.jobs_dir() / f"keeper{len(begun)}"
+        folder.mkdir(parents=True)
+        (folder / "job.json").write_text(json.dumps({"kind": kind, "instructions": instructions, "title": "", "created": 0}))
+        job, ended = _Kept(folder), []
+
+        def work():
+            try:
+                N.keep(instructions, job)
+            except Exception as exc:
+                ended.append(str(exc))
+        thread = threading.Thread(target=work, daemon=True)
+        begun.append((job, thread, ended))
+        thread.start()
+        return {"job_id": folder.name}
+
+    monkeypatch.setattr(N.jobs, "start", start)
+    monkeypatch.setattr(N.jobs, "every", lambda: [f"keeper{n}" for n in range(len(begun))])
+    monkeypatch.setattr(N.jobs, "state", lambda job_id: "running" if begun[int(job_id[6:])][1].is_alive() else "failed")
+    yield begun
+    for job, thread, _ended in begun:
+        job.stop = True
+        thread.join(30)
+
+
+class _Kept(_Watched):
+    def __init__(self, folder):
+        super().__init__(folder)
+        self.folder = folder
+
+    def progress(self, **now):
+        super().progress(**now)
+        (self.folder / "progress.json").write_text(json.dumps(self.seen))
+
+
+def test_a_run_asks_for_a_node_first_and_leaves_it_there_when_it_fails(tmp_path, monkeypatch, remote, host, jobs_in_threads):  # noqa: F811
+    monkeypatch.setattr(remote_hold, "HOLD_POLL_S", 0.05)
+    cluster = remote.cluster
+    (cluster.fake / "next_id").write_text(f"{HOLD}\n")
+    job, thread = _run(tmp_path, keep_node=None)
+    _until(lambda: len(cluster.sbatch_calls()) == 1)
+    cluster.set_job(int(HOLD), "RUNNING", "None", "gpu-node-1")
+    remote_files(cluster, host)
+    thread.join(60)
+    (launch,) = _launches(remote)
+    assert f"--jobid={HOLD}" in launch and "--partition" not in launch
+    assert any(line.startswith("ended: ") for line in job.lines), "what the stand-in measures is nothing, so the run failed"
+    assert any("Job keeper0 keeps the node on gpu. It stays" in line for line in job.lines)
+    assert jobs_in_threads[0][1].is_alive() and HOLD not in [line.split()[-1] for line in cluster.scancels()]
+    job, thread = _run(tmp_path, keep_node=None)
+    thread.join(60)
+    assert len(jobs_in_threads) == 1 == len(cluster.sbatch_calls()), "the next run goes to the same node"
+    assert f"--jobid={HOLD}" in _launches(remote)[-1]
+
+
+def test_a_run_goes_on_with_a_node_of_its_own_where_none_can_be_kept(tmp_path, monkeypatch, remote, host):  # noqa: F811
+    def start(*_a, **_k):
+        raise P.Refused("no room")
+
+    monkeypatch.setattr(N.jobs, "start", start)
+    job, thread = _run(tmp_path, keep_node=None)
+    thread.join(60)
+    assert any("WARN No node is kept on gpu: no room. This run asks for one of its own" in line for line in job.lines)
+    assert "--partition" in _launches(remote)[-1]
+
+
+def test_a_plan_says_the_node_it_would_keep_and_only_where_one_can_be_kept(tmp_path, remote, host):  # noqa: F811
+    field_plate(tmp_path / "plate", ("A01",))
+    plate = next((tmp_path / "plate").rglob("in")).parent
+
+    def goes_to(**how):
+        return R.plan(P.PlanRun(path=str(plate), settings=SETTINGS, **how))["run_on"]["keeps_a_node"]
+
+    assert goes_to(run_on="gpu") == {"time_limit_min": host.granted_time_limit_h * 60, "idle_release_min": host.granted_idle_release_min}
+    assert goes_to(run_on="gpu", keep_node=False) is goes_to(run_on="this computer") is None
+    with pytest.raises(P.Refused, match="keep_node does not apply to this computer"):
+        goes_to(run_on="this computer", keep_node=True)
 
 
 def remote_files(cluster, host):  # noqa: F811

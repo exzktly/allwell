@@ -58,13 +58,13 @@ def _in_pairs(start, stop_fetchers):
 
 
 def _plan(plate, **how):
-    return R.plan(P.PlanRun(path=str(plate), run_on=how.pop("run_on", "standin"), replace=how.pop("replace", False),
+    return R.plan(P.PlanRun(path=str(plate), run_on=how.pop("run_on", "standin"), replace=how.pop("replace", False), keep_node=False,
                             settings=P.RunSettings(**{**SETTINGS, **how})))
 
 
 def _request(plate, *, plan_id=None, run_on="standin", replace=False, approved=True, **said) -> P.StartRun:
     plan_id = plan_id or _plan(plate, run_on=run_on, replace=replace, **said)["plan_id"]
-    return P.StartRun(plan_id=plan_id, path=str(plate), run_on=run_on, replace=replace, approved=approved,
+    return P.StartRun(plan_id=plan_id, path=str(plate), run_on=run_on, replace=replace, approved=approved, keep_node=False,
                       settings=P.RunSettings(**{**SETTINGS, **said}))
 
 
@@ -108,6 +108,7 @@ def test_the_saved_connections_are_named_with_what_each_is_and_nothing_private()
         {"name": "hpc", "kind": "slurm", "host": "hpc.example.org", "partition": "gpu", "time_limit": "02:00:00", "cpus": 16,
          "gpus": 2}]}
     fake = json.loads(Path(__file__).with_name("_agent_run_plan.json").read_text())["run_on"]
+    assert fake.pop("keeps_a_node", 0) is None      # a run's, and no connection's
     assert {k: type(v) for k, v in fake.items()} == {k: type(v) for k, v in got["targets"][2].items()}
     assert "secret" not in json.dumps(got) and "id_private" not in json.dumps(got)
 
@@ -214,7 +215,7 @@ def test_a_slurm_run_measures_the_plate_and_a_replacing_one_measures_it_again(cl
     raw, job = _hashes(inp), _Watched(tmp_path)
     planned = _plan(inp.parent)
     assert planned["run_on"] == {"name": "standin", "kind": "slurm", "host": "standin", "partition": "cpu",
-                                 "time_limit": "01:00:00", "cpus": None, "gpus": None}
+                                 "time_limit": "01:00:00", "cpus": None, "gpus": None, "keeps_a_node": None}
     result = R.run(dataclasses.asdict(_request(inp.parent, plan_id=planned["plan_id"])), job)
     assert result["wells_measured"] == list(FIELD_WELLS) and result["shortfall"] is None, job.lines[-30:]
     assert (job.seen["done"], job.seen["total"]) == (6, 6)

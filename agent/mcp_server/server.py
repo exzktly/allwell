@@ -754,6 +754,9 @@ SavedConnection = Annotated[str, Field(description="A slurm connection's name, a
 Replace = Annotated[bool, Field(
     description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
                 "asked for that.")]
+KeepNode = Annotated[bool | None, Field(
+    description="On a Slurm connection: ask for a node first and keep it when the run ends or fails, so that the next run need not "
+                "queue. Left out: yes, wherever a node can be kept. False only when the person wants none kept.")]
 ForAnchors = Annotated[bool, Field(
     description="Run again, with the last run's own settings, exactly the wells whose nanowell anchors were set, moved or cleared "
                 "since, as Re-run anchored wells on the Nanowells page does. Their results are replaced.")]
@@ -1034,7 +1037,17 @@ def _place(run_on: dict) -> str:
     asks = [f"host {run_on['host']}", f"partition {run_on['partition'] or 'the cluster default'}"]
     asks += [f"{run_on[key]} {word}" for key, word in (("gpus", "GPU(s)"), ("cpus", "CPUs")) if run_on[key]]
     asks += [f"time limit {run_on['time_limit']}"] if run_on["time_limit"] else []
-    return f"{run_on['name']} (through Slurm: {', '.join(asks)})"
+    return f"{run_on['name']} (through Slurm: {', '.join(asks)}){_kept_node(run_on.get('keeps_a_node'))}"
+
+
+def _kept_node(node: dict | None) -> str:
+    """What is approved with a run that leaves its node there. Empty for one whose node goes with it."""
+    if not node:
+        return ""
+    idle = node["idle_release_min"]
+    return (". A NODE IS REQUESTED AND KEPT, also if the run fails. It costs what the cluster charges until "
+            + (f"no run has used it for {_minutes(idle)}, " if idle else "")
+            + f"you release it, or {_minutes(node['time_limit_min'])} have passed")
 
 
 def _in_words(settings: dict) -> str:
@@ -2763,7 +2776,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     @tool
     async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
                        run_on: RunOn = None, replace: Replace = False,
-                       rerun_for_anchors: ForAnchors = False) -> Annotated[CallToolResult, Answer]:
+                       rerun_for_anchors: ForAnchors = False, keep_node: KeepNode = None) -> Annotated[CallToolResult, Answer]:
         """Work out what analysing a plate would do. Writes nothing in the dataset.
 
         The answer lists the wells, timepoints and channels found; every setting in force under "said",
@@ -2774,23 +2787,24 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         this again with the settings it names; do not answer for them, because a wrong answer measures the wrong thing
         without an error. Otherwise plan_id is what start_run takes. A run always covers every timepoint.
         After set_nanowell_anchor use rerun_for_anchors, with path and no settings.
+        On a Slurm connection the run first asks for a node and keeps it (run_on, keeps_a_node), as the person wants by default.
         """
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),
-                                     run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors))
+                                     run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors, keep_node=keep_node))
 
     async def ask_about_the_run(ctx: Context, plan_id: str, path: str | None, after_job: str | None,
                                 settings: RunSettings, run_on: str | None, replace: bool,
-                                rerun_for_anchors: bool = False) -> Elicit[RunApproval]:
+                                rerun_for_anchors: bool = False, keep_node: bool | None = None) -> Elicit[RunApproval]:
         must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
         plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
-                                settings=settings.model_dump(), replace=replace, rerun_for_anchors=rerun_for_anchors,
+                                settings=settings.model_dump(), replace=replace, rerun_for_anchors=rerun_for_anchors, keep_node=keep_node,
                                 approved=False)
         return Elicit(questions.question(run_lines, plan_id, plan, answering=bool(ctx.input_responses)), RunApproval)
 
     async def start_run(
         plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
         path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
-        replace: Replace = False, rerun_for_anchors: ForAnchors = False, *, approval,
+        replace: Replace = False, rerun_for_anchors: ForAnchors = False, keep_node: KeepNode = None, *, approval,
     ) -> Annotated[CallToolResult, Answer]:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
@@ -2803,7 +2817,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         """
         must_be_approved(approval, "run", "run")
         return said(await ask("start_run", plan_id=plan_id, path=path, after_job=after_job, settings=settings.model_dump(),
-                              run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors, approved=True))
+                              run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors, keep_node=keep_node, approved=True))
 
     start_run.__annotations__["approval"] = Annotated[ElicitationResult[RunApproval], Resolve(ask_about_the_run)]
     tool(start_run, STARTS_WRITING)

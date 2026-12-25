@@ -89,6 +89,8 @@ class _Worked:
     questions: list[dict]
     #: The job whose dataset this is, when it was asked for by one.
     link: links.Link | None = None
+    #: Where it goes, as an answer says it (:func:`_goes_to`).
+    goes_to: dict = field(default_factory=dict)
     files: list[Path] = field(default_factory=list)
     to_run: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
@@ -124,7 +126,7 @@ class _Worked:
             "the planes of each Z stack": data.z_planes,
             "the pixel size in µm": data.pixel_size_um and round(data.pixel_size_um, 6)}}
         return {"work": "run", **found, "output": str(self.output),
-                "output_is_really": str(self.output.resolve()), "run_on": _target(self.host), "to_run": self.to_run,
+                "output_is_really": str(self.output.resolve()), "run_on": self.goes_to, "to_run": self.to_run,
                 "settings": {**spec.to_json()["opts"], "cleanup_remote": spec.cleanup_remote,
                              "dry_run_cleanup": spec.dry_run_cleanup},
                 "kept": self.kept, "replaced": self.replaced, "added_to": self.added_to,
@@ -167,6 +169,20 @@ def _target(host: RemoteHost | None) -> dict:
 def targets() -> dict:
     """This computer and every saved connection."""
     return {"targets": [_target(None), *(_target(host) for host in _saved().values())]}
+
+
+def _goes_to(host: RemoteHost | None, keep_node: bool | None) -> dict:
+    """What an answer says of where a run goes: :func:`_target`, and under ``keeps_a_node`` the node it asks for and leaves there
+    when it ends, ``None`` when it asks for one of its own that goes with it."""
+    from services.remote_hold import can_request, hold_time_limit_s
+
+    can, why_not = (False, "Only a Slurm connection keeps a node.") if host is None else can_request(host)
+    if keep_node and not can:
+        raise Refused(f"keep_node does not apply to {host.name if host else HERE}: {why_not}")
+    if not can or keep_node is False:
+        return _target(host) | {"keeps_a_node": None}
+    return _target(host) | {"keeps_a_node": {"time_limit_min": hold_time_limit_s(host, None) // 60,
+                                             "idle_release_min": int(host.granted_idle_release_min)}}
 
 
 def _where(run_on: str | None) -> RemoteHost | None:
@@ -384,7 +400,7 @@ def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _W
         settled = settle(request.settings, data, str(folder), remote=host.name if host else None, replace=request.replace)
     anchors = anchors_told(input_dir, settled.opts["only_wells"]) if request.rerun_for_anchors else None
     worked = _Worked(folder, input_dir, output_dir, data, settled, host, settled.questions,
-                     link=link, anchors=anchors, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
+                     link=link, goes_to=_goes_to(host, request.keep_node), anchors=anchors, warnings=[*settled.warnings, *open_windows.warnings(output_dir, folder)])
     if only_settings:
         return worked
     unfinished = "" if worked.waiting else unfinished_dataset_note(input_dir)
@@ -582,7 +598,7 @@ def before_the_images(settings: RunSettings, run_on: str | None) -> tuple[dict, 
     for q in asked:
         if q["settings"] == ["segmentation_channel"]:       # its reason is about the names of channels that are not there
             q |= {"question": f"{q['question'].partition('?')[0]}? There is no image yet to read it from.", "options": []}
-    return _target(host), asked
+    return _goes_to(host, None), asked
 
 
 # ── the answer ──────────────────────────────────────────────────────────────
@@ -604,7 +620,7 @@ def _answer(worked: _Worked) -> dict:
         "settings": None if open_ else by_origin(worked.settled, data, remote=worked.host is not None),
         "settings_in_force": None if open_ else worked.settled.in_force,
         "folders": None if open_ else _folders(worked),
-        "run_on": None if open_ else _target(worked.host),
+        "run_on": None if open_ else worked.goes_to,
         "would_do": None if open_ else {
             "runs_wells": worked.to_run, "keeps_wells": worked.kept, "replaces_wells": worked.replaced,
             "adds_to_wells": worked.added_to,
@@ -726,6 +742,12 @@ def run(instructions: dict, job: Job) -> dict:
     job.progress(stage="Checking the plan")
     worked = _checked(read_params(StartRun, instructions))
     before = _recorded(worked.output)
+    keeper = None
+    if worked.goes_to["keeps_a_node"]:
+        from analyze.agent_node import keep_for_a_run
+
+        job.progress(stage="Asking for a node to keep")
+        keeper = keep_for_a_run(worked.host, job)
     job.progress(stage="Running", done=0, total=len(worked.to_run), unit="wells")
     runner = PipelineRunner()
     spec = worked.spec
@@ -737,6 +759,11 @@ def run(instructions: dict, job: Job) -> dict:
         local_track_python=_tracking_python(worked))
     reasons, suspended = _follow(runner, job)
     result = _measured(worked, before)
+    if keeper:
+        result["node_kept"] = {"job_id": keeper, "note": (
+            f"The node on {worked.host.name} is kept, whatever became of this run, and the next run there goes to it without queuing. "
+            "It costs what the cluster charges also while nothing runs on it, so say to the person that it is there: release_node "
+            "with this job_id gives it back.")}
     if suspended and result["shortfall"]:       # one that was at its end anyway is done, and has nothing to go on with
         raise Suspended("It was suspended, as asked: the images that were being measured are finished, and what was measured is "
                         "kept.", result,

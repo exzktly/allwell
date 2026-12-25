@@ -95,7 +95,7 @@ def _once_ended(agent, job: str) -> bool:
 
 def _run_after(agent, conversion: str) -> str:
     open_questions = agent.do("plan_run", after_job=conversion, settings={"plate": "nanowell"})
-    assert [q["settings"] for q in open_questions["needs_an_answer"]] == [["nanowell_format"], ["run_on"]]
+    assert [q["settings"] for q in open_questions["needs_an_answer"]] == [["nanowell_format"]]
     assert open_questions["plan_id"] is None
     ask = {"after_job": conversion, "settings": SAID, "run_on": HOST}
     planned = agent.do("plan_run", **ask)
@@ -112,7 +112,7 @@ def _run_after(agent, conversion: str) -> str:
     assert any(text.startswith("Overlap: A01 at 0h, A01 at 24h, ") for text in begun["warnings"]), begun["warnings"]
     question, = agent.asked[1:]
     assert "run All-Well's analysis on a plate" in question
-    assert f"Runs on: {HOST} (through Slurm: host standin, partition cpu, time limit 01:00:00)" in question
+    assert f"Runs on: {HOST} (through Slurm: host standin, partition cpu, time limit 01:00:00). A NODE IS REQUESTED AND KEPT" in question
     assert "Cells are found in PHASE" in question and f"Starts when job {conversion} has ended whole" in question
     return begun["job_id"]
 

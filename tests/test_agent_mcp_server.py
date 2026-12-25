@@ -323,9 +323,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "list_run_settings": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
                               "replace": True, "group": "Z stack"},
         "plan_run": {"path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN, "run_on": "hpc",
-                     "replace": True, "rerun_for_anchors": True},
+                     "replace": True, "rerun_for_anchors": True, "keep_node": False},
         "start_run": {"plan_id": "7c1e", "path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN,
-                      "run_on": "hpc", "replace": True, "rerun_for_anchors": True},
+                      "run_on": "hpc", "replace": True, "rerun_for_anchors": True, "keep_node": False},
         "job_status": {"job_id": str(tmp_path / "data" / "one")},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "suspend_job": {"job_id": str(tmp_path / "data" / "one")},
@@ -835,6 +835,10 @@ def test_every_replaced_well_is_named_however_many():
 
 @pytest.mark.parametrize("changes, line", [
     ({"run_on": {"kind": "this computer", "name": "this computer"}}, "Runs on: this computer."),
+    ({"run_on": {"kind": "slurm", "name": "hpc", "partition": None, "gpus": None, "cpus": None, "time_limit": None,
+                 "keeps_a_node": {"time_limit_min": 480, "idle_release_min": 30}}},
+     "Runs on: hpc (through Slurm: host login.example.org, partition the cluster default). A NODE IS REQUESTED AND KEPT, also if the "
+     "run fails. It costs what the cluster charges until no run has used it for 30 min, you release it, or 8 h have passed."),
     ({"run_on": {"kind": "ssh", "name": "bench"}}, "Runs on: bench (over ssh, host login.example.org)."),
     ({"run_on": {"partition": None, "gpus": None, "cpus": None, "time_limit": None}},
      "Runs on: hpc (through Slurm: host login.example.org, partition the cluster default)."),

@@ -78,6 +78,65 @@ def test_the_fixture_is_wrong_where_it_says(plate):
     assert blocks["B01"]["0h"]["origin_method"] == blocks["B01"]["24h"]["origin_method"] == "fiducial"
 
 
+# ── what the run recorded ──
+
+def test_the_run_record_is_the_pipeline_info_page_s_and_the_file_whole(ctx, plate):
+    from review.features.home.pipeline_info.tab_view import build_pipeline_info_subtab
+    from PySide6.QtWidgets import QTreeWidget, QVBoxLayout, QWidget
+
+    told = answer(ctx, "run_record")
+    host = QWidget()
+    QVBoxLayout(host)
+    build_pipeline_info_subtab(ctx, host)
+    tree = host.findChild(QTreeWidget)
+    page = {}
+    for i in range(tree.topLevelItemCount() - 1):              # the last is the raw record
+        node = tree.topLevelItem(i)
+        page[node.text(0)] = {node.child(k).text(0): node.child(k).text(1) for k in range(node.childCount())}
+    assert told["recorded"] and told["summary"] == page and page["Channels"]
+    info = json.loads((plate.out / "pipeline_info.json").read_text())
+    long = {row["parameter"] for row in told["too_long_to_list"]}
+    assert set(told["parameters"]) | long == set(info) and not set(told["parameters"]) & long
+    assert all(told["parameters"][name] == info[name] for name in told["parameters"])
+
+
+def test_a_long_parameter_is_named_and_given_whole_when_asked_for(ctx, monkeypatch):
+    from review.features.home.pipeline_info import _agent_run_record as record
+
+    monkeypatch.setattr(record, "raw_pipeline_info", lambda _ctx: {"schema_version": 3, "notes": ["x" * 40] * 200})
+    told = answer(ctx, "run_record")
+    assert [row["parameter"] for row in told["too_long_to_list"]] == ["notes"] and told["parameters"] == {"schema_version": 3}
+    assert answer(ctx, "run_record", parameters=["notes"]) == {"parameters": {"notes": ["x" * 40] * 200}}
+    assert "schema_version" in refused(ctx, "run_record", parameters=["schema"])
+
+
+def test_the_run_s_own_squares_are_listed_as_its_records_hold_them(ctx, plate):
+    told = answer(ctx, "nanowell_fiducials")
+    rows = {(row["well"], row["timepoint"]): row for row in told["timepoints"]}
+    seen = 0
+    for path in (plate.out / "nanowells").glob("*_grid.json"):
+        grid = json.loads(path.read_text())
+        for tp, block in grid.get("timepoints", grid).items():
+            at = (block.get("fiducial") or {}).get("position_um")
+            row = rows.pop((path.name[:3], tp))
+            assert [row["square_x_um"], row["square_y_um"]] == (list(at) if at else [None, None])
+            assert (row["status"], row["anchor"]) == (block["status"], None)
+            seen += at is not None
+    assert not rows and seen and told["not_listed"] == {}
+    listed = answer(ctx, "nanowell_fiducials", wells=["B01"])["timepoints"]
+    assert {row["well"] for row in listed} == {"B01"} and "sources_disagree" in {row["class"] for row in listed}
+    assert "H12" in refused(ctx, "nanowell_fiducials", wells=["H12"])
+
+
+def test_a_long_plate_says_which_timepoints_of_which_wells_it_left_out(ctx, monkeypatch):
+    from review.features.nanowell import _agent_fiducials as fiducials
+
+    whole = len(answer(ctx, "nanowell_fiducials")["timepoints"])
+    monkeypatch.setattr(fiducials, "MAX_ROWS", 3)
+    told = answer(ctx, "nanowell_fiducials")
+    assert len(told["timepoints"]) == 3 and sum(told["not_listed"].values()) == whole - 3
+
+
 # ── what needs a look ──
 
 def test_the_problems_are_the_qc_views_with_its_reason_and_its_action(ctx):

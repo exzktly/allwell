@@ -13997,6 +13997,11 @@ when it is set up. It works once, and the computer has to stay on and awake. Wha
 terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which
 keeps its own copies. Claude can then analyse it with the settings that page suggests.
 
+**How a dataset was analysed.** Ask *"which settings was this analysed with?"* and Claude reads what [Pipeline Info](#pipeline-info)
+shows: the segmentation method, channels, background, filters, Z handling and every other setting the run recorded. For a
+nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
+any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
+
 ### What Claude cannot do
 
 - Add, change or delete a remote connection, install All-Well on a host, or handle a password or key.
@@ -14004,7 +14009,7 @@ keeps its own copies. Claude can then analyse it with the settings that page sug
 - Turn the 3-D view in its window, or make a movie of it turning.
 - Edit tracks by hand, or delete loose images after zipping them.
 - Decide anything on the QC Triage page: it can read you the list, but accepting a problem or leaving out a field is yours.
-- Use the Sample Map, Review CSV and Pipeline Info pages.
+- Use the Sample Map and Review CSV pages.
 - Mark a nanowell array's square that is not visible, or mend an array that was turned the wrong way.
 - Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see

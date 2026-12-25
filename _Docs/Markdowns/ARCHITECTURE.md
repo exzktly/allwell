@@ -2822,7 +2822,7 @@ review/
 │   │   ├── sample_map/   tab_view.py, controller.py, _phone.py  ← the layered
 │   │   │                 tab the three editors above are pages of (+ its phone form)
 │   │   ├── ratios/       tab_view.py   ← the ratio-metric editor [removable]
-│   │   ├── pipeline_info/ tab_view.py  ← read-only run parameters [removable]; its Acquisition section ends with the Z rows
+│   │   ├── pipeline_info/ tab_view.py + pipeline_info_compute.py (the digest, Qt-free) + _agent_run_record.py  ← read-only run parameters [removable]; its Acquisition section ends with the Z rows
 │   │   │                                 (`z_view.pipeline_info_z_rows(z block, acquisition record, grid blocks, wells with results)`: Z planes,
 │   │   │                                 Measured on (`zstack_record.measured_on_words`, the one line Home's receipt shows too), Z step (the run's own record only), Nanowells located on only when a grid block
 │   │   │                                 records the phase best-focus rule, and a Volume segmentation row per recorded fallback (`zstack_volume.fallback_sentence`); a value nobody recorded reads `not recorded`)
@@ -5871,7 +5871,8 @@ nanowell for it, cannot mend that itself. Four services and one argument take an
 and *Re-run anchored wells…*:
 
 - `agent.nanowell_problems` (`_agent_problems.py`) is the QC view's matrix (`qc_compute.plate_qc`) with the sentences of its guide
-  (`resolve_compute.guide_for`). A mistaken square is listed as *sources disagree*. `agent.qc_triage` (`home/triage/_agent_triage.py`) is
+  (`resolve_compute.guide_for`). A mistaken square is listed as *sources disagree*. `nanowell_fiducials` (`_agent_fiducials.py`) is the one tool that gives
+  the run's own square away, for a question about the run; `run_record` gives *Pipeline Info*'s digest and the record itself. `agent.qc_triage` (`home/triage/_agent_triage.py`) is
   the QC Triage page's rows with their decisions; it records none.
 - `agent.nanowell_anchor_view` (`_agent_anchor_view.py`) draws the Array view's image layer and nothing else, first the middle of the
   stitched image, by the image's own extent. **It withholds the run's choice**, in the picture and in words, because that choice may be what

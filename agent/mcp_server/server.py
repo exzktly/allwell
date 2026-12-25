@@ -2974,6 +2974,36 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
 
     tool(qc_triage)
 
+    async def run_record(
+        parameters: Annotated[list[str], Field(description="Only these recorded parameters, in full. Empty: the summary and "
+                                                           "every parameter short enough to list.")] = [],
+    ) -> Annotated[CallToolResult, Answer]:
+        """Read how the open dataset was analysed: the settings and facts its run recorded, as Home's Pipeline Info page shows them.
+
+        "summary" has the page's own sections: acquisition and Z handling, channels, segmentation, background and quality
+        control, shape features, execution. "parameters" is the whole record. "not recorded" means the run did not write it,
+        never that it was off. These are the settings of the analysis that was run, not of the next one: for those use
+        list_run_settings. Nothing is changed.
+        """
+        return said(await ask("run_record", parameters=parameters))
+
+    tool(run_record)
+
+    async def nanowell_fiducials(
+        wells: Annotated[list[str], Field(description="Only these wells. Empty: all.")] = [],
+    ) -> Annotated[CallToolResult, Answer]:
+        """List where the run found each nanowell array's central square, timepoint by timepoint, and how sure it was.
+
+        For a question about what the run did. When you are about to look for a square yourself, do not read this first: it
+        gives the run's choice away, and a wrong one would lead you to the same nanowell. Use nanowell_problems and
+        nanowell_anchor_view for that. "from" is what the addresses were counted from, "evidence" whether the run's sources
+        agreed, "class" the QC view's verdict. Positions are in micrometres in the well's image, scores as the run
+        recorded them, and "square_to_outline" is in nanowells.
+        """
+        return said(await ask("nanowell_fiducials", wells=wells))
+
+    tool(nanowell_fiducials)
+
     async def nanowell_problems(
         wells: Annotated[list[str], Field(description="Only these wells. Empty: all.")] = [],
         problems: Annotated[list[NanowellProblem], Field(description="Only these kinds. Empty: all.")] = [],

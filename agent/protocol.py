@@ -522,6 +522,20 @@ NanowellProblem = Literal["not_addressed", "contradicted", "sources_disagree", "
 
 
 @dataclass(frozen=True)
+class RunRecord:
+    """What Home's *Pipeline Info* page says of the run that measured the dataset. ``parameters``: these alone, in full."""
+
+    parameters: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class NanowellFiducials:
+    """Where the run found the central square at each timepoint, and what it counted addresses from. No wells: all."""
+
+    wells: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class NanowellProblems:
     """The timepoints the Nanowells page's *QC* view says need a look, and the anchors that are set. Empty lists: all."""
 
@@ -1538,6 +1552,8 @@ METHODS: dict[str, type] = {
     "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
     "qc_triage": QcTriage,
+    "run_record": RunRecord,
+    "nanowell_fiducials": NanowellFiducials,
     "nanowell_problems": NanowellProblems,
     "nanowell_anchor_view": NanowellAnchorView,
     "list_conversion_settings": ListConversionSettings,
@@ -1593,7 +1609,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

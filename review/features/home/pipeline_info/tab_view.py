@@ -13,17 +13,16 @@ for completeness, the raw ``pipeline_info.json`` from the loaded data folder.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
-from review.features.home.collect import acquisition_record
 from ui import theme as _theme
 from ui.text_roles import NOT_RECORDED, UNSET_INK
+
+from .pipeline_info_compute import QUALITY, digest, raw_pipeline_info
+from .pipeline_info_compute import fmt as _fmt
 
 #: The Parameter column never takes less than this, however narrow the page.
 _PARAM_COLUMN_MIN_W = 120
@@ -56,60 +55,6 @@ class _ParameterColumnFit(QObject):
         if event.type() == QEvent.Resize:
             self.fit()
         return False
-
-
-def _raw_pipeline_info(ctx) -> dict:
-    """Best-effort read of the full pipeline_info.json from the loaded folder,
-    falling back to the curated dict the loader already parsed."""
-    ds = getattr(ctx.state, "dataset", None)
-    data_dir = getattr(ds, "data_dir", None) if ds is not None else None
-    if data_dir is not None:
-        for cand in (Path(data_dir) / "pipeline_info.json",
-                     Path(data_dir).parent / "pipeline_info.json"):
-            try:
-                if cand.exists():
-                    data = json.loads(cand.read_text())
-                    if isinstance(data, dict):
-                        return data
-            except (OSError, json.JSONDecodeError):
-                pass
-    return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
-
-
-def _grid_blocks(ctx):
-    """Each timepoint block of the run's nanowell grid records (``nanowells/<well>_grid.json``), one file at a time so a
-    reader that stops at the first match reads one file. Nothing when the folder or a file is absent or unreadable."""
-    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
-    if not data_dir:
-        return
-    from review.domain.viewer_state import resolve_pipeline_info_path
-    folder = resolve_pipeline_info_path(Path(data_dir)).parent / "nanowells"
-    for path in sorted(folder.glob("*_grid.json")):
-        try:
-            blocks = json.loads(path.read_text(encoding="utf-8")).get("timepoints")
-        except (OSError, ValueError, AttributeError):
-            continue          # an unreadable record is the Nanowells page's to report; this row is simply absent
-        if isinstance(blocks, dict):
-            yield from blocks.values()
-
-
-# A value the run's record does not hold says so in the design language's words for it, ``not recorded``, in the
-# disabled ink: a dash read as a value of its own, and a pair of unset bounds printed the literal "None, None".
-# Not "not set" (#1385 review row F11e): nobody was asked for these; the pipeline did not write them.
-
-
-def _fmt(value) -> str:
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if isinstance(value, (list, tuple)):
-        shown = [v for v in value if v is not None and str(v) != ""]
-        if not shown:
-            return NOT_RECORDED
-        return ", ".join(NOT_RECORDED if v is None else str(v) for v in value)
-    if isinstance(value, dict):
-        return ", ".join(f"{k}={v}" for k, v in value.items()) if value else NOT_RECORDED
-    s = str(value)
-    return s if s not in ("", "None") else NOT_RECORDED
 
 
 def _value_row(parent, name: str, value) -> QTreeWidgetItem:
@@ -162,12 +107,11 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
 
     def _refresh() -> None:
         tree.clear()
-        info = _raw_pipeline_info(ctx)
+        info = raw_pipeline_info(ctx)
         if not info:
             QTreeWidgetItem(tree, ["(no dataset loaded)",
                                    "open a results folder to see its run parameters"])
             return
-        qc = dict(info.get("qc_options", {}) or {})
 
         def section(name: str, rows: list[tuple[str, object]], *, expand=True):
             node = QTreeWidgetItem(tree, [name, ""])
@@ -177,64 +121,12 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
             node.setExpanded(expand)
             return node
 
-        acquisition_rows = [
-            ("Schema version", info.get("schema_version")),
-            ("Filename schema", info.get("schema") or info.get("schema_fields")),
-            ("Separator", info.get("separator")),
-        ]
-        # The Z rows join Acquisition (they are rows of that section, not a section of their own).
-        from review.domain.z_view import pipeline_info_z_rows
-        z_block = info.get("z")
-        handling = z_block.get("handling") if isinstance(z_block, dict) else None
-        dataset = getattr(ctx.state, "dataset", None)
-        acquisition_rows.extend(pipeline_info_z_rows(
-            z_block, acquisition_record(ctx), _grid_blocks(ctx) if handling else None,
-            wells=dict(getattr(dataset, "well_paths", None) or {}),
-            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None,
-            engine=info.get("segmentation_method")))
-        section("Acquisition", acquisition_rows)
-        section("Channels", [
-            ("Nuclear", info.get("nuclear_token")),
-            ("Fluorescent", info.get("fluor_tokens")),
-            ("smFISH", info.get("smfish_tokens")),
-            ("Phase", info.get("phase_token")),
-            ("Cytoplasm", info.get("cytoplasm_token")),
-        ])
-        section("Segmentation", [
-            ("Method", info.get("segmentation_method")),
-            ("Min nucleus area (px)", info.get("min_nucleus_area_px")),
-        ])
-        # Quality Control — the run's receipt. The background method goes first
-        # and is emphasised because it's the usual point of confusion.
-        bg_node = section("Background and quality control", [
-            ("Background method", qc.get("background", "top_hat")),
-            ("Flat-field", qc.get("flatfield", "none")),
-            ("Background well", qc.get("background_well")),
-            # ``qc_options`` is written by ``process_microscopy`` with
-            # *un-prefixed* names (``remove_debris``, ``min_area``, …); the
-            # ``qc_`` prefix belongs to the CLI flags they come from, not to
-            # the sidecar. Reading the prefixed names meant these three rows of
-            # the run receipt showed "—" and the literal "None, None" for every
-            # run ever made.
-            ("Remove debris", qc.get("remove_debris")),
-            ("Min/Max area (px)", [qc.get("min_area"), qc.get("max_area")]),
-            ("Min solidity", qc.get("min_solidity")),
-        ])
-        # bold the background-method row so it reads as the headline fact
-        bg_row = bg_node.child(0)
-        if bg_row is not None:
-            for col in (0, 1):
-                f = bg_row.font(col); f.setBold(True); bg_row.setFont(col, f)
-        section("Shape features", [
-            ("Measured", info.get("shape_features")),
-        ])
-        if info.get("execution_options"):
-            section("Execution", list(dict(info["execution_options"]).items()),
-                    expand=False)
-        section("Dataset", [
-            ("Timepoints", len(info.get("available_timepoints", []) or [])),
-            ("FOVs", len(info.get("available_fovs", []) or [])),
-        ], expand=False)
+        for name, rows, expand in digest(ctx, info):
+            node = section(name, rows, expand=expand)
+            if name == QUALITY:
+                bg_row = node.child(0)
+                for col in (0, 1):
+                    f = bg_row.font(col); f.setBold(True); bg_row.setFont(col, f)
 
         # Catch-all: the curated sections above are a readable digest of the
         # common fields, but they hard-code which keys to show — so anything

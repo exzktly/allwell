@@ -558,6 +558,8 @@ METHODS_HERE: dict[str, Callable | str] = {
     "set_nanowell_anchor": "agent.set_nanowell_anchor",
     "nanowell_test_design": _nanowell_test_design,
     "qc_triage": "agent.qc_triage",
+    "run_record": "agent.run_record",
+    "nanowell_fiducials": "agent.nanowell_fiducials",
     "nanowell_problems": "agent.nanowell_problems",
     "nanowell_anchor_view": "agent.nanowell_anchor_view",
     "list_conversion_settings": _list_conversion_settings,

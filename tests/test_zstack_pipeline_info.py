@@ -190,15 +190,15 @@ def test_the_tree_reads_the_run_the_acquisition_record_and_the_grids(qapp, tmp_p
 
 def test_a_two_d_run_with_no_handling_reads_no_grid_file(qapp, tmp_path, monkeypatch):
     from tests._page_datasets import image_plate
-    from review.features.home.pipeline_info import tab_view
+    from review.features.home.pipeline_info import pipeline_info_compute as compute
 
     image_plate(tmp_path)          # no z block, hence no handling
     out = tmp_path / "out"
     (out / "nanowells").mkdir()
     (out / "nanowells" / "A01_grid.json").write_text("{}")
     reads = []
-    real = tab_view._grid_blocks
-    monkeypatch.setattr(tab_view, "_grid_blocks", lambda ctx: reads.append(1) or real(ctx))
+    real = compute.grid_blocks
+    monkeypatch.setattr(compute, "grid_blocks", lambda ctx: reads.append(1) or real(ctx))
     _build(tmp_path)
     assert reads == []
 

@@ -272,6 +272,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
                           "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
         "qc_triage": {"wells": ["B02"]},
+        "run_record": {"parameters": ["qc_options"]},
+        "nanowell_fiducials": {"wells": ["B02"]},
         "nanowell_problems": {"wells": ["B02"], "problems": ["contradicted"]},
         "nanowell_anchor_view": {"well": "B02", "timepoint_h": 48.0, "across": 5.5, "center_on": "n41", "center_x_um": 1.5,
                                  "center_y_um": 2.5, "names": True, "picture_from": "tiles"},

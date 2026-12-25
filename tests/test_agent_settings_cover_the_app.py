@@ -40,7 +40,7 @@ PAGES = {
     "Playground": "try_segmentation takes its settings, and list_settings lists them",
     "Sample Map": "save_groups gives the groups and the sample variables",
     "Ratios": "save_ratios makes, changes and removes them",
-    "Pipeline Info": "shows what a run was given and sets nothing",
+    "Pipeline Info": "shows what a run was given and sets nothing; run_record reads it",
     "QC Triage": "a person's judgement of images",
     "Multivariate": "draw_multivariate draws it, with its settings",
     "Spatial": "draw_spatial draws it, with its settings",

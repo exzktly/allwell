@@ -1357,6 +1357,7 @@ def _features() -> list[FeatureDescriptor]:
                       "agent.test_nanowells": lambda: _import_attr("review.features.nanowell._agent_stats", "nanowell_test"),
                       "agent.nanowell_image": lambda: _import_attr("review.features.nanowell._agent_crop", "nanowell_image"),
                       "agent.nanowell_view": lambda: _import_attr("review.features.nanowell._agent_view", "nanowell_view"),
+                      "agent.nanowell_fiducials": lambda: _import_attr("review.features.nanowell._agent_fiducials", "nanowell_fiducials"),
                       "agent.nanowell_problems": lambda: _import_attr("review.features.nanowell._agent_problems", "nanowell_problems"),
                       "agent.nanowell_anchor_view": lambda: _import_attr("review.features.nanowell._agent_anchor_view",
                                                                          "nanowell_anchor_view"),
@@ -1775,7 +1776,9 @@ def _features() -> list[FeatureDescriptor]:
                           }),
         FeatureDescriptor(name="Ratios", parent="Home", build=_build_ratios),
         FeatureDescriptor(name="Pipeline Info", parent="Home",
-                          build=_build_pipeline_info),
+                          build=_build_pipeline_info,
+                          services={"agent.run_record": lambda: _import_attr(
+                              "review.features.home.pipeline_info._agent_run_record", "run_record")}),
         # Every problem the plate's own records report, one row each, with the
         # action each kind of problem admits. Removable: the field exclusions
         # it writes are an inclusion layer registered below unconditionally,

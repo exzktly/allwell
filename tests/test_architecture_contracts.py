@@ -603,6 +603,8 @@ FEATURE_NAME_EXCEPTIONS = {
     "draw_multivariate.py",
     "draw_spatial.py",
     "compare.py",
+    "plate_briefing.py",
+    "explain_value.py",
     "list_settings.py",
     "field_image.py",
     "image_grid.py",

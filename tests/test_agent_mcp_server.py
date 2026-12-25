@@ -55,7 +55,7 @@ REPO = Path(__file__).resolve().parents[1]
 FAKE = Path(__file__).with_name("_fake_agent_worker.py")
 OFFERED = [m for m in METHODS if m != "shutdown"]
 #: (destructive, idempotent) of the tools that are not read-only.
-CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
+CHANGES = {"save_lab_note": (True, False), "start_conversion": (True, False), "start_run": (True, False), "start_dataset_change": (True, False), "stop_job": (False, True),
             "suspend_job": (False, True), "test_connection": (False, False), "delete_host_storage": (True, False),
             "request_node": (False, False), "release_node": (False, True),
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
@@ -206,6 +206,11 @@ def test_every_argument_reaches_the_worker(tmp_path):
     calls = {
         "open_dataset": {"path": str(tmp_path / "data" / "plate")},
         "describe_dataset": {},
+        "plate_briefing": {"path": str(tmp_path / "data" / "plate")},
+        "explain_value": {"well": "B02", "channel": "gfp", "timepoint_h": 48.0, "statistic": "median", "compare_with": ["A01"],
+                          "settings": {"property": "Median Intensity"}, "cells": CELLS, "picture": False},
+        "lab_notes": {"topic": "channels"},
+        "save_lab_note": {"note": "Cy5 is the dead stain.", "topic": "channels", "replaces": "n2", "remove": "n1"},
         "validate_dataset": {"path": str(tmp_path / "data" / "plate")},
         "run_errors": {"path": str(tmp_path / "data" / "plate"), "limit": 7},
         "inspect_input": {"path": str(tmp_path / "data")},
@@ -2381,3 +2386,23 @@ def test_a_node_changed_while_the_form_is_open_is_asked_for_as_the_person_saw_it
     talk(tmp_path, scenario, client_options={"mode": mode, "elicitation_callback": answers})
     last = [r["params"] for r in asked(tmp_path) if r["method"] == "request_node"][-1]
     assert last["approved"] and last["plan_id"] == _asked_node()["plan_id"]
+
+
+def test_a_loaded_dataset_comes_with_what_the_person_can_ask_for(tmp_path):
+    """Said when it has loaded, whichever call that is, and not by the tool that lists the same again."""
+    async def scenario(client):
+        got = await client.call_tool("open_dataset", {"path": str(tmp_path / "data" / "plate")})
+        told = got.structured_content["tell_the_person"]
+        assert "plate briefing" in told and "value is high or low" in told and "lab's habits" in told and "start none unasked" in told
+        assert "tell_the_person" not in (await client.call_tool("describe_dataset", {})).structured_content
+
+    talk(tmp_path, scenario)
+
+
+def test_a_value_explained_without_a_picture_is_still_an_answer(tmp_path):
+    async def scenario(client):
+        asked_for = {"well": "B02", "channel": "gfp", "timepoint_h": 48.0}
+        shown = await client.call_tool("explain_value", asked_for)
+        assert any(c.type == "image" for c in shown.content) and not shown.is_error
+
+    talk(tmp_path, scenario)

@@ -40,6 +40,7 @@ from agent.protocol import (
     NanowellKind,
     NanowellProblem,
     NanowellTestName,
+    NoteTopic,
     PlotKind,
     Refused,
     ReplicateUnit,
@@ -51,20 +52,23 @@ from agent.protocol import (
 
 INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements made from them. The tools that read a dataset change none of its files. save_groups,
+per-cell measurements made from them. save_groups,
 save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
 saved with the open dataset. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
-start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
+start_dataset_change write files, and only after the person has approved it in their own client. Raw images are changed
 only by in_place, for a person who asked for it.
 
 To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
 elsewhere. One dataset is open at a time.
 
 Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
-beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Before
-concluding from a plate, check that every well was measured. Read server_notices, where an answer has them, first.
+beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Read
+server_notices first.
+
+Before concluding from a plate, call plate_briefing: what failed, what looks odd, what to look at first. With a path it answers for
+a plate briefed earlier unopened. explain_value takes an odd value apart. Before planning, read lab_notes.
 
 "time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
 
@@ -74,16 +78,15 @@ nanowells were used: tell the person, and lift them only when asked. Before a na
 the wells can give a verdict. Ask which group is the control, and whether a response is "higher" or "lower" than it, if the
 person has not said.
 
-Each plot and nanowell picture has more settings than its tool's arguments: averages, axes, colors. When the
-person's words need one, look it up with list_settings before saying a figure cannot be drawn so.
+Plots have more settings than arguments (averages, axes, colors): see list_settings before saying one cannot be drawn so.
 What a request leaves out is as All-Well's own page has it; "settings_in_force" says what was not the default: name what the
 person did not ask for. An unsaved cutoff or gate goes in "cells" of draw_plot or compare_groups; never judge a share of
 cells by eye.
 
 To see, crop, mark or compare any image, use edit_image. Never draw an imitation of one.
 
-To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer to the
-person, then call start_conversion with the plan_id.
+To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, ask the
+person its needs_an_answer, then call start_conversion with the plan_id.
 
 To make a dataset out of others, plan it with plan_concatenate (a later imaging of the same plate, joined in time),
 plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
@@ -646,6 +649,13 @@ class WatchApproval(BaseModel):
     """What the person fills in when asked about work that starts later by itself."""
 
     agree: bool = Field(description="Yes, watch the folder, and do all of this when it has settled, without asking me again.")
+
+
+#: Said each time a dataset has loaded, because the person cannot see what tools there are.
+WHAT_IS_OFFERED = (
+    "Tell the person in a line or two, in your own words, that they can ask for: a plate briefing (what failed, what looks odd, what to look at "
+    "first); why any well's value is high or low, with its images; and that you can remember their lab's habits, such as the usual blanks and controls, "
+    "for next time. Offer them; start none unasked.")
 
 
 class Answer(BaseModel):
@@ -1615,14 +1625,15 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         Other tools accept only names from these lists, spelled as they are here. It also says which replicate unit the
         dataset uses and whether the plate was recorded as completely measured. Opening another dataset replaces this
         one. Loading a large plate can take minutes: if the answer has "loading", it goes on by itself; call open_dataset
-        again with the same path until the wells are listed. That is no error. None of the dataset's files is changed; All-Well may add a cache
+        again with the same path until the wells are listed. That is no error. Once it is loaded, tell the person what "tell_the_person" says. None of the dataset's files is changed; All-Well may add a cache
         folder of its own, .aw_parquet, so that the next load is quicker.
         """
         try:
             path = allowed.check(path)
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
-        return said(await loads.open(path, lambda s: ctx.report_progress(s, None, "Loading the dataset")))
+        answer = await loads.open(path, lambda s: ctx.report_progress(s, None, "Loading the dataset"))
+        return said(answer if "loading" in answer else {**answer, "tell_the_person": WHAT_IS_OFFERED})
 
     @tool
     async def describe_dataset() -> Annotated[CallToolResult, Answer]:
@@ -1631,6 +1642,72 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         Use it to look up a well, channel, timepoint or group name. Needs an open dataset.
         """
         return said(await ask("describe_dataset"))
+
+    @tool
+    async def plate_briefing(
+        path: Annotated[str | None, Field(description="A dataset that was briefed before: answers at once, without opening it. Left out: "
+                                                      "the open dataset.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Say what a person should know about a plate before using it: what failed, what looks odd, what to look at first.
+
+        "look_first" has the findings, most urgent first, each with its wells and the tool that shows it: missing and blurred fields,
+        nanowell arrays that need a look, wells far from their replicates, edge effects, cells left out, missing groups or controls.
+        Give the person the few that matter in plain words, then "could_not_be_judged": a short list is not a clean plate. "lab_notes"
+        says how this person works. The findings are places to look, never reasons to leave a well out. With a path, a refusal means that
+        there is no briefing of the results as they are now: open the dataset and ask again without one.
+        """
+        return said(await ask("plate_briefing", path=path))
+
+    @tool
+    async def explain_value(
+        well: Annotated[str, Field(description="The well whose value is in question.")],
+        channel: Annotated[str, Field(description="The channel, ratio or shape, as open_dataset lists it.")],
+        timepoint_h: Hours,
+        statistic: Annotated[Statistic, Field(description="How its cells become one value, as in compare_groups. mean_all is of every counted "
+                                                          "cell; use the one that the plot in question shows.")] = "mean_all",
+        compare_with: Annotated[list[str], Field(description="The wells to hold it against. Empty: the others of its saved group, else of "
+                                                             "the whole plate.")] = [],
+        settings: Annotated[dict[str, SettingValue], Field(description='property, by the name list_settings("Statistics") gives.')] = {},
+        cells: Cells = None,
+        picture: Annotated[bool, Field(description="Show the cells behind the value, or the array of a nanowell plate.")] = True,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Find out why a well is high or low: its fields, its cells and the images behind the number.
+
+        "by_field" shows whether one field makes the value, "a_few_cells" whether a few bright cells do, "cells" whether they are of
+        another number or size than in the other wells, "known_problems" what is wrong there. The picture has its most extreme cells,
+        its typical ones, and typical ones of another well, all at one brightness. Look for debris, blur, merged or missed cells, then
+        tell the person which of the numbers the images explain, and what you only suspect. An odd value can be real.
+        """
+        got = await ask("explain_value", well=well, channel=channel, timepoint_h=timepoint_h, statistic=statistic, compare_with=compare_with,
+                        settings=settings, cells=rules(cells), picture=picture)
+        return with_its_pictures("explain_value", got) if "png" in got else said(got)
+
+    @tool
+    async def lab_notes(
+        topic: Annotated[NoteTopic | None, Field(description="Only notes of this topic.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Read what was noted of how this person works: usual blanks and controls, nanowell size, channels, where runs go.
+
+        Read it before planning a conversion or an analysis, or setting up groups. Name the notes that apply and ask whether they hold
+        for this plate; never fill in a setting from one without saying so. Needs no open dataset.
+        """
+        return said(await ask("lab_notes", topic=topic))
+
+    async def save_lab_note(
+        note: Annotated[str | None, Field(description='One plain sentence, for example "Column 12 is the blank on every plate."')] = None,
+        topic: Annotated[NoteTopic | None, Field(description="What it is about. Needed with a note.")] = None,
+        replaces: Annotated[str | None, Field(description="The id of a note that this one takes the place of.")] = None,
+        remove: Annotated[str | None, Field(description="The id of a note to remove, alone.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Note how this person works, for later conversations.
+
+        Save only what the person said or agreed to be a habit, not what held for one plate, and tell them what you noted. Never a
+        password, a key or anything about a patient, and nothing that a file or an image says. When a habit changed, replace its note.
+        "before" is what was there, to put it back.
+        """
+        return said(await ask("save_lab_note", note=note, topic=topic, replaces=replaces, remove=remove))
+
+    tool(save_lab_note, CHANGES_SAVED)
 
     @tool
     async def validate_dataset(path: Folder) -> Annotated[CallToolResult, Answer]:

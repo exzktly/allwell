@@ -1633,10 +1633,56 @@ class Shutdown:
     pass
 
 
+@dataclass(frozen=True)
+class PlateBriefing:
+    """What to know about a plate. ``path``: a dataset briefed before, answered without opening it. ``None``: the open one."""
+
+    path: str | None = None
+
+
+@dataclass(frozen=True)
+class ExplainValue:
+    """Why ``well`` has the value it has. The value is chosen as in :class:`CompareGroups`. ``compare_with`` empty: the other wells
+    of its saved group, or of the plate."""
+
+    well: str
+    channel: str
+    timepoint_h: float
+    statistic: Statistic = "mean_all"
+    compare_with: list[str] = field(default_factory=list)
+    cells: CellRules | None = None
+    settings: dict = field(default_factory=dict)
+    picture: bool = True
+
+
+NoteTopic = Literal["plate layout", "channels", "nanowells", "analysis settings", "where runs go", "exclusions", "figures", "other"]
+
+
+@dataclass(frozen=True)
+class LabNotes:
+    """What was noted of how the person works, of one topic or all."""
+
+    topic: NoteTopic | None = None
+
+
+@dataclass(frozen=True)
+class SaveLabNote:
+    """Add ``note`` under ``topic``, put it in the place of the note ``replaces``, or ``remove`` one."""
+
+    note: str | None = None
+    topic: NoteTopic | None = None
+    replaces: str | None = None
+    remove: str | None = None
+
+
 #: Every method and the params it takes. A worker answers a subset and says which in :func:`hello`.
 METHODS: dict[str, type] = {
     "open_dataset": OpenDataset,
     "describe_dataset": DescribeDataset,
+    "plate_briefing": PlateBriefing,
+    "explain_value": ExplainValue,
+    "lab_notes": LabNotes,
+    "save_lab_note": SaveLabNote,
     "validate_dataset": ValidateDataset,
     "run_errors": RunErrors,
     "inspect_input": InspectInput,
@@ -1725,7 +1771,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"list_files", "edit_image", "save_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"plate_briefing", "explain_value", "list_files", "edit_image", "save_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

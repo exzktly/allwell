@@ -534,3 +534,21 @@ def test_what_the_last_run_settled_by_itself_is_settled_again(ctx, plate, runs, 
     planned(runs, plate)
     assert {key: seen[key] for key in ("stardist_prob_thresh", "stardist_nms_thresh", "tophat_radius_nir", "tophat_radius_fluor",
                                        "focus_min") if seen[key]} == {}
+
+
+def test_a_briefing_leads_with_the_arrays_that_need_a_look(ctx):
+    got = answer(ctx, "plate_briefing")
+    problems = answer(ctx, "nanowell_problems")
+    said = [f for f in got["look_first"] if f["look_with"].startswith("nanowell_problems")]
+    assert {w for f in said for w in f["wells"]} == {p["well"] for p in problems["problems"]} and said
+    assert all(f["how_much"] == "deal with first" for f in said)
+    assert sum(f["well_timepoints"] for f in said) == len(problems["problems"])
+    assert any(row["finding"].startswith("nanowell_not_addressed") for row in answer(ctx, "qc_triage")["rows"])
+    assert not any(f["what"].startswith("nanowell not addressed") for f in got["look_first"]), "said once"
+
+
+def test_a_value_of_a_nanowell_plate_is_explained_with_its_array(ctx):
+    channel = answer(ctx, "plate_briefing")["dataset"]["channels"][0]
+    told = answer(ctx, "explain_value", well="B01", channel=channel, timepoint_h=24.0)
+    assert pixels(told).size and told["drawn"]["known_problems"]["nanowell_arrays"][0]["well"] == "B01"
+    assert "stitched" in told["drawn"]["notes"][0]

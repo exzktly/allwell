@@ -14024,6 +14024,27 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### A plate briefing, an odd value, and your lab's habits
+
+Each time a dataset has loaded, Claude reminds you that you can ask for these three.
+
+**"Brief me on this plate."** One answer with what to look at first: fields that failed or are blurred, nanowell arrays that need a look,
+wells far from their replicates, edge effects, the share of cells that filters leave out, and missing groups or controls. A well is
+compared with the other wells of its saved group, at up to six timepoints, and is called odd when it lies more than 3.5 robust standard
+deviations and 1.25-fold away; of each group at most one well is. What could not be judged is listed too. Nothing is left out or changed.
+The briefing is kept on your computer, so Claude can give it again later without loading the plate, as long as the results, the saved
+settings and All-Well are what they were: *"Brief me on D:\Microscopy\plate 1 without opening it."*
+
+**"Why is B04 so high?"** Claude gets the well's value beside those of its replicates, each field's own value, how much a few bright cells
+contribute, whether the cells differ in number or size, and the problems already known. With them comes one picture: the well's most extreme
+cells, its typical cells and typical cells of another well, all at the same brightness. On a nanowell plate it is the raw array instead.
+Claude says what the images show and what it only suspects.
+
+**"Remember that column 12 is always the blank."** Claude keeps short notes of how your lab works, reads them before planning an analysis,
+and asks whether they hold for this plate. It never applies one silently. Ask *"What have you noted about our lab?"* to see them, and to
+change or remove any. They are in `lab_notes.json` in the agent's folder on your computer, are shared by Claude Desktop and Claude Code
+there, and are not for passwords or patient data.
+
 ### Blank wells
 
 When a plate map calls wells *blank*, *no cells*, *media only* or *empty*, or gives them 0 cells per well, Claude is told so, leaves them

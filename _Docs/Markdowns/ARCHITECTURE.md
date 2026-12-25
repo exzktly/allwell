@@ -5498,6 +5498,14 @@ variable the plots are grouped by is left alone, because there the setting means
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
+**A briefing, a value explained, and notes.** `agent.plate_briefing` measures nothing new: it collects `agent.describe`,
+`agent.qc_triage` and `agent.nanowell_problems`, and adds what `_replicates.py` (plain arithmetic, no app) makes of the values
+`collect_group_replicates` gives the Statistics page. `agent/briefings.py` keeps the answer under a fingerprint of every results file and
+the app's version; a `path` is answered from there with no app built, and only while the fingerprint holds. `agent.explain_value` takes its
+value from `compare._group`, the cells behind it from the same inputs as the page's mean of all cells, and its picture from
+`agent.cell_images` or, for a nanowell run, `agent.nanowell_anchor_view`. `agent/lab_notes.py` is a small file in the agent's folder that no
+setting reads. `open_dataset`'s `tell_the_person` is the MCP server's own, added once a dataset has loaded.
+
 **Wells without cells.** `domain/plate_map.py` names wells whose value says they hold no cells (`likely_blanks`, by
 `plate_map_values.names_a_blank`) and keeps them out of the groups. `RunSettings.blank_wells` is what the person confirmed;
 `agent_run_settings._with_the_blanks` turns it into the form's own settings before anything is settled, so it has no path of its own.

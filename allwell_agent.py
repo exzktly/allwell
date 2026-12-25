@@ -60,7 +60,7 @@ _logger = logging.getLogger("allwell.agent")
 
 NO_DATASET = "No dataset is open. Call open_dataset first."
 #: The services that also answer with no dataset open, given ``None`` for its context.
-WITHOUT_A_DATASET = {"agent.read_plate_map", "agent.list_files"}
+WITHOUT_A_DATASET = {"agent.plate_briefing", "agent.read_plate_map", "agent.list_files"}
 #: The services that work on an image file named in the request with no dataset open, on the app as it starts.
 ON_AN_IMAGE_ALONE = {"agent.try_segmentation"}
 #: Those that need neither a dataset nor the app when every panel is a file.
@@ -307,6 +307,18 @@ def _validate_dataset(_worker: Worker, params) -> dict:
     return validate(params)
 
 
+def _lab_notes(_worker: Worker, params) -> dict:
+    from agent import lab_notes
+
+    return lab_notes.read(params)
+
+
+def _save_lab_note(_worker: Worker, params) -> dict:
+    from agent import lab_notes
+
+    return lab_notes.save(params)
+
+
 def _run_errors(_worker: Worker, params) -> dict:
     from agent.run_errors import run_errors
 
@@ -534,6 +546,10 @@ def _start_sample(_worker: Worker, params) -> dict:
 METHODS_HERE: dict[str, Callable | str] = {
     "open_dataset": Worker.open_dataset,
     "describe_dataset": "agent.describe",
+    "plate_briefing": "agent.plate_briefing",
+    "explain_value": "agent.explain_value",
+    "lab_notes": _lab_notes,
+    "save_lab_note": _save_lab_note,
     "validate_dataset": _validate_dataset,
     "run_errors": _run_errors,
     "inspect_input": _inspect_input,

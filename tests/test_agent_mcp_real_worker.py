@@ -73,11 +73,18 @@ def test_a_dataset_is_read_and_survives_the_worker(tmp_path):
     with RealAgent(tmp_path, [tmp_path / "data"]) as agent:
         assert "No dataset is open. Call open_dataset" in agent.refused("draw_plot", **DRAWN)
         assert f"{other} is outside the folders" in agent.refused("open_dataset", path=str(other))
+        assert "not been briefed" in agent.refused("plate_briefing", path=str(data)), "answered with no dataset open"
         opened = agent.do("open_dataset", path=str(data))
+        assert "plate briefing" in opened.pop("tell_the_person")
         assert (opened["wells"], opened["timepoints_h"]) == (sorted(LEVEL), [0.0, 24.0, 48.0])
         assert [c["name"] for c in opened["channels"]] == ["gfp", "mcherry", "dapi"]
         assert f"{other} is outside the folders" in agent.refused("open_dataset", path=str(other))
         assert agent.do("describe_dataset") == opened, "a folder that was refused leaves the open dataset open"
+        briefed = agent.do("plate_briefing")
+        kept = agent.do("plate_briefing", path=str(data))
+        assert briefed["dataset"]["wells"] == len(LEVEL) and kept["look_first"] == briefed["look_first"]
+        value = agent.do("explain_value", well="A01", channel="gfp", timepoint_h=24.0)["drawn"]
+        assert value["value"] and any("There is no picture" in note for note in value["notes"])
 
         # The app's own refusals, with the names that do exist.
         said = agent.refused("compare_groups", **{**AT, "channel": "yfp"}, test=WELCH)

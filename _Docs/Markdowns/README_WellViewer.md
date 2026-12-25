@@ -13969,6 +13969,8 @@ Claude can open any image in the folders you allowed (TIFF, PNG or JPEG, also in
 well's stitched montage. It can crop it, change its brightness, smooth, tint or invert it, draw rings, boxes, arrows and words on it, and lay up to six
 images side by side. The work is done on a copy: **your original files are never changed.** Ask it to save the picture and it writes a new file, a `.png`
 of what you see or a `.tif` with the region's own values, in a folder that holds no raw images. It never writes over a file.
+Looking (`edit_image`) and saving (`save_image`) are separate tools, so you can let Claude look without being asked each time and still be asked
+before it saves. Claude Desktop asks once for each tool: choose *Always allow* for those that only read.
 
 For example: *"Show the raw montage of A01 at 24 h twice, once with the square the run took and once with the one you chose, and save it as
 D:\Microscopy\figures\A01 before and after.png."* A re-run replaces what the earlier run took, so save such a picture before it.

@@ -1,4 +1,4 @@
-"""``edit_image`` and ``list_files`` on image files, with no dataset and no app, and the size of the pictures sent.
+"""``edit_image``, ``save_image`` and ``list_files`` on image files, with no dataset and no app, and the size of the pictures sent.
 
 The nanowell montage's half is in ``test_agent_anchors.py`` and a dataset field's in ``test_agent_field_image.py``.
 """
@@ -44,8 +44,14 @@ def done(**params) -> dict:
     return reply["result"]
 
 
-def refused(**params) -> str:
-    reply = ask("edit_image", **params)
+def kept(**params) -> dict:
+    reply = ask("save_image", **params)
+    assert reply["ok"], reply
+    return reply["result"]
+
+
+def refused(method="edit_image", **params) -> str:
+    reply = ask(method, **params)
     assert reply["error"]["kind"] == protocol.REFUSED, reply
     return reply["error"]["message"]
 
@@ -115,21 +121,25 @@ def test_a_png_is_saved_at_the_image_s_own_size_and_a_tif_with_its_values(image,
     out.mkdir()
     big = tmp_path / "raw" / "big.tif"
     tifffile.imwrite(big, np.zeros((1500, 2500), np.uint8))
-    got = done(panels=[{"file": str(big)}], max_px=300, destination=str(out / "a.png"))
-    assert got["saved"]["size_px"] == [2500, 1500] and Image.open(out / "a.png").size == (2500, 1500) and pixels(got).shape[1] == 300
-    done(panels=[{"file": str(image), "region": [20, 10, 60, 30]}], destination=str(out / "b.tif"))
-    kept = tifffile.imread(out / "b.tif")
-    assert kept.dtype == np.uint16 and (kept == VALUES[10:30, 20:60]).all()
+    got = kept(panels=[{"file": str(big), "marks": [{"x": 1250, "y": 750, "radius": 100, "color": "red"}]}], destination=str(out / "a.png"))
+    assert got["size_px"] == [2500, 1500] and Image.open(out / "a.png").size == (2500, 1500)
+    ys, xs = np.nonzero(np.asarray(Image.open(out / "a.png"))[..., 0] > 200)
+    assert ((xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2) == pytest.approx((1250.5, 750.5), abs=1.5)
+    kept(panels=[{"file": str(image), "region": [20, 10, 60, 30]}], destination=str(out / "b.tif"))
+    values = tifffile.imread(out / "b.tif")
+    assert values.dtype == np.uint16 and (values == VALUES[10:30, 20:60]).all()
 
 
 def test_nothing_is_written_over_or_among_raw_images(image, tmp_path):
     panel = {"file": str(image)}
     (tmp_path / "there.png").write_bytes(b"theirs")
-    assert "nothing is written over" in refused(panels=[panel], destination=str(tmp_path / "there.png"))
+    assert "nothing is written over" in refused("save_image", panels=[panel], destination=str(tmp_path / "there.png"))
     assert (tmp_path / "there.png").read_bytes() == b"theirs"
-    assert "holds raw images" in refused(panels=[panel], destination=str(image.parent / "new.png"))
-    assert "keeps one panel's own values" in refused(panels=[{**panel, "title": "x"}], destination=str(tmp_path / "new.tif"))
-    assert sorted(p.name for p in image.parent.iterdir()) == ["cells.tif"]
+    assert "holds raw images" in refused("save_image", panels=[panel], destination=str(image.parent / "new.png"))
+    assert "keeps one panel's own values" in refused("save_image", panels=[{**panel, "title": "x"}], destination=str(tmp_path / "new.tif"))
+    assert "is not a color" in refused("save_image", panels=[{**panel, "marks": [{"x": 1, "y": 1, "color": "blurple"}]}],
+                                       destination=str(tmp_path / "bad.png"))
+    assert sorted(p.name for p in image.parent.iterdir()) == ["cells.tif"] and not (tmp_path / "bad.png").exists()
 
 
 @pytest.mark.parametrize("panel, says", [

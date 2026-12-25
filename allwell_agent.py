@@ -63,6 +63,8 @@ NO_DATASET = "No dataset is open. Call open_dataset first."
 WITHOUT_A_DATASET = {"agent.read_plate_map", "agent.list_files"}
 #: The services that work on an image file named in the request with no dataset open, on the app as it starts.
 ON_AN_IMAGE_ALONE = {"agent.try_segmentation"}
+#: Those that need neither a dataset nor the app when every panel is a file.
+OF_IMAGE_FILES = {"agent.edit_image", "agent.save_image"}
 #: The worker's folder inside the app's state folder.
 STATE_SUBDIR = AGENT_SUBDIR
 
@@ -225,7 +227,7 @@ class Worker:
             raise Refused("The last dataset could not be opened, and All-Well may still hold a part of it. Open a dataset, and "
                           "then ask about the image again.")
         if not self.is_open and not alone:
-            of_files = service == "agent.edit_image" and all(p.file is not None for p in params.panels)
+            of_files = service in OF_IMAGE_FILES and all(p.file is not None for p in params.panels)
             if service not in WITHOUT_A_DATASET and not of_files:
                 raise Refused(NO_DATASET)
             from review.features.registry import build_feature_registry
@@ -562,6 +564,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "nanowell_test_design": _nanowell_test_design,
     "list_files": "agent.list_files",
     "edit_image": "agent.edit_image",
+    "save_image": "agent.save_image",
     "qc_triage": "agent.qc_triage",
     "run_record": "agent.run_record",
     "nanowell_fiducials": "agent.nanowell_fiducials",

@@ -80,7 +80,7 @@ What a request leaves out is as All-Well's own page has it; "settings_in_force" 
 person did not ask for. An unsaved cutoff or gate goes in "cells" of draw_plot or compare_groups; never judge a share of
 cells by eye.
 
-To open, crop, mark, compare or save any image, use edit_image; list_files finds the files.
+To see, crop, mark or compare any image, use edit_image. Never draw an imitation of one.
 
 To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer to the
 person, then call start_conversion with the plan_id.
@@ -3131,23 +3131,35 @@ def _add_any_image(tool: Callable, ask: Callable, said: Callable, picture: Calla
         columns: Annotated[int | None, Field(description="Panels in a row. Left out: up to 3.")] = None,
         max_px: Annotated[int, Field(description="About the longest side of the picture you get, 200 to 2000. A saved file is not held "
                                                  "to it.")] = 1200,
-        destination: Annotated[str | None, Field(
-            description="Also save it as this new file: an absolute path in a folder that exists and holds no raw images. .png: the "
-                        "picture at the images' own resolution. .tif: one panel's own values, cropped, for measuring elsewhere.")] = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
-        """Open any image, raw or not, and crop, brighten, smooth, color, mark or label it, alone or beside others.
+        """Open any image, raw or not, and crop, brighten, smooth, color, mark or label it, alone or beside others. Saves nothing.
 
-        This is how you work on an image: say what is to be done and All-Well does it on a copy, at full resolution. The
-        original file is never changed. Look first, then ask again with a closer region or with marks. Two panels of the same
-        region show a before and an after. For a nanowell array's central square, once you have chosen it: two montage panels
-        round it, one marked "the_runs_square", one with your nanowell's name or "anchor". A re-run replaces what the run
-        took, so save that picture before it. "drawn" says where each panel's region lies in its image and where each mark
-        came to stand. For measured cells' outlines use field_image. A file needs no open dataset.
+        This is how you work on an image: say what is to be done and All-Well does it on a copy of the real image. Never draw an
+        imitation of an image yourself: a person would take it for their data. Look first, then ask again with a closer
+        region or with marks. Two panels of the same region show a before and an after. For a nanowell array's central square,
+        once you have chosen it: two montage panels round it, one marked "the_runs_square", one with your nanowell's name or
+        "anchor". "drawn" says where each panel's region lies in its image and where each mark came to stand. save_image keeps
+        the picture as a file. For measured cells' outlines use field_image. A file needs no open dataset.
         """
-        return await picture("edit_image", panels=[p.model_dump() for p in panels], columns=columns, max_px=max_px,
-                             destination=destination)
+        return await picture("edit_image", panels=[p.model_dump() for p in panels], columns=columns, max_px=max_px)
 
-    tool(edit_image, ADDS_TO_SAVED)
+    tool(edit_image)
+
+    async def save_image(
+        panels: Annotated[list[Panel], Field(description="The panels of the edit_image call whose picture is to be kept, unchanged.")],
+        destination: Annotated[str, Field(
+            description="The new file: an absolute path in a folder that exists and holds no raw images. .png: the picture at the images' "
+                        "own resolution. .tif: one panel's own values, cropped, for measuring elsewhere.")],
+        columns: Annotated[int | None, Field(description="As in that call.")] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """Save what edit_image showed as a new file, when the person wants to keep it.
+
+        No file is written over and the original images are never changed. A re-run replaces what a run took for a nanowell
+        array's square, so offer to save a before-and-after picture before one. Tell the person where the file is.
+        """
+        return said(await ask("save_image", panels=[p.model_dump() for p in panels], destination=destination, columns=columns))
+
+    tool(save_image, ADDS_TO_SAVED)
 
 
 def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, picture: Callable) -> None:

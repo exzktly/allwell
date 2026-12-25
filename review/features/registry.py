@@ -1507,6 +1507,7 @@ def _features() -> list[FeatureDescriptor]:
             "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
             "agent.list_files": lambda: _import_attr("review.features.agent.image_files", "list_files"),
             "agent.edit_image": lambda: _import_attr("review.features.agent.edit_image", "edit_image"),
+            "agent.save_image": lambda: _import_attr("review.features.agent.edit_image", "save_image"),
             "agent.image_grid": lambda: _import_attr("review.features.agent.image_grid", "image_grid"),
             "agent.image_movie": lambda: _import_attr("review.features.agent.image_movie", "image_movie"),
             "agent.cell_images": lambda: _import_attr("review.features.agent.cell_images", "cell_images"),

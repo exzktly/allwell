@@ -1,4 +1,6 @@
-"""``agent.edit_image``: show, crop, brighten, mark and lay side by side any images, and save the outcome as a new file.
+"""``agent.edit_image`` and ``agent.save_image``: crop, brighten, mark and lay side by side any images, to see or to keep.
+
+They are two so that a client can let the first, which writes nothing, run without asking the person each time.
 
 A panel is an image file, a field of the open dataset or a well's stitched image. Its values are read, never written: the
 one file this makes is ``destination``, which must not exist and may not stand among raw images (``_new_file``). Every
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from agent.protocol import EditImage, FieldImage, ImageMark, ImagePanel, Refused, jsonable, need
+from agent.protocol import EditImage, FieldImage, ImageMark, ImagePanel, Refused, SaveImage, jsonable, need
 from review.core.frame_render import lut_to_u8
 
 from . import image_files
@@ -61,29 +63,41 @@ class _Read:
 
 
 def edit_image(ctx, params: EditImage) -> dict:
-    if not 1 <= len(params.panels) <= MOST_PANELS:
-        raise Refused(f"Give 1 to {MOST_PANELS} panels.")
+    """The picture *params* asks for. Writes nothing."""
     if not 200 <= params.max_px <= 2000:
         raise Refused("max_px is from 200 to 2000.")
-    dest = None if params.destination is None else destination(
-        params.destination, [".png", ".tif", ".tiff"], "A .png is the picture; a .tif holds one panel's own values.", "image")
-    if dest is not None and dest.exists():
+    panels, columns = _panels(ctx, params)
+    side = params.max_px // max(min(columns, len(panels)), math.ceil(len(panels) / columns))
+    return _shown([p.drawn(max(60, side)) for p in panels], panels, columns)
+
+
+def save_image(ctx, params: SaveImage) -> dict:
+    """The same picture, or one panel's own values, as the new file ``destination``."""
+    dest = destination(params.destination, [".png", ".tif", ".tiff"], "A .png is the picture; a .tif holds one panel's own values.", "image")
+    if dest.exists():
         raise Refused(f"{dest} is already there, and nothing is written over. Choose another name.")
-    values_only = dest is not None and dest.suffix.lower() != ".png"
+    values_only = dest.suffix.lower() != ".png"
     if values_only:
         _need_plain(params.panels)
-    panels = [_Panel(_read(ctx, p), p) for p in params.panels]
-    columns = params.columns or min(len(panels), 3)
+    panels, columns = _panels(ctx, params)
+    for p in panels:
+        p.drawn(200)                                # what is said of each panel, and any refusal, before a file is made
+    return jsonable({**_save(dest, panels, columns, values_only), "panels": [p.stated for p in panels], "original_files": "unchanged"})
+
+
+def _panels(ctx, params: EditImage | SaveImage) -> tuple[list[_Panel], int]:
+    if not 1 <= len(params.panels) <= MOST_PANELS:
+        raise Refused(f"Give 1 to {MOST_PANELS} panels.")
+    columns = min(len(params.panels), 3) if params.columns is None else params.columns
     if columns < 1:
         raise Refused("columns is at least 1.")
-    across, down = min(columns, len(panels)), math.ceil(len(panels) / columns)
-    picture = _side_by_side([p.drawn(max(60, params.max_px // max(across, down))) for p in panels], columns)
-    saved = None
-    if dest is not None:
-        saved = _save(dest, panels, columns, values_only)
+    return [_Panel(_read(ctx, p), p) for p in params.panels], columns
+
+
+def _shown(drawn: list[np.ndarray], panels: list[_Panel], columns: int) -> dict:
+    picture = _side_by_side(drawn, columns)
     return jsonable({"png": png_base64(picture), "drawn": {
-        "panels": [p.stated for p in panels], "size_px": [picture.shape[1], picture.shape[0]],
-        "original_files": "unchanged"}, "saved": saved})
+        "panels": [p.stated for p in panels], "size_px": [picture.shape[1], picture.shape[0]], "original_files": "unchanged"}})
 
 
 def _need_plain(panels: list[ImagePanel]) -> None:

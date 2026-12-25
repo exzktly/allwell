@@ -5870,7 +5870,7 @@ blocks of `persistence.json` and each puts back only its own.
 **Any image, seen and worked on.** A client's model sees the pictures an answer holds and has no file of them, so the work is asked for and done
 here. `agent.edit_image` (`features/agent/edit_image.py`) reads up to six panels (an image file or archive member through `image_files.read_page`, a
 field through `field_image`'s own lookup, or a stitched image through `agent.nanowell_montage`), crops, brightens, marks and lays them side by
-side, and writes only `destination`, new, by `_new_file`. Files alone need no dataset or app. A mark can stand on a nanowell by
+side. It writes nothing; `agent.save_image` takes the same panels and writes one new file by `_new_file`. They are two so that a client can let the first run unasked. Files alone need no dataset or app. A mark can stand on a nanowell by
 `nanowell_anchor_view`'s name, on `anchor` or on `the_runs_square`: that is the before and after of a chosen square. `agent.list_files`
 finds the files. **What a client takes** is held by `agent/picture_size.py` for every answer with a picture: over 700,000 characters it is sent as a
 JPEG, smaller if need be, and `picture_sent` says so; Claude Desktop is reported to refuse 1 MB, which a grainy image passes as a PNG.

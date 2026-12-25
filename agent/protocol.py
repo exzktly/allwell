@@ -594,12 +594,20 @@ class ImagePanel:
 
 @dataclass(frozen=True)
 class EditImage:
-    """Images side by side with changes and marks, shown, and saved to ``destination`` if given. No original is changed."""
+    """Images side by side with changes and marks, shown. Nothing is written."""
 
     panels: list[ImagePanel]
     columns: int | None = None
     max_px: int = 1200
-    destination: str | None = None
+
+
+@dataclass(frozen=True)
+class SaveImage:
+    """What ``EditImage`` shows for the same ``panels``, written to the new file ``destination``. No original is changed."""
+
+    panels: list[ImagePanel]
+    destination: str
+    columns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1612,6 +1620,7 @@ METHODS: dict[str, type] = {
     "nanowell_test_design": NanowellTestDesign,
     "list_files": ListFiles,
     "edit_image": EditImage,
+    "save_image": SaveImage,
     "qc_triage": QcTriage,
     "run_record": RunRecord,
     "nanowell_fiducials": NanowellFiducials,
@@ -1670,7 +1679,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"list_files", "edit_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"list_files", "edit_image", "save_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

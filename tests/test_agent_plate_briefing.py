@@ -348,3 +348,14 @@ def test_a_briefing_that_cannot_be_kept_is_given_all_the_same(qtbot, tmp_path, m
     folder = write_plate(tmp_path / "plate")
     assert ask(shell(qtbot, folder), "plate_briefing")["dataset"]["wells"] == 9
     assert briefings.kept(folder) == (None, False)
+
+
+def test_the_groups_are_told_as_they_are_at_the_last_timepoint(qtbot, tmp_path):
+    folder = write_plate(tmp_path / "plate")
+    for table in folder.glob("mini_*.csv"):
+        rows = pd.read_csv(table)
+        rows.loc[rows.timepoint_hours == 0, "gfp_mean_intensity"] *= 10
+        rows.to_csv(table, index=False)
+    got = ask(shell(qtbot, folder), "plate_briefing")["groups"]
+    assert got["timepoint_h"] == 24.0
+    assert next(r for r in got["rows"] if r["name"] == "Vehicle")["values"]["gfp"]["mean"] == pytest.approx(151 / 3)

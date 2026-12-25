@@ -1458,9 +1458,10 @@ def _is_within(allowed: Allowed, folder: str | None) -> bool:
 
 
 def said(result: dict, *pictures: ImageContent) -> CallToolResult:
+    # The pictures first: a client that shows an answer as one long scroll has them at its top, and not under pages of text.
     # As text too: not every client shows its model the structured half.
     text = TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
-    return CallToolResult(content=[text, *pictures], structured_content=result)
+    return CallToolResult(content=[*pictures, text], structured_content=result)
 
 
 def _kind_of(picture: str) -> str:

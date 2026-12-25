@@ -14028,7 +14028,7 @@ any anchor. When Claude is to look for a square by itself, do not ask for that l
 
 Claude always sees the pictures All-Well draws for it, and in a current version of Claude Desktop they appear in the chat, under the call that
 drew them. Some versions of autumn 2026 did not show the pictures of programs on your own computer, so update Claude Desktop first. Where they
-do not appear, click the tool's name in the chat: the picture is at the bottom of what unfolds. Or ask Claude to open the pictures in your web
+do not appear, click the tool's name in the chat: the picture is the first thing in the answer. A click on a picture in the chat enlarges it. Or ask Claude to open the pictures in your web
 browser, on one page with a line above each.
 
 The last 300 pictures are kept as files, never in your dataset: in `.allwell\agent\pictures` in your home folder on Windows, and in

@@ -10,6 +10,7 @@ and in CI. Run it from the repository root in an environment made from ``require
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import base64
 import dataclasses
@@ -512,7 +513,7 @@ def test_a_picture_comes_with_its_values(tmp_path):
         for name, arguments in (("draw_plot", {"kind": "Bar Plots", "channel": "big"}),
                                 ("field_image", {"well": "A01", "fov": "1", "timepoint_h": 0, "channel": "gfp"})):
             result = await client.call_tool(name, arguments)
-            text, image = result.content
+            image, text = result.content
             assert result.structured_content == json.loads(text.text)
             assert result.structured_content["drawn"]["undefined"] is None
             assert result.structured_content["extra"] == ["kept"], "a field this server does not know was dropped"
@@ -528,7 +529,7 @@ def test_a_test_in_several_pictures_brings_them_all_in_order(tmp_path):
     async def scenario(client):
         result = await client.call_tool("test_nanowells", {"groups": GROUPS, "control": "a", "metric": "n",
                                                              "direction": "lower"})
-        text, *images = result.content
+        *images, text = result.content
         assert "more_png" not in result.structured_content and "png" not in text.text
         assert [base64.b64decode(image.data)[-1:] for image in images] == [b"\n", b"1", b"2"]
 
@@ -2089,13 +2090,18 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
 
 # ── the picture in the chat ──────────────────────────────────────────────────
 
+#: Every tool whose answer has a picture, as ``server.py``'s own code says it: a new one that is not shown in the chat fails here.
+DRAWS = {fn.name for fn in ast.walk(ast.parse(Path(server.__file__).read_text(encoding="utf-8"))) if isinstance(fn, ast.AsyncFunctionDef)
+         and fn.name in METHODS and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("picture", "with_its_pictures") for c in ast.walk(fn))}
+
+
 def test_what_draws_names_the_page_that_shows_it_and_the_page_is_there(tmp_path):
     from agent.mcp_server import picture_view
 
     async def scenario(client):
         named = {t.name: t.meta["ui"]["resourceUri"] for t in (await client.list_tools()).tools if t.meta and "ui" in t.meta}
         assert {"draw_plot", "edit_image", "nanowell_anchor_view", "try_segmentation", "explain_value"} <= set(named)
-        assert not {"open_dataset", "show_pictures", "save_image", "read_cells"} & set(named)
+        assert set(named) == DRAWS
         page, = (await client.read_resource(*set(named.values()))).contents
         assert (page.mime_type, page.text) == ("text/html;profile=mcp-app", picture_view.PAGE)
         assert "http" not in page.text, "it loads nothing from anywhere"
@@ -2159,7 +2165,7 @@ def test_a_client_over_real_standard_input_and_output(tmp_path, launch):
             opened = await client.call_tool("open_dataset", {"path": str(tmp_path / "data" / "plate")})
             assert opened.structured_content["open"] == str((tmp_path / "data" / "plate").resolve())
             drawn = await client.call_tool("draw_plot", {"kind": "Bar Plots", "channel": "big"})
-            assert len(drawn.content[1].data) == 320_000
+            assert len(drawn.content[0].data) == 320_000
 
     asyncio.run(asyncio.wait_for(body(), 60))
     assert (tmp_path / "ran").read_text().strip() == str(REPO / "allwell_agent.py")

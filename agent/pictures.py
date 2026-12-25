@@ -23,7 +23,7 @@ from util.bounded_run import run_bounded
 from util.state_dir import gui_state_dir
 
 MOST_KEPT = 300
-TELL = ("The picture belongs in the chat, under this call. A client that folds answers away has it at the bottom of this call's block: tell the "
+TELL = ("The picture belongs in the chat, under this call. A client that folds answers away has it at the top of this call's answer: tell the "
         "person so once. Only if they ask, or cannot see it there, open picture_files in their browser with show_pictures.")
 _PAGE = """<!doctype html><meta charset="utf-8"><title>All-Well: {title}</title>
 <style>body{{font-family:system-ui,sans-serif;margin:24px;background:#fff;color:#222}}figure{{margin:0 0 32px}}

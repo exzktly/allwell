@@ -138,6 +138,21 @@ def test_the_raw_image_when_it_is_asked_for(ctx):
     assert drawn["image"]["stage"] == "raw" and drawn["image"]["file"].endswith("/in/A01.zip") and drawn["notes"] == []
 
 
+def test_edit_image_shows_the_same_raw_field_and_crops_it(ctx):
+    from agent.protocol import EditImage
+    from review.features.agent.edit_image import edit_image
+
+    image = raw_of("A01", "GFP", "1", 24.0)
+    high, wide = image.shape
+    panel = {"well": "A01", "fov": "1", "timepoint_h": 24.0, "channel": "gfp", "region": [2, 4, wide, high],
+             "window_low": float(image.min()), "window_high": float(image.max())}
+    got = edit_image(ctx, read_params(EditImage, {"panels": [panel], "max_px": 800}))
+    shown, scale = got["drawn"]["panels"][0], got["drawn"]["panels"][0]["picture_px_per_image_px"]
+    assert shown["file"].endswith("/in/A01.zip") and shown["image_size_px"] == [wide, high] and shown["channel"] == "gfp"
+    seen = np.asarray(Image.open(io.BytesIO(base64.b64decode(got["png"]))).convert("L").resize((wide - 2, high - 4), Image.Resampling.BOX))
+    assert scale > 1 and np.corrcoef(seen.ravel(), image[4:, 2:].ravel())[0, 1] > 0.95
+
+
 def test_a_missing_corrected_image_is_the_raw_one_and_says_so(qtbot, tmp_path):
     root = build_field_image_dataset(tmp_path / "p")
     edit_archive(root / "out" / "A01_out.zip", {f"{name_of('A01', 'GFP', '1', 24)}_tophat.tif": None})

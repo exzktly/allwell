@@ -53,7 +53,7 @@ INSTRUCTIONS = """\
 All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
 per-cell measurements made from them. The tools that read a dataset change none of its files. save_groups,
 save_cell_rules, save_ratios, save_spot_counts, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
-saved with the open dataset: groups, variables, gates, cutoffs, filters, ratios, spot counts, cell lists, plots, the Nanowells page. They are refused
+saved with the open dataset. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
 start_dataset_change write files, and only after the person has approved it in their own client. Raw image files are changed
@@ -79,6 +79,8 @@ person's words need one, look it up with list_settings before saying a figure ca
 What a request leaves out is as All-Well's own page has it; "settings_in_force" says what was not the default: name what the
 person did not ask for. An unsaved cutoff or gate goes in "cells" of draw_plot or compare_groups; never judge a share of
 cells by eye.
+
+To open, crop, mark, compare or save any image, use edit_image; list_files finds the files.
 
 To make a dataset from CZI, ND2, OME-TIFF or loose TIFF files, call plan_conversion, put its needs_an_answer to the
 person, then call start_conversion with the plan_id.
@@ -322,6 +324,53 @@ class TrackAddress(BaseModel):
 
     well: str
     track_id: int = Field(description="Its number within the well.")
+
+
+class Mark(BaseModel):
+    """Something to draw over an image."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["circle", "box", "cross", "arrow", "line", "text"] = Field("circle", description="An arrow points at x2, y2.")
+    x: float | None = Field(None, description="Where, from the image's left, in the panel's unit. The middle of a circle, cross or box; "
+                                              "the start of a line, an arrow, or a box given with x2 and y2.")
+    y: float | None = Field(None, description="The same, from the top.")
+    x2: float | None = Field(None, description="The other end or corner.")
+    y2: float | None = Field(None, description="The same, from the top.")
+    radius: float | None = Field(None, description="Half the size of a circle, cross or box, in the panel's unit.")
+    at: str | None = Field(None, description='In a montage, instead of x and y: a nanowell\'s name from nanowell_anchor_view\'s picture, such '
+                                             'as "n41"; "the_runs_square", what the run took for the central square; or "anchor", the '
+                                             'one that is set. Ask for the_runs_square only after you have chosen a square yourself.')
+    label: str | None = Field(None, description="Words beside it, or the text itself.")
+    color: str = Field("yellow", description="A color name or #RRGGBB.")
+
+
+class Panel(BaseModel):
+    """One image: a file; or, of the open dataset, a field (well, timepoint_h, fov, channel) or a montage (well, timepoint_h)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str | None = Field(None, description="An image file's absolute path: TIFF, PNG or JPEG. Or a .zip that holds one, with member.")
+    member: str | None = Field(None, description="The image's name inside the .zip, as list_files gives it.")
+    page: int = Field(1, description="Of a file with several pages, which, from 1.")
+    well: str | None = Field(None, description="A well of the open dataset.")
+    timepoint_h: float | None = Field(None, description="Its timepoint in hours.")
+    fov: str | None = Field(None, description="Its field of view.")
+    channel: str | None = Field(None, description="Its channel.")
+    stage: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image. "corrected": the run\'s.')
+    plane: int | None = Field(None, description="Of a Z stack, which plane, from 1.")
+    montage: bool = Field(False, description="The well's stitched image, in place of fov and channel. Nanowell datasets only.")
+    unit: Literal["px", "um"] = Field("px", description='What region and marks are in. "px": pixels of the image itself, not of a picture '
+                                                        'made of it. "um": micrometers; in a montage those nanowell_anchor_view gives.')
+    region: list[float] | None = Field(None, description="Show only [left, top, right, bottom]. Left out: all of it.")
+    window_low: float | None = Field(None, description="The value drawn black.")
+    window_high: float | None = Field(None, description="The value drawn white.")
+    gamma: float = Field(1.0, description="Below 1 brightens the dark parts.")
+    smooth_px: float | None = Field(None, description="Blur by this many pixels of the image, against noise.")
+    invert: bool = Field(False, description="Dark for bright.")
+    color: str | None = Field(None, description="Tint the image, as for a fluorescence channel.")
+    title: str | None = Field(None, description="Written above it.")
+    marks: list[Mark] = Field([], description="What to draw on it, in order.")
 
 
 class NanowellAddress(BaseModel):
@@ -1371,6 +1420,11 @@ def said(result: dict, *pictures: ImageContent) -> CallToolResult:
     return CallToolResult(content=[text, *pictures], structured_content=result)
 
 
+def _kind_of(picture: str) -> str:
+    """The worker sends a PNG, or a JPEG where a PNG would be more than the client takes (``agent.picture_size``)."""
+    return "image/jpeg" if picture.startswith("/9j/") else "image/png"
+
+
 def with_its_pictures(method: str, answer: dict) -> CallToolResult:
     result = dict(answer)
     png = result.pop("png", None)
@@ -1378,7 +1432,7 @@ def with_its_pictures(method: str, answer: dict) -> CallToolResult:
         raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
                         "is given. This is a defect in All-Well, not in the request.")
     pictures = [png, *result.pop("more_png", [])]
-    return said(result, *(ImageContent(type="image", data=data, mime_type="image/png") for data in pictures))
+    return said(result, *(ImageContent(type="image", data=data, mime_type=_kind_of(data)) for data in pictures))
 
 
 class _Opening:
@@ -1458,20 +1512,27 @@ class _Loads:
                              "same path: it waits, and answers when the dataset is ready."}
 
 
+def _hold_to(allowed: Allowed, params: dict) -> None:
+    """Put every path in *params* as it resolves, or raise :class:`Refused` for one outside the allowed folders."""
+    for name in {"path", "source", "image"} & params.keys():
+        if params[name] is not None:
+            # What a job is still making need not be there yet.
+            params[name] = (allowed.check_new if params.get("after_jobs") else allowed.check)(params[name])
+    if "panels" in params:
+        params["panels"] = [p if p["file"] is None else {**p, "file": allowed.check(p["file"])} for p in params["panels"]]
+    if params.get("destination") is not None:
+        params["destination"] = allowed.check_new(params["destination"])
+        # The images go into this folder of it, which may be there already and be a link.
+        allowed.check_new(f"{params['destination']}/in")
+
+
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     """Every tool, by the method it calls."""
     async def ask(method: str, /, **params) -> dict:
         if method in ABOUT_THE_OPEN_DATASET:
             await loads.before(method)
         try:
-            for name in {"path", "source", "image"} & params.keys():
-                if params[name] is not None:
-                    # What a job is still making need not be there yet.
-                    params[name] = (allowed.check_new if params.get("after_jobs") else allowed.check)(params[name])
-            if params.get("destination") is not None:
-                params["destination"] = allowed.check_new(params["destination"])
-                # The images go into this folder of it, which may be there already and be a link.
-                allowed.check_new(f"{params['destination']}/in")
+            _hold_to(allowed, params)
         except Refused as exc:
             raise ToolError(explain(exc)) from exc
         # What only reads can be asked again of a new worker when the one it was sent to was just gone.
@@ -2259,6 +2320,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return said(await ask("nanowell_test_design", control_wells=control_wells, treatment_wells=treatment_wells))
 
+    _add_any_image(tool, ask, said, picture)
     _add_what_needs_a_look(tool, ask, said, picture)
     job = _add_what_starts_work(tool, ask, said, within, within_the_allowed, allowed)
     _add_connection_tests(tool, ask, said)
@@ -3048,6 +3110,46 @@ def _add_sample_data(tool: Callable, ask: Callable, said: Callable, within: Call
     tool(start_sample, DOWNLOADS)
 
 
+def _add_any_image(tool: Callable, ask: Callable, said: Callable, picture: Callable) -> None:
+    """The tools that find image files and work on a copy of any image."""
+
+    async def list_files(
+        path: Annotated[str, Field(description="The absolute path of a folder, a .zip archive or one image file.")],
+        pattern: Annotated[str | None, Field(description='Only names like this, for example "*.tif" or "A01*".')] = None,
+    ) -> Annotated[CallToolResult, Answer]:
+        """List what lies in a folder or archive, or say how large an image file is and what values it holds.
+
+        Use it to find image files for edit_image. A dataset's raw images are in the .zip archives of its in folder. Needs no
+        open dataset. Changes nothing.
+        """
+        return said(await ask("list_files", path=path, pattern=pattern))
+
+    tool(list_files)
+
+    async def edit_image(
+        panels: Annotated[list[Panel], Field(description="1 to 6 images, shown beside each other in this order.")],
+        columns: Annotated[int | None, Field(description="Panels in a row. Left out: up to 3.")] = None,
+        max_px: Annotated[int, Field(description="About the longest side of the picture you get, 200 to 2000. A saved file is not held "
+                                                 "to it.")] = 1200,
+        destination: Annotated[str | None, Field(
+            description="Also save it as this new file: an absolute path in a folder that exists and holds no raw images. .png: the "
+                        "picture at the images' own resolution. .tif: one panel's own values, cropped, for measuring elsewhere.")] = None,
+    ) -> Annotated[CallToolResult, PictureAnswer]:
+        """Open any image, raw or not, and crop, brighten, smooth, color, mark or label it, alone or beside others.
+
+        This is how you work on an image: say what is to be done and All-Well does it on a copy, at full resolution. The
+        original file is never changed. Look first, then ask again with a closer region or with marks. Two panels of the same
+        region show a before and an after. For a nanowell array's central square, once you have chosen it: two montage panels
+        round it, one marked "the_runs_square", one with your nanowell's name or "anchor". A re-run replaces what the run
+        took, so save that picture before it. "drawn" says where each panel's region lies in its image and where each mark
+        came to stand. For measured cells' outlines use field_image. A file needs no open dataset.
+        """
+        return await picture("edit_image", panels=[p.model_dump() for p in panels], columns=columns, max_px=max_px,
+                             destination=destination)
+
+    tool(edit_image, ADDS_TO_SAVED)
+
+
 def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, picture: Callable) -> None:
     """The tools that list what is wrong with a plate, and that find a nanowell array's central square."""
 
@@ -3130,7 +3232,7 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
         where the first picture is. Cells or debris can cover part of it, and dirt round a round nanowell is not a square: in a
         blurred picture the two look alike, so there look at the well's other timepoints too. If you see none, make the picture wider, then move it outwards step by step until "all_of_it_shown" or every side has been seen.
         Once you see the square, ask for the same picture with names, read the name under it, and look close up (center_on, across
-        3) that it is the right one. What the run took for the square is withheld here, because it may be wrong: do not look it
+        3) that it is the right one. edit_image then shows it beside the run's. What the run took for the square is withheld here, because it may be wrong: do not look it
         up in nanowell_view first. When no square is clearly visible, set nothing and tell the person which well and timepoint.
         """
         return await picture("nanowell_anchor_view", well=well, timepoint_h=timepoint_h, across=across, center_on=center_on,

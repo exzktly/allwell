@@ -609,6 +609,7 @@ FEATURE_NAME_EXCEPTIONS = {
     "image_movie.py",
     "cell_images.py",
     "cell_lists.py",
+    "edit_image.py", "image_files.py",
     "plate_map.py",
     "export_report.py",
     "batch_export.py",

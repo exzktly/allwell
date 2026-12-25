@@ -13807,7 +13807,8 @@ Tell Claude at the start what it cannot know, in your own words. For example:
    plate map, before the analysis.
 7. **Report.** The figures go to the dataset's [Saved Plots](#saved-plots), and the PDF holds each with its title and settings.
 
-If the analysis cannot find the central square of some arrays, somebody has to mark it by eye in All-Well.
+If the analysis cannot find the central square of some arrays, ask Claude to look at them. It finds the square in the plain image by its shape, and
+sets it once you agree; you can also mark it in All-Well.
 
 ### What you can ask for
 
@@ -13961,6 +13962,16 @@ independent, so p-values from them look stronger than the experiment supports. C
 
 **Groups and saved plots.** Claude can add, change, rename and remove your groups and sample variables, and can put them back as they
 were. It can save a figure to Saved Plots, and remove only those it saved itself, which cannot be undone.
+
+### Working on an image
+
+Claude can open any image in the folders you allowed (TIFF, PNG or JPEG, also inside a `.zip`), any field of the open dataset, and a nanowell
+well's stitched montage. It can crop it, change its brightness, smooth, tint or invert it, draw rings, boxes, arrows and words on it, and lay up to six
+images side by side. The work is done on a copy: **your original files are never changed.** Ask it to save the picture and it writes a new file, a `.png`
+of what you see or a `.tif` with the region's own values, in a folder that holds no raw images. It never writes over a file.
+
+For example: *"Show the raw montage of A01 at 24 h twice, once with the square the run took and once with the one you chose, and save it as
+D:\Microscopy\figures\A01 before and after.png."* A re-run replaces what the earlier run took, so save such a picture before it.
 
 ### What needs your approval
 

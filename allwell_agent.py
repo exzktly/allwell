@@ -52,6 +52,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
+from agent.picture_size import fit_pictures
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
 from util.state_dir import AGENT_SUBDIR
 
@@ -59,7 +60,7 @@ _logger = logging.getLogger("allwell.agent")
 
 NO_DATASET = "No dataset is open. Call open_dataset first."
 #: The services that also answer with no dataset open, given ``None`` for its context.
-WITHOUT_A_DATASET = {"agent.read_plate_map"}
+WITHOUT_A_DATASET = {"agent.read_plate_map", "agent.list_files"}
 #: The services that work on an image file named in the request with no dataset open, on the app as it starts.
 ON_AN_IMAGE_ALONE = {"agent.try_segmentation"}
 #: The worker's folder inside the app's state folder.
@@ -224,7 +225,8 @@ class Worker:
             raise Refused("The last dataset could not be opened, and All-Well may still hold a part of it. Open a dataset, and "
                           "then ask about the image again.")
         if not self.is_open and not alone:
-            if service not in WITHOUT_A_DATASET:
+            of_files = service == "agent.edit_image" and all(p.file is not None for p in params.panels)
+            if service not in WITHOUT_A_DATASET and not of_files:
                 raise Refused(NO_DATASET)
             from review.features.registry import build_feature_registry
 
@@ -558,6 +560,8 @@ METHODS_HERE: dict[str, Callable | str] = {
     "save_nanowell_settings": "agent.save_nanowell_settings",
     "set_nanowell_anchor": "agent.set_nanowell_anchor",
     "nanowell_test_design": _nanowell_test_design,
+    "list_files": "agent.list_files",
+    "edit_image": "agent.edit_image",
     "qc_triage": "agent.qc_triage",
     "run_record": "agent.run_record",
     "nanowell_fiducials": "agent.nanowell_fiducials",
@@ -628,7 +632,7 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
         need(request.method, methods, "method")
         method, how = request.method, methods[request.method]
         result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
-        return encode_result(request.id, result)
+        return encode_result(request.id, fit_pictures(result) if "png" in result else result)
     except Refused as exc:
         kind, message, available = REFUSED, str(exc), exc.available
     except Exception as exc:

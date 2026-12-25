@@ -61,7 +61,7 @@ CHANGES = {"start_conversion": (True, False), "start_run": (True, False), "start
             "move_job": (False, True), "save_recipe": (True, False), "start_recipe": (True, False), "start_watch": (True, False),
             "continue_recipe": (True, False), "start_sample": (False, False), "export_report": (True, False),
             "batch_export": (False, False), "save_groups": (True, False), "save_plot": (False, False),
-            "image_movie": (False, False), "save_cell_list": (True, False),
+            "image_movie": (False, False), "edit_image": (False, False), "save_cell_list": (True, False),
             "save_cell_rules": (True, False), "save_ratios": (True, False), "save_spot_counts": (True, False), "save_nanowell_settings": (True, False),
             "set_nanowell_anchor": (True, False),
             "remove_saved_plot": (True, False)}
@@ -271,6 +271,14 @@ def test_every_argument_reaches_the_worker(tmp_path):
                           "projection": "mean", "window_low": 1.5, "window_high": 90.0, "saved_window": True, "rules": RULES,
                           "dpi": 120, "settings": {"popout_layout": "hex"}},
         "nanowell_test_design": {"control_wells": 4, "treatment_wells": [3, 2]},
+        "list_files": {"path": str(tmp_path / "data" / "plate"), "pattern": "*.tif"},
+        "edit_image": {"panels": [{"file": str(tmp_path / "data" / "plate"), "member": "a.tif", "page": 2, "well": "B02", "timepoint_h": 48.0,
+                                   "fov": "3", "channel": "rfp", "stage": "corrected", "plane": 4, "montage": True, "unit": "um",
+                                   "region": [1.5, 2.5, 30.0, 40.0], "window_low": 1.5, "window_high": 90.0, "gamma": 0.5, "smooth_px": 1.5,
+                                   "invert": True, "color": "red", "title": "Before", "marks": [
+                                       {"kind": "arrow", "x": 1.5, "y": 2.5, "x2": 3.5, "y2": 4.5, "radius": 5.5, "at": "n41", "label": "here",
+                                        "color": "cyan"}]}],
+                       "columns": 2, "max_px": 700, "destination": str(tmp_path / "data" / "made.png")},
         "qc_triage": {"wells": ["B02"]},
         "run_record": {"parameters": ["qc_options"]},
         "nanowell_fiducials": {"wells": ["B02"]},
@@ -1830,6 +1838,24 @@ def test_a_dataset_that_is_loaded_again_after_a_crash_is_waited_for_too(tmp_path
     talk(tmp_path, scenario)
     # Asked for, then for the plot's one more try (a read whose worker stops at once is sent again), then for describe_dataset.
     assert _opens(tmp_path) == [slow] * 3
+
+
+def test_an_image_outside_the_allowed_folders_is_not_opened_in_any_panel(tmp_path):
+    async def scenario(client):
+        (tmp_path / "secret.png").write_bytes(b"x")
+        inside = str(tmp_path / "data" / "plate")
+        got = await client.call_tool("edit_image", {"panels": [{"file": inside}, {"file": str(tmp_path / "secret.png")}]})
+        assert got.is_error and "is outside the folders" in words(got)
+        away = await client.call_tool("edit_image", {"panels": [{"file": inside}], "destination": str(tmp_path / "out.png")})
+        assert away.is_error and "is outside the folders" in words(away)
+
+    talk(tmp_path, scenario)
+    assert "edit_image" not in [r["method"] for r in asked(tmp_path)]
+
+
+def test_a_picture_is_named_for_what_it_is():
+    made = server.with_its_pictures("field_image", {"png": "/9j/4AAQ", "more_png": ["iVBORw0K"], "drawn": {}})
+    assert [part.mime_type for part in made.content if part.type == "image"] == ["image/jpeg", "image/png"]
 
 
 def test_the_states_of_a_job_that_goes_on_are_the_workers():

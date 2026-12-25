@@ -137,6 +137,55 @@ def test_a_long_plate_says_which_timepoints_of_which_wells_it_left_out(ctx, monk
     assert len(told["timepoints"]) == 3 and sum(told["not_listed"].values()) == whole - 3
 
 
+# ── the run's square beside a choice ──
+
+def _green_ring(shown) -> tuple[float, float]:
+    ys, xs = np.nonzero((pixels(shown)[..., 1] > 200) & (pixels(shown)[..., 0] < 80))
+    return (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
+
+
+def test_the_runs_square_and_a_chosen_one_are_ringed_on_the_montage_where_they_are(ctx, plate):
+    from review.features.nanowell._agent_anchor_set import origin_at
+    from review.features.nanowell.collect import load_nanowell_data
+
+    well = {"well": "B01", "timepoint_h": 0.0, "montage": True}
+    names = answer(ctx, "nanowell_anchor_view", well="B01", timepoint_h=0, names=True)["drawn"]["names"]
+    truth = plate.truth["B01", "0h"]
+    chosen = min(names, key=lambda n: np.hypot(names[n][0] - truth[0], names[n][1] - truth[1]))
+    wrong = origin_at(load_nanowell_data(plate.out, wells=["B01"]), "B01", "0h")
+    rings = {}
+    for at in ("the_runs_square", chosen):
+        got = answer(ctx, "edit_image", panels=[{**well, "marks": [{"at": at, "color": "#00ff00"}]}], max_px=1000)
+        (panel,) = got["drawn"]["panels"]
+        assert panel["marks"][0]["drawn"] and panel["marks"][0]["in_the_picture"]
+        x, y = _green_ring(got)
+        scale = panel["um_per_px"] / panel["picture_px_per_image_px"]
+        view = answer(ctx, "nanowell_anchor_view", well="B01", timepoint_h=0)["drawn"]["stitched_image"]
+        rings[at] = (view["left_um"] + x * scale, view["top_um"] + y * scale)
+    assert np.hypot(*np.subtract(rings["the_runs_square"], wrong)) < 5 and np.hypot(*np.subtract(rings[chosen], truth)) < 5
+    assert np.hypot(*np.subtract(wrong, truth)) > 50
+
+
+def test_a_place_that_is_not_there_is_said_and_an_anchor_is_shown_once_set(ctx, plate, tmp_path):
+    panels = [{"well": "B01", "timepoint_h": 0.0, "montage": True, "marks": [{"at": "anchor"}]}]
+    (mark,) = answer(ctx, "edit_image", panels=panels)["drawn"]["panels"][0]["marks"]
+    assert mark["drawn"] is False and mark["because"] == "No anchor is set at this timepoint."
+    set_at(ctx, ("B01", "0h"), plate.truth["B01", "0h"])
+    got = answer(ctx, "edit_image", panels=panels, destination=str(tmp_path / "after.png"))
+    assert got["drawn"]["panels"][0]["marks"][0]["drawn"] and (tmp_path / "after.png").is_file()
+    assert "Available" in refused(ctx, "edit_image", panels=[{**panels[0], "marks": [{"at": "n99999"}]}])
+
+
+def test_a_region_in_um_is_the_montage_s(ctx):
+    named = answer(ctx, "nanowell_anchor_view", well="A01", timepoint_h=0, names=True)["drawn"]
+    middle = named["stitched_image"]["middle_um"]
+    name, (x, y) = min(named["names"].items(), key=lambda held: np.hypot(*np.subtract(held[1], middle)))
+    region = [x - 200.0, y - 200.0, x + 200.0, y + 200.0]
+    got = answer(ctx, "edit_image", panels=[{"well": "A01", "timepoint_h": 0.0, "montage": True, "unit": "um", "region": region,
+                                             "marks": [{"at": name, "color": "#00ff00"}]}])
+    assert np.subtract(_green_ring(got), np.array(got["drawn"]["size_px"]) / 2) == pytest.approx([0, 0], abs=8)
+
+
 # ── what needs a look ──
 
 def test_the_problems_are_the_qc_views_with_its_reason_and_its_action(ctx):

@@ -544,6 +544,65 @@ class NanowellProblems:
 
 
 @dataclass(frozen=True)
+class ListFiles:
+    """What a folder or a .zip archive holds, or what an image file is."""
+
+    path: str
+    pattern: str | None = None
+
+
+@dataclass(frozen=True)
+class ImageMark:
+    """Something drawn over an image, at ``x``, ``y`` in the panel's ``unit``, or on the nanowell named ``at``."""
+
+    kind: Literal["circle", "box", "cross", "arrow", "line", "text"] = "circle"
+    x: float | None = None
+    y: float | None = None
+    x2: float | None = None
+    y2: float | None = None
+    radius: float | None = None
+    at: str | None = None
+    label: str | None = None
+    color: str = "yellow"
+
+
+@dataclass(frozen=True)
+class ImagePanel:
+    """One image: a ``file`` (or ``member`` of one that is an archive), a field of the open dataset, or a well's ``montage``."""
+
+    file: str | None = None
+    member: str | None = None
+    page: int = 1
+    well: str | None = None
+    timepoint_h: float | None = None
+    fov: str | None = None
+    channel: str | None = None
+    stage: Literal["corrected", "raw"] = "raw"
+    plane: int | None = None
+    montage: bool = False
+    unit: Literal["px", "um"] = "px"
+    region: list[float] | None = None
+    window_low: float | None = None
+    window_high: float | None = None
+    gamma: float = 1.0
+    smooth_px: float | None = None
+    invert: bool = False
+    color: str | None = None
+    title: str | None = None
+    marks: list[ImageMark] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class EditImage:
+    """Images side by side with changes and marks, shown, and saved to ``destination`` if given. No original is changed."""
+
+    panels: list[ImagePanel]
+    columns: int | None = None
+    max_px: int = 1200
+    destination: str | None = None
+
+
+@dataclass(frozen=True)
 class NanowellAnchorView:
     """One well's stitched image at one timepoint with nothing drawn on it, for finding the central square by its shape.
 
@@ -1551,6 +1610,8 @@ METHODS: dict[str, type] = {
     "nanowell_image": NanowellImage,
     "nanowell_view": NanowellView,
     "nanowell_test_design": NanowellTestDesign,
+    "list_files": ListFiles,
+    "edit_image": EditImage,
     "qc_triage": QcTriage,
     "run_record": RunRecord,
     "nanowell_fiducials": NanowellFiducials,
@@ -1609,7 +1670,7 @@ METHODS: dict[str, type] = {
 #: The methods that ask about the open dataset. After a restart the MCP server reopens the last one for these and for no
 #: other. Stated rather than read off a method's params: ``job_status`` names no folder and needs no dataset.
 #: ``tests/test_agent_worker.py`` holds it to the worker's own table, where these are the methods a service answers.
-ABOUT_THE_OPEN_DATASET = frozenset({"run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
+ABOUT_THE_OPEN_DATASET = frozenset({"list_files", "edit_image", "run_record", "nanowell_fiducials", "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "qc_triage", "track_images", "draw_tracks", "list_tracks", "save_cell_rules", "save_ratios", "save_spot_counts", "save_nanowell_settings", "nanowell_view", "suggest_cutoff",
                                     "describe_dataset", "draw_plot", "draw_multivariate", "draw_spatial", "list_settings",
                                     "compare_groups", "field_image", "smfish_image", "volume_image", "try_segmentation",
                                     "image_grid", "image_movie", "cell_images", "cell_lists", "save_cell_list", "draw_nanowells",

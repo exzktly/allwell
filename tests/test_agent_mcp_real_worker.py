@@ -140,7 +140,7 @@ def test_without_a_yes_nothing_is_begun(tmp_path, person):
             assert agent.asked == []
         else:
             conversion, analysis = agent.asked
-            assert f"From: {source}" in conversion and str(data / "made") in conversion
+            assert f'From: "{source}"' in conversion and str(data / "made") in conversion
             assert str(images) in analysis and str(results) in analysis
         assert not list(agent.state.rglob("job.json")), "no job was made"
     assert _files(data) == before and not (data / "made").exists()

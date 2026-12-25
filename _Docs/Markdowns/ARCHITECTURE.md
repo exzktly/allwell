@@ -1845,6 +1845,7 @@ allwell/
 │   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
+│   ├── picture_size.py         ← recodes the pictures of an answer that is more than a client takes
 │   ├── tries.py                ← StarDist on single frames in a job, and what it found, for `try_segmentation`
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
 │   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
@@ -2999,7 +3000,7 @@ beside the destination and the destination exists only after the closing
 
 - `features/export/` (service.py + style.py + cell_scope_compute.py + worker.py) and `features/review_csv/` (tab_view.py) intentionally have **no `controller.py`**: `export/` is a stateless service layer (figure-style application + save), and `review_csv/` is a thin read-only CSV inspector tab with no behaviour to orchestrate. Adding an empty controller would be ceremony, not structure.
 - `features/heatmap/models.py` is the only `models.py` in `features/` (the convention under `domain/` is `_models.py`).
-- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `save_ratios.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
+- `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `edit_image.py`, `image_files.py` (which answers `list_files`), `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `save_ratios.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `crop_tool.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
 - `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
 - `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
@@ -5865,6 +5866,14 @@ The Subset, the rim focus filter and what the page remembers of a click are not 
 quality filters the dataset has saved, which `save_cell_rules` changes, and `rim_focus` and `rim_pct` replace the nanowell focus filter
 for one request. `save_nanowell_settings` refuses those two and names the quality filters that hold them. The two saves write different
 blocks of `persistence.json` and each puts back only its own.
+
+**Any image, seen and worked on.** A client's model sees the pictures an answer holds and has no file of them, so the work is asked for and done
+here. `agent.edit_image` (`features/agent/edit_image.py`) reads up to six panels (an image file or archive member through `image_files.read_page`, a
+field through `field_image`'s own lookup, or a stitched image through `agent.nanowell_montage`), crops, brightens, marks and lays them side by
+side, and writes only `destination`, new, by `_new_file`. Files alone need no dataset or app. A mark can stand on a nanowell by
+`nanowell_anchor_view`'s name, on `anchor` or on `the_runs_square`: that is the before and after of a chosen square. `agent.list_files`
+finds the files. **What a client takes** is held by `agent/picture_size.py` for every answer with a picture: over 700,000 characters it is sent as a
+JPEG, smaller if need be, and `picture_sent` says so; Claude Desktop is reported to refuse 1 MB, which a grainy image passes as a PNG.
 
 **Finding an array's central square (rulings R26 and R27).** Addresses count from the square, and a run that misses it, or takes another
 nanowell for it, cannot mend that itself. Four services and one argument take an agent through what a person does with the QC view, *Resolve*

@@ -114,7 +114,7 @@ def test_the_odd_replicate_is_named_and_a_strong_treatment_is_not(qtbot, tmp_pat
     got = ask(shell(qtbot, write_plate(tmp_path / "plate")), "plate_briefing")
     (one,) = odd_in(got)
     assert (one["wells"], one["group"], one["look_with"], one["how_much"]) == (["C03"], "Drug 2", "explain_value", "look at")
-    assert one["fold"] == pytest.approx(900 / (300 * 310) ** 0.5, abs=1e-3) and "at 2 of 2 timepoints" in one["what"]
+    assert one["fold"] == pytest.approx(900 / (300 * 310) ** 0.5, abs=1e-3) and "at 2 of 2 timepoints" in one["what"] and "at 0 h)" in one["what"]
     assert got["from"] == "the open dataset" and got["dataset"]["complete"] is None
     assert any("completeness" in said for said in got["could_not_be_judged"]), "an unknown is said, not passed over"
     assert any("Edge effects" in said for said in got["could_not_be_judged"])
@@ -253,8 +253,8 @@ def _with_triage(monkeypatch, ctx, answer) -> None:
 def test_open_triage_findings_are_told_by_kind_with_their_wells(qtbot, tmp_path, monkeypatch):
     ctx = shell(qtbot, write_plate(tmp_path / "plate"))
     many = [("field_quality", "warning", f"{r}{c:02d}") for r in "BC" for c in range(1, 9)]
-    _with_triage(monkeypatch, ctx, _triage([("failed_group", "error", "D03"), ("failed_group", "error", "B02"), ("failed_group", "error", "B04", "accepted"),
-                                            ("record", "warning", ""), *many], {"B02": 3}))
+    _with_triage(monkeypatch, ctx, _triage([*many, ("failed_group", "error", "D03"), ("failed_group", "error", "B02"),
+                                            ("failed_group", "error", "B04", "accepted"), ("record", "warning", "")], {"B02": 3}))
     got = ask(ctx, "plate_briefing")
     told = {f["what"].split(":")[0]: f for f in got["look_first"] if f["look_with"] == "qc_triage"}
     assert set(told) == {"failed group", "field quality"}

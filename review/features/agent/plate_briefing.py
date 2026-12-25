@@ -21,6 +21,7 @@ from review.data.data_loading import df_included_mask, get_rows, get_timepoints_
 from review.data.dataset_layout import resolve
 from review.domain.batch_models import BarGroup
 from review.domain.plate_map_values import names_a_blank, names_a_control
+from util.timepoint import hours_label
 
 from ._replicates import LEAST_FOLD, LEAST_WELLS, edge_effect, odd_wells
 from .describe import describe
@@ -199,7 +200,7 @@ def _odd(table: dict, hours: list[float], basis: str, grouped: bool, found: list
             found.append(_finding(
                 _LOOK if grouped else _KNOW,
                 f"The {_names(channel)} of {well} is {worst.fold:.2g} times that of {basis.split(',')[0]} ({worst.value:.4g} against {worst.others:.4g} "
-                f"at {hour:g} h), at {len(times)} of {len(hours)} timepoints compared.",
+                f"at {hours_label(hour)}), at {len(times)} of {len(hours)} timepoints compared.",
                 "explain_value" if channel else "field_image", [well], group=worst.group, timepoint_h=hour, channel=channel,
                 fold=round(worst.fold, 3), robust_sds=round(worst.robust_sds, 1)))
         if len(rows) > MOST_ROWS:
@@ -214,7 +215,7 @@ def _edges(table: dict, hours: list[float], found: list, not_judged: list) -> No
         if strong:
             hour, edge = max(strong, key=lambda t: max(t[1].fold, 1 / t[1].fold))
             found.append(_finding(_LOOK, f"Edge effect: the {_names(channel)} of outer wells is {edge.fold:.2g} times that of inner wells of the same group "
-                                         f"at {hour:g} h, in {edge.agree} of {edge.groups} groups that have both.", 'draw_plot with kind "Heat Map"',
+                                         f"at {hours_label(hour)}, in {edge.agree} of {edge.groups} groups that have both.", 'draw_plot with kind "Heat Map"',
                                   timepoint_h=hour, channel=channel))
         elif all(edge is None for _hour, edge, _why in told) and told:
             not_judged.append(f"Edge effects: {told[0][2]}.")

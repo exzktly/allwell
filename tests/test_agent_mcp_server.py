@@ -2434,3 +2434,43 @@ def test_a_value_explained_without_a_picture_is_still_an_answer(tmp_path):
         assert any(c.type == "image" for c in shown.content) and not shown.is_error
 
     talk(tmp_path, scenario)
+
+
+def test_a_picture_the_client_kept_back_is_read_by_the_page_from_the_server(tmp_path, monkeypatch):
+    from agent.mcp_server import picture_view
+    monkeypatch.setattr(server, "SENT", {})
+    monkeypatch.setattr(server, "MOST_SENT", 2)
+    old = {"png": "/9j/4AAQ", "drawn": {}, "picture_files": ["C:\\Users\\x\\old-1.jpg"]}
+    server.with_its_pictures("draw_plot", old)
+    server.with_its_pictures("draw_plot", {"png": "iVBORw0K", "more_png": ["/9j/4AAQ"], "drawn": {}, "picture_files": ["/p/a-1.png", "/p/a-2.jpg"]})
+
+    async def scenario(client):
+        for name, data in (("a-1.png", "iVBORw0K"), ("a-2.jpg", "/9j/4AAQ")):
+            page, = (await client.read_resource(picture_view.PICTURE.format(name=name))).contents
+            assert page.blob == data
+        with pytest.raises(Exception, match="not one of the last 2"):
+            await client.read_resource(picture_view.PICTURE.format(name="old-1.jpg"))
+
+    talk(tmp_path, scenario)
+
+
+def test_no_wait_is_as_long_as_the_shortest_limit_of_a_client():
+    """Cut off at 60 s, a model takes the server for hung and gives up (seen with a real one)."""
+    assert max(server.LONGEST_WAIT_S, server.TRY_WAIT_S, server.OPEN_WAIT_S) <= 50
+
+
+def test_what_is_not_about_the_dataset_says_that_one_is_loading_and_leaves_its_answer(tmp_path, looks_often, monkeypatch):
+    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.1)
+    (tmp_path / "data" / "slow").mkdir(parents=True)
+    slow = str(tmp_path / "data" / "slow")
+
+    async def scenario(client):
+        assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
+        early = await client.call_tool("list_jobs", {}) if "list_jobs" in server.METHODS else await client.call_tool("job_status", {})
+        assert early.is_error and "slow is still loading" in words(early)
+        monkeypatch.setattr(server, "OPEN_WAIT_S", 30.0)
+        assert not (await client.call_tool("show_pictures", {})).is_error
+        assert (await client.call_tool("open_dataset", {"path": slow})).structured_content["open"] == slow
+
+    talk(tmp_path, scenario)
+    assert _opens(tmp_path) == [slow], "the plate is not loaded twice"

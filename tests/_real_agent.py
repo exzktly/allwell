@@ -125,7 +125,7 @@ class RealAgent:
     def follow(self, job_id: str, *, limit_s: float) -> dict:
         """The job's last status, once it has ended, waiting as the server's instructions say to."""
         deadline = time.monotonic() + limit_s
-        while (status := self.do("job_status", job_id=job_id, wait_s=110))["state"] in ("starting", "running", "stopping"):
+        while (status := self.do("job_status", job_id=job_id, wait_s=45))["state"] in ("starting", "running", "stopping"):
             assert time.monotonic() < deadline, f"job {job_id} had not ended after {limit_s:.0f} s: {status}"
         return status
 

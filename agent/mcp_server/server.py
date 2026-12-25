@@ -11,6 +11,7 @@ relies on and allow the rest, so a field a worker adds reaches the model without
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import os
@@ -97,7 +98,7 @@ To measure a dataset, call plan_run, put its needs_an_answer questions to the pe
 plan_id. Give plan_run only what the person said: it states where every other setting came from. A run that ends as
 "partial" did not measure everything: say what is missing before anything is concluded from it.
 
-Each of these is a job. To follow one, call job_status with its job_id and wait_s 110: it answers as soon as the job ends
+Each of these is a job. To follow one, call job_status with its job_id and wait_s 45: it answers as soon as the job ends
 or needs attention, so never call it in quick turns. A job goes on when this session ends. If one will take hours,
 tell the person after a few waits how far it is and its job_id, then end your turn. list_jobs has every job, also of earlier
 sessions, and why one waits.
@@ -766,16 +767,16 @@ Chosen = Annotated[list[str] | None, Field(description="Those to keep, as plan_s
 RecipeName = Annotated[str, Field(description="The recipe's name, as list_recipes gives it.")]
 JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
-#: The longest one job_status call waits. Of the limits the clients document, Claude Desktop's is the shortest, at 180 s a
-#: call whatever progress is sent, and after 120 s Claude Code moves a call to the background (ARCHITECTURE.md 6c).
-LONGEST_WAIT_S = 110
+#: The longest one job_status call waits. Claude Desktop documents 180 s a call, but calls are reported to end at
+#: 60 s there and in Claude Code where it is set so, whatever progress is sent (ARCHITECTURE.md 6c). So every wait is under 60 s.
+LONGEST_WAIT_S = 45
 #: How often a waiting call looks at the job. Each look is a short request of its own, so other calls go in between.
 LOOK_EVERY_S = 2.0
 #: How long a try waits for StarDist before it answers that it is still going. What comes before and after takes time too.
-TRY_WAIT_S = 100.0
+TRY_WAIT_S = 45.0
 #: How long a call waits for a dataset to load before it answers that it is still loading, which goes on. A full plate has taken
-#: four minutes, and Claude Desktop gives a call up before that.
-OPEN_WAIT_S = 100.0
+#: four minutes. A client that gives the call up first is never told to go on waiting, and takes the server for hung.
+OPEN_WAIT_S = 45.0
 #: How long a dataset that loaded after its caller had been answered stays the answer to the next open_dataset of it.
 OPENED_KEPT_S = 600.0
 #: The states of a job that has not ended (``agent.jobs.LIVE``, whose module does not run in this Python).
@@ -1469,6 +1470,11 @@ def _kind_of(picture: str) -> str:
     return "image/jpeg" if picture.startswith("/9j/") else "image/png"
 
 
+#: The last pictures sent, by their file's name, for a page in the chat whose client did not pass it the picture.
+SENT: dict[str, str] = {}
+MOST_SENT = 40
+
+
 def with_its_pictures(method: str, answer: dict) -> CallToolResult:
     result = dict(answer)
     png = result.pop("png", None)
@@ -1476,6 +1482,10 @@ def with_its_pictures(method: str, answer: dict) -> CallToolResult:
         raise ToolError(f"All-Well's answer to {method} is missing its picture or what the picture shows, so neither "
                         "is given. This is a defect in All-Well, not in the request.")
     pictures = [png, *result.pop("more_png", [])]
+    for file, data in zip(result.get("picture_files") or [], pictures, strict=False):
+        SENT[re.split(r"[\\/]", file)[-1]] = data
+    while len(SENT) > MOST_SENT:
+        del SENT[next(iter(SENT))]
     return said(result, *(ImageContent(type="image", data=data, mime_type=_kind_of(data)) for data in pictures))
 
 
@@ -1534,12 +1544,21 @@ class _Loads:
         mine = self._now
         if mine is None:
             return
-        if not await mine.wait():
-            raise ToolError(f"{mine.path} is still loading, {mine.seconds} s so far, so {method} was not asked. That is usual for a "
-                            f"full plate, and it goes on by itself. Call {method} again now, in this same turn, as often as it takes.")
+        await self._over(mine, method)
         if self._now is mine:
             notices = self._take(mine).get("server_notices", [])
             self._worker.tell_next([*notices, *([f"{mine.path} was reopened after that restart."] if mine.again else [])])
+
+    async def out_of_the_way(self, method: str) -> None:
+        """Wait for a dataset that is loading before a request that is not about it: the one worker is busy until then."""
+        if self._now is not None and not self._now.task.done():
+            await self._over(self._now, method)
+
+    @staticmethod
+    async def _over(mine: _Opening, method: str) -> None:
+        if not await mine.wait():
+            raise ToolError(f"{mine.path} is still loading, {mine.seconds} s so far, so {method} was not asked. That is usual for a "
+                            f"full plate, and it goes on by itself. Call {method} again now, in this same turn, as often as it takes.")
 
     async def open(self, path: str, tell) -> dict:
         """The answer about *path* once it has loaded, or that it is still loading."""
@@ -1577,6 +1596,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     async def ask(method: str, /, **params) -> dict:
         if method in ABOUT_THE_OPEN_DATASET:
             await loads.before(method)
+        elif method != "open_dataset":
+            await loads.out_of_the_way(method)
         try:
             _hold_to(allowed, params)
         except Refused as exc:
@@ -2791,8 +2812,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         wait_s: Annotated[float, Field(
             ge=0, le=LONGEST_WAIT_S,
             description="Wait up to this many seconds for the job to end or for something to act on, and answer then. Use "
-                        "110 to follow a job, or 50 if your client ended a call for taking too long: that did not touch the "
-                        "job. 0 answers at once.")] = 0,
+                        "45 to follow a job, and call again as often as it takes. 0 answers at once.")] = 0,
     ) -> Annotated[CallToolResult, Answer]:
         """Say how a job is going: its state, how much is done, and the last lines of its log. With wait_s it waits first.
 
@@ -3778,6 +3798,13 @@ def build_server(worker: Supervisor, allowed: Allowed, hello: Hello) -> MCPServe
     in_the_chat.add_html_resource(picture_view.URI, picture_view.PAGE, name="picture", description="Shows the pictures of an answer in the chat.")
     server = MCPServer("allwell", title="All-Well", version=hello.app_version, instructions=INSTRUCTIONS, tools=offered,
                        extensions=[in_the_chat])
+
+    @server.resource(picture_view.PICTURE, mime_type="application/octet-stream")
+    def sent_picture(name: str) -> bytes:
+        """One of the last pictures drawn, by the name of its file. For the page that shows them in the chat."""
+        if name not in SENT:
+            raise ResourceNotFoundError(f"{name} is not one of the last {MOST_SENT} pictures drawn.")
+        return base64.b64decode(SENT[name])
 
     for prompt, uses in PROMPTS:
         if set(uses) <= set(hello.methods):

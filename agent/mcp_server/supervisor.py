@@ -124,6 +124,7 @@ class Supervisor:
             # A group of its own, so that killing it takes what it started along.
             kwargs["start_new_session"] = True
         else:
+            kwargs["env"] = _with_conda_folders(self._command[0])
             kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                                        | getattr(subprocess, "CREATE_NO_WINDOW", 0))
         log = open(self._log_path, "ab") if self._log_path else contextlib.nullcontext()
@@ -378,6 +379,18 @@ def _let_go(proc: asyncio.subprocess.Process) -> None:
     transport = getattr(proc, "_transport", None)
     if transport is not None:
         transport.close()
+
+
+def _with_conda_folders(python: str, environ=None) -> dict[str, str]:
+    """The environment for *python*, with its conda environment's folders on ``PATH`` if it is in one. A client starts this server
+    outside any activated environment, and a conda Python on Windows may then fail to load libraries that lie in them."""
+    env = dict(os.environ if environ is None else environ)
+    folder = Path(python).parent
+    if (folder / "conda-meta").is_dir():
+        places = [folder, *(folder / "Library" / part for part in ("mingw-w64/bin", "usr/bin", "bin")), folder / "Scripts", folder / "bin"]
+        env["PATH"] = os.pathsep.join([*map(str, places), *filter(None, [env.get("PATH")])])
+        env["CONDA_PREFIX"] = str(folder)
+    return env
 
 
 def _exit_words(proc: asyncio.subprocess.Process) -> str:

@@ -360,3 +360,26 @@ def test_the_real_server_starts_from_the_entry(tmp_path):
     broken = C.entry_for(Path(python), "/no/such/python", [tmp_path])
     with pytest.raises(C.CannotConnect, match="did not start"):
         C.try_it(Path(python), broken)
+
+
+@pytest.mark.parametrize("opened, code", [(True, 0), (False, 1)])
+def test_the_check_opens_a_dataset_as_claude_would_and_keeps_what_was_said(desk, tmp_path, monkeypatch, capsys, opened, code):
+    assert _connect(tmp_path) == 0
+    python = C.python_in(tmp_path / "env")
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    asked = []
+    said = "Windows fatal exception: access violation\nIt stopped (exit code 3221225477)"
+    monkeypatch.setattr(C, "gui_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(C, "try_dataset", lambda python, entry, folder: asked.append(folder) or (opened, said))
+    monkeypatch.setattr(C, "log_files", lambda: [])
+    assert C.main(["--check", "--dataset", str(tmp_path / "plate")]) == code
+    told = capsys.readouterr().out
+    assert asked == [str(tmp_path / "plate")] and (tmp_path / "open-check.txt").read_text() == said
+    assert ("OK: it opened" in told, "access violation" in told) == (opened, not opened)
+
+
+def test_a_try_that_dies_is_a_failure_with_its_stack(monkeypatch):
+    entry = {"args": ["--app-python", sys.executable, "--allow", "x"]}
+    monkeypatch.setattr(C.subprocess, "run", lambda *a, **k: C.subprocess.CompletedProcess(a, 7, "", "Fatal Python error"))
+    assert C.try_dataset(C.Path("python"), entry, "plate") == (False, "Fatal Python error\nThe try ended with code 7.")

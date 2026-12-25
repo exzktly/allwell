@@ -57,6 +57,23 @@ asyncio.run(asyncio.wait_for(main(), 300))
 """
 
 
+#: The same, then open the dataset of the second argument. All-Well loads its larger half only for that.
+_OPEN = """
+import asyncio, json, sys
+from mcp import Client, StdioServerParameters
+
+async def main():
+    entry = json.loads(sys.argv[1])
+    server = StdioServerParameters(command=entry["command"], args=entry["args"], env=entry["env"])
+    async with Client(server) as client:
+        got = await client.call_tool("open_dataset", {"path": sys.argv[2]}, read_timeout_seconds=1200)
+        said = "\\n".join(getattr(part, "text", "") for part in got.content)
+        print(json.dumps({"failed": bool(got.is_error), "said": said}))
+
+asyncio.run(main())
+"""
+
+
 class CannotConnect(Exception):
     """Why it was not connected, in words for the person."""
 
@@ -180,15 +197,28 @@ def entry_for(python: Path, app_python: str, allowed: list[Path]) -> dict:
             "env": {"PYTHONPATH": str(REPO)}}
 
 
-def try_it(python: Path, entry: dict) -> int:
-    """How many tools the server offers. All-Well is started for it, so a source that does not run is found here.
-
-    It is tried without what an activated environment adds to ``PATH``, since Claude does not start it from that terminal.
-    """
+def _outside_the_environment(entry: dict) -> dict[str, str]:
+    """This process's variables without what an activated environment adds to ``PATH``: Claude does not start from that terminal."""
     home = Path(entry["args"][entry["args"].index("--app-python") + 1]).parent
     path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p and not Path(p).is_relative_to(home))
+    return {**os.environ, "PATH": path}
+
+
+def try_dataset(python: Path, entry: dict, dataset: str) -> tuple[bool, str]:
+    """Open *dataset* as Claude would: whether it opened, and everything said on the way, a crash's stack included."""
+    done = subprocess.run([str(python), "-c", _OPEN, json.dumps(entry), dataset], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", stdin=subprocess.DEVNULL, env=_outside_the_environment(entry))
+    try:
+        answer = json.loads(done.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        answer = {"failed": True, "said": f"The try ended with code {done.returncode}."}
+    return not answer["failed"], f"{done.stderr.strip()}\n{answer['said'] if answer['failed'] else 'It opened.'}".strip()
+
+
+def try_it(python: Path, entry: dict) -> int:
+    """How many tools the server offers. The part of All-Well that answers is started for it, and not what it loads for a dataset."""
     return int(_run([str(python), "-c", _TRY, json.dumps(entry)], "The server did not start",
-                    env={**os.environ, "PATH": path}).split()[-1])
+                    env=_outside_the_environment(entry)).split()[-1])
 
 
 # ── Claude Desktop's settings file ──────────────────────────────────────────
@@ -285,7 +315,7 @@ def log_files() -> list[Path]:
     return sorted(found, key=lambda log: log.stat().st_mtime)
 
 
-def check(tell=print) -> bool:
+def check(tell=print, dataset: str | None = None) -> bool:
     """Say what each settings file holds for All-Well, whether that starts, and what Claude logged of it. Changes nothing."""
     works = False
     tell(f"Claude is {'running' if desktop_is_open() else 'not running'}")
@@ -306,7 +336,7 @@ def check(tell=print) -> bool:
         if entry is None:
             tell("  PROBLEM: it has no allwell in it")
             continue
-        works = _check_entry(entry, tell) or works
+        works = _check_entry(entry, tell, dataset) or works
     logs = log_files()
     if not logs:
         tell("\nClaude has logged nothing of All-Well, so it has not tried to start it")
@@ -316,7 +346,7 @@ def check(tell=print) -> bool:
     return works
 
 
-def _check_entry(entry, tell) -> bool:
+def _check_entry(entry, tell, dataset: str | None) -> bool:
     try:
         python, given = Path(entry["command"]), list(map(str, entry["args"]))
         allowed = given[given.index("--allow") + 1:]
@@ -332,10 +362,18 @@ def _check_entry(entry, tell) -> bool:
         return False
     try:
         tell(f"  OK: it starts, and offers {try_it(python, entry)} tools")
-        return True
     except CannotConnect as exc:
         tell(f"  PROBLEM: {exc}")
         return False
+    if dataset is None:
+        return True
+    tell("  Opening the dataset as Claude would. A large plate can take minutes")
+    opened, said = try_dataset(python, entry, os.path.abspath(dataset))
+    kept = gui_state_dir() / "open-check.txt"
+    kept.write_text(said, encoding="utf-8")
+    tell("  OK: it opened" if opened else "  PROBLEM: it did not open. The end of what was said:\n"
+         + "\n".join("    " + line[:300] for line in said.splitlines()[-40:]) + f"\n  All of it is in {kept}")
+    return opened
 
 
 # ── Claude Code ─────────────────────────────────────────────────────────────
@@ -425,11 +463,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="say what would be done, and do nothing")
     parser.add_argument("--check", action="store_true", help="say what Claude Desktop's settings hold for All-Well, whether it "
                                                               "starts, and what Claude logged of it, and change nothing")
+    parser.add_argument("--dataset", metavar="FOLDER", help="with --check: also open this dataset as Claude would")
     parser.add_argument("--remove", action="store_true", help="take All-Well out of Claude's settings again")
     args = parser.parse_args(argv)
     try:
         if args.check:
-            return 0 if check() else 1
+            return 0 if check(dataset=args.dataset) else 1
         connect(args)
     except CannotConnect as exc:
         print(f"Not connected. {exc}", file=sys.stderr)

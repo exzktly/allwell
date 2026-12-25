@@ -44,6 +44,7 @@ thread's last signal was delivered. ``review/core/headless_session.settle`` runs
 
 from __future__ import annotations
 
+import faulthandler
 import logging
 import os
 import sys
@@ -663,6 +664,8 @@ def main() -> int:
         # To the descriptor, which is there by now. ``sys.stderr`` may be None, and print would then use standard output.
         os.write(2, b"This is the half of All-Well that an AI agent's MCP server starts. It does nothing by itself.\n")
         return 2
+    # A crash in a library's own code runs no Python: this leaves its stack in the client's log of the server.
+    faulthandler.enable(file=2)
     use_own_state_folder()
     try:
         serve(requests, replies, Worker())

@@ -1474,11 +1474,30 @@ class SavedDefinitions:
 
 
 @dataclass(frozen=True)
+class ValueOfWells:
+    """``label`` ``None``: the wells get no value."""
+
+    label: str | None
+    wells: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SetVariable:
+    """A sample variable to make, or a saved one to change on the wells named. ``kind`` is needed to make one."""
+
+    name: str
+    values: list[ValueOfWells] = field(default_factory=list)
+    kind: Literal["number", "text"] | None = None
+    unit: str | None = None
+
+
+@dataclass(frozen=True)
 class SaveGroups:
     """Changes to the open dataset's saved groups and sample variables, all made or none.
 
     Every name is a group as it stands before the request, so two groups can swap names. ``plate_map`` is
-    ``read_plate_map``'s ``proposal``. ``restore`` is an earlier answer's ``before`` and goes with nothing else.
+    ``read_plate_map``'s ``proposal``. ``groups_from_variables`` names the variables, as they are after the request, whose
+    combinations of values each become a group. ``restore`` is an earlier answer's ``before`` and goes with nothing else.
     """
 
     add: list[Group] = field(default_factory=list)
@@ -1486,6 +1505,8 @@ class SaveGroups:
     remove: list[str] = field(default_factory=list)
     rename: list[RenameGroup] = field(default_factory=list)
     remove_variables: list[str] = field(default_factory=list)
+    set_variables: list[SetVariable] = field(default_factory=list)
+    groups_from_variables: list[str] = field(default_factory=list)
     plate_map: PlateMapProposal | None = None
     restore: SavedDefinitions | None = None
 

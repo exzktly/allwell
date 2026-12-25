@@ -14024,6 +14024,13 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### Groups and variables in your own words
+
+You can tell Claude what each well was given instead of making a plate map file: *"Columns 1 and 2 are DMSO, columns 3 and 4 are TNF at
+10 uM"*. It saves that as [variables](#sample-map), and can then make one replicate group for each combination of the variables you
+name, as **Make replicates from variables** does. A variable you leave out is pooled over. Groups you made are replaced only when you
+agree to it, and Claude can put everything back as it was.
+
 ### QC Triage decisions
 
 Claude can read you the [QC Triage](#qc-triage) list, show you a flagged field, and record what you decide: accept a finding, leave a
@@ -14037,7 +14044,7 @@ the decisions back exactly as they were. No image or measurement is deleted.
 - Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
 - Turn the 3-D view in its window, or make a movie of it turning.
 - Edit tracks by hand, or delete loose images after zipping them.
-- Use the Sample Map and Review CSV pages.
+- Set well labels on the Sample Map page, or use the Review CSV page.
 - Mark a nanowell array's square that is not visible, or mend an array that was turned the wrong way.
 - Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see

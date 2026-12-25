@@ -313,6 +313,11 @@ def _unit_suffix(label: str) -> str:
     return rest.replace("μ", "u")
 
 
+def value_like(variable: Variable, label: str) -> VariableValue | None:
+    """The value of *variable* that *label* names, by the rule that refuses a second one like it."""
+    return _twin_value(variable, label)
+
+
 def _twin_value(variable: Variable, label: str, *,
                 exclude: str = "") -> VariableValue | None:
     """The value *label* would duplicate on *variable*, or ``None``.
@@ -1002,6 +1007,18 @@ def parse_number(label: str) -> float | None:
         return float(split[0])
     except ValueError:
         return None
+
+
+def without_the_unit(variable: Variable, label: str) -> str | None:
+    """*label* as *variable* keeps it: a number without the variable's own unit, which :meth:`Variable.display_label` adds.
+
+    ``None`` when the number carries another unit than the variable's, which is another amount.
+    """
+    label = (label or "").strip()
+    split = _split_leading_number(label)
+    if not variable.is_numeric() or not variable.unit or split is None or parse_number(label) is None or not split[1].strip():
+        return label
+    return label[:len(split[0])].strip() if _unit_suffix(label) == _unit_suffix(f"1 {variable.unit}") else None
 
 
 def unique_name(vset: VariableSet, name: str, *, exclude: str = "") -> str:

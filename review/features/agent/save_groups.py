@@ -34,6 +34,8 @@ from review.persistence import sample_definitions as groups_io
 from review.persistence import sample_variables as variables_io
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
 
+from . import _set_variables
+
 GROUPS_BLOCK, VARIABLES_BLOCK = "sample_definitions", variables_io.BLOCK_KEY
 #: What the groups' block holds besides the groups; a block that is left with none of it has nothing in it.
 _SHARED = ("well_labels", "notes", "plot_groups")
@@ -48,6 +50,8 @@ class _Edit:
     added: list[str]
     empty: list[str]
     not_in_dataset: list[str]
+    #: Wells with no value of the variables groups were made from.
+    no_value: list[str]
 
 
 def save_groups(ctx, params: SaveGroups) -> dict:
@@ -82,6 +86,7 @@ def save_groups(ctx, params: SaveGroups) -> dict:
         "saved_to": str(path), "before": before, "after": after, "changes": changes, "renamed_in_settings": followed,
         "wells_only_in_map": edit.not_in_dataset if edit else [],
         "groups_left_out_as_empty": edit.empty if edit else [],
+        "wells_without_a_value": edit.no_value if edit else [],
         "still_named_elsewhere": _named_elsewhere(ctx, before, after), "note": open_windows.SAVED})
 
 
@@ -187,10 +192,10 @@ def _restored(before: SavedDefinitions, params: SaveGroups) -> SavedDefinitions:
 
 def _edited(ctx, params: SaveGroups, before: SavedDefinitions) -> _Edit:
     if params == SaveGroups():
-        raise Refused("Nothing was asked for: name groups to add, replace, remove or rename, variables to remove, or "
-                      "pass a plate map's proposal or an earlier answer's before.")
+        raise Refused("Nothing was asked for: name groups to add, replace, remove or rename, variables to set or "
+                      "remove, or pass a plate map's proposal or an earlier answer's before.")
     in_dataset = set(ctx.state.dataset.well_paths or {})
-    edit = _Edit(validate_repair(before.groups or []), sv.from_block(before.variables), [], [], [])
+    edit = _Edit(validate_repair(before.groups or []), sv.from_block(before.variables), [], [], [], [])
     _check_edits(params, [g["name"] for g in edit.groups], in_dataset)
     new_names = {r.name: r.new_name.strip() for r in params.rename}
     wells = {g.name: g.wells for g in params.replace}
@@ -206,6 +211,11 @@ def _edited(ctx, params: SaveGroups, before: SavedDefinitions) -> _Edit:
     adding = [(g.name.strip(), _tidy(g.wells), False) for g in params.add]
     if params.plate_map is not None:
         adding += _from_map(params.plate_map, in_dataset, edit)
+    _change_variables(params, edit)
+    edit.variables = _set_variables.put(edit.variables, params.set_variables, in_dataset)
+    if params.groups_from_variables:
+        made, edit.no_value = _set_variables.groups(edit.variables, params.groups_from_variables, in_dataset)
+        adding += made
     if "" in {name for name, *_rest in adding} | set(new_names.values()):
         raise Refused("A group needs a name.")
     for name, group_wells, verbatim in adding:
@@ -217,7 +227,6 @@ def _edited(ctx, params: SaveGroups, before: SavedDefinitions) -> _Edit:
     edit.added = [name for name, _wells, _verbatim in adding]
     _check_names(edit.groups)
     _check_wells(edit.groups, {*edit.added, *touched})
-    _change_variables(params, edit)
     return edit
 
 
@@ -313,6 +322,7 @@ def _changes(before: SavedDefinitions, after: SavedDefinitions) -> dict:
                                     for i in both if set(was[i]["wells"]) != set(now[i]["wells"])],
         "variables_added": [new[i].name for i in new if i not in old],
         "variables_removed": [old[i].name for i in old if i not in new],
+        "variables_changed": _set_variables.changed(sv.from_block(before.variables), sv.from_block(after.variables)),
     }
 
 

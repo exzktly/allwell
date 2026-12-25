@@ -5498,6 +5498,11 @@ variable the plots are grouped by is left alone, because there the setting means
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
+**`agent.save_groups`** also sets variables (`set_variables`) and makes groups from them (`groups_from_variables`), in
+`_set_variables.py`: values are matched by `sample_variables.value_like`, a number loses the unit its variable already has
+(`without_the_unit`) and is refused in another one, and the groups are `replicate_groups` over the named variables only. A saved group
+that holds one of their wells has to be named in `remove`, where the page's button asks and replaces them all.
+
 **`agent.save_triage`** (`features/home/triage/_agent_decide.py`) records decisions of the QC Triage page by a row's `finding`, which is
 its `TriageRow.key`. It changes the state with the page's own functions (`controller.put_exclusions`, `take_exclusions`,
 `put_accepted`, `take_accepted`, which the buttons call and then save), and writes both sections of `persistence.json` in one

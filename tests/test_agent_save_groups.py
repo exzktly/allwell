@@ -118,7 +118,7 @@ def test_a_plate_map_is_added_beside_what_the_person_saved(plate):
 
     assert answer["wells_only_in_map"] == ["D09", "E01"] and answer["groups_left_out_as_empty"] == ["far"]
     assert answer["changes"] == {"groups_added": ["X", "10"], "groups_removed": [], "groups_renamed": [],
-                                 "groups_with_other_wells": [], "variables_added": ["Drug", "Hours"], "variables_removed": []}
+                                 "groups_with_other_wells": [], "variables_added": ["Drug", "Hours"], "variables_removed": [], "variables_changed": []}
     assert answer["still_named_elsewhere"] == [] and answer["after"]["groups"] == info["sample_definitions"]["selections"]
 
     # Nothing else moved: not another block, not another key of this one, not another file.
@@ -386,6 +386,20 @@ def test_settings_that_cannot_be_written_leave_the_groups_saved_and_are_told(pla
     ("The value '1.0' of 'New' is not one read_plate_map gives.", {"plate_map": {"groups": [], "variables": [
         {"name": "New", "kind": "number", "unit": "", "values": [{"label": "1", "number": 1.0, "wells": ["A01"]},
                                                                  {"label": "1.0", "number": 1.0, "wells": ["A02"]}]}]}}),
+    ("say in kind whether", {"set_variables": [{"name": "New", "values": []}]}),
+    ("A variable needs a name", {"set_variables": [{"name": " ", "kind": "text"}]}),
+    ("names a variable twice", {"set_variables": [{"name": "Dose"}, {"name": "dose "}]}),
+    ("given more than once for A01", {"set_variables": [{"name": "Dose", "values": [{"label": "1", "wells": ["A01"]},
+                                                                                   {"label": None, "wells": ["A01"]}]}]}),
+    ("no well D09, named for 'Dose'", {"set_variables": [{"name": "Dose", "values": [{"label": "1", "wells": ["D09"]}]}]}),
+    ("'10 nM' is in another unit than 'Dose', which is in uM", {"set_variables": [
+        {"name": "Dose", "values": [{"label": "10 nM", "wells": ["A01"]}]}]}),
+    ("only a number has a unit", {"set_variables": [{"name": "Line", "unit": "uM"}]}),
+    ("has no label", {"set_variables": [{"name": "Line", "values": [{"label": " ", "wells": ["A01"]}]}]}),
+    ("No sample variable is called 'Nope'", {"groups_from_variables": ["Nope"]}),
+    ("no group to make", {"remove_variables": ["Line"], "set_variables": [{"name": "Line", "kind": "text"}],
+                          "groups_from_variables": ["Line"]}),
+    ("Well B01 would be in both 'Ctrl' and '10 uM'", {"groups_from_variables": ["Dose"]}),
     ("cannot be combined", {"remove": ["Mine"], "restore": {"dataset": "", "groups": None, "current_group_id": None,
                                                               "variables": None}}),
     ("restore holds the groups of /other", {"restore": {"dataset": "/other", "groups": None, "current_group_id": None,
@@ -562,3 +576,69 @@ def test_the_saved_order_is_read_against_the_variables_just_put_back(plate):
     assert ctx.state.plot.line_order_rsets == ["10 uM", "DMSO uM"]
     _ask(ctx, restore=removed["before"])
     assert ctx.state.plot.line_order_rsets == ["10 uM", "DMSO"]
+
+
+def _values(folder, name) -> dict:
+    """``well -> label`` of a saved variable, read from the file."""
+    block = _info(folder)["variables"]
+    (variable,) = [v for v in block["variables"] if v["name"] == name]
+    labels = {v["id"]: v["label"] for v in variable["values"]}
+    return {well: labels[i] for well, i in block["assignments"].get(variable["id"], {}).items()}
+
+
+def test_a_variable_told_in_words_is_made_and_a_saved_one_changes_on_the_wells_named(plate):
+    ctx, before = _ctx(plate), _files(plate)
+    got = _ask(ctx, set_variables=[
+        {"name": "Drug", "kind": "text", "values": [{"label": "DMSO", "wells": ["A01", "A02"]}, {"label": "TNF", "wells": ["C01"]}]},
+        # As describe_dataset spells the saved value, as a new amount with the unit, and as no value.
+        {"name": "dose", "values": [{"label": "10 uM", "wells": ["A02"]}, {"label": "0.5 µM", "wells": ["C02"]},
+                                    {"label": "vehicle", "wells": ["A01"]}, {"label": None, "wells": ["B01"]}]}])
+    assert _values(plate, "Drug") == {"A01": "DMSO", "A02": "DMSO", "C01": "TNF"}
+    assert _values(plate, "Dose") == {"A02": "10", "C02": "0.5", "A01": "vehicle"}
+    assert _values(plate, "Line") == {"A01": "HeLa", "H12": "HeLa"}, "one that was not named is left"
+    (dose,) = [v for v in _info(plate)["variables"]["variables"] if v["name"] == "Dose"]
+    assert [(v["label"], v["number"]) for v in dose["values"]] == [("10", 10.0), ("0.5", 0.5), ("vehicle", None)]
+    assert got["changes"]["variables_added"] == ["Drug"]
+    assert got["changes"]["variables_changed"] == [{"name": "Dose", "kind": "number", "unit": "uM", "wells": [
+        {"well": "A01", "from": None, "to": "vehicle"}, {"well": "A02", "from": None, "to": "10 uM"},
+        {"well": "B01", "from": "10 uM", "to": None}, {"well": "C02", "from": None, "to": "0.5 uM"}]}]
+    assert _names(plate) == [("Mine", ["B02", "A02"]), ("Ctrl", ["B01"])]
+    _ask(ctx, restore=got["before"])
+    assert _files(plate)["pipeline_info.json"] == before["pipeline_info.json"]
+
+
+def test_the_kind_and_unit_of_a_saved_variable_can_change(plate):
+    ctx = _ctx(plate)
+    _ask(ctx, set_variables=[{"name": "Dose", "unit": "nM"}])
+    assert [v["unit"] for v in _info(plate)["variables"]["variables"]] == ["nM", ""]
+    _ask(ctx, set_variables=[{"name": "Dose", "kind": "text"}])
+    (dose, _line) = _info(plate)["variables"]["variables"]
+    assert (dose["kind"], dose["unit"], dose["values"][0]["number"]) == ("text", "", None)
+
+
+def test_groups_follow_from_the_variables_named(plate):
+    ctx = _ctx(plate)
+    lines = {"name": "Line", "values": [{"label": "U2OS", "wells": ["C01", "C02", "B02"]}, {"label": "HeLa", "wells": ["A02", "B01"]}]}
+    doses = {"name": "Dose", "values": [{"label": "1", "wells": ["B02", "A02"]}, {"label": "10", "wells": ["C02", "C01"]}]}
+    got = _ask(ctx, set_variables=[lines, doses], remove=["Mine", "Ctrl"], groups_from_variables=["Line"])
+    assert _names(plate) == [("HeLa", ["A01", "A02", "B01"]), ("U2OS", ["B02", "C01", "C02"])] and got["wells_without_a_value"] == []
+    # Doses are told apart once they are named, in the order of the variables' values; A01 has a line and no dose.
+    _ask(ctx, remove=["HeLa", "U2OS"], groups_from_variables=["Dose", "Line"])
+    assert dict(_names(plate)) == {"10 uM · HeLa": ["B01"], "10 uM · U2OS": ["C01", "C02"], "1 uM · HeLa": ["A02"],
+                                   "1 uM · U2OS": ["B02"], "HeLa (A01)": ["A01"]}
+    got = _ask(ctx, remove=[name for name, _wells in _names(plate)], groups_from_variables=["dose"])
+    assert dict(_names(plate)) == {"10 uM": ["B01", "C01", "C02"], "1 uM": ["A02", "B02"]}
+    assert got["wells_without_a_value"] == ["A01"]
+
+
+def test_groups_from_every_variable_are_the_pages(plate):
+    """What *Make replicates from variables* makes of the same dataset."""
+    from review.features.home.groups.controller import replicates_from_variables
+
+    ctx = _ctx(plate)
+    _ask(ctx, set_variables=[{"name": "Dose", "values": [{"label": "1", "wells": ["B02", "A02", "A01"]}]}])
+    sets, left_out = replicates_from_variables(ctx)
+    got = _ask(ctx, remove=["Mine", "Ctrl"], groups_from_variables=["Dose", "Line"])
+    assert _names(plate) == [(s.name, s.wells) for s in sets] and len(sets) == 3 and got["wells_without_a_value"] == left_out == ["C01", "C02"]
+    assert [g.get("name_is_verbatim", False) for g in _info(plate)["sample_definitions"]["selections"]] == [
+        s.name_is_verbatim for s in sets]

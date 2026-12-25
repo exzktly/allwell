@@ -259,6 +259,24 @@ class PlateMapVariable(BaseModel):
     values: list[PlateMapValue]
 
 
+class ValueOfWells(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(description="The value, such as \"10\" or \"DMSO\". Null: these wells get no value.")
+    wells: list[str] = []
+
+
+class SetVariable(BaseModel):
+    """A sample variable to make, or a saved one to change on the wells named; its other wells keep their values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    values: list[ValueOfWells] = Field(default=[], description="In the order they are to be listed and drawn.")
+    kind: Literal["number", "text"] | None = Field(default=None, description="Needed for a new variable. A number can be a plot's axis.")
+    unit: str | None = Field(default=None, description="Of a number: \"uM\".")
+
+
 class PlateMapProposal(BaseModel):
     """The "proposal" of read_plate_map's answer, unchanged."""
 
@@ -3391,6 +3409,13 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         rename: Annotated[list[RenameGroup], Field(description="Saved groups to give another name.")] = [],
         remove_variables: Annotated[list[str], Field(description="Names of sample variables to take away, with the value "
                                                                  "each well has.")] = [],
+        set_variables: Annotated[list[SetVariable], Field(
+            description="Sample variables, such as a dose or a cell line, set on wells as the person told you. For a plate map "
+                        "file use plate_map.")] = [],
+        groups_from_variables: Annotated[list[str], Field(
+            description="Make a replicate group of the wells that have the same values of all these variables, saved or set in this "
+                        "request. Name every variable that tells two conditions apart: one left out pools them. Saved groups "
+                        "that hold the same wells have to be named in remove.")] = [],
         plate_map: Annotated[PlateMapProposal | None, Field(
             description="The \"proposal\" of read_plate_map's answer, unchanged: its sample variables and groups are "
                         "added.")] = None,
@@ -3410,6 +3435,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         """
         return said(await ask("save_groups", add=[g.model_dump() for g in add], replace=[g.model_dump() for g in replace],
                               remove=remove, rename=[r.model_dump() for r in rename], remove_variables=remove_variables,
+                              set_variables=[v.model_dump() for v in set_variables], groups_from_variables=groups_from_variables,
                               plate_map=plate_map.model_dump() if plate_map else None,
                               restore=restore.model_dump() if restore else None))
 

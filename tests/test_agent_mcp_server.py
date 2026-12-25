@@ -352,6 +352,9 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "save_groups": {
             "add": GROUPS, "replace": [{"name": "Old", "wells": ["C01"]}], "remove": ["Gone"],
             "rename": [{"name": "a", "new_name": "b"}], "remove_variables": ["Dose"],
+            "set_variables": [{"name": "Line", "kind": "text", "unit": "x", "values": [{"label": "HeLa", "wells": ["A01"]},
+                                                                                    {"label": None, "wells": ["A02"]}]}],
+            "groups_from_variables": ["Line"],
             "plate_map": {"variables": [{"name": "Dose", "kind": "number", "unit": "nM", "values": [
                 {"label": "10", "number": 10.0, "wells": ["A01"]}, {"label": "DMSO", "number": None, "wells": ["A02"]}]}],
                 "groups": GROUPS},

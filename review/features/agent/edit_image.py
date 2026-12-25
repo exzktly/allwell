@@ -297,6 +297,9 @@ class _Marks:
         if mark.kind == "text" and not mark.label:
             raise Refused("A text mark needs a label.")
         corners = self._shape(mark.kind, (x, y), r, None if end is None else self._on_picture(end), ink)
+        # A ring round a nanowell says which one; the x says that this one is meant, on a before and an after alike.
+        if mark.at is not None and mark.kind == "circle":
+            self._shape("cross", (x, y), r * 0.35, None, ink)
         if mark.label:
             self._words(mark.label, corners, ink, centred=mark.kind == "text")
         reach = [at] if end is None else [at, end]
@@ -326,8 +329,10 @@ class _Marks:
         if kind == "circle":
             self.pen.ellipse(around, outline=ink, width=self.line)
         elif kind == "cross":
-            self.pen.line((x - r, y, x + r, y), fill=ink, width=self.line)
-            self.pen.line((x, y - r, x, y + r), fill=ink, width=self.line)
+            # Over cells and debris alike, so with a dark rim.
+            for color, width in (("black", self.line + 2), (ink, self.line)):
+                self.pen.line((x - r, y - r, x + r, y + r), fill=color, width=width)
+                self.pen.line((x - r, y + r, x + r, y - r), fill=color, width=width)
         elif kind == "text":
             return x, y, x, y
         else:

@@ -159,6 +159,7 @@ def test_the_runs_square_and_a_chosen_one_are_ringed_on_the_montage_where_they_a
         (panel,) = got["drawn"]["panels"]
         assert panel["marks"][0]["drawn"] and panel["marks"][0]["in_the_picture"]
         x, y = _green_ring(got)
+        assert tuple(pixels(got)[round(y), round(x)][:3]) == (0, 255, 0), "an x in the middle of the ring"
         scale = panel["um_per_px"] / panel["picture_px_per_image_px"]
         view = answer(ctx, "nanowell_anchor_view", well="B01", timepoint_h=0)["drawn"]["stitched_image"]
         rings[at] = (view["left_um"] + x * scale, view["top_um"] + y * scale)

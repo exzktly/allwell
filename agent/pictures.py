@@ -23,8 +23,8 @@ from util.bounded_run import run_bounded
 from util.state_dir import gui_state_dir
 
 MOST_KEPT = 300
-TELL = ("The person may not see this picture in the chat. If it is meant for them, call show_pictures with picture_files, all of them in one "
-        "call: it opens them in the person's browser.")
+TELL = ("The picture belongs in the chat, under this call. A client that folds answers away has it at the bottom of this call's block: tell the "
+        "person so once. Only if they ask, or cannot see it there, open picture_files in their browser with show_pictures.")
 _PAGE = """<!doctype html><meta charset="utf-8"><title>All-Well: {title}</title>
 <style>body{{font-family:system-ui,sans-serif;margin:24px;background:#fff;color:#222}}figure{{margin:0 0 32px}}
 img{{max-width:100%;height:auto;border:1px solid #ccc}}figcaption{{margin:0 0 8px;font-weight:600}}</style>

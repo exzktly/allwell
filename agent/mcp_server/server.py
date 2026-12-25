@@ -364,7 +364,7 @@ class Mark(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["circle", "box", "cross", "arrow", "line", "text"] = Field("circle", description="An arrow points at x2, y2.")
+    kind: Literal["circle", "box", "cross", "arrow", "line", "text"] = Field("circle", description="A cross is an x. An arrow points at x2, y2.")
     x: float | None = Field(None, description="Where, from the image's left, in the panel's unit. The middle of a circle, cross or box; "
                                               "the start of a line, an arrow, or a box given with x2 and y2.")
     y: float | None = Field(None, description="The same, from the top.")
@@ -1693,8 +1693,8 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
     ) -> Annotated[CallToolResult, Answer]:
         """Open pictures All-Well drew in the person's own browser, on one page.
 
-        The person often does not see the pictures in an answer, although you do. When they asked to see something, or are to judge it
-        by eye, draw all of it first and then call this once. Never say a picture is shown "above" without it. It changes no data.
+        Pictures belong in the chat, under the call that drew them, and most people want them there. Call this only when the person asks for
+        a browser or says they cannot see a picture in the chat: then draw all of it first and call this once. It changes no data.
         """
         return said(await ask("show_pictures", files=files, captions=captions, title=title))
 
@@ -3284,8 +3284,8 @@ def _add_any_image(tool: Callable, ask: Callable, said: Callable, picture: Calla
         This is how you work on an image: say what is to be done and All-Well does it on a copy of the real image. Never draw an
         imitation of an image yourself: a person would take it for their data. Look first, then ask again with a closer
         region or with marks. Two panels of the same region show a before and an after. For a nanowell array's central square,
-        once you have chosen it: two montage panels round it, one marked "the_runs_square", one with your nanowell's name or
-        "anchor". "drawn" says where each panel's region lies in its image and where each mark came to stand. save_image keeps
+        once you have chosen it, always two montage panels of one region, both marked: "before" with a mark at "the_runs_square", "after"
+        with one at your nanowell's name or "anchor". Such a mark is a ring with an x in the middle. "drawn" says where each panel's region lies in its image and where each mark came to stand. save_image keeps
         the picture as a file. For measured cells' outlines use field_image. A file needs no open dataset.
         """
         return await picture("edit_image", panels=[p.model_dump() for p in panels], columns=columns, max_px=max_px)
@@ -3390,7 +3390,7 @@ def _add_what_needs_a_look(tool: Callable, ask: Callable, said: Callable, pictur
         where the first picture is. Cells or debris can cover part of it, and dirt round a round nanowell is not a square: in a
         blurred picture the two look alike, so there look at the well's other timepoints too. If you see none, make the picture wider, then move it outwards step by step until "all_of_it_shown" or every side has been seen.
         Once you see the square, ask for the same picture with names, read the name under it, and look close up (center_on, across
-        3) that it is the right one. edit_image then shows it beside the run's. What the run took for the square is withheld here, because it may be wrong: do not look it
+        3) that it is the right one. Then show the person a before and an after with edit_image, an x on the square in both. What the run took for the square is withheld here, because it may be wrong: do not look it
         up in nanowell_view first. When no square is clearly visible, set nothing and tell the person which well and timepoint.
         """
         return await picture("nanowell_anchor_view", well=well, timepoint_h=timepoint_h, across=across, center_on=center_on,

@@ -14027,9 +14027,9 @@ any anchor. When Claude is to look for a square by itself, do not ask for that l
 ### Seeing the pictures Claude draws
 
 Claude always sees the pictures All-Well draws for it, but Claude Desktop may not show them to you: it can fold them away under the tool's
-name. All-Well does two things about it. Where your version of Claude can show a page inside the chat, the picture appears under the call by
-itself. And on *"show me the pictures"* Claude opens them in your web browser, on one page with a line above each. Clicking the tool's name in
-the chat unfolds its answer as well.
+name. All-Well does two things about it. In a version of Claude Desktop that shows pages of local servers in the chat (they were missing for some
+weeks of autumn 2026, so update it first), the picture appears under the call by itself. Otherwise click the tool's name in the chat: the picture is at the bottom of what unfolds. And if you ask for it, Claude opens the pictures in
+your web browser, on one page with a line above each.
 
 The last 300 pictures are kept as files, never in your dataset: in `.allwell\agent\pictures` in your home folder on Windows, and in
 `~/.allwell/agent/pictures` on macOS and Linux, and older ones are removed. To

@@ -198,7 +198,7 @@ def test_a_remote_run_is_neither_refused_nor_given_this_computer_s_python(form, 
 
     add_remote(form, "bench-box")
     form._remote_cb.setCurrentIndex(form._remote_cb.findData("bench-box"))
-    monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
+    monkeypatch.setattr(remote_config, "get_remote", lambda name: remote_config.RemoteHost(name=name, ssh_alias=name))
     assert form.start_run(form._collect_run_spec()) is None, "refused for want of a local Python"
     _a_python(tmp_path)
     assert form.start_run(form._collect_run_spec()) is None

@@ -84,7 +84,7 @@ def tracked_remote_run(tab, tmp_path, monkeypatch):  # noqa: F811
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     tab._track_on_cb.setChecked(True)
-    monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
+    monkeypatch.setattr(remote_config, "get_remote", lambda name: remote_config.RemoteHost(name=name, ssh_alias=name))
     logged: list[str] = []
     monkeypatch.setattr(tab, "_log_line", lambda text, tag="INFO": logged.append(text))
     sent: list[dict] = []

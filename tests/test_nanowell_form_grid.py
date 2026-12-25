@@ -158,7 +158,7 @@ def test_a_remote_nanowell_rerun_with_every_well_forced_is_not_refused_for_incre
     assert tab._validate_run_request() is not None, refused[-1:] if refused else None
     assert not any(NANOWELL_REMOTE_INCREMENTAL_REFUSAL in r[1] for r in refused)
 
-    monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
+    monkeypatch.setattr(remote_config, "get_remote", lambda name: remote_config.RemoteHost(name=name, ssh_alias=name))
     sent: list[dict] = []
 
     class Launched(Exception):
@@ -261,7 +261,7 @@ def test_a_remote_nanowell_run_the_app_makes_incremental_runs_well_by_well(tab, 
     assert not (tab._existing_output_cb.value() == "incremental")
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
-    monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
+    monkeypatch.setattr(remote_config, "get_remote", lambda name: remote_config.RemoteHost(name=name, ssh_alias=name))
     monkeypatch.setattr(tab, "_input_has_unfinished_work", lambda raw: "an unfinished run")
     sent: list[dict] = []
 

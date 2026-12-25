@@ -134,3 +134,34 @@ def test_the_open_dataset_is_what_the_service_is_given(app, tmp_path, monkeypatc
     (tmp_path / "d" / "well.csv").write_text("x")
     assert _ask(worker, "open_dataset", path=str(tmp_path / "d"))["ok"]
     assert _ask(worker, "read_plate_map", path="x")["result"]["service"] == "agent.read_plate_map"
+
+
+BLANKS = """Well,Drug,Dose (uM),Cells per well
+A1,DMSO,0,5000
+A2,TNF,10,5000
+B1,blank,,
+B2,Media only,,
+A3,TNF,10,0
+"""
+
+
+def test_wells_without_cells_are_named_asked_about_and_in_no_group(tmp_path):
+    path = tmp_path / "map.csv"
+    path.write_text(BLANKS)
+    got = ask(None, path)
+    assert got["likely_blanks"] == [{"wells": ["B01"], "because": "their Drug is 'blank'"},
+                                    {"wells": ["B02"], "because": "their Drug is 'Media only'"},
+                                    {"wells": ["A03"], "because": "their Cells per well is '0'"}]
+    assert [g["wells"] for g in got["proposal"]["groups"]] == [["A01"], ["A02"]]
+    drug = next(v for v in got["proposal"]["variables"] if v["name"] == "Drug")
+    assert {value["label"]: value["wells"] for value in drug["values"]}["blank"] == ["B01"], "what the map says of them is kept"
+    assert "B01, B02, A03 seem to hold no cells, so they are in none of the groups" in got["about_the_blanks"]
+    assert "blank_wells of plan_run" in got["about_the_blanks"]
+    kept = ask(None, path, blanks_in_groups=True)
+    assert sorted(w for g in kept["proposal"]["groups"] for w in g["wells"]) == ["A01", "A02", "A03", "B01", "B02"]
+    assert kept["likely_blanks"] == got["likely_blanks"] and "in none of the groups" not in kept["about_the_blanks"]
+
+
+def test_a_map_without_blanks_says_nothing_of_them(plate):
+    got = ask(None, plate)
+    assert (got["likely_blanks"], got["about_the_blanks"]) == ([], "")

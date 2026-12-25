@@ -1104,6 +1104,8 @@ class RunSettings:
     cell_diameter_um: float | None = None
     #: The wells to analyse. ``None`` is all of them.
     wells: list[str] | None = None
+    #: Wells the person confirmed hold no cells. An empty list: they said there is none.
+    blank_wells: list[str] | None = None
     z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = None
     #: The four that place a nanowell plate's tiles where its acquisition record does not.
     tile_grid: str | None = None
@@ -1382,6 +1384,8 @@ class ReadPlateMap:
     leave_out: list[str] = field(default_factory=list)
     decimal_mark: Literal[".", ","] | None = None
     rename: list[RenameGroup] = field(default_factory=list)
+    #: Whether wells that seem to hold no cells are put in the groups too.
+    blanks_in_groups: bool = False
 
 
 @dataclass(frozen=True)

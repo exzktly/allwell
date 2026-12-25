@@ -575,6 +575,9 @@ class RunSettings(BaseModel):
     cell_diameter_um: float | None = Field(
         default=None, description="Nanowell plates only: the cell diameter in micrometres.")
     wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
+    blank_wells: list[str] | None = Field(
+        default=None, description="Wells the person confirmed have no cells and were imaged like the rest. A nanowell run takes one, to "
+                                  "read confluence against; an ordinary run subtracts their background. Empty list: there are none.")
     z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = Field(
         default=None, description="Z stacks only: measure the brightest value, the mean, the sharpest plane, one plane "
                                   "(analyze_z_plane in other), or the whole volume.")
@@ -3299,6 +3302,8 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         rename: Annotated[list[RenameGroup], Field(
             description="Variables to give another name, by the names an earlier answer gave: for when the person says "
                         "what one is.")] = [],
+        blanks_in_groups: Annotated[bool, Field(description="Make groups of the \"likely_blanks\" too: when the person says they "
+                                                            "have cells, or wants them in the plots.")] = False,
     ) -> Annotated[CallToolResult, Answer]:
         """Read a plate map file: what each well was given, and the replicate groups that would follow. Saves nothing.
 
@@ -3306,11 +3311,12 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         has. "proposal" holds the variables and groups; "group_sizes" how many wells each group has. Show the person the
         proposal, "notes" and "not_used" before relying on it: every cell that was not understood is listed with the
         reason. A null value was not stated, or could not be read where "wells_left_out_of_groups" says so; it is never
-        zero. "likely_controls" is a guess from the names, so ask which group is the control. A refusal names the cells in
+        zero. "likely_controls" is a guess from the names, so ask which group is the control. "likely_blanks" are
+        wells that seem to have no cells: do what "about_the_blanks" says before planning the analysis. A refusal names the cells in
         question: ask the person rather than choose.
         """
         return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark,
-                              rename=[r.model_dump() for r in rename]))
+                              rename=[r.model_dump() for r in rename], blanks_in_groups=blanks_in_groups))
 
     async def ask_before_replacing(ctx: Context, destination: str, plots: list[str], title: str,
                                    replace: bool) -> Elicit[ReplaceReport] | None:

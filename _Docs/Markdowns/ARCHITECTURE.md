@@ -5498,6 +5498,10 @@ variable the plots are grouped by is left alone, because there the setting means
 lists the settings changed, and a restore, being a rename back, reverses them. `still_named_elsewhere` lists those left
 with a name no group has, a removed group's among them. After the write the app's own loaders read the blocks back. Groups in a v1 or mixed block are refused, as is a dataset with no `pipeline_info.json`.
 
+**Wells without cells.** `domain/plate_map.py` names wells whose value says they hold no cells (`likely_blanks`, by
+`plate_map_values.names_a_blank`) and keeps them out of the groups. `RunSettings.blank_wells` is what the person confirmed;
+`agent_run_settings._with_the_blanks` turns it into the form's own settings before anything is settled, so it has no path of its own.
+
 **`agent.save_groups`** also sets variables (`set_variables`) and makes groups from them (`groups_from_variables`), in
 `_set_variables.py`: values are matched by `sample_variables.value_like`, a number loses the unit its variable already has
 (`without_the_unit`) and is refused in another one, and the groups are `replicate_groups` over the named variables only. A saved group

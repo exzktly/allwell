@@ -155,3 +155,22 @@ _CONTROL = re.compile(r"(?<![a-z])(?:dmso|vehicle|veh|(?:si|sh|sg)?(?:control|co
 def names_a_control(label: str) -> bool:
     """Whether *label* is a word people write for the wells a treatment is compared with."""
     return bool(_CONTROL.search(label)) or label.casefold() == "none"
+
+
+_BLANK = re.compile(r"(?<![a-z])(?:blanks?|no cells?|without cells|(?:media|medium|buffer|pbs)[ -](?:only|alone)|only (?:media|medium))(?![a-z])",
+                    re.IGNORECASE)
+#: Words that mean it only by themselves: an empty vector and a cell-free supernatant are given to cells.
+_BLANK_ALONE = re.compile(r"(?:empty|cell[ -]free|media|medium|background)(?: (?:wells?|control))?", re.IGNORECASE)
+
+
+def names_a_blank(label: str) -> bool:
+    """Whether *label* is a word people write for a well that was given no cells."""
+    return bool(_BLANK.search(label) or _BLANK_ALONE.fullmatch(label.strip()))
+
+
+_CELL_COUNT = re.compile(r"cells?(?: (?:number|count|density)|(?: seeded)?(?: (?:per|/) ?well)?|/well)|seeding density", re.IGNORECASE)
+
+
+def counts_cells(variable: str) -> bool:
+    """Whether a variable of this name says how many cells a well was given."""
+    return bool(_CELL_COUNT.fullmatch(variable.strip()))

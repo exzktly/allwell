@@ -29,7 +29,7 @@ def read_plate_map(ctx, params) -> dict:
     try:
         file = read_file(path, params.sheet)
         got = understand(file.sheets, leave_out=params.leave_out, decimal_mark=params.decimal_mark,
-                         rename=[(r.name, r.new_name) for r in params.rename])
+                         rename=[(r.name, r.new_name) for r in params.rename], blanks_in_groups=params.blanks_in_groups)
     except PlateMapError as exc:
         raise Refused(str(exc), exc.available) from exc
     in_dataset = None if ctx is None else set(ctx.state.dataset.well_paths)
@@ -46,12 +46,26 @@ def read_plate_map(ctx, params) -> dict:
                       for v in got.variables.variables} for w in got.wells},
         "wells_left_out_of_groups": got.unreadable,
         "likely_controls": [{"group": name, "because": why} for name, why in got.likely_controls],
+        "likely_blanks": [{"wells": list(wells), "because": why} for wells, why in got.likely_blanks],
+        "about_the_blanks": _about(got, params.blanks_in_groups),
         "not_used": [{"where": u.where, "text": u.text, "reason": u.reason} for u in got.not_used],
         "notes": got.notes,
         "dataset": None if ctx is None else _against(ctx.state.dataset, got),
         "dataset_note": NOT_COMPARED if ctx is None else "",
         "saved": False,
     }
+
+
+def _about(got: PlateMap, in_groups: bool) -> str:
+    """What to ask about the wells that seem to hold no cells, and where the answer goes. Empty when there are none."""
+    if not got.likely_blanks:
+        return ""
+    wells = ", ".join(w for held, _why in got.likely_blanks for w in held)
+    return (f"{wells} seem to hold no cells"
+            + (". " if in_groups else ", so they are in none of the groups; blanks_in_groups puts them there. ")
+            + "Ask the person whether these wells really have no cells, and whether they were imaged like the others: a well with cells "
+              "taken for a blank takes real signal away without an error. If so, name them in blank_wells of plan_run's settings: "
+              "a nanowell run reads confluence against one of them, and an ordinary run subtracts their background.")
 
 
 def _proposal(got: PlateMap) -> PlateMapProposal:

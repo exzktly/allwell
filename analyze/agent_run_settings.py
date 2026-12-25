@@ -10,7 +10,7 @@ and is neither said nor written in the dataset, is a question and never a defaul
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from types import SimpleNamespace
 
 from agent import plans
@@ -327,6 +327,8 @@ def settle(said: RunSettings, data: Dataset, folder: str, *, remote: str | None 
     """The run options for *said* over *data*, the dataset in *folder*, on the connection *remote* or this computer."""
     if said.sample_settings:
         return _as_the_sample(said, data, folder, remote)
+    blanks = [canonical_well_label(w) or w for w in said.blank_wells or []]
+    said, which_blank = _with_the_blanks(said)
     filling = _Filling(said, data, folder, remote)
     filling.form_state.filename_schema, filling.form_state.filename_sep = data.schema, data.separator
     filling.plate()
@@ -335,6 +337,8 @@ def settle(said: RunSettings, data: Dataset, folder: str, *, remote: str | None 
     filling.channels()
     filling.wells()
     filling.z()
+    if which_blank:
+        filling.ask(["blank_wells"], "A nanowell run reads confluence against one empty well. Which of the blanks is it to be?", which_blank)
     form = WindowlessForm(filling.form_state, waiting=data.waiting)
     form.replacing = replace
     opts = form._collect_run_options()
@@ -358,6 +362,12 @@ def settle(said: RunSettings, data: Dataset, folder: str, *, remote: str | None 
     if data.pixel_size_um is None and not filling.form_state.nanowell_on:
         filling.warnings.append("No pixel size is recorded for these images, so whatever All-Well would size in micrometres, "
                                 "such as the background radius, keeps its default in pixels.")
+    if said.plate == "nanowell" and said.blank_wells is None and not str(said.other.get("analyze_nanowell_empty_well") or "").strip():
+        filling.warnings.append("No empty reference well is named, so no confluence will be measured. If a well has nanowells and no "
+                                "cells, name it in blank_wells; if there is none, give an empty list.")
+    if aside := [w for w in blanks if said.wells and w not in {canonical_well_label(x) for x in said.wells}] if said.plate == "nanowell" else []:
+        filling.warnings.append(f"The empty reference well {aside[0]} is not among the wells to run, so it is a reference only if it was "
+                                "measured in this results folder before.")
     if data.shortfall:
         filling.warnings.append(data.shortfall)
     return Settled(opts, filling.origin, filling.questions, filling.warnings, form, in_force)
@@ -404,6 +414,28 @@ def _refuse_wells_not_promised(other: dict, wells: dict[str, int]) -> None:
         missing = [w for w in blank_wells_for_run(str(other.get(name, "")), "") if canonical_well_label(w) not in wells]
         if missing:
             raise Refused(f"{name} names {', '.join(missing)}, and the job that makes the dataset makes {', '.join(wells)}.")
+
+
+#: What *blank_wells* stands for, so that it is said once.
+_OF_THE_BLANKS = {"nanowell": ("analyze_nanowell_empty_well",),
+                  "ordinary": ("analyze_background", "analyze_background_well", "analyze_background_well_map")}
+
+
+def _with_the_blanks(said: RunSettings) -> tuple[RunSettings, list[str]]:
+    """*said* with ``blank_wells`` as the settings of the form it stands for, and the wells to choose from when a nanowell
+    run is given several."""
+    wells = list(dict.fromkeys(canonical_well_label(w) or w for w in said.blank_wells or []))
+    if not wells or said.plate is None:
+        return said, []
+    if twice := [name for name in _OF_THE_BLANKS[said.plate] if name in said.other]:
+        raise Refused(f"blank_wells and {', '.join(twice)} in other say the same thing. Give one of them.")
+    if said.plate == "nanowell":
+        if len(wells) > 1:
+            return said, wells
+        blanks = {"analyze_nanowell_empty_well": wells[0]}
+    else:
+        blanks = {"analyze_background": "empty_well", "analyze_background_well": ", ".join(wells)}
+    return replace(said, other={**said.other, **blanks}), []
 
 
 def _take(form: WindowlessForm, other: dict) -> None:

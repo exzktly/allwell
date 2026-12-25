@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from review.domain.plate_map_values import (
-    DATE_REASON, ERROR_REASON, Amount, names_a_control, number_text, read_amount, read_unit, read_wells, split_heading,
+    DATE_REASON, ERROR_REASON, Amount, counts_cells, names_a_blank, names_a_control, number_text, read_amount, read_unit, read_wells, split_heading,
     unusable)
 
 
@@ -101,3 +101,18 @@ def test_words_for_a_control():
 
 def test_a_number_is_written_as_a_person_would():
     assert [number_text(x) for x in (10.0, 0.1 + 0.2, 7, 1e-6)] == ["10", "0.3", "7", "1e-06"]
+
+
+def test_words_for_a_well_without_cells():
+    for word in ("blank", "Blank 1", "DMSO blank", "no cells", "No cell", "media only", "Medium alone", "PBS only", "only media", "Empty",
+                 "empty well", "cell-free", "background wells"):
+        assert names_a_blank(word), word
+    for word in ("empty vector", "cell-free supernatant", "conditioned media", "Blankenship", "low background", "DMSO", "0", "untreated"):
+        assert not names_a_blank(word), word
+
+
+def test_a_variable_that_counts_cells():
+    for name in ("Cells", "cells/well", "Cells per well", "Cell count", "Cells seeded per well", "Seeding density"):
+        assert counts_cells(name), name
+    for name in ("Cell line", "Cell type", "Dose", "Stem cells"):
+        assert not counts_cells(name), name

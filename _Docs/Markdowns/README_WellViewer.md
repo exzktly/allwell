@@ -14024,6 +14024,16 @@ shows: the segmentation method, channels, background, filters, Z handling and ev
 nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
 any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
 
+### Blank wells
+
+When a plate map calls wells *blank*, *no cells*, *media only* or *empty*, or gives them 0 cells per well, Claude is told so, leaves them
+out of the replicate groups, and is told to ask you two things before planning the analysis: whether they really have no cells, and
+whether they were imaged like the others. A well with cells that is taken for a blank takes real signal away, and no error shows it.
+
+Once you confirm them, a nanowell run uses one of them as its **Empty reference well**, which is what confluence is read against, and an
+ordinary run subtracts their background (**From blank well(s)**, pooled when there are several). You see the choice in the approval
+form. A nanowell plan with no empty reference well says that no confluence will be measured.
+
 ### Groups and variables in your own words
 
 You can tell Claude what each well was given instead of making a plate map file: *"Columns 1 and 2 are DMSO, columns 3 and 4 are TNF at

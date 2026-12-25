@@ -83,7 +83,7 @@ SETTINGS = {"well_source": "grid", "grid_rows": 2, "grid_cols": 3, "origin": "B0
             "filename_schema": "well:channel", "filename_separator": "-", "leave_out_unmatched": True}
 RUN = {"sample_settings": True, "plate": "nanowell", "nanowell_format": "50um", "segmentation_channel": "PHASE", "channels": ["Cy5"],
        "segmentation_method": "cellpose_labelfree", "cytoplasm_channel": "GFP", "min_nucleus_area_px": 9,
-       "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"],
+       "nucleus_diameter_um": 7.5, "cell_diameter_px": 31.0, "cell_diameter_um": 12.5, "wells": ["B02"], "blank_wells": ["C04"],
        "z_handling": "mean", "tile_grid": "2x3", "scan_order": "top-left-row", "tile_overlap_percent": 5.0,
        "pixel_size_um": 0.5, "filename_schema": "well:channel", "filename_separator": "-",
        "other": {"analyze_z_range": [2, 4], "analyze_track_on": True, "analyze_mesh_ratio": "5.5", "analyze_workers": 2}}
@@ -341,7 +341,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "plan_sample": {"sample": "cho", "destination": str(tmp_path / "data" / "new" / "cho")},
         "start_sample": {"plan_id": str(tmp_path / "data" / "new" / "cho")},
         "read_plate_map": {"path": str(tmp_path / "data" / "map.xlsx"), "sheet": "Dose", "leave_out": ["Replicate"],
-                           "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}]},
+                           "decimal_mark": ",", "rename": [{"name": "Plate 1", "new_name": "Treatment"}],
+                           "blanks_in_groups": True},
         "export_report": {"destination": str(tmp_path / "data" / "earlier.pdf"), "plots": ["p2", "p1"], "title": "Mine",
                           "replace": True},
         "batch_export": {"destination": str(tmp_path / "data" / "figures"), "kinds": ["Scatter Plot (cells)", "Bar Plots"],

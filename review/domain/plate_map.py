@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, replace
 
 from review.domain import sample_variables as sv
 from review.domain.plate_map_values import (
-    NOT_STATED_REASON, Amount, names_a_control, number_text, read_amount, read_wells, says_not_stated, split_heading,
+    NOT_STATED_REASON, Amount, counts_cells, names_a_blank, names_a_control, number_text, read_amount, read_wells, says_not_stated, split_heading,
     unusable)
 from util.well_token import canonical_well_label
 
@@ -119,6 +119,8 @@ class PlateMap:
     unreadable: dict[str, str]
     #: ``(group name, reason)``: a suggestion, never a decision.
     likely_controls: tuple[tuple[str, str], ...]
+    #: ``(wells, reason)``: wells that seem to hold no cells, a suggestion too. They are in no group unless that was asked for.
+    likely_blanks: tuple[tuple[tuple[str, ...], str], ...]
     sources: tuple[Source, ...]
     not_used: tuple[Unused, ...]
     notes: tuple[str, ...]
@@ -468,6 +470,18 @@ def _add_variable(vset: sv.VariableSet, name: str, entries: list[_Entry], decima
     return vset
 
 
+def _likely_blanks(vset: sv.VariableSet, wells: Iterable[str]) -> dict[str, str]:
+    """``{well: why it seems to hold no cells}``."""
+    out: dict[str, str] = {}
+    for variable in vset.variables:
+        for value in variable.values:
+            if names_a_blank(value.label) or (value.number == 0 and counts_cells(variable.name)):
+                for well in wells:
+                    if vset.value_id_for(variable.id, well) == value.id:
+                        out.setdefault(well, f"their {variable.name} is {variable.display_label(value.id)!r}")
+    return out
+
+
 def _likely_controls(vset: sv.VariableSet, groups: Iterable[MapGroup]) -> Iterator[tuple[str, str]]:
     for group in groups:
         reasons = []
@@ -522,8 +536,8 @@ def _merged_notes(entries: Iterable[_Entry]) -> Iterator[str]:
 
 
 def understand(sheets: list[Sheet], *, leave_out: Iterable[str] = (), decimal_mark: str | None = None,
-               rename: Iterable[tuple[str, str]] = ()) -> PlateMap:
-    """What *sheets* say. *leave_out* names variables to ignore, such as a sample number that every well has its own of, and
+               rename: Iterable[tuple[str, str]] = (), blanks_in_groups: bool = False) -> PlateMap:
+    """What *sheets* say. Wells that seem to hold no cells are in a group only with *blanks_in_groups*. *leave_out* names variables to ignore, such as a sample number that every well has its own of, and
     *rename* gives others ``(the name read, the name it gets)``."""
     reading = _Reading()
     for sheet in sheets:
@@ -545,7 +559,7 @@ def understand(sheets: list[Sheet], *, leave_out: Iterable[str] = (), decimal_ma
         reading.sources = [s for s in reading.sources if s.variable.casefold() != name.casefold()]
         reading.not_used.append(Unused(known[name.casefold()], "", "was left out as asked"))
     _rename(reading, list(rename))
-    return _assemble(reading, decimal_mark)
+    return _assemble(reading, decimal_mark, blanks_in_groups)
 
 
 def _rename(reading: _Reading, rename: list[tuple[str, str]]) -> None:
@@ -567,7 +581,7 @@ def _rename(reading: _Reading, rename: list[tuple[str, str]]) -> None:
         reading.unsure.pop(old, None)
 
 
-def _assemble(reading: _Reading, decimal_mark: str | None) -> PlateMap:
+def _assemble(reading: _Reading, decimal_mark: str | None, blanks_in_groups: bool) -> PlateMap:
     vset, notes, unreadable, seen = sv.VariableSet(), list(reading.unsure.values()), {}, set()
     for name, entries in reading.entries.items():
         good = []
@@ -590,7 +604,8 @@ def _assemble(reading: _Reading, decimal_mark: str | None) -> PlateMap:
     if not vset.variables:
         raise PlateMapError("The map gives no well a value: "
                             + _some(f"{u.where} ({u.text!r}) {u.reason}" for u in reading.not_used if u.text) + ".")
-    well_sets, _none = sv.replicate_groups(vset, sorted(seen - set(unreadable)))
+    blanks = _likely_blanks(vset, sorted(seen))
+    well_sets, _none = sv.replicate_groups(vset, sorted(seen - set(unreadable) - (set() if blanks_in_groups else set(blanks))))
     groups = tuple(MapGroup(name, tuple(wells), tuple(v.name for v in vset.variables
                                                       if vset.value_id_for(v.id, wells[0]) is None))
                    for name, wells in zip(sv.names_for_well_sets(vset, well_sets), well_sets))
@@ -604,4 +619,5 @@ def _assemble(reading: _Reading, decimal_mark: str | None) -> PlateMap:
     return PlateMap(
         layout=" and ".join(dict.fromkeys(reading.layouts)), variables=vset, wells=tuple(sorted(seen | set(unreadable))),
         groups=groups, unreadable=unreadable, likely_controls=tuple(_likely_controls(vset, groups)),
+        likely_blanks=tuple((tuple(w for w, y in blanks.items() if y == why), why) for why in dict.fromkeys(blanks.values())),
         sources=tuple(reading.sources), not_used=tuple(reading.not_used), notes=tuple(notes))

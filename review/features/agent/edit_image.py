@@ -284,6 +284,9 @@ class _Marks:
         unit = self.asked.unit
         at, radius = self._where(mark)
         if at is None:
+            # A panel without its x would look like one where it was forgotten.
+            wide = self.image.size[0]
+            self._words(self.read.missing[mark.at], (0, self.font.size, wide, self.font.size), _ink(mark.color), centred=True)
             return {"kind": mark.kind, "at": mark.at, "drawn": False, "because": self.read.missing[mark.at]}
         ink, (x, y) = _ink(mark.color), self._on_picture(at)
         if radius is None and mark.radius is not None:

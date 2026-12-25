@@ -171,6 +171,9 @@ def test_a_place_that_is_not_there_is_said_and_an_anchor_is_shown_once_set(ctx, 
     panels = [{"well": "B01", "timepoint_h": 0.0, "montage": True, "marks": [{"at": "anchor"}]}]
     (mark,) = answer(ctx, "edit_image", panels=panels)["drawn"]["panels"][0]["marks"]
     assert mark["drawn"] is False and mark["because"] == "No anchor is set at this timepoint."
+    bare, said = (pixels(answer(ctx, "edit_image", panels=[{**panels[0], "marks": marks}])) for marks in ([], [{"at": "anchor", "color": "#00ff00"}]))
+    changed = np.nonzero((bare != said).any(axis=-1))[0]
+    assert len(changed) > 100 and changed.max() < len(bare) / 8, "the picture says so, at its top"
     set_at(ctx, ("B01", "0h"), plate.truth["B01", "0h"])
     got = answer(ctx, "save_image", panels=panels, destination=str(tmp_path / "after.png"))
     assert got["panels"][0]["marks"][0]["drawn"] and (tmp_path / "after.png").is_file()

@@ -14026,14 +14026,16 @@ any anchor. When Claude is to look for a square by itself, do not ask for that l
 
 ### Seeing the pictures Claude draws
 
-Claude always sees the pictures All-Well draws for it, but Claude Desktop may not show them to you: it can fold them away under the tool's
-name. All-Well does two things about it. In a version of Claude Desktop that shows pages of local servers in the chat (they were missing for some
-weeks of autumn 2026, so update it first), the picture appears under the call by itself. Otherwise click the tool's name in the chat: the picture is at the bottom of what unfolds. And if you ask for it, Claude opens the pictures in
-your web browser, on one page with a line above each.
+Claude always sees the pictures All-Well draws for it, and in a current version of Claude Desktop they appear in the chat, under the call that
+drew them. Some versions of autumn 2026 did not show the pictures of programs on your own computer, so update Claude Desktop first. Where they
+do not appear, click the tool's name in the chat: the picture is at the bottom of what unfolds. Or ask Claude to open the pictures in your web
+browser, on one page with a line above each.
 
 The last 300 pictures are kept as files, never in your dataset: in `.allwell\agent\pictures` in your home folder on Windows, and in
-`~/.allwell/agent/pictures` on macOS and Linux, and older ones are removed. To
-keep one, ask Claude to save it somewhere of your choice.
+`~/.allwell/agent/pictures` on macOS and Linux. Older ones are removed. To keep one, ask Claude to save it somewhere of your choice.
+
+For a nanowell plate's central square, ask for *"the fiducial before and after your correction"*: two pictures of one place, the first with an x on
+the square the run used, the second with an x on Claude's. Where the run found none, the first picture says so.
 
 ### Well labels and the rows of the table
 

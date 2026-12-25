@@ -52,8 +52,7 @@ from agent.protocol import (
 )
 
 INSTRUCTIONS = """\
-All-Well quantifies fluorescence microscopy of multi-well plates. A dataset is one folder: the plate's raw images and the
-per-cell measurements made from them. save_groups,
+A dataset is one folder: a plate's raw images and the per-cell measurements All-Well made from them. save_groups,
 save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is
 saved with the open dataset. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
@@ -62,10 +61,11 @@ start_dataset_change write files, and only after the person has approved it in t
 only by in_place, for a person who asked for it.
 
 To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
-elsewhere. One dataset is open at a time.
+elsewhere. One dataset is open at a time. A full plate loads for many minutes: while an answer says it is loading, call again at
+once, as often as it takes, and never end your turn or ask the person about it.
 
-Every answer states what was actually done: the wells, the replicate unit, n, the gates and cutoffs in force. Report those
-beside any value or p-value. A null value was not measured or cannot be computed; it is not zero. Read
+Every answer states the wells, the replicate unit, n, the gates and cutoffs in force. Report those
+beside any value or p-value. Null is not measured or not computable, never zero. Read
 server_notices first.
 
 Before concluding from a plate, call plate_briefing: what failed, what looks odd, what to look at first. With a path it answers for
@@ -79,7 +79,7 @@ nanowells were used: tell the person, and lift them only when asked. Before a na
 the wells can give a verdict. Ask which group is the control, and whether a response is "higher" or "lower" than it, if the
 person has not said.
 
-Plots have more settings than arguments (averages, axes, colors): see list_settings before saying one cannot be drawn so.
+Plots have more settings than arguments: see list_settings before saying one cannot be drawn so.
 What a request leaves out is as All-Well's own page has it; "settings_in_force" says what was not the default: name what the
 person did not ask for. An unsaved cutoff or gate goes in "cells" of draw_plot or compare_groups; never judge a share of
 cells by eye.
@@ -99,8 +99,7 @@ plan_id. Give plan_run only what the person said: it states where every other se
 
 Each of these is a job. To follow one, call job_status with its job_id and wait_s 110: it answers as soon as the job ends
 or needs attention, so never call it in quick turns. A job goes on when this session ends. If one will take hours,
-tell the person after a few waits how far it is and its job_id, then end your turn. list_jobs has every job, also of earlier
-sessions, and why one waits.
+tell the person after a few waits how far it is and its job_id, then end your turn. list_jobs has every job, and why one waits.
 
 Any step can be planned while a job still makes its dataset (after_job for a run, after_jobs for the others). To do a chain
 again on other files, save_recipe and plan_recipe. To start work when a microscope has finished writing a folder,
@@ -1535,8 +1534,8 @@ class _Loads:
         if mine is None:
             return
         if not await mine.wait():
-            raise ToolError(f"{mine.path} is still loading, {mine.seconds} s so far, so {method} was not asked. The loading goes "
-                            f"on by itself. Call {method} again to go on waiting.")
+            raise ToolError(f"{mine.path} is still loading, {mine.seconds} s so far, so {method} was not asked. That is usual for a "
+                            f"full plate, and it goes on by itself. Call {method} again now, in this same turn, as often as it takes.")
         if self._now is mine:
             notices = self._take(mine).get("server_notices", [])
             self._worker.tell_next([*notices, *([f"{mine.path} was reopened after that restart."] if mine.again else [])])
@@ -1552,8 +1551,10 @@ class _Loads:
         if await now.wait(tell):
             return self._take(now)
         return {"loading": {"path": path, "seconds_so_far": now.seconds},
-                "what_next": "The dataset is still loading, by itself, and nothing is wrong. Call open_dataset again now with the "
-                             "same path: it waits, and answers when the dataset is ready."}
+                "what_next": "Nothing is wrong: a full plate takes many minutes, and the loading goes on by itself. Call open_dataset again "
+                             "now with the same path. It waits, and answers when the dataset is ready. Go on so, in this same turn, as "
+                             "often as it takes. Do not end your turn, ask the person whether to wait, or try anything else meanwhile; "
+                             "then do all that they asked for."}
 
 
 def _hold_to(allowed: Allowed, params: dict) -> None:
@@ -1627,8 +1628,9 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         channels, metrics, timepoints in hours, saved groups and sample variables, and the gates and cutoffs in force.
         Other tools accept only names from these lists, spelled as they are here. It also says which replicate unit the
         dataset uses and whether the plate was recorded as completely measured. Opening another dataset replaces this
-        one. Loading a large plate can take minutes: if the answer has "loading", it goes on by itself; call open_dataset
-        again with the same path until the wells are listed. That is no error. Once it is loaded, tell the person what "tell_the_person" says. None of the dataset's files is changed; All-Well may add a cache
+        one. Loading a full plate takes many minutes, which is usual and no error. While the answer has "loading", call open_dataset
+        again at once with the same path, in the same turn, however many times it takes, until the wells are listed. Waiting is your
+        part: do not stop, ask whether to go on, or have the person remind you. Once it is loaded, tell the person what "tell_the_person" says. None of the dataset's files is changed; All-Well may add a cache
         folder of its own, .aw_parquet, so that the next load is quicker.
         """
         try:

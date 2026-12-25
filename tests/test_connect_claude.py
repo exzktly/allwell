@@ -18,12 +18,15 @@ from scripts import connect_claude as C
 OTHER = {"theme": "dark", "mcpServers": {"other": {"command": "x"}}}
 
 
+_REAL_MAKE = C.make_environment
+
+
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
     """A computer with one settings file, and a server that is said to work."""
     config = tmp_path / "Claude" / C.FILE
     monkeypatch.setattr(C, "settings_files", lambda: [config])
-    monkeypatch.setattr(C, "make_environment", lambda env, tell: C.python_in(env))
+    monkeypatch.setattr(C, "make_environment", lambda env, tell, **_how: C.python_in(env))
     monkeypatch.setattr(C, "try_it", lambda python, entry: 30)
     (tmp_path / "plates").mkdir()
     return config
@@ -149,7 +152,8 @@ def test_with_only_an_old_python_a_newer_one_is_fetched_beside_all_well_s_own(tm
     assert ran[1][0][-1] == "uv" and ran[2][0][-1] == str(env)
     assert "Fetching Python 3.12" in told[1]
     # uv alone trusts only its own certificates, and an office network's or a virus scanner's then stops the download.
-    assert [None if env is None else env["UV_SYSTEM_CERTS"] for *_, env in ran] == [None, None, "1", None]
+    assert ran[2][2]["UV_SYSTEM_CERTS"] == "1"
+    assert not any(name in (env or {}) for *_, env in ran for name in ("CONDA_SSL_VERIFY", "UV_INSECURE_HOST", "PIP_TRUSTED_HOST"))
     assert "python.org" in ran[2][1]
 
 
@@ -177,6 +181,39 @@ def test_the_conda_that_made_all_well_s_environment_makes_this_one(tmp_path, mon
     assert ran[0][0] == [str(conda), "create", "--yes", "--quiet", "--prefix", str(env), "--channel", "conda-forge", "python=3.12", "pip"]
     assert ran[1][0][:4] == [str(C.python_in(env)), "-m", "pip", "install"] and len(ran) == 2
     assert "with conda" in told[1]
+
+
+def test_certificates_go_unchecked_only_when_asked_and_only_for_the_downloads(desk, tmp_path, monkeypatch, capsys):
+    ran = _only_an_old_python(monkeypatch, lambda command: "3")
+    monkeypatch.setattr(C, "make_environment", _REAL_MAKE)
+    before = dict(C.os.environ)
+    plates = tmp_path / "plates-2"
+    plates.mkdir()
+    assert C.main(["--allow", str(plates), "--env", str(tmp_path / "e"), "--skip-certificate-check"]) == 0
+    downloads = [env for command, _, env in ran if "pip" in command or "--seed" in command]
+    assert len(downloads) == 3
+    for env in downloads:
+        assert env["CONDA_SSL_VERIFY"] == env["MAMBA_SSL_VERIFY"] == "false"
+        assert "github.com" in env["UV_INSECURE_HOST"].split() and "pypi.org" in env["PIP_TRUSTED_HOST"].split()
+    assert dict(C.os.environ) == before
+    assert "without checking certificates, for this run only" in capsys.readouterr().out
+    assert "SSL_VERIFY" not in "".join(f.read_text() for f in C.settings_files() if f.is_file())
+
+
+def test_on_windows_what_conda_made_is_used_where_conda_put_it(tmp_path, monkeypatch):
+    env = tmp_path / "agent-env"
+
+    def makes(command):
+        if "create" in command:
+            env.mkdir()
+            (env / "python.exe").write_text("")
+        return ""
+
+    ran = _only_an_old_python(monkeypatch, makes)
+    monkeypatch.setattr(C, "conda_command", lambda: "mamba")
+    monkeypatch.setattr(C, "os", type("Windows", (), {"name": "nt", "environ": {}}))
+    assert C.make_environment(env, lambda _text: None) == env / "python.exe"
+    assert ran[-1][0][:3] == [str(env / "python.exe"), "-m", "pip"]
 
 
 def test_an_environment_that_is_not_conda_s_does_not_look_for_conda(tmp_path, monkeypatch):

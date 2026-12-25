@@ -13772,6 +13772,9 @@ file that Claude Desktop does not read. The command writes to every place it may
   again.
 - The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or
   one is fetched beside it, with the conda or mamba you use for All-Well if you do. All-Well's own environment is never changed.
+- If a download stops with a certificate error (`invalid peer certificate`, `CERTIFICATE_VERIFY_FAILED`), your network puts a
+  certificate of its own in the way. Ask your IT department for it, or, on a network you trust, add `--skip-certificate-check`: this one run then downloads
+  without checking who is at the other end. Nothing else on the computer is changed.
 - Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
 
 ### From CZI files to a report

@@ -79,6 +79,12 @@ _NO_PYTHON = ("The part that talks to Claude needs Python 3.11 or newer. None wa
 #: uv trusts only the certificates it brings, so behind an office network or a virus scanner that signs traffic itself its
 #: downloads fail with "invalid peer certificate". These make it trust what the computer trusts; the second is the older name.
 _TRUST = {"UV_SYSTEM_CERTS": "1", "UV_NATIVE_TLS": "1"}
+#: ``--skip-certificate-check``, for one run and the places it downloads from: conda, mamba, uv and pip each read their own.
+#: Set for the commands this script starts and written nowhere, so nothing else on the computer stops checking.
+_UNCHECKED = {"CONDA_SSL_VERIFY": "false", "MAMBA_SSL_VERIFY": "false",
+              "UV_INSECURE_HOST": "github.com objects.githubusercontent.com release-assets.githubusercontent.com releases.astral.sh "
+                                  "pypi.org files.pythonhosted.org",
+              "PIP_TRUSTED_HOST": "pypi.org files.pythonhosted.org"}
 
 
 def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
@@ -114,17 +120,20 @@ def conda_command() -> str | None:
     return found or shutil.which("mamba") or shutil.which("conda")
 
 
-def fetch_uv(env: Path) -> str:
+def fetch_uv(env: Path, settings: dict[str, str] | None = None) -> str:
     """uv, installed beside *env* in a folder of its own, so that nothing is added to All-Well's environment."""
     place = env.with_name(env.name + "-uv")
     if not python_in(place).is_file():
         _run([sys.executable, "-m", "venv", str(place)], _NO_PYTHON)
-    _run([str(python_in(place)), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "uv"], _NO_PYTHON)
+    _run([str(python_in(place)), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "uv"], _NO_PYTHON, settings)
     return str(python_in(place).with_name("uv.exe" if os.name == "nt" else "uv"))
 
 
-def make_environment(env: Path, tell=print) -> Path:
-    """The Python of the server's environment, which is made or brought up to date."""
+def make_environment(env: Path, tell=print, *, unchecked: bool = False) -> Path:
+    """The Python of the server's environment, which is made or brought up to date. *unchecked*: see :data:`_UNCHECKED`."""
+    settings = {**os.environ, **_TRUST, **(_UNCHECKED if unchecked else {})}
+    if unchecked:
+        tell("Downloading without checking certificates, for this run only")
     python = python_in(env)
     if not python.is_file() or (_version([str(python)]) or (0, 0)) < LEAST:
         if env.exists() and any(env.iterdir()):
@@ -134,15 +143,16 @@ def make_environment(env: Path, tell=print) -> Path:
         command = how_to_make(env)
         if command is None:
             tell("Fetching Python 3.12 for it, since this one is older than it needs. All-Well's own stays as it is")
-            command = how_to_make(env, fetch_uv(env))
+            command = how_to_make(env, fetch_uv(env, settings))
         elif "--prefix" in command:
             tell(f"Fetching Python 3.12 for it with {Path(command[0]).stem}. All-Well's own environment stays as it is. This can take "
                  "some minutes")
         fetched = "--seed" in command
-        _run(command, _NO_PYTHON if fetched else "The environment could not be made", {**os.environ, **_TRUST} if fetched else None)
+        _run(command, _NO_PYTHON if fetched else "The environment could not be made", settings)
+        python = python_in(env)        # conda puts it elsewhere on Windows, which shows only now
     tell("Installing what the server needs")
     _run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(REQUIREMENTS)],
-         "What the server needs could not be installed")
+         "What the server needs could not be installed", settings)
     return python
 
 
@@ -280,7 +290,7 @@ def connect(args: argparse.Namespace, tell=print) -> None:
             f"{'Claude Code' if args.claude_code else ' and '.join(map(str, files))}:")
         tell(json.dumps({"mcpServers": {NAME: entry}}, indent=2))
         return
-    python = make_environment(env, tell)
+    python = make_environment(env, tell, unchecked=args.skip_certificate_check)
     tell("Starting All-Well once to try it. This can take a minute")
     tell(f"It works: {try_it(python, entry)} tools are offered")
     for path in files:
@@ -301,6 +311,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="the Python that runs allwell.py, when it is not the one running this")
     parser.add_argument("--env", default=str(gui_state_dir() / "agent-env"), metavar="FOLDER",
                         help="where to keep the server's own environment (default: %(default)s)")
+    parser.add_argument("--skip-certificate-check", action="store_true",
+                        help="download without checking who is at the other end, for this run only. For a network whose own "
+                             "certificate the downloads do not accept")
     parser.add_argument("--dry-run", action="store_true", help="say what would be done, and do nothing")
     parser.add_argument("--remove", action="store_true", help="take All-Well out of Claude's settings again")
     try:

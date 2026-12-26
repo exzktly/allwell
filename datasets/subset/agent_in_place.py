@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
+import threading
 from typing import Any
 
 from agent.job_process import Job
@@ -145,11 +146,14 @@ class SubsetInPlace(InPlace, Subset):
 
         job.show("plate", {"tool": "subset", "wells": [wells]})
 
+        one_at_a_time = threading.Lock()        # wells may end together, and a count told late would undo a later one
+
         def on_well(well: str, stage: str) -> None:
-            job.event("well", [well, stage])
-            if stage in ("done", "empty"):
-                ended.append(well)
-                job.progress(done=len(ended))
+            with one_at_a_time:
+                job.event("well", [well, stage])
+                if stage in ("done", "empty"):
+                    ended.append(well)
+                    job.progress(done=len(ended))
 
         summary = execute_plan(self.plan, log=job.log, is_cancelled=job.stop_asked, progress=on_well)
         job.log(summary)

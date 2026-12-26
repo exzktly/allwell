@@ -575,3 +575,33 @@ def test_a_converter_refusal_in_the_job_is_an_answer_and_a_defect_is_not(tmp_pat
         monkeypatch.setattr(czi, "convert_with_result", fails)
         with pytest.raises(expected):
             C.run(asked, Job(tmp_path))
+
+
+def test_wells_that_end_together_are_all_counted(tmp_path, monkeypatch):
+    """The first of two is held between counting and telling. Told after the second, its lower count stood as the last word."""
+    import threading
+    from types import SimpleNamespace
+
+    from datasets import agent_conversion as C
+
+    told, first_counts, second_done = [], threading.Event(), threading.Event()
+
+    def progress(**what):
+        if what == {"done": 1}:
+            first_counts.set()
+            second_done.wait(1.0)
+        told.append(what)
+
+    def convert(_job, on_well):
+        first = threading.Thread(target=on_well, args=("A01", 1, 1))
+        first.start()
+        assert first_counts.wait(5)
+        second = threading.Thread(target=lambda: (on_well("A02", 1, 1), second_done.set()))
+        second.start()
+        first.join()
+        second.join()
+
+    monkeypatch.setattr(C, "read_params", lambda _of, _what: None)
+    monkeypatch.setattr(C, "_checked", lambda _request: SimpleNamespace(kept=[], writes=["A01", "A02"], convert=convert))
+    C.run({}, SimpleNamespace(progress=progress, show=lambda *_: None, event=lambda *_: None))
+    assert [t["done"] for t in told if set(t) == {"done"}] == [1, 2]

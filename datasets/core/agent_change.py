@@ -25,6 +25,7 @@ from __future__ import annotations
 import dataclasses
 import shutil
 import tempfile
+import threading
 import zipfile
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -477,11 +478,14 @@ class Copy(Change):
 
         job.show("plate", {"tool": self.TOOL, "wells": self.plate(wells)})
 
+        one_at_a_time = threading.Lock()        # wells may be copied side by side, and a count told late would undo a later one
+
         def on_well(well: str, stage: str) -> None:
-            job.event("well", [well, stage])
-            if stage in ("done", "empty", "merged", "warned") and well not in ended:
-                ended[well] = stage
-                job.progress(done=len(ended), stage="Checking the copy" if len(ended) == len(wells) else "Copying")
+            with one_at_a_time:
+                job.event("well", [well, stage])
+                if stage in ("done", "empty", "merged", "warned") and well not in ended:
+                    ended[well] = stage
+                    job.progress(done=len(ended), stage="Checking the copy" if len(ended) == len(wells) else "Copying")
 
         try:
             summary = self.execute(log=job.log, is_cancelled=job.stop_asked, progress=on_well)

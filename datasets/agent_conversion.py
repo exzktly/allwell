@@ -11,6 +11,7 @@ The Datasets tools an agent is not offered are listed, each with its reason, in 
 from __future__ import annotations
 
 import dataclasses
+import threading
 from pathlib import Path
 
 from agent import app_jobs, jobs, plans
@@ -226,13 +227,16 @@ def run(instructions: dict, job: Job) -> dict:
     for well in finished:
         job.event("well", [well, [1, 1]])
 
+    one_at_a_time = threading.Lock()                # wells are written side by side, and a count told late would undo a later one
+
     def on_well(well: str, done: int, total: int) -> None:
         share = done * 50 // max(total, 1)          # an image at a time is more than a dial can show
-        if drawn.get(well) != share:
-            drawn[well] = share
-            job.event("well", [well, [done, total]])
-        if done >= total and well not in finished:
-            finished.add(well)
-            job.progress(done=len(finished))
+        with one_at_a_time:
+            if drawn.get(well) != share:
+                drawn[well] = share
+                job.event("well", [well, [done, total]])
+            if done >= total and well not in finished:
+                finished.add(well)
+                job.progress(done=len(finished))
 
     return worked.convert(job, on_well)

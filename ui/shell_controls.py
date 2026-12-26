@@ -77,6 +77,10 @@ def specs() -> dict[str, ControlSpec]:
             id="shell_remote", kind=k.ACTION, label="Remote nodes", place=title, button=k.QUIET,
             on_press=lambda s: s.run("remote"), label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
             extra=dict(_OWNS)),
+        "mcp": ControlSpec(
+            id="shell_mcp", kind=k.ACTION, label="MCP", place=title, button=k.QUIET,
+            tooltip="Connect Claude to All-Well, and decide what it may use and do", on_press=lambda s: s.run("mcp"),
+            extra=dict(_OWNS)),
         "section": ControlSpec(
             id="shell_section", kind=k.CHOICE, label="Section", place=rail, bind="shell.section",
             options=lambda s: [], extra=dict(_OWNS),
@@ -188,8 +192,8 @@ class ShellControls:
 
     def on(self, name: str, fn: Callable[..., None]) -> None:
         """Register what the control named *name* does when the user changes it: ``mode``, ``presentation``,
-        ``section``, ``navigator``, ``wells``, ``controls`` take the new value; ``refresh``, ``help``, ``remote`` and
-        ``share`` take none."""
+        ``section``, ``navigator``, ``wells``, ``controls`` take the new value; ``refresh``, ``help``, ``remote``, ``mcp``
+        and ``share`` take none."""
         self.actions[name] = fn
 
     def adopt(self, key: str, widget) -> None:

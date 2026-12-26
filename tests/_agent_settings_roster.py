@@ -124,6 +124,9 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
     "ui.local_storage_view": (
         "which local files one dialog clears.",
         "area_*"),
+    "ui.mcp_window.controls": (
+        "what a person lets an agent use and do, which no request of an agent's may change.",
+        "mcp_may mcp_run_on mcp_keep_node mcp_note_topic mcp_note_text"),
     "ui.shell_controls": (
         "which parts of the window are shown.",
         "shell_controls shell_mode shell_navigator shell_present shell_section shell_wells"),

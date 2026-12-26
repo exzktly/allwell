@@ -19,6 +19,7 @@ from agent.protocol import Refused
 from util.aw_safe import swallowed
 from util.json_write import try_write_json_atomic
 from util.process_identity import process_started, still_running
+from util.state_dir import STATE_DIR_ENV, gui_state_dir
 
 #: What starts the window, after the worker's own command and before the job's folder.
 FLAG = "--show-run"
@@ -85,6 +86,8 @@ def open_for(job_id: str) -> str:
     else:
         kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     env = {name: value for name, value in os.environ.items() if name != "QT_QPA_PLATFORM"}
+    # Where this job is: the app's own folder is another, when the app opens the window from its MCP window.
+    env[STATE_DIR_ENV] = str(gui_state_dir())
     _opened[:] = [p for p in _opened if p.poll() is None]
     try:
         _opened.append(subprocess.Popen(_command(folder), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

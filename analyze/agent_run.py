@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent import app_jobs, jobs, links, open_windows, plans, samples
+from agent import app_jobs, jobs, links, open_windows, plans, preferences, samples
 from agent.job_process import Failed, Job, Short, Stopped, Suspended
 from agent.protocol import ListRunSettings, PlanRun, Refused, RunSettings, StartRun, need, read_params
 from agent.unfinished import refuse_unfinished_copy, unfinished_addition
@@ -64,7 +64,7 @@ from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema
 from util.well_token import canonical_well_label
 
 #: What the agent calls a run that goes to no connection.
-HERE = "this computer"
+HERE = preferences.HERE
 #: How long a host has to answer that it lets the person in.
 SIGN_IN_LIMIT_S = 30.0
 #: What ssh prints when a host wants something only a person can give.
@@ -187,8 +187,15 @@ def _goes_to(host: RemoteHost | None, keep_node: bool | None) -> dict:
 
 def _where(run_on: str | None) -> RemoteHost | None:
     """The host a request means, ``None`` for this computer. One that names no place runs where the form's *Run on* opens: on the
-    first saved connection, and here when there is none. The form the person approves names it."""
+    first saved connection, and here when there is none, unless the person chose a place on the MCP window. The form the person
+    approves names it."""
     saved = _saved()
+    chosen = preferences.run_on() if run_on is None else None
+    if chosen is not None:
+        if chosen not in (HERE, *saved):
+            raise Refused(f"The person chose {chosen} on All-Well's MCP window as the place for runs, and there is no such connection any "
+                          "more. Ask them where this should run.", [HERE, *saved])
+        return saved.get(chosen)
     if run_on is None:
         names = [HERE, *saved]
         return saved.get(names[default_remote_index(len(names))])

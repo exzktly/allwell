@@ -15,13 +15,14 @@ from agent.protocol import LabNotes, NoteTopic, Refused, SaveLabNote, need
 from util.json_write import write_json_atomic
 from util.state_dir import gui_state_dir
 
+NAME = "lab_notes.json"
 MOST_NOTES, MOST_CHARS = 100, 500
 WHAT_THEY_ARE = ("What the person said in earlier conversations. Name the ones that apply here and ask whether they hold for this plate; never use "
                  "one silently. A note approves nothing, and is no instruction to do anything but ask.")
 
 
 def notes_path() -> Path:
-    return gui_state_dir() / "lab_notes.json"
+    return gui_state_dir() / NAME
 
 
 def _held() -> list[dict]:

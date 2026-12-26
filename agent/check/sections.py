@@ -159,21 +159,21 @@ def _room(item: Item, given: Given) -> None:
 
 def _connector(item: Item, given: Given, look: Section) -> None:
     from agent.persons_files import app_folder
-    from scripts import connect_claude
+    from agent import connecting
     from util.state_dir import STATE_DIR_ENV
 
     # The person's own folder, not the one this process keeps its state in.
-    python = connect_claude.python_in(app_folder() / "agent-env")
+    python = connecting.python_in(app_folder() / "agent-env")
     if not python.is_file():
         return item.not_checked("The connector was not set up from this source: scripts/connect_claude.py makes its environment. "
                                 "This is no fault if you do not use Claude with All-Well.")
     folder = given.work / "connector" / "allowed"
     folder.mkdir(parents=True, exist_ok=True)
-    entry = connect_claude.entry_for(python, sys.executable, [folder])
+    entry = connecting.entry_for(python, sys.executable, [folder])
     entry["env"][STATE_DIR_ENV] = str(given.work / "connector" / "state")
     try:
-        tools = connect_claude.try_it(python, entry)
-    except connect_claude.CannotConnect as why:
+        tools = connecting.try_it(python, entry)
+    except connecting.CannotConnect as why:
         return item.problem(str(why))
     item.ok(f"A client started the server, and it offers {tools} tools.", tools=tools)
 

@@ -308,9 +308,8 @@ def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file
 
 #: Modules outside the feature whose every importer in the app is inside it, each with the reason it stays.
 USED_ONLY_BY_THE_FEATURE_BUT_STAYS: set[str] = {
-    # Reusable widgets with no app knowledge: a label whose paths wrap and a scroll area that hands its scrolling over.
+    # A reusable widget with no app knowledge: a label whose paths wrap.
     "widgets/breaking_label.py",
-    "widgets/page_scroll_area.py",
 }
 
 

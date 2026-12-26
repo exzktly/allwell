@@ -144,6 +144,28 @@ def test_the_storage_dialog_on_a_phone_held_sideways_scrolls_with_its_buttons_at
     assert scroll.viewport().property("_awDragScroll"), "the dialog's content does not scroll by a drag"
 
 
+@pytest.mark.parametrize("screen", ["upright", "sideways"])
+def test_the_mcp_window_on_a_phone_reads_down_and_keeps_its_close(qapp, qtbot, phone, storage_home, monkeypatch, screen):
+    """A column of cards: none of it may be wider than the phone, and Close stays at the foot."""
+    from agent import connecting
+    from ui.mcp_window.controller import McpController
+
+    monkeypatch.setattr(connecting, "settings_files", lambda: [storage_home / "claude.json"])
+    screen = UPRIGHT if screen == "upright" else SIDEWAYS
+    phone(screen)
+    win, shell = _shell(qapp)
+    c = McpController(win)
+    _open(qapp, shell, c.window)
+    qtbot.waitUntil(lambda: not c._calls, timeout=10_000)
+    _pump(qapp)
+    assert c.window.frameGeometry() == screen
+    close = next(b for b in c.window.findChildren(QPushButton) if b.text() == "Close")
+    assert _on_screen(close, screen)
+    edge = c.window.mapToGlobal(c.window.rect().topRight()).x()
+    for widget in (c.window.folders, c.window.jobs, c.window.notes, c.window.binder.widget("mcp_may"), c.window.binder.widget("mcp_note_text")):
+        assert widget.mapToGlobal(widget.rect().topRight()).x() <= edge, f"{widget.accessibleName()} runs off the phone"
+
+
 def test_a_pop_out_that_is_not_a_dialog_fits_the_phone_and_its_close_closes_it(qapp, phone):
     """Built as Test detection is (``analyze/nanowell_preview.py``): a ``QWidget`` with the ``Qt.Window`` flag,
     980 × 760, a row of controls wider than a phone and no button of its own that closes it. Phone layout only

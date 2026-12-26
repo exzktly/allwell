@@ -53,7 +53,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from agent import run_windows
+from agent import preferences, run_windows
 from agent.mcp_server.installing import missing
 from agent.picture_size import fit_pictures
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
@@ -671,6 +671,7 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
         request = decode_request(line)
         need(request.method, methods, "method")
         method, how = request.method, methods[request.method]
+        preferences.refuse_a_change(method)
         result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
         if "png" in result:
             from agent import pictures

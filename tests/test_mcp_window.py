@@ -410,3 +410,12 @@ def test_a_job_is_asked_to_stop_once_and_a_failure_is_said(home, opened, qtbot, 
         assert reason(c, "mcp_stop_job") == "" and reads == []
     else:
         assert reads == [1] and "Choose a job" in reason(c, "mcp_stop_job")
+
+
+def test_a_chosen_note_the_agent_has_deleted_meanwhile_leaves_the_fields_for_a_new_one(home, opened):
+    from_the_app.save_note("channels", "GFP is the reporter")
+    c = opened()
+    c.window.notes.setCurrentRow(0)
+    (home / "state/agent/lab_notes.json").write_text('{"notes": []}')
+    c.read_notes()
+    assert c.window.binder.widget("mcp_note_text").text() == "" and c.window.binder.widget("mcp_save_note").text() == "Add note"

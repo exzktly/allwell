@@ -453,6 +453,7 @@ def test_the_cho_card_asks_about_cho_s_own_tracking_settings_not_the_form_s(qtbo
     projection) and CHO's settings link a whole volume with ``ctc``. The CHO card names the missing volume model, through the
     real Datasets tab and Analyze's own check. Wrong implementation: asking about the form's settings, which can track, so the
     card says nothing and the run is then refused (WEEKLY_REVIEW_DEC26_TRACKER.md S4)."""
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
     from services.tracking_env import LocalTracking
 
     datasets, form, _shell = rig

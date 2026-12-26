@@ -179,6 +179,14 @@ def test_a_widget_already_in_view_does_not_move(qtbot):
     assert area.verticalScrollBar().value() == 40
 
 
+def test_a_plate_nobody_is_shown_does_not_move_the_page(qtbot):
+    """A queued job runs on a page that is not on show, or with its dashboard hidden."""
+    area, (_above, widget, _below) = _scrolling_page(qtbot, 500, 150, 900)
+    widget.hide()
+    reveal(widget)
+    assert area.verticalScrollBar().value() == 0
+
+
 def test_the_panel_is_shown_from_its_top_while_the_plate_still_fits(qtbot):
     area, (_above, panel, _below) = _scrolling_page(qtbot, 500, 400, 900)
     inner = QWidget(panel)

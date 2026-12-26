@@ -82,6 +82,12 @@ def test_lines_follow_each_well_s_median_over_time(qtbot, tmp_path):
     assert by_label == {"A01": [1.0, 3.0], "B01": [1.0, 1.0]}
     assert " ".join(ax.get_title().split()).startswith("Cell count — well median over nanowells")
     assert _footer(ctx.widgets.get("_line_fig")).startswith("Observations: nanowells · 20 of 20 used")
+    # Which panels draw a key is the page's, as over cells: the first look, then what a right-click left.
+    keys = {"mean": "_line_ax_mean", "frac": "_line_ax_frac", "n": "_line_ax_n", "cdf": "_line_ax_cdf"}
+    for asked in ({"mean": True, "frac": False, "n": False, "cdf": True}, {"mean": False, "frac": True, "n": True, "cdf": False}):
+        ctx.state.plot.legend_visible = dict(asked)
+        redraw_app(ctx)
+        assert {k: ctx.widgets.get(name).get_legend().get_visible() for k, name in keys.items()} == asked
 
 
 def test_a_heat_map_cell_is_the_mean_over_its_wells_of_their_medians(qtbot, tmp_path):

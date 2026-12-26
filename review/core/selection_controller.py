@@ -5,6 +5,7 @@ from __future__ import annotations
 from util.json_write import write_json_atomic
 from PySide6.QtCore import QObject
 from core.safe import swallow, swallowed
+from review.persistence import group_rename
 
 # Selection-behaviour fallbacks for registry-less callers (e.g. lightweight test
 # mocks). The real app always resolves these from the feature registry's
@@ -1750,16 +1751,17 @@ def sel_rename(ctx, sid, name) -> None:
         return
     # Resolve any still-ambiguous control *before* the group changes name: a
     # legacy reference means "whatever `A01` resolves to today", and after the
-    # rename today's answer is gone. Then follow the rename through the
-    # fold-change state, which names groups in three places.
+    # rename today's answer is gone. Then follow the rename through every
+    # setting that names a group, by the one rule an agent's rename follows too.
     _upgrade_fc_controls(ctx)
+    for domain in group_rename.follow(ctx, {old: new}):
+        ctx.persistence.schedule_save(domain)
     s["name"] = new
     # The name is now the user's, so it goes back under the rule every typed
     # name lives under: ``name_is_verbatim`` exempts a name the *app* composed
     # from the sample variables, and leaving it set would quietly spare this
     # group the relabelling every other typed ``3`` gets.
     s.pop("name_is_verbatim", None)
-    ctx.state.plot.rename_member(old, new)
     ctx.coordinator.rebuild_all()
 
 

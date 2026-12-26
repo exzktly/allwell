@@ -33,3 +33,23 @@ def test_clear_all_is_greyed_until_a_plot_is_saved_then_asks_before_clearing(qap
     assert button.isEnabled()
     button.click()
     assert asked == [ctx]
+
+
+def test_a_long_title_wraps_in_its_card_and_does_not_widen_it(qapp, tmp_path):
+    """A plot is titled by what it shows. On one line, that title set the card's least width past a phone's screen."""
+    from PySide6.QtWidgets import QLabel
+
+    app = _app(tmp_path)
+    parent = QWidget()
+    ctx = SimpleNamespace(app=app, state=app._app_state, widgets=WidgetRegistry(app), runtime=AppRuntime(app))
+    tab_view.build_saved_plots_tab(ctx, parent)
+
+    def least_width(title: str) -> int:
+        rec = _rec()
+        rec.title = title
+        get_store(ctx).records = [rec]
+        tab_view.populate_saved_plots_grid(ctx)
+        label = [w for w in parent.findChildren(QLabel, "PlotCardTitle") if w.text() == title][-1]
+        return label.parentWidget().minimumSizeHint().width()
+
+    assert least_width("GFP Mean Intensity at 0 h, 24 h, 48 h by group, beeswarm") == least_width("Bars")

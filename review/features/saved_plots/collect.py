@@ -9,8 +9,6 @@ gallery thumbnail.
 
 from __future__ import annotations
 
-from review.data.metric_labels import spread_label
-
 import logging
 from typing import Any
 
@@ -19,8 +17,10 @@ from review.core.channel_state_controller import (
     seg_channel_token_of,
 )
 from review.core.lazy import lazy_names
-from review.domain.gating_state import CUTOFF_BANKS
+from review.data.observations import NANOWELLS
 from review.persistence import view_state
+
+from . import _describe
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,9 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     # had since moved to another tab before the snapshot ran.
     if tab:
         params["active_centre_tab"] = tab
+
+    params.update(what_a_value_is(ctx, tab))
+    keep_the_grid(ctx, params, tab)
 
     # The bar / line / scatter plots are group-driven — their traces come from
     # the replicate-set *selections*, which ``view_state`` does NOT snapshot. Save
@@ -88,9 +91,40 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     return params, thresholds
 
 
+def keep_the_grid(ctx, params: dict, tab: str) -> None:
+    """Put the Heat Map's grid in its own block of *params* when it is the plot saved. A view's snapshot names the layout
+    alone, and the user goes on editing the one they have, so the plot would come back drawn on another grid."""
+    if tab != "Heat Map":
+        return
+    drawn = ctx.features.service("heatmap.drawn_grid")
+    if drawn is not None:
+        params.setdefault("tabs", {}).setdefault(tab, {})["layout"] = drawn(ctx)
+
+
+def what_a_value_is(ctx, tab: str) -> dict:
+    """What one value of *tab*'s figure stands for, which ``view_state.snapshot`` leaves out because a session starts with
+    cells and pooled wells: whether a group's wells are pooled, whether cells or nanowells were drawn, and which nanowell
+    metric. A record without them would be drawn again with whatever the window is set to by then.
+
+    *Observations* only for a plot that offers it, and as it was drawn: a dataset without nanowells draws cells whatever
+    the switch says. The metric is kept with the words the figure used, for the caption.
+    """
+    from review.core.observation_band import OWN_AXES_LEAVES, drawn_metric, effective_observations, leaf_observations
+
+    out: dict[str, Any] = {"pool_replicates": bool(ctx.state.plot.bar_pool_replicates)}
+    if NANOWELLS not in leaf_observations(ctx, tab):
+        return out
+    out["observations"] = effective_observations(ctx, tab)
+    # A page with axes of its own keeps its two metrics in its own block.
+    if out["observations"] == NANOWELLS and tab not in OWN_AXES_LEAVES and (metric := drawn_metric(ctx)) is not None:
+        out["nanowell_metric"], out["nanowell_metric_label"] = metric.key, metric.label
+    return out
+
+
 def _capture_gating_block(ctx) -> dict:
     """The non-default gating block (gate values + scatter-gate config) for the
-    live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating.save_to_pipeline_info``."""
+    live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating.save_to_pipeline_info``, plus whether a channel with no
+    cutoff was cut at its starting one, which a sidecar has no use for (``cell_gating.restore_gating_block``)."""
     from review.domain.gating_state import build_gating_block, count_cutoff_values
 
     cg = ctx.state.cell_gating
@@ -98,7 +132,7 @@ def _capture_gating_block(ctx) -> dict:
     def _sorted_or_none(s):
         return None if s is None else sorted(s)
 
-    return build_gating_block(
+    block = build_gating_block(
         stored_fluor_gates(ctx),
         dict(cg.thresh_frac_on),
         scatter_gates=cg.scatter_gates or None,
@@ -108,8 +142,12 @@ def _capture_gating_block(ctx) -> dict:
         use_scatter_thresh=cg.use_scatter_thresh,
         seg_channel_token=seg_channel_token_of(ctx),
         fov_selection=_sorted_or_none(cg.fov_selection),
+        own_cutoffs=cg.own_cutoffs,
         **count_cutoff_values(cg),
     )
+    if not cg.starting_cutoffs:
+        block["starting_cutoffs"] = False
+    return block
 
 
 def _capture_selections(ctx) -> list | None:
@@ -257,7 +295,8 @@ def _fc_summary(fc: dict) -> str:
 
 
 def build_summary(tab: str, params: dict, thresholds: dict) -> str:
-    """A compact, human-readable description of the saved plot's settings."""
+    """A compact, human-readable description of what the saved plot shows: only the settings its figure used
+    (``_describe``), in the interface's own words."""
     lines: list[str] = [f"Tab: {tab}"]
 
     # Where the figure came from, when it was not the tab it names. A Batch
@@ -278,46 +317,28 @@ def build_summary(tab: str, params: dict, thresholds: dict) -> str:
         lines.append("Restore re-applies the group, not Batch Export's own "
                      "layout options.")
 
-    wells = params.get("selected_wells") or []
-    if wells:
-        shown = ", ".join(str(w) for w in wells[:8])
-        more = f" (+{len(wells) - 8})" if len(wells) > 8 else ""
-        lines.append(f"Wells ({len(wells)}): {shown}{more}")
-
-    ch = params.get("active_channel") or "?"
-    metric = params.get("active_metric") or "?"
-    lines.append(f"Channel · metric: {ch} · {metric}")
+    figure = _describe.read(tab, params)
+    if figure.samples:
+        lines += _describe.samples_lines(params)
+    measured = [_describe.measure_words(channel, metric) for channel, metric in dict.fromkeys(figure.measures)]
+    if len(measured) == 1 and measured[0]:
+        lines.append(f"Measurement: {measured[0]}")
+    lines += figure.lines
 
     z_line = params.get("z_measured_on")
     if z_line:
         lines.append(str(z_line))
-
     fc = params.get("fold_change") or {}
-    lines.append(f"Fold change: {_fc_summary(fc)}")
-
-    if params.get("use_sem") is not None:
-        band = spread_label(params.get("use_sem"))
+    if figure.fold_change and (fc.get("vs_control_on") or fc.get("vs_t0_on")):
+        lines.append(f"Fold change: {_fc_summary(fc)}")
+    if figure.band:
         fov = " · per-FOV" if params.get("use_fov_replicates") else ""
-        lines.append(f"Error band: {band}{fov}")
-
+        lines.append(f"Error band: {figure.band}{fov}")
     stats_cfg = params.get("stats")
-    if isinstance(stats_cfg, dict):
+    if figure.brackets and isinstance(stats_cfg, dict):
         unit = "per-FOV (FOV mode)" if stats_cfg.get("use_fov") else "per-well"
         lines.append(f"Stats replicates: {unit}")
-
-    tab_combos = (params.get("tabs") or {}).get(tab) or {}
-    if tab_combos:
-        pretty = ", ".join(f"{k}={v}" for k, v in tab_combos.items())
-        lines.append(f"Settings: {pretty}")
-
-    fg = thresholds.get("fluor_gates") or {}
-    if fg:
-        g = fg.get(ch)
-        if g is not None:
-            lines.append(f"FluorGating[{ch}]: {g:g}")
-    for bank in CUTOFF_BANKS:
-        value = (thresholds.get(bank.values_attr) or {}).get(ch)
-        if value is not None:
-            lines.append(f"{bank.label}[{ch}]: {value:g}")
+    if figure.gated:
+        lines += _describe.cutoff_lines(figure.measures, thresholds)
 
     return "\n".join(lines)

@@ -26,6 +26,7 @@ import io
 import os
 import threading
 import zipfile
+import zlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -41,6 +42,7 @@ from datasets.core.containers import (
 )
 from datasets.core.convert_marker import DONE_MARKER, read_gap_notes, read_gap_record, read_gap_unreadable, write_gap_record
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
+from datasets.subset.archive_checks import ArchiveProblem, read_back
 from datasets.subset.subset_compute import (
     IN_PLACE_MARKER,
     IN_PROGRESS_MARKER,
@@ -48,6 +50,8 @@ from datasets.subset.subset_compute import (
     SubsetPlan,
     in_containers,
     member_matches,
+    read_in_place_marker,
+    this_process,
     timepoint_kept,
 )
 from pipeline import zstack
@@ -64,6 +68,7 @@ from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.nanowell_anchors import anchors_path
 from util.well_token import canonical_well_label
+from util.zip_write import TMP_PREFIX
 
 #: The suffix of a well archive being rewritten in place. Hidden and not ``.zip``, so no scan of ``in/`` reads
 #: a half-written one as a well (``util.dir_scan.zip_files_in`` skips both), and the next run can sweep it.
@@ -135,7 +140,8 @@ def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
 
 
 def _sweep_staging(in_dir: Path) -> None:
-    for leftover in in_dir.glob(f".*{STAGING_SUFFIX}"):
+    # The second pattern is what a process killed while it wrote the staging file leaves (``util.zip_write.staging_path``).
+    for leftover in [*in_dir.glob(f".*{STAGING_SUFFIX}"), *in_dir.glob(f"{TMP_PREFIX}.*{STAGING_SUFFIX}.pid*")]:
         with swallow(f"remove the interrupted rewrite {leftover.name}"):
             leftover.unlink()
 
@@ -144,10 +150,11 @@ def _cut_in_place(plan: SubsetPlan, well: str, archive: Path, progress) -> tuple
     """Cut one archive of the source to the filter; ``(images kept, images removed)``."""
     try:
         with zipfile.ZipFile(archive) as zf:
-            names = [info.filename for info in zf.infolist()]
+            infos = zf.infolist()
     except (OSError, zipfile.BadZipFile) as exc:
         raise SubsetError(f"Well {well}'s archive {archive.name} can't be read ({exc}); nothing in it was "
                           "changed.") from exc
+    names = [info.filename for info in infos]
     keep = _keep_fn(plan)
     kept = [name for name in names if keep(archive, name) is not None]
     before, after = _images(names), _images(kept)
@@ -161,7 +168,24 @@ def _cut_in_place(plan: SubsetPlan, well: str, archive: Path, progress) -> tuple
         return 0, before
     staging = archive.with_name(f".{archive.name}{STAGING_SUFFIX}")
     staging.unlink(missing_ok=True)
-    copy_container_members(staging, [archive], keep, progress=progress, durable=True, rewrite=rewrite)
+    expected = {info.filename: (info.CRC, info.file_size) for info in infos
+                if info.filename in kept and not info.is_dir()}
+
+    def noted(container, name: str, data: bytes) -> bytes:
+        out = rewrite(container, name, data)
+        expected[name] = (zlib.crc32(out), len(out))
+        return out
+
+    copy_container_members(staging, [archive], keep, progress=progress, durable=True, verify=False,
+                           rewrite=noted if rewrite else None)
+    try:
+        read_back(staging, expected)        # nothing else holds these images once it has taken the archive's place
+    except ArchiveProblem as exc:
+        with swallow(f"remove the unusable {staging.name}"):
+            staging.unlink(missing_ok=True)
+        raise SubsetError(f"Well {well}'s archive {archive.name} was not replaced and is as it was: what was written to take its "
+                          f"place did not read back whole ({exc}). The disk may be failing or full. Run the same edit again to "
+                          "finish it.") from exc
     os.replace(staging, archive)
     return after, before - after
 
@@ -226,6 +250,30 @@ def execute_raw_plan(
     workers: int = 0,
 ) -> str:
     """Carry out a raw *plan* (``plan.raw``); see the module docstring. Returns a summary line."""
+    try:
+        return _execute(plan, emit, cancelled, report, report_fraction, workers)
+    except BaseException:
+        if plan.in_place:
+            _no_longer_at_it(plan.dest.root)
+        raise
+
+
+def _no_longer_at_it(root: Path) -> None:
+    """Take this process out of the marker of an edit it gave up, which another one may then finish while this one lives on."""
+    with swallow(f"noting that the edit of {root} was given up"):
+        marker = read_in_place_marker(root)
+        if marker and marker.pop("process", None):
+            write_json_atomic(root / IN_PLACE_MARKER, marker)
+
+
+def _execute(
+    plan: SubsetPlan,
+    emit: Callable[[str], None],
+    cancelled: Callable[[], bool],
+    report: Callable[[str, str], None],
+    report_fraction: Callable[[str, int, int], None],
+    workers: int,
+) -> str:
     record = None
     try:
         record = read_record(plan.src.root)
@@ -238,6 +286,7 @@ def execute_raw_plan(
             "schema": plan.raw_source.info.get("schema", ""),
             "separator": plan.raw_source.info.get("separator", ""),
             "filter": plan.filt.as_json(),
+            "process": this_process(),
         })
         _sweep_staging(plan.src.in_dir)
         emit("Resuming the interrupted in-place edit." if plan.in_place_resume

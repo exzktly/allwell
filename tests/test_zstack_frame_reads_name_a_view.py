@@ -71,6 +71,10 @@ ALLOWED: dict[str, str] = {
         "each: a stage-1 run writes one plane per field, so plane 0 is the whole image. The pair is "
         "the measured frame by construction, whatever the Z bar shows."
     ),
+    "review/features/smfish/_agent_image.py::_refuse_before_reading": (
+        "Compares the sizes of the measured image and its label image before the page reads the same pair "
+        "(read_image_arrays above), and draws or counts nothing of either."
+    ),
     "review/features/smfish/controller.py::read_volume_frame": (
         "Reads the whole stacks of the run's measured smFISH and label members, every plane, because the count of a 3-D cell "
         "is over the whole cell: the page's two whole-cell totals and the Apply global threshold worker "

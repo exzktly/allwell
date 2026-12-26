@@ -132,6 +132,7 @@ def load_from_data_dir(ctx) -> None:
         # Deposit onto the typed slice; ``apply_persisted_settings`` reads it back
         # via ``ctx.state`` (was the loose ``app._heatmap_persisted_settings``).
         hm.persisted_settings = settings
+        hm.restored_layout = None       # the previous dataset's view brought it
     if hasattr(app, "_heatmap_layout_table"):
         try:
             from review.features.heatmap.layout_view import (

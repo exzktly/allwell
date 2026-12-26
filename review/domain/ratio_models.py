@@ -10,11 +10,19 @@ The encoding for a ratio "key" used in place of a CSV column name is
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Iterable
 
 
 RATIO_PREFIX = "ratio:"
+
+#: ``RatioMetric.made_by`` of a ratio an AI agent made.
+MADE_BY_AGENT = "agent"
+
+#: What the Ratios page offers for each half of a ratio, and the ε its field can hold.
+RATIO_METRICS = ("mean_intensity", "total_intensity", "max_intensity", "smfish_count")
+EPSILON_MAX = 1e9
+EPSILON_PLACES = 6
 
 
 @dataclass
@@ -31,6 +39,11 @@ class RatioMetric:
 
     When ``epsilon`` is 0 (the default) and the denominator is 0, the
     resolver returns NaN so the cell is dropped from plots.
+
+    ``made_by`` is :data:`MADE_BY_AGENT` for a ratio an AI agent made, which is the only
+    kind an agent may change or remove, and empty for a person's. It is no part
+    of the value, and it is written to the file only when there is something in
+    it. A build that does not know it reads the ratio without it.
     """
 
     name: str
@@ -39,6 +52,7 @@ class RatioMetric:
     denominator_channel: str
     denominator_metric: str
     epsilon: float = 0.0
+    made_by: str = ""
 
     def key(self) -> str:
         return f"{RATIO_PREFIX}{self.name}"
@@ -60,6 +74,7 @@ class RatioMetric:
             "denominator_channel": self.denominator_channel,
             "denominator_metric": self.denominator_metric,
             "epsilon": float(self.epsilon),
+            **({"made_by": self.made_by} if self.made_by else {}),
         }
 
     @classmethod
@@ -71,6 +86,7 @@ class RatioMetric:
             denominator_channel=str(data.get("denominator_channel", "")).strip().lower(),
             denominator_metric=str(data.get("denominator_metric", "mean_intensity")).strip().lower(),
             epsilon=float(data.get("epsilon", 0.0) or 0.0),
+            made_by=str(data.get("made_by") or ""),
         )
 
 
@@ -82,6 +98,26 @@ def ratio_name_from_key(key: str) -> str:
     if is_ratio_key(key):
         return key[len(RATIO_PREFIX):]
     return ""
+
+
+def named_once(ratios: Iterable[RatioMetric]) -> list[RatioMetric]:
+    """*ratios* as the Ratios page takes them: one without a name is dropped, and a name used twice is a ``ValueError``."""
+    out: dict[str, RatioMetric] = {}
+    for ratio in ratios:
+        if not ratio.name:
+            continue
+        if ratio.name in out:
+            raise ValueError(f"Duplicate ratio name: {ratio.name!r}")
+        out[ratio.name] = ratio
+    return list(out.values())
+
+
+def marks_kept(edited: Iterable[RatioMetric], held: Iterable[RatioMetric]) -> list[RatioMetric]:
+    """*edited*, a person's own table, with ``made_by`` as *held* has it for each ratio that is still the same.
+
+    A ratio the person renamed or gave another definition is theirs from then on, so its mark is gone."""
+    was = {ratio.name: ratio for ratio in held}
+    return [was[r.name] if r.name in was and replace(was[r.name], made_by="") == r else r for r in edited]
 
 
 def ratios_to_dict(ratios: Iterable[RatioMetric]) -> list[dict]:

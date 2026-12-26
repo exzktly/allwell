@@ -66,9 +66,13 @@ def code_digest(*modules) -> str:
 
     Part of a segmenter's identity, so a change to the code between Cellpose and the labels it returns — how an
     image is normalised, padded or batched — retires every mask made before it without anyone having to remember a
-    version number. Compiled code (``marshal`` of each code object) works in a frozen build, where the source may not
-    be there; it also changes with the Python version and with line numbers, which costs a cache miss, never a
-    wrong mask.
+    version number. Compiled code works in a frozen build, where the source may not be there; it also changes with the
+    Python version, which costs a cache miss, never a wrong mask.
+
+    What a code object does is digested (:func:`_code_text`), not the object's own bytes: ``marshal`` writes the
+    file's path, and a remote host holds each version of All-Well in a folder of its own, so every update retired
+    every mask; and it writes a shared constant differently in code just compiled and in code read from
+    ``__pycache__``, so the first process to run a version agreed with no later one.
 
     A code object holds neither its function's default arguments nor the values of the module globals it reads —
     only their names — so those are digested too: each function's ``__defaults__`` and ``__kwdefaults__``, and every
@@ -76,7 +80,6 @@ def code_digest(*modules) -> str:
     ``flow_threshold`` (which the run leaves at its default) or a module constant changed every mask the code would
     make and retired none of the stored ones."""
     import inspect
-    import marshal
 
     h = hashlib.blake2b(digest_size=12)
     for module in modules:
@@ -96,12 +99,23 @@ def code_digest(*modules) -> str:
                 code = getattr(func, "__code__", None)
                 if code is not None:
                     h.update(label.encode())
-                    h.update(marshal.dumps(code))
+                    h.update(_code_text(code).encode())
                     for part in ("__defaults__", "__kwdefaults__"):
                         h.update(f"{part}={_defaults_text(getattr(func, part, None))}".encode())
                 elif not label.startswith("__") and (value := _plain_value(member)) is not None:
                     h.update(f"const {label}={value}".encode())
     return h.hexdigest()
+
+
+#: What of a code object decides what it does: not where its file is, nor on which lines it stands.
+_CODE_PARTS = ("co_code", "co_names", "co_varnames", "co_freevars", "co_cellvars", "co_argcount", "co_posonlyargcount",
+               "co_kwonlyargcount", "co_flags", "co_exceptiontable")
+
+
+def _code_text(code) -> str:
+    """What *code* does, as a text that is the same in every process and folder that runs it."""
+    consts = [_code_text(c) if hasattr(c, "co_code") else _plain_value(c) or repr(c) for c in code.co_consts]
+    return repr([[repr(getattr(code, part, None)) for part in _CODE_PARTS], consts])
 
 
 _PLAIN = (bool, int, float, complex, str, bytes, type(None))

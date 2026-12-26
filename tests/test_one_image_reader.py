@@ -41,6 +41,10 @@ _READER_PACKAGES = ("tifffile", "skimage", "imageio")
 #: ``"<path>::*"`` stands for every function in the file. An entry that stops naming a real reader fails
 #: ``test_the_allowed_roster_is_live``, so the roster cannot outlive its sites (CLAUDE.md §7.5 #10).
 ALLOWED: dict[str, str] = {
+    "review/features/agent/image_files.py::read_page": (
+        "Reads one page, by the number the request gives, of any TIFF in a folder the person allowed, for looking at. The file need not be "
+        "a well's image: it can be a time series or a montage, whose pages are no planes of a stack. Nothing is measured from it."
+    ),
     "pipeline/zstack_measure.py::load_cho": (
         "Reads whole (T, Z, Y, X) volumes of the public CHO set for the GPU measurement tool, on purpose, and the "
         "module is a file the Remotes dialog sends to a host without the rest of the repository, so it imports nothing "

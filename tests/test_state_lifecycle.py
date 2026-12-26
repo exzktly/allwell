@@ -154,7 +154,7 @@ def test_one_domain_failing_does_not_strand_the_others():
 
 
 @pytest.mark.parametrize(
-    "path", ["allwell.py", "review/core/load_controller.py"])
+    "path", ["review/core/window_close.py", "review/core/load_controller.py"])
 def test_both_moments_the_debounce_never_fires_flush_it(path):
     """Quitting, and swapping the data directory. On quit the edit was lost —
     only ``view_state`` had a force-save. On a swap it was worse than lost: a
@@ -481,7 +481,7 @@ def test_the_run_receipt_reads_the_qc_keys_the_pipeline_writes():
     belongs to the CLI flags they come from. Three rows of the receipt showed
     "—" and the literal "None, None" for every run ever made."""
     src = (REPO_ROOT / "review" / "features" / "home" / "pipeline_info"
-           / "tab_view.py").read_text()
+           / "pipeline_info_compute.py").read_text()
     for key in ("qc_remove_debris", "qc_min_area", "qc_max_area", "qc_min_solidity"):
         assert f'qc.get("{key}")' not in src, (
             f"the receipt reads {key}, which the sidecar never writes")
@@ -603,17 +603,19 @@ def test_an_in_progress_note_is_committed_before_the_queue_is_drained():
     move focus — so the edit is not in the queue at all. Draining a queue the
     edit never entered writes everything except the thing the user was
     typing."""
-    src = (REPO_ROOT / "allwell.py").read_text()
-    tree = ast.parse(src)
-    # The close-time saves live in ``_save_review_before_close`` so the QC
+    # The close-time saves live in ``review/core/window_close.py`` so the QC
     # half of this order can be driven by a test
-    # (``test_qc_bounds_apply_once.py::test_a_bound_typed_as_the_window_closes_is_saved``);
-    # ``closeEvent`` must still call it.
-    close = next(n for n in ast.walk(tree)
-                 if isinstance(n, ast.FunctionDef) and n.name == "closeEvent")
-    assert "_save_review_before_close" in ast.unparse(close)
-    fn = next(n for n in ast.walk(tree)
-              if isinstance(n, ast.FunctionDef) and n.name == "_save_review_before_close")
+    # (``test_qc_bounds_apply_once.py::test_a_bound_typed_as_the_window_closes_is_saved``),
+    # and so both windows that hold the pane run the same ones; each
+    # ``closeEvent`` must call them.
+    def function(path, name):
+        return next(n for n in ast.walk(parse_source(REPO_ROOT / path))
+                    if isinstance(n, ast.FunctionDef) and n.name == name)
+
+    assert "_save_review_before_close" in ast.unparse(function("allwell.py", "closeEvent"))
+    assert "save_before_close(review)" in ast.unparse(function("allwell.py", "_save_review_before_close"))
+    assert "save_before_close(app)" in ast.unparse(function("review/runtime_app.py", "closeEvent"))
+    fn = function("review/core/window_close.py", "save_before_close")
     body = ast.unparse(fn)
     assert "commit_focused_notes" in body
     assert body.index("commit_focused_notes") < body.index("flush_all")

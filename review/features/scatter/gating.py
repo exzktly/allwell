@@ -23,11 +23,13 @@ from typing import Any
 import numpy as np
 
 from ui import theme
-from core.safe import swallowed
+from core.safe import swallow, swallowed
 from domain.tp_match import tp_close_mask
 from review.domain.gates import in_gate as _in_gate, norm_gate as _norm_gate
 from review.features.scatter.collect import timepoint_color_map
-from util.timepoint import hours_label
+from review.domain.time_rescale import OFF, rescale_for
+from review.features.scatter._hours import hours
+from review.persistence.cell_gating import save_to_pipeline_info
 
 
 # ── density ──────────────────────────────────────────────────────────────────
@@ -209,7 +211,7 @@ def render_scatter_points(
         tp_color = timepoint_color_map(all_tps)
         legend_handles = [
             Line2D([], [], marker="o", linestyle="none", color=tp_color[tp],
-                   label=hours_label(tp))
+                   label=hours(tp, rescale_for(ctx.state.plot)))
             for tp in sorted(tp_color)
         ]
 
@@ -334,6 +336,7 @@ def compute_gate_stats(
     scatter_data: dict[str, dict[str, Any]],
     gate: dict[str, float],
     tps_list: list[float],
+    rescale=OFF,
 ) -> list[tuple[str, str | None, int]]:
     """Label rows ``(text, color_or_None, indent)`` for one gate.
 
@@ -351,7 +354,7 @@ def compute_gate_stats(
     * one group & one tp → a single ``"42.3%"`` line;
     * multiple groups → one ``"<group>: %"`` line each, colored by the group's
       base color, plus indented per-tp sub-lines when >1 tp is selected;
-    * one group & multiple tps → one ``"t=Xh: %"`` line per timepoint.
+    * one group & multiple tps → one ``"24 h: %"`` line per timepoint, in the hours *rescale* gives them.
     """
     groups = list(scatter_data.items())
     multi_groups = len(groups) > 1
@@ -400,7 +403,7 @@ def compute_gate_stats(
             for t in sorted(tps_list):
                 pct_t, _, tot_t = _group_pct(data, t)
                 if pct_t is not None and tot_t > 0:
-                    rows.append((f"{hours_label(t)}: {pct_t:.1f}%", color, indent))
+                    rows.append((f"{hours(t, rescale)}: {pct_t:.1f}%", color, indent))
 
         if multi_groups:
             pct, _, _ = _group_pct(data)
@@ -426,6 +429,10 @@ def _notify_gates_changed(ctx) -> None:
     ``cell_browser.gates_changed_cb`` (the live gate-sourced gallery, N1). All
     are optional.
     """
+    # A gate belongs to the dataset from the moment it is drawn, whether or not a layer of Cell Gating uses it. A save
+    # that is refused has already put the gates of the file in place, and the listeners below then show those.
+    with swallow("save the drawn gates"):
+        save_to_pipeline_info(ctx)
     # A gate change alters the scatter-gate on-population, so cached stats keyed
     # off it are stale — drop the cache (audit S4). The cache key also folds in
     # the gate signature; invalidating here keeps the cache from accumulating
@@ -489,7 +496,7 @@ def draw_gates(ctx, ax, scatter_data, tps_list, ink_color: str,
             )
             handles._scatter_gate_artist = True
 
-        rows = compute_gate_stats(scatter_data, gn, tps_list)
+        rows = compute_gate_stats(scatter_data, gn, tps_list, rescale_for(ctx.state.plot))
         # Lead the label with the gate's name so it matches the Cell Gating
         # filtering-gate dropdown.
         gname = str(gate.get("name") or "")

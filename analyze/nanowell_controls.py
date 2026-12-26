@@ -23,7 +23,8 @@ spec bound to the same state as the segmented control, so the two cannot disagre
 from __future__ import annotations
 
 from analyze.domain.nanowell_fields import (
-    CELLPOSE_MODEL_CHOICES, DEFAULTS, FLUOR_BACKGROUND_CHOICES, GEOMETRY_CHOICES, PLACEHOLDERS, PLATE_FORMAT_CHOICES,
+    CELLPOSE_MODEL_CHOICES, DEFAULTS, FLUOR_BACKGROUND_CHOICES, GEOMETRY_CHOICES, LEGACY_CELLPOSE_MODEL, LEGACY_SEGMENT_ON,
+    LEGACY_SEGMENT_SCOPE, PLACEHOLDERS, PLATE_FORMAT_CHOICES,
     PREFILLED, REGISTRATION_FROM_KEY, RESIZE_CHOICES, SCAN_CHOICES, SEGMENT_ON_CHOICES, SEGMENT_SCOPE_CHOICES,
 )
 from analyze.form_controls import options, row_check, row_choice, row_text
@@ -232,6 +233,46 @@ TEST_DETECTION = ControlSpec(
              "labelled, before starting a plate-wide run."))
 
 
+#: What a row says of its control where the row, and not the control, carries the tooltip, by the control's id.
+ROW_HELP: dict[str, str] = {
+    GEOMETRY.id: (
+        "Hexagonal lattice in a circle: the array is found at the plate format's diameter, as a hexagonal "
+        "lattice inside a circular outline. Infer from the image: the nanowells are found by their contrast "
+        "(light wells on a dark lattice) and the lattice kind (hexagonal or square), pitch, orientation and "
+        "the array's outline are read from where they are; the format's pitch and diameter are only compared "
+        "with what is measured, and a disagreement is reported."),
+    SCAN_ORDER.id: (
+        "Only with a tile grid: where the stage started and how it ran."),
+    CELLPOSE_MODEL.id: (
+        "The model the cell count segments with. cpsam: Cellpose-SAM, Cellpose 4's model, which the app "
+        "installs. cyto3: Cellpose 3's generalist. livecell_cp3: the Cellpose 3 model trained on "
+        "phase-contrast images of eight cell lines (LIVECell). cyto3 and livecell_cp3 run only where "
+        "Cellpose 3 is installed; on Cellpose 4 the run refuses them by name rather than segmenting with "
+        "another model. Compare them on your plate with Test detection, whose crops show the run's own "
+        "segmentation. Weights download on first use."),
+    SEGMENT_ON.id: (
+        "What the cell count's model is given. Raw image: each tile as imaged, what Cellpose's models were "
+        "trained on; only a cell centred inside a nanowell is counted. Rim-removed: each nanowell divided by "
+        "the empty-nanowell picture, which removes the rim but is a ratio image no model was trained on. "
+        "Compare the two on one well with Test detection."),
+    SEGMENT_SCOPE.id: (
+        "How much of each tile the model is given. Each nanowell: one call per nanowell, on a crop just "
+        "larger than it, scaled with its whole tile's brightness range, so the lattice between nanowells is "
+        "never segmented — much faster with Cellpose-SAM. Whole tile: one call on the whole tile, which is "
+        "how earlier runs counted. Only a cell whose centre lies inside a nanowell is counted either way. "
+        "Compare the two on one well with Test detection."),
+    RESIZE.id: (
+        "Whether Cellpose resizes each image before segmenting it. To the cell diameter: by 30 ÷ the cell "
+        "diameter in pixels, so a cell reaches the 30 pixels Cellpose's models work at — for cells smaller "
+        "than that, an enlargement that multiplies the pixels the network runs on (x2 is four times the "
+        "work). None: each image is segmented as imaged, much faster for small cells, at whatever the model "
+        "makes of cells at that size. Compare the two counts on one well before a plate-wide run."),
+    FLUOR_BACKGROUND.id: FLUOR_BACKGROUND_TIP,
+    REGISTRATION.id: REGISTRATION_TIP,
+    **{FIELD_SPECS[key].id: tip for key, _label, _attr, tip in FIELDS + CUSTOM_FIELDS + GRID_FIELDS},
+}
+
+
 def default_values() -> dict:
     """What the section's state holds on a fresh form: each pop-up on its first choice, each numeric box as the form
     prefills it (``PREFILLED``, else blank), no registration folder."""
@@ -242,6 +283,57 @@ def default_values() -> dict:
         "nanowell_segment_scope": SEGMENT_SCOPE_CHOICES[0][0], "nanowell_resize": RESIZE_CHOICES[0][0],
         "nanowell_fluor_background": FLUOR_BACKGROUND_CHOICES[0][0], "nanowell_scan": SCAN_CHOICES[0],
         REGISTRATION_FROM_KEY: ""})
+    return out
+
+
+def recorded_values(d: dict) -> dict:
+    """What the section holds once a dataset's own options are put back on it: *d* is argparse-style (a sidecar's
+    ``execution_options``, or a job's ``opts``). The page shows these and an agent's re-run is made of them."""
+    plate_format = str(d.get("nanowell_format") or "").strip()
+    # A key the dataset does not state is blank, not whatever the previous dataset left in the box: a nanowell run that stated
+    # none used the pipeline's default. A dataset that was no nanowell run states nothing about them, so a field the form
+    # prefills goes back to that.
+    out: dict = {"nanowell_format": plate_format}
+    for key in FIELD_SPECS:
+        value = d.get(key)
+        blank = "" if plate_format else PREFILLED.get(key, "")
+        out[key] = blank if value is None else f"{value:.12g}" if isinstance(value, float) else str(value)
+    out["nanowell_scan"] = str(d.get("nanowell_scan") or SCAN_CHOICES[0])
+    # Absent or None is a run that did not choose: the format's hexagonal lattice in a circle.
+    out["nanowell_geometry"] = str(d.get("nanowell_geometry") or GEOMETRY_CHOICES[0][0])
+    # A run that named no model ran cyto3, and shows it; a new form starts on the default.
+    named = d.get("nanowell_cellpose_model") if "nanowell_cellpose_model" in d else CELLPOSE_MODEL_CHOICES[0][0]
+    out["nanowell_cellpose_model"] = str(named or LEGACY_CELLPOSE_MODEL)
+    # The same for the segmenter's input: a run that named none segmented the rim-removed image.
+    named = d.get("nanowell_segment_on") if "nanowell_segment_on" in d else SEGMENT_ON_CHOICES[0][0]
+    out["nanowell_segment_on"] = str(named or LEGACY_SEGMENT_ON)
+    # And for how much of a tile it is given: a nanowell run that named none segmented whole tiles. The flag was born
+    # defaulting to "nanowells", so every run since records it and an absent key is an older run; only a dataset that was not
+    # analysed as arrays starts on the default.
+    named = d.get("nanowell_segment_scope") or LEGACY_SEGMENT_SCOPE if plate_format else SEGMENT_SCOPE_CHOICES[0][0]
+    out["nanowell_segment_scope"] = str(named or LEGACY_SEGMENT_SCOPE)
+    # And for the resize: absent or None is a run that resized to the cell diameter, every run's default.
+    out["nanowell_resize"] = str(d.get("nanowell_resize") or RESIZE_CHOICES[0][0])
+    # And for the fluorescence background: absent or None is a run that measured above each tile's own floor.
+    out["nanowell_fluor_background"] = str(d.get("nanowell_fluor_background") or FLUOR_BACKGROUND_CHOICES[0][0])
+    out[REGISTRATION_FROM_KEY] = str(d.get(REGISTRATION_FROM_KEY) or "").strip()
+    return out
+
+
+def option_values(state) -> dict:
+    """The section's run options: every key present, the format empty while the mode is off."""
+    values = state.nanowell
+    out = {"nanowell_format": values.get("nanowell_format") if state.nanowell_on else ""}
+    for key, _label, _attr, _tip in FIELDS + CUSTOM_FIELDS + GRID_FIELDS:
+        out[key] = str(values.get(key, "")).strip()
+    out["nanowell_scan"] = values.get("nanowell_scan") or SCAN_CHOICES[0]
+    out["nanowell_geometry"] = values.get("nanowell_geometry") or GEOMETRY_CHOICES[0][0]
+    out["nanowell_cellpose_model"] = values.get("nanowell_cellpose_model") or CELLPOSE_MODEL_CHOICES[0][0]
+    out["nanowell_segment_on"] = values.get("nanowell_segment_on") or SEGMENT_ON_CHOICES[0][0]
+    out["nanowell_segment_scope"] = values.get("nanowell_segment_scope") or SEGMENT_SCOPE_CHOICES[0][0]
+    out["nanowell_resize"] = values.get("nanowell_resize") or RESIZE_CHOICES[0][0]
+    out["nanowell_fluor_background"] = values.get("nanowell_fluor_background") or FLUOR_BACKGROUND_CHOICES[0][0]
+    out[REGISTRATION_FROM_KEY] = str(values.get(REGISTRATION_FROM_KEY, "")).strip()
     return out
 
 

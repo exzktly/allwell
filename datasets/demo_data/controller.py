@@ -34,10 +34,11 @@ from pathlib import Path
 
 from core.worker_bridge import run_off_thread
 from datasets.core.tool_controller import DatasetToolController
-from datasets.demo_data import card_compute, catalogue, check_compute, demo_data_compute, synthetic_compute
+from datasets.demo_data import card_compute, catalogue, check_compute, make_compute
 from datasets.demo_data.card_compute import FAILED, OFFLINE, sample_dir
+from datasets.demo_data.make_compute import CANCELLED
 from datasets.demo_data.view import SampleDataPage
-from datasets.demo_data.worker import CANCELLED, SampleWorker
+from datasets.demo_data.worker import SampleWorker
 from util import public_data
 from util.aw_safe import swallowed
 from util.safe_delete import safe_rmtree
@@ -120,26 +121,7 @@ class DemoDataController(DatasetToolController):
         return self._downloads
 
     def _preparers(self) -> dict[str, Callable | None]:
-        """Each sample's prepare step, ``(archive, dest, *, log, cancelled)``, or ``None`` when its converter is
-        missing from this build."""
-        loose = self._converters.get("loose")
-
-        def cho(archive, dest, *, log, cancelled):
-            return demo_data_compute.prepare_cho(archive, dest, loose, log=log, cancelled=cancelled)
-
-        def bbbc050(archive, dest, *, log, cancelled):
-            return demo_data_compute.prepare_bbbc050(archive, dest, loose, log=log, cancelled=cancelled)
-
-        return {"cho": cho if loose is not None else None,
-                "bbbc050": bbbc050 if loose is not None else None,
-                synthetic_compute.SAMPLE_ID: self._make_synthetic}
-
-    def _make_synthetic(self, _archive, dest, *, log, cancelled):
-        synthetic_compute.render_synthetic_plate(dest)
-        if cancelled():   # drawing takes about a second and is not interrupted; a cancel during it still keeps nothing
-            safe_rmtree(dest, inside=self._root)
-            raise demo_data_compute.PrepareCancelled("Cancelled.")
-        log(f"Drew the synthetic plate in {dest}")
+        return make_compute.preparers(self._converters.get("loose"))
 
     def _tracking(self, sample: catalogue.SampleEntry) -> tuple[str | None, bool]:
         """What stops *sample*'s settings tracking on this computer: Analyze is asked about the sample's own linking, model

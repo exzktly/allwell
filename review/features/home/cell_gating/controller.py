@@ -31,6 +31,7 @@ import copy
 import logging
 import time
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -52,7 +53,7 @@ from core.safe import swallow, swallowed
 from core.weak_slot import weak_ctx_slot
 from review.core.selection_controller import invalidate_stats_cache, invalidate_threshold_results
 from review.data.curation import apply_curation_to_cache
-from review.data.data_loading import get_rows, held_wells_note, resolve_value_series
+from review.data.data_loading import held_wells_note, resolve_value_series
 from review.data.plate_scan import per_well
 from review.domain.gating_state import (
     COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, cutoff_bank, default_thresh_frac_on,
@@ -66,21 +67,19 @@ from review.features.home.cell_gating.gating_compute import (
     _cell_gating_first_frame_rows,
     _cell_gating_valid_rows,
     VALIDITY_COLUMNS,
-    _distinct_timepoints,
-    _earliest_timepoint,
     _gate_geom_sig,
-    _optimize_thresh_frac_on_between_wells,
     _timepoint_label,
-    _valid_values_for_channel,
     apply_fluor_gating,
     format_inclusion_counts,
     gate_table_banks,
     gate_table_headers,
     format_inclusion_funnel,
     format_optimizer_result as _format_opt_result,
+    wells_the_wrong_way_round,
     inclusion_counts,
     inclusion_funnel,
 )
+from review.features.home.cell_gating import optimize_compute as opt
 from review.features.home.cell_gating.opt_curve_view import (
     _cell_gating_show_opt_curve_popup,
 )
@@ -176,6 +175,9 @@ class GatingWorker(QThread):
         #: frames may go ahead (``_gating_pass_writing``), even though the
         #: thread itself is still unwinding.
         self.ended = False
+        #: Why the pass failed, or ``""``. Kept beside the ``failed`` signal for a caller that asks once the pass is
+        #: over and may have connected too late to hear it (``allwell_agent.py``).
+        self.error = ""
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -189,6 +191,7 @@ class GatingWorker(QThread):
             self._run_inner()
         except Exception as exc:
             logger.exception("gating worker failed")
+            self.error = str(exc) or type(exc).__name__
             self.ended = True
             self.failed.emit(str(exc))
 
@@ -572,13 +575,15 @@ def _load_threshold_edits(ctx, bank: CutoffBank) -> None:
     Only the channels a bank has an edit for are seeded — the count banks exist for the channels carrying their column, a
     3-D spot cutoff only in a whole-volume dataset — so a stored cutoff for a channel without one simply has no widget to
     seed; the slice stays the source of truth either way.
+
+    Every edit is written, a channel the slice holds no value for with the value it starts at. The edits outlive a
+    dataset, and committing any one of them reads all of them back (:func:`_cell_gating_sync_gate_state`): one left as it
+    was would put the previous dataset's cutoff into this one, and then into its file.
     """
-    edits = getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}
-    if not edits:
-        return
-    for channel, value in getattr(ctx.state.cell_gating, bank.values_attr).items():
-        if channel in edits:
-            edits[channel].setText(str(value))
+    values = getattr(ctx.state.cell_gating, bank.values_attr)
+    for channel, edit in (getattr(ctx.runtime.cell_gating, bank.edits_attr, None) or {}).items():
+        value = values.get(channel)
+        edit.setText(str(bank.default(channel, seg_channel_token_of(ctx)) if value is None else value))
 
 
 def cell_gating_load_threshold_frac_on(ctx) -> None:
@@ -608,11 +613,9 @@ def cell_gating_apply_persisted_state(ctx) -> None:
     never touches widgets itself, keeping it ``ctx``-native (this is the feature
     seam it delegates the mirror to).
     """
-    fluor_edits = ctx.runtime.cell_gating.fluor_gate_edits or {}
-    for channel, value in ctx.state.cell_gating.fluor_gates.items():
-        edit = fluor_edits.get(channel)
-        if edit is not None:
-            edit.setText(str(value))
+    # Every edit, a channel with no gate included, for the reason in ``_load_threshold_edits``.
+    for channel, edit in (ctx.runtime.cell_gating.fluor_gate_edits or {}).items():
+        edit.setText(str(ctx.state.cell_gating.fluor_gates.get(channel, 0.0)))
     for bank in CUTOFF_BANKS:
         _load_threshold_edits(ctx, bank)
     for attr, flag in (
@@ -624,6 +627,10 @@ def cell_gating_apply_persisted_state(ctx) -> None:
             blocked = cb.blockSignals(True)
             try:
                 cb.setChecked(flag)
+                if not flag and cb.isChecked() and cb.group() is not None:
+                    # One of an exclusive pair is switched off only by choosing the other.
+                    for other in cb.group().buttons():
+                        other.setChecked(other is not cb)
             finally:
                 cb.blockSignals(blocked)
     _cell_gating_refresh_gate_filter(ctx)
@@ -1114,7 +1121,8 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
     stands over the GUI-thread redraw it causes, so every edit on the panel
     reads the same way, and two waiting cutoff edits collapse to one.
     """
-    if not _threshold_edits_changed(ctx, kind):
+    newly_set = kind == "frac" and _note_cutoffs_set(ctx)
+    if not (_threshold_edits_changed(ctx, kind) or newly_set):
         return
     if kind == "fluor":
         cell_gating_on_gating_change(ctx)
@@ -1128,6 +1136,25 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
         work=lambda _report: None, on_done=lambda _result: ctx.features.call(service, ctx),
         key=f"cell_gating.cutoff.{kind}",
     )
+
+
+def _note_cutoffs_set(ctx) -> bool:
+    """Record every ON cutoff box that a person typed in, or pressed Enter in, as holding their own cutoff. ``True`` when one
+    was not theirs before.
+
+    A box that was only passed through is not counted, nor one the app wrote: ``isModified`` is false until a key is
+    pressed in it, ``setText`` clears it, and Enter sets it (:func:`_build_threshold_grid`). So a person who wants the very
+    number the channel starts at confirms it with Enter, and the file then has it (``build_gating_block``).
+    """
+    edits, own = ctx.runtime.cell_gating.thresh_frac_edits or {}, ctx.state.cell_gating.own_cutoffs
+    try:
+        for edit in edits.values():
+            float(edit.text())
+    except ValueError:
+        return False            # nothing is applied while a box holds no number
+    before = set(own)
+    own |= {channel for channel, edit in edits.items() if edit.isModified()}
+    return own != before
 
 
 def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
@@ -1421,6 +1448,7 @@ def cell_gating_auto_threshold(ctx) -> None:
                 continue
             try:
                 edit.setText(f"{float(thr):.2f}")
+                ctx.state.cell_gating.own_cutoffs.add(ch)
                 written.append(f"{ch.upper()}={float(thr):.2f}")
             except Exception:
                 swallowed()  # silent except
@@ -1526,58 +1554,6 @@ def _opt_apply(ctx) -> None:
         binder.refresh()
 
 
-def _cell_gating_opt_fc_inputs(ctx, settings, *, channel_key, well_a, well_b, timepoint, ratios):
-    """Resolve the optimizer's fold-change config into optimizer kwargs + a note.
-
-    *settings* is :func:`_cell_gating_opt_fc_settings` — the optimizer-local FC
-    combos (independent of the plot tabs), read on the GUI thread. This resolves
-    the chosen control label into a pooled control population at the scan
-    timepoint, and each well's baseline-timepoint population; it reads wells and
-    no widget, so it runs on the optimizer's thread. Returns ``(kwargs, note)``
-    where *kwargs* feeds ``_optimize_thresh_frac_on_between_wells`` /
-    ``_scan_fc_fractions`` (empty ⇒ raw fraction-on) and *note* is a status
-    suffix describing the active normalisation.
-    """
-    from review.domain.fold_change import resolve_control_wells
-
-    ctrl_label = settings["ctrl_label"]
-    baseline_data = settings["baseline"]
-    kwargs: dict = {
-        "op_ctrl": settings["op_ctrl"],
-        "op_t0": settings["op_t0"],
-        "order": settings["order"],
-    }
-    notes: list = []
-
-    # vs control — pool the resolved control wells' valid values at this scan tp.
-    if ctrl_label and ctrl_label != "—":
-        ctrl_wells = resolve_control_wells(ctx, ctrl_label)
-        chunks = [
-            _valid_values_for_channel(get_rows(ctx, w), channel_key, ratios, timepoint)
-            for w in ctrl_wells if w in (ctx.state.dataset.well_paths or {})
-        ]
-        chunks = [c for c in chunks if c.size]
-        if chunks:
-            kwargs["ctrl_values"] = np.concatenate(chunks)
-            notes.append(f"vs {ctrl_label}")
-
-    # vs baseline timepoint — each well's own population at the baseline tp.
-    if baseline_data is not None:
-        def _base_vals(well):
-            df = get_rows(ctx, well)
-            tp = _earliest_timepoint(df) if baseline_data == _OPT_FC_T0_TOKEN else baseline_data
-            if tp is None:
-                return np.array([], dtype=float)
-            return _valid_values_for_channel(df, channel_key, ratios, tp)
-        kwargs["base_values_a"] = _base_vals(well_a)
-        kwargs["base_values_b"] = _base_vals(well_b)
-        notes.append("vs t0" if baseline_data == _OPT_FC_T0_TOKEN
-                     else f"vs {_timepoint_label(baseline_data)}")
-
-    note = f" (fold change {', '.join(notes)})" if notes else ""
-    return kwargs, note
-
-
 def cell_gating_optimize_thresh_frac_on(ctx) -> None:
     """Scan a threshold range and apply the best two-well ThreshFracOn cut."""
     label = ctx.runtime.cell_gating.opt_result_label
@@ -1595,15 +1571,6 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
         channel_key = str(state.read("opt.channel") or "").strip()
         well_a = str(state.read("opt.well_a") or "").strip()
         well_b = str(state.read("opt.well_b") or "").strip()
-        if not channel_key:
-            _status("Optimize ThreshFracOn: choose a channel first.")
-            return
-        if not well_a or not well_b:
-            _status("Optimize ThreshFracOn: choose two wells first.")
-            return
-        if well_a == well_b:
-            _status("Optimize ThreshFracOn: choose two different wells.")
-            return
         lo = float(state.read("opt.min"))
         hi = float(state.read("opt.max"))
         steps = int(float(state.read("opt.steps")))
@@ -1616,27 +1583,10 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
     except Exception as exc:
         _status(f"Optimize ThreshFracOn: controls are not ready ({exc}).")
         return
-    # Max points is a CEILING on the candidate grid, which the data itself sets
-    # (one cut between each pair of neighbouring cell values). A tiny ceiling
-    # subsamples that grid down to a handful of cuts and the best of those is
-    # then whichever happened to be sampled, which is a useless answer — so the
-    # floor stays, with a message that states what the field now means.
-    if steps < 10:
-        _status(
-            "Optimize ThreshFracOn: “Max points” must be at least 10 — it caps "
-            "how many of the thresholds the data offers get scanned, and a cap "
-            "that small leaves nothing to choose between."
-        )
-        return
-    if not (weight > 0):
-        _status(
-            "Optimize ThreshFracOn: “Spec. weight” must be greater than 0 — it "
-            "is what a cell counted ON in “Well B” costs relative to a cell "
-            "missed in “Well A”. Use 1 to weigh the two alike."
-        )
+    if refused := opt.refusal(channel_key, well_a, well_b, steps=steps, weight=weight):
+        _status(f"Optimize ThreshFracOn: {refused}")
         return
 
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     try:
         fc_settings = _cell_gating_opt_fc_settings(ctx)
     except Exception as exc:
@@ -1651,32 +1601,11 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
     # cancel disowns its answer and the popup says it is stopping until it
     # returns.
     def _work(report) -> tuple | None:
-        report.stage(f"Reading {well_a} and {well_b}…")
         try:
-            fc_kwargs, fc_note = _cell_gating_opt_fc_inputs(
-                ctx, fc_settings, channel_key=channel_key, well_a=well_a,
-                well_b=well_b, timepoint=timepoint, ratios=ratios,
-            )
-        except Exception as exc:
+            found = opt.scan(ctx, channel_key, well_a, well_b, lo=lo, hi=hi, steps=steps, weight=weight,
+                             timepoint=timepoint, fold_change=fc_settings, report=report)
+        except opt.InputsNotReady as exc:
             return ("refused", f"Optimize ThreshFracOn: fold-change inputs not ready ({exc}).")
-        rows_a = get_rows(ctx, well_a)
-        rows_b = get_rows(ctx, well_b)
-        if report.cancelled:
-            return None
-        report.stage(f"Scanning {channel_key} thresholds between {well_a} and {well_b}…")
-        try:
-            result = _optimize_thresh_frac_on_between_wells(
-                rows_a,
-                rows_b,
-                channel_key=channel_key,
-                min_threshold=lo,
-                max_threshold=hi,
-                steps=steps,
-                ratios=ratios,
-                timepoint=timepoint,
-                weight=weight,
-                **fc_kwargs,
-            )
         except ValueError as exc:
             # The scan's own refusals already say what is wrong with the data;
             # the range is added here because it is the part the user can change
@@ -1684,7 +1613,7 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
             # fields.
             return ("refused", f"Optimize ThreshFracOn ({channel_key}, {well_a} vs {well_b} "
                                f"across [{lo:g}, {hi:g}]): {exc}")
-        return ("found", (result, fc_kwargs, fc_note))
+        return None if found is None else ("found", found)
 
     def _done(outcome) -> None:
         if outcome is None:
@@ -1722,10 +1651,11 @@ def _apply_optimized_threshold(ctx, _status, *, channel_key, well_a, well_b,
     if edit is None:
         _status(f"Optimize ThreshFracOn: no ThreshFracOn field for {channel_key}.")
         return
-    edit.setText(f"{result.threshold:.6g}")
+    edit.setText(f"{opt.cutoff_of(result):.6g}")
+    ctx.state.cell_gating.own_cutoffs.add(channel_key)
     cell_gating_on_threshold_frac_on_change(ctx)
-    _status(f"Optimized {channel_key}{tp_note}: "
-            f"{_format_opt_result(result, well_a, well_b)}")
+    _status(" ".join(filter(None, (f"Optimized {channel_key}{tp_note}: {_format_opt_result(result, well_a, well_b)}",
+                                   wells_the_wrong_way_round(result, well_a)))))
     # Validation popup: show fraction-on(A), fraction-on(B), and |Δ| as
     # functions of the scanned threshold, with the chosen threshold marked.
     # Lets the user eyeball whether argmax landed where they'd expect, vs.
@@ -1874,6 +1804,8 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                     channel, default_thresh_frac_on(channel, seg_tok))
                 edit = QLineEdit(str(seeded), table)
                 metrics.hold_chars_width(edit, _THRESH_EDIT_CHARS)
+                # Enter confirms the number that is there. Qt says it before ``editingFinished``.
+                edit.returnPressed.connect(partial(edit.setModified, True))
                 edit.editingFinished.connect(
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "frac"))
                 edits[channel] = edit
@@ -1970,19 +1902,6 @@ def _threshold_edit_widgets(ctx) -> set:
         *(set((getattr(rt, bank.edits_attr) or {}).values()) for bank in CUTOFF_BANKS))
 
 
-def _cell_gating_optimizer_channel_specs(ctx) -> list[tuple[str, str]]:
-    specs: list[tuple[str, str]] = [
-        (ch, ch.upper()) for ch in list(ctx.state.channel.fluor_channels)
-    ]
-    for ratio in list(ctx.state.channel.ratio_metrics or []):
-        try:
-            label = ratio_label_for(ctx, ratio)
-        except Exception:
-            label = ratio.name
-        specs.append((ratio.key(), f"{label} (ratio)"))
-    return specs
-
-
 def _cell_gating_refresh_optimizer_controls(ctx, *, read: bool = True) -> None:
     """Refresh optimizer channel/well dropdowns after data or ratios change.
 
@@ -1994,7 +1913,7 @@ def _cell_gating_refresh_optimizer_controls(ctx, *, read: bool = True) -> None:
     if state is None:
         return
     # The window's own changes are set on ``state.values`` (a person's choice is ``state.write``, which re-derives).
-    channels = _cell_gating_optimizer_channel_specs(ctx)
+    channels = opt.channels(ctx)
     state.context["channel_options"] = [Option(key, label) for key, label in channels]
     keys = [key for key, _label in channels]
     prev = state.read("opt.channel")
@@ -2023,9 +1942,6 @@ def _cell_gating_on_opt_scope_changed(ctx) -> None:
     _cell_gating_autofill_opt_range(ctx)
 
 
-_OPT_FC_T0_TOKEN = "__t0__"
-
-
 def _cell_gating_refresh_opt_fc_controls(ctx) -> None:
     """Populate the optimizer's fold-change Control + Baseline combos.
 
@@ -2047,7 +1963,7 @@ def _cell_gating_refresh_opt_fc_controls(ctx) -> None:
     state.values["opt.fc_control"] = prev if prev in items else "—"
 
     tps = _opt_wells_timepoints(ctx, state)
-    state.context["baseline_options"] = [Option(None, "—"), Option(_OPT_FC_T0_TOKEN, "t0 (first timepoint)"),
+    state.context["baseline_options"] = [Option(None, "—"), Option(opt.FIRST_TIMEPOINT, "t0 (first timepoint)"),
                                          *[Option(tp, _timepoint_label(tp)) for tp in tps]]
     values = [o.value for o in state.context["baseline_options"]]
     prev = state.read("opt.fc_baseline")
@@ -2057,56 +1973,8 @@ def _cell_gating_refresh_opt_fc_controls(ctx) -> None:
 
 def _opt_wells_timepoints(ctx, state) -> list:
     """The distinct timepoints of the two wells the optimizer has chosen, in order."""
-    seen: set = set()
-    tps: list = []
-    for path in ("opt.well_a", "opt.well_b"):
-        label = str(state.read(path) or "").strip()
-        if not label or label not in (ctx.state.dataset.well_paths or {}):
-            continue
-        for tp in _well_timepoints(ctx, label):
-            if tp not in seen:
-                seen.add(tp)
-                tps.append(tp)
-    tps.sort(key=lambda t: (0, t[1]) if t[0] == "hours" else (1, str(t[1])))
-    return tps
-
-
-def _well_timepoints(ctx, label: str) -> list:
-    """*label*'s distinct timepoints, from a narrow read, remembered per well (``plate_scan``).
-
-    The identity columns every narrow read carries hold both timepoint spellings
-    ``_distinct_timepoints`` reads, so nothing else is asked for.
-    """
-    return per_well(ctx, "cell_gating_timepoints", label, (), _distinct_timepoints,
-                    columns=_VALIDITY_COLUMNS) or []
-
-
-def _well_value_extent(ctx, label: str, channel_key: str, ratios, timepoint) -> tuple | None:
-    """``(min, max)`` of *label*'s valid values for *channel_key*, or ``None`` when it has none.
-
-    The optimizer's Min/Max fit pools two wells and takes two numbers from the
-    pool, which the two wells' own extents answer exactly. Read narrowly — the
-    value's inputs, the identity columns and the verdicts' — and remembered per
-    well until its rows change; a ratio the index does not know reads the whole
-    frame, as ``value_inputs`` asks.
-    """
-    from review.data.narrow_rows import value_inputs
-    from review.domain.ratio_models import is_ratio_key
-
-    val_col = channel_key if is_ratio_key(channel_key) else f"{channel_key}_mean_intensity"
-    want = value_inputs(val_col, ratios)
-    ratio = (ratios or {}).get(channel_key) if is_ratio_key(channel_key) else None
-    params = (channel_key, timepoint,
-              tuple(sorted(ratio.to_dict().items())) if ratio is not None else None)
-
-    def _extent(df) -> tuple[float, float] | None:
-        values = _valid_values_for_channel(df, channel_key, ratios, timepoint)
-        if values.size == 0:
-            return None
-        return float(np.nanmin(values)), float(np.nanmax(values))
-
-    return per_well(ctx, "cell_gating_value_extent", label, params, _extent,
-                    columns=None if want is None else want | _VALIDITY_COLUMNS)
+    wells = [str(state.read(path) or "").strip() for path in ("opt.well_a", "opt.well_b")]
+    return opt.timepoints_of(ctx, [w for w in wells if w])
 
 
 def _cell_gating_refresh_opt_timepoints(ctx) -> None:
@@ -2138,22 +2006,14 @@ def _cell_gating_autofill_opt_range(ctx) -> None:
     valid = ctx.state.dataset.well_paths or {}
     if not channel_key or well_a not in valid or well_b not in valid:
         return
-    timepoint = state.read("opt.timepoint")
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     try:
-        extents = [e for e in (_well_value_extent(ctx, well, channel_key, ratios, timepoint)
-                               for well in (well_a, well_b)) if e is not None]
+        fitted = opt.fitted_range(ctx, channel_key, well_a, well_b, state.read("opt.timepoint"))
     except Exception:
         swallowed("cell gating: optimizer range autofill failed")
         return
-    if not extents:
+    if fitted is None:
         return
-    lo = min(e[0] for e in extents)
-    hi = max(e[1] for e in extents)
-    if not (np.isfinite(lo) and np.isfinite(hi)):
-        return
-    if hi <= lo:
-        hi = lo + 1.0
+    lo, hi = fitted
     state.values["opt.min"] = f"{lo:.6g}"
     state.values["opt.max"] = f"{hi:.6g}"
     _opt_apply(ctx)

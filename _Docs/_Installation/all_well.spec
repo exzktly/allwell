@@ -167,6 +167,9 @@ sibling_scripts = [
     # The headless report's entry point, run in the frozen app through the
     # launcher's --run-report dispatch.
     (str(_parent / "allwell_report.py"),        "."),
+    # The agent worker's entry point, run through the launcher's
+    # --run-agent-worker dispatch.
+    (str(_parent / "allwell_agent.py"),         "."),
     (str(_parent / "version.py"),               "."),
     # Remote (SLURM/SSH) execution uploads the files in
     # services.remote_runner._REQUIRED_REMOTE_FILES to the worker; that list
@@ -199,7 +202,7 @@ sibling_scripts = [
 # whole.
 for _pkg in ("review", "widgets", "ui", "services", "pipeline", "util",
              "startup", "core", "domain",
-             "analyze", "datasets"):
+             "analyze", "datasets", "agent"):
     _pkg_path = _parent / _pkg
     if not _pkg_path.is_dir():
         continue
@@ -327,6 +330,11 @@ hiddenimports = [
     # The central square's threshold calibration, reached through the
     # launcher's --run-square-calibration dispatch (a function-level import).
     "pipeline.nanowell_square_calibration",
+    # The worker an AI agent's MCP server starts, and the process of one of
+    # its jobs, reached through the launcher's --run-agent-worker and
+    # --run-agent-job dispatches (function-level imports).
+    "allwell_agent",
+    "agent.job_process",
     # Qt-free flat-field estimators shared by pipeline + viewer (imported lazily
     # inside the review-image controller, so static analysis can miss it).
     "pipeline.flatfield",
@@ -430,6 +438,12 @@ hiddenimports = [
     # like pyarrow, so it has to be named here. Absent, the pool holds numpy
     # arrays and large selections cost memory in proportion to their size.
     "duckdb",
+
+    # openpyxl — Excel plate maps (review/data/plate_map_file.py). Imported
+    # lazily, so it has to be named here. It imports its own modules plainly,
+    # which PyInstaller then follows. Absent, a workbook is refused with a
+    # sentence and only text plate maps are read.
+    "openpyxl",
 
     # PIL / Pillow — Qt6 path uses ImageQt instead of ImageTk.
     "PIL",

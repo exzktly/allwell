@@ -483,6 +483,8 @@ def execute_plan(
 
     if plan.timepoint_warning:
         emit(f"Note: {plan.timepoint_warning}")
+    if plan.scale_warning:
+        emit(f"Note: {plan.scale_warning}")
     if plan.z_warning:
         emit(f"Note: {plan.z_warning}")
     if plan.blocks_warning:

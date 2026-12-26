@@ -98,3 +98,11 @@ LOCAL_SETUP = ControlSpec(
     on_press=lambda store: store.press("set_up_local_tracking"))
 
 SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL, LOCAL_SETUP)
+
+
+def option_values(state) -> dict:
+    """The section's run options. ``track`` is the linking mode, or empty (tracking off) when the box is unticked or the
+    form is in nanowell mode."""
+    on = state.track_on and not state.nanowell_on
+    return {"track": state.track_mode if on else "", "track_model": state.track_model,
+            "track_no_drift": not state.track_drift, "track_interval_min": state.track_interval_min.strip()}

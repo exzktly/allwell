@@ -23,11 +23,13 @@ from tests.test_nanowell_review_load import run_with_a_cell  # noqa: E402,F401  
 def panel(qtbot, run_with_a_cell, tmp_path):  # noqa: F811
 
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
+    from review.features.nanowell.subset_compute import Subset
     from tests._minimal_shell import load_dataset, minimal_shell
 
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, run_with_a_cell)
+    ctx.state.feature_slice("nanowell").subset = Subset()     # the run holds one cell: the default would leave none
     p = NanowellBatchExportPanel(ctx, window)
     p._groups = [BarGroup("Drug A", solo_wells=["A01", "B07"])]   # B07 has no nanowell table
     p._out_dir_edit.setText(str(tmp_path / "export"))
@@ -398,6 +400,19 @@ def test_a_batch_run_leaves_out_nanowells_under_the_qc_layer_s_rim_focus_rule(pa
     ctx.state.qc.params = base.with_updates(exclude_soft_nanowells=False, nanowell_focus_fraction=0.6)
     p._load("earliest", ["A01"])
     assert seen[-1] == rfc.RimFocusRule(False, 0.6) and not seen[-1].active()
+
+
+def test_a_well_the_subset_empties_is_a_row_of_the_csv(panel, tmp_path):
+    """The default Subset asks for 6 starting cells and the run's one nanowell has one, so nothing of A01 is
+    summarised: the file says so in a row, instead of leaving the well out as if it had not been asked for."""
+    from review.features.nanowell.subset_compute import DEFAULT
+
+    p, ctx = panel
+    ctx.state.feature_slice("nanowell").subset = DEFAULT
+    p._run_batch()
+    rows = list(csv.DictReader((tmp_path / "export" / "nanowell_Drug_A_summary.csv").open()))
+    assert [(r["well"], r["note"], r["subset"]) for r in rows] == [
+        ("B07", "no nanowell table", ""), ("A01", "no nanowell in the subset", DEFAULT.label())]
 
 
 def test_a_batch_figure_names_the_page_s_saved_subset_on_itself(panel, tmp_path, monkeypatch):

@@ -22,8 +22,9 @@ from dataclasses import dataclass
 
 from review.core import plot_hold
 
+from ._pages import unreadable
 from .controller import (
-    absent_wells_sentence, render_service_for,
+    absent_wells_sentence, render_service_for, unrecorded_observations_sentence,
     _card_for_tab, _gating_recompute_now, _reapply_target_tab,
     _redraw_keeps_the_scope, gallery_order, restore_saved_plot,
 )
@@ -36,8 +37,9 @@ _logger = logging.getLogger("review")
 class RenderedPlot:
     """A drawn plot's PNG and SVG, or the reason it was not drawn.
 
-    ``note`` is set on a drawn plot that is not quite the one saved — it names
-    wells this dataset does not have, so the figure shows only those that are.
+    ``note`` is set on a drawn plot that may not be the one saved — it names
+    wells this dataset does not have, so the figure shows only those that are,
+    and says when the record does not state whether it showed cells or nanowells.
     """
 
     png: bytes = b""
@@ -62,6 +64,8 @@ def render_with_service(ctx, rec, service) -> RenderedPlot:
         return RenderedPlot(reason=f"drawing it failed: {exc}")
     if reason or not png:
         return RenderedPlot(reason=reason or "the figure rendered no image")
+    if bad := unreadable(png):
+        return RenderedPlot(reason=bad)
     return RenderedPlot(png=png, svg=svg or b"")
 
 
@@ -71,7 +75,7 @@ def render_saved_plot(ctx, rec) -> RenderedPlot:
     if service is not None:
         return render_with_service(ctx, rec, service)
     store = get_store(ctx)
-    card = _card_for_tab(ctx, ctx.runtime.saved_plots.cards_by_tab or {}, rec.tab)
+    card = _card_for_tab(ctx, ctx.runtime.saved_plots.cards_by_tab or {}, rec.tab, rec.params)
     if card is None or not hasattr(card, "captureVectorSvg"):
         return RenderedPlot(reason=f"the {rec.tab or 'originating'} tab draws no "
                                    f"chart that can be redrawn")
@@ -101,4 +105,7 @@ def render_saved_plot(ctx, rec) -> RenderedPlot:
     png = buf.getvalue()
     if not png:
         return RenderedPlot(reason="the figure rendered no image")
-    return RenderedPlot(png=png, svg=svg or b"", note=absent_wells_sentence(ctx, rec))
+    if bad := unreadable(png):
+        return RenderedPlot(reason=bad)
+    return RenderedPlot(png=png, svg=svg or b"", note=" ".join(filter(None, (
+        absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec)))))

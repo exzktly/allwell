@@ -90,6 +90,15 @@ ALLOWED_REACHES = {
     ("analyze/tracking_hook.py", "tracking_section_mixin", "import"):
         "the Analyze form's stand-in seam: imports the section inside a try that treats exactly its own absence as "
         "'no section'",
+    ("analyze/tracking_hook.py", "tracking_controls_module", "import"):
+        "the same seam for an agent's run, which has no form: the section's controls, imported inside a try that treats "
+        "exactly its own absence as 'no controls'",
+    ("analyze/tracking_hook.py", "tracking_controls_module", "string"):
+        "the name that try compares a ``ModuleNotFoundError`` against",
+    ("analyze/tracking_hook.py", "local_tracking_module", "import"):
+        "the same seam for whether this computer can track, inside a try of the same kind",
+    ("analyze/tracking_hook.py", "local_tracking_module", "string"):
+        "the name that try compares a ``ModuleNotFoundError`` against",
     ("analyze/tracking_hook.py", "<module>", "string"):
         "``SECTION_MODULE``, the name the hook compares a ``ModuleNotFoundError`` against",
 }
@@ -392,6 +401,19 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_agent_field_image.py": "the two tests that save mask corrections skip themselves (``importorskip`` of "
+                                       "``review.persistence.mask_edits``) when the feature is not in the build",
+    "tests/test_agent_settings_cover_the_app.py": "takes the Tracking page's settings from its own module only when "
+                                                  "``find_spec`` finds that module, and skips the test of them otherwise",
+    "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
+                                        "holds just the same when they are not there",
+    "tests/test_agent_run_every_setting.py": "``pytest.importorskip(\"analyze.tracking_controls\")`` at the top skips the whole "
+                                             "file when the feature is absent; its table holds a value for each tracking setting",
+    "tests/test_agent_run_other_settings.py": "the one test that names the tracking install skips itself (``importorskip``) "
+                                              "when ``analyze.tracking_local`` is absent",
+    "tests/test_agent_samples.py": "the tests of the tracked CHO sample's settings reach ``analyze.tracking_section`` through "
+                                   "``pytest.importorskip``, which skips them when the feature is absent; the hook's test takes "
+                                   "``analyze.tracking_local`` out of ``sys.modules``, which holds just the same without it",
     "tests/test_demo_handoff.py": "reaches ``analyze.tracking_section`` in its one tracking test through "
                                   "``pytest.importorskip``, which skips that test when the feature is absent",
     "tests/test_demo_public.py": "the tracked CHO sample's test reaches ``analyze.tracking_section`` through "
@@ -428,6 +450,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                "decides to skip itself",
     "tests/_page_datasets.py": "offers the ``tracked`` dataset only when ``_track_build.in_this_build()``; the branch that "
                                "imports the Tracking controller runs only for a ``Tracking/`` page, which such a build has none of",
+    "tests/_agent_settings_roster.py": "a table of modules, read as data; the Tracking entries are dropped when "
+                                       "``review.features.tracking`` is absent",
     "tests/_spec_pages.py": "``_drop_the_entries_of_a_feature_that_is_not_in_the_build`` removes the Tracking entries "
                             "when ``review.features.tracking`` is absent",
     "tests/test_a_timepoint_is_written_one_way.py": "a table of ``file::function`` sites, read as data",

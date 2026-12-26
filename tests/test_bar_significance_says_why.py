@@ -239,7 +239,6 @@ def _per_cell_redraw(qtbot, monkeypatch, **bar_flags):
     plot.use_fov_replicates = False
     app._app_state.channel.active_channel = "gfp"
     app._app_state.channel.active_metric = "mean_intensity"
-    app._app_state.channel.threshold = 0.0
     app._app_state.dataset.well_paths = {"A01": None}
     app._ax_bar_mean, app._ax_bar_frac, app._ax_bar_n = ax_mean, ax_frac, ax_n
     app._ctx.widgets = _HasW(app)
@@ -296,7 +295,6 @@ def test_a_per_cell_mode_says_nothing_when_the_toggle_is_off(qtbot, monkeypatch)
     app._app_state.bar = NS(violin=True, swarm=False)
     app._app_state.channel.active_channel = "gfp"
     app._app_state.channel.active_metric = "mean_intensity"
-    app._app_state.channel.threshold = 0.0
     app._app_state.dataset.well_paths = {"A01": None}
     status: list[str] = []
     app._ctx.notify = NS(set_status=lambda m, *a, **k: status.append(m))

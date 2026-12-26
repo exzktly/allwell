@@ -55,6 +55,14 @@ def exclude_fields(ctx, rows, reason: str) -> int:
     """Exclude every excludable field in *rows* with *reason*. Returns how many
     were newly excluded; rows that cannot be excluded are skipped, not refused,
     and the table says why beside each."""
+    added = put_exclusions(ctx, rows, reason)
+    if added:
+        _after_exclusions_changed(ctx)
+    return added
+
+
+def put_exclusions(ctx, rows, reason: str) -> int:
+    """:func:`exclude_fields` on the state alone: nothing is saved or drawn."""
     reason = str(reason or "").strip()
     if not reason:
         return 0
@@ -68,21 +76,25 @@ def exclude_fields(ctx, rows, reason: str) -> int:
             continue
         store[key] = {"reason": reason, "at": _now_iso()}
         added += 1
-    if added:
-        _after_exclusions_changed(ctx)
     return added
 
 
 def restore_fields(ctx, rows) -> int:
     """Undo the exclusion of every field in *rows*. Returns how many."""
+    removed = take_exclusions(ctx, rows)
+    if removed:
+        _after_exclusions_changed(ctx)
+    return removed
+
+
+def take_exclusions(ctx, rows) -> int:
+    """:func:`restore_fields` on the state alone."""
     store = ctx.state.dataset.field_exclusions
     removed = 0
     for row in rows:
         key = tc.field_key(row.well, row.fov, row.timepoint)
         if store.pop(key, None) is not None:
             removed += 1
-    if removed:
-        _after_exclusions_changed(ctx)
     return removed
 
 
@@ -92,6 +104,14 @@ def _save_decisions(ctx) -> None:
 
 
 def accept(ctx, rows, note: str = "") -> int:
+    n = put_accepted(ctx, rows, note)
+    if n:
+        _save_decisions(ctx)
+    return n
+
+
+def put_accepted(ctx, rows, note: str = "") -> int:
+    """:func:`accept` on the state alone."""
     decisions = ctx.state.dataset.triage_decisions
     n = 0
     for row in rows:
@@ -100,19 +120,22 @@ def accept(ctx, rows, note: str = "") -> int:
         decisions[row.key] = {"state": tc.STATE_ACCEPTED, "note": str(note or ""),
                               "at": _now_iso()}
         n += 1
-    if n:
-        _save_decisions(ctx)
     return n
 
 
 def reopen(ctx, rows) -> int:
     """Return accepted rows to open, and restore excluded fields."""
-    decisions = ctx.state.dataset.triage_decisions
-    n = sum(1 for row in rows if decisions.pop(row.key, None) is not None)
+    n = take_accepted(ctx, rows)
     if n:
         _save_decisions(ctx)
     return n + restore_fields(ctx, [r for r in rows
                                     if tc.row_state(ctx, r) == tc.STATE_EXCLUDED])
+
+
+def take_accepted(ctx, rows) -> int:
+    """Forget that *rows* were accepted, on the state alone."""
+    decisions = ctx.state.dataset.triage_decisions
+    return sum(1 for row in rows if decisions.pop(row.key, None) is not None)
 
 
 def rerun_wells(ctx, rows) -> list[str]:

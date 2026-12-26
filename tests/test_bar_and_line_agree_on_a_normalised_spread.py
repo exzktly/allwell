@@ -144,7 +144,6 @@ def ctx(tmp_path_factory):
     state.channel.active_channel = "gfp"
     state.channel.active_metric = "mean_intensity"
     state.channel.fluor_channels = ["gfp"]
-    state.channel.threshold = THRESHOLD
     state.cell_gating.thresh_frac_on["gfp"] = THRESHOLD
     state.plot.use_sem = False
     state.selection.selections = SETS
@@ -272,7 +271,6 @@ def test_the_tabs_agree_that_a_set_with_no_on_cells_at_t0_has_no_fraction_ratio(
     from review.domain.fold_change_state import FoldChangeState
 
     high = 40.0                                                    # above every CTRL cell at t0, not at 24 h
-    monkeypatch.setattr(ctx.state.channel, "threshold", high)
     monkeypatch.setitem(ctx.state.cell_gating.thresh_frac_on, "gfp", high)
     monkeypatch.setattr(sys.modules[__name__], "THRESHOLD", high)
     try:

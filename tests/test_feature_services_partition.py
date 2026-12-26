@@ -67,9 +67,11 @@ def _keys_in_tree(tree: ast.AST) -> set[str]:
         if not (isinstance(fn, ast.Attribute) and fn.attr in ("call", "query", "service")):
             continue
         # The receiver has to be the feature registry, or every ``.call`` in the
-        # app matches — a predicate applied outside its domain.
+        # app matches — a predicate applied outside its domain. A process with
+        # no window (``allwell_agent.py``) builds one where it asks.
         recv = fn.value
-        if not (isinstance(recv, ast.Attribute) and recv.attr in _REGISTRY_ATTRS):
+        built_here = isinstance(recv, ast.Call) and isinstance(recv.func, ast.Name) and recv.func.id == "build_feature_registry"
+        if not (built_here or isinstance(recv, ast.Attribute) and recv.attr in _REGISTRY_ATTRS):
             continue
         if not node.args:
             continue
@@ -124,6 +126,10 @@ COMPUTED_KEY_SUFFIXES: dict[str, tuple[str, str, str]] = {
         "review/features/saved_plots/controller.py", "restore_service_for",
         "Saved Plots' Restore hands a record to the feature that saved it, named from the record's tab, for the same "
         "reason as render_saved"),
+    ".card_for_view": (
+        "review/features/saved_plots/controller.py", "_card_for_tab",
+        "Saved Plots asks a tab that draws on several cards which one a record's view is drawn on, named from the record's "
+        "tab, for the same reason as render_saved"),
 }
 
 
@@ -151,8 +157,13 @@ def test_each_computed_key_is_built_where_the_roster_says():
 
 
 def test_every_declared_service_is_called():
+    from allwell_agent import METHODS_HERE
+
     declared = _declared_keys()
     called = set(_called_keys())
+    # The agent worker calls a service by the name its table gives for the method asked. Only in this direction: a row
+    # whose service this build lacks is left out of what the worker offers, by design.
+    called |= {how for how in METHODS_HERE.values() if isinstance(how, str)}
     called |= {k for k in declared if any(k.endswith(suffix) for suffix in COMPUTED_KEY_SUFFIXES)}
 
     unused = sorted(declared - called)
@@ -177,6 +188,8 @@ def _keys_in(source: str) -> set[str]:
     ('ctx.features.call("a.b", ctx)', {"a.b"}),
     ('ctx.features.query("a.b", ctx, default=0.0)', {"a.b"}),
     ('self._features.call("a.b", ctx)', {"a.b"}),
+    ('build_feature_registry().service("a.b")', {"a.b"}),
+    ('build_something_else().service("a.b")', set()),
     # The lookup that hands back the callable (a presence check, then a call through the name it returns).
     ('opener = ctx.features.service("a.b")', {"a.b"}),
     ('if self.ctx.features.service("a.b") is not None: pass', {"a.b"}),

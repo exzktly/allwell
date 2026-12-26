@@ -48,7 +48,7 @@ from review.core.plot_annotations import (
 from review.core.plot_style import mark_time_rescale
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cutoff_for_column as _on_cutoff_for_column,
+    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
 )
 from review.domain.selections_model import (
     well_display_label as _well_display_label,
@@ -246,6 +246,7 @@ class BarBatchExportPanel(BatchExportPanel):
             _val_col_selected,
             channel=self._resolved_channel_key(_ch_selected),
         )
+        cut_set = not on_cut_not_set(self._ctx, _val_col_selected, channel=self._resolved_channel_key(_ch_selected))
         use_sem = self._ctx.state.plot.use_sem
         band_lbl = spread_label(use_sem)
         fmt = self._out.fmt
@@ -393,7 +394,7 @@ class BarBatchExportPanel(BatchExportPanel):
                         n_above_total=item.n_above_total,
                         replicate_unit=_replicate_unit_for(item, per_fov=_per_fov_spread),
                         ch=_ch, metric=_metric, tp_str=item_tp_str,
-                        threshold=threshold, band_lbl=band_lbl,
+                        threshold=threshold, band_lbl=band_lbl, cut_set=cut_set,
                     ))
                     fc_match = fc_by_key_tp.get((item.key, item.tp)) if fc_active else None
                     if fc_match is not None:
@@ -527,7 +528,8 @@ class BarBatchExportPanel(BatchExportPanel):
                             left=0.13, right=0.97)
         fig.suptitle(f"{grp.name}  \u2014  {tp_title}",
                      fontsize=theme.PlotType.emph, fontweight="bold", color=theme.CPub.text, y=0.97)
-        _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
+        _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
+        _ch = _ch_key.upper()
         from review.data.metric_labels import (
             METRIC_KEY_TO_LABEL as _MLB,
             threshold_qualifier, fraction_title,
@@ -535,7 +537,9 @@ class BarBatchExportPanel(BatchExportPanel):
         )
         _metric_key = self._selected_export_metric_key("_bar_channel_cb")
         _metric_label = _MLB.get(_metric_key, "Mean Intensity")
-        _thr_q = threshold_qualifier(_metric_key)
+        from review.core.threshold_note import cut_applies
+        _thr_q = threshold_qualifier(cut_applies(
+            self._ctx, self._export_val_col_for("_bar_channel_cb"), channel=self._resolved_channel_key(_ch_key)))
         # The plain token, and the controls the *exported* figure used. Passing
         # the reference itself printed its dataclass repr into the title; its
         # sibling in ``base_panel`` was converted and this one was not.

@@ -14,14 +14,17 @@ for no user benefit.
 
 from __future__ import annotations
 
+import copy
+
 from review.domain.control_ref import ControlRef
 from review.domain.line_colors import LINE_COLOR_MODES
 from review.domain.response_colors import RESPONSE_COLOR_MODES
 
 import logging
 
-from review.persistence import _doc
+from review.persistence import _doc, member_names
 from review.core.channel_state_controller import set_active_channel
+from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
 
 _logger = logging.getLogger("review")
@@ -123,6 +126,7 @@ def snapshot(ctx) -> dict:
     """Build a JSON-serialisable view-state dict from current app state."""
     return {
         "schema_version": SCHEMA_VERSION,
+        member_names.MARK: True,
         # X14: union back the wells that were saved for datasets/plates not
         # currently loaded (stashed on restore), so a subset-load-then-save does
         # not irreversibly prune wells the current dataset simply doesn't contain.
@@ -144,9 +148,13 @@ def snapshot(ctx) -> dict:
             ),
         },
         "active_centre_tab": _current_leaf_tab(ctx),
-        "active_channel": str(ctx.state.channel.active_channel or ""),
+        "active_channel": _channel_key(ctx.state.channel),
         "active_metric": str(ctx.state.channel.active_metric or ""),
         "use_sem": bool(ctx.state.plot.use_sem),
+        # Which error bar every plot draws, and whether it draws one: chosen on one page and read by all of them
+        # (``plot_state.error_bar_settings``), so they are the view's and not the Bar page's.
+        "err_kind": str(ctx.state.plot.bar_err_kind or "sem"),
+        "show_mode": str(ctx.state.plot.bar_show_mode or "mean_spread"),
         "use_fov_replicates": bool(ctx.state.plot.use_fov_replicates),
         "show_threshold_line": bool(ctx.state.plot.show_threshold_line),
         "show_significance": bool(ctx.state.plot.show_significance),
@@ -234,7 +242,7 @@ def _snapshot_axis_prefs(ctx) -> dict:
     missing from ``_FIG_PREF_KEY_MAP``), which is why the fallback also warns.
     """
     return {
-        str(k): dict(v)
+        str(k): copy.deepcopy(v)
         for k, v in (ctx.state.export_prefs.axis_prefs or {}).items()
         if isinstance(v, dict) and not str(k).startswith("fig:")
     }
@@ -379,6 +387,62 @@ def _apply_fold_change(ctx, fc) -> None:
         plot.fc_order = o_in if o_in in ("ctrl_first", "t0_first") else "ctrl_first"
 
 
+def _restore_selected_wells(ctx, state: dict, failed: list[str]) -> None:
+    wells = state.get("selected_wells") or []
+    if not isinstance(wells, list):
+        return
+    saved = {str(w) for w in wells if isinstance(w, str)}
+    current = set(ctx.state.dataset.well_paths or {})
+    valid = saved & current
+    # X14: remember wells saved for datasets/plates not currently loaded so
+    # ``snapshot`` can re-persist them — a subset load must not prune them.
+    ctx.runtime.view_state.absent_wells = saved - current
+    # A view saved with nothing selected takes the selection off (Heat Map outlines it); one whose wells are all
+    # elsewhere, or that does not say, leaves it.
+    if valid or state.get("selected_wells") == []:
+        from review.core.selection_controller import set_selected_wells
+        try:
+            set_selected_wells(ctx, valid, commit=False)
+        except Exception:
+            failed.append("selected wells")
+            _logger.debug("view_state: set_selected_wells failed", exc_info=True)
+
+
+def _restore_what_a_member_is(ctx, state: dict) -> None:
+    """The choices every plot reads and :func:`snapshot` does not hold: *Observations*, its nanowell *Metric* and whether a
+    group's wells are pooled. Only a state that says what they are has them applied: a saved plot's record
+    (``saved_plots/collect.py``, ``features/agent/draw.py``), which must not take them from whatever the window shows.
+    A saved view says nothing about them."""
+    plot = ctx.state.plot
+    if isinstance(state.get("pool_replicates"), bool):
+        plot.bar_pool_replicates = state["pool_replicates"]
+    if state.get("nanowell_metric"):
+        plot.nanowell_metric = str(state["nanowell_metric"])
+    if state.get("observations") in ("cells", "nanowells"):
+        from review.core.observation_band import refresh_current
+
+        plot.observations = state["observations"]
+        # The page may already be the current one, so no page change shows its controls the choice.
+        refresh_current(ctx)
+
+
+def _restore_error_bars(ctx, state: dict) -> dict[str, dict]:
+    """The error bars' kind, and whether they are drawn, for every plot at once; returns the pages' blocks, which then say
+    nothing about them. A bar page's block has them too, and is all that an older state has: left there they would wait
+    for that page to be opened, so the plot restored would be drawn without them, and a choice made meanwhile undone."""
+    plot = ctx.state.plot
+    blocks = state.get("tabs")
+    tabs = {str(k): dict(v) for k, v in blocks.items() if isinstance(v, dict)} if isinstance(blocks, dict) else {}
+    said = {key: block.pop(key) for block in tabs.values() for key in ("bar_err_kind", "bar_show_mode") if key in block}
+    kind = state.get("err_kind", said.get("bar_err_kind"))
+    if kind in ("none", "sem", "sd", "ci95"):
+        plot.bar_err_kind = kind
+    mode = state.get("show_mode", said.get("bar_show_mode"))
+    if mode in ("mean", "mean_spread", "all_pts"):
+        plot.bar_show_mode = mode
+    return tabs
+
+
 def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     """Apply *state* in two phases — cross-cutting now, per-tab deferred.
 
@@ -407,25 +471,11 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     failed: list[str] = []
     if not isinstance(state, dict):
         return failed
+    state = member_names.for_view(ctx, state)
 
     # Cross-cutting state — apply eagerly.
 
-    wells = state.get("selected_wells") or []
-    if isinstance(wells, list):
-        saved = {str(w) for w in wells if isinstance(w, str)}
-        current = set(ctx.state.dataset.well_paths or {})
-        valid = saved & current
-        # X14: remember wells saved for datasets/plates not currently loaded so
-        # ``snapshot`` can re-persist them — a subset load must not prune them.
-        ctx.runtime.view_state.absent_wells = saved - current
-        if valid:
-            from review.core.selection_controller import set_selected_wells
-            try:
-                set_selected_wells(ctx, valid, commit=False)
-            except Exception:
-                failed.append("selected wells")
-                _logger.debug("view_state: set_selected_wells failed", exc_info=True)
-
+    _restore_selected_wells(ctx, state, failed)
     # Rep-set visibility (group mode) — re-apply each selection's hidden flag and
     # the solo-well set so a plot saved in replicate mode restores the groups it
     # was showing. Matched by selection id; absent (older saved plots) → skipped.
@@ -448,6 +498,8 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
             failed.append("group visibility")
             swallowed()
 
+    _restore_what_a_member_is(ctx, state)
+    tabs = _restore_error_bars(ctx, state)
     if "use_sem" in state:
         try:
             ctx.state.plot.use_sem = bool(state["use_sem"])
@@ -639,7 +691,9 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     axis_in = state.get("export_axis_prefs")
     if isinstance(axis_in, dict):
         ctx.state.export_prefs.axis_prefs = {
-            str(k): dict(v) for k, v in axis_in.items() if isinstance(v, dict)
+            # Copied whole: a figure's panels are dicts within its own, and an edit made after a restore would otherwise
+            # be written into the saved plot it was restored from.
+            str(k): copy.deepcopy(v) for k, v in axis_in.items() if isinstance(v, dict)
         }
 
     # Active channel. Direct field assignment mirrors the active_metric path
@@ -656,8 +710,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     ch = state.get("active_channel")
     if isinstance(ch, str) and ch:
         try:
-            ctx.state.channel.active_channel = ch
-            set_active_channel(ctx, ch)
+            _restore_channel(ctx, ch)
         except Exception:
             failed.append("active channel")
             _logger.debug("view_state: active_channel restore failed", exc_info=True)
@@ -696,9 +749,8 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         _logger.debug("view_state: active_val_col re-derive failed", exc_info=True)
 
     # Stash per-tab state for deferred apply on first tab visit.
-    tabs = state.get("tabs") or {}
-    if isinstance(tabs, dict) and tabs:
-        ctx.runtime.view_state.pending = {str(k): dict(v) for k, v in tabs.items() if isinstance(v, dict)}
+    if tabs:
+        ctx.runtime.view_state.pending = tabs
 
     # Active tab is restored last so its on-change hook triggers any
     # lazy build with cross-cutting state already in place. Drives the
@@ -871,6 +923,55 @@ def forget_absent_wells(ctx) -> None:
     ctx.runtime.view_state.absent_solo = set()
 
 
+def default_replicate_unit(ctx) -> None:
+    """Count wells as the replicates, which is what a dataset that saved no choice of its own opens with.
+
+    Unlike the rest of the view this is no preference to carry from one dataset to the next: it decides n, the error bars
+    and every p-value, and a plate opened after one that counted fields would quietly count fields too. A saved view that
+    states the choice restores it right after (:func:`restore`).
+    """
+    ctx.state.plot.use_fov_replicates = False
+    with swallow("showing the default replicate unit on the Statistics controls"):
+        from review.core.plot_toggles import refresh_fov_btn_state
+        refresh_fov_btn_state(ctx)
+
+
+def _channel_key(channel) -> str:
+    """The active channel as :func:`restore` can find it again. A ratio is the active one by its bare name, which is no
+    channel's; its key names it."""
+    return str(channel.active_val_col if is_ratio_key(channel.active_val_col) else channel.active_channel or "")
+
+
+def _restore_channel(ctx, saved: str) -> None:
+    channel = ctx.state.channel
+    named = _named_channel(channel, saved)
+    if not is_ratio_key(named):
+        channel.active_channel = named
+    set_active_channel(ctx, named)
+
+
+def _named_channel(channel, saved: str) -> str:
+    """*saved* as :func:`set_active_channel` takes it. A view saved with a ratio's bare name means the ratio."""
+    if is_ratio_key(saved) or saved in channel.fluor_channels:
+        return saved
+    ratio = next((r for r in channel.ratio_metrics if r.name == saved), None)
+    return saved if ratio is None else ratio.key()
+
+
+#: Pages whose settings are a section of the document of their own, written at each change: ``{page: section}``.
+_OWN_SECTIONS = {"Nanowells": "nanowell"}
+
+
+def _without_pages_of_their_own(ctx, state: dict) -> dict:
+    """*state* without its copy of a page's settings where the dataset has the page's own section. The copy is as old as the
+    last time the window was closed; put on the page at its first visit, it would undo what was saved in the section since."""
+    tabs = state.get("tabs")
+    if not isinstance(tabs, dict):
+        return state
+    stale = {page for page, section in _OWN_SECTIONS.items() if isinstance(_doc.get_section(ctx, section), dict)}
+    return {**state, "tabs": {page: block for page, block in tabs.items() if page not in stale}}
+
+
 def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
@@ -880,6 +981,7 @@ def load_from_data_dir(ctx) -> None:
     # that cannot be migrated, a section that is not a dict. Each of those
     # left the previous plate's absent wells in place to be re-saved here.
     forget_absent_wells(ctx)
+    default_replicate_unit(ctx)
     state = _doc.get_section(ctx, "view_state")
     if not isinstance(state, dict):
         return
@@ -899,7 +1001,7 @@ def load_from_data_dir(ctx) -> None:
         state = migrated
     try:
         # The dataset-arrival path, and the only one that lands on Home.
-        restore(ctx, state, prefer_home=True)
+        restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True)
     except Exception:
         _logger.exception("view_state: restore failed; continuing with defaults")
 

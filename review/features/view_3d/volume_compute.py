@@ -376,6 +376,22 @@ def flat_failed_line(reason: str) -> str:
     return f"The flat-field could not be built ({reason}): the planes are drawn uncorrected."
 
 
+def picture_lines(p, src, *, show: str, stretch: int, um: tuple, flat_failure: str = "", channel_note: str = "",
+                  elsewhere: str = "") -> list[str]:
+    """What is said of a drawn field, under the window's canvas and with an agent's still: how it was shrunk, which planes and
+    which cells are drawn, and at what scale. *p* is the :class:`~review.features.view_3d.collect.Prepared` field and *src* its
+    ``StackSource``. A line that does not apply is ``""``."""
+    out = [stride_line(p.stride, p.limit), channel_note, flat_failed_line(flat_failure) if flat_failure else ""]
+    if src is not None and getattr(src, "raw_note", False):
+        partial = getattr(getattr(src, "fields", None), "partial", False)
+        out.append(RAW_PLANES_MEASURED if partial else RAW_PLANES)
+    if p.meshes is None:
+        out.append(masks_missing_line(p.masks))
+    elif show != IMAGE:
+        out += [masks_line(p.meshes), small_line(p.meshes)]
+    return [*out, scale_line(*um, stretch), elsewhere, HONEST]
+
+
 def is_click(start, end, distance: int) -> bool:
     """Whether a press at *start* and a release at *end* (``(x, y)`` in the canvas's pixels) is a click, which selects a cell, rather
     than a drag, which turns the view: both moved less than *distance*, the platform's own drag threshold

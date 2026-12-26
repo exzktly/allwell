@@ -12,12 +12,14 @@ from collections.abc import Callable
 from datetime import datetime
 
 from review.core.lazy import lazy, lazy_names
+from review.core.observation_band import band_mode, effective_observations
 from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
 from review.persistence import view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
-from review.features.saved_plots._report import build_saved_plots_report
-from review.features.saved_plots.collect import build_summary, capture_params
+from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
+from review.features.saved_plots._describe import derived_title
+from review.features.saved_plots.collect import build_summary, _capture_gating_block, capture_params
 from review.features.saved_plots.state import (
     SavedPlot, SavedPlotsStore, get_store,
 )
@@ -124,6 +126,8 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
                            params: dict | None = None,
                            thresholds: dict | None = None,
                            panel_only: bool = False,
+                           summary: str | None = None,
+                           saved_by: str = "",
                            persist: bool = True,
                            refresh: bool = True) -> str:
     """File one already-captured figure in the gallery.
@@ -143,6 +147,9 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
     the whole of §7 is about. Callers that can describe their figure pass it in;
     callers that cannot are better off with a record that plainly has none.
 
+    *summary* is the description shown with the plot, for a caller that knows what the figure shows; without one it is
+    made from the parameters. *saved_by* marks a record no person filed (:attr:`SavedPlot.saved_by`).
+
     *persist* and *refresh* are for a caller filing many figures at once — see
     :meth:`SavedPlotsStore.add`. Both default to the single-figure behaviour.
 
@@ -154,7 +161,7 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
 
     params = dict(params or {})
     thresholds = dict(thresholds or {})
-    title = (title or "").strip() or tab or "Plot"
+    title = (title or "").strip() or derived_title(tab, params) or "Plot"
     pid = _fresh_plot_id(store)
     rec = SavedPlot(
         id=pid,
@@ -167,7 +174,8 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
         panel_only=bool(panel_only),
         params=params,
         thresholds=thresholds,
-        summary=build_summary(tab, params, thresholds),
+        summary=build_summary(tab, params, thresholds) if summary is None else summary,
+        saved_by=saved_by,
     )
     if not store.add(ctx, rec, png_bytes, svg_bytes, frames_bytes,
                      persist=persist):
@@ -252,18 +260,18 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     # report about groups when the caller adopted the record's: the figure is
     # then drawn from exactly what the record carried — except for wells this
     # dataset does not have, which no adoption can supply.
-    absent = absent_wells_sentence(ctx, rec)
+    unsaid = " ".join(filter(None, (absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec))))
     if not adopt_groups:
-        _report_group_drift(ctx, rec, also=absent)
-    elif absent:
-        ctx.notify.set_status(f"Restored “{rec.title}”. {absent}")
+        _report_group_drift(ctx, rec, also=unsaid)
+    elif unsaid:
+        ctx.notify.set_status(f"Restored “{rec.title}”. {unsaid}")
 
 
 def absent_wells(ctx, rec) -> list[str]:
     """Wells *rec* was drawn with that the open dataset does not have, sorted.
 
-    Read from the three places a record names wells — the selected wells, the
-    soloed wells and the replicate sets. A plot copied from another plate is
+    Read from the places a record names wells — the selected wells, the
+    soloed wells, the replicate sets and a Heat Map's grid. A plot copied from another plate is
     the usual source (``copied_from``), but a well deleted from this plate's
     own folder since the plot was saved is the same fact. The restore draws
     from the wells that are here and drops the rest without a word, so the
@@ -276,6 +284,9 @@ def absent_wells(ctx, rec) -> list[str]:
     for sel in params.get("selections") or []:
         if isinstance(sel, dict):
             named.update(str(w) for w in (sel.get("wells") or []) if w)
+    grid = ((params.get("tabs") or {}).get(rec.tab) or {}).get("layout")
+    for square in (grid.get("cells") or []) if isinstance(grid, dict) else []:
+        named.update(str(w) for w in (square.get("wells") or []) if w)
     loaded = set(getattr(ctx.state.dataset, "well_paths", {}) or {})
     return sorted(named - loaded)
 
@@ -288,6 +299,18 @@ def absent_wells_sentence(ctx, rec) -> str:
     return (f"It names {len(missing)} well(s) this dataset does not have "
             f"({_named(missing)}), so the figure shows only the wells that are "
             f"here.")
+
+
+def unrecorded_observations_sentence(ctx, rec) -> str:
+    """What a record saved before plots stated their observations cannot say, or ``""``.
+
+    It is drawn with the window's current choice, cells or nanowells, which need not be what it showed. Only where there
+    is a choice: a dataset with nanowells, on a plot that draws them.
+    """
+    if (rec.params or {}).get("observations") or band_mode(ctx, rec.tab) != "toggle":
+        return ""
+    return (f"It does not say whether it showed cells or nanowells, so it is drawn with what Observations is set to now "
+            f"({effective_observations(ctx, rec.tab)}). Save it again to keep the choice.")
 
 
 def _report_batch_export_origin(ctx, rec) -> None:
@@ -375,9 +398,10 @@ def _restore_thresholds(ctx, block) -> None:
     is cleared), applies the saved block, and kicks the gating worker so the
     Included population is recomputed → plots update. No-op-safe on any error / an
     empty block (older records saved with all-default gating)."""
-    from review.persistence.cell_gating import restore_gating_block
+    from review.persistence.cell_gating import restore_gating_block, set_own_gates_aside
     try:
         restore_gating_block(ctx, block)
+        set_own_gates_aside(ctx)
     except Exception:
         _logger.debug("saved_plots: threshold restore failed", exc_info=True)
 
@@ -800,8 +824,23 @@ def _records_to_export(ctx) -> SavedPlotsStore | None:
     return store
 
 
+def _report_counts(built) -> str:
+    """``3 plots, 5 pages``, and how many of the plots have no picture in it."""
+    count, missing = len(built.plots), len(built.not_drawn())
+    text = f"{count} plot{'' if count == 1 else 's'}, {built.pages} pages"
+    return text + (f"; {missing} could not be drawn, each named on its page" if missing else "")
+
+
+def write_stored_report(ctx, records, out_path, *, title: str = "") -> BuiltReport:
+    """Write *records*' stored pictures to one PDF at *out_path*: the Export menu's report, and an AI agent's."""
+    store = get_store(ctx)
+    return build_saved_plots_report(
+        records, lambda r: store.image_path(ctx, r), out_path, dataset_name=_dataset_name(ctx), title=title,
+        vector_path_for=lambda r: store.vector_path(ctx, r))
+
+
 def export_report_pdf(ctx) -> None:
-    """Export all saved plots as a multi-page PDF report (cover + one page each)."""
+    """Export all saved plots as a multi-page PDF report: a cover, then each plot on a page of its own or several."""
     store = _records_to_export(ctx)
     if store is None:
         return
@@ -814,14 +853,8 @@ def export_report_pdf(ctx) -> None:
             file_filter="PDF document (*.pdf)")
         if not dest:
             return
-        n = build_saved_plots_report(
-            gallery_order(store),
-            lambda r: store.image_path(ctx, r),
-            dest,
-            dataset_name=_dataset_name(ctx),
-            summary_for=lambda r: r.summary,
-        )
-        ctx.notify.set_status(f"Saved Plots report → {Path(dest).name} ({n} plots)")
+        built = write_stored_report(ctx, gallery_order(store), dest)
+        ctx.notify.set_status(f"Saved Plots report → {Path(dest).name} ({_report_counts(built)})")
     except Exception as exc:  # surface to the user
         _logger.debug("saved_plots: report export failed", exc_info=True)
         ctx.notify.set_status(f"Report export failed: {exc}")
@@ -920,22 +953,21 @@ class _LiveState:
     def __init__(self, ctx) -> None:
         import copy
 
-        from review.domain.gating_state import build_gating_block
-
-        self.view = view_state.snapshot(ctx)
+        plot = ctx.state.plot
+        # With the choices a view leaves out and a record states (``collect.what_a_value_is``), as the window has them.
+        self.view = {**view_state.snapshot(ctx), "pool_replicates": bool(plot.bar_pool_replicates),
+                     "observations": plot.observations, "nanowell_metric": plot.nanowell_metric}
         selection = ctx.state.selection
         self.selections = copy.deepcopy(list(selection.selections or []))
         self.current_selection_id = selection.current_selection_id
         self.solo_wells = set(selection.active_solo_wells or ())
+        from review.domain.gating_state import build_gating_block
+
         gating = ctx.state.cell_gating
-        self.gating = build_gating_block(
-            dict(gating.fluor_gates), dict(gating.thresh_frac_on),
-            scatter_gates=list(gating.scatter_gates or []),
-            use_scatter_gates=bool(gating.use_scatter_gates),
-            use_scatter_thresh=bool(gating.use_scatter_thresh),
-            fov_selection=(None if gating.fov_selection is None
-                           else sorted(gating.fov_selection)),
-        )
+        self.gating = {**_capture_gating_block(ctx), **build_gating_block(dict(gating.fluor_gates), {})}
+        # The block leaves out a layer's choice of gates while there is no gate to choose.
+        self.drawn_gates = copy.deepcopy((gating.scatter_gates, gating.gating_choices, gating.thresh_choices,
+                                          gating.own_gates_aside))
         stats = ctx.state.feature_slice("stats")
         self.stats_groups = copy.deepcopy(getattr(stats, "groups", None)) \
             if stats is not None else None
@@ -953,6 +985,9 @@ class _LiveState:
             selection.active_solo_wells = set(self.solo_wells)
         with swallow("saved_plots: restore gating after regenerating"):
             _restore_thresholds(ctx, self.gating)
+            gating = ctx.state.cell_gating
+            (gating.scatter_gates, gating.gating_choices, gating.thresh_choices,
+             gating.own_gates_aside) = copy.deepcopy(self.drawn_gates)
         with swallow("saved_plots: restore stats after regenerating"):
             stats = ctx.state.feature_slice("stats")
             if stats is not None and self.stats_groups is not None:
@@ -1038,7 +1073,7 @@ def regenerate_missing_vectors(ctx, store, records, *,
                 on_progress(done, rec.title or rec.tab or "plot")
     try:
         for rec in missing:
-            card = _card_for_tab(ctx, cards_by_tab, rec.tab)
+            card = _card_for_tab(ctx, cards_by_tab, rec.tab, rec.params)
             if card is None or not hasattr(card, "captureVectorSvg"):
                 skipped_tabs.add(rec.tab or "?")
                 _report(rec)
@@ -1068,8 +1103,12 @@ def regenerate_missing_vectors(ctx, store, records, *,
     return regenerated
 
 
-def _card_for_tab(ctx, cards_by_tab, tab: str):
-    """The live plot card for *tab*, building the tab first if it has not been.
+def _card_for_tab(ctx, cards_by_tab, tab: str, params: dict | None = None):
+    """The live plot card a record of *tab* with *params* is redrawn on, building the tab first if it has not been.
+
+    ``cards_by_tab`` holds one card a tab. A tab that draws on several, one at a time (Scatter Plot: per cell, per
+    group), offers ``<tab>.card_for_view`` (``fn(ctx, its view-state block) -> card``), which says which one the view in
+    *params* is drawn on: the other card still holds whatever it last drew, or nothing.
 
     Multivariate, Spatial and smFISH are ``lazy_only``: their bodies — and so
     their cards — exist only once the user has opened them. Without this, a
@@ -1078,6 +1117,11 @@ def _card_for_tab(ctx, cards_by_tab, tab: str):
     exists to remove. The Image Table is the case that genuinely has no chart to
     redraw, and it stays skipped.
     """
+    of_view = ctx.features.service(f"{_feature_of(tab)}.card_for_view") if tab else None
+    if of_view is not None:
+        card = of_view(ctx, ((params or {}).get("tabs") or {}).get(tab) or {})
+        if card is not None:
+            return card
     card = cards_by_tab.get(tab)
     if card is not None or not tab:
         return card
@@ -1089,6 +1133,11 @@ def _card_for_tab(ctx, cards_by_tab, tab: str):
             # ``cards_by_tab`` is filled.
             card = (ctx.runtime.saved_plots.cards_by_tab or {}).get(tab)
     return card
+
+
+def _feature_of(tab: str) -> str:
+    """The key a tab's feature begins its services with: the tab's name in lower case, spaces as underscores."""
+    return tab.strip().lower().replace(" ", "_")
 
 
 def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
@@ -1139,9 +1188,7 @@ def render_service_for(ctx, tab: str) -> Callable | None:
     reason)``, a drawing made from the record's parameters alone, with no tab, no restore and no widget. The headless report
     consults it before the card path, so it draws such a plot without a window. The PowerPoint deck does not: it places such a
     plot as it was saved, its vector or else its picture (:func:`regenerate_missing_vectors` leaves it out)."""
-    if not tab:
-        return None
-    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.render_saved")
+    return ctx.features.service(f"{_feature_of(tab)}.render_saved") if tab else None
 
 
 def restore_service_for(ctx, tab: str) -> Callable | None:
@@ -1149,9 +1196,7 @@ def restore_service_for(ctx, tab: str) -> Callable | None:
     ``fn(ctx, rec)``), ``None`` when no feature in this build offers one. :func:`restore_saved_plot` calls it in place of its own
     steps, which re-apply a tab's gating, soloed wells and view state: a plot with none of those (a saved inspector) offers
     one so that *Restore* does not clear the user's gates."""
-    if not tab:
-        return None
-    return ctx.features.service(f"{tab.strip().lower().replace(' ', '_')}.restore_saved")
+    return ctx.features.service(f"{_feature_of(tab)}.restore_saved") if tab else None
 
 
 def _regenerate_one(ctx, store, rec, card) -> bool:

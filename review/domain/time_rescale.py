@@ -46,8 +46,10 @@ import math
 from dataclasses import dataclass
 
 from domain.image_identity import normalize_tp
+from util.timepoint import hours_label
 
 __all__ = [
+    "CORRECTION_FIELDS",
     "DEFAULT_FACTOR",
     "DEFAULT_OFFSET",
     "OFF",
@@ -66,6 +68,8 @@ __all__ = [
     "observed_interval",
     "rescale_for",
     "scaled",
+    "stated",
+    "why_not_a_filename_hour",
 ]
 
 #: No multiplication. A factor of exactly one is the "off" half of the map —
@@ -78,6 +82,9 @@ DEFAULT_FACTOR = 1.0
 #: what the user returns to — and it is also the off state, which costs nothing
 #: here because adding zero and adding nothing are the same axis.
 DEFAULT_OFFSET = 0.0
+
+#: The two of ``PlotState``'s fields that are the correction, for one that keeps or clears them together.
+CORRECTION_FIELDS = frozenset({"time_scale", "time_offset"})
 
 
 def coerce_factor(value, fallback: float = DEFAULT_FACTOR) -> float:
@@ -417,6 +424,33 @@ def figure_timepoints_label(values, rescale, *, unit: str = "h") -> str:
     if not marker:
         return body
     return f"{body}{'; ' if len(texts) > 1 else ', '}{marker}"
+
+
+def stated(timepoints, rescale) -> dict | None:
+    """The correction and both hours of each of *timepoints*, for an answer that a program reads; ``None`` with none in
+    force. A figure's label can carry a marker; a number in an answer cannot, so the two hours are named beside each
+    other."""
+    rs = as_rescale(rescale)
+    if not is_active(rs):
+        return None
+    return {
+        "in_words": describe(rs), "factor": rs.factor, "offset_h": rs.offset,
+        "timepoints": [{"timepoint_h": float(t), "corrected_h": round(scaled(t, rs), 6)} for t in timepoints],
+        "note": "timepoint_h is the hour in the file names, which every request takes. corrected_h is when the image was "
+                "taken, by the correction the dataset's owner set: say that one to a person.",
+    }
+
+
+def why_not_a_filename_hour(asked, timepoints, rescale) -> str:
+    """Why *asked*, which is none of *timepoints*, is nevertheless known: it is the corrected hour of one. ``""`` when it
+    is not. A request takes filename hours, so the corrected one is never quietly read as the timepoint it belongs to:
+    on some plates the same number is both."""
+    rs = as_rescale(rescale)
+    hit = next((t for t in timepoints if math.isclose(scaled(t, rs), float(asked), abs_tol=1e-3)), None)
+    if hit is None or not is_active(rs):
+        return ""
+    return (f"{hours_label(asked)} is the corrected hour of {hours_label(hit)} ({describe(rs)}). A request takes the "
+            f"hour in the file names: ask for {normalize_tp(hit)}.")
 
 
 def axis_label(base: str, rescale) -> str:

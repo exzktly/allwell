@@ -26,6 +26,9 @@ from util.well_token import canonical_well_label
 
 ANCHORS_FILENAME = "nanowell_anchors.json"
 ANCHORS_VERSION = 1
+#: ``Anchor.made_by`` of an anchor an AI agent set (``agent.set_nanowell_anchor``). Written on those rows only, so a file of
+#: a person's clicks reads as it always did, and an app that does not know the mark takes the anchor for a click.
+MADE_BY_AGENT = "agent"
 
 #: How each origin source reads after "origin from" (``nanowell_lattice.resolve_origin``'s method names).
 ORIGIN_PHRASES = {"manual": "the anchor set by hand", "fiducial": "the central square",
@@ -48,6 +51,8 @@ class Anchor:
     timepoint: str
     x_um: float            # well frame
     y_um: float
+    #: Who set it: :data:`MADE_BY_AGENT`, or ``None`` for a person's click. A click on it makes it the person's.
+    made_by: str | None = None
 
     def position(self) -> tuple[float, float]:
         return (self.x_um, self.y_um)
@@ -73,7 +78,7 @@ def _anchor(row, index: int) -> Anchor:
         raise AnchorsFileError(f"anchor {index + 1} ({well} at {timepoint}) has no position") from None
     if not (math.isfinite(x) and math.isfinite(y)):
         raise AnchorsFileError(f"anchor {index + 1} ({well} at {timepoint}) has a position that is not a number")
-    return Anchor(well, timepoint, x, y)
+    return Anchor(well, timepoint, x, y, MADE_BY_AGENT if row.get("made_by") == MADE_BY_AGENT else None)
 
 
 def parse_anchors(payload) -> dict[tuple[str, str], Anchor]:
@@ -113,7 +118,8 @@ def read_anchors(path: str | Path) -> dict[tuple[str, str], Anchor]:
 
 
 def anchors_payload(anchors: dict[tuple[str, str], Anchor]) -> dict:
-    rows = [{"well": a.well, "timepoint": a.timepoint, "x_um": round(a.x_um, 3), "y_um": round(a.y_um, 3)}
+    rows = [{"well": a.well, "timepoint": a.timepoint, "x_um": round(a.x_um, 3), "y_um": round(a.y_um, 3),
+             **({"made_by": a.made_by} if a.made_by else {})}
             for _key, a in sorted(anchors.items())]
     return {"version": ANCHORS_VERSION, "anchors": rows}
 
@@ -127,13 +133,13 @@ def write_anchors(path: str | Path, anchors: dict[tuple[str, str], Anchor]) -> N
     write_json_atomic(path, anchors_payload(anchors))
 
 
-def set_anchor(path: str | Path, well: str, timepoint: str, position_um) -> Anchor:
-    """Set (or replace) *well*'s anchor at *timepoint* in the file at *path*, and return it."""
+def set_anchor(path: str | Path, well: str, timepoint: str, position_um, made_by: str | None = None) -> Anchor:
+    """Set (or replace) *well*'s anchor at *timepoint* in the file at *path*, and return it. *made_by* marks an agent's."""
     canonical = canonical_well_label(well)
     if canonical is None:
         raise AnchorsFileError(f"{well!r} is not a well")
     anchors = read_anchors(path)
-    anchor = Anchor(canonical, timepoint, float(position_um[0]), float(position_um[1]))
+    anchor = Anchor(canonical, timepoint, float(position_um[0]), float(position_um[1]), made_by)
     anchors[(canonical, timepoint)] = anchor
     write_anchors(path, anchors)
     return anchor

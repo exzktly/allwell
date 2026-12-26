@@ -60,7 +60,7 @@ def remote_nanowell_run(tab, tmp_path, monkeypatch):  # noqa: F811
     tab._nanowell_cb.setChecked(True)
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
-    monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
+    monkeypatch.setattr(remote_config, "get_remote", lambda name: remote_config.RemoteHost(name=name, ssh_alias=name))
     logged = []
     monkeypatch.setattr(tab, "_log_line", lambda text, tag="INFO": logged.append(text))
 

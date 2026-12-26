@@ -564,8 +564,8 @@ def _build_saved_card(ctx, store, rec, *, is_first: bool = True,
     header = QHBoxLayout()
     title = QLabel(rec.title or rec.tab, card)
     title.setObjectName("PlotCardTitle")
-    header.addWidget(title)
-    header.addStretch(1)
+    title.setWordWrap(True)             # a title says what the plot shows, which is wider than a phone
+    header.addWidget(title, 1)
     badge = QLabel(rec.tab, card)
     badge.setProperty("textRole", "help")
     header.addWidget(badge)

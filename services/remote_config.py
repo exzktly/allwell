@@ -88,6 +88,9 @@ except ImportError:  # pragma: no cover
 #: ``services.remote_runner._conda_env_selector``.
 DEFAULT_REMOTE_PYTHON = "~/miniforge3/envs/allwell/bin/python"
 
+#: The environment variable that names the ``remotes.toml`` to read in place of the app folder's own.
+CONFIG_ENV = "ALLWELL_REMOTES"
+
 #: Name of the conda env the bootstrap creates on a remote host.
 DEFAULT_CONDA_ENV = "allwell"
 
@@ -243,6 +246,12 @@ class RemoteHost:
     """Minutes a granted node may go unused before the hold job releases it;
     ``0`` never releases it for idleness (the other release rules still apply).
     Written to ``remotes.toml`` only when it differs from the default."""
+    keep_node: bool = True
+    """Whether a run started on this host asks for the node that is kept between
+    runs, where there is none, so that it stays when the run ends or fails
+    (:mod:`services.remote_keep_node`). Off, a run asks for a node of its own
+    that ends with it. Only a Slurm host has one to keep. Written to
+    ``remotes.toml`` only when it is off."""
 
     @property
     def launch_command(self) -> str:
@@ -714,7 +723,7 @@ def default_config_path() -> Path:
     folder the first time this is asked (``%APPDATA%`` first, which is the one
     those versions preferred when both existed), so the user's hosts carry over.
     """
-    override = os.environ.get("ALLWELL_REMOTES")
+    override = os.environ.get(CONFIG_ENV)
     if override:
         return Path(override).expanduser()
     return adopt_legacy_file(
@@ -838,7 +847,7 @@ def _format_block(host: RemoteHost) -> str:
         f"{field} = {getattr(host, field)}\n"
         for field in ("granted_time_limit_h", "granted_idle_release_min", "storage_expiry_days")
         if getattr(host, field) != RemoteHost.__dataclass_fields__[field].default
-    )
+    ) + ("" if host.keep_node else "keep_node = false\n")
     jhub_line = (
         f"jupyterhub_config_path = {_toml_string(host.jupyterhub_config_path)}\n"
         if host.jupyterhub_config_path else ""
@@ -1050,6 +1059,7 @@ def _parse_entry(name: str, entry: dict[str, Any]) -> RemoteHost:
         granted_idle_release_min=_clamped(
             entry.get("granted_idle_release_min"), defaults.granted_idle_release_min,
             GRANTED_IDLE_RELEASE_MIN_RANGE),
+        keep_node=bool(entry.get("keep_node", defaults.keep_node)),
         storage_expiry_days=_clamped(
             entry.get("storage_expiry_days"), defaults.storage_expiry_days, STORAGE_EXPIRY_DAYS_RANGE),
     )

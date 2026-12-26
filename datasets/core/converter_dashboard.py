@@ -122,6 +122,11 @@ class ConverterDashboard(PlateProgress):
         self._pick_row.setEnabled(on)
         self._refresh_pick_note()
 
+    def report_only(self) -> None:
+        """For a window that only shows a conversion: no wells to pick, and none of what picking needs."""
+        self.set_selection_enabled(False)
+        self._pick_row.setVisible(False)
+
     # ── saying that the plate is a picker, and what it has picked ───────────
 
     def _build_pick_row(self) -> None:

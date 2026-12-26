@@ -79,7 +79,7 @@ class HeatmapStore:
     """The Heat Map page's state as paths."""
 
     #: The paths that are a plain field of ``HeatmapState`` and what writing one sets off: all of them save the page's
-    #: display settings and redraw, except the aggregation, which is a session choice and saves nothing.
+    #: display settings and redraw, except the aggregation, which is part of the view alone (``view_state_io``).
     _FIELDS = ("aggregation", "scale_mode", "vmin", "vmax", "repset_avg", "log_scale", "show_error",
                "label_from_sample_map")
 
@@ -171,6 +171,9 @@ class HeatmapStore:
             if not _is_number(getattr(st, field)) and drawn is not None and math.isfinite(float(drawn)):
                 setattr(st, field, float(drawn))
 
+    def own_grid(self) -> None:
+        lv.drop_restored_layout(self.ctx)
+
     def transpose(self) -> None:
         hc.transpose_layout(self.ctx)
 
@@ -255,6 +258,11 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="clear", kind=k.ACTION, label="Clear", place=k.data("Layout", "bulk"), button=k.DEFAULT,
                 on_press=lambda s: s.clear_all(), registry="_heatmap_layout_clear_btn",
                 tooltip="Empty every cell of the grid; its size and labels stay"),
+    ControlSpec(id="own_grid", kind=k.ACTION, label="Back to my own grid", place=k.data("Layout"), button=k.DEFAULT,
+                on_press=lambda s: s.own_grid(), registry="_heatmap_layout_own_grid_btn",
+                visible=lambda s: s.st.restored_layout is not None,
+                tooltip="This grid came with the view you restored. Your own grid is kept as you left it: go back to it, "
+                        "and leave this one with the view."),
     ControlSpec(id="empty_cell", kind=k.ACTION, label="Empty cell", place=k.data("Layout"), button=k.DEFAULT,
                 on_press=lambda s: s.empty_selected_cell(), registry="_heatmap_layout_empty_cell_btn",
                 disabled=lambda s: None if s.has_selected_well() else NO_SELECTED_WELL,

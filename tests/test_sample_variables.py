@@ -881,3 +881,12 @@ def test_a_dataset_whose_sidecar_has_no_block_reopens_empty(tmp_path):
     """Not "keep whatever is loaded" — that is the cross-plate leak."""
     (tmp_path / "pipeline_info.json").write_text(json.dumps({"schema": "x"}))
     assert _reopen(tmp_path).variables == ()
+
+
+def test_a_value_that_is_no_number_is_shown_without_the_unit():
+    """A vehicle row in a dose series: ``DMSO µM`` is not an amount of anything."""
+    vset, vid = _numeric_dose("DMSO", "0", "10")
+    dose = vset.by_id(vid)
+    assert [dose.display_label(v.id) for v in dose.values] == ["DMSO", "0 µM", "10 µM"]
+    text = sv.Variable("d", "Dose", sv.TEXT, "µM", (sv.VariableValue("a", "DMSO", None), sv.VariableValue("b", "10", None)))
+    assert [text.display_label(v.id) for v in text.values] == ["DMSO", "10 µM"]

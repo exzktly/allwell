@@ -161,7 +161,7 @@ def _units_against(wells: dict[str, Well], control: str, only: set | None, param
     *control*. A control with no kept nanowell raises, saying why: never labelled in the table at all, or labelled
     but every nanowell of it excluded — then naming the exclusions by reason (*exclusions*, ``Prepared.exclusions``),
     since "no such condition" would blame the label for what QC, a missing value or the moving average did."""
-    conditions = sorted({w.condition for w in wells.values()})
+    conditions = params.in_order({w.condition for w in wells.values()})
     if control not in conditions:
         excluded = exclusions if exclusions is not None else pd.DataFrame(columns=["condition", "reason"])
         if not wells and len(excluded):
@@ -189,19 +189,21 @@ def _units_against(wells: dict[str, Well], control: str, only: set | None, param
         mine = exclusions
         if only is not None and exclusions is not None and len(exclusions):
             mine = exclusions[exclusions["condition"].astype(str).isin({str(c) for c in only})]
-        lost = treatments_lost(mine, control, set(treatments))
+        lost = treatments_lost(mine, control, set(treatments), params)
         raise ValueError("no treatment group has a nanowell left to test: " + "; ".join(lost) if lost else
                          "no treatment group is drawn beside the control")
     return out
 
 
-def treatments_lost(exclusions: pd.DataFrame | None, control: str, tested) -> list[str]:
+def treatments_lost(exclusions: pd.DataFrame | None, control: str, tested, params: RareParams) -> list[str]:
     """``"<group>: every one of its N nanowells was excluded (<reasons>)"`` for each condition other than *control*
     that holds excluded nanowells and is not among *tested* — a treatment group the exclusions emptied."""
     if exclusions is None or not len(exclusions):
         return []
     out = []
-    for condition, rows in exclusions.groupby(exclusions["condition"].astype(str), sort=True):
+    by_condition = dict(tuple(exclusions.groupby(exclusions["condition"].astype(str))))
+    for condition in params.in_order(by_condition):
+        rows = by_condition[condition]
         if condition == str(control) or condition in {str(t) for t in tested}:
             continue
         out.append(f"{condition}: every one of its {len(rows):,} nanowells was excluded before testing "
@@ -209,10 +211,15 @@ def treatments_lost(exclusions: pd.DataFrame | None, control: str, tested) -> li
     return out
 
 
+def design_allows(n_control: int, n_treated: int, params: RareParams) -> tuple[bool, bool]:
+    """Whether this many wells allow a group-level test at all, and the regression that decides the verdict."""
+    group = n_control >= params.min_wells_per_condition and n_treated >= params.min_wells_per_condition
+    return group, group and n_control >= params.min_controls_bb and n_treated >= params.min_treated_bb
+
+
 def _run_unit(plate, treatment, controls, treated, params: RareParams, family: str = "", control: str = "") -> Unit:
     n_c, n_t = len(controls), len(treated)
-    group = n_c >= params.min_wells_per_condition and n_t >= params.min_wells_per_condition
-    bb = group and n_c >= params.min_controls_bb and n_t >= params.min_treated_bb
+    group, bb = design_allows(n_c, n_t, params)
     unit = Unit(plate, treatment, controls, treated, group, bb, family=family, control_name=control)
     unit._primary_q = params.percentile
     if not group:
@@ -496,7 +503,7 @@ def analyse(data, params: RareParams | None = None, *, validate: bool = False,
     # Every family's control, and the groups of a family *lost* already names, are not said again.
     said = {params.control} | {name for f in params.families for name in (f[1], *f[2])
                                if not any(u.family == f[0] for u in units)} | {f[1] for f in params.families}
-    warnings += treatments_lost(prepared.exclusions, params.control, {u.treatment for u in units} | said)
+    warnings += treatments_lost(prepared.exclusions, params.control, {u.treatment for u in units} | said, params)
     warnings += [f"{u.label}: {u.resolution}" for u in units if u.resolution]
     result = RareResult(prepared, units, pd.DataFrame([_row(u) for u in units]), _sensitivity(units),
                         _per_well(units), responders(units, prepared), parameter_log(prepared, units), warnings)

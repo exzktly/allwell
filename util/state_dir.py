@@ -16,6 +16,12 @@ machine outside a dataset folder, in one fixed layout:
 ``czi-scans/``             the pipeline's CZI header cache (``pipeline.scan_cache``)
 ``row-cache/``             the fast copies of a dataset's CSVs when its own folder
                            cannot be written (:func:`local_row_cache_dir`)
+``agent/``                 the same layout again for the agent worker, which may run
+                           beside an open window (``allwell_agent.py``), and with it
+                           ``jobs/`` (``agent.jobs``) and ``plans/``
+                           (``datasets.agent_conversion``)
+``open-datasets/``         which dataset each running window has open, for the agent's
+                           worker to see (``core.open_datasets``)
 ``settings.ini``           window geometry, recent datasets and the other Qt
                            settings (``core.app_settings``)
 ``remotes.toml``           the remote hosts (``services.remote_config``)
@@ -112,6 +118,8 @@ SCAN_CACHE_OFF = frozenset({"off", "0", "false", "no"})
 #: Where the row caches of datasets whose own folder cannot be written are kept
 #: (``review.data.parquet_cache``, :func:`local_row_cache_dir`).
 ROW_CACHE_SUBDIR = "row-cache"
+#: The records of which dataset each running window has open (``core.open_datasets``).
+OPEN_DATASETS_SUBDIR = "open-datasets"
 #: The user's records, each carried over from where an earlier version kept it
 #: by :func:`adopt_legacy_file`.
 SETTINGS_NAME = "settings.ini"
@@ -134,6 +142,11 @@ def is_windows() -> bool:
 
 #: Overrides :func:`gui_state_dir` outright when set.
 STATE_DIR_ENV = "ALLWELL_STATE_DIR"
+
+#: The agent worker's own folder inside the app's.
+AGENT_SUBDIR = "agent"
+#: The app's folder, for the agent worker and the jobs it starts: it sets this before it takes a folder of its own.
+APP_FOLDER_ENV = "ALLWELL_APP_STATE_DIR"
 
 #: Set to ``"1"`` by the desktop app (``allwell.py``) at import, and inherited
 #: by every process it starts on this machine. See :func:`on_the_desktop`.
@@ -192,6 +205,13 @@ def gui_state_dir() -> Path:
         if os.access(d, os.W_OK):
             return d
     return Path(tempfile.gettempdir())
+
+
+def other_state_dir() -> Path:
+    """Where the other of the two that work on this computer keeps its records: for the app the agent worker's folder,
+    for the agent worker the app's. Only to read."""
+    app = os.environ.get(APP_FOLDER_ENV, "").strip()
+    return Path(app) if app else gui_state_dir() / AGENT_SUBDIR
 
 
 def gui_temp_dir() -> Path:

@@ -640,10 +640,11 @@ def write_done_marker(dest: Path | str, src: Path | str,
 
     What lets a later run add the wells this one did not convert: without it a
     top-up is indistinguishable from a stranger's plate pointed at the same
-    folder, which the destination check refuses outright.
+    folder, which the destination check refuses outright. The same signature
+    as the in-progress marker's, file set included, because that is what the
+    destination check compares it with.
     """
-    marker.write_done_marker(
-        dest, marker.mapping_signature(src, params, _MAPPING_FIELDS))
+    marker.write_done_marker(dest, _signature(src, params))
 
 
 def clear_run_marker(dest: Path | str) -> None:

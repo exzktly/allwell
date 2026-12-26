@@ -361,6 +361,7 @@ def _redraw_nanowell():
 
 
 _build_tracking = _lazy_build("review.features.tracking.tab_view", "build_tracking_tab")
+_state_agent = _lazy_state("review.features.agent.state", "AgentState")
 _state_cell_inspector = _lazy_state("review.features.cell_inspector.state", "CellInspectorState")
 _CELL_INSPECTOR = "review.features.cell_inspector.controller"
 _state_tracking = _lazy_state("review.features.tracking.state", "TrackingState")
@@ -1351,6 +1352,27 @@ def _features() -> list[FeatureDescriptor]:
             # *nanowell.follow_qc_params*: the QC layer's after-apply step, so a Cell Gating change reaches the page
             # while it is on screen (Split View) rather than only when it is next shown.
             services={"nanowell.open_anchor": _svc_nanowell_open_anchor,
+                      # What an AI agent asks of nanowells; a build without the page does not offer it.
+                      "agent.draw_nanowells": lambda: _import_attr("review.features.nanowell._agent_draw", "draw_nanowells"),
+                      "agent.test_nanowells": lambda: _import_attr("review.features.nanowell._agent_stats", "nanowell_test"),
+                      "agent.nanowell_image": lambda: _import_attr("review.features.nanowell._agent_crop", "nanowell_image"),
+                      "agent.nanowell_view": lambda: _import_attr("review.features.nanowell._agent_view", "nanowell_view"),
+                      "agent.nanowell_fiducials": lambda: _import_attr("review.features.nanowell._agent_fiducials", "nanowell_fiducials"),
+                      "agent.nanowell_problems": lambda: _import_attr("review.features.nanowell._agent_problems", "nanowell_problems"),
+                      "agent.nanowell_anchor_view": lambda: _import_attr("review.features.nanowell._agent_anchor_view",
+                                                                         "nanowell_anchor_view"),
+                      "agent.nanowell_montage": lambda: _import_attr("review.features.nanowell._agent_montage", "nanowell_montage"),
+                      "agent.set_nanowell_anchor": lambda: _import_attr("review.features.nanowell._agent_anchor_set",
+                                                                        "set_nanowell_anchor"),
+                      "agent.save_nanowell_settings": lambda: _import_attr("review.features.nanowell._agent_save",
+                                                                           "save_nanowell_settings"),
+                      "agent.nanowell_quality": lambda: _import_attr("review.features.nanowell._agent_check", "nanowell_quality"),
+                      "agent.nanowell_places": lambda: _import_attr("review.features.nanowell._agent_check", "nanowell_places"),
+                      "agent.nanowells_same_as_page": lambda: _import_attr("review.features.nanowell._agent_check",
+                                                                           "nanowells_same_as_page"),
+                      "agent.nanowell_batch": lambda: _import_attr("review.features.nanowell._agent_batch", "nanowell_batch"),
+                      "agent.nanowell_settings": lambda: _import_attr("review.features.nanowell._agent_settings", "nanowell_settings"),
+                      "nanowell.test_design": lambda: _import_attr("review.features.nanowell.rare_reach_compute", "design"),
                       "nanowell.follow_qc_params": _svc_nanowell_follow_qc_params,
                       "observations.nanowell": _svc_nanowell_observations,
                       "observations.nanowell_metrics": _svc_nanowell_metric_specs,
@@ -1360,6 +1382,7 @@ def _features() -> list[FeatureDescriptor]:
                       "nanowell.scope_choices": _svc_nanowell_plot_link("scope_choices"),
                       "nanowell.set_subset_by_name": _svc_nanowell_plot_link("set_subset_by_name"),
                       "nanowell.set_baseline": _svc_nanowell_plot_link("set_baseline"),
+                      "nanowell.metric_names": _svc_nanowell_plot_link("metric_names"),
                       "nanowell.subset_label": _svc_nanowell_plot_link("subset_label"),
                       "nanowell.show_nanowell": _svc_nanowell_plot_link("show_nanowell"),
                       "segmentation.nanowell_overlay": _svc_nanowell_segmentation_overlay,
@@ -1380,7 +1403,13 @@ def _features() -> list[FeatureDescriptor]:
             per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
                       "tracking.track_of": _svc_tracking("track_of"),
-                      "tracking.track_frames": _svc_tracking("track_frames")},
+                      "tracking.track_frames": _svc_tracking("track_frames"),
+                      # What an AI agent asks of the page: they go with it.
+                      "agent.draw_tracks": lambda: _import_attr("review.features.tracking._agent_draw", "draw_tracks"),
+                      "agent.list_tracks": lambda: _import_attr("review.features.tracking._agent_table", "list_tracks"),
+                      "agent.track_images": lambda: _import_attr("review.features.tracking._agent_film", "track_images"),
+                      "agent.tracking_settings": lambda: _import_attr("review.features.tracking._agent_settings", "tracking_settings"),
+                      "agent.tracks_described": lambda: _import_attr("review.features.tracking._agent_settings", "tracks_described")},
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),
@@ -1394,6 +1423,9 @@ def _features() -> list[FeatureDescriptor]:
             on_dataset_loaded=_loaded_smfish,
             single_well_selection=True,
             states=(StateSpec("smfish", _state_smfish),),
+            # What an AI agent asks of the page: it goes with it.
+            services={"agent.smfish_image": lambda: _import_attr("review.features.smfish._agent_image", "smfish_image"),
+                      "agent.save_spot_counts": lambda: _import_attr("review.features.smfish._agent_save", "save_spot_counts")},
         ),
         # ── Inspect: the raw evidence behind a number — the images and the
         # per-cell rows (a Review CSV row double-clicks to its cell in
@@ -1457,6 +1489,41 @@ def _features() -> list[FeatureDescriptor]:
                       "cell_inspector.render_saved": lambda: _import_attr(_CELL_INSPECTOR, "render_saved"),
                       "cell_inspector.restore_saved": lambda: _import_attr(_CELL_INSPECTOR, "restore_saved")},
         ),
+        # What an AI agent asks of the open dataset (``allwell_agent.py``): no rail entry and no page, only services.
+        FeatureDescriptor(name="Agent", states=(StateSpec("agent", _state_agent),), services={
+            "agent.describe": lambda: _import_attr("review.features.agent.describe", "describe"),
+            "agent.memory": lambda: _import_attr("review.features.agent._person_check", "memory"),
+            "agent.keep_caches_away": lambda: _import_attr("review.features.agent._person_check", "keep_caches_away"),
+            "agent.what_to_compare": lambda: _import_attr("review.features.agent._person_check", "what_to_compare"),
+            "agent.groups_to_compare": lambda: _import_attr("review.features.agent._same_as_page", "groups_to_compare"),
+            "agent.same_as_page": lambda: _import_attr("review.features.agent._same_as_page", "same_as_page"),
+            "agent.draw_plot": lambda: _import_attr("review.features.agent.draw", "draw_plot"),
+            "agent.draw_multivariate": lambda: _import_attr("review.features.agent.draw_multivariate", "draw_multivariate"),
+            "agent.draw_spatial": lambda: _import_attr("review.features.agent.draw_spatial", "draw_spatial"),
+            "agent.plate_briefing": lambda: _import_attr("review.features.agent.plate_briefing", "plate_briefing"),
+            "agent.explain_value": lambda: _import_attr("review.features.agent.explain_value", "explain_value"),
+            "agent.list_settings": lambda: _import_attr("review.features.agent.list_settings", "list_settings"),
+            "agent.compare_groups": lambda: _import_attr("review.features.agent.compare", "compare_groups"),
+            "agent.batch_export": lambda: _import_attr("review.features.agent.batch_export", "batch_export"),
+            "agent.export_report": lambda: _import_attr("review.features.agent.export_report", "export_report"),
+            "agent.suggest_cutoff": lambda: _import_attr("review.features.agent.suggest_cutoff", "suggest_cutoff"),
+            "agent.field_image": lambda: _import_attr("review.features.agent.field_image", "field_image"),
+            "agent.list_files": lambda: _import_attr("review.features.agent.image_files", "list_files"),
+            "agent.edit_image": lambda: _import_attr("review.features.agent.edit_image", "edit_image"),
+            "agent.save_image": lambda: _import_attr("review.features.agent.edit_image", "save_image"),
+            "agent.image_grid": lambda: _import_attr("review.features.agent.image_grid", "image_grid"),
+            "agent.image_movie": lambda: _import_attr("review.features.agent.image_movie", "image_movie"),
+            "agent.read_cells": lambda: _import_attr("review.features.agent.read_cells", "read_cells"),
+            "agent.cell_images": lambda: _import_attr("review.features.agent.cell_images", "cell_images"),
+            "agent.cell_lists": lambda: _import_attr("review.features.agent.cell_lists", "cell_lists"),
+            "agent.save_cell_list": lambda: _import_attr("review.features.agent.cell_lists", "save_cell_list"),
+            "agent.read_plate_map": lambda: _import_attr("review.features.agent.plate_map", "read_plate_map"),
+            "agent.save_groups": lambda: _import_attr("review.features.agent.save_groups", "save_groups"),
+            "agent.save_cell_rules": lambda: _import_attr("review.features.agent.save_cell_rules", "save_cell_rules"),
+            "agent.save_ratios": lambda: _import_attr("review.features.agent.save_ratios", "save_ratios"),
+            "agent.save_plot": lambda: _import_attr("review.features.agent.save_plot", "save_plot"),
+            "agent.remove_saved_plot": lambda: _import_attr("review.features.agent.save_plot", "remove_saved_plot"),
+        }),
         # ── Output: where work leaves the app ─────────────────────────────
         FeatureDescriptor(
             name="Saved Plots", group="Output", on_phone=True, icon="image",
@@ -1470,6 +1537,10 @@ def _features() -> list[FeatureDescriptor]:
                       "saved_plots.render": _svc_saved_plots_render,
                       "saved_plots.save_figure": _svc_saved_plots_save_figure,
                       "saved_plots.report_pdf": _svc_saved_plots_report_pdf,
+                      "saved_plots.stored_report": lambda: _import_attr(
+                          "review.features.saved_plots.controller", "write_stored_report"),
+                      "saved_plots.is_a_report": lambda: _import_attr(
+                          "review.features.saved_plots._report", "is_a_saved_plots_report"),
                       "saved_plots.report_cover": _svc_saved_plots_report_cover},
         ),
         FeatureDescriptor(
@@ -1493,7 +1564,9 @@ def _features() -> list[FeatureDescriptor]:
             on_dataset_loaded=_loaded_view_3d,
             services={"view_3d.open": _svc_view_3d("open_view"),
                       "view_3d.can_open": _svc_view_3d("can_open"),
-                      "view_3d.phone_note": _svc_view_3d("phone_note")},
+                      "view_3d.phone_note": _svc_view_3d("phone_note"),
+                      # What an AI agent asks of the view: it goes with it.
+                      "agent.volume_image": lambda: _import_attr("review.features.view_3d._agent_still", "volume_image")},
         ),
 
         # ── Plotting sub-leaves (no rail entry; dispatch hooks only) ───────
@@ -1514,6 +1587,8 @@ def _features() -> list[FeatureDescriptor]:
                 "heatmap.refresh_layout_panel":
                     _svc_heatmap_refresh_layout_panel,
                 "heatmap.well_dropped": _svc_heatmap_well_dropped,
+                # The grid the page draws, which a saved plot of it carries (``saved_plots.collect``).
+                "heatmap.drawn_grid": lambda: _import_attr("review.features.heatmap.view_state_io", "drawn_grid"),
                 # The timepoint the page draws, for the export that writes it (``export.service``).
                 "heatmap.shown_timepoint": lambda: _import_attr(
                     "review.features.heatmap.controller", "shown_timepoint"),
@@ -1570,7 +1645,9 @@ def _features() -> list[FeatureDescriptor]:
             # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
             services={"scatter.reset_view": lambda: _import_attr(
                 "review.features.scatter.view_state_io", "reset_scatter"),
-                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.controller", "show_cell")},
+                      "scatter.show_cell": lambda: _import_attr("review.features.scatter.controller", "show_cell"),
+                      "scatter_plot.card_for_view": lambda: _import_attr(
+                          "review.features.scatter.view_state_io", "card_for_view")},
             view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),
@@ -1634,7 +1711,12 @@ def _features() -> list[FeatureDescriptor]:
                           on_activate=_activate_playground,
                           on_selection_changed=_sel_playground,
                           on_dataset_loaded=_loaded_playground,
-                          single_well_selection=True),
+                          single_well_selection=True,
+                          services={
+                              "agent.try_segmentation": lambda: _import_attr(
+                                  "review.features.image_browser.playground._agent_try", "try_segmentation"),
+                              "agent.playground_settings": lambda: _import_attr(
+                                  "review.features.image_browser.playground._agent_try", "playground_settings")}),
 
         # ── Home sub-leaves ───────────────────────────────────────────────
         # Home enumerates its tabs from these, in this order, so a profile
@@ -1702,7 +1784,9 @@ def _features() -> list[FeatureDescriptor]:
                           }),
         FeatureDescriptor(name="Ratios", parent="Home", build=_build_ratios),
         FeatureDescriptor(name="Pipeline Info", parent="Home",
-                          build=_build_pipeline_info),
+                          build=_build_pipeline_info,
+                          services={"agent.run_record": lambda: _import_attr(
+                              "review.features.home.pipeline_info._agent_run_record", "run_record")}),
         # Every problem the plate's own records report, one row each, with the
         # action each kind of problem admits. Removable: the field exclusions
         # it writes are an inclusion layer registered below unconditionally,
@@ -1710,7 +1794,11 @@ def _features() -> list[FeatureDescriptor]:
         # Inset by its frame, as Ratios and Pipeline Info inset their own bodies: its count and its buttons started
         # at the page's edge (UX review U20).
         FeatureDescriptor(name="QC Triage", parent="Home",
-                          build=_build_triage, subtab_inset=True),
+                          build=_build_triage, subtab_inset=True,
+                          services={"agent.qc_triage": lambda: _import_attr("review.features.home.triage._agent_triage",
+                                                                            "qc_triage"),
+                                    "agent.save_triage": lambda: _import_attr("review.features.home.triage._agent_decide",
+                                                                              "save_triage")}),
     ]
 
 

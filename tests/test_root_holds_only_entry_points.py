@@ -76,12 +76,21 @@ ROOT_MODULES = {
         "subprocess dispatcher. That dispatch is how a helper which is *not* a "
         "root module still gets run inside a frozen bundle, where "
         "`sys.executable` is the .app binary rather than an interpreter",
+    "allwell_check.py":
+        "entry point — the check a person runs on their own files (`python "
+        "allwell_check.py --dataset … --czi …`), and sends the result of. "
+        "The work is agent/check/run.py",
     "allwell_report.py":
         "entry point — the headless report (`python allwell_report.py "
         "--dataset … --output …`), and in the frozen bundle the target of the "
         "launcher's `--run-report` dispatch. A root module rather than one in "
         "`review/` because it constructs the Review pane, which only the shell "
         "may do (`test_nothing_imports_reviewapp_at_runtime`)",
+    "allwell_agent.py":
+        "entry point — the headless worker an AI agent works through (`python "
+        "allwell_agent.py`), named by a person's MCP configuration. A root "
+        "module rather than one in `agent/` or `review/` because it constructs "
+        "the Review pane, which only the shell may do",
     "version.py":
         "repository metadata — the one version literal, parsed by path from "
         "outside Python by `scripts/preflight.sh` and the PyInstaller spec, so "
@@ -98,6 +107,7 @@ ROOT_MODULES = {
 #: A package is a directory holding application code. The rest are here because
 #: something outside Python reads them at a fixed path.
 ROOT_DIRS = {
+    "agent": "package — All-Well for an AI agent: the wire contract, the worker's requests, the MCP server",
     "analyze": "package — the Analyze pane",
     "core": "package — cross-cutting app infrastructure no pane owns",
     "domain": "package — Qt-free models and pure logic more than one pane needs",

@@ -81,16 +81,20 @@ from pathlib import Path
 from util.aw_safe import swallow
 from util.zip_write import fsync_path
 from util.bounded_run import run_bounded
+from util.process_identity import pid_alive as _pid_alive
+from util.process_identity import process_started as _process_started
 
 __all__ = [
     "JOURNAL_SUFFIX",
     "RUN_JOURNAL_NAME",
     "AppendJournalError",
     "AppendRun",
+    "Pending",
     "Recovery",
     "Tail",
     "journal_path",
     "locate_tail",
+    "pending_addition",
     "pending_journals",
     "pending_refusal",
     "refuse_if_pending",
@@ -279,34 +283,6 @@ def _machine_id() -> str | None:
         except OSError:
             return None
     return None
-
-
-def _process_started(pid: int) -> str | None:
-    """When process *pid* started, as an opaque token, or ``None`` when unknown.
-
-    Recorded beside the pid so that a pid the system has since given to another
-    process is recognised as a dead run rather than a live one.
-    """
-    if sys.platform.startswith("linux"):
-        try:
-            stat = Path(f"/proc/{pid}/stat").read_text()
-        except OSError:
-            return None
-        fields = stat.rsplit(")", 1)[-1].split()
-        return f"linux:{fields[19]}" if len(fields) > 19 else None
-    if os.name == "nt":  # pragma: no cover - Windows: no start time, liveness only
-        return None
-    # ``ps`` prints the start time in the caller's timezone and locale, so two
-    # windows (or one window either side of a timezone change) read different
-    # text for the same process. Fixed here, the token is the same everywhere.
-    env = {"PATH": os.environ.get("PATH", "/bin:/usr/bin"), "LC_ALL": "C", "TZ": "UTC0"}
-    try:
-        out = run_bounded(["ps", "-o", "lstart=", "-p", str(pid)], env=env,
-                             capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return f"ps-utc:{out}" if out else None
 
 
 def _identity() -> dict:
@@ -742,38 +718,52 @@ def _rollback(in_dir: Path) -> list[str]:
 
 # ── recovery ─────────────────────────────────────────────────────────────────
 @dataclass
+class Pending:
+    """What :func:`recover` would do in a folder, read without changing anything."""
+
+    #: Archives put back, by name, with how many members each had.
+    restores: dict[str, int] = field(default_factory=dict)
+    #: Archives the addition was making, which go.
+    removes: list[str] = field(default_factory=list)
+    #: Files such as the acquisition record that are put back, or removed if they were not there.
+    preserved: list[str] = field(default_factory=list)
+    #: The addition had been committed: only its notes go, and every archive stays as it is.
+    committed: bool = False
+    #: Why it would be left alone, or could not be read.
+    blocked: str = ""
+
+
+def pending_addition(in_dir: Path) -> Pending | None:
+    """What an undo would do in *in_dir*, or ``None`` when there is nothing to undo."""
+    in_dir = Path(in_dir)
+    if not pending_journals(in_dir):
+        return None
+    found, run = Pending(), in_dir / RUN_JOURNAL_NAME
+    found.committed = not run.exists()
+    try:
+        owners = [] if found.committed else [json.loads(run.read_text(encoding="utf-8"))]
+        for owner in owners:
+            found.preserved = sorted(Path(rel).name for rel in owner.get("preserved") or {})
+        for journal in sorted(in_dir.glob(f".*{JOURNAL_SUFFIX}")):
+            header, _tail = _read_journal(journal)
+            owners.append(header)
+            if header.get("kind") == _KIND_CREATED:
+                found.removes.append(_archive_for(journal).name)
+            else:
+                found.restores[_archive_for(journal).name] = int(header["members"])
+    except (AppendJournalError, OSError, ValueError, KeyError) as exc:
+        found.blocked = f"What the unfinished addition left in {in_dir} cannot be read: {exc}"
+        return found
+    found.blocked = next(filter(None, (_owner_blocks(owner, in_dir) for owner in owners)), "")
+    return found
+
+
+@dataclass
 class Recovery:
     """What :func:`recover` did. *blocked* is set, with the reason, when it left things alone."""
 
     lines: list[str] = field(default_factory=list)
     blocked: str = ""
-
-
-def _pid_alive(pid: int) -> bool:
-    """Whether process *pid* exists on this host. Unknown → ``True`` (never undo a live run)."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":  # pragma: no cover - exercised on Windows only
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return kernel32.GetLastError() == 5             # ERROR_ACCESS_DENIED: it exists
-        try:
-            code = ctypes.c_ulong()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return True
-            return code.value == 259                        # STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
 
 
 def _same_computer(header: dict) -> bool:

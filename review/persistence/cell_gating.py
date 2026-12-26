@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import logging
 
+from core.safe import swallow
+
 _logger = logging.getLogger("review")
+
+#: Said when a save keeps gates a saved plot had taken out of the window.
+OWN_GATES_KEPT = "The dataset's own gates that the saved plot did not have are kept, and used by nothing: {}."
 
 
 def save_to_pipeline_info(ctx) -> bool:
@@ -29,6 +34,18 @@ def save_to_pipeline_info(ctx) -> bool:
         return False
     if _sidecar_moved_under_review(ctx):
         return True
+    from review.domain.gating_state import save_gating_to_pipeline_info
+
+    _take_back_own_gates(ctx)
+    save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
+    _note_sidecar_block(ctx)
+    # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
+    state.cell_gating.notice_after_pass = None
+    return False
+
+
+def live_block(ctx) -> dict:
+    """The ``cell_gating`` block of the live slice, as a save writes it; empty with everything at its default."""
     from review.core.channel_state_controller import (
         stored_fluor_gates,
         seg_channel_token_of,
@@ -36,18 +53,17 @@ def save_to_pipeline_info(ctx) -> bool:
     from review.domain.gating_state import (
         build_gating_block,
         count_cutoff_values,
-        save_gating_to_pipeline_info,
     )
-    cg = state.cell_gating
+    cg = ctx.state.cell_gating
 
     def _sorted_or_none(s):
         return None if s is None else sorted(s)
 
-    block = build_gating_block(
+    return build_gating_block(
         stored_fluor_gates(ctx),
         # ``thresh_frac_on`` carries every non-default Cell Gating row (fluor
         # channels + ``ratio:<name>`` keys); ``build_gating_block`` drops any at
-        # the default, so passing the typed slice reproduces the historical block.
+        # the default that nobody set (``own_cutoffs``).
         dict(cg.thresh_frac_on),
         scatter_gates=cg.scatter_gates or None,
         use_scatter_gates=cg.use_scatter_gates,
@@ -59,20 +75,67 @@ def save_to_pipeline_info(ctx) -> bool:
         # diff each value against the right one.
         seg_channel_token=seg_channel_token_of(ctx),
         fov_selection=_sorted_or_none(cg.fov_selection),
+        own_cutoffs=cg.own_cutoffs,
         # Each count cutoff bank (the voxel count's, the 3-D spot count's) is its own keyword and its own sidecar row.
         **count_cutoff_values(cg),
     )
-    save_gating_to_pipeline_info(state.dataset.data_dir, block)
-    _note_sidecar_block(ctx)
-    # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
-    cg.notice_after_pass = None
-    return False
+
+
+def reread(ctx) -> None:
+    """Take the sidecar's block into a slice the caller has cleared, without starting a gating pass or writing anything."""
+    from review.domain.gating_state import read_gating_params
+
+    block = read_gating_params(ctx.state.dataset.data_dir) or {}
+    _note_sidecar_block(ctx, block)
+    _write_gating_block_to_slice(ctx.state.cell_gating, block)
+    runtime = getattr(ctx.runtime, "cell_gating", None)
+    if runtime is not None and runtime.fluor_gate_edits is not None:
+        _mirror_gating_to_widgets(ctx)
 
 
 SIDECAR_MOVED_NOTICE = (
     "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values and "
     "your last edit was not saved; make it again if you still want it."
 )
+
+
+def set_own_gates_aside(ctx) -> None:
+    """Hold the drawn gates of the dataset's file that the window no longer has, for the next save to keep.
+
+    Called once a saved plot has put its own gates in the window. The figure is then drawn with those alone, as it was
+    saved, while a save writes every gate of the window over the file's."""
+    cg = ctx.state.cell_gating
+    own = (cg.sidecar_seen or {}).get("scatter_gates") or []
+    cg.own_gates_aside = [dict(g) for g in own if isinstance(g, dict) and g not in cg.scatter_gates]
+
+
+def _take_back_own_gates(ctx) -> None:
+    """Put the gates :func:`set_own_gates_aside` holds back among the window's, used by nothing, and say so.
+
+    A layer that uses "every gate" uses those it had, by name, so that no cell's verdict moves. A gate whose name a gate
+    of the plot has as well gets a number after it."""
+    cg = ctx.state.cell_gating
+    aside, cg.own_gates_aside = cg.own_gates_aside, []
+    if not aside:
+        return
+    names = {str(g.get("name")) for g in cg.scatter_gates}
+    if cg.use_scatter_gates and cg.gating_choices is None:
+        cg.gating_choices = set(names)
+    if cg.use_scatter_thresh and cg.thresh_choices is None:
+        cg.thresh_choices = set(names)
+    back = []
+    for gate in aside:
+        name, n = str(gate.get("name")), 2
+        while name in names:
+            name, n = f"{gate.get('name')} ({n})", n + 1
+        names.add(name)
+        back.append({**gate, "name": name})
+    cg.scatter_gates = [*cg.scatter_gates, *back]
+    ctx.notify.set_status(OWN_GATES_KEPT.format(", ".join(g["name"] for g in back)))
+    for told in (ctx.runtime.scatter.gate_count_cb, ctx.runtime.scatter.gates_changed_cb):
+        if callable(told):
+            with swallow("cell gating: show the dataset's own gates again"):
+                told()
 
 
 def _note_sidecar_block(ctx, block: dict | None = None) -> None:
@@ -142,6 +205,10 @@ def load_from_pipeline_info(ctx) -> bool:
     block = read_gating_params(state.dataset.data_dir)
     _note_sidecar_block(ctx, block)
     if not block:
+        # A tab built for an earlier dataset still shows that one's cutoffs, and a commit reads every field back.
+        runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
+        if runtime is not None and runtime.fluor_gate_edits is not None:
+            _mirror_gating_to_widgets(ctx)
         return False
     return apply_gating_block(ctx, block)
 
@@ -206,14 +273,26 @@ def restore_gating_block(ctx, block) -> None:
     after saving (``build_gating_block`` / the block only carry non-default
     values), and the worker kick refreshes the Included flags every plot reads.
     Best-effort — a missing / empty / all-default block still resets + refreshes.
+
+    A block may say ``"starting_cutoffs": false``, which no sidecar does: the figure was drawn with a channel that has no
+    saved ON cutoff cut nowhere (an agent's earlier figures), so it is redrawn that way. A block that does not say is a figure of
+    the app's own, which starts such a channel at its default.
     """
     from review.domain.gating_state import CUTOFF_BANKS
     cg = ctx.state.cell_gating
+    starting = not (isinstance(block, dict) and block.get("starting_cutoffs") is False)
+    if not starting:
+        # Building the page writes the starting value into the slice for every channel, so it comes before the clear.
+        from review.core.channel_state_controller import ensure_cell_gating_tab_built
+        ensure_cell_gating_tab_built(ctx)
+    cg.starting_cutoffs = starting
     previous = _fov_selection_of(ctx)
     cg.fluor_gates.clear()
     for bank in CUTOFF_BANKS:
         getattr(cg, bank.values_attr).clear()
+    cg.own_cutoffs.clear()
     cg.scatter_gates = []
+    cg.own_gates_aside = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
     cg.gating_choices = None
@@ -291,7 +370,7 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
-    from review.domain.gating_state import CUTOFF_BANKS
+    from review.domain.gating_state import CUTOFF_BANKS, FRAC_BANK, SET_AT_START_KEY
     # ``cell_area_threshold`` is retired from this block — the QC layer now owns
     # cell-area gating and migrates any legacy value (see QCParams.from_pipeline_info).
     applied = False
@@ -316,6 +395,8 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
                 except (ValueError, TypeError):
                     continue
                 getattr(cg, bank.values_attr)[str(ch)] = fval
+                if bank is FRAC_BANK and ch in (block.get(SET_AT_START_KEY) or ()):
+                    cg.own_cutoffs.add(str(ch))
                 applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already

@@ -25,9 +25,11 @@ post-control values. The final value is::
 
     Y(t) = (X(t) / C(t)) / (X(0) / C(0))
 
-i.e. the ΔΔCt-style ratio-of-ratios, not ``(X(t) / X(0)) / (C(t) / C(0))``.
-The two forms are NOT equivalent in general; the docstring of
-``normalize_pts`` carries the math.
+i.e. the ΔΔCt-style ratio-of-ratios. That is the *Order* choice "Control first";
+"Baseline first" takes the member and its control each against its own baseline,
+then one against the other: ``(X(t) / X(0)) / (C(t) / C(0))``. The two agree while
+both axes divide or both subtract, and differ when the operators are mixed. Bars
+read it in ``scale_bar_value`` (``order``), lines in ``normalize_pts``.
 
 Error propagation: each fold-change denominator (control mean, t0
 baseline) is divided through with its OWN spread, and the resulting
@@ -552,6 +554,46 @@ def _normalize_field(
     return pts
 
 
+def _normalize_field_t0_first(
+    pts, *, val_idx: int, spread_idx: int | None,
+    control_stats: dict[float, tuple[float, float]],
+    baseline_tp: float | None, op_ctrl: str, op_t0: str,
+) -> list:
+    """*Baseline first* for ONE AggPoint field: the member against its own baseline, then against its control taken
+    against the control's value at that same timepoint (``_normalize_field`` is *Control first*).
+
+    The same arithmetic as the bars' (``barplot.collect._stack_axes`` with ``scale_bar_value``), so a bar and the line's
+    point at one timepoint carry one number. A control without a value at the baseline timepoint leaves the field
+    undefined: dividing by the control's raw value would put another quantity on the axis.
+    """
+    _value, _spread, base_t = _field_baseline(pts, val_idx, baseline_tp, op=op_t0, spread_idx=spread_idx)
+    own = _normalize_field(pts, val_idx=val_idx, spread_idx=spread_idx, control_stats=None, use_t0=True,
+                           baseline_tp=baseline_tp, op_ctrl=op_ctrl, op_t0=op_t0)
+    at_base = _series_at(control_stats, base_t) if base_t is not None else None
+    against = {}
+    for t, (value, spread) in control_stats.items():
+        known = at_base is not None and is_number(value) and is_number(at_base[0])
+        against[t] = _apply_axis(float(value), spread, *at_base, op_t0) if known else (float("nan"), 0.0)
+    out = _normalize_field(own, val_idx=val_idx, spread_idx=spread_idx, control_stats=against, use_t0=False,
+                           baseline_tp=None, op_ctrl=op_ctrl, op_t0=op_t0)
+    return _exact_at_baseline(out, base_t, val_idx, spread_idx)
+
+
+def _normalize_pts_t0_first(pts, fields, *, baseline_tp, op_ctrl: str, op_t0: str, miss_sink) -> list:
+    """:func:`normalize_pts` with *Baseline first*: *fields* is ``[(value slot, spread slot, control series)]``, the mean's
+    first. A field whose control has no series is taken against its baseline alone, as with *Control first*."""
+    mean_control = fields[0][2]
+    if miss_sink is not None and mean_control:
+        miss_sink.update(float(pt[0]) for pt in pts if _series_at(mean_control, float(pt[0])) is None)
+    kw = dict(baseline_tp=baseline_tp, op_ctrl=op_ctrl, op_t0=op_t0)
+    for val_idx, spread_idx, control in fields:
+        if control:
+            pts = _normalize_field_t0_first(pts, val_idx=val_idx, spread_idx=spread_idx, control_stats=control, **kw)
+        else:
+            pts = _normalize_field(pts, val_idx=val_idx, spread_idx=spread_idx, control_stats=None, use_t0=True, **kw)
+    return pts
+
+
 def pts_to_mean_by_t(pts) -> dict[float, float]:
     """Build a ``{t: mean}`` dict from an AggPoint list, skipping NaN means."""
     out: dict[float, float] = {}
@@ -594,6 +636,7 @@ def normalize_pts(
     op: str = "ratio",
     op_ctrl: str | None = None,
     op_t0: str | None = None,
+    order: str = "ctrl_first",
     miss_sink: set[float] | None = None,
 ) -> list:
     """Apply optional vs-control and/or vs-t0 normalization to AggPoint list.
@@ -638,7 +681,9 @@ def normalize_pts(
 
     Stacking: with both axes active the result is
     ``(X(t) / C(t)) / (X(0) / C(0))`` (ΔΔCt-style), because the t0
-    step uses the post-control values.
+    step uses the post-control values. *order* ``"t0_first"`` applies the
+    baseline first, to the member and to its control alike
+    (:func:`_normalize_field_t0_first`).
     """
     if not pts:
         return []
@@ -655,6 +700,15 @@ def normalize_pts(
         effective_stats = control_stats
     elif control_means:
         effective_stats = {t: (m, 0.0) for t, m in control_means.items()}
+
+    # The N-events field the panel plots: [7]/[8] the per-FOV mean, or [4]/[9] the per-well count and its spread.
+    n_slots = (7, 8) if n_per_fov else (4, 9)
+    if order == "t0_first" and use_t0 and (effective_stats or control_frac_stats or control_n_stats):
+        fields = [(1, 2, effective_stats)]
+        if normalize_frac_n:
+            fields += [(3, 6, control_frac_stats), (*n_slots, control_n_stats)]
+        return _normalize_pts_t0_first(list(pts), fields, baseline_tp=baseline_tp, op_ctrl=effective_op_ctrl,
+                                       op_t0=effective_op_t0, miss_sink=miss_sink)
 
     # Step 1: control normalization.
     if effective_stats:
@@ -751,10 +805,7 @@ def normalize_pts(
         # carried a raw-units error band around a scaled point. It was
         # invisible only because the Line tab was passing a literal 0.0 for
         # that spread at the draw site.
-        if n_per_fov:
-            n_val_idx, n_spread_idx = 7, 8
-        else:
-            n_val_idx, n_spread_idx = 4, 9
+        n_val_idx, n_spread_idx = n_slots
         stage2 = _normalize_field(
             stage2, val_idx=n_val_idx, spread_idx=n_spread_idx,
             control_stats=control_n_stats, use_t0=use_t0,

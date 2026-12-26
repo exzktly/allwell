@@ -10,6 +10,7 @@ import logging
 import math
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
@@ -224,6 +225,9 @@ def active_wells(ctx) -> list[str]:
     every loaded well as a fallback: an empty selection is a stated empty state, not an arbitrary well."""
     from review.data.data_loading import plot_group_well_lists
 
+    st = _state(ctx)
+    if st is not None and st.given_groups is not None:
+        return sorted({w for wells in st.given_groups.values() for w in wells})
     return sorted({w for _name, wells, _rset in plot_group_well_lists(ctx, fallback_to_all=False) for w in wells})
 
 
@@ -252,6 +256,9 @@ def page_groups(ctx) -> dict:
     excluded = set(st.excluded_wells) if st is not None else set()
     loaded = set(st.data.wells) if st is not None and st.data is not None else None
     have = [w for w in active_wells(ctx) if (loaded is None or w in loaded) and w not in excluded]
+    if st is not None and st.given_groups is not None:
+        kept = {name: [w for w in wells if w in set(have)] for name, wells in st.given_groups.items()}
+        return {name: wells for name, wells in kept.items() if wells}
     return replicate_groups(ctx, have) if have else {}
 
 
@@ -269,7 +276,7 @@ def hidden_groups(ctx) -> dict:
     from review.domain.plot_members import plot_replicate_sets, plot_replicate_sets_loaded
 
     st = _state(ctx)
-    if st is None or st.data is None:
+    if st is None or st.data is None or st.given_groups is not None:
         return {}
     usable = set(st.data.available) - set(st.excluded_wells)
     shown = {tuple(r.wells) for r in plot_replicate_sets(ctx) or []}
@@ -562,7 +569,7 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
     from core.worker_bridge import run_off_thread
 
     st = _state(ctx)
-    if st is None:
+    if st is None or st.given_groups is not None:        # an asked-for page reads its own tables (``_agent_page``)
         return
     sync_focus_rule(ctx, st)
     data_dir = ctx.state.dataset.data_dir
@@ -1293,7 +1300,7 @@ def statistics_result(model, groups: dict, *, unit: str, test: str, control: str
     samples = sc.samples_from_model(model, groups, unit)
     notes = [n for n in [*model.alerts, *model.notes] if n.startswith(_STATS_NOTES)]
     key = (unit, test, control, model.column, model.label, model.timepoint,
-           sc.timepoint_phrase(model.timepoint, model.timepoint_h), tuple(notes),
+           timepoint_phrase(model.timepoint, model.timepoint_h), tuple(notes),
            tuple((s.name, s.label, s.wells, s.values.tobytes(), s.n_roster, tuple(sorted(s.excluded.items())),
                   s.without_value) for s in samples))
     if cache is not None and cache.get("key") == key:
@@ -1558,8 +1565,6 @@ def _load_tiles(ctx, names, *, level) -> None:
     """Read *names* into the tile store on a worker — their coarse levels, and *level* when it is finer — and
     draw again when they arrive. A store moved away from since (another well, timepoint or dataset) is cancelled
     at its next tile, and its result delivers to nothing."""
-    from core.worker_bridge import run_off_thread
-
     st = _state(ctx)
     store = st.tile_store
     if store is None:
@@ -1591,8 +1596,7 @@ def _load_tiles(ctx, names, *, level) -> None:
         if level is None and st.tile_store is store and done_count < of and done_count % max(of // 10, 1) == 0:
             redraw(ctx)
 
-    st.tile_bridges = st.tile_bridges[-8:] + [run_off_thread(job, on_done=done, on_failed=failed,
-                                                             on_progress=progress)]
+    st.tile_bridges = st.tile_bridges[-8:] + [_reader(st)(job, on_done=done, on_failed=failed, on_progress=progress)]
 
 
 # ── the Array view's layers ──────────────────────────────────────────────────
@@ -2113,12 +2117,12 @@ def _anchor_change(ctx, change, failure: str) -> tuple[str, str] | None:
     return changed
 
 
-def set_anchor_at(ctx, x_um: float, y_um: float) -> None:
+def set_anchor_at(ctx, x_um: float, y_um: float, made_by: str | None = None) -> None:
     """Anchor the shown well at the shown timepoint at the well-frame point clicked (``in/nanowell_anchors.json``):
-    the run snaps it to the nearest nanowell, so it need only land on the central square."""
+    the run snaps it to the nearest nanowell, so it need only land on the central square. *made_by* marks an agent's."""
     from util.nanowell_anchors import set_anchor
 
-    changed = _anchor_change(ctx, lambda path, well, tp: set_anchor(path, well, tp, (float(x_um), float(y_um))),
+    changed = _anchor_change(ctx, lambda path, well, tp: set_anchor(path, well, tp, (float(x_um), float(y_um)), made_by),
                              "The anchor could not be saved")
     if changed is not None:
         aq.anchor_set(ctx, *changed)                 # the Resolve walk, when walking, moves on to the next
@@ -2153,24 +2157,32 @@ def rerun_anchored(ctx) -> bool:
 
 # ── the Extremes view ───────────────────────────────────────────────────────
 def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, well: str, note: str) -> None:
-    """The page well's *N* largest and *N* smallest fold changes at the page's timepoint, each a row of crops over
-    every timepoint (``extremes_compute``, ``renderer.render_extremes``). The crops of the nanowells not yet cut
-    are read on a worker, all in one pass, into ``st.crops`` — the store the site detail reads, so a row clicked
-    opens its detail with nothing more to cut."""
+    """The Extremes view on the page (:func:`compose_extremes`)."""
     from review.core.plot_style import apply_export_style_to_current
 
     st.hits, st.drawn = None, None                       # no dots to hit and nothing to zoom: rows are clicked
+    compose_extremes(ctx, st, fig, st.metrics, page_subset(ctx, st), page_subset_label(st), metric=metric, channel=channel,
+                     well=well, note=note)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    redraw_detail(ctx)
+
+
+def compose_extremes(ctx, st, fig, metrics, subset: ss.Subset, subset_label: str, *, metric: str, channel: str | None,
+                     well: str, note: str) -> ec.ExtremesModel | None:
+    """*well*'s *N* largest and *N* smallest fold changes at the page's timepoint, each a row of crops over
+    every timepoint (``extremes_compute``, ``renderer.render_extremes``), drawn into *fig* from *metrics*; the model, or
+    ``None`` when *subset* keeps no nanowell. The crops of the nanowells not yet cut
+    are read on a worker, all in one pass, into ``st.crops`` — the store the site detail reads, so a row clicked
+    opens its detail with nothing more to cut."""
     timepoint = shown_timepoint(ctx)[1]
     column = metric_column(metric, channel)
-    metrics, filtered = ss.apply(st.metrics, page_subset(ctx, st), st.baseline, [well], st.data)
+    metrics, filtered = ss.apply(metrics, subset, st.baseline, [well], st.data)
     sizes = getattr(st.gate, "sizes", None)
     if filtered is not None and filtered.kept == 0:
         render_message(fig, _named(ss.empty_text(filtered), sizes), gid="nw-start-empty")
-        stamp_subset(fig, _named(page_subset_label(st), sizes))
-        apply_export_style_to_current(ctx, fig, canvas)
-        canvas.draw_idle()
-        redraw_detail(ctx)
-        return
+        stamp_subset(fig, _named(subset_label, sizes))
+        return None
     if filtered is not None:
         note = " ".join(filter(None, [_named(ss.note(filtered), sizes), note]))
     model = ec.extremes(metrics, well, timepoint, column, st.extremes_n, st.data.channels)
@@ -2178,13 +2190,13 @@ def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, we
     missing = tuple(sorted(site for site in model.sites() if site not in st.crops))
     image_channel = page_image_channel(st)
     if missing:
-        data, metrics, view = st.data, st.metrics, st.z_view
+        data, every, view = st.data, st.metrics, st.z_view
 
         def deliver(found) -> None:
             st.crops.update(found)
 
         _fetch(ctx, "extreme_crops", missing,
-               lambda: crops_for_sites(data, metrics, missing, channel=image_channel, view=view),
+               lambda: crops_for_sites(data, every, missing, channel=image_channel, view=view),
                failed=lambda message: {site: {"": Crop(None, "", f"The crops could not be cut: {message}")}
                                        for site in missing},
                deliver=deliver)
@@ -2196,10 +2208,8 @@ def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, we
                                       display_range=display_range(ctx),
                                       timepoints=extremes_columns(model.timepoints, model.timepoint, st.extremes_tps),
                                       metrics=crop_metrics(st, model.sites(), channel), tp_names=timepoint_names(st))
-    stamp_subset(fig, _named(page_subset_label(st), sizes))
-    apply_export_style_to_current(ctx, fig, canvas)
-    canvas.draw_idle()
-    redraw_detail(ctx)
+    stamp_subset(fig, _named(subset_label, sizes))
+    return model
 
 
 def extremes_columns(timepoints, ranked: str, chosen) -> list:
@@ -2525,6 +2535,25 @@ def _drop_crops(st, *, popout: bool = False) -> None:
     st.fetching = {tag for tag in st.fetching if tag[0] not in kinds}
 
 
+def _reader(st):
+    """How the page's pictures are read: on a worker, or at once for an asked-for page (``_agent_page``), which is drawn
+    once and has nobody to draw it again when a read arrives."""
+    if st.given_groups is not None:
+        return _read_at_once
+    from core.worker_bridge import run_off_thread
+
+    return run_off_thread
+
+
+def _read_at_once(job, *, on_done, on_failed, on_progress=None) -> None:
+    try:
+        value = job() if on_progress is None else job(SimpleNamespace(progress=on_progress))
+    except Exception as exc:  # what ``run_off_thread`` hands to *on_failed* in the same words
+        on_failed(str(exc))
+    else:
+        on_done(value)
+
+
 def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
     """Read ``st.<kind>[key]`` on a worker, once, and redraw when it arrives.
 
@@ -2533,8 +2562,6 @@ def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
     touching the new dataset's bookkeeping. With *deliver*, the value is handed to it instead of stored under
     *key* (a read of many nanowells' crops at once puts each into ``st.crops``).
     """
-    from core.worker_bridge import run_off_thread
-
     st = _state(ctx)
     # Crops are of one channel and one plane: the tag carries both, and crops cut for a channel or plane since left are
     # dropped, never stored under the one chosen now (:func:`set_image_channel` and :func:`set_z_view` empty the store).
@@ -2554,7 +2581,7 @@ def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
         st.fetching.discard(tag)
         if _crop_identity(st, kind) != identity:
             return
-        if not _page_alive(ctx):
+        if st.given_groups is None and not _page_alive(ctx):
             # The page was deleted while the read ran (the window closed): there is nothing to redraw, and
             # redrawing would reach into deleted Qt widgets.
             return
@@ -2574,7 +2601,7 @@ def _fetch(ctx, kind: str, key, job, *, failed, deliver=None) -> None:
         log.warning("Nanowells: %s for %s could not be read: %s", kind, key, message)
         finish(failed(message))
 
-    bridge = run_off_thread(job, on_done=finish, on_failed=on_failed)
+    bridge = _reader(st)(job, on_done=finish, on_failed=on_failed)
     holder.append(bridge)
     st.fetch_bridges.append(bridge)
 

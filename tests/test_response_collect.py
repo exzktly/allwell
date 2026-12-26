@@ -1166,6 +1166,8 @@ def test_a_per_fov_spread_that_is_undefined_blames_the_fov_not_a_control(
 class _ZeroControl:
     """A denominator whose control resolves fine and reads 0 at every t."""
 
+    hidden_members = ()
+
     def series_for(self, _member):
         return "ctl", "ok", {24.0: (0.0, 0.0)}, {24.0: (0.0, 0.0)}, {}
 
@@ -1207,6 +1209,8 @@ def test_a_control_that_never_resolved_is_still_a_gap(stub_stats, monkeypatch):
                selections=_groups(("treated", ["A01"])))
 
     class _Unresolved:
+        hidden_members = ()
+
         def series_for(self, _member):
             return None, None, {}, {}, {}
 

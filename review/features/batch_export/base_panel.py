@@ -72,7 +72,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions, render_rows
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cutoff_for_column as _on_cutoff_for_column,
+    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
 )
 from util.well_token import canonical_well_label
 from review.core.plot_style import plot_style_of
@@ -92,6 +92,7 @@ _TP_LB_MIN_H = 120
 # Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
 # import statement, so no module-load cycle and no deferred-import-budget hit.
 from review.domain.numeric import is_number
+from review.persistence.member_names import MARK
 from ui import buttons
 from ui import text_roles
 
@@ -442,6 +443,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         #: Shortfalls this run has hit, or ``None`` between runs. Same
         #: ownership as ``_spool`` and ``_run_axes``.
         self._run_notes: list[str] | None = None
+        #: Each figure this run has drawn (``_run.EndedRun.figures``), or ``None`` between runs.
+        self._run_figures: list[tuple[str, str, str]] | None = None
         #: Only the scatter panel fills this; declared here so the shared
         #: runner can clear it without knowing which mode it is running.
         self._run_scatter_axes = None
@@ -2374,6 +2377,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                 "hidden": grp.hidden,
                 "members": [rset.name for rset in grp.members],
                 "solo_wells": list(grp.solo_wells),
+                MARK: True,
             })
         return out
 
@@ -2472,6 +2476,19 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         finally:
             self._suppress_persist = False
 
+    def follow_group_rename(self, renames: dict[str, str]) -> None:
+        """Groups were renamed (old name to new): the export groups keep them, under their new names."""
+        moved = [m for grp in self._groups for m in grp.members if m.name in renames]
+        if not moved:
+            return
+        for member in moved:
+            member.name = renames[member.name]
+            member.name_is_verbatim = False      # as the group itself, which now has a typed name
+        for grp in self._groups:
+            self._refresh_auto_group_name(grp)
+        if not self._use_sidebar_groups:
+            self._refresh_group_list()
+
     def _resolve_out_dir(self) -> Path | None:
         """The folder this run writes into — created only if it writes there.
 
@@ -2560,17 +2577,18 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         if spool is not None and spool.wanted:
             # On the GUI thread, for the worker that is drawing: the capture is a snapshot of the window's view state,
             # which reads widgets. It runs under this thread's group and column (``thread_scoped.adopted``).
-            params, thresholds = self._on_gui_thread(lambda: self._capture_group_params(group, val_col))
+            said = self.describe(group.name) if self.describe is not None else ""
+            params, thresholds = ({}, {}) if said else self._on_gui_thread(lambda: self._capture_group_params(group, val_col))
             # A figure whose parameters could not be captured still reaches the
             # gallery — the picture is worth having — but it reaches it with
             # nothing to restore, and in the gallery that is indistinguishable
             # from a record whose Restore works. Counted here so the run's own
             # shortfall says how many.
-            if group is not None and not params:
+            if group is not None and not params and not said:
                 spool.undescribed += 1
 
-            def on_saved(saved_fig, _t=title, _p=params, _th=thresholds):
-                spool.capture(saved_fig, title=_t, params=_p, thresholds=_th)
+            def on_saved(saved_fig, _t=title, _p=params, _th=thresholds, _s=said):
+                spool.capture(saved_fig, title=_t, params=_p, thresholds=_th, summary=_s)
 
         save_export_figure(
             fig, fig_path, fmt,
@@ -2578,6 +2596,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             plot_bg=theme.CPub.bg,
             on_saved=on_saved,
         )
+        if (drawn := getattr(self, "_run_figures", None)) is not None:
+            drawn.append((group.name if group is not None else "", title, fig_path.name if fig_path else ""))
         if self._run_ctl is not None:
             self._run_ctl.figure_drawn()
             # A cancel lands here, after the figure in hand is written: a mode whose one job draws many figures (a
@@ -2806,6 +2826,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             _val_col_selected,
             channel=self._resolved_channel_key(_ch_selected),
         )
+        cut_set = not on_cut_not_set(self._ctx, _val_col_selected, channel=self._resolved_channel_key(_ch_selected))
         use_sem = self._ctx.state.plot.use_sem
         band_lbl = spread_label(use_sem)
         fmt = self._out.fmt
@@ -2916,6 +2937,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                                 threshold=threshold, band_lbl=band_lbl,
                                 per_fov=bool(
                                     self._ctx.state.plot.use_fov_replicates),
+                                cut_set=cut_set,
                             ))
                             if fc_active and i < len(fc_pts):
                                 _attach_fc_row(
@@ -3036,7 +3058,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
 
         legend_kw = dict(fontsize=theme.PlotType.caption, framealpha=0.0, facecolor="none",
                          edgecolor=theme.CPub.spine, labelcolor=theme.CPub.text)
-        _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
+        _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
+        _ch = _ch_key.upper()
         from review.data.metric_labels import (
             METRIC_KEY_TO_LABEL as _MLB,
             threshold_qualifier, fraction_title,
@@ -3044,7 +3067,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         )
         _metric_key = self._selected_export_metric_key("_line_channel_cb")
         _metric_label = _MLB.get(_metric_key, "Mean Intensity")
-        _thr_q = threshold_qualifier(_metric_key)
+        from review.core.threshold_note import cut_applies
+        _thr_q = threshold_qualifier(cut_applies(self._ctx, _val_col, channel=self._resolved_channel_key(_ch_key)))
         _fov_active = bool(self._ctx.state.plot.use_fov_replicates)
         # The exported figure's title counts the controls the exported figure
         # used, not the tab's — the panel carries its own groups, so its member

@@ -18,7 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
-from review.core.channel_state_controller import recalculate_threshold, set_ratio_metrics
+from domain.unfinished_dataset import unfinished_note
+from review.core.channel_state_controller import recalculate_threshold, refresh_ratio_panel, set_ratio_metrics
 from review.core.ui_helpers import (
     clear_notes_editors as _clear_notes_editors,
     refresh_plot_empty_states,
@@ -133,14 +134,26 @@ def _announce_opening(ctx, folder: Path):
         yield
         return
     dataset.opening = Path(folder)
+    _record_open(dataset, incoming=dataset.opening)
     with swallow("show the opening placeholder"):
         refresh_empty_state_pages(ctx.window)
     try:
         yield
     finally:
         dataset.opening = None
+        _record_open(dataset)
         with swallow("resolve the placeholders after a load"):
             refresh_empty_state_pages(ctx.window)
+
+
+def _record_open(dataset, incoming: Path | None = None) -> None:
+    """Tell other processes which dataset this window has: both during a load, which saves the old one as it reads the new,
+    and after it the one that is open, which for a load that found nothing is still the old one."""
+    if dataset.window_record is None:
+        return
+    from review.data.dataset_layout import resolve as resolve_layout
+
+    dataset.window_record.holds(dataset.data_dir, resolve_layout(incoming).out_dir if incoming is not None else None)
 
 
 def _resolve_fov_tp_extractor(extractor, pipeline_info: dict) -> Callable | None:
@@ -319,6 +332,7 @@ def _reset_gating_state(ctx) -> None:
     """
     cg = app._app_state.cell_gating
     cg.scatter_gates = []
+    cg.own_gates_aside = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
     cg.gating_choices = None
@@ -328,6 +342,7 @@ def _reset_gating_state(ctx) -> None:
     # until a pass runs on it.
     cg.applied_gating = None
     cg.sidecar_seen = None
+    cg.starting_cutoffs = True
     cg.notice_after_pass = None
     # The gate *values* leak the same way as the scatter-gate config: the
     # cell_gating loader merges them in additively and early-returns for a
@@ -339,6 +354,7 @@ def _reset_gating_state(ctx) -> None:
     cg.fluor_gates.clear()
     for bank in CUTOFF_BANKS:
         getattr(cg, bank.values_attr).clear()
+    cg.own_cutoffs.clear()
     ctx.runtime.review.included_overrides = {}
     # Through ``feature_slice``, like every other feature slice this function
     # touches: attribute access raises for a build with Heat Map profiled out,
@@ -366,6 +382,10 @@ def _reset_sample_definitions_state(ctx) -> None:
     sel = ctx.state.selection
     sel.selections = []
     sel.current_selection_id = None
+    # Set for a file whose groups could not be brought up to date, which says nothing about the next one: left on, no
+    # group of any dataset opened after it was saved.
+    sel.v2_writes_disabled = False
+    sel.blocks_read = {}
     sel.active_solo_wells.clear()
     sel.notes_text = ""
     # Sync every Notes editor so none keeps showing the previous dataset's text
@@ -476,6 +496,18 @@ def _report_persistence_doc_state(ctx) -> None:
     logging.getLogger("review").warning("%s.", msg)
     ctx.notify.set_status(msg + " — see the log.")
     ctx.notify.toast(msg, kind="warn", msec=12000)
+
+
+def _report_unfinished_dataset(ctx) -> None:
+    """Say that a Datasets tool has not finished writing the dataset that was loaded.
+
+    Its wells look like a whole small plate, so nothing Review shows would otherwise tell that some are missing."""
+    folder = ctx.state.dataset.data_dir
+    note = unfinished_note(Path(folder).parent) if folder and Path(folder).name.lower() == "out" else ""
+    if note:
+        logging.getLogger("review").warning("%s", note)
+        ctx.notify.set_status(note)
+        ctx.notify.toast(note, kind="warn", msec=12000)
 
 
 def _report_unusable_fov_labels(ctx) -> None:
@@ -698,6 +730,12 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             app._load_sample_definitions_from_pipeline_info()
         except Exception:
             swallowed()  # was: pass (silent except)
+    # The plate's annotation axes. Unconditional, and its loader assigns even
+    # when the new dataset has no block: a plot grouped by `Dose` would
+    # otherwise keep drawing the previous plate's doses over this plate's
+    # numbers, with the page's own masthead naming the new dataset. Before the
+    # export groups and the draw order, which name their values.
+    app._persistence.load("sample_variables")
     try:
         app._persistence.load("plot_groups")
     except Exception:
@@ -786,14 +824,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     progress.phase("Restoring ratio metrics and sample variables")
     set_ratio_metrics(ctx, [])
     app._persistence.load("ratios")
-    # The plate's annotation axes. Unconditional, and its loader assigns even
-    # when the new dataset has no block — the failure mode being avoided is the
-    # one recorded three lines above for ratios: a plot grouped by `Dose` would
-    # otherwise keep drawing the previous plate's doses over this plate's
-    # numbers, with the page's own masthead naming the new dataset.
-    app._persistence.load("sample_variables")
-    # The band's Group by combo lists them, and is hidden when a plate declares
-    # none. Refreshed here rather than on first use because the band is built
+    # The band's Group by combo lists the sample variables, and is hidden when
+    # a plate declares none. Refreshed here rather than on first use because the band is built
     # once at startup and a stale combo would offer the previous plate's
     # variables against this plate's wells.
     with swallow("refresh the Group by control for the new dataset"):
@@ -847,6 +879,9 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     refresh_dataset_button(app)
     progress.phase("Restoring channels and gates")
     recalculate_threshold(ctx)
+    # The Ratios table was filled with the ratios above, when the channel list was still the last dataset's: a row whose
+    # channel was not on it showed the first one instead, and Apply would have saved that.
+    refresh_ratio_panel(ctx)
     # Cell Gating's CDFs and optimizer lists are left owed: every call the load
     # made rebuilt the tab's controls without reading, and the reading is done
     # when the Cell Gating tab is shown (``home.controller.pay_cell_gating_if_shown``)
@@ -943,6 +978,7 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> None:
     # After the hydrators, because the flags are set by the first ``_doc.read``
     # and the loads above are what trigger it.
     _report_persistence_doc_state(ctx)
+    _report_unfinished_dataset(ctx)
     # The caches this load filled are given back if the app then sits in the
     # background (review/core/idle_memory.py).
     from review.core import idle_memory

@@ -350,11 +350,11 @@ def test_gating_block_round_trips_scatter_gates(tmp_path):
     assert loaded["scatter_gates"] == gates
 
 
-def test_gating_block_omits_gates_when_mode_off():
+def test_gating_block_keeps_gates_that_no_layer_uses():
+    """Kept, with the choices of each layer, and with neither flag: a file that says gates and no flag uses none."""
     from review.domain.gating_state import build_gating_block
 
-    gates = [{"x0": 1.0, "y0": 2.0, "x1": 3.0, "y1": 4.0,
-              "x_col": "a", "y_col": "b"}]
-    # Mode off, or no gates → never persisted.
-    assert build_gating_block({}, {}, scatter_gates=gates, use_scatter_gates=False) == {}
+    gates = [{"x0": 1.0, "y0": 2.0, "x1": 3.0, "y1": 4.0, "x_col": "a", "y_col": "b", "name": "G"}]
+    block = build_gating_block({}, {}, scatter_gates=gates, scatter_gate_choices_gating=["G"])
+    assert block == {"scatter_gates": gates, "scatter_gate_choices_gating": ["G"]}
     assert build_gating_block({}, {}, scatter_gates=[], use_scatter_gates=True) == {}

@@ -40,7 +40,9 @@ THRESHOLD = 40
 # 676 -> 674: Batch Export's Bar ``_run_batch`` reads its display mode through ``_display_choice``.
 # 543 -> 501: process_microscopy.main (42 -> 40) left the allowlist when the run's settings log moved to
 # pipeline.run_settings_log (the Z-stack flags' row needed the lines).
-TOTAL_ALLOWLISTED_CC_BUDGET = 501
+# 501 -> 495: view_state.restore's selected wells moved to _restore_selected_wells.
+# 495 -> 492: its error bars moved to _restore_error_bars.
+TOTAL_ALLOWLISTED_CC_BUDGET = 492
 
 _DECISION = (
     ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler,

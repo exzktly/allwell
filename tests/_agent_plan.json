@@ -1,0 +1,28 @@
+{
+  "plan_id": "b0bc8f9831760b06",
+  "needs_an_answer": [],
+  "source": {"path": "", "format": "czi", "files": {"count": 2, "names": ["run0.czi", "run1.czi"]}, "bytes": 41250000000},
+  "found": {
+    "wells": ["B02", "A10", "A01"], "wells_named_by": "the files", "fields_per_well": {"B02": 2, "A10": 2, "A01": 2},
+    "channels": ["DAPI", "GFP"], "timepoints": ["0h", "6h"], "z_planes": 1, "image_px": [2048, 2048],
+    "metadata": "Pixel size: 0.65 um."
+  },
+  "left_out": [],
+  "not_offered": [],
+  "settings": {"z_import": null},
+  "settings_in_force": [
+    {"name": "timepoint_stride", "label": "Keep every nth timepoint", "value": 2, "default": 1, "from": "the request",
+     "changes_results": true}
+  ],
+  "summary": "3 well(s) B02 to A01 x 2 FOV(s) x 2 timepoint(s) x 2 channel(s) (DAPI, GFP): 24 image(s).",
+  "timepoints_kept": ["0h", "6h"],
+  "destination": {
+    "path": "", "exists": true, "holds": {"count": 30, "names": [".aw_converted", "in", "notes.txt"]},
+    "converted_wells": ["A10", "B02"]
+  },
+  "would_write": {
+    "wells": ["A10", "A01"], "images": 16, "about_bytes": 3400000000, "free_bytes": 60928409600,
+    "keeps_wells": ["B02"], "replaces_wells": ["A10"]
+  },
+  "warnings": ["Only 7 of 8 fields hold every channel."]
+}

@@ -474,6 +474,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
         safe = unique_export_stem("nanowell_" + re.sub(r"[^A-Za-z0-9_\-]", "_", grp.name), used_stems)
         view, fmt = settings["view"], settings["fmt"]
         wells = [w for members in groups.values() for w in members]
+        filtered = None                                        # what the Subset did, for the wells it emptied
         tables, labels = [], _metric_labels(settings["sizes"], _volume_of(data))   # the loaded data names the unit
         for metric in settings["metrics"]:
             drawn, channel, note = _resolve_metric(view, metric, settings["channel"], data.channels, dataset_is_volume(self._ctx))
@@ -541,8 +542,9 @@ class NanowellBatchExportPanel(BatchExportPanel):
                                                                    else "trailing") if moving else None),
                                            baseline_moving_average=base_moving or None))
         try:
+            emptied = [w for w, kept in filtered.per_well.items() if not kept] if filtered is not None else []
             self._write_summary(self._out_path(write_dir, f"{safe}_summary.csv"), tables, grp, tableless,
-                                settings)
+                                settings, emptied)
         except OSError as exc:
             return f"{grp.name} CSV: {exc}"
         _shared_logger.info("Batch: finished %s", safe)
@@ -584,9 +586,11 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
         return Figure(figsize=(10, 6.5), dpi=300, facecolor=theme.CPub.bg)
 
-    def _write_summary(self, path, tables, grp: BarGroup, tableless, settings: dict) -> None:
+    def _write_summary(self, path, tables, grp: BarGroup, tableless, settings: dict,
+                       emptied=()) -> None:
         """One row per (metric, well, timepoint), the exclusions spelled out per reason, and a row per well of the
-        group with no nanowell table — the omission is a row, not an absence."""
+        group with no nanowell table or with none of its nanowells in the Subset (*emptied*) — the omission is a row,
+        not an absence."""
         import pandas as pd
 
         if path is None:
@@ -599,6 +603,9 @@ class NanowellBatchExportPanel(BatchExportPanel):
         frame["subset"] = settings["subset"].label() if settings["subset"].is_active() else ""
         rows = [frame] + [pd.DataFrame([{"group": grp.name, "well": w, "note": "no nanowell table"}])
                           for w in tableless]
+        summarised = set(frame["well"]) if "well" in frame.columns else set()
+        rows += [pd.DataFrame([{"group": grp.name, "well": w, "note": "no nanowell in the subset",
+                                "subset": settings["subset"].label()}]) for w in emptied if w not in summarised]
         out = pd.concat(rows, ignore_index=True)
         for column in ("n_sites", "n_used", "tp_order", "moving_average",
                        "baseline_moving_average"):                                # counts stay counts

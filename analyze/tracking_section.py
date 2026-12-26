@@ -211,10 +211,7 @@ class AnalyzeTrackingSectionMixin:
         """The section's run options. ``track`` is the linking mode, or empty (tracking off) when the box is
         unticked or the form is in nanowell mode. A local form that cannot track keeps the mode: the run is refused
         (:meth:`_tracking_validation_error`), never run untracked."""
-        state = self._form_state
-        on = state.track_on and not state.nanowell_on
-        return {"track": state.track_mode if on else "", "track_model": state.track_model,
-                "track_no_drift": not state.track_drift, "track_interval_min": state.track_interval_min.strip()}
+        return tc.option_values(self._form_state)
 
     def _tracking_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
         """What stops a tracked run before it starts, or ``None``. Read from the form's state, so a restored job or

@@ -212,7 +212,7 @@ def test_a_control_with_no_fraction_blanks_only_the_fraction():
     out = _pairing.normalize_member_pts(
         list(app.per_well_pts["B01"]), denoms, "B01",
         fc=fc, n_per_fov=False, baseline_tp=None,
-        op_ctrl="ratio", op_t0="ratio")
+        op_ctrl="ratio", op_t0="ratio", order="ctrl_first")
 
     assert out[0][1] == pytest.approx(2.0)      # mean normalized
     assert math.isnan(out[0][3])                # fraction blanked, not raw
@@ -370,10 +370,11 @@ def test_renaming_a_group_keeps_an_unresolvable_control():
 
 def test_renaming_onto_an_existing_key_keeps_the_renamed_entry():
     """The live pairing wins the collision, not the dormant one it lands on."""
-    from review.core.plot_state import PlotState
-    plot = PlotState()
+    from review.persistence import group_rename
+    ctx = _two_set_app()._ctx
+    plot = ctx.state.plot
     plot.fc_control_map = {"A": _SET("CTRL_A"), "B": _SET("CTRL_B")}
-    assert plot.rename_member("A", "B") is True
+    assert group_rename.follow(ctx, {"A": "B"}) == ["view_state"]
     assert plot.fc_control_map == {"B": _SET("CTRL_A")}
 
 

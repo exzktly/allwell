@@ -478,6 +478,14 @@ def collect_response(ctx, variable_id: str, timepoints,
     if not bool(getattr(ctx.state.plot, "bar_pool_replicates", True)) and any(
             len(getattr(rset, "wells", ()) or ()) > 1 for rset in members):
         data.pooled_notice = "replicates pooled — this tab has no per-well mode"
+    targets = [float(t) for t in (timepoints or [])]
+    normalise = _member_normaliser(ctx, data, targets, threshold, use_sem,
+                                   per_fov, column)
+    # *Controls: hide from plot*: a member that is only another one's control
+    # is off the figure, its caption and its file, as on Bar and Line.
+    denominators = getattr(normalise, "denominators", None)
+    hidden = denominators.hidden_members if denominators is not None else ()
+    members = [rset for rset in members if rset.name not in hidden]
     placed = _place_on_x(vset, variable, variable_id, members, well_paths,
                          series_variables, data)
     data.placed = len(placed)
@@ -485,9 +493,6 @@ def collect_response(ctx, variable_id: str, timepoints,
     # By x, so each curve's own points come out ascending; the series split
     # below preserves this order within every curve it produces.
     placed.sort(key=lambda row: row[1])
-    targets = [float(t) for t in (timepoints or [])]
-    normalise = _member_normaliser(ctx, data, targets, threshold, use_sem,
-                                   per_fov, column)
 
     # A member at a time, not a timepoint at a time. ``vs t0`` divides a
     # member's whole series by its own baseline, so the series has to exist
@@ -814,7 +819,8 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
         fc=fc, n_per_fov=False,
         baseline_tp=fc_module.parse_baseline_tp(ctx),
         op_ctrl=fc_module.parse_fc_op_ctrl(ctx),
-        op_t0=fc_module.parse_fc_op_t0(ctx))
+        op_t0=fc_module.parse_fc_op_t0(ctx),
+        order=fc_module.parse_fc_order(ctx))
 
     def _normalise(points, name):
         return normalize_member_pts(points, denominators, name, **keywords)
@@ -825,6 +831,9 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
     # only a problem for a ratio — subtracting zero is perfectly well defined.
     _normalise.denominators = denominators
     _normalise.op_ctrl = keywords["op_ctrl"]
+    # The control as *Baseline first* divides by it: its own difference from the baseline, where that axis subtracts.
+    _normalise.less_baseline = bool(fc.vs_t0_on and (keywords["order"], keywords["op_t0"]) == ("t0_first", "subtract"))
+    _normalise.baseline_tp = keywords["baseline_tp"] if keywords["baseline_tp"] in targets else min(targets, default=None)
     return _normalise
 
 
@@ -885,6 +894,8 @@ def _control_reads_zero(normalise, member: str, target_t: float,
             return False
         series = {Y_FRACTION: frac, Y_EVENTS: n}.get(y_metric, stats)
         value = (series or {}).get(target_t)
+        if getattr(normalise, "less_baseline", False) and value and target_t == normalise.baseline_tp:
+            return True         # its difference from itself
         # ``series_for`` yields ``{t: (value, spread)}``; a control that never
         # resolved yields empty dicts, which is ``control_gaps``, not this.
         if isinstance(value, (tuple, list)) and value:

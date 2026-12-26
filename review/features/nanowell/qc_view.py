@@ -5,8 +5,8 @@ class of problem to resolve, each with its count), **Resolve** (the walk of that
 own controls (where it is, Back, Skip, Stop) are ``anchor_queue_view``'s band group and ``resolve_view``'s guide card,
 shown on the view its timepoint is on while it runs.
 
-*Problem* is one choice (a pop-up list, not segments: five segments are 564 px wide and the inspector is 432 or 359) in a
-page of the inspector built when the row is pressed (``make_spec_panel``): one among five classes, each named with its count
+*Problem* is one choice (a pop-up list, not segments: those are over 564 px wide and the inspector is 432 or 359) in a
+page of the inspector built when the row is pressed (``make_spec_panel``): one among six classes, each named with its count
 on the plate and carrying its whole label as its tooltip."""
 
 from __future__ import annotations

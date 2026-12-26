@@ -118,6 +118,47 @@ def _tooltip(item: rs.StorageItem, staging_dir: str) -> str:
     return "\n".join(lines)
 
 
+IN_USE_IS_KEPT = "Folders found in use at the moment of deletion are left alone."
+
+
+def delete_warnings(items: list[rs.StorageItem], now: int) -> list[str]:
+    """What deleting *items* costs, a sentence each."""
+    warn = []
+    if any(i.kind == "dataset" and now - i.last_used < IN_USE_WINDOW_S for i in items):
+        warn.append("A dataset here was used in the last "
+                    f"{IN_USE_WINDOW_S // _DAY} days; the next run of that plate uploads it again.")
+    unfetched = [i for i in items if i.kind == "run" and not i.fetched]
+    if unfetched:
+        warn.append(f"{len(unfetched)} run folder(s) hold results All-Well never confirmed as downloaded. "
+                    "Check the plate's local output before deleting them.")
+    if any(i.kind == "run" for i in items):
+        warn.append("Results already downloaded are not affected, but anything a run left unfetched "
+                    "is lost, and a later resume of that plate starts over.")
+    return warn
+
+
+def outcome_text(outcomes: dict[tuple[str, str], str], why: str, verb: str, skipped: int = 0) -> str:
+    """What became of each folder of a deletion or an expiry, from the server's answers."""
+    status = {key: rs.status_of(o) for key, o in outcomes.items()}
+    done = sum(1 for s in status.values() if s in ("gone", "ok"))
+    busy = sum(1 for s in status.values() if s == "busy")
+    refused = [f"{n} ({o.partition(':')[2] or 'refused'})" for (_k, n), o in outcomes.items()
+               if rs.status_of(o) == "refused"]
+    failed = [f"{k} {n}" for (k, n), s in status.items() if s not in ("gone", "ok", "busy", "refused")]
+    parts = [f"{done} folder(s) {verb}."]
+    if busy:
+        parts.append(f"{busy} in use and left alone.")
+    if skipped:
+        parts.append(f"{skipped} in use, not All-Well's or another user's, and not sent.")
+    if refused:
+        parts.append(f"The server refused {len(refused)}: {', '.join(refused[:4])}{' …' if len(refused) > 4 else ''}.")
+    if failed:
+        parts.append(f"Failed: {', '.join(failed[:6])}{' …' if len(failed) > 6 else ''}.")
+    if why:
+        parts.append(f"({why})")
+    return " ".join(parts)
+
+
 class _Row(QTreeWidgetItem):
     """A row that sorts by each column's own key rather than by its text."""
 
@@ -398,21 +439,10 @@ class RemoteStorageDialog(QDialog):
         total = sum(i.size or 0 for i in items)
         names = "\n".join(f"  • {rs.describe(i)}" for i in items[:12])
         more = f"\n  … and {len(items) - 12} more" if len(items) > 12 else ""
-        warn = []
-        now = self._listing.now if self._listing else int(time.time())
-        if any(i.kind == "dataset" and now - i.last_used < IN_USE_WINDOW_S for i in items):
-            warn.append("A dataset here was used in the last "
-                        f"{IN_USE_WINDOW_S // _DAY} days; the next run of that plate uploads it again.")
-        unfetched = [i for i in items if i.kind == "run" and not i.fetched]
-        if unfetched:
-            warn.append(f"{len(unfetched)} run folder(s) hold results All-Well never confirmed as downloaded. "
-                        "Check the plate's local output before deleting them.")
-        if any(i.kind == "run" for i in items):
-            warn.append("Results already downloaded are not affected, but anything a run left unfetched "
-                        "is lost, and a later resume of that plate starts over.")
+        warn = delete_warnings(items, self._listing.now if self._listing else int(time.time()))
         return (f"Permanently delete {len(items)} folder(s), {human_bytes(total)}, from "
                 f"{self._host.ssh_alias}?\n\n{names}{more}\n\n" + "\n".join(warn)
-                + "\n\nFolders found in use at the moment of deletion are left alone. This cannot be undone.")
+                + f"\n\n{IN_USE_IS_KEPT} This cannot be undone.")
 
     def _on_delete(self) -> None:
         chosen = self.selected_items()
@@ -430,24 +460,7 @@ class RemoteStorageDialog(QDialog):
 
     def _on_outcomes(self, result, error: str, verb: str, skipped: int = 0) -> None:
         outcomes, why = result if result else ({}, error)
-        status = {key: rs.status_of(o) for key, o in outcomes.items()}
-        done = sum(1 for s in status.values() if s in ("gone", "ok"))
-        busy = sum(1 for s in status.values() if s == "busy")
-        refused = [f"{n} ({o.partition(':')[2] or 'refused'})" for (_k, n), o in outcomes.items()
-                   if rs.status_of(o) == "refused"]
-        failed = [f"{k} {n}" for (k, n), s in status.items() if s not in ("gone", "ok", "busy", "refused")]
-        parts = [f"{done} folder(s) {verb}."]
-        if busy:
-            parts.append(f"{busy} in use and left alone.")
-        if skipped:
-            parts.append(f"{skipped} in use, not All-Well's or another user's, and not sent.")
-        if refused:
-            parts.append(f"The server refused {len(refused)}: {', '.join(refused[:4])}{' …' if len(refused) > 4 else ''}.")
-        if failed:
-            parts.append(f"Failed: {', '.join(failed[:6])}{' …' if len(failed) > 6 else ''}.")
-        if why:
-            parts.append(f"({why})")
-        self.refresh(" ".join(parts))
+        self.refresh(outcome_text(outcomes, why, verb, skipped))
 
     # ── expiry ──────────────────────────────────────────────────────────
 

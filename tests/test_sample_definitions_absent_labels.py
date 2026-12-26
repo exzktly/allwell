@@ -50,7 +50,7 @@ def plate(tmp_path, monkeypatch):
     )
     selection = SimpleNamespace(
         selections=[], current_selection_id=None, plot_groups=[],
-        notes_text="", v2_writes_disabled=False,
+        notes_text="", v2_writes_disabled=False, blocks_read={},
     )
     app = SimpleNamespace(
         _app_state=SimpleNamespace(dataset=dataset, selection=selection),

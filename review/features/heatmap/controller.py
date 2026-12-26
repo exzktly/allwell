@@ -28,6 +28,7 @@ from matplotlib import colormaps as mpl_colormaps
 
 
 from review.features.heatmap.models import (
+    PLATE_DEFAULT_NAME,
     HeatmapLayout,
     make_plate_layout,
 )
@@ -46,6 +47,7 @@ from review.core.channel_state_controller import (
     get_all_fluor_gates,
     on_cutoff_for_column,
 )
+from review.core.threshold_note import cut_applies
 from review.core.timepoint_sync import current_focus_tp, nearest_index
 from domain.tp_match import tp_close
 
@@ -172,14 +174,21 @@ def _contrast_ink(rgba: tuple[float, float, float, float]) -> str:
 
 
 def active_layout(ctx) -> HeatmapLayout:
-    """Return the active layout, synthesizing the plate default when needed."""
+    """Return the active layout, synthesizing the plate default when there is none or when it is the one named.
+
+    A restored view's own grid comes first (``HeatmapState.restored_layout``). A saved view can also name the plate
+    default although no layout of that name is in the list: a figure drawn of the whole plate, replayed on a dataset
+    whose own layouts are others.
+    """
+    if ctx.state.heatmap.restored_layout is not None:
+        return ctx.state.heatmap.restored_layout
     layouts = list(ctx.runtime.heatmap.layouts or [])
     name = ctx.state.heatmap.active_layout_name
     if name:
         for lay in layouts:
             if lay.name == name:
                 return lay
-    if layouts:
+    if layouts and name != PLATE_DEFAULT_NAME:
         return layouts[0]
     return make_plate_layout((ctx.state.dataset.well_paths or {}).keys())
 
@@ -1057,7 +1066,7 @@ def _draw_heatmap(ctx) -> None:
     )
     title = (
         f"{_grid_subject(ctx, nw)}"
-        f" — {metric} — {_tp_label(tp, _rescale_for(ctx.state.plot))}"
+        f" — {_metric_words(metric, ctx, nw)} — {_tp_label(tp, _rescale_for(ctx.state.plot))}"
     )
     _stamp_grid_footer(ctx, fig, nw, _muted_fg)
     if show_error and np.isfinite(err).any():
@@ -1133,6 +1142,15 @@ def _grid_range(ctx, layout, metric, val_col, threshold, fluor_gates, ratios, nw
     if nw is not None:
         return nw.vmin, nw.vmax
     return _compute_global_range(ctx, layout, metric, val_col, threshold, fluor_gates, ratios)
+
+
+def _metric_words(metric: str, ctx, nw=None) -> str:
+    """The chosen aggregation as the figure names it: "Mean above threshold" is the mean of all cells where no cutoff
+    applies to the active column (``core.threshold_note.cut_applies``)."""
+    if nw is not None or metric != METRIC_MEAN:
+        return metric
+    channel = ctx.state.channel
+    return metric if cut_applies(ctx, channel.active_val_col, channel=channel.active_channel) else METRIC_MEAN_ALL
 
 
 def _colorbar_label(metric: str, ctx, nw) -> str:
@@ -1250,7 +1268,7 @@ def _metric_axis_label(metric: str, ctx) -> str:
         return f"{label} events above threshold (N)"
     if metric == METRIC_RATIO:
         return f"{label} (mean ratio)"
-    if metric == METRIC_MEAN_ALL:
+    if _metric_words(metric, ctx) == METRIC_MEAN_ALL:
         return f"{label} {prop_label} (mean of all cells)"
     return f"{label} {prop_label} (mean above threshold)"
 

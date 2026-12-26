@@ -36,6 +36,9 @@ SPEC = REPO_ROOT / "_Docs" / "_Installation" / "all_well.spec"
 _ROOT_EXCUSED = {
     # The Analysis entry script — it becomes the executable, not a data file.
     "all_well_launcher.py": "the PyInstaller entry script, not a data file",
+    # Typed as `python allwell_check.py` by a person who runs All-Well from its source, as the manual says. The launcher has no
+    # switch for it, so a copy in the bundle would be a file nothing can start.
+    "allwell_check.py": "a command for a source checkout only; no part of the built app starts it",
 }
 
 #: Packages the loop is right not to cover, with the reason.

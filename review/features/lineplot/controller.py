@@ -53,8 +53,7 @@ from review.core.plot_annotations import (
     annotate_series,
     value_label_settings,
 )
-from review.core.plot_style import apply_export_style_to_current
-from review.core.plot_style import apply_time_rescale
+from review.core.plot_style import apply_export_style_to_current, apply_time_rescale, show_panel_key
 from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.features.lineplot import _observations as _nw_lines
@@ -322,7 +321,7 @@ def collect_line_series(
     )
     hidden_members = denoms.hidden_members
     _norm_kw = dict(fc=fc, n_per_fov=fc_n_per_fov, baseline_tp=fc_baseline_tp,
-                    op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, miss_sink=miss_sink)
+                    op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, order=_fc.parse_fc_order(ctx), miss_sink=miss_sink)
 
     series_out: list[LineSeries] = []
 
@@ -769,7 +768,7 @@ def _finalize_line_axes(
         leg = _capped_legend(ax, legend_kw, legend_max)
         if draggable_legends:
             leg.set_draggable(True)
-        leg.set_visible(legend_visible.get(key, True))
+        show_panel_key(leg, legend_visible.get(key, True))
         return leg
 
     if value_labels:
@@ -1049,7 +1048,8 @@ def redraw_line_plots(
     _ch = ctx.state.channel.active_channel.upper()
     _fc_suffix = _fc.fold_change_suffix_for(ctx, "line")
     from review.data.metric_labels import threshold_qualifier, fraction_title, events_per_fov_title, events_total_title
-    _thr_q = threshold_qualifier(ctx.state.channel.active_metric)
+    from review.core.threshold_note import cut_applies
+    _thr_q = threshold_qualifier(cut_applies(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel))
     apply_ax_style(ax_mean, f"{_ch} {metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}", metric_label + _fc_suffix)
     apply_ax_style(ax_frac, f"{fraction_title(ctx.state.channel.active_metric)}{_fc_suffix}", "Fraction" + _fc_suffix)
     _fov_active = ctx.state.plot.use_fov_replicates
@@ -1212,29 +1212,42 @@ def redraw_line_plots(
     canvas.draw_idle()
 
 
+#: ``PlotState.legend_visible`` key -> (the registered axes, the panel in words).
+KEY_PANELS = {"mean": ("_line_ax_mean", "Mean"), "frac": ("_line_ax_frac", "Fraction"),
+              "n": ("_line_ax_n", "N"), "cdf": ("_line_ax_cdf", "CDF")}
+
+
+def panels_with_a_key() -> list[tuple[str, str]]:
+    """``(PlotState.legend_visible key, the panel in words)``, top to bottom."""
+    return [(panel, words) for panel, (_name, words) in KEY_PANELS.items()]
+
+
+def set_panel_key(ctx, panel: str, on: bool) -> bool:
+    """Show or hide the key of one panel, now and at every later draw. Answers whether the figure now shows it as asked:
+    a key that is on stays unseen while *Show legend* is off."""
+    ctx.state.plot.legend_visible[panel] = bool(on)
+    ax = ctx.widgets.get_or_none(KEY_PANELS[panel][0])
+    leg = ax.get_legend() if ax is not None else None
+    if leg is None:
+        return True
+    show_panel_key(leg, on)
+    apply_export_style_to_current(ctx, ax.figure, ctx.widgets.get_or_none("_line_canvas"))
+    return leg.get_visible() == bool(on)
+
+
 def on_fig_click(ctx, event) -> None:
     """Right-click on a Line-Graphs axes -> toggle that axes' legend."""
     if event.inaxes is None or event.button != 3:
         return
-    canvas = ctx.widgets.get_or_none("_line_canvas")
-    ax_map = {
-        id(ctx.widgets.get_or_none("_line_ax_mean")): "mean",
-        id(ctx.widgets.get_or_none("_line_ax_frac")): "frac",
-        id(ctx.widgets.get_or_none("_line_ax_n")):    "n",
-        id(ctx.widgets.get_or_none("_line_ax_cdf")):  "cdf",
-    }
-    clicked_ax = event.inaxes
-    key = ax_map.get(id(clicked_ax))
+    key = next((panel for panel, (name, _words) in KEY_PANELS.items()
+                if ctx.widgets.get_or_none(name) is event.inaxes), None)
     if key is None:
         return
-    legend_visible = ctx.state.plot.legend_visible
-    legend_visible[key] = not legend_visible[key]
-    leg = clicked_ax.get_legend()
-    if leg is not None:
-        leg.set_visible(legend_visible[key])
-        canvas.draw_idle()
-    state = "shown" if legend_visible[key] else "hidden"
-    ctx.notify.set_status(f"Legend for '{key}' plot {state}  (right-click to toggle)")
+    on = not ctx.state.plot.legend_visible.get(key, True)
+    if set_panel_key(ctx, key, on):
+        ctx.notify.set_status(f"Legend for '{key}' plot {'shown' if on else 'hidden'}  (right-click to toggle)")
+    else:
+        ctx.notify.set_status(f"Legend for '{key}' plot is on, but Show legend is off in Appearance")
 
 # ``toggle_sem`` moved to ``review.core.plot_toggles`` (A8 enabler E3) so
 # non-plot features (batch-export's inline Error-Band row) can drive the SEM/SD

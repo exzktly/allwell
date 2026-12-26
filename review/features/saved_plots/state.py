@@ -58,7 +58,7 @@ class SavedPlot:
     id: str
     created_at: str            # ISO-8601 timestamp
     tab: str                   # originating leaf tab (e.g. "Bar Plots")
-    title: str                 # user-facing title (panel label or tab name)
+    title: str                 # user-facing title (the person's, the panel's label, or what the figure shows)
     png_filename: str          # basename under the images dir
     params: dict               # view_state.snapshot(app) — drives Restore
     svg_filename: str = ""     # vector twin of the PNG; "" when none was captured
@@ -85,25 +85,33 @@ class SavedPlot:
     #: saved plot says so instead (:func:`undrawn_note`), until it is restored
     #: and drawn from this dataset's own data.
     copied_from: str = ""
+    #: ``"agent"`` for a plot an AI agent filed (``features/agent/save_plot.py``), ``""`` for one a person saved. An agent
+    #: may remove only its own.
+    saved_by: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> SavedPlot:
+        from ._describe import refreshed
+
+        tab, params, thresholds = str(d.get("tab", "")), dict(d.get("params") or {}), dict(d.get("thresholds") or {})
+        title, summary = refreshed(tab, str(d.get("title", "")), params, thresholds, str(d.get("summary", "")))
         return cls(
             id=str(d.get("id", "")),
             created_at=str(d.get("created_at", "")),
-            tab=str(d.get("tab", "")),
-            title=str(d.get("title", "")),
+            tab=tab,
+            title=title,
             png_filename=str(d.get("png_filename", "")),
             svg_filename=str(d.get("svg_filename", "") or ""),
             frames_filename=str(d.get("frames_filename", "") or ""),
             panel_only=_optional_bool(d.get("panel_only")),
-            params=dict(d.get("params", {}) or {}),
-            thresholds=dict(d.get("thresholds", {}) or {}),
-            summary=str(d.get("summary", "")),
+            params=params,
+            thresholds=thresholds,
+            summary=summary,
             copied_from=str(d.get("copied_from", "") or ""),
+            saved_by=str(d.get("saved_by", "") or ""),
         )
 
 

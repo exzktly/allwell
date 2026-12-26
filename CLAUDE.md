@@ -49,6 +49,8 @@ scripts/test.sh --gl                           # the 3-D view on real OpenGL (Me
                                                # tests/requirements-gl.txt and Xvfb; skips without them, except
                                                # under ALLWELL_GL_REQUIRED=1, which CI sets
 python scripts/fetch_public_data.py [cho|tubhiswt|bbbc050|bbbc050-gt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
+ALLWELL_AGENT_PYTHON=<agent env>/bin/python scripts/test.sh tests/test_agent_workflow.py   # an agent's whole session,
+                                               # CZI files to PDF (about 2.5 min; skips without that Python, §6c)
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
@@ -643,10 +645,11 @@ each with its guard):
    holds plates and wells.
 
 ```
-── entry points (the four commands a person runs) ──
+── entry points (the commands a person runs or names) ──
 allwell.py              app entry + title-bar shell (Review / Analyze / Datasets)
 process_microscopy.py   pipeline orchestrator + CLI (Qt-free, self-sufficient)
 allwell_report.py       headless report: draw a dataset's saved plots, no window
+allwell_agent.py        headless worker for an AI agent: JSON lines on stdin / stdout
 all_well_launcher.py    the module PyInstaller boots (+ --run-pipeline / --run-zipper
                         / --run-bootstrap / --run-report dispatch)
 

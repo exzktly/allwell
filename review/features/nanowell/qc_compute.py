@@ -11,7 +11,9 @@ hide the remedy, which is an anchor. So, in order:
 2. ``unaddressed`` otherwise → **not addressed** (an anchor is the remedy; :attr:`QcCell.refused` when the last run
    tried the anchor set here and still could not address it);
 3. any other status but ``ok`` → **not located** (no lattice, a refused orientation, …: an anchor cannot change it);
-4. ``ok`` → the identity check's verdict: contradicted, inconclusive, partial, not checked, reference, confirmed.
+4. ``ok``, but what the run went by to find the array's centre did not agree → **sources disagree**, unless the verdict
+   below is one that needs a look already, or *addresses agree* (:func:`_sources_disagree`);
+5. ``ok`` → the identity check's verdict: contradicted, inconclusive, partial, not checked, reference, confirmed.
 
 Which timepoints are *not addressed* and which have an *anchor waiting* is decided by
 ``anchor_queue_compute.waiting_items`` — the very function the *Resolve* walk reads — so the matrix and the queue
@@ -36,6 +38,9 @@ from util.timepoint import hours_label
 NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED = "not_addressed", "anchor_waiting", "not_located"
 CONTRADICTED, INCONCLUSIVE, PARTIAL = "contradicted", "inconclusive", "partial"
 NOT_CHECKED, REFERENCE, CONFIRMED = "not_checked", "reference", "confirmed"
+#: Addressed, though the run's own evidence of where the array's centre is disagreed. The identity check compares a well's
+#: timepoints with one another, so a nanowell taken for the square at every one of them reads as *reference* and *confirmed*.
+SOURCES_DISAGREE = "sources_disagree"
 #: Two readings of the identity check's verdicts that need no look, though the check did not say *confirmed*:
 #:
 #: * **minor partial** — a *partial* timepoint that leaves out at most :data:`MINOR_PARTIAL_SHARE` of the nanowells it
@@ -53,27 +58,27 @@ MINOR_PARTIAL, ADDRESSES_AGREE = "minor_partial", "addresses_agree"
 #: The most of its compared nanowells a partial timepoint may leave out and still be :data:`MINOR_PARTIAL`.
 MINOR_PARTIAL_SHARE = 0.05
 #: Every state a cell can hold, worst first: the legend's order.
-QC_STATES = (NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED, CONTRADICTED, INCONCLUSIVE, PARTIAL, NOT_CHECKED,
+QC_STATES = (NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED, CONTRADICTED, SOURCES_DISAGREE, INCONCLUSIVE, PARTIAL, NOT_CHECKED,
              MINOR_PARTIAL, ADDRESSES_AGREE, REFERENCE, CONFIRMED)
 #: The states that need a look: a well holding any of them gets a row under *Wells: Needing a look*.
-NEEDS_A_LOOK = (NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED, CONTRADICTED, INCONCLUSIVE, PARTIAL, NOT_CHECKED)
+NEEDS_A_LOOK = (NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED, CONTRADICTED, SOURCES_DISAGREE, INCONCLUSIVE, PARTIAL, NOT_CHECKED)
 #: The states a click opens on the Array view (an anchor's business); the rest open on the Identity view.
 ARRAY_STATES = (NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED)
 #: How each state is named on the legend and in the readout.
 WORDS = {NOT_ADDRESSED: "not addressed", ANCHOR_WAITING: "anchor waiting", NOT_LOCATED: "not located",
-         CONTRADICTED: "contradicted", INCONCLUSIVE: "inconclusive", PARTIAL: "partial", NOT_CHECKED: "not checked",
+         CONTRADICTED: "contradicted", SOURCES_DISAGREE: "sources disagree", INCONCLUSIVE: "inconclusive", PARTIAL: "partial", NOT_CHECKED: "not checked",
          MINOR_PARTIAL: "minor partial", ADDRESSES_AGREE: "addresses agree", REFERENCE: "reference",
          CONFIRMED: "confirmed"}
 #: The states *Resolve* can walk: every state that needs a look and is a timepoint the Array view can show.
 #: *Anchor waiting* is not one: its remedy is a re-run, not another look.
-WALKABLE = (NOT_ADDRESSED, CONTRADICTED, INCONCLUSIVE, PARTIAL, NOT_LOCATED)
+WALKABLE = (NOT_ADDRESSED, CONTRADICTED, SOURCES_DISAGREE, INCONCLUSIVE, PARTIAL, NOT_LOCATED)
 #: What it walks until the user chooses otherwise: every state an anchor can act on, and partial, to look over.
 #: Not located is left out: no anchor changes it, and its montage often shows nothing to see.
-WALK_DEFAULT = (NOT_ADDRESSED, CONTRADICTED, INCONCLUSIVE, PARTIAL)
+WALK_DEFAULT = (NOT_ADDRESSED, CONTRADICTED, SOURCES_DISAGREE, INCONCLUSIVE, PARTIAL)
 #: The states a walk opens with *Set anchor* on, so a click on the central square anchors it and moves on: the
 #: square was not found or not trusted. A partial timepoint registered cleanly, so it is opened to look at, and a
 #: click there must not drop an anchor by accident; not located cannot take one.
-ARMED = (NOT_ADDRESSED, CONTRADICTED, INCONCLUSIVE)
+ARMED = (NOT_ADDRESSED, CONTRADICTED, SOURCES_DISAGREE, INCONCLUSIVE)
 #: The *Wells* control: only the wells needing a look, or every well with a grid record.
 WELL_FILTERS = ("needing", "all")
 _OK = "ok"
@@ -244,6 +249,8 @@ def plate_qc(records: PlateRecords, order=None) -> QcMatrix:
                     state = MINOR_PARTIAL
                 elif state == INCONCLUSIVE and _addresses_agree(why):
                     state = ADDRESSES_AGREE
+                if state in (REFERENCE, CONFIRMED, NOT_CHECKED, MINOR_PARTIAL) and _sources_disagree(block):
+                    state, why, n = SOURCES_DISAGREE, "", None
                 cells[key] = QcCell(well, tp, state, str(why or ""), left_out=n, grid_status=status)
     tps = {tp for blocks in records.grids.values() for tp in blocks}
     timepoints = list(order(list(tps)))
@@ -256,6 +263,12 @@ def _minor(left_out: int, compared) -> bool:
     """Whether a partial timepoint leaving out *left_out* of *compared* nanowells is :data:`MINOR_PARTIAL`; never
     when the count compared is unknown."""
     return isinstance(compared, int) and compared > 0 and left_out <= MINOR_PARTIAL_SHARE * compared
+
+
+def _sources_disagree(block: dict) -> bool:
+    """Whether the run addressed a timepoint although its evidence of where the array's centre is disagreed
+    (``nanowell_lattice.OriginResolution``). An anchor set by hand settles it."""
+    return block.get("origin_agreement") == "conflict" and block.get("origin_method") != "manual"
 
 
 def _addresses_agree(reason: str) -> bool:
@@ -300,6 +313,9 @@ def hover_text(cell: QcCell, hours=None) -> str:
     elif cell.state == CONTRADICTED:
         body = (f"contradicted{f': {why}' if why else ''}. Left out of every comparison over time; set its central "
                 "square." + walk)
+    elif cell.state == SOURCES_DISAGREE:
+        body = ("sources disagree: the central square the run used is not where the array's outline, or the plate's other "
+                "wells, put it, so it may be another nanowell. Still used in comparisons over time; confirm the square." + walk)
     elif cell.state == MINOR_PARTIAL:
         body = (f"minor partial: {cell.left_out or 0:,} nanowell(s) left out of comparisons over time, at most "
                 f"{MINOR_PARTIAL_SHARE:.0%} of those compared; the rest land on themselves."

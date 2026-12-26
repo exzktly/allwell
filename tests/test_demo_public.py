@@ -66,6 +66,23 @@ def _run(qtbot, monkeypatch, sample_id, dataset) -> tuple[pd.DataFrame, Path]:
     return pd.concat([pd.read_csv(table).assign(well=table.name.split("_")[1].split(".")[0]) for table in tables]), out
 
 
+@pytest.mark.parametrize("sample_id", ["cho", "bbbc050"])
+def test_the_catalogue_says_what_the_real_sample_holds(sample_id):
+    """An agent plans a run on this before the dataset is there, and shows the person the size."""
+    from analyze.agent_run import _read_dataset
+
+    root, holds = scratch_dir(f"holds-{sample_id}"), entry(sample_id).holds
+    dataset = root / sample_id
+    prepare = {"cho": demo_data_compute.prepare_cho, "bbbc050": demo_data_compute.prepare_bbbc050}[sample_id]
+    prepare(require(sample_id), dataset, il_apply.convert_to_new_destination)
+    _in, _out, found = _read_dataset(dataset, None)
+    assert (dict(holds.wells), list(holds.channels), list(holds.timepoints), holds.z_planes, holds.pixel_size_um) == (
+        found.wells, found.channels, found.timepoints, found.z_planes, found.pixel_size_um)
+    assert {meta["z_step_um"] for meta in found.record["timepoints"].values()} == {holds.z_step_um}
+    size = sum(p.stat().st_size for p in dataset.rglob("*") if p.is_file())
+    assert size <= holds.dataset_bytes < 1.1 * size and holds.working_bytes > 2 * size
+
+
 def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
     pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")     # CHO's preset tracks, which a build without Tracking cannot
     dataset = scratch_dir("demo-cho") / "cho"

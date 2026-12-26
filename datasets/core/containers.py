@@ -425,6 +425,7 @@ def copy_container_members(
     progress: MemberProgress | None = None,
     durable: bool = False,
     rewrite: MemberRewrite | None = None,
+    verify: bool | None = None,
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Publish *dest* from *sources*, keeping and naming members by *rename*.
 
@@ -452,7 +453,9 @@ def copy_container_members(
     *durable* keeps :func:`util.zip_write.atomic_zip`'s fsyncs. Off for a copy
     into a new folder (the source is still on disk and the tool's marker says
     to redo it); on for an archive created inside an in-place append, which is
-    committed with the run and has no source copy to redo it from.
+    committed with the run and has no source copy to redo it from. *verify* is
+    ``atomic_zip``'s own: a durable archive is read back unless a caller that
+    reads it back itself says ``False``.
 
     *rewrite*, when given, is a per-member byte transform ``rewrite(container, member_name, data) -> bytes``
     applied to every kept member, which is how Subset cuts the Z-planes out of a stack. It is called with the
@@ -517,7 +520,7 @@ def copy_container_members(
         total = len(planned)
         with atomic_zip(
             dest, compression=zipfile.ZIP_DEFLATED, compresslevel=1,
-            durable=durable,
+            durable=durable, verify=verify,
         ) as archive:
             for done, (source_archive, entry, dest_name) in enumerate(planned, start=1):
                 if rewrite is not None:

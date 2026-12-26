@@ -666,7 +666,7 @@ def parse_listing(text: str) -> Listing | None:
     return None if now is None else Listing(tuple(items), now, free, refused)
 
 
-def list_storage(cache, *, detail: bool = True) -> tuple[Listing | None, str]:
+def list_storage(cache, *, detail: bool = True, timeout_s: float = LISTING_TIMEOUT_S) -> tuple[Listing | None, str]:
     """``(listing, error)`` for *cache*'s host; the listing is ``None`` with the
     reason in *error* when the remote could not be asked. A listing the server
     refused comes back empty with the refusal as *error*."""
@@ -674,7 +674,7 @@ def list_storage(cache, *, detail: bool = True) -> tuple[Listing | None, str]:
         script = listing_script(cache.host.remote_staging_dir, detail=detail)
     except UnsafeStagingDir as exc:
         return None, str(exc)
-    result = cache._ssh_script(script, check=False, timeout_s=LISTING_TIMEOUT_S)
+    result = cache._ssh_script(script, check=False, timeout_s=timeout_s)
     if result.returncode != 0:
         return None, f"exit {result.returncode}: {(result.stderr or '').strip() or 'no reason given'}"
     listing = parse_listing(result.stdout)

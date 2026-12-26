@@ -496,6 +496,14 @@ class Subset:
                    block.get("match", "all")).validated()
 
 
+#: The Subset a dataset opens with until its page's settings are saved: the nanowells within 21 lattice steps of the
+#: central one that started with more than 5 cells (counts are whole, so ≥ 6), counted at the page's Baseline. The
+#: user's rule for which nanowells an analysis starts from; further conditions are added to it in the editor.
+DEFAULT = Subset((Condition("ring", "le", 21), Condition(START, "ge", 6))).validated()
+#: What the Subset menus call it.
+DEFAULT_LABEL = "Default (ring ≤21, starting cells ≥6)"
+
+
 def restore(block) -> Subset:
     """:meth:`Subset.from_config`, or no subset when the block is not one."""
     try:
@@ -868,12 +876,22 @@ def _combine(answers: np.ndarray, match: str) -> np.ndarray:
     return np.where(yes, 1.0, np.where(no, 0.0, np.nan))
 
 
+def decisions(metrics: pd.DataFrame, subset: Subset, data=None) -> pd.Series:
+    """For each row, what *subset* decides about its nanowell: 1 in it, 0 out of it, NaN undecided for want of a value."""
+    if not subset.is_active() or not len(metrics):
+        return pd.Series(1.0, index=metrics.index)
+    _sites, codes, answers = _site_answers(metrics, subset, data)
+    return pd.Series(_combine(answers, subset.match)[codes], index=metrics.index)
+
+
+def combined(verdicts: pd.DataFrame) -> pd.Series:
+    """The verdict of passing every column of *verdicts*, each the :func:`decisions` of one subset."""
+    return pd.Series(_combine(verdicts.to_numpy(dtype=float), "all"), index=verdicts.index)
+
+
 def inside(metrics: pd.DataFrame, subset: Subset, data=None) -> pd.Series:
     """For each row, whether its nanowell is in *subset* (every row when it has no conditions)."""
-    if not subset.is_active() or not len(metrics):
-        return pd.Series(True, index=metrics.index)
-    _sites, codes, answers = _site_answers(metrics, subset, data)
-    return pd.Series(_combine(answers, subset.match)[codes] == 1, index=metrics.index)
+    return decisions(metrics, subset, data) == 1
 
 
 @dataclass

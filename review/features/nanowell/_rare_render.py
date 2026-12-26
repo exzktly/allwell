@@ -34,6 +34,8 @@ from review.features.nanowell.renderer import (
 MAX_CROPS = 48
 _TITLE_PT = theme.PlotType.small
 _REPORT_PT = 6.5
+#: The smallest text of the page: the app's own floor for a figure's text, under which the PDF report cannot keep it readable.
+_SMALL_PT = theme.PlotType.micro
 _LEADING = 1.45
 
 
@@ -288,24 +290,24 @@ def _label_strata(ax, unit, strata, log_axis: bool, publication: bool, *, cutoff
         if xy is None or not len(xy[0]):
             continue
         treated_c, _control_c, pair = _ecdf_colours(unit, stratum, strata, i, publication, muted)
-        level = 0.78 - 0.56 * i / (len(strata) - 1) if len(strata) > 1 else 0.5   # spread over the panel's height
+        level = 0.78 - 0.56 * i / (len(strata) - 1) if len(strata) > 1 else 0.65   # clear of the cutoff's label
         x = float(xy[0][min(int(np.searchsorted(xy[1], level)), len(xy[0]) - 1)])
         dot = ax.scatter([x], [level], s=14, color=treated_c, zorder=5, gid=f"rare-ecdf-dot:{stratum}")
         if pair is not None:
             _paired(dot, ((pair[0], pair[0]), (pair[1], pair[1])))
         name = unit.treatment if stratum == ALL else _stratum_name(stratum)
         _ink(ax.annotate(name, (x, level), textcoords="offset points", xytext=(6, 0), va="center",
-                         fontsize=_TITLE_PT * 0.75, color=ink, gid=f"rare-ecdf-label:{stratum}"))
+                         fontsize=_SMALL_PT, color=ink, gid=f"rare-ecdf-label:{stratum}"))
     cuts = [c for c in (_cut_x(unit, s, log_axis) for s in strata) if np.isfinite(c)] if cutoff else []
     if cuts:
-        # At the foot of the dashed line, clear of the stratum labels, which sit at mid-height.
+        # At the foot of the dashed line, clear of the stratum labels, which sit above it.
         _ink(ax.annotate("control cutoff", (max(cuts) if unit.sign > 0 else min(cuts), 0.02), textcoords="offset points",
-                         xytext=(-3, 0), rotation=90, ha="right", va="bottom", fontsize=_TITLE_PT * 0.7, color=ink,
+                         xytext=(-3, 0), rotation=90, ha="right", va="bottom", fontsize=_SMALL_PT, color=ink,
                          gid="rare-cutoff-label"))
 
 
 #: Points a dot's count label takes above the dot: its 6 pt offset and one line of its type, with leading.
-_P_LABEL_PT = 6 + _TITLE_PT * 0.75 * 1.4
+_P_LABEL_PT = 6 + _SMALL_PT * 1.4
 
 
 def _headroom(ax, labelled) -> None:
@@ -342,7 +344,7 @@ def draw_exceedance(ax, unit) -> None:
     ax.scatter(xs[:len(controls)], ctrl_rates, color=muted, zorder=3, gid="rare-exceed-control")
     for x, c in zip(xs, controls):
         _ink(ax.annotate(f"{c.k}/{c.n}", (x, c.rate * 100), textcoords="offset points", xytext=(0, 6), ha="center",
-                         fontsize=_TITLE_PT * 0.7, color=muted, gid="rare-exceed-count"), muted=True)
+                         fontsize=_SMALL_PT, color=muted, gid="rare-exceed-count"), muted=True)
     outline = {mode: plot_tokens(mode)[1] for mode in ("screen", "publication")}
     for i, c in enumerate(treated):
         x, colour = len(controls) + i, _well_colour(c.key)
@@ -351,9 +353,9 @@ def draw_exceedance(ax, unit) -> None:
             gid=f"rare-exceed-treated:{c.key}")
         _paired(dot, ((colour, outline["screen"]), (colour, outline["publication"])))   # (faces, edges) per ground
         _ink(ax.annotate(f"{c.k}/{c.n}", (x, c.rate * 100), textcoords="offset points", xytext=(0, 6), ha="center",
-                         fontsize=_TITLE_PT * 0.75, color=ink, gid="rare-exceed-count"))
+                         fontsize=_SMALL_PT, color=ink, gid="rare-exceed-count"))
     ax.set_xticks(xs, [c.key.split(":", 1)[-1] for c in controls + treated], rotation=60,
-                  fontsize=_TITLE_PT * 0.75)
+                  fontsize=_SMALL_PT)
     ax.set_ylabel("% of the well's nanowells")
     rates = [c.rate * 100 for c in counts if np.isfinite(c.rate)]
     ax.set_ylim(0, max(1.0, max(rates, default=0) * 1.05))       # a share is never negative, and an all-zero plate
@@ -364,8 +366,9 @@ def draw_exceedance(ax, unit) -> None:
 def draw_hc(ax, unit, *, heading: bool = True) -> None:
     """The HC curve over each well's nanowells, most extreme first: control wells (leave-one-out) in the secondary
     ink, treatment wells in their plate colours, a dot at each curve's peak. A treatment well with no curve (HC
-    undefined for it) is named in the title with why, rather than silently missing. *heading* off leaves the test's
-    name and p out of the title, for the page, whose row heading and caption say them."""
+    undefined for it) is named in the title, rather than silently missing: up to three by name, more by their number,
+    because a title of several lines leaves the curves no room. *heading* puts the test's name and p in the title, and
+    each reason a well has no score; the page leaves them to its row heading, its captions and its caveats."""
     _ground, _ink_colour, muted = _inks(ax)
     for w in unit.controls:
         h = unit.hc[w.key]
@@ -378,8 +381,7 @@ def draw_hc(ax, unit, *, heading: bool = True) -> None:
             ax.plot(h.curve_x, h.curve_y, color=colour, linewidth=1.3, gid=f"rare-hc-treated:{w.key}")
             ax.scatter([h.i_star / h.n], [h.value], color=colour, zorder=4, gid=f"rare-hc-istar:{w.key}")
         else:
-            missing.append(f"{w.key.split(':', 1)[-1]} ({h.reason.removeprefix('no HC score: ')})" if h.reason
-                           else w.key.split(":", 1)[-1])
+            missing.append(w.key.split(":", 1)[-1])
     ax.set_xlabel("share of the well's nanowells, most extreme first")
     ax.set_ylabel("excess score")
     perm = unit.hc_perm
@@ -390,8 +392,11 @@ def draw_hc(ax, unit, *, heading: bool = True) -> None:
     else:
         head = "Higher Criticism: no group p"
     sub = f"color: {unit.treatment} wells · grey: control"
-    lines = [*([head] if heading else []), sub,
-             *(textwrap.wrap(f"no HC score: {'; '.join(missing)}", 70) if missing else [])]
+    if heading:
+        lines = [head, sub, *(line for said in rx.unscored_wells(unit) for line in textwrap.wrap(said, 70))]
+    else:
+        named = ", ".join(missing) if len(missing) <= 3 else f"{len(missing)} of {len(unit.treated)} wells"
+        lines = [sub, *([f"no HC score: {named}"] if missing else [])]
     _title(ax, "\n".join(lines))
 
 
@@ -457,6 +462,27 @@ def _shared_controls(units) -> list:
     return list(seen.values())
 
 
+#: The size of a group's name over its wells, and how many lines of it a shared panel :data:`SHARED_IN` high has room for.
+_GROUP_PT, _GROUP_LINES = _TITLE_PT * 0.8, 4
+
+
+def _group_names(result, units, p_of, width_in: float) -> list[tuple[list[str], int, int]]:
+    """``(lines, first well, last well)`` of what stands over the control and each of *units* on axes *width_in* wide: the
+    group's name with its p from *p_of*, wrapped to its own width, so the names of narrow groups stack rather than run into
+    one another."""
+    # One donor's control per panel (:func:`well_dot_chunks`): the control the groups drawn here were tested against.
+    control = (units[0].control_name if units else "") or result.prepared.params.control
+    x = len(_shared_controls(units)) + 1
+    groups = [(control if "control" in control.lower() else f"{control} (control)", 0, x - 2)]
+    for unit in units:
+        groups.append((unit.label + (f"\n{p_of(unit)}" if p_of else ""), x, x + len(unit.treated) - 1))
+        x += len(unit.treated) + 1
+    per_slot_pt = width_in * 72 / max(x - 0.6, 1.0)
+    return [([part for line in name.split("\n")
+              for part in textwrap.wrap(line, max(6, int((last - first + 1.6) * per_slot_pt / (_GROUP_PT * 0.55))),
+                                        break_long_words=False)], first, last) for name, first, last in groups]
+
+
 def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None, missing: str = "no value",
                    p_of=None, units=None) -> None:
     """One dot per well for every comparison on one axes: the control wells once, as the grey band chance gives, then
@@ -481,13 +507,9 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
     ax.scatter(xs, ctrl, color=muted, zorder=3, gid=f"{gid}-control")
     ticks = [w.key.split(":", 1)[-1] for _u, w in controls]
     labelled = [(x, v, label_of(u, w)) for x, v, (u, w) in zip(xs, ctrl, controls)] if label_of else []
-    # One donor's control per panel (:func:`well_dot_chunks`): the control the groups drawn here were tested against.
-    control = (units[0].control_name if units else "") or result.prepared.params.control
-    groups = [(control if "control" in control.lower() else f"{control} (control)", 0, len(controls) - 1)]
     tops = list(finite)
     x = len(controls) + 1
     for unit in units:
-        start = x
         for w in unit.treated:
             value, colour = float(value_of(unit, w)), _well_colour(w.key)
             if math.isfinite(value):
@@ -500,23 +522,22 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
                     labelled.append((x, value, label_of(unit, w)))
             else:
                 _ink(ax.annotate(missing, (x, 0), xycoords=("data", "axes fraction"), textcoords="offset points",
-                                 xytext=(0, 3), rotation=90, ha="center", va="bottom", fontsize=_TITLE_PT * 0.7,
+                                 xytext=(0, 3), rotation=90, ha="center", va="bottom", fontsize=_SMALL_PT,
                                  color=ink, gid=f"{gid}-missing:{w.key}"))
             xs.append(x)
             ticks.append(w.key.split(":", 1)[-1])
             x += 1
-        groups.append((unit.label + (f"\n{p_of(unit)}" if p_of else ""), start, x - 1))
         x += 1
     # Points of width each well has on the axes. Packed tightly (many wells on a phone), a count label ("15/150",
     # about six characters) is wider than its well's slot, so it stands upright over its dot, a line's height wide;
     # the well names stand upright too rather than slanting into their neighbours.
     slot_pt = ax.get_position().width * ax.figure.get_figwidth() * 72 / max(x - 0.6, 1.0)
-    count_pt = _TITLE_PT * 0.65
+    count_pt = _SMALL_PT
     upright = slot_pt < count_pt * 0.55 * 6 + 2
     for xi, value, text in labelled:
         _ink(ax.annotate(text, (xi, value), textcoords="offset points", xytext=(0, 5), ha="center", va="bottom",
                          rotation=90 if upright else 0, fontsize=count_pt, color=ink, gid=f"{gid}-count"))
-    tick_pt = _TITLE_PT * 0.75
+    tick_pt = _SMALL_PT
     angle, align = (90, "center") if slot_pt < tick_pt * 2.5 else (60, "right")
     ax.set_xticks(xs, ticks, rotation=angle, ha=align, fontsize=tick_pt)
     # The page's style pass flattens x tick labels to the Properties angle unless the renderer records its own: the
@@ -528,26 +549,20 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
     high = max(tops, default=1.0) or 1.0
     if low < 0:                                      # a negative score (an HC peak) keeps its whole dot on the axes
         low -= 0.06 * (high - low)
-    # Each group's name is wrapped to its own width on the axes, so the names of narrow groups on a phone's figure
-    # stack rather than run into one another; the dots get the height the tallest name leaves.
-    pt = _TITLE_PT * 0.8
-    per_slot_in = ax.get_position().width * ax.figure.get_figwidth() / max(x - 0.6, 1.0)
-    names = [[part for line in name.split("\n")
-              for part in textwrap.wrap(line, max(6, int((last - first + 1.6) * per_slot_in * 72 / (pt * 0.55))),
-                                        break_long_words=False)]
-             for name, first, last in groups]
-    tallest = max((len(n) for n in names), default=1)
+    # The dots get the height the tallest of the groups' names leaves.
+    names = _group_names(result, units, p_of, ax.get_position().width * ax.figure.get_figwidth())
+    tallest = max(len(lines) for lines, _first, _last in names)
     axes_in = max(ax.get_position().height * ax.figure.get_figheight(), 0.3)
     # Above the highest dot: its count label (upright, as long as its text; else one line) and the group names.
     longest = max((len(text) for _x, _v, text in labelled), default=0)
     label_pt = (longest * count_pt * 0.6 if upright else count_pt * 1.3) + 5 if labelled else 0
-    share = min(0.75, (pt * _LEADING * tallest + 8 + label_pt) / 72 / axes_in)
+    share = min(0.75, (_GROUP_PT * _LEADING * tallest + 8 + label_pt) / 72 / axes_in)
     ax.set_ylim(low, low + (high - low) * 1.08 / (1 - share))
-    for (_name, first, last), wrapped in zip(groups, names):
+    for wrapped, first, last in names:
         if first:
             ax.axvline(first - 1, color=muted, linewidth=0.6, alpha=0.6).set_gid(f"{gid}-rule")
         _ink(ax.text((first + last) / 2, 0.98, "\n".join(wrapped), transform=ax.get_xaxis_transform(), ha="center",
-                     va="top", fontsize=pt, fontweight="bold", color=ink, linespacing=_LEADING, gid=f"{gid}-group"))
+                     va="top", fontsize=_GROUP_PT, fontweight="bold", color=ink, linespacing=_LEADING, gid=f"{gid}-group"))
 
 
 #: The least width one well's slot may have on a shared panel, in points: a 9 pt label (the page's size) stood
@@ -721,7 +736,7 @@ def columns_for(width_in: float) -> int:
     return max(1, min(MAX_COLUMNS, int((usable + _COLUMN_GAP_IN) // (COLUMN_MIN_IN + _COLUMN_GAP_IN))))
 
 
-def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped: str = "") -> float:
+def render_rare_page(fig, result, lines=(), *, lead=(), stamped: str = "") -> float:
     """The Statistics view's figure for the rare-responder tests, **one row per test**, and returns the height in
     inches it needs to hold all of it at the figure's width — the page grows the canvas to that and scrolls, so no
     comparison and no test is ever left off the figure.
@@ -736,7 +751,7 @@ def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped:
     per comparison, captioned with the comparison's name and p (gid ``nw-rare-comparison:<key>:<i>``; the axes'
     ``nw-rare-panel:<key>:<i>``, a shared panel's ``nw-rare-shared:<key>``), as many side
     by side as the width holds (:func:`columns_for`) and the rest wrapping below in the same row. Under the rows: each
-    comparison's caveats (marked ⚠), then *lines* and *note* (gid ``nw-rare-line``). *lead* — a control chosen by its
+    comparison's caveats (marked ⚠), then *lines* (gid ``nw-rare-line``). *lead* — a control chosen by its
     name, nanowells the run's flags left out — is drawn under the groups line instead: the figure scrolls, and what
     qualifies the whole result must not be below the fold.
 
@@ -810,20 +825,26 @@ def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped:
         block_top = y
         y += BLOCK_PAD_IN
         text(rx.test_heading(key, params), _TEST_PT, f"nw-rare-test:{key}", bold=True)
-        text("   ".join(f"{u.label}: {rx.test_p(u, key, params, len(units))}" for u in units), _REPORT_PT,
+        text("; ".join(f"{u.label}: {rx.test_p(u, key, params, len(units))}" for u in units), _REPORT_PT,
              f"nw-rare-test-p:{key}")
         if key in SHARED_PANELS:
             value_of, ylabel, title, gid, label_of, missing = SHARED_PANELS[key]
             # As many comparisons as the width holds at a readable spacing; the rest on another such panel below,
             # the control wells drawn again on each.
+            def p_of(unit, key=key):
+                return rx.test_p(unit, key, params, len(units), short=True)
+
             for j, run in enumerate(well_dot_chunks(units, (1.0 - left - right) * width)):
-                ax = axes(left, y, 1.0 - left - right, SHARED_IN)
+                # Higher by the lines a narrow group's name takes beyond the usual, or they lay on the dots' counts.
+                tallest = max(len(name) for name, *_wells in _group_names(result, run, p_of, (1.0 - left - right) * width))
+                shared_in = SHARED_IN + max(0, tallest - _GROUP_LINES) * _GROUP_PT * _LEADING / 72
+                ax = axes(left, y, 1.0 - left - right, shared_in)
                 ax.set_gid(f"nw-rare-shared:{key}" + (f":{j}" if j else ""))
                 _title(ax, title)
-                fit_title(ax, y, SHARED_IN)
+                fit_title(ax, y, shared_in)
                 draw_well_dots(ax, result, value_of, ylabel, gid, label_of=label_of, missing=missing,
-                               p_of=lambda u, k=key: rx.test_p(u, k, params, len(units), short=True), units=run)
-                y += SHARED_IN
+                               p_of=p_of, units=run)
+                y += shared_in
         draw = _small_panel(key, value_label, log_axis)
         if draw is not None:
             y += 0.12                                    # the captions clear the p line above them
@@ -854,7 +875,7 @@ def render_rare_page(fig, result, lines=(), *, note: str = "", lead=(), stamped:
     y += _TEXT_PAD_IN
     caveats = [f"⚠ {rx.comparison_title(result, i).split(':', 1)[0]} ({u.label}): {c}"
                for i, u in enumerate(units) for c in rx.unit_text(result, u)["caveats"]]
-    for item in [*caveats, *lines, *([note] if note else [])]:
+    for item in [*caveats, *lines]:
         for part in _wrapped(fig, [item], content_w):
             _ink(fig.text(content_x, 1 - y / height, part, fontsize=_REPORT_PT, va="top", color=ink, gid="nw-rare-line"))
             y += step
@@ -915,7 +936,7 @@ def render_crops(fig, responders, load, *, max_crops: int = MAX_CROPS) -> None:
                          gid=f"rare-crop-missing:{row['well_key']}:{row['nanowell_id']}"), muted=True)
         else:
             ax.imshow(image, cmap="gray", gid=f"rare-crop:{row['well_key']}:{row['nanowell_id']}")
-        _title(ax, title, _TITLE_PT * 0.7)
+        _title(ax, title, _SMALL_PT)
     more = len(responders) - n
     _ink(fig.suptitle(f"Flagged nanowells for manual review ({len(responders)} flagged"
                       + (f"; {more} more not drawn" if more > 0 else "") + ")", fontsize=_TITLE_PT,

@@ -58,6 +58,7 @@ from review.features.image_browser.playground import (
     nanowell_compute as _nanowell_compute,
     nanowell_view as _nanowell_view,
 )
+from pipeline.background import DEFAULT_BACKGROUND_METHOD
 from pipeline.io import load_2d_gray, load_2d_reduced
 from pipeline.zstack import ZSpec, plane_number
 from review.domain.z_view import ZRead, is_look_only, ragged_text
@@ -100,6 +101,14 @@ def settle_default_radius(ctx) -> None:
         st.radius = default_background_radius(st.background_method, _dataset_pixel_size_um(ctx))[0]
 
 
+def settle_opening_correction(ctx) -> None:
+    """The correction the page opens on: the background method a run uses when none is chosen, and that method's radius."""
+    st = _st(ctx)
+    if st.background_method == "none":
+        st.background_method = DEFAULT_BACKGROUND_METHOD
+    settle_default_radius(ctx)
+
+
 def _is_real_channel(label: str) -> bool:
     """Exclude the virtual NUC+SEG overlay and ratio channels — the Playground
     corrects real single-channel frames only."""
@@ -107,6 +116,12 @@ def _is_real_channel(label: str) -> bool:
 
 
 # ── dropdown population ──────────────────────────────────────────────────────
+
+def frame_options(ctx) -> dict[str, list[str]]:
+    """What the three frame selectors offer for the loaded dataset, by their spec ids."""
+    return {"channel": [c for c in _channel_options(ctx) if _is_real_channel(c)],
+            "timepoint": _timepoint_options(ctx), "fov": _fov_options(ctx)}
+
 
 def playground_repopulate_dropdowns(ctx) -> None:
     """Refresh the frame selectors from the loaded dataset (idempotent).
@@ -116,16 +131,13 @@ def playground_repopulate_dropdowns(ctx) -> None:
     """
     st = ctx.state.playground
     wells = _well_options(ctx)
-    channels = [c for c in _channel_options(ctx) if _is_real_channel(c)]
-    tps = _timepoint_options(ctx)
-    fovs = _fov_options(ctx)
+    options = frame_options(ctx)
     st.well = st.well or (wells[0] if wells else None)
-    st.channel = st.channel or (channels[0] if channels else None)
-    st.timepoint = st.timepoint or (tps[0] if tps else None)
-    st.fov = st.fov or (fovs[0] if fovs else None)
+    for name, offered in options.items():
+        setattr(st, name, getattr(st, name) or (offered[0] if offered else None))
     binder = ctx.widgets.get_or_none("_playground_binder")
     if binder is not None:
-        binder.store.frame_options = {"channel": channels, "timepoint": tps, "fov": fovs}
+        binder.store.frame_options = options
         binder.refresh()
 
 
@@ -155,13 +167,18 @@ def playground_sync_selected_well(ctx) -> None:
     playground_on_change(ctx)
 
 
+def opening_well(ctx) -> str | None:
+    """The well the page works on when it is opened: the plate's selection, else the well it was on (the first, at first)."""
+    return playground_first_selected_well(ctx) or _st(ctx).well
+
+
 def playground_activate(ctx) -> None:
     """Refresh the frame selectors, then reconcile the sidebar plate with the
     frame's single well and render. Called when the Playground sub-tab becomes
     active; mirrors smFISH's collapse-to-one-well activation so exactly one well
     is lit on the plate and it matches what's rendered."""
     playground_repopulate_dropdowns(ctx)
-    keep = playground_first_selected_well(ctx) or _st(ctx).well
+    keep = opening_well(ctx)
     sel = ctx.state.selection
     if keep is not None and sel.selected_wells != {keep}:
         from review.core.selection_controller import set_selected_wells
@@ -269,7 +286,8 @@ def _set_frame_status(ctx, text: str) -> None:
     returns — the same defect, one control over, and not this change's to make
     without measuring it.
     """
-    _set_status(ctx.window, "\n".join([text, *_describe_sweep(ctx)]).strip())
+    _st(ctx).status_text = "\n".join([text, *_describe_sweep(ctx)]).strip()
+    _set_status(ctx.window, _st(ctx).status_text)
     sync_lut_slider(ctx, _resolve_lut)    # the LUT's slider spans the frame just drawn (design tracker P3)
 
 
@@ -1064,6 +1082,25 @@ def _render(ctx, arr) -> None:
     render_playground_display(ctx)
 
 
+def file_reference_fields(st, well, chan: str, ff_key, bg_key, ff_field, bg_field) -> None:
+    """Keep what a build for *ff_key* / *bg_key* (:func:`_reference_keys`) made of *well*'s frames.
+
+    A build that produced nothing is recorded as ATTEMPTED, with a reason. Leaving the key simply absent would respawn the
+    worker on the next keystroke, forever; recording it as built would silently correct with no field at all. Both were the
+    shape of the bug this replaced.
+    """
+    why = f"no usable {chan.upper()} frames in well {well}"
+    for key, field in ((ff_key, ff_field), (bg_key, bg_field)):
+        if key is not None and field is None:
+            st.ref_missing[key] = why
+        elif key is not None:
+            st.store_reference(key, field)
+    if bg_key is None and bg_field is not None:
+        # The empty_well flat-field estimates B on the way to B/mean(B), so the additive field is already paid for — cache
+        # it under its own key rather than re-sampling the well if the background is switched to empty_well next.
+        st.store_reference(("bg", well, chan), bg_field)
+
+
 def _build_reference_then_render(ctx, chan_lower: str, *, ff_mode: str,
                                  bg_method: str) -> None:
     """Kick off the reference-field worker; re-render when it lands.
@@ -1090,27 +1127,7 @@ def _build_reference_then_render(ctx, chan_lower: str, *, ff_mode: str,
 
     def _on_done(well, chan, ff_field, bg_field):
         _hide_progress(ctx)
-        # A build that produced nothing is recorded as ATTEMPTED, with a reason.
-        # Leaving the key simply absent would respawn this worker on the next
-        # keystroke, forever; recording it as built would silently correct with
-        # no field at all. Both were the shape of the bug this replaced.
-        why = f"no usable {chan.upper()} frames in well {well}"
-        if ff_key is not None:
-            if ff_field is None:
-                st.ref_missing[ff_key] = why
-            else:
-                st.store_reference(ff_key, ff_field)
-        if bg_key is not None:
-            if bg_field is None:
-                st.ref_missing[bg_key] = why
-            else:
-                st.store_reference(bg_key, bg_field)
-        elif bg_field is not None:
-            # The empty_well flat-field estimates B on the way to B/mean(B), so
-            # the additive field is already paid for — cache it under its own
-            # key rather than re-sampling the well if the background is switched
-            # to empty_well next.
-            st.store_reference(("bg", well, chan), bg_field)
+        file_reference_fields(st, well, chan, ff_key, bg_key, ff_field, bg_field)
         playground_on_change(ctx)
 
     def _on_failed(msg):
@@ -1296,6 +1313,21 @@ def _segmentation_frame(ctx):
     return arr, _join_refusals(*notes)
 
 
+def adopt_labels(ctx, labels, key: tuple) -> None:
+    """Show *labels*, computed for the frame and settings *key* names (:func:`_seg_key`), as the page's live ones."""
+    st = _st(ctx)
+    st.seg_running = False
+    st.seg_labels = labels
+    st.seg_key = key
+    n = int(np.max(labels)) if getattr(labels, "size", 0) else 0
+    st.seg_status = (f"StarDist: {n} nuclei "
+                     f"(prob={_thr_text(st.seg_prob_thresh)}, "
+                     f"nms={_thr_text(st.seg_nms_thresh)})")
+    if st.seg_stage_note:
+        st.seg_status = f"{st.seg_status} — {st.seg_stage_note}"
+    playground_on_change(ctx)
+
+
 def playground_segment_now(ctx) -> None:
     """Run StarDist on the corrected frame, on a worker thread.
 
@@ -1344,16 +1376,7 @@ def playground_segment_now(ctx) -> None:
 
     def _on_done(labels) -> None:
         _hide_progress(ctx)
-        st.seg_running = False
-        st.seg_labels = labels
-        st.seg_key = key
-        n = int(np.max(labels)) if getattr(labels, "size", 0) else 0
-        st.seg_status = (f"StarDist: {n} nuclei "
-                         f"(prob={_thr_text(st.seg_prob_thresh)}, "
-                         f"nms={_thr_text(st.seg_nms_thresh)})")
-        if st.seg_stage_note:
-            st.seg_status = f"{st.seg_status} — {st.seg_stage_note}"
-        playground_on_change(ctx)
+        adopt_labels(ctx, labels, key)
 
     def _on_failed(msg: str) -> None:
         # Hidden here too, which is the whole point of doing it per branch: the

@@ -394,7 +394,7 @@ def smfish_sync_from_app(ctx) -> None:
             str(t).strip() for t in info.get("smfish_tokens", []) if str(t).strip()
         ]
         ctx.state.smfish.separator = str(info.get("separator", "_"))
-        ctx.runtime.smfish.classifier = make_classifier(ctx.state.smfish.separator)
+        ctx.runtime.smfish.classifier = make_classifier(ctx.state.smfish.separator, info.get("channel_index"))
         ctx.runtime.smfish.fov_tp_extractor = fov_tp_extractor(info, ctx.state.smfish.separator)
     except Exception as exc:
         logger.warning("Could not parse %s: %s", info_path, exc)
@@ -722,7 +722,8 @@ def _smfish_scan_selected_zip(ctx):
     )
 
 
-def _smfish_refresh_fov_tp_values(ctx) -> None:
+def list_fov_tp_values(ctx) -> None:
+    """Fill the FOV and Timepoint lists with what the selected well has in the selected channel; no image is read."""
     smfish, mask = _smfish_scan_selected_zip(ctx)
     keys = sorted(set(smfish).intersection(mask))
     fovs = sorted({k[0] for k in keys})
@@ -733,6 +734,10 @@ def _smfish_refresh_fov_tp_values(ctx) -> None:
     sm.fov_options, sm.tp_options = list(fovs), list(tps)
     sm.fov, sm.timepoint = (fovs[0] if fovs else ""), (tps[0] if tps else "")
     _smfish_refresh_controls(ctx)
+
+
+def _smfish_refresh_fov_tp_values(ctx) -> None:
+    list_fov_tp_values(ctx)
     _smfish_load_selected_images(ctx)
 
 

@@ -44,7 +44,6 @@ _UNOFFERED = {"planes": "each plane separately"}
 #: The handlings whose phase channel is measured on its own best-focus plane; *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
 
-NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}
 _whole_number = whole_number
 _range_text = range_text
 
@@ -164,17 +163,8 @@ class ZStackSection:
         state = self._form_state
         before_bounds = self._z_bounds() if state.z_stacks is not None else None
         settings_before = self._z_settings_now()      # the scan's own clamping of a range or plane is not the person's change
-        depth = int(probe.planes) if probe.has_stacks else 1
-        subset = depth > 1 and probe.planes_subset
-        kept = (tuple(plane_number(i) for i in probe.planes_kept)
-                if subset and probe.planes_kept and len(probe.planes_kept) == depth else None)
-        writes: dict[str, object] = {"analyze.z_stacks": depth,
-                                     "analyze.z_projected": probe.z_import == "max_projection" and not probe.has_stacks,
-                                     "analyze.z_kept": kept,
-                                     "analyze.z_acquired": probe.acquired_planes if subset else None,
-                                     "analyze.z_kept_unknown": subset and kept is None}
-        writes["analyze.z_record"] = probe.record if probe.has_stacks else None
-        self._z_kept = subset
+        writes = {f"analyze.{name}": value for name, value in zc.scan_facts(probe).items()}
+        depth, self._z_kept = writes["analyze.z_stacks"], writes["analyze.z_kept_unknown"] or bool(writes["analyze.z_kept"])
         self._form_binder.write_many(writes)
         recorded = self._z_stated(typed=False)
         for edit, value in ((self._z_step_um_edit, recorded.z_step_um), (self._z_pixel_size_um_edit, recorded.pixel_size_um)):
@@ -403,46 +393,12 @@ class ZStackSection:
     def _z_option_values(self) -> dict:
         """The card's run options, the same four keys unless the handling is a whole volume: ``z_handling``, ``z_plane_index``
         (an index), ``z_range_index`` (``"A:B"`` in indices, only when it narrows the stack) and ``z_step_every`` (a whole
-        number above 1). A whole volume adds the ones it has (:meth:`_z_volume_option_values`).
+        number above 1). A whole volume adds the ones it has (``z_stack_controls._volume_option_values``).
 
         All four are ``None`` on an input the scan found to hold no stacks, and while the scan has not answered and the
         card is as a fresh form has it, so such a run's argv and settings digest are what they always were. A setting
         restored before the scan answers (a queued job being edited) is kept."""
-        state = self._form_state
-        depth = self._z_depth()
-        store = self._form_binder.store
-        if depth == 1 or (depth is None and not zc.z_setting_non_default(store)):
-            return dict(NO_Z_OPTIONS)
-        out = dict(NO_Z_OPTIONS, z_handling=state.z_handling)
-        if state.z_handling == "plane":
-            number = _whole_number(state.z_plane)
-            if (number is not None and number >= 1 and not state.z_kept_unknown
-                    and (depth is None or (number in state.z_kept if state.z_kept else number <= depth))):
-                out["z_plane_index"] = plane_index(number)
-            return out
-        held = state.z_range
-        if held is not None and not self._z_is_whole(held, depth):
-            out["z_range_index"] = _range_text(plane_index(held[0]), plane_index(held[1]))
-        step = zc.stride(store)
-        if step > 1:
-            out["z_step_every"] = step
-        if state.z_handling == "volume":
-            out.update(self._z_volume_option_values())
-        return out
-
-    def _z_volume_option_values(self) -> dict:
-        """A whole-volume run's own options, each the value that will run (the 3-D ones read ``linked`` / ``per_plane`` with no
-        Z step, as the pipeline would resolve them), each only where its engine or channel makes the choice meaningful."""
-        state = self._form_state
-        out: dict = {}
-        if zc._volume_method_applies(self._form_binder.store):
-            out["z_volume_method"] = state.z_volume_method_shown
-        if state.has_smfish:
-            out["smfish_filter_z"] = state.smfish_filter_z_shown
-        for key, typed in (("z_step_um", state.z_step_typed), ("pixel_size_um", state.pixel_size_typed)):
-            if typed is not None:
-                out[key] = typed
-        return out
+        return zc.option_values(self._form_binder.store, self._z_depth())
 
     def _z_is_whole(self, held, depth: int | None) -> bool:
         """Whether *held* is the whole stack: the scan's depth when it has answered, else the last one it found."""

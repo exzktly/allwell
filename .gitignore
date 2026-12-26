@@ -56,3 +56,6 @@ PERF_STATUS.md
 # check.py in _Docs/teaching/rare_responders works in a temporary copy here while it runs
 _Docs/teaching/.check_*/
 .claude/worktrees/
+
+# What allwell_check.py writes when it is run from the source folder: a person's own results
+allwell-check-*/

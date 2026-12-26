@@ -21,6 +21,7 @@ the stand-in to the real section's signatures and builds the form with it.
 from __future__ import annotations
 
 import logging
+from types import ModuleType
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,42 @@ def tracking_in_build() -> bool:
 
     features = active_profile().features
     return features is None or FEATURE in features
+
+
+def _not_deleted(exc: ModuleNotFoundError, module: str) -> None:
+    """Return when *module* itself is what is missing, a build that deleted the feature's files; raise otherwise."""
+    if exc.name != module:
+        raise exc
+    log.info("%s is not in this build; an agent's run is planned without tracking", module)
+
+
+def tracking_controls_module() -> ModuleType | None:
+    """The module of the section's controls, for an agent's run, which has no form; ``None`` without the feature."""
+    if not tracking_in_build():
+        return None
+    try:
+        import analyze.tracking_controls as controls
+    except ModuleNotFoundError as exc:
+        return _not_deleted(exc, "analyze.tracking_controls")
+    return controls
+
+
+def local_tracking_module() -> ModuleType | None:
+    """The module that knows whether this computer can track, for the same; ``None`` without the feature."""
+    if not tracking_in_build():
+        return None
+    try:
+        import analyze.tracking_local as local
+    except ModuleNotFoundError as exc:
+        return _not_deleted(exc, "analyze.tracking_local")
+    return local
+
+
+def tracking_python() -> str:
+    """The interpreter that tracks on this computer, for an agent's run, which has no form; ``""`` in a build without the
+    feature, as the stand-in section answers."""
+    local = local_tracking_module()
+    return local.saved_python() if local is not None else ""
 
 
 def tracking_section_mixin() -> type:

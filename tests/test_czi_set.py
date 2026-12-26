@@ -70,6 +70,12 @@ def test_a_folder_stands_for_the_czi_files_in_it_sorted(tmp_path):
         "Exp7_A02.czi", "Exp7_C07.czi", "Exp7_H11.czi"]
 
 
+def test_the_hidden_twin_macos_writes_beside_a_file_is_no_scan(tmp_path):
+    for name in ("Exp7_A01.czi", "._Exp7_A01.czi"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [p.name for p in discover_czi_files(tmp_path)] == ["Exp7_A01.czi"]
+
+
 def test_a_nested_folder_is_not_swept_up(tmp_path):
     """Nothing recursive: a folder of folders is a different thing, and walking
     into one would silently convert a nested export as part of this plate."""

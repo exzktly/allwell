@@ -609,9 +609,10 @@ SECTION_SPECS = SECTION_SPECS + QUEUE_SPECS
 
 
 def _subset_options(s) -> list[Option]:
-    """The Starting cells presets, the subsets saved in this dataset by name, then Custom subset…."""
+    """Every nanowell, the default, the Starting cells presets, the subsets saved in this dataset by name, then Custom subset…."""
     saved = list(s.st.saved_subsets) if s.st is not None else []
-    return ([Option(key, sbv._PRESET_LABELS[key]) for key, _label, _lo, _hi in scc.PRESETS]
+    everything, *counts = [Option(key, sbv._PRESET_LABELS[key]) for key, _label, _lo, _hi in scc.PRESETS]
+    return ([everything, Option(sbv.DEFAULT_KEY, ss.DEFAULT_LABEL), *counts]
             + [Option(sbv.SAVED_PREFIX + name, name) for name in saved]
             + [Option(scc.CUSTOM, sbv.CUSTOM_LABEL)])
 
@@ -636,6 +637,8 @@ def _subset_choice(ctx, st) -> str:
 def _choose_subset(ctx, key) -> None:
     if isinstance(key, str) and key.startswith(sbv.SAVED_PREFIX):
         nwc.apply_saved_subset(ctx, key[len(sbv.SAVED_PREFIX):])
+    elif key == sbv.DEFAULT_KEY:
+        nwc.set_subset(ctx, ss.DEFAULT)
     elif key == scc.CUSTOM:
         ctx.widgets.get("_nw_subset_show_editor")(True)     # shows the subset that is set, changing nothing
     else:

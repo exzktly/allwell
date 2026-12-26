@@ -1,0 +1,3 @@
+{"plan_id": "c0c0", "folder": "/data/plate 7/out", "channel": "rfp", "threshold": 20.5, "threshold_before": 12.25,
+ "column": "rfp_smfish_count", "also": null, "wells_to_write": ["A01", "A02", "B02"], "wells_with_counts": ["A01", "B02"],
+ "wells_without_images": ["C03"], "undo": "save_spot_counts with the threshold 12.25 counts every well again as it was."}

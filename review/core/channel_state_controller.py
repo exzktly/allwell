@@ -35,7 +35,7 @@ from review.data.data_loading import (
 )
 from review.domain.channel_roles import default_fluor_channel, order_fluor_channels
 from review.domain.gating_state import (
-    COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
+    FRAC_BANK, COUNT_BANK, CUTOFF_BANKS, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank, fluor_gate_for, fluor_gate_in_force,
     resolve_gate_key,
 )
 from review.domain.heatmap_metrics import (
@@ -995,6 +995,16 @@ def on_plot_channel_selected(ctx, source=None) -> None:
 
 
 
+def refresh_ratio_panel(ctx) -> None:
+    """Fill the Ratios page's table from the state, where the page is built. An edit not applied yet is lost."""
+    panel = ctx.widgets.get_or_none("_ratio_panel")
+    if panel is not None:
+        try:
+            panel.refresh_from_app()
+        except Exception:
+            swallowed()  # was: pass (silent except)
+
+
 def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
     """Replace the ratio list and rebuild the index + UI."""
     # The typed channel slice sets the catalogue + rebuilds the ratio index in
@@ -1008,12 +1018,7 @@ def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
     # per-well bars beside them recomputed.
     from review.core.selection_controller import invalidate_stats_cache
     invalidate_stats_cache(ctx)
-    panel = ctx.widgets.get_or_none("_ratio_panel")
-    if panel is not None:
-        try:
-            panel.refresh_from_app()
-        except Exception:
-            swallowed()  # was: pass (silent except)
+    refresh_ratio_panel(ctx)
     # Cell Gating shows one row per fluor channel + one per ratio. Pull
     # the ratio rows into the table whenever the ratio set changes.
     if ctx.widgets.has("_cell_gating_fluor_gate_edits"):
@@ -1199,6 +1204,8 @@ def get_thresh_frac_on(ctx, channel: str | None = None) -> float:
     tf = ctx.state.cell_gating.thresh_frac_on
     if key in tf:
         return tf[key]
+    if not getattr(ctx.state.cell_gating, "starting_cutoffs", True):
+        return float("-inf")
     return default_thresh_frac_on(channel, seg_channel_token_of(ctx))
 
 
@@ -1239,6 +1246,10 @@ def count_cutoff_for_metric(ctx, metric_key: str, channel: str | None = None) ->
     return _get_count_cutoff(ctx, count_bank_for_metric(metric_key), channel)
 
 
+def _names_a_ratio(val_col) -> bool:
+    return isinstance(val_col, str) and is_ratio_key(val_col)
+
+
 def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> float:
     """The ON cutoff *val_col* is measured against — the one resolver.
 
@@ -1258,11 +1269,9 @@ def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> fl
     holding a per-axis channel (the scatter-aggregate tab) passes it and the ones
     following the app's active channel need not.
 
-    Ratio keys carry no channel token and no cutoff of their own. The three plot
-    paths that offer ratios disagree about what a ratio's cutoff should be, so
-    each of those handles ratios in front of this resolver rather than folding
-    the disagreement in here; a ratio key reaching this function falls back to
-    the active channel's ThreshFracOn, which is what it resolved to before.
+    A ratio's key names itself: its cutoff is the one Cell Gating keeps for the
+    ratio, or the starting value with none saved, whichever channel is active.
+    The aggregate scatter alone handles a ratio in front of this resolver.
     """
     from review.domain.metric_registry import (
         CUTOFF_COUNT, CUTOFF_NONE, cutoff_kind_for_column,
@@ -1273,7 +1282,7 @@ def on_cutoff_for_column(ctx, val_col: str, *, channel: str | None = None) -> fl
     if channel is None:
         from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
-        channel = parts[0] if parts else ctx.state.channel.active_channel
+        channel = val_col if _names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
     if kind == CUTOFF_COUNT:
         from review.domain.metric_registry import count_metric_of_column
         return count_cutoff_for_metric(ctx, count_metric_of_column(val_col), channel)
@@ -1302,11 +1311,15 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
     if channel is None:
         from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
-        channel = parts[0] if parts else ctx.state.channel.active_channel
+        channel = val_col if _names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
     # Read defensively, as ``get_thresh_count_on`` is: unit tests stand the state up as a bare namespace.
     stored = getattr(getattr(ctx.state, "cell_gating", None), "thresh_frac_on", None)
     if stored is None or _gating_row_key(ctx, channel) in stored:
         return False
+    if not getattr(ctx.state.cell_gating, "starting_cutoffs", True):
+        # No starting value either, so nothing says which cells are ON unless scatter gates do.
+        from review.domain.stats_compute import _thresh_on_col
+        return _thresh_on_col(ctx) is None
     return default_thresh_frac_on(channel, seg_channel_token_of(ctx)) == 0.0
 
 
@@ -1410,6 +1423,9 @@ def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:
         edit.setText(str(float(value)))
     finally:
         edit.blockSignals(blocked)
+    if bank is FRAC_BANK:
+        # A person moved a quick-edit, so the number is theirs even where it is the one the channel starts at.
+        ctx.state.cell_gating.own_cutoffs.add(resolve_gate_key(ctx.state.cell_gating, channel))
     ctx.features.call(bank.changed_service, ctx)
 
 

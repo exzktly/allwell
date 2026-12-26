@@ -709,18 +709,21 @@ def _want_crops(ctx, st, sites, timepoints) -> None:
     timepoint in one pass showed nothing until all of it was done — a page of the hex composite is 91 nanowells."""
     nwc = _nwc()
     st.crops.protected = st.window_crops.protected = set(sites) | {tuple(s) for s in st.selected_sites}
+    data, metrics, image_channel, view = st.data, st.metrics, nwc.page_image_channel(st), st.z_view
+
+    def cut(tp, missing) -> None:
+        nwc._fetch(ctx, "window_crops", (tp, missing),
+                   lambda: nwc.crops_for_sites(data, metrics, missing, channel=image_channel, timepoints=[tp], view=view),
+                   failed=lambda message: {s: {tp: nwc.Crop(None, "", f"The crops could not be cut: {message}")}
+                                           for s in missing},
+                   deliver=lambda found: st.window_crops.add({**{s: {} for s in missing}, **found}, [tp]))
+
     for tp in timepoints:
         missing = tuple(sorted(s for s in sites if not _cut(st, s, tp)))
         if missing:
-            break
-    else:
-        return
-    data, metrics, image_channel, view = st.data, st.metrics, nwc.page_image_channel(st), st.z_view
-    nwc._fetch(ctx, "window_crops", (tp, missing),
-               lambda: nwc.crops_for_sites(data, metrics, missing, channel=image_channel, timepoints=[tp], view=view),
-               failed=lambda message: {s: {tp: nwc.Crop(None, "", f"The crops could not be cut: {message}")}
-                                       for s in missing},
-               deliver=lambda found: st.window_crops.add({**{s: {} for s in missing}, **found}, [tp]))
+            cut(tp, missing)
+            if st.given_groups is None:                  # an asked-for page reads at once, and is drawn only once
+                return
 
 
 def _tile_at(st, event) -> tuple | None:

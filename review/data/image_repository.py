@@ -117,6 +117,21 @@ class ImageRepository:
         return imgref_page_count(ref)
 
     @staticmethod
+    def voxel_count(ref: ImgRef | None) -> int:
+        """How many pixels *ref*'s member holds over its planes, decoding one of them; 0 for a member that cannot be read, which
+        its reader then says."""
+        import logging
+
+        from core.safe import swallow
+        from pipeline.zstack import read_plane
+        from review.data.zip_members import read_member_bytes
+
+        with swallow("the size of a stack could not be read"):
+            raw = read_member_bytes(zip_path=ref.zip_path, member=ref.zip_member, logger=logging.getLogger("review"))
+            return ImageRepository.page_count(ref) * int(read_plane(raw, 0).size) if raw is not None else 0
+        return 0
+
+    @staticmethod
     def plane_indices(ref: ImgRef | None) -> list[int] | None:
         """The acquisition planes *ref*'s member records for its own pages, or ``None`` (no pixel decoded)."""
         from review.data.image_discovery import imgref_plane_indices

@@ -34,6 +34,7 @@ from datasets.nd2_import.nd2_import_compute import (
     write_done_marker,
     write_run_marker,
 )
+from pipeline.explode_common import ExplodeResult
 from pipeline.nd2_explode import explode_nd2
 from pipeline.nd2_read import read_nd2_layout
 
@@ -49,6 +50,24 @@ def convert(
     well_progress: Callable[[str, int, int], None] | None = None,
 ) -> str:
     """Convert *src* into ``<dest>/in`` and return a one-line summary.
+
+    :func:`convert_with_result` for a caller that wants only the sentence, as the page does.
+    """
+    return convert_with_result(src, dest, params, log=log, is_cancelled=is_cancelled, progress=progress,
+                               well_progress=well_progress)[0]
+
+
+def convert_with_result(
+    src: Path | str,
+    dest: Path | str,
+    params: ConversionParams,
+    *,
+    log: Callable[[str], None] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    well_progress: Callable[[str, int, int], None] | None = None,
+) -> tuple[str, ExplodeResult]:
+    """Convert *src* into ``<dest>/in`` and answer the one-line summary and what the exploder reports behind it.
 
     *well_progress* receives ``(well, done, total)`` for one well's share of
     the conversion, quantised to whole percentage steps so a well holding
@@ -135,4 +154,4 @@ def convert(
         f"Wrote {result.images_written} image(s) for {len(result.wells)} well(s)"
         f"{kept} (channels: {channels}) into {dest.name}/in — open it in Analyze "
         f"to process."
-    )
+    ), result

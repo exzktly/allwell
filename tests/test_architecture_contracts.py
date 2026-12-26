@@ -596,6 +596,31 @@ FEATURE_NAME_EXCEPTIONS = {
     # FeatureDescriptor hook, so a profiled-out Image Table takes its own
     # persistence with it. A persistence-IO module, not a view/compute one.
     "view_state_io.py",
+    # features/agent: one module per question an agent asks about the open
+    # dataset, named for the question; a service, with no tab behind it.
+    "describe.py",
+    "draw.py",
+    "draw_multivariate.py",
+    "draw_spatial.py",
+    "compare.py",
+    "plate_briefing.py",
+    "explain_value.py",
+    "list_settings.py",
+    "field_image.py",
+    "image_grid.py",
+    "image_movie.py",
+    "cell_images.py",
+    "read_cells.py",
+    "cell_lists.py",
+    "edit_image.py", "image_files.py",
+    "plate_map.py",
+    "export_report.py",
+    "batch_export.py",
+    "save_groups.py",
+    "save_cell_rules.py",
+    "save_ratios.py",
+    "suggest_cutoff.py",
+    "save_plot.py",
 }
 
 

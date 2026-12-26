@@ -19,6 +19,7 @@ the stand-in to the real section's signatures, and builds the form both ways.
 from __future__ import annotations
 
 import logging
+from types import ModuleType
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,20 @@ def nanowells_in_build() -> bool:
 
     features = active_profile().features
     return features is None or FEATURE in features
+
+
+def nanowell_modules() -> tuple[ModuleType, ModuleType] | None:
+    """``(nanowell_controls, nanowell_preflight)``, for an agent's run, which has no form; ``None`` in a build without the
+    feature."""
+    if not nanowells_in_build():
+        return None
+    try:
+        from analyze import nanowell_controls, nanowell_preflight
+    except ImportError as exc:
+        # As below: deleted from disk is allowed, and logged because in a full build it is a packaging fault.
+        log.warning("The Nanowells section is not in this build (%s); a run cannot be a nanowell run", exc)
+        return None
+    return nanowell_controls, nanowell_preflight
 
 
 def nanowell_section_mixin() -> type:

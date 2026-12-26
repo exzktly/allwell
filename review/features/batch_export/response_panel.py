@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.lazy import lazy as _lazy
+from review.core.threshold_note import cut_applies
 from widgets.form_grid import FormGrid
 from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
@@ -451,8 +452,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
                 try:
                     fig = self._render_group_figure(
                         grp, data, fits,
-                        channel=channel, metric_key=metric_key,
-                        metric_label=metric_label,
+                        channel=channel, metric_label=metric_label,
                         draws_fraction=draws_fraction, use_sem=use_sem,
                         variable_name=variable_name, timepoints=timepoints,
                         log_x=log_x)
@@ -527,7 +527,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return str(getattr(variable, "name", "") or "")
 
     def _figure_title(self, grp: BarGroup, data, *, channel: str,
-                      metric_key: str, metric_label: str,
+                      metric_label: str,
                       draws_fraction: bool, use_sem: bool,
                       variable_name: str, timepoints: list[float]) -> str:
         """The group, then the same three clauses the tab's title carries.
@@ -548,8 +548,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
         parts = [grp.name, _measurement_title(
             data, channel=channel, metric_label=metric_label,
-            metric_key=metric_key, draws_fraction=draws_fraction,
-            use_sem=use_sem)]
+            draws_fraction=draws_fraction, use_sem=use_sem,
+            above_threshold=cut_applies(self._ctx, self._export_val_col_for("_response_channel_cb")))]
         # The same clause the tab's title carries, from the same helper — an
         # exported figure that named a different hour from the tab it came from
         # would be the disagreement this correction exists to remove.
@@ -561,7 +561,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return " — ".join(part for part in parts if part)
 
     def _render_group_figure(self, grp: BarGroup, data, fits, *,
-                             channel: str, metric_key: str, metric_label: str,
+                             channel: str, metric_label: str,
                              draws_fraction: bool, use_sem: bool,
                              variable_name: str, timepoints: list[float],
                              log_x: bool | None):
@@ -582,7 +582,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
             self._ctx, ax, data,
             log_x=log_x, log_base=DEFAULT_LOG_BASE,
             title=self._figure_title(
-                grp, data, channel=channel, metric_key=metric_key,
+                grp, data, channel=channel,
                 metric_label=metric_label, draws_fraction=draws_fraction,
                 use_sem=use_sem, variable_name=variable_name,
                 timepoints=timepoints),

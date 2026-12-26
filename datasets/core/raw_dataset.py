@@ -26,6 +26,7 @@ from datasets.core.dataset_paths import (
     schema_values_from_stems,
 )
 from datasets.core.member_names import is_os_junk_member
+from domain.unfinished_dataset import IN_PLACE, refusal_as_source
 from util.image_exts import is_run_input_member
 from util.schema_infer import infer_from_dir
 from util.timepoint import sort_key
@@ -99,7 +100,7 @@ _SHAPES = ("{tool} takes an analysed dataset (an 'in' and an 'out' folder) or a 
 
 
 def unusable_reason(root: Path | str, *, tool: str = "Concatenate") -> str:
-    """``""`` when *root* is shaped like an analysed or a raw dataset, else why not.
+    """``""`` when *root* is shaped like an analysed or a raw dataset and is whole, else why not.
 
     Structural only, so the page can call it on every edit of a path field. It
     exists because the shared rule (``in`` *and* ``out``) answered every
@@ -117,6 +118,10 @@ def unusable_reason(root: Path | str, *, tool: str = "Concatenate") -> str:
                     "dataset yet. Run Datasets → Import Loose (or the OME/CZI import) on it "
                     "first, then pick the folder that writes.")
         return "It has no 'in' folder. " + _SHAPES.format(tool=tool)
+    # Subset takes a dataset it was cutting in place: its page is where the person finishes the cut.
+    unfinished = refusal_as_source(root, but_not=IN_PLACE if tool == "Subset" else "")
+    if unfinished:
+        return unfinished
     out = root / "out"
     if not out.exists():
         return ""

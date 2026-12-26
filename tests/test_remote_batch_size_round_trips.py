@@ -25,6 +25,8 @@ import json
 import types
 from pathlib import Path
 
+import pytest
+
 from services.pipeline_runner import record_remote_batch_size
 
 
@@ -191,3 +193,11 @@ def test_upload_ahead_is_recorded_and_comes_back_through_the_form(qtbot, tmp_pat
     tab._remote_upload_ahead_cb.setValue("none")
     assert tab._collect_run_options()["remote_upload_ahead"] == "none"
 
+
+
+@pytest.mark.parametrize("chosen", [True, False])
+def test_the_batches_own_threshold_flag_is_not_recorded_as_the_persons(tmp_path, chosen):
+    """Every batch is launched with it. Left in the record, a re-run set up from there turned the plate's cutoffs off."""
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({"execution_options": {"no_auto_threshold": True}}))
+    assert record_remote_batch_size(tmp_path, {"remote_batch_size": "4", "auto_threshold": chosen})
+    assert json.loads((tmp_path / "pipeline_info.json").read_text())["execution_options"]["no_auto_threshold"] is not chosen

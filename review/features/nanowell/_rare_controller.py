@@ -199,7 +199,7 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
     except ValueError as exc:
         render_message(fig, str(exc), gid="nw-rare-why")
         return None
-    params = RareParams(control=control, direction=direction,
+    params = RareParams(control=control, direction=direction, order=tuple(groups),
                         families=tuple((f.label, f.control, f.treatments) for f in plan.families))
     key = (*result_key(table, params), value_label)      # the label is in the result's sentences
     held = (store or {}).get(key)
@@ -221,7 +221,7 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
     held.page_notes = notes                               # what Details lists under the report (:func:`footer_of`)
     lead = [*([unsplit] if unsplit else []), *([guessed_note(control)] if guessed and guessed == control else []),
             *[f"⚠ Not tested: {line}" for line in plan.refused]]
-    render_rare_page(fig, held, note=DETAILS_POINTER, stamped=stamped, lead=[line for line in lead if line])
+    render_rare_page(fig, held, stamped=stamped, lead=[line for line in lead if line])
     return held
 
 
@@ -272,10 +272,6 @@ def computing_text(groups: dict, control: str, plan: donors.DonorPlan | None = N
                 + "; ".join(f"{f.label}: {', '.join(f.treatments)} against {f.control}" for f in plan.families) + "…")
     others = [name for name in groups if name != control]
     return f"{COMPUTING} {', '.join(others)} against {control} for rare responders…"
-
-
-#: What the figure says under its verdicts: the full report is in the field under it, not in the figure.
-DETAILS_POINTER = "Full report, warnings and notes: Details, at the end of the line under the figure."
 
 
 def footer_of(result: RareResult) -> Footer:

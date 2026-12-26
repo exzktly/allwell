@@ -1637,3 +1637,31 @@ def test_the_timepoints_are_listed_when_a_grid_field_is_refused(qapp, tmp_path):
     page._on_source_changed()
     assert not page._run_btn.isEnabled()
     assert page._timepoint_pick.source_tokens() == ["t0", "t1", "t2"]
+
+
+def test_the_readout_and_the_plan_follow_the_selected_wells(qapp, tmp_path):
+    """The readout said "4 well(s)" above a run that would write one. The plate offers only wells the grid has, so a well
+    it lacks reaches the plan from elsewhere; the plan refuses it, as the CZI and ND2 plans do, and not the started run."""
+    import dataclasses
+
+    from datasets.ome_import.controller import OmeImportController
+    from datasets.ome_import.ome_import_compute import OmeImportError, plan_conversion
+    from pipeline.ome_explode import read_ome_layout
+
+    source = _write_packed(tmp_path / "plate.ome.tif", n_frames=4, channel_names=("DAPI",))
+    ctrl = OmeImportController(on_open_in_analyze=lambda *_a: None)
+    page = ctrl.page
+    page._src_field.set_path(str(source))
+    page._on_source_changed()
+    page._rows_edit.setText("2")
+    page._cols_edit.setText("2")
+    page._subset_plate.setSelectedWellIds(["A02"])
+    assert "1 of 4 well(s) A01→B01 (from the grid), selected ×" in page._verdict.text()
+    layout, params = read_ome_layout(source), page.params()
+    assert plan_conversion(layout, params).selected_wells == ["A02"]
+    with pytest.raises(OmeImportError, match="The wells to convert include H12, which this source does not hold"):
+        plan_conversion(layout, dataclasses.replace(params, well_subset=("A02", "H12")))
+    page._subset_plate.setSelectedWellIds([])
+    assert "4 well(s) A01→B01 (from the grid) ×" in page._verdict.text()
+    assert "selected" not in page._verdict.text() and plan_conversion(layout, page.params()).selected_wells == []
+    ctrl.shutdown()

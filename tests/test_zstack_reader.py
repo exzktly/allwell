@@ -346,3 +346,10 @@ def test_planes_of_the_plane_handling_is_that_plane_and_best_focus_keeps_the_ran
     assert ZSpec("plane", plane_index=3).planes(11) == [3]
     assert ZSpec("best_focus", range_index=(2, 6), step_every=2).planes(11) == [2, 4, 6]
     assert ZSpec("max").planes(3) == [0, 1, 2]
+
+
+@pytest.mark.parametrize("damaged", [b"II*\0\0\0\0\0", b"II*\0\x08\0\0\0"], ids=["no page", "cut after its header"])
+def test_a_tiff_without_an_image_says_so(damaged):
+    """It was reported as "list index out of range", which tells a person nothing."""
+    with pytest.raises(tifffile.TiffFileError, match="holds no image: it is damaged, or was not copied whole"):
+        zstack.read_plane(io.BytesIO(damaged), 0)

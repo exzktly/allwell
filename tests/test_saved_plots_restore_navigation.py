@@ -16,6 +16,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from review.core.app_runtime import AppRuntime
+from review.core.plot_state import PlotState
 from review.persistence import view_state
 
 
@@ -40,6 +41,7 @@ def _ctx(names=("Home", "Plotting", "Sample Definitions")):
     app = SimpleNamespace()
     state = SimpleNamespace(
         dataset=SimpleNamespace(well_paths={}),
+        plot=PlotState(),
         selection=SimpleNamespace(
             selected_wells=set(), selections=[], active_solo_wells=set()),
         channel=SimpleNamespace(

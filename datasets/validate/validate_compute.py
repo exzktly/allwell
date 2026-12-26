@@ -44,7 +44,9 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import threading
+import time
 import zipfile
 from collections import Counter
 from collections.abc import Callable
@@ -67,6 +69,8 @@ from pipeline.completeness import (
 )
 from pipeline.incremental_keys import fov_keys_from_member_names
 from pipeline import zstack
+from domain.unfinished_dataset import unfinished_note
+from util.process_identity import pid_alive
 from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, timepoint_depth, validate_against_archives
 from util.z_words import planes_phrase, step_clause
 from util.timepoint import label as timepoint_label, parse_hours, sort_key as tp_sort_key
@@ -265,6 +269,8 @@ class DatasetReport:
     #: Nanowell wells whose timepoints were addressed in different lattice frames and can be relabelled onto one
     #: (``datasets.validate.nanowell_relabel``).
     misaddressed_nanowell_wells: tuple[str, ...] = ()
+    #: The unfinished files a killed process left in ``in`` and ``out``, relative to the dataset (:func:`leftover_files`).
+    leftover_files: tuple[str, ...] = ()
 
     @property
     def is_clean(self) -> bool:
@@ -278,6 +284,7 @@ class DatasetReport:
             self.stale_available_timepoints or self.missing_available_timepoints
             or self.stale_available_fovs or self.missing_available_fovs
             or self.stale_override_count or self.misaddressed_nanowell_wells
+            or self.leftover_files
         )
 
 
@@ -726,7 +733,7 @@ def read_dataset_settings(root: Path | str) -> tuple[dict, str]:
     files that don't exist.
     """
     try:
-        return _read_sidecar(resolve_dataset(root, label="dataset")), ""
+        return _read_sidecar(resolve_dataset(root, label="dataset", whole=False)), ""
     except (ValidateError, DatasetPathsError) as exc:
         return {}, str(exc)
 
@@ -1327,6 +1334,47 @@ def _check_stale_overrides(paths, zip_map: dict[str, Path]) -> tuple[int, list[F
     return stale_count, findings
 
 
+#: How long a file being written may lie untouched before it counts as left behind. A write that is going on touches its
+#: file all the time; the hour allows for the clock of another computer that writes to the same share.
+_LEFT_BEHIND_AFTER_S = 3600.0
+#: ... and when its name states a process that is there: a number is given again to another process in time.
+_LEFT_BEHIND_BY_A_LIVE_PROCESS_AFTER_S = 24 * 3600.0
+
+
+def leftover_files(paths) -> tuple[list[Path], list[Path]]:
+    """The ``__aw_tmp_*`` files directly in ``in`` and ``out``: those a killed process left, and those that may be being
+    written now (``util.zip_write.staging_path`` and ``util.json_write`` name them; the first puts its process in the name)."""
+    left, in_use = [], []
+    for folder in (paths.in_dir, paths.out_dir):
+        for path in sorted(folder.glob("__aw_tmp_*")) if folder.is_dir() else []:
+            try:
+                age = time.time() - path.stat().st_mtime
+            except FileNotFoundError:
+                continue                    # it has just become what it was written for
+            pid = re.search(r"\.pid(\d+)", path.name)
+            alive = pid is not None and pid_alive(int(pid.group(1)))
+            (left if age > (_LEFT_BEHIND_BY_A_LIVE_PROCESS_AFTER_S if alive else _LEFT_BEHIND_AFTER_S) else in_use).append(path)
+    return left, in_use
+
+
+def _check_leftover_files(paths) -> tuple[list[Path], list[Finding]]:
+    left, in_use = leftover_files(paths)
+
+    def names(files: list[Path]) -> str:
+        return ", ".join(p.relative_to(paths.root).as_posix() for p in files[:5]) + (", …" if len(files) > 5 else "")
+
+    findings = []
+    if left:
+        findings.append(Finding("info", "leftover_files", (
+            f"{len(left)} unfinished file(s) that a killed process left behind: {names(left)}. Apply repairs removes them. None of "
+            "them is an image or a result.")))
+    if in_use:
+        findings.append(Finding("warning", "files_being_written", (
+            f"{len(in_use)} file(s) may be being written right now: {names(in_use)}. If nothing is working on this dataset, check "
+            "again in an hour.")))
+    return left, findings
+
+
 def _check_well_spelling_collisions(paths) -> list[Finding]:
     """One finding per plate position that more than one file claims.
 
@@ -1379,7 +1427,7 @@ def build_report(
     with no progress channel has nothing to show for the duration.
     """
     try:
-        paths = resolve_dataset(root, label="dataset")
+        paths = resolve_dataset(root, label="dataset", whole=False)
     except DatasetPathsError as exc:
         raise ValidateError(str(exc)) from exc
 
@@ -1422,7 +1470,10 @@ def build_report(
     # Collisions come first: every count below them is a count of the wells the
     # maps could represent, and a colliding position is exactly the well those
     # counts do not mention.
-    findings = [*collision_findings, *csv_findings, *well_findings,
+    leftover, leftover_findings = _check_leftover_files(paths)
+    unfinished = unfinished_note(paths.root)
+    findings = [*([Finding("error", "unfinished_dataset", unfinished)] if unfinished else []),
+                *collision_findings, *csv_findings, *well_findings, *leftover_findings,
                 *availability_findings, *override_findings]
 
     findings.extend(_acquisition_findings(paths.root, schema_fields, sep, info))
@@ -1445,6 +1496,7 @@ def build_report(
         missing_available_fovs=missing_fovs,
         stale_override_count=stale_override_count,
         misaddressed_nanowell_wells=tuple(w for w, plan in relabels.items() if plan.repairable),
+        leftover_files=tuple(p.relative_to(paths.root).as_posix() for p in leftover),
     )
 
 

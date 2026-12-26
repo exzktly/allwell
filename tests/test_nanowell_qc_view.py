@@ -115,6 +115,7 @@ def test_each_state_is_drawn_with_its_own_texture_and_the_line_plots_hatches():
     from review.features.nanowell._qc_render import HATCH
 
     assert HATCH == {"not_addressed": "", "anchor_waiting": "----", "not_located": "||||", "contradicted": "xxxx",
+                     "sources_disagree": "++++",
                      "inconclusive": "////", "partial": "\\\\\\\\", "not_checked": "....", "reference": "",
                      "confirmed": "",
                      # Needing no look, so in the confirmed ink, keeping the texture of the check's own verdict.
@@ -357,7 +358,7 @@ def test_problem_chooses_one_class_and_each_opens_where_it_is_fixed(qc_page, qtb
     seg = ctx.widgets.get("_nw_binder").widget("nw_qc_problem")
     assert isinstance(seg, QComboBox)
     labels = [seg.itemText(i) for i in range(seg.count())]
-    assert labels[3] == "partial (1)" and len(labels) == 5
+    assert labels[2] == "sources disagree (0)" and labels[4] == "partial (1)" and len(labels) == 6
     assert [seg.itemData(i) for i in range(seg.count())] == list(rc.PICKABLE)          # the same five, in order
     assert [seg.itemData(i, Qt.ToolTipRole) for i in range(seg.count())] == [rc.CLASSES[s].label for s in rc.PICKABLE]
     seg.setCurrentIndex(seg.findData("inconclusive"))
@@ -437,6 +438,35 @@ def test_a_minor_partial_and_an_outline_only_doubt_need_no_look_and_say_so():
     # Neither is walked: an anchor has nothing to do at either.
     assert [i.timepoint for i in qc.queue_items(m, (qc.INCONCLUSIVE,))] == ["t5"]
     assert [i.timepoint for i in qc.queue_items(m, (qc.PARTIAL,))] == ["t2", "t3"]
+
+
+def test_a_timepoint_whose_sources_disagreed_is_walked_though_the_check_confirmed_it():
+    """A nanowell taken for the square at every timepoint of a well: the check compares them with one another, and agrees."""
+    from review.features.nanowell import resolve_compute as rc
+    from review.features.nanowell.state import NanowellState
+
+    doubted = {"status": "ok", "origin_method": "fiducial", "origin_agreement": "conflict"}
+    grids = {"A01": {"t0": doubted, "t1": doubted, "t2": {**doubted, "origin_method": "manual"},
+                     "t3": {**doubted, "origin_agreement": "agree"}, "t4": doubted, "t5": doubted},
+             "B01": {"t0": doubted}}
+    verdicts = {"A01": {"t0": ("reference", ""), "t1": ("confirmed", ""), "t2": ("confirmed", ""), "t3": ("confirmed", ""),
+                        "t4": ("contradicted", "one step off"), "t5": ("inconclusive", CENTRE_ONLY)}}
+    m = qc.plate_qc(qc.PlateRecords(grids=grids, verdicts=verdicts, excluded={}, anchors={}, checked_any=True), order=sorted)
+    assert {key: cell.state for key, cell in m.cells.items()} == {
+        ("A01", "t0"): "sources_disagree", ("A01", "t1"): "sources_disagree", ("A01", "t2"): "confirmed",
+        ("A01", "t3"): "confirmed", ("A01", "t4"): "contradicted", ("A01", "t5"): "addresses_agree",
+        ("B01", "t0"): "sources_disagree"}
+    assert m.needing() == ["A01", "B01"] and qc.summary(m) == "4 of 7 timepoints need a look, in 2 of 2 wells."
+    assert rc.chosen(m, NanowellState().anchor_queue_states) == qc.CONTRADICTED        # until a class is chosen, the worst
+    assert NanowellState().anchor_queue_states == qc.WALK_DEFAULT
+    walked = qc.queue_items(m, (qc.SOURCES_DISAGREE,))
+    assert [(i.well, i.timepoint) for i in walked] == [("A01", "t0"), ("A01", "t1"), ("B01", "t0")]
+    assert all(rc.armed_for(i) for i in walked) and dict(rc.choices(m))[qc.SOURCES_DISAGREE] == 3
+    ring = rc.hint_for(qc.SOURCES_DISAGREE, {**doubted, "fiducial": {"position_um": [3.0, 4.0]}}, None)
+    assert (ring.point_um, ring.words) == ((3.0, 4.0), "the ring is the square the run used")
+    card = rc.guide_for(walked[0], ring, index=0, total=3, armed=True)
+    assert "may have taken another nanowell for the square" in card.problem and card.action.startswith("Click the middle of the true")
+    assert "sources disagree: the central square the run used" in qc.hover_text(m.cells[("A01", "t0")])
 
 
 def test_a_plate_with_only_eased_timepoints_says_nothing_needs_a_look():

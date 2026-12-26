@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from domain.image_identity import PipelineSchema, load_schema, parse_image_filename
@@ -300,19 +299,9 @@ def _finding_rows(ctx) -> list[TriageRow]:
 
 
 def _started_at(ctx) -> float | None:
-    return _iso_time(_record(ctx).get("started_at"))
+    from pipeline.completeness import epoch_of
 
-
-def _iso_time(text) -> float | None:
-    if not isinstance(text, str) or not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.timestamp()
+    return epoch_of(_record(ctx).get("started_at"))
 
 
 def output_dir(ctx) -> Path | None:
@@ -324,26 +313,8 @@ def output_dir(ctx) -> Path | None:
     return resolve_pipeline_info_path(Path(data_dir)).parent
 
 
-def _whole_since(ctx) -> dict[str, float]:
-    """``{well: time}`` for every well the completeness record found whole, with nothing failed.
-
-    The time is the start of the run that wrote the record (its finish, for a
-    Validate record, which has no run): a failure record from before then
-    belongs to an earlier run and the well has been found whole since, so it no
-    longer stands. One written *during* the run is never answered this way — a
-    forced re-run that failed leaves the earlier, whole output in place, and the
-    check finding that output whole says nothing about the attempt that failed.
-    """
-    record = _record(ctx)
-    since = _iso_time(record.get("started_at")) or _iso_time(record.get("finished_at"))
-    wells = record.get("wells")
-    if since is None or not isinstance(wells, dict):
-        return {}
-    return {str(well): since for well, rec in wells.items()
-            if isinstance(rec, dict) and rec.get("health") == "complete" and not rec.get("failed")}
-
-
 def _error_rows(ctx) -> list[TriageRow]:
+    from pipeline.completeness import whole_since
     from pipeline.error_records import current_records
 
     out = output_dir(ctx)
@@ -351,7 +322,7 @@ def _error_rows(ctx) -> list[TriageRow]:
         return []
     since = _started_at(ctx)
     rows = []
-    for err in current_records(out, whole_since=_whole_since(ctx)):
+    for err in current_records(out, whole_since=whole_since(_record(ctx))):
         if since is None:
             when = (" The completeness record gives no start time, so this may be "
                     "from an earlier run.")
@@ -526,6 +497,22 @@ def row_state(ctx, row: TriageRow) -> str:
     if (decisions.get(row.key) or {}).get("state") == STATE_ACCEPTED:
         return STATE_ACCEPTED
     return STATE_OPEN
+
+
+_STATE_WORDS = {STATE_OPEN: "open", STATE_ACCEPTED: "accepted", STATE_EXCLUDED: "field excluded"}
+
+
+def decision_text(ctx, row: TriageRow) -> str:
+    state = row_state(ctx, row)
+    words = _STATE_WORDS[state]
+    if state == STATE_EXCLUDED:
+        meta = excluded_fields(ctx).get(
+            field_key(row.well, row.fov, row.timepoint)) or {}
+        reason = str(meta.get("reason") or "")
+        return f"{words} — {reason}" if reason else words
+    if row.exclude_refusal and state == STATE_OPEN:
+        return f"{words} — cannot exclude: {row.exclude_refusal}"
+    return words
 
 
 def rerun_wells(rows) -> list[str]:

@@ -218,6 +218,65 @@ def _cell_body_cellpose(method: str, cellpose_model: str) -> bool:
     return method == "cellpose" and str(cellpose_model or "").strip().lower() != "nuclei"
 
 
+@dataclass
+class InputNames:
+    """What an input's filenames say, before any channel is given a role."""
+
+    schema: str
+    separator: str
+    schema_from: str
+    #: Every channel the names carry, in first-seen order.
+    channels: list[str]
+    #: Every image name read, without its suffix.
+    stems: list[str]
+    shortfall: str = ""
+
+
+def read_names(raw: Path | str, upstream: dict | None = None) -> InputNames:
+    """The filename layout of *raw* and the channels its names carry, or :class:`DetectionError`.
+
+    The half of :func:`detect_layout` that decides nothing: a caller that must ask a person which channel is which
+    (``analyze.agent_run``) reads this first and hands the answer back as *upstream*'s roles.
+    """
+    upstream = upstream or {}
+    name = Path(str(raw)).name or str(raw)
+    try:
+        stems = sample_stems(raw, limit=_ENUMERATE_LIMIT)
+    except OSError as exc:
+        raise DetectionError(
+            f"The input folder {name!r} could not be read to detect its "
+            f"filename layout: {exc}") from exc
+    if not stems:
+        raise DetectionError(
+            f"No image filenames were found in {name!r} to detect a filename "
+            "layout from. Check that the job before this one wrote its output "
+            "there, or turn off run-time detection and set the schema and "
+            "channels by hand.")
+    sample = sample_names(stems, _INFER_SAMPLE)
+    guess = infer_schema(sample)
+    if guess is None:
+        raise DetectionError(f"No filename layout could be read from {name!r}.")
+
+    schema = str(upstream.get("schema") or "").strip()
+    separator = str(upstream.get("separator") or "")
+    schema_from = "upstream" if schema and separator else "scan"
+    if schema_from == "scan":
+        if not guess.confident:
+            raise DetectionError(
+                f"Couldn't read a filename layout from {name!r}: "
+                f"{guess.summary()} No well and channel pair was identified. "
+                "Turn off run-time detection and set the schema and channels "
+                "by hand for this job.")
+        schema, separator = guess.schema_str, guess.separator
+
+    carried = _channel_values(stems, separator, schema)
+    if not carried:
+        raise DetectionError(
+            f"No channel names could be read from the filenames in {name!r}.")
+    return InputNames(schema=schema, separator=separator, schema_from=schema_from, channels=carried, stems=stems,
+                      shortfall=guess.shortfall() if schema_from == "scan" else "")
+
+
 def detect_layout(
     raw: Path | str,
     upstream: dict | None = None,
@@ -253,39 +312,8 @@ def detect_layout(
     """
     upstream = dict(upstream or {})
     name = Path(str(raw)).name or str(raw)
-    try:
-        stems = sample_stems(raw, limit=_ENUMERATE_LIMIT)
-    except OSError as exc:
-        raise DetectionError(
-            f"The input folder {name!r} could not be read to detect its "
-            f"filename layout: {exc}") from exc
-    if not stems:
-        raise DetectionError(
-            f"No image filenames were found in {name!r} to detect a filename "
-            "layout from. Check that the job before this one wrote its output "
-            "there, or turn off run-time detection and set the schema and "
-            "channels by hand.")
-    sample = sample_names(stems, _INFER_SAMPLE)
-    guess = infer_schema(sample)
-    if guess is None:
-        raise DetectionError(f"No filename layout could be read from {name!r}.")
-
-    schema = str(upstream.get("schema") or "").strip()
-    separator = str(upstream.get("separator") or "")
-    schema_from = "upstream" if schema and separator else "scan"
-    if schema_from == "scan":
-        if not guess.confident:
-            raise DetectionError(
-                f"Couldn't read a filename layout from {name!r}: "
-                f"{guess.summary()} No well and channel pair was identified. "
-                "Turn off run-time detection and set the schema and channels "
-                "by hand for this job.")
-        schema, separator = guess.schema_str, guess.separator
-
-    carried = _channel_values(stems, separator, schema)
-    if not carried:
-        raise DetectionError(
-            f"No channel names could be read from the filenames in {name!r}.")
+    names = read_names(raw, upstream)
+    schema, separator, carried = names.schema, names.separator, names.channels
 
     up = _upstream_tokens(upstream)
     if up is not None:
@@ -344,9 +372,9 @@ def detect_layout(
         schema=schema, separator=separator, nuclear_token=nuclear,
         fluor_tokens=fluor, phase_token=phase,
         z_planes=probe.planes if probe is not None and probe.has_stacks else None,
-        channels_from=channels_from, schema_from=schema_from,
+        channels_from=channels_from, schema_from=names.schema_from,
         segmentation_from=seg_from,
-        shortfall=guess.shortfall() if schema_from == "scan" else "",
+        shortfall=names.shortfall,
     )
 
 

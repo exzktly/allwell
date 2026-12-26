@@ -43,8 +43,8 @@ def probe_argv() -> list[str]:
     return [sys.executable, str(Path(__file__).with_name("_gl_probe.py"))]
 
 
-def run_probe(timeout_s: float = pc.TIMEOUT_S) -> pc.GlVerdict:
-    """Worker thread: run the graphics check in a child process with this process's environment (so ``QT_QPA_PLATFORM``,
+def run_probe(timeout_s: float = pc.TIMEOUT_S, env: dict[str, str] | None = None) -> pc.GlVerdict:
+    """Worker thread: run the graphics check in a child process with *env*, else this process's environment (so ``QT_QPA_PLATFORM``,
     ``DISPLAY`` and any ``MESA_*`` setting apply to it too) and read its verdict."""
     from services.subprocess_text import TEXT_UTF8
     from util.bounded_run import run_bounded
@@ -52,7 +52,7 @@ def run_probe(timeout_s: float = pc.TIMEOUT_S) -> pc.GlVerdict:
     try:
         # UTF-8, not the locale (a renderer's name is not always ASCII, and Windows decodes cp1252), and bounded: on Windows a
         # plain ``subprocess.run`` can wait past its timeout for pipes a grandchild holds (``util.bounded_run``).
-        done = run_bounded(probe_argv(), capture_output=True, timeout=timeout_s, env=dict(os.environ), check=False,
+        done = run_bounded(probe_argv(), capture_output=True, timeout=timeout_s, env=env or dict(os.environ), check=False,
                            **TEXT_UTF8)
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")

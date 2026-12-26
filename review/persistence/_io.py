@@ -144,6 +144,8 @@ def _retry_on_permission_error(op_name: str, op):
 # survives a failed write survives this one by the same path. Process-wide
 # rather than thread-local, because the background writer is another thread.
 _suspended_roots: list[Path] = []
+#: Single files that may be written although a folder holding them is suspended (:func:`writes_allowed`).
+_allowed_files: list[Path] = []
 _suspended_count = 0
 _suspend_lock = threading.Lock()
 
@@ -170,6 +172,25 @@ def writes_suspended(*roots: Path) -> Iterator[None]:
                 _suspended_roots.remove(r)
 
 
+@contextmanager
+def writes_allowed(*files: Path) -> Iterator[None]:
+    """Within this block exactly *files* may be written, whatever suspension covers them; everything else stays refused.
+
+    For a process that holds a dataset suspended for as long as it is open and is then asked to save one thing into it
+    (``review/persistence/checked_update.py``). The caller lets every pending save meet the suspension first, since one
+    aimed at the same file would otherwise land here.
+    """
+    resolved = [Path(f).resolve() for f in files]
+    with _suspend_lock:
+        _allowed_files.extend(resolved)
+    try:
+        yield
+    finally:
+        with _suspend_lock:
+            for f in resolved:
+                _allowed_files.remove(f)
+
+
 def suppressed_writes() -> int:
     """How many writes :func:`writes_suspended` has refused in this process."""
     return _suspended_count
@@ -185,12 +206,12 @@ def is_suspended(path: Path) -> bool:
     with _suspend_lock:
         if not _suspended_roots:
             return False
-        roots = list(_suspended_roots)
+        roots, allowed = list(_suspended_roots), list(_allowed_files)
     try:
         target = Path(path).resolve()
     except OSError:
         return False
-    return any(target == r or r in target.parents for r in roots)
+    return target not in allowed and any(target == r or r in target.parents for r in roots)
 
 
 def refuse_if_suspended(path: Path) -> None:

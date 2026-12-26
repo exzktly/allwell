@@ -43,7 +43,7 @@ def _one_of(value, allowed, default):
     return value if value in allowed else default
 from review.features.nanowell.statistics_compute import UNITS as STATS_UNITS
 from review.features.nanowell.crop_cache_compute import CropCache, TimepointCropCache
-from review.features.nanowell.subset_compute import Subset
+from review.features.nanowell.subset_compute import DEFAULT, Subset
 from review.features.nanowell.subset_compute import restore as restore_subset
 from review.features.nanowell.subset_compute import saved_from_config, saved_to_config
 from review.features.nanowell.window_compute import DistributionWindow
@@ -256,9 +256,9 @@ class NanowellState:
     #: page writes it. A channel without one is drawn on each picture's own percentile scale (Auto).
     display_ranges: dict = field(default_factory=dict)
     #: The *Subset*: the conditions a nanowell must meet to be used — its starting cells, a metric at a timepoint,
-    #: its ring or distance from the centre, its address, its imaging field. No conditions: every nanowell. See
-    #: ``subset_compute``.
-    subset: Subset = field(default_factory=Subset)
+    #: its ring or distance from the centre, its address, its imaging field. No conditions: every nanowell. A dataset
+    #: with no saved settings opens with ``subset_compute.DEFAULT``. See ``subset_compute``.
+    subset: Subset = DEFAULT
     #: The subsets saved by name in this dataset (``name -> Subset``, in the order saved): kept with the page's
     #: settings in the dataset's ``persistence.json``, so each dataset has its own (``subset_compute.with_saved``).
     saved_subsets: dict = field(default_factory=dict)
@@ -273,6 +273,9 @@ class NanowellState:
     #: The wells left out of every figure on the page by hand (the band's *Exclude*), sorted; the rest of Review is
     #: untouched. Kept with the page's settings.
     excluded_wells: list = field(default_factory=list)
+    #: ``group name -> wells`` named outright, for a page state made for one request (``_agent_page``): the page then
+    #: draws these groups whatever is selected on the plate, and loads nothing itself. ``None`` on a person's page.
+    given_groups: dict | None = None
     #: The Statistics view's unit (``statistics_compute.UNITS``): ``nanowells`` compares wells with their nanowells as
     #: the values; ``wells`` compares groups with one median per well as the values.
     stats_unit: str = "nanowells"
@@ -380,7 +383,7 @@ class NanowellState:
     #: *Problem*: the class of problem *Resolve* walks (``resolve_compute.PICKABLE``), as a one-state tuple once
     #: chosen; several states (the default) means the worst of them with anything on the plate
     #: (``resolve_compute.chosen``). For the session, never persisted.
-    anchor_queue_states: tuple = ("not_addressed", "contradicted", "inconclusive", "partial")
+    anchor_queue_states: tuple = ("not_addressed", "contradicted", "sources_disagree", "inconclusive", "partial")
     #: Where the *Resolve* walk's current timepoint is fixed (``resolve_compute.Hint``), ringed on the Array view while
     #: that timepoint is shown, and the Identity view's *Nanowell* box text the walk wrote for a partial timepoint
     #: (cleared with the walk, never a box the reader typed). Never persisted.
@@ -614,7 +617,12 @@ def _subset_from(config: dict) -> Subset:
     """The saved *Subset* — or, from a block saved when the page had only *Starting cells*, that filter's bounds as a
     one-condition subset. A block that is not a subset, or a pair of bounds that is not a filter (a minimum above the
     maximum, a value that is not a whole number ≥ 0), restores as no subset: half a filter restored would be a
-    different filter than the one saved."""
+    different filter than the one saved.
+
+    Only an empty block, a dataset with no saved settings, takes the default. Settings saved without a subset were
+    saved while the page drew every nanowell, so they still do: the default must not change a figure already made."""
+    if not config:
+        return DEFAULT
     if "subset" in config:
         return restore_subset(config.get("subset"))
     lo, hi = config.get("start_min"), config.get("start_max")

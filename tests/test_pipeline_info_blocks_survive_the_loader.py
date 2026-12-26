@@ -53,7 +53,7 @@ WRITTEN: dict[str, object] = {
 
 # Keys Review reads that the loader deliberately does not keep, each with the reason. Empty rows are not allowed.
 NOT_KEPT: dict[str, str] = {
-    "cytoplasm_token": "read only by Home > Pipeline Info, from the raw file (_raw_pipeline_info), never from "
+    "cytoplasm_token": "read only by Home > Pipeline Info, from the raw file (raw_pipeline_info), never from "
                        "dataset.pipeline_info; the name matches the scan because the helper's name says pipeline_info.",
     "min_nucleus_area_px": "same as cytoplasm_token: Pipeline Info's own raw read.",
     "execution_options": "review.domain.channel_roles.phase_channel_token reads it as a first choice and falls back to "

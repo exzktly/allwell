@@ -34,7 +34,7 @@ from datasets.core.well_block import block_shift_well_map as _block_shift
 from pathlib import Path
 
 from util.acquisition_record import (
-    AcquisitionRecordError, merge_plate_records, read_record, z_record_differences,
+    AcquisitionRecordError, merge_plate_records, read_record, records_pixel_size_difference, z_record_differences,
 )
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
@@ -45,6 +45,7 @@ from datasets.core.dataset_paths import (
     DatasetPaths,
     dataset_wells,
     describe_well_collisions,
+    destination_clash,
     well_spelling_collisions,
     destination_is_complete_dataset,
     has_folder_mode_output,
@@ -318,6 +319,7 @@ class PlateMergePlan:
     #: What differs in how the two plates' Z was imported (depth, kept against projected), in dataset terms; the
     #: merge goes ahead and the merged record states neither depth. ``None`` when the records agree or one is silent.
     z_warning: str | None = None
+    scale_warning: str = ""                 # the two plates were imaged at different pixel sizes
 
 
 def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) -> None:
@@ -348,21 +350,26 @@ def source_z_line(root: Path | str) -> str:
 
 
 def z_preview(root1: Path | str, root2: Path | str) -> tuple[str, str, str | None]:
-    """What the page states about Z before a run: each source's line and the warning the plan would carry."""
+    """What the page states about Z before a run: each source's line, and what the plan would say of their pixel sizes and Z."""
     warning = None
     with swallow("preview how two datasets' Z differ for Merge Plates"):
-        warning = " ".join(z_record_differences(read_record(Path(root1)), read_record(Path(root2)))) or None
+        record1, record2 = read_record(Path(root1)), read_record(Path(root2))
+        warning = " ".join(filter(None, [records_pixel_size_difference(record1, record2),
+                                         *z_record_differences(record1, record2)])) or None
     return source_z_line(root1), source_z_line(root2), warning
 
 
-def _check_records_merge(ds1, ds2, well_map: dict) -> list[str]:
-    """Refuse the plan when the two acquisition records cannot be merged; otherwise how their Z differs."""
+def _check_records_merge(ds1, ds2, well_map: dict) -> tuple[str, list[str]]:
+    """Refuse the plan when the two acquisition records cannot be merged; otherwise how their pixel sizes and their Z differ.
+
+    A timepoint both plates hold is refused at two pixel sizes, since the merged record states one for each timepoint. Plates
+    that share no timepoint can be merged, and then the person is told."""
     record1, record2 = read_record(ds1.root), read_record(ds2.root)
     try:
         merge_plate_records(record1, record2, well_map)
     except AcquisitionRecordError as error:
         raise MergePlatesError(str(error)) from error
-    return z_record_differences(record1, record2)
+    return records_pixel_size_difference(record1, record2), z_record_differences(record1, record2)
 
 
 def _calibration_conflict(info1: dict, info2: dict) -> str | None:
@@ -433,8 +440,9 @@ def build_plate_merge_plan(
     dest_root = Path(dest_root)
     dest = DatasetPaths(root=dest_root, in_dir=dest_root / "in", out_dir=dest_root / "out")
 
-    if dest.root in (ds1.root, ds2.root):
-        raise MergePlatesError("The destination must be a different folder from both datasets.")
+    clash = destination_clash(dest.root, ds1.root, ds2.root)
+    if clash:
+        raise MergePlatesError(clash)
     if ds1.root == ds2.root:
         raise MergePlatesError(
             "Dataset 1 and Dataset 2 are the same folder — merging a plate "
@@ -563,7 +571,7 @@ def build_plate_merge_plan(
     _merge_z_block(merged_info, info1, info2, resolved_map)
     # The acquisition records are merged at execute; anything that refuses them refuses the plan, so the preview
     # never shows as fine a merge that then fails (two plates' clocks for one timepoint, say; roll-up review X18).
-    z_differences = _check_records_merge(ds1, ds2, resolved_map)
+    scale_warning, z_differences = _check_records_merge(ds1, ds2, resolved_map)
 
     return PlateMergePlan(
         ds1=ds1, ds2=ds2, dest=dest,
@@ -577,6 +585,7 @@ def build_plate_merge_plan(
         timepoint_warning=timepoint_warning,
         blocks_warning=blocks_warning,
         z_warning=" ".join(z_differences) or None,
+        scale_warning=scale_warning,
     )
 
 

@@ -62,6 +62,7 @@ to add features, how to debug, and build / environment troubleshooting), see
      [Watch Folder](#watch-folder) ·
      [Automation](#automation): [Job Queue](#job-queue) · [Recipes](#recipes)
 7. [Using All-Well from a phone](#using-all-well-from-a-phone)
+7. [Using All-Well from Claude](#using-all-well-from-claude)
 7. [Statistics primer: Rare responders](#statistics-primer-rare-responders) — the reasoning behind the
    Nanowells Statistics view's Rare responders test
 7. [Filename schema](#filename-schema)
@@ -655,7 +656,7 @@ beside the acquisition record; the run snaps it to the nearest nanowell, so it o
 When several wells and timepoints need an anchor — the usual state after a run — open the Nanowells page's
 **QC** view, which shows every timepoint needing a look at a glance, and resolve them one class at a time
 instead of picking each one. Choose the class under **Problem** in the Display page's *QC* section (one pop-up list with an entry for each,
-named with its count — *not addressed*, *contradicted*, *inconclusive*, *partial*, *not located*; hover an entry
+named with its count — *not addressed*, *contradicted*, *sources disagree*, *inconclusive*, *partial*, *not located*; hover an entry
 for what it means) and press **Resolve** on the
 band (*Resolve: 330 timepoints*), or
 simply **click any cell** that needs a look: that timepoint opens, and the walk goes on through every other
@@ -672,7 +673,7 @@ for you, and again from the **Resolve** chip under the figure) saying:
 
 What each class asks of you:
 
-- **not addressed**, **contradicted**, **inconclusive** open on the *Array* view with **Set anchor** already on:
+- **not addressed**, **contradicted**, **sources disagree**, **inconclusive** open on the *Array* view with **Set anchor** already on:
   click the middle of the central square — on the ring when the ring is on it — and the anchor is saved and, after
   a moment, the next one opens. An anchor you set comes before anything the run found itself, so this also fixes a
   timepoint whose square the run picked wrongly. If you cannot find the square, press **Skip**;
@@ -708,7 +709,9 @@ used the button is greyed. One click per well is enough when the rest of the pla
 addressed from it at the end of the run, through the plate's other wells. A timepoint that still cannot be
 addressed says so, and takes a click of its own. The re-run does not segment the well's cells again: a click
 changes which nanowell is which, not the pixels Cellpose is shown, so each nanowell takes back the cell masks the
-last run made of exactly the same pixels (the run log says how many, per well). A click that is not on a nanowell (more than a quarter of the
+last run made of exactly the same pixels (the run log says how many, per well). The exception is a well whose square was
+*mistaken* for another nanowell: its array's edge moves with the square, which changes the levels its nanowells are brought to, so its cells
+are segmented again. The images of the wells that run are uploaded again to a remote host, which does not keep them. A click that is not on a nanowell (more than a quarter of the
 spacing from every one), or that is off the array (more than one and a half spacings from every nanowell
 found), is not used, and the well's record says how far off it was. A run limited to a few wells — on this
 computer or on a remote host — carries the click through the rest of the plate as a whole-plate run does: a
@@ -1282,7 +1285,8 @@ Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`, `z`
 - `channel` and `well` are **required** and must appear exactly once.
 - `fov` is optional — single-FOV acquisitions work fine without it.
 - `ignore` consumes a token without using it (e.g. an experiment-version
-  prefix).
+  prefix). A word that is none of these, such as a misspelt `chanel`, is read as `ignore`, and a line under
+  `Schema string` names it.
 - `z` marks a position that numbers the Z-planes of one image (`z00`, `z01`, ...). It may appear at most once,
   and it is **Z plane** in the Position dropdowns. A run refuses per-plane files: stack them first with
   Datasets → Zip loose folder. The picker offers five positions; a sixth position for `z` is typed into the
@@ -2135,6 +2139,7 @@ look for, in order of what they mean:
 | `produced no new defaults (every channel already has a stored value)` | nothing to do; the dataset already had thresholds |
 | `estimated … but saved nothing — there is no pipeline_info.json in … to save them into` | the values were computed and could not be kept: the output folder has no run record. The values are in the line, to type into Cell Gating by hand |
 | `[remote] WARN cell-gating thresholds not computed: this run's pipeline_info.json is not here …` | *(batched remote run)* the run's record could not be brought from the server before the pass, so there was nowhere to save thresholds; the rest of the run is unaffected |
+| `Auto-threshold: no cutoff is estimated for …, because a nanowell run keeps no segmentation image …` | expected on a nanowell run; the nanowells' own measurements use no "on" cut |
 | *(no `Auto-threshold` line at all)* | the run ended before the pass — check for an earlier failure |
 
 The last routine case is worth knowing: thresholds already stored for a channel
@@ -2657,6 +2662,13 @@ form, Resume, and every job in the Datasets job queue — and none of them
 queues. A run that fails or is stopped ends only itself; run it again and it lands
 on the same node.
 
+**Every run asks for one by itself.** When you start a run (or Resume one, or the job queue starts it) on such a host and it has no
+granted node, All-Well requests one first, as the button does, and the run goes to it. The node then stays when the run ends,
+**also when it fails or you stop it**, so the next run does not queue. The log says *requested for this run and kept when it ends or
+fails*. If no node can be kept, the log says why and the run asks for a node of its own. A kept node is billed until something in
+the table below releases it. To turn this off for a host, untick **Request and keep a node when a run starts** in *Edit…*,
+under *Granted node*: a run then gets a node of its own, which ends with it, unless you pressed the button.
+
 A granted node runs **one run at a time**. A second run on the same host waits
 for it (bounded by *Max queue wait*) rather than asking for a node of its own,
 because two runs on one GPU is how a model fails to load for want of memory.
@@ -2760,8 +2772,8 @@ Quitting releases the nodes that window asked for. A node it only *found* — on
 another window asked for — is not its to cancel: this window stops keeping it
 alive and, if nobody else is, it ends two minutes later.
 
-The two settings are per host, in *Add…* / *Edit…* under the scheduler command,
-in **Granted node**: **Time limit** (hours; default 24) and **Release when idle
+These settings are per host, in *Add…* / *Edit…* under the scheduler command,
+in **Granted node**: whether a run requests a node to keep, **Time limit** (hours; default 24) and **Release when idle
 after** (minutes; default 30, `0` to turn that rule off). The time limit is
 the granted node's own; it is separate from the `--time` in the scheduler command,
 which still sizes each run and is not given to the node. A partition that allows
@@ -4105,7 +4117,9 @@ choice applies once, when the menu closes.
   alternatives: while the scatter gates decide inclusion the intensity minimums
   are greyed out and nothing applies them — every plot, statistic and export
   uses the cells the **Included for analysis** line counts — and the values you
-  typed are kept for when you switch back. A gate drawn
+  typed are kept for when you switch back. The gates you draw are saved with the
+  dataset as you draw them, whether or not you use them here; one that is not
+  used changes no number. A gate drawn
   on nanowell metrics (on the nanowell scatter, or on the "Nanowell ▸" axes)
   keeps every cell whose own nanowell lies inside it at that cell's timepoint.
   The nanowell values it reads count every cell the other gates keep, *before*
@@ -4446,7 +4460,8 @@ starts at 0, because an ON/OFF brightness cut has no meaning for the channel
 nuclei are *found* with — every segmented cell is by construction a detection in
 it, so a non-zero cut there only hides nuclei from the Image Table's
 "> threshold" view. Whichever channel it is, a value you set yourself always wins
-over the starting one.
+over the starting one. If the starting number is the one you want, click in its box and
+press Enter: it is then saved as your cutoff.
 
 Two helpers sit beside the fraction-on section:
 
@@ -4464,7 +4479,9 @@ Two helpers sit beside the fraction-on section:
   **Well A is the positive arm.** The cutoff it looks for is the one that turns
   the most of Well A on while turning the least of Well B on, and those two are
   not interchangeable: if you pick them the other way round the window says so
-  and applies nothing, rather than optimising backwards.
+  and applies nothing, rather than optimising backwards. With a control or a
+  baseline set, the cutoff is applied, and the status line warns that the two
+  wells may be the wrong way round when Well A has the smaller share ON at it.
 
   **It will not buy a clean-looking result with a handful of cells.** The score
   behind each candidate cutoff is not the gap between the two wells but the gap
@@ -4859,7 +4876,8 @@ Give a **well** a human-readable name; it shows in every plot legend instead of
 the raw well token — or instead of the name the well's own variables would give
 it, since a label typed here is the one you asked for by hand and wins. A label pools nothing and changes no number — it is display
 only, and it names wells rather than groups: a group is renamed on the Replicates
-tab by typing over its name there. A label set here is what every legend names,
+tab by typing over its name there. Every setting that names the group follows the new name: the order of lines and bars,
+the fold-change controls, the Nanowells page's control and the groups of Batch Export. A label set here is what every legend names,
 [Line Graphs](#line-graphs)' included — where the on-screen legend stops after
 twelve traces and says how many it left out. **Add prefix** and **Add suffix**
 apply to the
@@ -5818,13 +5836,16 @@ and what you picked from the timepoint list, so a downstream script reads the
 same numbers whatever these are set to.
 
 **A figure with no time axis names the corrected hour in its title.** The Heat
-Map, the Distribution tab, Response Curves and the Batch Export scatter figures
-all name their timepoints rather than drawing an axis of them, so the title is
+Map, the Distribution tab, Response Curves and the Scatter figures (the tab's and
+Batch Export's) all name their timepoints rather than drawing an axis of them, so the title is
 the only place the hour appears — which makes it the only place the correction
 can be stated, not a reason to leave it out. Each of those titles carries the
 whole correction beside the number, the way a corrected axis carries it in its
 axis label: `24 h, filename value × 4`. Set nothing and they read the
-plain `6 h` they always read.
+plain `6 h`. The key of a Scatter figure colored by time, the key of its per-well
+points and the percentages a gate shows per timepoint are in the same corrected
+hours. With one panel per group the figure has no title, so the correction stands
+at its foot, after the X label: `· hours: filename value × 4`.
 
 **Response Curves names its hours in four places, and all four move together.**
 That tab draws a curve per timepoint, so the hour appears in the title, in every
@@ -5874,6 +5895,10 @@ Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value
 normalized to the control at the same timepoint, then re-normalized to
 its own pre-control baseline at t0.
+
+**Order** says which of the two is applied first (*Control first* or *Baseline first*), on Bar Plots, Line Graphs and
+Response Curves alike. It changes a value only when one of them divides and the other subtracts; with two ratios, or two
+differences, both orders give the same number.
 
 On Line Graphs the normalization applies to all three stacked panels —
 **mean**, **fraction-on**, and **N-events** — each divided by the
@@ -6014,7 +6039,8 @@ Curves and Batch Export show the per-sample ratio without it.
 
 A sample that is itself another sample's control draws as a flat 1.0 (0 for
 subtract) with a propagated error bar, which is the ΔΔCt convention; the
-**Controls: hide from plot** toggle leaves it out instead. There is no
+**Controls: hide from plot** toggle leaves it out instead, on Bar Plots, Line Graphs
+and Response Curves. There is no
 option to draw it raw, because a raw control beside ratio bars would put two
 units on one axis.
 
@@ -6099,6 +6125,9 @@ equally many cells. The cell is empty only where there is no count to report.
 same pair on the line and bar CSVs. It is empty, never `0.000000`, when nothing
 could be computed: one well with Aggregate-FOVs off has a single sample of the
 fraction and nothing to vary across.
+
+**With no ON cutoff set** for the channel, no cell is ON or OFF. The fraction, its
+spread, the events columns and `threshold` are then empty.
 
 **Every error column in every export follows one rule.** A spread that was
 measured is written, including a spread of exactly `0` — that says the
@@ -6271,7 +6300,10 @@ per-cell distribution, or a **histogram** of it.
     top-left corner. Nothing is dropped but the precision, and you are told it
     was — compare fewer groups, or make the plot taller, to read the numbers.
   - **Order** ▸ **Reset** — restore the default order after you **drag bars to
-    reorder** them.
+    reorder** them. The Appearance tab's order list (**Replicate set order**, or
+    **Well order** when wells are drawn) shows the same order and sets it too:
+    move a row and press **Apply**. The bars' order is their own, apart from
+    the one Line Graphs and the other plots share.
   - The shared [Fold-change](#fold-change-normalization) dropdowns, applied in
     all three view modes.
 - **Optimal use** — reorder so your control condition reads first; switch to
@@ -6302,7 +6334,8 @@ average intensity of the ON cells and there are none to average.
   the band reflects field-to-field variability (for a multi-well group every
   FOV across *all* its wells is pooled as an independent replicate — see the
   pseudo-replication note under [Statistics](#statistics)); with replicate sets active the toggle stays live and
-  computes each set's spread across the FOVs of its wells; the shared
+  computes each set's spread across the FOVs of its wells (the choice is saved with
+  the dataset, and a dataset that has none saved opens counting wells); the shared
   [Fold-change](#fold-change-normalization) dropdowns (all three panels — mean,
   fraction-on, and N — normalize together).
 - **Optimal use** — turn on FOV spread when you have several fields per well
@@ -6311,7 +6344,8 @@ average intensity of the ON cells and there are none to average.
 - **Keys.** The Mean panel's key names every trace, and the CDF panel's names its
   traces and the threshold line. The Fraction and N panels draw the same traces in
   the same colors, so they draw no key of their own until you right-click the
-  panel, which shows or hides its key (right-click again to hide it).
+  panel, which shows or hides its key (right-click again to hide it). A key you
+  hid stays hidden when the plot is drawn again.
 - **What the screen draws, and what a file gets.** Two shortcuts keep a
   full-plate selection responsive, and both are screen-only. Each panel's key
   names the first twelve traces and ends with a row saying how many it did not
@@ -6796,7 +6830,7 @@ cells it kept.
   `Timepoints: All 5 selected`) restricts the frames drawn.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
-  well), **Color by time** (one well → a single cloud's trajectory; several
+  well; kept with the dataset and in a saved plot), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-colored clouds don't
   overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
@@ -6872,7 +6906,9 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Needs** — a well selection, a channel, and a timepoint (**t (h)**).
 - **Controls** — **Mode** (*Histogram*, *Histogram + KDE*, *KDE only*, *CDF*,
   *Violin (per group)*, or *Histogram (per group)*); **Layout** (*Overlay* all
-  wells, or *Faceted (one per group)*); **Bins** count; the **Log x axis** / **Log y axis**
+  wells, or *Faceted (one per group)*); **Bins** count (2–5,000, default 40;
+  a saved view that asks for more is drawn with 5,000, and the log drawer says
+  so); the **Log x axis** / **Log y axis**
   switches; **Pool replicates**; the timepoint picker; the channel-wide
   threshold reference line.
 - **A log x axis and values at or below zero** — a logarithmic axis cannot show a value
@@ -6956,7 +6992,11 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     Intensity (ThreshFracOn) and smFISH Count (ThreshCountOn). They grey out for
     Total / Max / Min / Std intensity, because the cutoff is a *mean* intensity
     and cutting a total with it would compare two different scales; those fall
-    back to *Mean (all cells)*.
+    back to *Mean (all cells)*. A saved view and a saved plot keep the
+    aggregation, and a saved plot keeps the grid it was drawn on too. When that
+    grid is not the one you have now, the summary says *restored* and
+    **Back to my own grid** leaves it; your own grid is never changed by a
+    restore.
   - **Timepoint** dropdown (reads e.g. `Timepoint: 4 h`). The timepoint you
     were on is remembered with the dataset and comes back as *the same hour*, not
     the same position in the list — so extending a plate with more timepoints
@@ -7113,7 +7153,9 @@ Benjamini-Hochberg adjustment of the others.
 The KS test compares the per-cell values of each well's **ON** cells, and ON
 means there what it means on Bar Plots and Line Graphs: the cells above the ON
 cutoff, or — while [Cell Gating](#cell-gating) takes fraction-on from the
-scatter gates — the cells inside the thresholding gate.
+scatter gates — the cells inside the thresholding gate. A **ratio** is tested with
+its own ON cutoff from Cell Gating, the one its plots are drawn with, and with 50
+where none is set for it.
 
 - **Needs** — at least two groups. On first visit the tab auto-populates from
   the replicate sets defined on [Home → Sample Map → Replicates](#replicates).
@@ -7541,7 +7583,7 @@ A nanowell dataset also opens in every other Review tab, which read it like this
     axis is a fold change, and — with a Subset — says that gate percentages are of the subset's nanowells; the
     subset itself is named at the figure's top left, as on this page's own figures. Its
     **Subset** and **Baseline** pickers are this page's own two settings: pick a saved subset (or *All
-    nanowells*) or the timepoint fold changes are measured from, and this page changes with it. Click a nanowell's
+    nanowells*, or the default) or the timepoint fold changes are measured from, and this page changes with it. Click a nanowell's
     point to open it here, selected, at that point's timepoint; hovering names it. Its
     Appearance tab works as on the cell scatter: **X log** / **Y log** (on by default for each nanowell, as for
     each cell, drawn as log(value + 1) so an empty nanowell's zero stays on the axis), the **Log base**, and the
@@ -7723,7 +7765,11 @@ the sentence names it.
   against it. Under a named timepoint, a well that was never imaged at it has no fold change (the figure counts its
   nanowells as excluded, "baseline timepoint not in this well") rather than one measured from another timepoint.
   The occupancy colors and *Starting cells* use the count at the same baseline.
-- **Subset** — which nanowells every view uses. The quick choices keep the nanowells that held a given number of
+- **Subset** — which nanowells every view uses. A dataset opens with **Default (ring ≤21, starting cells ≥6)**: the
+  nanowells within 21 lattice steps of the central one that held more than 5 cells at the Baseline. Add conditions to it
+  in the editor, or choose *All nanowells* to use every one; for clonality or single cells you must change it, because it
+  leaves out every nanowell that started with 1 to 5 cells. A dataset whose page settings were already saved keeps the
+  subset it had. The other quick choices keep the nanowells that held a given number of
   cells at the Baseline: *All nanowells*, *Starting cells ≥1 (occupied)*, *1 (single cell)*, *1–2* and *≥2*.
   *Custom subset…* or the **Conditions** row beside the list (it reads how many conditions the subset has) opens
   the subset editor as a page of the inspector — beside the figure at a desk, in the ⚙ Controls sheet on a phone —
@@ -8092,6 +8138,10 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   - **contradicted** (`xx`, `X`), **inconclusive** (`//`, `?`), **partial** (`\\`, with how many nanowells it leaves
     out) and **not checked** (`..`) — what the identity check said (see *Is each nanowell the same
     nanowell at every timepoint?* below), with the same hatches the line plots use;
+  - **sources disagree** (amber, `++`, `≠`) — the run numbered the nanowells, but the central square it used is not where
+    the array's outline, or the plate's other wells, put it, so it may have taken another nanowell for the square. The
+    identity check cannot see that when every timepoint of the well has the same mistake. Resolve it by clicking the
+    true square; if the run's square was right, click it all the same, and the next re-run settles it;
   - **minor partial** (`\\` in green) — a partial timepoint leaving out at most 5% of the nanowells it compared,
     and **addresses agree** (`//` in green) — an inconclusive one whose every address lands on itself, doubted only
     by the array's fitted outline. Neither needs a look: the first's few left-out nanowells already stay out of every
@@ -8146,8 +8196,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   latest by default), modelled on the Statistics tab. It compares exactly the dots the Distribution view draws
   *Along x: Wells*: the **Baseline**, **Subset**, **Fixed cohort**, **Moving average** and excluded wells all apply
   (the report states the cohort and the window when they are on), and every nanowell
-  left out is counted under its sample. The report's first line names the timepoint by its label and its hours
-  (*at t_a · 5 h*), so it can be matched to the Timepoint menu, which lists the hours. **Compare** chooses what one value is:
+  left out is counted under its sample. The report's first line names the timepoint by its hours
+  (*at 5 h*), as the Timepoint menu lists it. **Compare** chooses what one value is:
   - *Wells (nanowells as values)* — each well is a sample and its nanowells are the values. This says whether
     these wells' distributions differ. It says nothing about the conditions behind them, because the nanowells
     of one well share its medium and handling and are not independent replicates; the figure says so whenever
@@ -8243,7 +8293,11 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   top 1%), against 0 of 240 control nanowells (0.0%) · 3 drug vs 4 control wells.* With 16 wells or fewer the verdict
   also needs the relabeling of the wells to agree, and when it does not, the same line says why (for example
   *cannot be decided with these wells — with 3 + 2 wells … relabeling gives p = 0.1, the lowest 3 + 2 wells allow
-  (1 in 10) … These wells cannot say more: add control wells, or test fewer groups*).
+  (1 in 10) … These wells cannot say more: add control wells, or test fewer groups*). When nothing was found and these
+  wells could not have shown it however strong the effect, the line says that instead of *not detected*: *too few wells
+  to detect rare responders — with 3 control and 2 treated wells no effect, however strong, can be called detected:
+  relabeling the wells gives p no lower than 0.1, and it has to be below 0.05*. The comparisons come in the order of
+  your groups.
 
   Then **one block per test**, each framed and headed by the test's name, whether it decides the verdict, what it
   asks, and every comparison's p. The bar down a block's left edge gives its role: blue for the test that decides,
@@ -8259,8 +8313,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   2. **Higher Criticism — supporting.** Every well's highest excess score on one plot, then one plot per comparison
      of each well's excess score over its nanowells, most extreme first. A well whose most extreme nanowells are all
      past all but a few control values gets **no HC score** — Higher Criticism leaves those out by definition — and
-     is marked so on both plots rather than left out; so does a well of fewer than 10 nanowells, which is too small
-     for Higher Criticism, and its mark says that instead. The group's HC p is then computed from its other wells, and
+     is named on both plots rather than left out; so is a well of fewer than 10 nanowells, which is too small
+     for Higher Criticism. A line under the blocks says which of the two it is. The group's HC p is then computed from its other wells, and
      says so: *p = 0.25 — from D01, D03; D02 has no HC score*. That p is still valid, but it says nothing about the
      unscored well, which is usually the strongest; the exceedance test is the one that counts it.
   3. **Shape test — supporting.** Every well's upper-tail Anderson–Darling score against the control wells, on one
@@ -8277,7 +8331,9 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   the window. Under the rows, every **⚠ caveat**, named by its comparison — too few wells for the supporting tests
   to reach significance at all, no control nanowell past the cutoff (so the spread between wells could not be
   estimated and the exceedance p treats nanowells as independent, which overstates the evidence), or nanowells too
-  extreme for Higher Criticism to see. "Not detected" is not evidence that there is no effect: read it with the
+  extreme for Higher Criticism to see. The second of these is also said beside the p itself wherever the figure prints it
+  (*p = 6.41e-05, as if nanowells were independent (wells alone: p ≥ 0.0286)*), and so is a spread between wells that a
+  design of 16 wells or fewer estimates at zero. "Not detected" is not evidence that there is no effect: read it with the
   caveats. The full report — every statistic, interval and q, each well's own count and p, the comparison tests
   that treat nanowells as independent, and every note — is on the **Details** page: press **Details** at the end of the row under the figure.
 
@@ -8966,6 +9022,10 @@ every view and the track viewer opens. Changing view keeps it; **Clear focus** i
 well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot. A cell can also be
 followed from another page: **Show track** in the Scatter Plot's cell viewer opens the Tracking page on the track that holds
 that cell.
+
+**An AI agent** connected to All-Well can ask for this page's figures with the numbers behind them, for its table, for one track
+timepoint by timepoint, and for one cell's images as the track viewer shows them. With nothing else asked for it gets what this page
+shows for the dataset. It cannot correct tracks.
 
 #### The track viewer
 
@@ -10292,6 +10352,11 @@ Operates on **one well at a time** (spot detection is per-frame).
   slider beneath them, which spans the frame on screen. On the right: **Apply Global
   Threshold** to push one threshold across the whole dataset, **Refresh**,
   **Hide Overlays**, and **This frame CDF**.
+- **Two or more smFISH channels.** Each channel is shown and counted on its own
+  spot images. If a dataset with several smFISH channels has counts that an
+  older All-Well saved, choose each channel and press **Apply Global
+  Threshold** again: that version counted the first channel's images for all
+  of them.
 - **A dataset of Z stacks.** Spots are counted on the **measured** image: the
   run's LoG-filtered output, which exists only as the run measured it (one
   plane, or one projection, per field). A **Show** choice and a plane scrubber
@@ -10403,6 +10468,9 @@ rather than a single panel.
     the plot was saved with that this dataset no longer defines, or that now
     hold different wells, so a changed figure is never mistaken for a restore
     that failed.
+  - **It does not take the dataset's own drawn gates away.** The figure is drawn with the scatter gates it was saved with, and with no
+    others. Gates of the dataset that the plot did not have are kept with the dataset: the next change you make to the gating puts them back
+    in the list, used by nothing, and the status line names them. One that has the name of another gate gets a number after it.
   - A saved **Image Table** grid comes back as its settings: wells, timepoints,
     channels, LUTs, layout and scope, all filled back into the shelf. The
     pictures are not re-read from disk — that tab draws when you press
@@ -10423,6 +10491,11 @@ rather than a single panel.
     is no longer available, the status line says how many of the saved
     comparisons could not be re-run, rather than leaving you a figure with fewer
     brackets than you saved and no reason given.
+  - **Pooling, Observations and the nanowell metric come back too.** A plot remembers whether each group's wells were
+    pooled, and on a dataset with nanowells whether it showed cells or nanowells and which nanowell metric, so changing
+    those controls later does not change what the saved plot draws. A plot saved before this was recorded is drawn with
+    what the controls are set to now, and the status line and the report say so: *It does not say whether it showed
+    cells or nanowells, so it is drawn with what Observations is set to now (cells). Save it again to keep the choice.*
   - A plot saved before its tab began recording its own settings can only
     restore the settings shared across tabs — channel, metric, wells, gating.
     The status line says so by name when it happens, because a silent partial
@@ -10434,16 +10507,33 @@ rather than a single panel.
     and the status line names how many were missed and which ones. The same
     line goes to the log drawer, where it stays after the status line has moved
     on.
+- **Titles and settings.** A plot is titled by what it shows, such as *Cell count
+  at 24 h by group, beeswarm* or *GFP Mean Intensity over time by well*, until
+  you **Rename** it; a single panel keeps the panel's own title. The settings
+  under it name only what that figure used, so a figure of cell counts lists no
+  channel. Timepoints are written as **Interval per timepoint** and **Offset**
+  correct them, with the correction beside them (*98 h, filename value × 4 + 2*);
+  Nanowells and Image Table figures print the filename's own hour, so
+  there the two differ and the note says why. Plots saved by earlier versions
+  are described the same way.
 - **Clear all** asks first, and only clears if you say yes. If the
   confirmation cannot be shown at all, nothing is cleared — an answer that could
   not be obtained is not consent.
 - **Share ▾** — send the whole gallery, in the order the cards are arranged
   here, to a single file. Two formats:
-  - **PDF report** — a cover page plus one full-quality page per plot, each with
-    its parameter summary. The figure on the page is the picture that was
-    captured.
+  - **PDF report** — a cover page, then each plot with its title and the settings
+    it was drawn with. The figure is the picture that was captured, at full
+    quality. Its text prints at 5 points or larger: a wide figure turns its page
+    sideways, and one too tall for a page (the Nanowells Rare responders test, for
+    example) continues over several pages, broken between its sections where that
+    leaves the pages well filled, and printed a little smaller if its sections then
+    fit whole. A figure whose text cannot be kept that large says so above it, with
+    the size it prints at. A plot whose picture is missing or blank keeps its page,
+    which says why, and the status line counts them.
   - **PowerPoint deck (editable figures)** — a cover slide plus one slide per
-    plot, with each figure **redrawn as PowerPoint shapes**. Click a bar and you
+    plot (a figure far too tall for a slide, the Nanowells Rare responders test
+    for example, continues over several, cut between its sections and titled
+    *(2 of 4)*), with each figure **redrawn as PowerPoint shapes**. Click a bar and you
     select that bar; its fill, its outline and its size are PowerPoint's to
     change. Axis labels, tick labels and titles are real text boxes you can
     retype. The whole figure is grouped, so it moves and resizes as one piece
@@ -10536,7 +10626,7 @@ writes:
 ```
 /reports/plate-01/
 ├── figures/01_<title>.png  (+ .svg)   ← one per plot that could be drawn
-├── report.pdf                         ← the drawn plots, one per page
+├── report.pdf                         ← the drawn plots, each on its own page or pages
 └── manifest.json                      ← every saved plot, drawn or not, and why
 ```
 
@@ -10652,7 +10742,7 @@ drawn as Cell count because the channel has no site intensities carries no
 fraction responding, since its number was set for the other metric. A group's replicate sets are drawn as sets and its single wells on their
 own, as on the page. A well excluded on the Nanowells page with **Exclude** is still drawn when its group holds
 it: that exclusion is the page's own, so take the well out of the group to leave it out of the export. A well of
-the group with no nanowell table is named on the figure and gets its own row in the CSV; a group with none at all is skipped and
+the group with no nanowell table is named on the figure and gets its own row in the CSV, as does a well none of whose nanowells is in the Subset; a group with none at all is skipped and
 the run says so. Saved Plots records made by this mode restore the Nanowells page
 to the figure's view and metric.
 
@@ -10801,7 +10891,8 @@ mean of.
 Off by default, and worth leaving off unless you want it: it is one row per
 cell per well rather than one per group, so it can be orders of magnitude
 larger than the summary CSV every run already writes. That summary CSV is
-unaffected either way — this is an extra file, not a replacement.
+unaffected either way — this is an extra file, not a replacement. A figure of one
+timepoint has the cells of that timepoint in its file.
 
 If a group's rows cannot be written, the figure and the summary CSV are still
 written and the run's status line says which of the four reasons it was: no
@@ -10946,8 +11037,10 @@ tab's Edit menu, which is the same action as the Curation checkbox above.
 The **storage** button (the hard-drive icon, to the left of Help, in every mode)
 shows how much room the app's own files take and clears them. Everything the
 app keeps on this computer outside your dataset folders is in one folder — its
-logs and caches, an Analyze run's scratch, the CZI scan cache, and your
-settings, remote hosts, job queue and suspended runs:
+logs and caches, an Analyze run's scratch, the CZI scan cache, your
+settings, remote hosts, job queue and suspended runs, and, while a window is
+open, a note of which dataset it has (an AI agent on this computer reads it, so
+as not to save over your work):
 
 - **Windows:** `%LOCALAPPDATA%\allwell` — usually
   `C:\Users\<you>\AppData\Local\allwell`.
@@ -12188,6 +12281,23 @@ Like the OME-TIFF converter, an ND2 conversion writes `in/acquisition.json` with
 each position's stage coordinates, the pixel size when the file was calibrated,
 and the tile size — see the end of [Convert OME-TIFF](#convert-ome-tiff).
 
+### A dataset that a tool did not finish
+
+Cancelling a tool, or closing All-Well while one runs, can leave a dataset that
+holds some of its wells and not the others. All-Well says so wherever you use it:
+under the folder's field in Concatenate, Merge Plates and Subset, which do not take
+it as a source; as the first finding of **Validate & Repair**; under Analyze's input
+field; and when Review opens it. The sentence names the page that was writing it.
+
+- **To finish it**, go to that page and start the same work again with the same
+  destination.
+- **To make it again from nothing**, delete the folder, or choose another destination.
+- **If you know that every well is there** and can no longer run the tool, for example because the
+  source files are gone, delete the hidden file that the message names (it begins with
+  `.aw_`).
+
+A destination inside a source's `in` or `out` folder is refused by the same three tools.
+
 ### Concatenate datasets
 
 Use this when the *same plate* was imaged in two separate sessions and you want a
@@ -12527,7 +12637,9 @@ say — the raw log says so and the findings are unaffected.
    re-zip the source, because Validate does not invent planes.
 2. If any findings are metadata-only (the sidecar's timepoint/FOV lists don't
    match what's on disk, or stale cell overrides), **Apply repairs** fixes
-   just that metadata. It never touches measurement CSVs or images — gating
+   just that metadata. It also removes unfinished files that a killed run left
+   behind (named `__aw_tmp_…`): Validate lists them first, and one that may still
+   be being written is listed apart and kept. It never touches measurement CSVs or images — gating
    thresholds, sample definitions, and every other saved setting are
    preserved untouched. If it's greyed out despite findings being listed,
    hover it — the tooltip explains when a finding genuinely can't be
@@ -12659,8 +12771,9 @@ Analyze has run on it. The page then shows three more things:
   what you untick from this dataset's own archives — for example to delete a
   timepoint or a channel you don't need. There is no destination, and the
   button reads **Remove from dataset**. Each well's archive is rewritten on its
-  own and then swapped in, so the edit needs only that much free space, never
-  room for a second copy. Nothing removed is kept anywhere, and it cannot be
+  own, read back to its last image and then swapped in, so the edit needs only that much free space, never
+  room for a second copy. If what was written does not read back whole, the well keeps its old archive and the edit
+  stops; run it again to finish it. Nothing removed is kept anywhere, and it cannot be
   undone. A well left with no images, and any well you untick, is deleted. If
   the edit is interrupted (cancelled, or the app closed part-way), choosing the
   folder again shows a warning naming what that edit keeps, with its choices
@@ -12669,6 +12782,11 @@ Analyze has run on it. The page then shows three more things:
   refuses to copy from the half-edited folder. Edit in place is not
   offered for an analysed dataset, whose results would go on describing the
   images removed.
+
+Two things are refused before anything is written, for a new folder as for an edit in place. An archive that holds two
+different images under one name: only one of them would be kept, so take the wrong one out of the archive first. And a
+choice of Z-planes that would leave some well's stack with no image, because that well was imaged at another depth: the
+message names the wells.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has
@@ -12735,6 +12853,13 @@ goes through first.
    the readout names a couple of the files that did not match — usually enough
    to spot a wrong separator at a glance.
 
+   The readout also names what would be packed and perhaps should not be. **Two files for one image**
+   (`GFP_A01_f1.tif` and `GFP_A01_f01.tif`, which are one field spelled twice) would both go into the archive and count as
+   two fields. **Damaged files** — empty, no TIFF, or cut short while they were copied — would be packed as they are and
+   fail in the analysis. Each image is opened for this, so for a large folder the readout says *Checking that the N
+   image(s) can be read…* for a while. Neither holds **Zip folder** back. If you start sooner, or from the queue, the
+   run checks for itself and names these files in its summary.
+
    **Per-plane files.** If a microscope wrote one file per Z-plane
    (`exp_GFP_A01_f0_t0_z01.tif`, `…_z02.tif`, …), put **Z plane** at the position
    that numbers them. The readout then adds `11 Z-planes per image, stacked into
@@ -12797,6 +12922,13 @@ goes through first.
    progress view Analyze itself uses. On success, **Open dataset in Analyze**
    sends the resulting folder there.
 
+**If a run into a new folder is interrupted, running it again finishes it.** Point the same source at the same
+destination with the same schema and separator, and the readout says *"Resuming an interrupted run: 12 well(s) are already
+converted and will be kept"*; only the missing wells are zipped. If the schema, the separator, the source or any of the
+images has changed since, the run is refused instead, because the wells already there would not match the rest: empty the
+folder or choose another. Until it is finished, Analyze says under its input field that the tool that was writing the
+dataset has not finished and that wells may be missing. It says so for every tool in Datasets that makes a new dataset.
+
 Files that don't match the schema are left alone and reported rather than
 guessed at; a broken symlink is skipped rather than crashing the conversion
 (a new-destination run says how many in its log).
@@ -12831,7 +12963,8 @@ differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run o
 different plane ranges are not refused.
 
 The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
-so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
+so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Two plates that share no timepoint may have been imaged at different pixel sizes: they are merged, and
+the page and the log say so (*The two datasets were imaged at different pixel sizes (x: 0.5 and 1.3 µm per pixel). …*). Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
@@ -13563,6 +13696,556 @@ position are never overwritten by the phone's.
 
 ---
 
+## Using All-Well from Claude
+
+You can ask Claude, in plain words, to open a dataset, check it, draw a plot or compare groups of wells. Claude does not
+work the numbers out itself: it asks the All-Well installed on your computer, which answers with the same numbers and
+figures its window would show. The part that connects the two is a small program called an *MCP server*. MCP is the
+standard way of giving an assistant such as Claude a tool on your computer.
+
+| Read this | For |
+|---|---|
+| [Connecting Claude](#connecting-claude) | setting it up, once |
+| [From CZI files to a report](#from-czi-files-to-a-report) | a whole experiment in one conversation |
+| [What you can ask for](#what-you-can-ask-for) | plots, tests, images, settings, saving |
+| [What needs your approval](#what-needs-your-approval) | the forms, and what is never done to your raw images |
+| [What Claude cannot do](#what-claude-cannot-do) | what stays in All-Well's own window |
+| [If it does not connect](#if-it-does-not-connect) | messages and what to do |
+| [Checking All-Well on your own files](#checking-all-well-on-your-own-files) | a result you can send to somebody who helps you |
+
+### Connecting Claude
+
+**Before you start**
+
+- Install All-Well itself. The *thin* and *plotting only* builds cannot do this: use the full app. If you run All-Well from
+  its source, skip the extension: *From a copy of the source* below is all you need.
+- Get All-Well's extension, one file named `AllWell-<version>.mcpb`, from wherever you got All-Well. It must be of your
+  app's version or older. From a copy of the source,
+  `python scripts/build_mcpb.py` makes it in the folder `dist`.
+- Decide which folders Claude may use. It can read everything in them and nothing outside them.
+- What Claude reads leaves your computer: the numbers, names, plots and pictures in an answer are sent to Claude, like
+  anything else in the conversation. The image files and tables themselves are not.
+
+**In Claude Desktop** (macOS and Windows)
+
+1. Open *Settings*, then *Extensions*, and drag the `.mcpb` file onto that page. Press *Install*. If your organization
+   manages Claude, it may have switched this off.
+2. Under *Folders Claude may work in*, choose the folder or folders that hold your datasets.
+3. Leave *All-Well app* empty if AllWell.app is in *Applications*, or on Windows if All-Well's folder is in *Program
+   Files*, in *AppData\Local\Programs* or directly in your user folder. Otherwise choose `AllWell.app` or `AllWell.exe`.
+4. Switch the extension on and start a new chat. Ask, for example, *"Open the dataset in
+   /Users/me/plates/plate 1 and tell me what is in it."* The first start downloads a few packages, so it needs the
+   internet and takes longer.
+
+**In Claude Code** (macOS, Windows and Linux)
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches the packages the extension needs.
+2. Unpack the `.mcpb` file into a folder you will keep, for example `AllWell-extension` in your home folder. It is an
+   ordinary zip archive: rename it to end in `.zip` if your computer does not offer to open it.
+3. Run this one line, with your own two folders in it:
+
+   ```
+   claude mcp add --scope user allwell -- uv run --frozen --directory ~/AllWell-extension start.py --allow ~/plates
+   ```
+
+   Name more folders after the first, separated by spaces. If All-Well is not where it is looked for, add
+   `--app` and its place at the end. On Windows, write the folders out in full instead of `~`.
+4. Run `uv sync --frozen --directory ~/AllWell-extension` once, so that the first start does not wait for a download.
+   Then `claude mcp list` should show `allwell` as connected. `claude mcp remove --scope user allwell` takes it out
+   again.
+
+**From a copy of the source, without a built app** (Windows, macOS and Linux)
+
+If you start All-Well with `python allwell.py`, one command connects it to Claude Desktop. No extension file and no built app
+are needed. In the terminal where you start All-Well, in its folder and with its environment active, run it with the folder
+Claude may work in:
+
+```
+python scripts/connect_claude.py --allow C:\Users\me\plates
+```
+
+It makes a small Python environment for the connecting program, starts All-Well once to try it, and then adds All-Well to
+Claude Desktop's settings. Everything else in those settings stays, and the file as it was is kept beside it. If Claude
+Desktop is open, the command asks you to quit it first, from its icon in the system tray or menu bar: an open Claude writes over
+the change. Then open Claude Desktop and ask *"Which All-Well tools do you have?"*
+
+If it has none, look in Claude Desktop under *Settings*, *Desktop app*, *Extensions*, *Manage*, *Local MCP servers* (older versions: *Settings*,
+*Developer*). When `allwell` is not listed there, quit Claude Desktop, run the command again and open it again. To see what is wrong, run
+`python scripts/connect_claude.py --check`: it says what Claude's settings hold for All-Well, whether that starts, and what Claude
+logged, and changes nothing. A full plate can take minutes to load; Claude is then told that it is still loading and asks again until it is
+ready. With `--dataset "D:\Microscopy\plate 1"` after it, it also opens that dataset as Claude would and says what went
+wrong if it does not open.
+
+To add it by hand instead, run the command with `--dry-run` at its end: it prints the block to add and changes nothing. Put its
+`"mcpServers"` part right after the first `{` of the file which the edit button beside *Local MCP servers* opens, with a comma after it
+when more follows, save, quit Claude Desktop completely and open it again.
+
+- **The folder after `--allow`** is your own, usually the one that holds your datasets; `plates` is only an example. Claude
+  can read everything in it and in the folders inside it. What a task reads and what it makes must both lie there: to go
+  from CZI files to a PDF, that is the CZI files, the plate map, the new dataset and the report.
+- Name more folders after the first, separated by spaces, with quotation marks around one whose name holds a space:
+  `--allow D:\Microscopy "D:\Plate maps"`. Choose the narrowest folders that cover the work, not a whole drive.
+- To change the folders, run the command again with the whole new list, and open Claude Desktop again.
+- `--claude-code` connects Claude Code instead, `--dry-run` only shows what would be done, and `--remove` takes All-Well out
+  again.
+- The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or
+  one is fetched beside it, with the conda or mamba you use for All-Well if you do. All-Well's own environment is never changed.
+- The command also names any package All-Well's own Python lacks and what it is for, with the line that installs it. If All-Well
+  cannot start without it, Claude is connected all the same and offers to install it: see *If All-Well cannot start*, below.
+- If a download stops with a certificate error (`invalid peer certificate`, `CERTIFICATE_VERIFY_FAILED`), your network puts a
+  certificate of its own in the way. Ask your IT department for it, or, on a network you trust, add `--skip-certificate-check`: this one run then downloads
+  without checking who is at the other end. Nothing else on the computer is changed.
+- Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
+
+**If All-Well cannot start**
+
+When packages All-Well needs are missing, Claude gets two tools instead of the usual ones. Ask it *"What is missing for All-Well, and can
+you install it?"*
+
+1. It lists what is missing and what each package is for. This changes nothing.
+2. A form, or a message box of your computer, states what is downloaded, how much, and the folder. Nothing starts before you approve it.
+3. Python 3.10 and the packages All-Well's own lists name are installed into a folder of their own, `allwell-env` in All-Well's local
+   folder. The Python you have is not changed. It takes up to half an hour and up to 3.4 GB (7.4 GB on the disk), and goes on
+   when you close the chat. Ask Claude how far it is.
+4. Quit Claude Desktop completely and open it again. Claude then uses that Python for All-Well. `python allwell.py` in your terminal
+   goes on using yours; to repair that one, run the `pip install` line which the connecting command prints.
+
+Claude cannot choose what is installed: it names no package and no address. If the install fails it goes on from where it was when you
+start it again. You can also run it yourself, in All-Well's folder: `python -m agent.mcp_server.installing`, with
+`--skip-certificate-check` if your network's certificate is in the way and you trust the network. This is for a copy of the source; a
+built app holds everything it needs. On Windows with an NVIDIA card, this installs the Cellpose that runs on the processor; analyses on a
+remote host are not affected.
+
+### From CZI files to a report
+
+Tell Claude at the start what it cannot know, in your own words. For example:
+
+> *Convert the CZI files in D:\Microscopy\run 12. It is a nanowell plate with 50 µm wells. Find the cells on phase, and measure DAPI, GFP
+> and Cy5. Analyse it on my cluster connection. The treatments are in D:\Microscopy\run 12 map.xlsx, and DMSO is the control.
+> Then run the exceedance test on GFP, draw beeswarms of the treatments, save both, and make a PDF.*
+
+1. **Convert.** Claude reads the files and says which wells, timepoints and channels it found. You approve a form, and the conversion
+   starts.
+2. **Analyse.** The analysis can be planned at once, to start when the conversion ends. Its form says where each setting came from
+   and where it runs. If your cluster asks for a password or a code, sign in to it from All-Well first: Claude never handles them.
+3. **Wait.** Conversion and analysis go on without Claude. Come back and ask *"how are my jobs going?"*.
+4. **Check.** Claude opens the dataset and says whether every field was measured, and why any well failed.
+5. **Group.** The plate map is an Excel, tab-delimited or comma-delimited file: a plate-shaped grid, or a list with one row per well.
+   Claude shows what it understood, and lists what it could not read, before it saves groups. An empty cell means *not stated*, never zero.
+6. **Test and draw.** The exceedance test (*Rare responders*) needs about **4 control and 3 treated wells** to decide for one
+   treatment. With fewer it answers *cannot be decided with these wells*, whatever the p-value. Claude can tell you this from the
+   plate map, before the analysis.
+7. **Report.** The figures go to the dataset's [Saved Plots](#saved-plots), and the PDF holds each with its title and settings.
+
+If the analysis cannot find the central square of some arrays, ask Claude to look at them. It finds the square in the plain image by its shape, and
+sets it once you agree; you can also mark it in All-Well.
+
+### What you can ask for
+
+**Claude's figures and tests are the app's own.** When you ask for a plot and say nothing else, you get what that page shows when you open
+the dataset: your groups in your order, the channel and Property, the view you saved, your gates and cutoffs, and All-Well's starting
+ON cutoff (50) where you have set none. Anything you do name is set for that one answer, and the answer says what was used.
+
+**You can ask for a figure as you would set it up yourself.** On Bar Plots, Line Graphs, Distribution, Scatter Plot, Heat Map
+and Response Curves, Claude can set what the page's own controls and its Appearance tab set: *"as a violin plot"*, *"divide by
+the untreated wells"*, *"y axis from 0 to 400, bigger labels"*. A setting is for that one figure. It changes nothing in your
+own window and nothing saved with the dataset, and a cutoff given this way is that figure's alone. Claude is told which
+settings were not the usual ones and whether it, your dataset or All-Well chose them, so you can ask.
+
+**You can ask for an analysis or a conversion as you would set it up yourself, too.** Claude can set what the Analyze page's
+controls set, under *Advanced* as well: *"track the cells"*, *"no background subtraction"*, *"measure wells A1 and A2 again"*,
+*"fill in what's missing"*. It can set every option of the pages that convert files. The form you approve lists each setting that is not the usual one, and
+every well whose results would be replaced or added to. A setting that would change nothing for your images is refused, with the reason. A run always
+covers every timepoint: to analyse some of them, ask for a copy with those timepoints first.
+
+**Your saved connections.** Claude can choose one of them for a run. It is told each one's name, its host, and the partition,
+time limit and numbers of CPUs and GPUs it asks for, and never the key, a password or the scheduler command. It cannot add,
+change or delete a connection.
+
+**Testing a connection.** *"Does my cluster connection work?"* runs the tests of Manage Remotes: whether the host lets All-Well in, whether the
+scheduler command gets a node and what is on it, or the same on a node that is kept already. Nothing is changed on the host. The scheduler's
+test waits in the queue like a run and takes a node for about a minute, so it asks for what a run there asks for. A host that wants a
+password or a code has to be signed in to from All-Well, by you.
+
+**Suspending and resuming.** Ask Claude to suspend a run it started, and it does what **Suspend** on the Analyze page does: the images being
+measured are finished, the results so far are kept, and a run on a cluster gives its node back. Jobs that were waiting for that
+run's results do not start. *"Go on with the run of plate 7"* then resumes it, today or another day, also after you closed
+Claude or restarted the computer. Claude can resume any run that All-Well's own card would offer for that dataset, also one you started,
+and All-Well offers the ones Claude left. You approve a resumed run on the same form as a new one. Claude cannot suspend a run you
+started in All-Well's window, a conversion or another job, or, on Windows, a run on this computer. When you
+chose a setting of the interrupted run that Claude cannot take over by itself, it names the setting, and you can press Resume in All-Well instead.
+
+**What All-Well keeps on a host.** *"What is All-Well keeping on the cluster?"* lists the uploaded plates and run folders, as **Storage…** in Manage
+Remotes does. Claude can delete the ones you choose. You see a form that names each folder, its size and what is lost, and a deletion
+cannot be undone. Folders that are in use, that a running, waiting or suspended run would go on with, that are another user's or that All-Well
+did not make are refused. If anything about a folder changed after you read the form, nothing is deleted. Your images and results on
+your own computer are never touched. Expiry dates, *Keep* and the host's clean-up rule are yours to set, in Manage Remotes.
+
+**A node kept between runs.** Every analysis Claude starts on a Slurm connection first asks for a node and keeps it, as *Request a
+node* in Manage Remotes does, so that a run that fails can be run again without waiting in the queue. The form you approve for the
+run says so, with what releases the node. If the host has a node already, the run uses that one. If none can be kept, the run asks
+for one of its own and its log says why. Say *"don't keep the node"* for a run that should leave none, or untick **Request and keep a node when a run starts** in the
+connection's settings, which Claude follows too. Claude can also ask for a node
+without a run: you approve a form that says the host, the partition, what is
+asked for, the time limit and what releases the node. Then:
+
+- Runs on that host use the node, Claude's and your own, one at a time. In the same way Claude's runs use a node that your
+  All-Well keeps: they wait while a run of yours is on it, for as long as the connection's *Max queue wait* allows, and they
+  never ask for a second node beside it.
+- The node is released when no run has used it for the connection's idle time, at its time limit, when you ask Claude to release
+  it, or when you release it in Manage Remotes. It is **not** released when you close Claude or All-Well, because a small program on your computer keeps it. If
+  the computer is shut down or loses its connection, the node ends itself a few minutes later.
+- A kept node costs what your cluster charges, also while nothing runs on it. Ask Claude *"is a node still kept?"* when you are not sure.
+- Claude cannot release a node that your All-Well keeps, nor its own while a run is on it.
+
+**Nanowells too.** Claude can draw the Nanowells page's Distribution view, run the Statistics view's tests, and show a well's
+array, its largest and smallest fold changes, every nanowell whose value lies in a range (as rows of crops or as one hexagon),
+or single nanowells by their addresses. It can set what those views' controls set: *"with a centered moving average over 3
+timepoints"*, *"leave out well B02"*, *"plane 4 in GFP, with the counts written on"*. What you do not name is as you saved it on the Nanowells
+page, the Subset too. A dataset you have saved no Subset for starts with the page's own, which leaves out nanowells beyond ring 21 and those that
+started with 5 cells or fewer. Every answer says how many nanowells were used. The Trajectories,
+Position and Identity views are only in your window. If you ask Claude to keep settings, it can save how the Nanowells page opens for that dataset, tells you what
+changed, and can put it back. It cannot do that while the dataset is open in a window.
+
+**Lost or misplaced central squares.** Nanowells are numbered from the square one in the middle of the array. When All-Well could not find it, or took
+another nanowell for it, the counts of a nanowell over time are missing or belong to its neighbor. Ask *"which timepoints of this plate have
+no nanowell addresses, or doubtful ones? Find the square in each and fix them."* Claude lists them as the QC view does, looks at the plain stitched
+image from the middle outwards, marks the square where it sees one, and tells you where it does not. It is not shown what All-Well had taken for the
+square until it has chosen. No image is changed, and a mark can be taken back. Then it asks to run those wells again with the
+same settings: you approve a form that names every well whose results are replaced. A mark you set yourself stays unless you ask for it to be
+replaced. Claude can mistake a nanowell too, most easily in a blurred image or where dirt surrounds a round one, so look at the marks
+on the Array view when a result depends on them. We have tried this on painted test plates only, not on real ones.
+
+**smFISH spots.** *"Show the spots in B02 at a threshold of 20"* gives the smFISH page's picture of a field, how many spots each of its cells has,
+and the threshold that was used and where it came from. On a single plane a count is the number of pixels above the threshold, not of separate
+spots, as on the page. Claude can also show the distribution of values to choose a threshold by, and a plane of the raw image.
+*"Save the counts at 20"* does what **Apply global threshold** does: it counts every well and writes over the spot counts in the dataset's
+tables. You are shown a form first, with the threshold, the wells, and whether the counts there now can be brought back: counting again at the
+threshold saved before does that, and where the dataset never recorded one they are gone for good. Nothing is written until you accept it. On a large plate the counting can take longer
+than Claude can wait. Then nothing is written, and you do it on the page.
+
+**A stack in 3-D.** *"Show B02, field 1, in 3-D from the side"* gives a still of the [3-D view](#3-d-view): the image, the cells' surfaces or both, from the
+angle you name, with the depth stretched if you ask. It opens no window. Your computer draws it, so it needs the same graphics the
+3-D view needs; where they are missing Claude says why and shows single planes instead.
+
+**Images side by side, movies and single cells.** *"Show me my Image Table"* gives the table as you last left it in that dataset, with
+your channels, brightness, colors, labels and scale bar. *"Show me GFP in A01, B01 and C01 over time"* changes only what you name and
+keeps the rest, and Claude says which parts came from your table. *"Make a movie of B03"* writes an MP4, AVI, GIF or ImageJ TIFF to a new file in
+a folder you allow, never over one that is there. As on the page, a movie without a brightness window stretches every image on its own, so ask for a
+fixed window when brightness over time matters. *"Show me the brightest cells of the drug wells"* gives the cells cut out of their
+images as in the Cell Browser, each with its number and values. Cells that your gates or quality filters leave out are shown there too, and are named
+as such; ask for counted cells only to be without them. In a tracked dataset Claude can
+follow one cell over time, and says when its track ends before the images do. An image that is missing is named with the reason
+and left empty in the picture; in a movie it is a gray box. Claude can also read your lists of Saved Cells and, when you ask, put
+cells on one or take them off, which it can undo until the list is changed again. Which list is left out of every analysis stays your choice on the Saved Cells page.
+The Cell Inspector's turning 3-D view is only in your window. Cells of a nanowell plate are shown with their nanowell.
+
+**Many figures at once.** *"Make a bar chart and a line graph of every channel for each treatment and save them as PNGs with
+their data."* Claude can make up to 120 figures in one request (60 with a deck or Saved Plots), the way [Batch Export](#batch-export) does and with its settings,
+in a new folder you name. Each kind of figure and channel gets its own folder inside it, with a table of the numbers beside the
+figure. It never writes over a file. It can also make a PowerPoint deck of each kind and channel, or put the figures in the
+dataset's Saved Plots, from where it can make one PDF of them all. They are kept there as pictures, so *Restore* does not redraw
+them. Claude tells you which figures or groups had nothing to show. What you do not ask for is as Batch Export would make it for you:
+on the channel that page is on, with your saved view and Properties, the export groups you made on that page, the Subset of your Nanowells page, and an ON cutoff
+of 50, where All-Well starts, for a channel you never set one for. Nothing on that page is changed.
+
+**You can ask about other cells than the ones your dataset counts.** *"What share of the cells is above 40 in GFP?"*, *"the same
+without my gates"*, *"only cells larger than 80 pixels"*. Claude can give one figure or one test its own ON cutoff, inclusion floor,
+choice of your gates, fields and quality filters, and can draw a gate for that one answer. The answer has the exact counts and says what your dataset has saved instead,
+which stays as it is. Every test of the Statistics page can be asked for; for Dunnett's test, a paired test and the two-way ANOVA
+Claude has to say which group is the control, or which sample variables to use.
+
+**Claude can also save them, when you ask it to.** It can set or remove the dataset's ON cutoffs and inclusion floors, choose the
+fields and quality filters, and add, move, rename, use or remove the gates of the Scatter Plot. Your figures use them from then on.
+Ask Claude to undo it and everything is put back as it was. It is refused while the dataset is open in an All-Well window on this
+computer. Gates and cutoffs are never copied from one dataset to another.
+
+**Claude can suggest a cutoff.** Tell it which well is your positive and which your negative control: *"find the GFP cutoff that best
+separates B02 from C04 at 24 h"*. It runs the optimizer of [Cell Gating](#cell-gating) and answers with the cutoff, how many cells of each well
+are above it and how sure the separation is. Nothing is saved until you ask for it.
+
+**Claude can make a ratio.** *"Make the ratio of GFP to mCherry and compare the groups by it"*. The ratio appears on the
+[Ratios](#ratios) page and as a channel everywhere, as if you had made it there. Claude tells you how many cells have no value for it, such
+as those whose mCherry is 0. It can change or remove only ratios it made; yours stay as they are, and one of its ratios that you edit on the
+page is yours from then on. Ask Claude to undo a change and the ratios are as they were. A cutoff you saved for a ratio does not follow when
+the ratio gets another name, here as on the page.
+
+**Ratios have an ON cutoff of their own.** Claude can draw a ratio, test it, and save its cutoff on Cell Gating. The Statistics page
+tests a ratio with that same cutoff, as the plots do. A ratio you have set none for starts at 50, like every channel, so for a ratio near 1
+set its cutoff first, or choose *Mean (all cells)*, which uses every counted cell.
+
+**Claude can try segmentation settings on one field** before you start a run of hours: *"find the nuclei in A01, field 2, and show me"*,
+*"try a lower probability"*, *"do these settings split the touching cells?"*. It uses the [Playground](#playground) as it opens, with the
+settings you name, and answers with the outlines on the image, how many cells were found and how large they are. The settings
+can go into an analysis as they are. It also works on one image file that was never analysed, such as a TIFF, but not on an
+image inside a zip archive. The Playground finds cells with StarDist only: to see what Cellpose finds, ask for an analysis of
+one well. The first try takes longer, because StarDist has to start. If its model is not on your computer yet, it is
+downloaded first, as the Playground does. Nothing is written in your dataset.
+
+If your dataset's *Interval* and *Offset* correct the hours in its file names, the answers give both hours of each timepoint
+and figures show the corrected one, as in your window. The nanowell figures print the file names' hours.
+
+**Many features at once, places and tracks.** *"Do the treatments separate in a PCA of the shape features?"* draws the
+[Multivariate](#multivariate-analysis) page's views, and *"are the cells of the drug wells clustered?"* the [Spatial](#spatial-analysis) page's. For a dataset
+whose cells were tracked, *"how fast do the cells move in each group?"* draws the Tracking page's traces, lineage,
+divisions and motility, and Claude can list the tracks. These answers give the numbers of each well as well as the picture, and
+test nothing: for a p-value, ask for a comparison of groups.
+
+**Ask what counts as a replicate.** Claude has to say whether wells or fields are the replicates of a test. Fields of one well are not
+independent, so p-values from them look stronger than the experiment supports. Check the *n* beside every p-value.
+
+**Groups and saved plots.** Claude can add, change, rename and remove your groups and sample variables, and can put them back as they
+were. It can save a figure to Saved Plots, and remove only those it saved itself, which cannot be undone.
+
+### Working on an image
+
+Claude can open any image in the folders you allowed (TIFF, PNG or JPEG, also inside a `.zip`), any field of the open dataset, and a nanowell
+well's stitched montage. It can crop it, change its brightness, smooth, tint or invert it, draw rings, boxes, arrows and words on it, and lay up to six
+images side by side. The work is done on a copy: **your original files are never changed.** Ask it to save the picture and it writes a new file, a `.png`
+of what you see or a `.tif` with the region's own values, in a folder that holds no raw images. It never writes over a file.
+Looking (`edit_image`) and saving (`save_image`) are separate tools, so you can let Claude look without being asked each time and still be asked
+before it saves. Claude Desktop asks once for each tool: choose *Always allow* for those that only read.
+
+For example: *"Show the raw montage of A01 at 24 h twice, once with the square the run took and once with the one you chose, and save it as
+D:\Microscopy\figures\A01 before and after.png."* A re-run replaces what the earlier run took, so save such a picture before it.
+
+### What needs your approval
+
+**Watching the work.** When you approve an analysis, a conversion or a change of datasets, All-Well opens a window with the display of its own page:
+the plate, with each well's dial filling, the stage and the count, and for an analysis the time left. The steps of a recipe or a watched
+folder open theirs as they begin, and a finished step's window closes itself when the next one opens, unless something was missing. The
+window goes on when Claude stops looking or is closed. Closing it does not stop the work; ask *"show me the run's window"* to have it
+back. *Subset* shows counts and no plate, as its page does. A repair and a node have no window.
+
+**Where the question appears.** Some apps, such as Claude Code, show All-Well's question in the chat. Claude Desktop may not. All-Well then
+opens a window of its own on your computer, *All-Well: approve this?*, with the same text and the buttons **Approve** and **Cancel**. Claude
+waits for your answer; typing "yes" in the chat does not count. If you do not see the window, look behind the others or on the
+taskbar. This is a different question from Claude's own *Allow this tool?*, which you may get as well.
+
+**Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
+be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
+shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
+everything that would be replaced, deleted or written over. Folders and files are in quotation marks, because Claude shows a
+form as one paragraph. When it would be too long for Claude to show, it leaves out other
+things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
+named. The window All-Well opens has the same text and no box: **Approve** is the yes. Where not even a window can be
+shown, All-Well starts nothing and says so; reading, plotting and
+comparing work all the same, and you can start the conversion or the run in All-Well's own window.
+
+**Writing over your spot counts needs it too.** The form for saving smFISH counts names the dataset, the channel, the threshold, the wells
+whose counts are written over, and whether they can be brought back. If the tables or the counts change while the form is open, nothing is
+written and Claude has to ask again. Where neither a form nor a window can be shown, use **Apply global threshold** on the smFISH page.
+
+**Your raw images are changed only by two requests, and each is asked about by itself.** *Edit in place* of Subset / Split
+deletes the images you do not keep from the dataset, for good and with no copy: its form says so first, and names every well,
+timepoint, field, channel and Z plane that goes. *Add dataset 2 to dataset 1 in place* of Concatenate adds images to dataset 1's
+archives and leaves those that are there. Read these two forms before you accept them. Close the dataset in All-Well first;
+nothing starts while it is open there, while it is being analysed, or while another of Claude's jobs has not ended. If an
+addition is cut short by a crash, Claude can ask you to undo it, which gives the archives back as they were. If an edit is cut
+short, every image that was to stay is there, and Claude can ask to finish that same edit. Neither can be part of a watched
+folder.
+
+**A recipe with such a step stops before it and waits for you.** The form that starts the recipe says which step that is, and your
+answer there is not for that step. When the steps before it are done, ask Claude to go on with the recipe: you are then shown that
+step's own form, with the wells and the number of images it really deletes or adds, and it starts only when you accept it. The
+steps after it follow by themselves. If you say no or do not answer, the dataset stays as it is, nothing after it starts, and the
+recipe goes on waiting, also when you close Claude or restart the computer. Ask Claude how its jobs are going to see what waits for
+you, and tell it to give the recipe up if you do not want the rest. A recipe you run yourself on the Job Queue page does not stop:
+there, a step in place runs when its turn comes.
+
+**What needs no form:** opening, checking, drawing and testing; saving groups, gates, cutoffs, ratios, nanowell settings, saved cells and plots;
+testing a connection; releasing a node; and suspending or stopping a job. Claude may still ask you first, and the program you talk to it in may ask
+before each tool: that is a setting of that program, and allowing a tool there does not skip All-Well's forms.
+
+**What waits for files.** Claude can set up a wait for a microscope to finish, then convert and analyse what it wrote. You approve it once,
+when it is set up. It works once, and the computer has to stay on and awake. Whatever was not on the form stops it.
+
+**No images of your own yet?** Ask Claude for one of the sample datasets of *Datasets ▸ Sample Data*. It lists them with their
+terms, asks you before it downloads one, and makes it in a folder you allow. It does not appear on the Sample Data page, which
+keeps its own copies. Claude can then analyse it with the settings that page suggests.
+
+**How a dataset was analysed.** Ask *"which settings was this analysed with?"* and Claude reads what [Pipeline Info](#pipeline-info)
+shows: the segmentation method, channels, background, filters, Z handling and every other setting the run recorded. For a
+nanowell plate, *"where did All-Well find the square in each well?"* lists its place at every timepoint, how sure the run was, and
+any anchor. When Claude is to look for a square by itself, do not ask for that list first: it gives All-Well's choice away.
+
+### Opening a large plate
+
+A full plate can take many minutes to load. Claude is told to wait for it by itself, with several calls of `open_dataset` one after another, and
+then to go on with what you asked. You need not remind it. If Claude asks before each call, choose *Always allow* for `open_dataset`. Once open,
+the dataset stays open until another one is opened or Claude is closed.
+
+### Where Claude's analyses run
+
+An analysis Claude starts goes to your first saved connection, the one **Run on** opens with on the Analyze page, unless you say otherwise: *"run it on
+this computer"*, or the name of another connection. With none saved it runs on this computer. The form you approve names the place.
+
+### Naming your cell populations
+
+If you set **Size classes** on Home ▸ Cell Gating, Claude knows them by the names you gave them. Ask for *"the T cell fold change"* and it draws the
+Nanowells metric *T cells count fold change*. Any metric can be asked for by the name the Nanowells page shows.
+
+### Seeing the pictures Claude draws
+
+Claude always sees the pictures All-Well draws for it, and in a current version of Claude Desktop they appear in the chat, under the call that
+drew them. Some versions of autumn 2026 did not show the pictures of programs on your own computer, so update Claude Desktop first. Where they
+do not appear, click the tool's name in the chat: the picture is the first thing in the answer. A click on a picture in the chat enlarges it. Or ask Claude to open the pictures in your web
+browser, on one page with a line above each.
+
+The last 300 pictures are kept as files, never in your dataset: in `.allwell\agent\pictures` in your home folder on Windows, and in
+`~/.allwell/agent/pictures` on macOS and Linux. Older ones are removed. To keep one, ask Claude to save it somewhere of your choice.
+
+For a nanowell plate's central square, ask for *"the fiducial before and after your correction"*: two pictures of one place, the first with an x on
+the square the run used, the second with an x on Claude's. Where the run found none, the first picture says so.
+
+### Well labels and the rows of the table
+
+*"Call B02 'WT, 24 h' on the figures"* sets the well's label, as the **Well Labels** layer of the Sample Map does. An empty label takes it
+away, and the change can be undone like any change of the groups. A well without one is named by its variables.
+
+*"How many cells of B02 have a GFP above 900 and an area under 200?"* or *"List the ten largest cells of C03"* reads the measurement table
+itself, as **Review CSV** shows it: any column, with ranges and an order, up to 200 rows at a time and a summary of every row that matched.
+Cells that your gates and filters leave out are shown too and marked. The summary pools the cells of different wells, so Claude uses the
+Statistics page's tests, and not this, to compare groups.
+
+### A plate briefing, an odd value, and your lab's habits
+
+Each time a dataset has loaded, Claude reminds you that you can ask for these three.
+
+**"Brief me on this plate."** One answer with what to look at first: fields that failed or are blurred, nanowell arrays that need a look,
+wells far from their replicates, edge effects, the share of cells that filters leave out, and missing groups or controls. A well is
+compared with the other wells of its saved group, at up to six timepoints, and is called odd when it lies more than 3.5 robust standard
+deviations and 1.25-fold away; of each group at most one well is. What could not be judged is listed too. Nothing is left out or changed.
+The briefing is kept on your computer, so Claude can give it again later without loading the plate, as long as the results, the saved
+settings and All-Well are what they were: *"Brief me on D:\Microscopy\plate 1 without opening it."*
+
+**"Why is B04 so high?"** Claude gets the well's value beside those of its replicates, each field's own value, how much a few bright cells
+contribute, whether the cells differ in number or size, and the problems already known. With them comes one picture: the well's most extreme
+cells, its typical cells and typical cells of another well, all at the same brightness. On a nanowell plate it is the raw array instead.
+Claude says what the images show and what it only suspects.
+
+**"Remember that column 12 is always the blank."** Claude keeps short notes of how your lab works, reads them before planning an analysis,
+and asks whether they hold for this plate. It never applies one silently. Ask *"What have you noted about our lab?"* to see them, and to
+change or remove any. They are in `lab_notes.json` in the agent's folder on your computer, are shared by Claude Desktop and Claude Code
+there, and are not for passwords or patient data.
+
+### Blank wells
+
+When a plate map calls wells *blank*, *no cells*, *media only* or *empty*, or gives them 0 cells per well, Claude is told so, leaves them
+out of the replicate groups, and is told to ask you two things before planning the analysis: whether they really have no cells, and
+whether they were imaged like the others. A well with cells that is taken for a blank takes real signal away, and no error shows it.
+
+Once you confirm them, a nanowell run uses one of them as its **Empty reference well**, which is what confluence is read against, and an
+ordinary run subtracts their background (**From blank well(s)**, pooled when there are several). You see the choice in the approval
+form. A nanowell plan with no empty reference well says that no confluence will be measured.
+
+### Groups and variables in your own words
+
+You can tell Claude what each well was given instead of making a plate map file: *"Columns 1 and 2 are DMSO, columns 3 and 4 are TNF at
+10 uM"*. It saves that as [variables](#sample-map), and can then make one replicate group for each combination of the variables you
+name, as **Make replicates from variables** does. A variable you leave out is pooled over. Groups you made are replaced only when you
+agree to it, and Claude can put everything back as it was.
+
+### QC Triage decisions
+
+Claude can read you the [QC Triage](#qc-triage) list, show you a flagged field, and record what you decide: accept a finding, leave a
+field out with a reason, or reopen either. It can leave out only what the page itself lets you exclude. The decisions are the page's
+own: they show there, they apply to every plot, statistic and export, and *Reopen* takes them back. Ask Claude to undo one and it puts
+the decisions back exactly as they were. No image or measurement is deleted.
+
+### What Claude cannot do
+
+- Add, change or delete a remote connection, install All-Well on a host, or handle a password or key.
+- Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
+- Turn the 3-D view in its window, or make a movie of it turning.
+- Edit tracks by hand, or delete loose images after zipping them.
+- Set well labels on the Sample Map page, or use the Review CSV page.
+- Mark a nanowell array's square that is not visible, or mend an array that was turned the wrong way.
+- Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.
+- Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see
+  a window that is open on another computer.
+- Open a folder you did not allow.
+
+Claude chooses which of these tools to use and puts the answers into words, and it can choose or say something wrong. The figures, counts and
+p-values are All-Well's: when a result matters, open the dataset in All-Well and look at the same page. The AI model can also decline a
+question under its own safety rules, as it did once in our tests with one about an IC50. All-Well has no part in that.
+
+### If it does not connect
+
+The reason is in the log. Claude Desktop keeps one file for each server, its name beginning
+`mcp-server-`, in `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows. For Claude Code, run the part of
+the line from `uv` on by itself, and it prints the reason.
+
+| It says | What to do |
+|---|---|
+| `no installed All-Well was found in …` | Install All-Well, or choose it under *All-Well app* (in Claude Code, add `--app`) |
+| `… is not an installed All-Well` | Choose `AllWell.app` or `AllWell.exe` itself |
+| `… is too old to work for an AI agent`, or `… is older than this server` | Install the newest All-Well |
+| `… is newer than this server` | Install the extension of the app's version |
+
+---
+
+### Checking All-Well on your own files
+
+One command looks at how well All-Well works on your computer and on your own files, and writes what it finds to a few files
+you can send to whoever helps you with All-Well. It is for All-Well run from its source; the built app does not have it. It
+works whether or not you use Claude.
+
+It changes none of your files, and it sends nothing: you do that, after looking at what it wrote.
+
+In the terminal where you start All-Well, in its folder and with its environment active, type the line for what you have. Use
+your own folders, and put quotation marks around one whose name holds a space.
+
+**A nanowell plate, or any dataset, that is already analysed.** Name the folder that holds `in` and `out`:
+
+```
+python allwell_check.py --dataset "D:\Microscopy\plate 1" --pictures
+```
+
+**CZI files that are not analysed yet.** Name the folder they lie in. With `--try-run` it also converts one well at one
+timepoint and analyses it, in its own folder. For a nanowell plate, say which size it is, `100um` or `50um`; for any other plate,
+leave `--nanowells` out:
+
+```
+python allwell_check.py --czi "D:\Microscopy\scans" --try-run --nanowells 100um
+```
+
+You can give both in one line, and add these:
+
+| Add | To |
+|---|---|
+| `--plate-map "D:\Plate maps\plate 1.xlsx"` | see what All-Well reads from your plate map |
+| `--remote cluster` | try to sign in to a connection you saved in All-Well, by its name there. No job is started |
+| `--pictures` | get pictures too: the middle of some arrays, and the plots it drew |
+| `--names` | keep the names of your groups, treatments and variables in the result |
+| `--minutes 180` | give each part more time than it has by itself (15 minutes to 2 hours) |
+| `--output "D:\check 1"` | put the result in another new folder. Otherwise it is a folder `allwell-check-` with the date and time, where you are |
+| `--setting z_import=max_projection` | answer something the trial run asks. The result says what was asked and which answers there are |
+
+**How long it takes.** Two to three minutes on a small test plate. On a full plate, opening the dataset and drawing every plot take
+as long as they do in the window, so leave it half an hour or more. A trial run without a graphics card can take long, and the
+first analysis on a computer downloads the segmentation model, as All-Well itself does. Each line starts with
+the time it began, and a part that is still going says so every five minutes. Ctrl+C stops it at any time and keeps
+what is done.
+
+**What you get.** At the end the terminal lists every check as `OK`, `PROBLEM`, or `NOT CHECKED` with the reason, and then the
+files:
+
+| File | Holds |
+|---|---|
+| `check.json` | every verdict with its reasons and numbers: the computer and its packages, what was read from the CZI files, what failed in the run and why, how the central squares were found, and whether each plot and test Claude gets is the one All-Well's own page shows |
+| `squares_1.png`, … | with `--pictures`: the middle of up to 48 arrays, numbered. All those where you set the square by hand, some that All-Well is unsure of, and some it calls good |
+| `plots_1.png` | with `--pictures`: the plots, without the names on them |
+| `fiducial_answers.json` | what each numbered picture is, and where All-Well and you put the square. **Send this one last**, after the pictures have been judged, because it gives the answers away |
+
+A `PROBLEM` is something to look into and not always a fault: a plate with one unfinished well has one.
+
+**Before you send it, look at it.** `check.json` opens in any text editor or browser. The names of your folders, files, computer,
+user, connection, groups and treatments are left out: a mark in angle brackets such as `<dataset>` stands where one was, and `[…]`
+where a word was that All-Well does not know. Well names, channel names, times and counts are in it. The squares are parts
+of your images, so leave out `--pictures` if nobody may see them. The folder `not for sending`, which a trial run leaves, holds the
+small dataset it made. Open it in All-Well if you like, and delete it when you are done.
+
 ## Statistics primer: Rare responders
 
 This section explains the statistics behind the **Rare responders** test on the Nanowells page's
@@ -13978,7 +14661,9 @@ which a treatment can be called *rare responders detected*:
    wells on either side it says *too few wells to test the group*. Wells from every plate are pooled, with a plate
    term in the regression, so the counts may be spread over plates.
 2. **At least one nanowell past the cutoff** in some well of the comparison. With none, the verdict is *not
-   detected* — or *cannot be decided* when the cutoff sits on a tie the treatment piles onto.
+   detected* — or *too few wells to detect rare responders* when these wells could not have given a *detected* at all
+   (the rows marked *none* in the table below, or too few for the regression), or *cannot be decided* when the cutoff
+   sits on a tie the treatment piles onto.
 3. **q < 0.05 after Benjamini–Hochberg across the m treatments tested** (for the same donor), which is raw
    p < 0.05 × rank / m. The regression's p has no floor, so with more than 16 wells any number of treatments can be
    tested; each one added raises the effect a hit needs.
@@ -14030,6 +14715,7 @@ estimate of ρ.
 | q < 0.05, 16 wells or fewer, the relabeling p at its floor and its q ≥ 0.05 | **cannot be decided with these wells** — the wells cannot say more |
 | q < 0.05, 16 wells or fewer, the relabeling q ≥ 0.05 above its floor | **rare responders not detected** — the relabeling did not confirm it |
 | otherwise, or no nanowell in any well past the cutoff | **rare responders not detected** |
+| either of the last two, with wells that could not have given a *detected* however strong the effect | **too few wells to detect rare responders** — with why |
 | no group p (fewer than 3 control or 2 treatment wells for its regression) while nanowells are past the cutoff | **cannot be decided with these wells** — with the wells it needs |
 | no nanowell past a cutoff that sits on a tie the treatment piles onto (below) | **cannot be decided with these wells** — because the control cutoff sits on a tie |
 | Fewer than 2 wells on a side | **too few wells to test the group** |
@@ -14044,7 +14730,7 @@ evidence of no effect: read it with the caveats the figure prints under it, and 
   confirm nor rule out anything;
 - no control nanowell grew past the cutoff, so the regression cannot estimate the spread between wells (ρ at its
   bound) and its p behaves as if nanowells were independent, which overstates the evidence — with the smallest p a
-  test on whole wells could give;
+  test on whole wells could give. The figure says this beside the p as well, wherever it prints it;
 - Higher Criticism, in the HC+ form used here, leaves out nanowells whose p is at or below 1/n — with a control pool
   larger than a well those are exactly the most extreme ones, so it says nothing about them;
 - the control cutoff sits on a tie: more control nanowells share one value than the tail holds (a fold change of 0
@@ -14174,6 +14860,7 @@ not run on the Statistics view; the view's report covers the analysis itself.
 | **anti-conservative** | Report, Fisher line | Ignores well-to-well variation; p too small; shown, never used |
 | **uncalibrated; i.i.d. assumption** | Report, Scholz–Stephens line | Textbook test over pooled nanowells; description only |
 | **rare responders detected / not detected** | Headline | The verdict, decided by the exceedance test alone |
+| **too few wells to detect rare responders** | Headline | Nothing was found, and these wells could not have shown it; not a "no" |
 | **too few wells to test the group** | Headline | Fewer than 2 wells on a side; no group-level result |
 | **⚠** | Under the panels | A caveat that limits the verdict |
 | **Review flagged crops**, **Show: Flagged (N)** | Statistics band, crops pop-out | The nanowells past the control cutoff as rows of crops over time, for review by eye |

@@ -43,6 +43,7 @@ from review.core.channel_state_controller import (
     ratio_label_for as _ratio_label_for,
 )
 from review.data.data_loading import get_rows as _get_rows
+from review.domain.time_rescale import rescale_for as _rescale_for
 from util.timepoint import hours_label
 # Lazy for the same reason every other scatter symbol here is: a profile
 # built without the Scatter feature must still import this panel.
@@ -56,6 +57,8 @@ _draw_gates = _lazy("review.features.scatter.gating", "draw_gates")
 _log1p_axis_suffix = _lazy("review.features.scatter._layout", "log1p_axis_suffix")
 _compose_scatter_agg_stat = _lazy("review.features.scatter.controller", "compose_scatter_agg_stat")
 # The tab's own whisker rule: a spread that was never computed draws no cap.
+_hours_note = _lazy("review.features.scatter._hours", "note")
+_point_name = _lazy("review.features.scatter._hours", "point_name")
 _whiskers_or_none = _lazy("review.features.scatter.controller", "whiskers_or_none")
 
 
@@ -461,7 +464,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     err = self._run_scatter_agg_job(
                         grp, tp_h, csv_path, fig_path, fmt, axes)
                 if err is None:
-                    self._write_cell_rows_for(grp, write_dir, stem)
+                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=[tp_h])
                 return err
         else:
             jobs = list(groups_with_data)
@@ -485,7 +488,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     err = self._run_scatter_agg_multi_tp_job(
                         grp, timepoints, csv_path, fig_path, fmt, axes)
                 if err is None:
-                    self._write_cell_rows_for(grp, write_dir, stem)
+                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=timepoints)
                 return err
 
         self._run_batch_jobs(
@@ -513,8 +516,11 @@ class ScatterBatchExportPanel(BatchExportPanel):
         is nothing for the message to disagree with.
         """
         from review.domain.time_rescale import figure_timepoint_label
-        from review.domain.time_rescale import rescale_for as _time_rescale_for
-        return figure_timepoint_label(tp_h, _time_rescale_for(self._ctx.state.plot))
+        return figure_timepoint_label(tp_h, _rescale_for(self._ctx.state.plot))
+
+    def _tps_note(self) -> str:
+        """What the time correction did to the hours of a figure over several timepoints, for its title."""
+        return _hours_note(_rescale_for(self._ctx.state.plot))
 
     def _run_scatter_cells_job(
         self, grp: BarGroup, tp_h: float, csv_path: Path | None, fig_path: Path | None, fmt: str,
@@ -733,7 +739,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                         data["x"], data["y"],
                         xerr=_whiskers_or_none(data["x_err"]),
                         yerr=_whiskers_or_none(data["y_err"]),
-                        label=data.get("label", ""),
+                        label=_point_name(data, _rescale_for(self._ctx.state.plot)),
                         color=data["color"], marker=data.get("marker", "o"),
                         linestyle="none", capsize=5, alpha=0.75,
                     )
@@ -823,7 +829,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 )
                 self._render_scatter_cells_figure(
                     fig_data, col_x=col_x, col_y=col_y, tps_list=sorted(timepoints),
-                    title=f"{grp.name} \u2014 Scatter Cells (all selected tps)",
+                    title=f"{grp.name} \u2014 Scatter Cells (all selected tps{self._tps_note()})",
                     fig_path=fig_path, fmt=fmt, group=grp,
                 )
         except Exception as exc:
@@ -901,7 +907,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                         data["x"], data["y"],
                         xerr=_whiskers_or_none(data["x_err"]),
                         yerr=_whiskers_or_none(data["y_err"]),
-                        label=data.get("label", ""),
+                        label=_point_name(data, _rescale_for(self._ctx.state.plot)),
                         # ``color`` is the whole point of the multi-timepoint
                         # figure: ``collect_scatter_agg_data`` paints each point
                         # with its timepoint's position on the viridis gradient,
@@ -920,7 +926,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             self._export_scatter_figure(
                 _draw,
                 xlabel=_xl, ylabel=_yl,
-                title=f"{grp.name} \u2014 Scatter Aggregate (all selected tps)",
+                title=f"{grp.name} \u2014 Scatter Aggregate (all selected tps{self._tps_note()})",
                 fig_path=fig_path, fmt=fmt, group=grp, legend_fontsize=theme.PlotType.caption,
             )
         except Exception as exc:

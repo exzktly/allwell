@@ -521,7 +521,7 @@ def test_every_comparison_is_drawn_one_row_per_test_however_many_and_however_nar
     lines = [f"line {i} " + "x" * 150 for i in range(12)]
     for width, columns in ((14.5, 3), (10.0, 2), (7.0, 2), (4.06, 1)):
         assert rd.columns_for(width) == columns
-        fig = _laid_out(res, width, lines, note="a note")
+        fig = _laid_out(res, width, lines)
         height = fig.get_figheight()
         gids = {ax.get_gid() for ax in fig.axes}
         keys = [row[0] for row in rx.TEST_ROWS]
@@ -627,7 +627,7 @@ def test_a_phone_s_figure_holds_one_comparison_across_and_keeps_its_count_labels
 
     res = rr.analyse(_plate_wells(plate(n_ctrl=3, n_treat=2, n=200, responders=6, seed=12)),
                      RareParams(strata_edges=(1, 2, 3, 4)))
-    fig = _laid_out(res, 4.06, ["drug: 2 vs 3 control wells"], note="a note")
+    fig = _laid_out(res, 4.06, ["drug: 2 vs 3 control wells"])
     small = [_panel(fig, f"nw-rare-panel:{k}:0") for k in ("exceedance", "hc", "pooled")]
     assert len({round(ax.get_position().x0, 6) for ax in small}) == 1
     assert all(ax.get_position().width * 4.06 >= 2.5 for ax in small)
@@ -669,7 +669,8 @@ def _deciding(unit) -> str:
     from review.features.nanowell import rare_export_compute as rx
 
     assert unit.primary.p == pytest.approx(0.00072, rel=0.02)
-    return f"Deciding: exceedance test p = {rx._num(unit.primary.p)}."
+    return (f"Deciding: exceedance test p = {rx._num(unit.primary.p)}, which treats nanowells as independent and overstates "
+            "the evidence (on wells alone, p ≥ 0.1).")
 
 
 def test_a_plate_with_no_responders_flags_nothing_and_says_the_test_could_not_run():
@@ -683,7 +684,10 @@ def test_a_plate_with_no_responders_flags_nothing_and_says_the_test_could_not_ru
     assert len(res.responders) == 0 and unit.interpretation == rr.NOT_DETECTED
     assert any(len(unit.hc[w.key].candidates) for w in unit.treated)      # the candidates exist; they are not flagged
     text = rx.unit_text(res, unit)
-    assert text["headline"] == ("drug: rare responders not detected. 0 of 120 drug nanowells (0.0%) rose above the "
+    # Three control and two drug wells could not have shown it either (relabeling stops at 0.1), so it is not a "no".
+    assert text["headline"] == ("drug: too few wells to detect rare responders — with 3 control and 2 treated wells no "
+                                "effect, however strong, can be called detected: relabeling the wells gives p no lower "
+                                "than 0.1, and it has to be below 0.05. 0 of 120 drug nanowells (0.0%) rose above the "
                                 "control cutoff (its top 1%) on fold change (Nt / N0), against 0 of 180 control "
                                 "nanowells (0.0%) · 2 drug vs 3 control wells.")
     assert text["lines"][0] == "Deciding: exceedance test not tested — no nanowell in any well was past the cutoff."
@@ -782,6 +786,11 @@ def test_the_figure_draws_counts_and_fold_changes_not_p_values_and_logarithms():
     assert p_line == f"drug: {_deciding(res.units[0])[len('Deciding: exceedance test '):].rstrip('.')}"
     caption = next(t.get_text() for t in fig.texts if t.get_gid() == "nw-rare-comparison:exceedance:0")
     assert caption.replace("\n", " ") == f"{rx.comparison_title(res, 0)} · {p_line[len('drug: '):]}"
+    # And over the group's wells, in fewer words. The other tests' p-values rest on whole wells and need no such words.
+    over = [t.get_text().replace("\n", " ") for t in exceed.texts if "independent" in t.get_text()]
+    assert over == [f"drug p = {rx._num(res.units[0].primary.p)}, as if nanowells were independent (wells alone: p ≥ 0.1)"]
+    said = [t.get_text() for t in fig.texts if str(t.get_gid()).startswith(("nw-rare-test-p:", "nw-rare-comparison:"))]
+    assert sum("treats nanowells" in t.replace("\n", " ") for t in said) == 2
     panels = [ax for ax in fig.axes if str(ax.get_gid()).startswith(("nw-rare-shared:", "nw-rare-panel:"))]
     assert min(t.get_position()[1] for t in fig.texts if t.get_gid() == "nw-rare-unit") > max(
         ax.get_position().y1 for ax in panels)                          # the answer above the panels
@@ -791,18 +800,18 @@ def test_the_figure_draws_counts_and_fold_changes_not_p_values_and_logarithms():
 
 def test_the_figure_draws_every_caveat_of_every_comparison_whole():
     """Nothing is cut from the figure any more — it is as tall as it needs and the page scrolls — so every caveat of
-    every comparison is drawn, each named by its comparison, before the lines and the note."""
+    every comparison is drawn, each named by its comparison, before the lines."""
     from review.features.nanowell import rare_export_compute as rx
 
     res = rr.analyse(_small_plate(spiked=True), rr.RareParams(control="ctrl"))
-    fig = _laid_out(res, 4.06, ["a line"], note="pointer")
+    fig = _laid_out(res, 4.06, ["a line"])
     drawn = " ".join(t.get_text().strip() for t in fig.texts if t.get_gid() == "nw-rare-line")
     caveats = rx.unit_text(res, res.units[0])["caveats"]
     assert caveats
     for caveat in caveats:
         assert f"⚠ Comparison 1 of 1 (drug): {caveat}" in drawn or " ".join(
             f"⚠ Comparison 1 of 1 (drug): {caveat}".split()) in " ".join(drawn.split())
-    assert drawn.endswith("a line pointer")
+    assert drawn.endswith("a line")
 
 
 def test_the_value_is_the_page_s_metric_with_no_strata_and_direction_reads_either_tail():
@@ -863,7 +872,7 @@ def test_a_design_too_small_for_the_deciding_test_cannot_be_decided_rather_than_
     assert text["headline"].startswith("drug: cannot be decided with these wells — the deciding test needs at least 3 "
                                        "control wells (this design has 2). 8 of 120 drug nanowells (6.7%)")
     assert text["lines"][0] == ("Deciding: exceedance test has no group p — it needs at least 3 control wells (this "
-                                "design has 2). With fewer, it gives each well's own p only (Details).")
+                                "design has 2). With fewer, it gives each well's own p only.")
     null = rr.analyse(_small_plate(spiked=False, n_ctrl=2), rr.RareParams(control="ctrl")).units[0]
     assert null.interpretation == rr.NOT_DETECTED
 
@@ -1196,9 +1205,16 @@ def test_a_well_whose_top_nanowells_are_past_every_control_is_marked_as_having_n
     marks = {t.get_gid(): t.get_text() for t in shared.texts if str(t.get_gid()).startswith("rare-hc-peak-missing:")}
     assert marks == {f"rare-hc-peak-missing:{w.key}": "no HC score" for w in unit.treated}
     title = _panel(fig, "nw-rare-panel:hc:0").get_title().replace("\n", " ")
-    assert title.startswith("color: drug wells · grey: control no HC score: ")
-    for w in unit.treated:
-        assert f"{w.key.split(':', 1)[-1]} (its most extreme nanowells are past all but a few control values" in title
+    wells = ", ".join(w.key.split(":", 1)[-1] for w in unit.treated)
+    # The title names the wells; why is said once under the rows, where a sentence does not take the curves' room.
+    assert title == f"color: drug wells · grey: control no HC score: {wells}"
+    from review.features.nanowell import rare_export_compute as rx
+
+    assert rx.caveats(unit, res.prepared.params)[0] == (
+        f"{wells}: no HC score, each because its most extreme nanowells are past all but a few control values (p ≤ 1/n), "
+        "which HC leaves out.")
+    heights = [_panel(fig, f"nw-rare-panel:{key}:0").get_position().height for key in ("hc", "exceedance")]
+    assert heights[0] == pytest.approx(heights[1], rel=0.01)       # a two-line title each: the same room for both plots
     # A well that simply has nothing extreme is not blamed on the controls.
     assert hc.unscored_reason(np.array([0.5, 0.6, 0.9, 1.0]), 0.5).startswith("no HC score: none of its 2 most")
 
@@ -1230,7 +1246,7 @@ def test_what_qualifies_the_whole_result_is_drawn_at_the_top_not_below_the_fold(
     figure would see it. It is drawn under the groups line, above the first comparison's headline and every panel."""
     res = rr.analyse(_small_plate(spiked=True), rr.RareParams(control="ctrl"))
     lead = "⚠ ctrl was taken as the control because of its name"
-    fig = _laid_out(res, 14.5, ["a line"], lead=[lead], note="pointer")
+    fig = _laid_out(res, 14.5, ["a line"], lead=[lead])
     texts = {t.get_text(): t.get_position()[1] for t in fig.texts}
     groups = next(t.get_position()[1] for t in fig.texts if t.get_gid() == "nw-rare-groups")
     first_head = max(t.get_position()[1] for t in fig.texts if t.get_gid() == "nw-rare-unit")
@@ -1367,7 +1383,7 @@ def test_no_text_overlaps_a_role_bar_a_block_edge_or_other_text_at_any_width(n_d
     t += [plate(n_ctrl=0, n=120, responders=4, seed=s, treatment=f"drug{s}") for s in range(1, n_drugs)]
     res = rr.analyse(pd.concat(t))
     for width in (12.58, 7.0, 3.88):
-        fig = _laid_out(res, width, ["a line"], lead=["⚠ a lead line"], note="a note")
+        fig = _laid_out(res, width, ["a line"], lead=["⚠ a lead line"])
         # The page's style pass draws every tick label, axis label and title at 9 pt (Properties' sizes, measured on
         # the page), larger than matplotlib's defaults: a margin that clears the role bar at the defaults ran the
         # page's y labels under it on a phone.

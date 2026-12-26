@@ -15,7 +15,7 @@ feature is absent.
 
 from __future__ import annotations
 
-from review.persistence import _doc
+from review.persistence import _doc, member_names
 
 SECTION = "nanowell"
 
@@ -25,7 +25,7 @@ def save_to_data_dir(ctx, st=None) -> None:
     st = st if st is not None else ctx.state.feature_slice(SECTION)
     if not ctx.state.dataset.data_dir or st is None:
         return
-    _doc.set_section(ctx, SECTION, st.to_config())
+    _doc.set_section(ctx, SECTION, {**st.to_config(), member_names.MARK: True})
 
 
 def load_from_data_dir(ctx, st=None) -> None:
@@ -35,4 +35,4 @@ def load_from_data_dir(ctx, st=None) -> None:
         return
     data = _doc.get_section(ctx, SECTION)
     # The configuration only: the tables on the state belong to the dataset being loaded, not to this block.
-    st.apply_config(data if isinstance(data, dict) else {})
+    st.apply_config(member_names.for_nanowell(ctx, data) if isinstance(data, dict) else {})

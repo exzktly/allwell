@@ -191,6 +191,10 @@ UI_LANE_FILES: dict[str, str] = {
 #: ``tests/test_the_fast_lane_stays_fast.py`` holds every entry to a real file
 #: and the CI workflow to running this lane.
 NANOWELL_E2E_FILES = {
+    "test_agent_workflow.py": "an agent's whole session, CZI files to the PDF, through a real MCP client, server and worker and a run on the stand-in Slurm cluster; 130 s, and skipped without ALLWELL_AGENT_PYTHON",
+    "test_agent_anchor_workflow.py": "an agent finds lost and misplaced central squares, sets their anchors and runs the wells again, from CZI files, through a real MCP client, server and worker and the stand-in Slurm cluster; skipped without ALLWELL_AGENT_PYTHON",
+    "test_agent_anchors.py": "the tools that list a nanowell plate's doubtful timepoints, show an array and set its anchor, over one painted plate the real pipeline ran; about 90 s",
+    "test_allwell_check_nanowells.py": "the check a person runs on their own files (allwell_check.py), over one painted plate the real pipeline ran, and a trial run from CZI files; about 150 s",
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
     "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks, and a run under One plane through the task that watches its opens, its tile cache and its thread sizing; about 80 s",
     "test_zstack_nanowell_volume_run.py": "a Whole volume run on rendered seven-plane stacks with known answers, end to end through process_microscopy.main: counts per nanowell (a cell over three planes, a stacked pair, a seam cell, a leaning cell), integrated fluorescence, volumes and Z centres, confluence and focus on the locating plane, the 2-D path unchanged, and the linked and 3d methods told apart by a stand-in engine that labels each as its real one does (two more runs, plus one with no Z step that falls back to linked); about 80 s",
@@ -225,6 +229,7 @@ NANOWELL_E2E_FILES = {
     "test_nanowell_segmenter_input_sheet.py": "a run writes the sample of what its segmenter was given; 8 s",
     "test_nanowell_outlines_run.py": "every counted cell's outline is kept, centred on its row, through the real run; 23 s",
     "test_a_remote_nanowell_run_on_a_standin_cluster.py": "a batched remote nanowell run through its final re-anchoring pass on the stand-in cluster (tracker P1); 27 s",
+    "test_agent_run_nanowell.py": "an agent plans and runs a nanowell plate through the real worker and pipeline; 30 s",
 }
 
 
@@ -303,6 +308,16 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_crop_view.py": "The selected nanowell's crops: the strip under the site detail, and **Pop out**, which …",
     "test_nanowell_dataset_carry.py": "Subset and Merge Plates carry a dataset's nanowell tables (tracker P10b, P10c), driven …",
     "test_nanowell_dataset_tools.py": "Subset, Merge Plates and Concatenate refuse nanowell results they cannot carry, by name; …",
+    "test_agent_nanowell_saves.py": "What saving an AI agent's nanowell figure keeps: the whole picture and what was drawn",
+    "test_agent_nanowell_page_saves.py": "The Nanowells page's settings an AI agent saves in a dataset, and puts back",
+    "test_agent_nanowell_settings.py": "Each setting of the Nanowells page an AI agent gives, held against the page's own figure and test",
+    "test_agent_nanowell_view.py": "The array, extremes and gallery pictures an AI agent asks for, held against the page's own",
+    "test_agent_nanowell_image.py": "The picture of a nanowell an AI agent asks for by its address, checked pixel by pixel",
+    "test_agent_nanowells.py": "The nanowell figure and Rare responders test an AI agent asks for, and how many wells it takes",
+    "test_a_saved_plot_keeps_its_observations.py": "Replaying a saved plot of nanowells or cells, whatever Observations is set to by then",
+    "test_a_saved_beeswarm_is_read_on_white.py": "The saved Nanowells beeswarm: its heading and medians in dark ink, the hours alone in its heading",
+    "test_nanowell_rare_says_what_these_wells_can_show.py": "The Rare responders figure: doses in order, too few wells said as that, room for the HC curves",
+    "test_nanowell_default_subset.py": "The Subset a nanowell dataset opens with (ring ≤21, starting cells ≥6), and who keeps their own …",
     "test_nanowell_display_range.py": "The Nanowells page's **Display range**: a *min* / *max* / **Auto** brightness window for …",
     "test_nanowell_values_row.py": "the Display page's Cohort, Baseline and Smoothing lines, and its one Display range row",
     "test_nanowell_display_page.py": "the Nanowells band is Metric, Channel, Subset and Where; every other control is on the Display page and works from it (#1375)",
@@ -454,6 +469,11 @@ REMOTE_FILES: dict[str, str] = {
     "test_a_slow_heartbeat_is_measured_and_tolerated.py": "A heartbeat on a slow shared filesystem is measured, given time to land, and kept out of the busy folder",
     "test_a_stuck_heartbeat_says_where_it_is_stuck.py": "A beat that never returns, and an app that was not running, each leave a line in the run log",
     "test_a_control_command_returns_at_its_timeout_on_windows.py": "A timed-out ssh control command returns at its timeout on Windows, though a process it started holds its pipes",
+    "test_agent_node.py": "A node an agent keeps: asking, waiting, ending, giving back, against the stand-in scheduler",
+    "test_agent_storage.py": "What All-Well keeps on a host, listed and deleted for an agent, with the real scripts",
+    "test_agent_connection.py": "The tests of a saved connection for an agent: ssh, the scheduler and the kept node, against stand-ins",
+    "test_agent_node_runs.py": "Which node an agent's run goes to: the one the agent keeps, or the person's, with a run on it",
+    "test_agent_run_remote.py": "An agent's run on a saved connection: which there are, a host that wants a sign-in, and a Slurm run on the stand-in cluster",
     "test_a_run_stream_has_its_own_connection.py": "A run's output stream rides a connection of its own, never the shared master",
     "test_a_forced_well_keeps_the_plate_s_reuse.py": "Forcing one well redoes it; the run's address and re-attach stay the plate's",
     "test_a_launch_runs_one_copy_of_the_job.py": "A launch runs one copy of the job, however many tasks the environment asks srun for",
@@ -472,6 +492,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_quitting_gives_back_the_granted_node.py": "Quitting releases the nodes this window asked for, only stops beating for one it found, and cannot hang on a silent host",
     "test_remote_node_indicator_reads.py": "The granted node keeps the state its host last reported, which the window header's indicator reads; a release forgets it only when no node of the user's is left",
     "test_manage_remotes_granted_node.py": "Manage Remotes' Granted node panel: Request, Release (asking first while a run uses the node), Test the node, and finding a node already granted",
+    "test_a_run_keeps_its_node.py": "A run asks for the node that stays when it fails, in the window as for an agent, unless the connection says not to",
     "test_a_failed_run_is_rerun_on_the_same_granted_node.py": "Request a node, run, fail, run again: the same node, no second allocation, and the end of a run never cancels the node",
     "test_a_run_never_cancels_the_granted_node.py": "A run on a granted node ends its own step; no cancel, probe, sweep or clean-up of a run releases the node",
     "test_handshake_clear_never_removes_a_directory.py": "Clearing a batched run's handshake files: only files directly in the run dir, and rm -f so no directory can go",

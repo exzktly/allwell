@@ -55,11 +55,65 @@ PANE_ENTRY_POINTS = {
 #: root package that reaches back down into a pane is worse than the misplacement
 #: it was meant to fix.
 ALLOWED: dict[str, str] = {
+    "analyze/agent_inspect.py":
+        "What the Analyze page would say of an input folder, told to an agent by `allwell_agent.py`. It holds the parts of "
+        "the dataset `analyze/agent_run.py` plans a run from, and asks this pane's nanowell hook.",
+    "analyze/agent_connection.py":
+        "The tests of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to begin one and "
+        "`agent/job_process.py` to do one. It names and checks a saved connection by the functions of `analyze/agent_run.py`.",
+    "analyze/agent_node.py":
+        "Request a node of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to ask for one and "
+        "`agent/job_process.py` to keep it. It names and checks a saved connection by the functions of `analyze/agent_run.py`.",
+    "analyze/agent_resume.py":
+        "Resume of this pane, for the agent worker: `allwell_agent.py` calls it for the plan. It takes what the pane's own "
+        "`AnalyzeSuspendMixin` offers and plans it with `analyze/agent_run.py`.",
+    "analyze/agent_run.py":
+        "The Analyze pane's half of the agent worker, for the same reason as the converter's below: `allwell_agent.py` calls "
+        "it to plan and start a run and `agent/job_process.py` to do one, and it is made of this pane's own options, "
+        "preflight and run spec.",
+    "analyze/agent_storage.py":
+        "The Storage window of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to list and plan and "
+        "`agent/job_process.py` to delete. Its words are the window's (`analyze/remote_storage_dialog.py`).",
+    "analyze/run_window.py":
+        "The window of a run an AI agent started, which `agent/job_window.py` opens in a process of its own. It is the Analyze page's own "
+        "progress mixin over the run dashboard, so it can only be this pane's.",
+    "datasets/job_window.py":
+        "The window of a conversion or a change of datasets an AI agent started, which `agent/job_window.py` opens in a process of its own. "
+        "It gives each tool the dashboard of its own page.",
+    "analyze/agent_run_settings.py":
+        "The settings an agent can give a run, as the Analyze form's options. `agent/app_jobs.py` reads the untouched form from "
+        "it, to tell what a stored recipe's analysis changed. It is this form's own defaults and rules, so it cannot travel.",
+    "datasets/core/agent_conversion.py":
+        "What the converters' agent modules share. A watch (`agent/watches.py`) asks `can_be_made` whether its destination can be "
+        "made, as the conversion it starts will. The rest is this pane's own import plans and markers.",
+    "datasets/watch_folder/watch_folder_compute.py":
+        "The Watch Folder page's rule for when a folder has settled. `agent/watches.py` waits by the same rule in a job of its "
+        "own. It is that tool's logic, so removing the tool must take it along.",
+    "datasets/agent_change.py":
+        "The same half for the tools that work on datasets (Concatenate, Subset, Merge plates, Validate's repairs): "
+        "`allwell_agent.py` calls it to plan and start one and `agent/job_process.py` to run it. Its imports are those tools' "
+        "own planners and executors, by way of each tool's agent module, so in `agent/` it would reach into this pane for them.",
+    "datasets/agent_sample.py":
+        "The Sample Data page's half of the agent worker: `allwell_agent.py` calls it to list, plan and start a sample, "
+        "`agent/job_process.py` to make one, and `agent/samples.py` asks it which sample a folder is. It is made of that page's "
+        "catalogue, downloader and preparers and of Zip Loose Folder's converter, which are this pane's.",
+    "datasets/agent_conversion.py":
+        "The converters' half of the agent worker, as `review/features/agent/` is Review's. `allwell_agent.py` "
+        "calls it to plan and start a conversion and `agent/job_process.py` to run one. It hands the work to each tool's "
+        "own `agent_conversion.py`, made of that tool's planning, executor and markers, so in `agent/` it would reach into "
+        "this pane for all of its imports.",
+    "datasets/validate/agent_validate.py":
+        "The Validate tool's half of the agent worker, as `agent_conversion.py` is the converter's: `allwell_agent.py` calls "
+        "it, and it is that tool's own report with what to do about each kind of finding, so removing the tool must take it "
+        "along.",
     "review/features/view_3d/_gl_probe.py":
         "The 3-D view's graphics check, run as a child process. A frozen app has no Python to run it with, so "
         "`all_well_launcher.py` dispatches `--run-gl-probe` to it, importing it only on that flag. It imports nothing "
         "first-party and is part of the feature: deleting `review/features/view_3d/` deletes it with the only caller "
         "that passes the flag, which a root package would not.",
+    "review/features/view_3d/_gl_still.py":
+        "One picture of the 3-D view for an AI agent, drawn in a child process. Run as the check above is, by path or by "
+        "the launcher's `--run-gl-still`, for the same reasons, and drawn by the view's own canvas.",
     "review/core/tab_controller.py":
         "The title bar asks `current_centre_tab` which Review leaf is showing, "
         "to pick the help topic for it — a question only Review can answer "
@@ -89,11 +143,12 @@ ALLOWED: dict[str, str] = {
         "The title bar reads `PLOT_CARD_ATTRS` to decide which menu entries to "
         "enable. Plotting is Review's subject outright, and the module reaches "
         "the plot orchestrator to do it.",
-    "review/core/ui_helpers.py":
-        "`allwell.py` calls `commit_focused_notes` to make the Review pane "
-        "flush an in-progress edit before a save. That is the shell asking a "
-        "pane to do something, not shared infrastructure the pane happens to "
-        "hold.",
+    "review/core/window_close.py":
+        "The window calls `save_before_close` as it closes, to make the Review "
+        "pane write what it holds unsaved: the shell asking a pane to do "
+        "something. The viewer in a window of its own calls it too. It folds "
+        "the pane's own half-typed edits into the pane's state and drains the "
+        "pane's saves, so it cannot travel.",
     "review/features/home/controller.py":
         "The title bar asks `current_help_subject` which help topic the open "
         "Home page maps to — a question only Home can answer about itself.",
@@ -104,6 +159,18 @@ ALLOWED: dict[str, str] = {
     "review/runtime_app.py":
         "`teardown_review_pane` is the pane's own shutdown, called by the shell "
         "that built it.",
+    "review/core/headless_session.py":
+        "`allwell_agent.py` drives the Review pane with no event loop and no "
+        "person, and this is the pane's half of that: finishing what a load "
+        "started and resetting its view. It imports Review's background jobs "
+        "and persistence, so it cannot travel.",
+    "review/data/dataset_layout.py":
+        "`allwell_agent.py` asks which folder a load will open, to check the "
+        "load opened it. The layout rule is the Review loader's own.",
+    "review/features/registry.py":
+        "`allwell_agent.py` reads which `agent.*` services this build has "
+        "before the app exists, for the list its first line gives. The "
+        "registry is the sole assembly point for Review's features.",
 }
 
 

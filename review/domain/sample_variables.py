@@ -100,7 +100,7 @@ class Variable:
         return None
 
     def display_label(self, value_id: str) -> str:
-        """*value_id*'s label with the unit, or ``""`` for an id this no longer holds.
+        """*value_id*'s label, with the unit when it reads as a number, or ``""`` for an id this no longer holds.
 
         An empty string rather than the raw id: an id is internal and showing
         one tells the user nothing, while a value deleted from the definition
@@ -111,7 +111,8 @@ class Variable:
         value = self.value_by_id(value_id)
         if value is None:
             return ""
-        return f"{value.label} {self.unit}".strip() if self.unit else value.label
+        # "DMSO µM" is not an amount of anything. The label is asked, not ``number``, which a text variable's "10" lacks.
+        return f"{value.label} {self.unit}" if self.unit and parse_number(value.label) is not None else value.label
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,11 @@ class VariableSet:
             if variable.name.strip().casefold() == folded:
                 return variable
         return None
+
+    def combination_name(self, variable_ids, value_ids) -> str:
+        """What a member holding *value_ids*, one for each of *variable_ids*, is called: its labels in that order."""
+        return NAME_JOIN.join(self.by_id(variable_id).display_label(value_id)
+                              for variable_id, value_id in zip(variable_ids, value_ids))
 
     def value_id_for(self, variable_id: str, well: str) -> str | None:
         return self.assignments.get(variable_id, {}).get(well)
@@ -305,6 +311,11 @@ def _unit_suffix(label: str) -> str:
     rest = (split[1] if split is not None else "").replace(" ", "").casefold()
     # casefold maps the micro sign onto Greek mu; fold both onto ASCII "u".
     return rest.replace("μ", "u")
+
+
+def value_like(variable: Variable, label: str) -> VariableValue | None:
+    """The value of *variable* that *label* names, by the rule that refuses a second one like it."""
+    return _twin_value(variable, label)
 
 
 def _twin_value(variable: Variable, label: str, *,
@@ -996,6 +1007,18 @@ def parse_number(label: str) -> float | None:
         return float(split[0])
     except ValueError:
         return None
+
+
+def without_the_unit(variable: Variable, label: str) -> str | None:
+    """*label* as *variable* keeps it: a number without the variable's own unit, which :meth:`Variable.display_label` adds.
+
+    ``None`` when the number carries another unit than the variable's, which is another amount.
+    """
+    label = (label or "").strip()
+    split = _split_leading_number(label)
+    if not variable.is_numeric() or not variable.unit or split is None or parse_number(label) is None or not split[1].strip():
+        return label
+    return label[:len(split[0])].strip() if _unit_suffix(label) == _unit_suffix(f"1 {variable.unit}") else None
 
 
 def unique_name(vset: VariableSet, name: str, *, exclude: str = "") -> str:

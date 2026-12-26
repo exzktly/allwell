@@ -42,7 +42,10 @@ from review.features.saved_plots._drawingml import (
 from review.features.saved_plots._pptx import (
     SLIDE_HEIGHT_EMU, SLIDE_WIDTH_EMU, PptxBuilder, Slide,
 )
-from review.features.saved_plots._svg_shapes import SvgParseError, parse_svg
+from review.features.saved_plots._slide_parts import (
+    MIN_GAIN, drawing_parts, part_rows, picture_of, png_parts,
+)
+from review.features.saved_plots._svg_shapes import Drawing, SvgParseError, parse_svg
 from widgets.fig_clipboard import axes_fraction_from_svg, rasterized_layer_count
 
 _logger = logging.getLogger("review")
@@ -77,6 +80,18 @@ _GUTTER = 0.25
 #: count, because "too complex" gives the user nothing to act on while
 #: "180,000 shapes" tells them what to change.
 MAX_SHAPES_PER_SLIDE = 50_000
+
+#: What a slide says under a figure that is not the vector capture of the saved plot.
+_NO_VECTOR = ("This plot was saved without a vector capture, so it is "
+              "placed here as a picture. Re-save it in All-Well to "
+              "export it as editable shapes.")
+_NOT_THE_SAME = ("The vector capture for this plot is not of the picture that was saved with it, so the picture is "
+                 "placed here.")
+_REDRAWN = ("This figure was redrawn from the plot's saved "
+            "settings, because it was filed before All-Well "
+            "captured vector. It is editable, and it reflects "
+            "the current data rather than the image that was "
+            "saved.")
 
 _TITLE_PT = 22.0
 _META_PT = 11.0
@@ -249,14 +264,14 @@ def _figure_width(summary: str) -> float:
     return content_w - _PARAMS_W - _GUTTER if summary else content_w
 
 
-def _slide_chrome(slide: Slide, rec, *, summary: str) -> float:
-    """Title, tab badge, timestamp and the parameter column.
+def _slide_chrome(slide: Slide, rec, *, summary: str, part: str = "") -> float:
+    """Title (with *part*, which of a continued figure's slides this is), tab badge, timestamp and the parameter column.
 
     Returns the width in inches left for the figure — :func:`_figure_width`.
     """
     content_w = _SLIDE_W - 2 * _MARGIN
     title = (getattr(rec, "title", "") or getattr(rec, "tab", "")
-             or "Saved plot")
+             or "Saved plot") + part
     tab = getattr(rec, "tab", "") or ""
     slide.add(text_box_xml(
         title, slide.ids,
@@ -315,6 +330,46 @@ def _note(slide: Slide, text: str, *, figure_w: float) -> None:
         name=f"Export note {index + 1}"))
 
 
+def _drawable(slide: Slide, svg_bytes: bytes, *, figure_w: float, result: DeckResult) -> tuple[Drawing | None, str]:
+    """The vector capture as shapes, or ``None`` and the sentence saying why it cannot be drawn as them. What it lost
+    on the way is noted on *slide*."""
+    try:
+        drawing = parse_svg(svg_bytes)
+    except SvgParseError as exc:
+        _logger.debug("saved_plots: vector capture unreadable: %s", exc)
+        return None, ("The vector capture for this plot could not be read, so it is "
+                      "placed here as a picture.")
+    if not drawing.shapes:
+        return None, ("The vector capture for this plot held nothing to draw, so it "
+                      "is placed here as a picture.")
+    # Recorded before the cap decides anything: a capped figure met the same
+    # constructs a drawn one would have, and discarding its findings meant the
+    # one plot most likely to be complicated reported nothing.
+    result.note_unsupported(drawing.unsupported)
+    if rasterized_layer_count(svg_bytes):
+        # The figure is editable and its data layer is not. Said on the slide,
+        # because an embedded image is what a heat map legitimately contains and
+        # nothing else distinguishes the two.
+        result.rasterized += 1
+        _note(slide, "The data layer of this figure was too dense to redraw mark "
+                     "by mark, so it is a picture; the axes, labels, title and "
+                     "legend are editable shapes.", figure_w=figure_w)
+    if len(drawing.shapes) > MAX_SHAPES_PER_SLIDE:
+        return None, (f"This figure is {len(drawing.shapes):,} separate shapes — past "
+                      f"the {MAX_SHAPES_PER_SLIDE:,} a slide can carry and stay "
+                      "usable — so it is placed here as a picture.")
+    return drawing, ""
+
+
+def _note_unsupported_here(slide: Slide, drawing: Drawing, *, figure_w: float) -> None:
+    """Part of the figure is not on the slide: said there rather than only in a log line, which is not what gets
+    presented."""
+    if drawing.unsupported:
+        _note(slide, "Part of this figure could not be redrawn as shapes and is "
+                     "missing from it: " + ", ".join(drawing.unsupported) + ".",
+              figure_w=figure_w)
+
+
 def _place_vector(slide: Slide, svg_bytes: bytes, *, figure_w: float,
                   result: DeckResult, anchor: AnchorBox | None = None) -> str:
     """Draw the figure as PowerPoint shapes.
@@ -330,32 +385,9 @@ def _place_vector(slide: Slide, svg_bytes: bytes, *, figure_w: float,
     body of the slide, and the slide says so, because a figure that is a little
     off is otherwise indistinguishable from one that lines up.
     """
-    try:
-        drawing = parse_svg(svg_bytes)
-    except SvgParseError as exc:
-        _logger.debug("saved_plots: vector capture unreadable: %s", exc)
-        return ("The vector capture for this plot could not be read, so it is "
-                "placed here as a picture.")
-    if not drawing.shapes:
-        return ("The vector capture for this plot held nothing to draw, so it "
-                "is placed here as a picture.")
-    # Recorded before the cap decides anything: a capped figure met the same
-    # constructs a drawn one would have, and discarding its findings meant the
-    # one plot most likely to be complicated reported nothing.
-    result.note_unsupported(drawing.unsupported)
-    layers = rasterized_layer_count(svg_bytes)
-    if layers:
-        # The figure is editable and its data layer is not. Said on the slide,
-        # because an embedded image is what a heat map legitimately contains and
-        # nothing else distinguishes the two.
-        result.rasterized += 1
-        _note(slide, "The data layer of this figure was too dense to redraw mark "
-                     "by mark, so it is a picture; the axes, labels, title and "
-                     "legend are editable shapes.", figure_w=figure_w)
-    if len(drawing.shapes) > MAX_SHAPES_PER_SLIDE:
-        return (f"This figure is {len(drawing.shapes):,} separate shapes — past "
-                f"the {MAX_SHAPES_PER_SLIDE:,} a slide can carry and stay "
-                "usable — so it is placed here as a picture.")
+    drawing, reason = _drawable(slide, svg_bytes, figure_w=figure_w, result=result)
+    if drawing is None:
+        return reason
     frac = axes_fraction_from_svg(svg_bytes)
     if anchor is not None and frac is not None:
         placement = Placement.anchor(
@@ -372,12 +404,7 @@ def _place_vector(slide: Slide, svg_bytes: bytes, *, figure_w: float,
                          "with the others. Re-save the plot in All-Well to have "
                          "it match.", figure_w=figure_w)
     slide.add(drawing_group_xml(drawing, placement, slide.ids, slide.add_image))
-    if drawing.unsupported:
-        # The figure is on the slide and part of it is not. Said here rather
-        # than only in a log line, because the log is not what gets presented.
-        _note(slide, "Part of this figure could not be redrawn as shapes and is "
-                     "missing from it: " + ", ".join(drawing.unsupported) + ".",
-              figure_w=figure_w)
+    _note_unsupported_here(slide, drawing, figure_w=figure_w)
     return ""
 
 
@@ -484,6 +511,53 @@ def _place_frames(slide: Slide, grid: FramedGrid, *, figure_w: float) -> bool:
     for mark in grid.labels:
         slide.add(_text_mark_xml(slide, mark, fit))
     return bool(placed or grid.labels)
+
+
+#: Inches kept free under a continued figure for a note about it.
+_NOTE_ROOM = 0.34
+
+
+def _continued_rows(rec, svg_path_for, image_path_for, figure_w: float) -> list[tuple[int, int]]:
+    """The rows of *rec*'s picture each slide shows when it is too tall for one (``_slide_parts``), else ``[]``.
+
+    The size in the picture's header is asked first: cuts are looked for in its pixels, and reading those is slow."""
+    source = image_path_for(rec)
+    size = _png_size(_read(source))
+    if size is None or (size[1] / size[0]) * figure_w / (_BODY_H - _NOTE_ROOM) < MIN_GAIN:
+        return []
+    picture = picture_of(source, svg_path_for(rec))
+    return part_rows(picture, figure_w * 72, (_BODY_H - _NOTE_ROOM) * 72) if picture is not None else []
+
+
+def _place_continued(builder: PptxBuilder, rec, rows, svg_path_for, image_path_for, *, summary: str, redrawn: bool,
+                     result: DeckResult) -> None:
+    """*rec*'s figure over as many slides as it has *rows*, each part at the same size and from the top of the slide."""
+    source, svg = image_path_for(rec), svg_path_for(rec)
+    picture = picture_of(source, svg)
+    slides = [builder.new_slide() for _part in rows]
+    for n, slide in enumerate(slides, start=1):
+        figure_w = _slide_chrome(slide, rec, summary=summary, part=f" ({n} of {len(slides)})")
+    svg_bytes = _read(svg)
+    drawing, reason = (_drawable(slides[0], svg_bytes, figure_w=figure_w, result=result) if svg_bytes
+                       else (None, _NO_VECTOR))
+    parts = drawing_parts(drawing, picture, rows) if drawing is not None else []
+    if parts:
+        scale = figure_w * 72 / drawing.width_pt
+        scale = min(scale, 1.0, *((_BODY_H - _NOTE_ROOM) * 72 / part.height_pt for part in parts))
+        left = _MARGIN + (figure_w - drawing.width_pt * scale / 72) / 2
+        for slide, part in zip(slides, parts, strict=True):
+            placement = Placement(inches_to_emu(left), inches_to_emu(_BODY_TOP), scale)
+            slide.add(drawing_group_xml(part, placement, slide.ids, slide.add_image))
+        _note_unsupported_here(slides[0], drawing, figure_w=figure_w)
+        result.vector += 1
+        if redrawn:
+            result.redrawn += 1
+            _note(slides[0], _REDRAWN, figure_w=figure_w)
+        return
+    for slide, png in zip(slides, png_parts(picture, rows), strict=True):
+        _place_raster(slide, png, figure_w=figure_w)
+    result.raster += 1
+    _note(slides[0], reason or _NOT_THE_SAME, figure_w=figure_w)
 
 
 def _place_raster(slide: Slide, png: bytes, *, figure_w: float) -> bool:
@@ -652,7 +726,8 @@ def build_saved_plots_deck(
     regenerated: set | None = None,
     on_progress: Callable[[int, int, str], None] | None = None,
 ) -> DeckResult:
-    """Write a ``.pptx`` with a cover slide and one slide per saved plot.
+    """Write a ``.pptx`` with a cover slide and one slide per saved plot, or several for a figure too tall to be read on
+    one (``_slide_parts``).
 
     An Image Table grid that stored a frame plan (*frames_path_for*) is placed
     first and differently: one PowerPoint group per field of view, holding that
@@ -688,7 +763,11 @@ def build_saved_plots_deck(
     builder = PptxBuilder(title="Saved Plots")
     result = DeckResult()
 
-    anchor = _plan_deck_anchor(recs, svg_path_for, summary_for)
+    framed = {id(r) for r in recs if frames_path_for is not None and _read(frames_path_for(r))}
+    continued = {id(r): [] if id(r) in framed else
+                 _continued_rows(r, svg_path_for, image_path_for, _figure_width(summary_for(r))) for r in recs}
+    # A continued figure takes no part in the shared place of the axes: it holds several, over several slides.
+    anchor = _plan_deck_anchor([r for r in recs if not continued[id(r)]], svg_path_for, summary_for)
     _cover_slide(builder, dataset_name=dataset_name, count=len(recs))
     # One step per plot, plus the write at the end — which is not free for a
     # deck of large figures and is the step a user is most likely to be
@@ -698,6 +777,10 @@ def build_saved_plots_deck(
         if on_progress is not None:
             on_progress(index, total,
                         getattr(rec, "title", "") or getattr(rec, "tab", ""))
+        if continued[id(rec)]:
+            _place_continued(builder, rec, continued[id(rec)], svg_path_for, image_path_for, summary=summary_for(rec),
+                             redrawn=getattr(rec, "id", None) in regenerated, result=result)
+            continue
         slide = builder.new_slide()
         figure_w = _slide_chrome(slide, rec, summary=summary_for(rec))
         if _try_frames(slide, rec, frames_path_for, figure_w=figure_w,
@@ -711,16 +794,10 @@ def build_saved_plots_deck(
                 result.vector += 1
                 if getattr(rec, "id", None) in regenerated:
                     result.redrawn += 1
-                    _note(slide, "This figure was redrawn from the plot's saved "
-                                 "settings, because it was filed before All-Well "
-                                 "captured vector. It is editable, and it reflects "
-                                 "the current data rather than the image that was "
-                                 "saved.", figure_w=figure_w)
+                    _note(slide, _REDRAWN, figure_w=figure_w)
                 continue
         else:
-            reason = ("This plot was saved without a vector capture, so it is "
-                      "placed here as a picture. Re-save it in All-Well to "
-                      "export it as editable shapes.")
+            reason = _NO_VECTOR
         png = _read(image_path_for(rec))
         if _place_raster(slide, png, figure_w=figure_w):
             result.raster += 1

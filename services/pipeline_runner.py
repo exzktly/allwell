@@ -60,6 +60,7 @@ from services.remote_config import RemoteHost, ssh_binary_lines
 from services.remote_batch_auto import RESOLVED_KEY, resolve_batch_size
 from services.remote_batch_step import AHEAD_UP_MARK, upload_ahead_mode
 from services.remote_hold import GrantedRun
+from services.remote_keep_node import keep_a_node
 from services.remote_runner import (
     OutputFilter,
     RemoteRunner,
@@ -954,7 +955,7 @@ class RunEventQueue(queue.Queue):
 
     def __init__(self, maxsize: int = 0) -> None:
         super().__init__(maxsize)
-        self._on_error: Callable[[], None] | None = None
+        self._on_error: Callable[[str], None] | None = None
 
     def put(self, item, block: bool = True, timeout: float | None = None) -> None:
         # Before the put, not after: the snapshot has to be of the flags as
@@ -962,7 +963,7 @@ class RunEventQueue(queue.Queue):
         # blocks for as long as the GUI takes to drain it.
         if (isinstance(item, tuple) and item and item[0] == "error"
                 and self._on_error is not None):
-            self._on_error()
+            self._on_error(str(item[1]) if len(item) > 1 else "")
         super().put(item, block, timeout)
 
 
@@ -1042,6 +1043,10 @@ def record_remote_batch_size(output_dir: Path, opts: dict) -> bool:
     exec_opts["remote_batch_size"] = batch_size
     # How the next batch went up beside it: also the client's choice, never a pipeline argument (remote_batch_step).
     exec_opts["remote_upload_ahead"] = upload_ahead_mode(opts.get("remote_upload_ahead"))
+    # A batch is always launched with --no_auto_threshold, because the pass is run here over the whole plate afterwards. What
+    # the person chose is what a run set up from this file should do.
+    if isinstance(opts.get("auto_threshold"), bool):
+        exec_opts["no_auto_threshold"] = not opts["auto_threshold"]
     info["execution_options"] = exec_opts
     return try_write_json_atomic(info_path, info)
 
@@ -1161,6 +1166,7 @@ class PipelineRunner:
         # flag set at the moment of failure is the only answer available there
         # — and it is the same discipline the two snapshots above already use.
         self._had_error = False
+        self._error_message = ""
         # The ``RunSpec.to_json()`` payload for the run in flight, recorded
         # into the journal so a run that dies can be offered back with the
         # settings it had. ``None`` for a caller that supplies none.
@@ -1196,6 +1202,7 @@ class PipelineRunner:
         self._dry_run_cleanup: bool = False
         self._selective_channels: bool = True
         self._local_track_python = ""
+        self._keep_node = False
         self._on_checked: Callable[[], None] | None = None
 
     # Completion is decided by these three event kinds — a job queue's
@@ -1362,6 +1369,7 @@ class PipelineRunner:
         journal_spec: dict | None = None,
         queued: bool = False,
         local_track_python: str = "",
+        keep_node: bool = False,
         on_checked: Callable[[], None] | None = None,
     ) -> None:
         """Spawn the worker thread that runs the pipeline subprocess.
@@ -1377,6 +1385,9 @@ class PipelineRunner:
         resolved until this runner's own worker thread. Omitting it costs the
         journal only its resume payload; everything else it records still
         works, which is why a CLI driver can leave it out.
+
+        ``keep_node`` has a remote run ask for the node that is kept between runs, where the host has none
+        (``services.remote_keep_node``).
 
         ``local_track_python`` is the interpreter that links cells on this computer. A local tracked run is checked
         against it on the worker thread and refused before anything is written when it cannot track; the path goes
@@ -1424,6 +1435,7 @@ class PipelineRunner:
         self._journal_spec = journal_spec
         self._journal_queued = bool(queued)
         self._local_track_python = local_track_python
+        self._keep_node = keep_node
         self._on_checked = on_checked
         # Every per-run flag is cleared **here**, on the caller's thread,
         # before the worker is started — not at the top of the worker itself.
@@ -1448,6 +1460,7 @@ class PipelineRunner:
         self._error_was_stopped = False
         self._error_was_suspended = False
         self._had_error = False
+        self._error_message = ""
         # Cleared per run rather than at ``close_run``: a setup-phase failure
         # returns before the journal is ever opened, and a stale directory
         # from the previous run would then be closed in this run's name.
@@ -1791,15 +1804,18 @@ class PipelineRunner:
         """
         return self._error_was_stopped, self._error_was_suspended
 
-    def _latch_error_state(self) -> None:
+    def _latch_error_state(self, message: str = "") -> None:
         """Record that this run failed, and how things stood when it did.
 
         Called by :class:`RunEventQueue` for every ``("error", …)`` event put on
         the queue, whoever puts it — so a failure reported by the input resolver
         (which is handed ``log_q`` directly) is bookkept exactly like one the
         runner raises itself. Idempotent by construction: a second failure
-        re-snapshots flags that only ever move from unset to set.
+        re-snapshots flags that only ever move from unset to set. The first
+        failure's *message* is kept for the run journal: what follows it is
+        usually its consequence.
         """
+        self._error_message = self._error_message or message.strip()
         self._error_was_stopped = self._stop_requested.is_set()
         self._error_was_suspended = self._suspend_requested.is_set()
         self._had_error = True
@@ -2264,7 +2280,9 @@ class PipelineRunner:
             # failed cannot close the record still standing from the run
             # before it — which the index is holding open precisely so that
             # run can be offered for resume.
-            run_journal.close_run(output_dir, outcome=self._journal_outcome(),
+            outcome = self._journal_outcome()
+            run_journal.close_run(output_dir, outcome=outcome,
+                                  message=self._error_message if outcome == "error" else "",
                                   run_token=self._journal_token)
         except OSError:
             swallowed(f"could not close the run journal in {output_dir}")
@@ -2656,6 +2674,9 @@ class PipelineRunner:
             # After the refusals, which must not wait on a busy node, and before anything is staged: preparing and
             # uploading a plate must not run the node's idle clock. A node still being granted is claimed without
             # waiting; the run stages and uploads meanwhile and waits for the grant at launch (GrantedRun.await_node).
+            if self._keep_node:
+                keep_a_node(self._remote, self._remote_runner._cache, stop_event=self._stop_requested,
+                            log_fn=lambda m: self._enqueue(("line", m)))
             granted.claim()
             # What is finished here under these settings is not sent again, as a local run skips it
             # (services.remote_finished_wells); an incremental run's split decides per field instead.

@@ -52,6 +52,7 @@ from review.domain.time_rescale import (
 )
 from review.features.export import _pref_controls as pref_controls
 from review.features.export._pref_controls import PrefStore
+from review.features.export._text_checks import format_problem
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -423,7 +424,8 @@ class StyleStore:
             return False
 
     def _read_order(self, which: str) -> list[tuple[str, str]]:
-        """``(token, label)`` rows of the replicate-set or well order, in the order the state holds, then the rest.
+        """``(token, label)`` rows of the replicate-set or well order, in the order the state holds, then the rest. The
+        bars keep an order of their own, the one dragging a bar sets (``bar_order``); every other plot shares one.
 
         Rows show sample-definition labels (well labels, replicate display labels) and carry the underlying token — the
         replicate set's name or the well id — which is what an Apply writes."""
@@ -435,7 +437,7 @@ class StyleStore:
             except Exception:
                 active = []
             names = [getattr(rs, "name", "") for rs in active if getattr(rs, "name", "")]
-            saved = list(plot.line_order_rsets or [])
+            saved = list((plot.bar_order if self.sidebar._is_bar_fig() else plot.line_order_rsets) or [])
             ordered = [n for n in saved if n in names] + [n for n in names if n not in saved]
             display_fn = getattr(app, "_replicate_display_label", None)
             by_name = {getattr(rs, "name", ""): rs for rs in active}
@@ -458,7 +460,7 @@ class StyleStore:
             selected = sorted(raw, key=parse_rc) if callable(parse_rc) else sorted(raw)
         except Exception:
             selected = []
-        saved = list(plot.line_order_wells or [])
+        saved = list((plot.bar_order if self.sidebar._is_bar_fig() else plot.line_order_wells) or [])
         ordered = [w for w in saved if w in selected] + [w for w in selected if w not in saved]
         label_fn = getattr(app, "_well_display_label", None)
         rows = []
@@ -476,7 +478,9 @@ class StyleStore:
         """Apply an order: commit it to the state, save it, and redraw the figure."""
         app = self.sidebar._app
         tokens = [str(token) for token, _label in pairs]
-        if which == "rsets":
+        if self.sidebar._is_bar_fig():
+            app._app_state.plot.bar_order = tokens      # what dropping a dragged bar writes
+        elif which == "rsets":
             app._app_state.plot.line_order_rsets = tokens
         else:
             app._app_state.plot.line_order_wells = tokens
@@ -594,6 +598,7 @@ SPECS: tuple[ControlSpec, ...] = (
                         "there is one cell, not a statistic."),
     ControlSpec(id="value_format", kind=k.TEXT, label="Value format", place=k.appearance("Overlays"),
                 bind="style.value_format", placeholder="auto", visible=_live("value_labels"),
+                extra={"problem": format_problem},
                 tooltip="printf-style format for the value labels — %.2f for two decimals, "
                         "%.1e for scientific notation, %d for a whole number. Leave blank "
                         "to pick a format from each value's magnitude. Both halves of a "

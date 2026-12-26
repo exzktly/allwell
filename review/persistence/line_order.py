@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from review.persistence import _doc
+from review.persistence import _doc, member_names
 
 _logger = logging.getLogger("review")
 
@@ -19,6 +19,7 @@ def save_to_data_dir(ctx) -> None:
         "version": 1,
         "rsets": list(ctx.state.plot.line_order_rsets),
         "wells": list(ctx.state.plot.line_order_wells),
+        member_names.MARK: True,
     }
     _doc.set_section(ctx, "line_order", payload)
 
@@ -29,7 +30,7 @@ def load_from_data_dir(ctx) -> None:
     data = _doc.get_section(ctx, "line_order")
     if not isinstance(data, dict):
         return
-    rsets = data.get("rsets") or []
+    rsets = member_names.for_line_order(ctx, data)
     wells = data.get("wells") or []
     ctx.state.plot.line_order_rsets = [str(x) for x in rsets if isinstance(x, str)]
     ctx.state.plot.line_order_wells = [str(x) for x in wells if isinstance(x, str)]

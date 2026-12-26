@@ -40,7 +40,7 @@ from widgets.canvas import pin_min_height, release_min_height
 from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking._figure_phone import narrow_figure
-from review.features.tracking.state import VIEWS, TrackingState
+from review.features.tracking.state import VIEWS, Drawn, TrackingState
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +81,10 @@ def _page_visible(ctx) -> bool:
 
 # --- The empty states ------------------------------------------------------------------------------------------
 
+NO_TRACKS = EmptyReason("This dataset has no tracks",
+                        "Tracks are made by a run with Track cells ticked on the Analyze form, on this computer "
+                        "or on a remote host. Nanowell runs are not tracked.")
+
 
 def _names(wells: list[str]) -> str:
     shown = ", ".join(wells[:_LISTED_WELLS])
@@ -100,9 +104,7 @@ def tracking_empty_reason(ctx) -> EmptyReason | None:
         return None
     tracked = track_store.record_wells(Path(data_dir))
     if not tracked:
-        return EmptyReason("This dataset has no tracks",
-                           "Tracks are made by a run with Track cells ticked on the Analyze form, on this computer "
-                           "or on a remote host. Nanowell runs are not tracked.")
+        return NO_TRACKS
     if st.data is None:
         return EmptyReason("Reading tracks…", busy=True)
     wells = collect.page_wells(ctx)
@@ -202,6 +204,7 @@ def _draw_view(ctx) -> None:
     """Draw the open view into the card's figure and say what it shows on the status line. A view with nothing to draw
     (the page's empty state is showing, or its tracks are still being read) leaves the figure as it is."""
     st = _state(ctx)
+    st.drawn = None
     st.narrow_drawn = None                    # the views that stack set it; the others have no layout to change
     if st.view != "lineage":
         _fit_height(ctx, None)
@@ -286,6 +289,7 @@ def _draw_traces(ctx, st) -> None:
     st.hits = renderer.draw_traces(fig, data, groups, colours={g.name: g.colour for g in page_groups},
                                    labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st),
                                    height_in=height_in, narrow=narrow)
+    st.drawn = Drawn("traces", groups, data, labels.caption, cover, labels.y)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     totals = traces_compute.selection_totals(st.data, groups)
@@ -425,6 +429,7 @@ def _draw_lineage(ctx, st) -> None:
     st.hits = renderer.draw_lineage(
         fig, plan.layout, well=plan.entry.well, values=plan.values, timepoints=plan.timepoints, labels=plan.labels,
         colour=plan.colour, focus=plan.focus, height_in=plan.height_in)
+    st.drawn = Drawn("lineage", [], plan, plan.labels.caption)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = plan.status
@@ -477,6 +482,7 @@ def _draw_divisions(ctx, st) -> None:
     _fit_height(ctx, height_in)
     st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
                                       labels=labels, height_in=height_in, narrow=narrow)
+    st.drawn = Drawn("divisions", groups, data, labels.caption, cover)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
@@ -519,6 +525,7 @@ def _draw_motility(ctx, st) -> None:
     st.hits = renderer.draw_motility(fig, plan.data, plan.groups, colours={g.name: g.colour for g in page_groups},
                                      labels=plan.labels, focus=st.focus, height_in=plan.height_in,
                                      narrow=narrow)
+    st.drawn = Drawn("motility", plan.groups, plan.data, plan.labels.caption, cover)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = plan.status

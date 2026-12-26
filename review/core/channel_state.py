@@ -1,10 +1,9 @@
-"""Channel / threshold domain state.
+"""Channel domain state.
 
 The active fluorescent channel, its derived value column, the smFISH and ratio
-catalogues, and the threshold range — together with the invariants that keep
-them consistent. Before this object the same logic was spread across
-``channel_state_controller`` and ``runtime_app``; this module is the single
-place those invariants live.
+catalogues — together with the invariants that keep them consistent. Before this
+object the same logic was spread across ``channel_state_controller`` and
+``runtime_app``; this module is the single place those invariants live.
 
 Qt-free: imports only stdlib and ``ratio_models``.
 """
@@ -63,8 +62,6 @@ class ChannelState(ThreadScoped):
     # here (A8/X5) so it resets on dataset swap instead of leaking as an
     # undeclared ``app._label_to_channel_key`` attribute with a lossy fallback.
     label_to_channel_key: dict[str, str] = field(default_factory=dict)
-
-    threshold: float = 50.0
 
     # ── derived value column ─────────────────────────────────────────────────
 

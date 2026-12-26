@@ -41,6 +41,7 @@ from datasets.core.dataset_paths import (
     destination_is_complete_dataset,
 )
 from datasets.core.import_form import FormStore, follow
+from datasets.import_loose import resume
 from datasets.import_loose.controls import build_specs
 from datasets.import_loose.dashboard import ImportLooseDashboard
 from datasets.import_loose.state import ImportLooseState
@@ -53,14 +54,6 @@ from datasets.import_loose.import_loose_compute import (
 from ui import text_roles
 
 
-#: A marker this tool never writes. The shared destination rule exempts a folder
-#: holding *this* tool's own interrupted attempt, because for the tools that
-#: write one that is a resume rather than a collision. Zipping a loose folder has
-#: no resume, so nothing is exempt and any content blocks — which is what passing
-#: a name that never appears on disk expresses.
-_NO_RESUME_MARKER = ".aw_import_loose_in_progress"
-
-
 def _is_destination(root: Path) -> str:
     """Return "" if *root* is usable as a new-destination target, else a short
     reason — the page-side early warning for the same guard
@@ -71,13 +64,14 @@ def _is_destination(root: Path) -> str:
     Concatenate, Subset and Merge Plates use. Its wording is shared on purpose:
     a user moving between two Datasets tools should not be told the same thing
     two different ways. Checking only `in`/`out` here, as this page used to, let
-    a destination full of unrelated files through.
+    a destination full of unrelated files through. A folder with this tool's own
+    marker is judged by the page first (``ImportLoosePage._destination_problem``).
     """
     return is_free_destination(
         root,
         is_complete=destination_is_complete_dataset,
         has_unrecognized=lambda dest: destination_has_unrecognized_content(
-            dest, _NO_RESUME_MARKER),
+            dest, resume.IN_PROGRESS_MARKER),
     )
 
 
@@ -87,6 +81,9 @@ class ImportLoosePage(LogPanelMixin, QWidget):
     runRequested = Signal()
     queueRequested = Signal()
     openInAnalyzeRequested = Signal(str)
+    #: The files of a folder that has just been scanned, for the controller to look at off the UI thread
+    #: (:meth:`show_image_note` takes the answer).
+    imagesFound = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -94,7 +91,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         self._binder = Binder(FormStore(
             self._state, "loose",
             intents={"open": lambda: self.openInAnalyzeRequested.emit(self._state.dest_root)}))
-        self._specs = build_specs(destination_rule=_is_destination)
+        self._specs = build_specs(destination_rule=self._destination_problem)
         #: The last scan, so the run gate can refuse what it can already see
         #: will produce nothing. ``None`` means "not scanned yet", which is not
         #: the same as "scanned and found nothing" and must not gate the run.
@@ -110,6 +107,9 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         #: walking a plate's worth of files again. ``None`` means "scan afresh".
         self._scan_key = None
         self._scan_result = None
+        #: What is known of the images of the scan on show, and the files it is about.
+        self._image_note = ""
+        self._image_files: tuple | None = None
         self._build_ui()
         self.refresh_readout()
 
@@ -201,7 +201,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         outer.addWidget(self._in_place_warning)
 
         self._dest_field = self._spec_widget("loose_destination")
-        self._dest_field.changed.connect(self._refresh_run_enabled)
+        self._dest_field.changed.connect(self._render_readout)
         outer.addWidget(self._dest_field)
 
         # The foot row (datasets/core/tool_page.py): why it cannot run yet, Add to queue, the primary last.
@@ -354,6 +354,46 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         if preview is None:
             preview = self._scan()
         self._preview = preview
+        if preview.files is not self._image_files:
+            self._image_files, self._image_note = preview.files, ""
+            self.imagesFound.emit(preview.files)
+        self._render_readout()
+
+    def show_image_note(self, files: tuple, note: str) -> None:
+        """Say *note* of the images *files*, unless the page has moved on to others."""
+        if files is self._image_files and note != self._image_note:
+            self._image_note = note
+            self._render_readout()
+
+    def image_notes(self) -> list[str]:
+        """What would be packed and should perhaps not be: images there twice, and images that cannot be read."""
+        preview = self._preview
+        if preview is None:
+            return []
+        # Two files for one plane are refused, in a sentence of its own.
+        return [note for note in ("" if preview.problem() else preview.twice_note(), self._image_note) if note]
+
+    def _destination_problem(self, root: Path) -> str:
+        """The destination's rule: this conversion's own interrupted run is one to finish, and any other a problem."""
+        found = resume.state_by_name(root, self.source_path(), self.filename_schema(), self.filename_sep())
+        if found.mismatched:
+            return found.hint()
+        return "" if found.resumable else _is_destination(root)
+
+    def _resume_hint(self) -> str:
+        """What a run would keep of an interrupted one in the destination, or ``""``."""
+        if self.in_place() or not self.destination_path() or self._state.dest_root:
+            return ""
+        found = resume.state_by_name(
+            self.destination_path(), self.source_path(), self.filename_schema(), self.filename_sep())
+        return found.hint() if found.resumable and found.wells_done else ""
+
+    def _render_readout(self) -> None:
+        """Write what the last scan found, and what is known of its images and of the destination."""
+        preview = self._preview
+        if preview is None:
+            self._refresh_run_enabled()
+            return
         lines = [preview.summary()]
         if preview.unparsed_files and preview.matched:
             # Only worth saying when some files *did* match — with nothing
@@ -368,6 +408,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             )
         if preview.problem():
             lines.append(preview.problem())
+        lines += self.image_notes()
         if self.in_place():
             # Only in the mode that acts on them. The extra scope belongs to the
             # in-place conversion — a new-destination run reads the loose files
@@ -379,8 +420,9 @@ class ImportLoosePage(LogPanelMixin, QWidget):
                 lines.append(note)
         # Each clause is its own sentence; without the stop they run together
         # ("… channels: GFP 1 of 3 file(s) didn't match …").
-        self._readout.setText(" ".join(
-            line if line.endswith((".", "!", "?")) else line + "." for line in lines))
+        text = " ".join(line if line.endswith((".", "!", "?", "…")) else line + "." for line in lines)
+        hint = self._resume_hint()
+        self._readout.setText(f"{text}\n{hint}" if hint else text)
         self._refresh_run_enabled()
 
     # ── internals ────────────────────────────────────────────────────────────
@@ -408,6 +450,9 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         # and separator fields are both live per keystroke.
         src = self.source_path()
         preview = self._scan() if src and Path(src).is_dir() else None
+        if not self.in_place():
+            # Whether a folder holds this conversion or another depends on the source and on how its names are read.
+            self._dest_field.revalidate()
         self.refresh_readout(preview)
         self._update_status_preview(preview)
 

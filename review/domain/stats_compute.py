@@ -83,6 +83,10 @@ class ReplicateStat:
     # this module, and an int cannot hold it.
     n_above: float
     n_total: int
+    #: Which replicate this is: its well, and its field when a field is the replicate. ``fov`` stays empty for a whole
+    #: well, a well whose field labels cannot be trusted among them.
+    well: str = ""
+    fov: str = ""
 
     def summary(self, statistic: str) -> float:
         """The scalar the Statistics test uses for the chosen statistic."""
@@ -375,7 +379,7 @@ def group_replicate_stats(ctx, wells, target_t, *, use_fov, val_col, threshold,
                            extra=_well_extra(ctx, lbl, target_t, threshold, val_col,
                                              fluor_gates, ratios, on_col))
             if rs is not None:
-                reps.append(rs)
+                reps.append(replace(rs, well=lbl))
     else:  # "fov": every FOV across all loaded wells is one replicate (pooled)
         for lbl in loaded:
             df = _safe_rows(ctx, lbl)
@@ -389,7 +393,7 @@ def group_replicate_stats(ctx, wells, target_t, *, use_fov, val_col, threshold,
                                target_t, threshold, val_col, fluor_gates, ratios,
                                on_col)
                 if rs is not None:
-                    reps.append(rs)
+                    reps.append(replace(rs, well=lbl))
                 continue
             verdict = _fov_verdict(ctx, lbl, df)
             if not verdict.trusted:
@@ -417,7 +421,7 @@ def group_replicate_stats(ctx, wells, target_t, *, use_fov, val_col, threshold,
                                target_t, threshold, val_col, fluor_gates, ratios,
                                on_col)
                 if rs is not None:
-                    reps.append(replace(rs, n_above=float("nan")))
+                    reps.append(replace(rs, n_above=float("nan"), well=lbl))
                 continue
             fov = _norm_fov(df)
             for fov_id in pd.unique(fov):
@@ -429,7 +433,7 @@ def group_replicate_stats(ctx, wells, target_t, *, use_fov, val_col, threshold,
                 rs = _rep_from(sub, pts, target_t, threshold, val_col,
                                fluor_gates, ratios, on_col)
                 if rs is not None:
-                    reps.append(rs)
+                    reps.append(replace(rs, well=lbl, fov=str(fov_id)))
     return reps
 
 

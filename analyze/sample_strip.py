@@ -23,6 +23,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 
 from analyze.domain.job_edit import _opts_as_pinfo_keys
+from analyze.domain.run_options import same_setting
 from widgets.notice import ATTENTION, INFORMATION, Notice
 
 FILLED = "Filled from the sample “{title}”."
@@ -38,26 +39,6 @@ DETECT_BOXES = (("auto_detect", "_auto_detect_cb"), ("add_detected_channels", "_
 
 #: How often the strip re-reads the form, in milliseconds: rows, pickers and plain fields have no one change signal.
 POLL_MS = 300
-
-
-def _plain(value):
-    """A run option in one form, whether the form reads it back as text or a sample's settings state it typed: unset
-    (``None``, ``""``, an unticked flag) is ``""`` and a number is a number, so ``"10.0"`` and ``10.0`` are one."""
-    if value is None or value is False or value == "":
-        return ""
-    if value is True:
-        return True
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return value
-
-
-def _same(a, b) -> bool:
-    """Whether two run-option values are the same setting."""
-    return _plain(a) == _plain(b)
 
 
 class AnalyzeSampleStripMixin:
@@ -113,8 +94,8 @@ class AnalyzeSampleStripMixin:
         now, then = self._sample_form(), self._sample_baseline
         spelled = _opts_as_pinfo_keys(now)
         return sum(1 for key in set(now) | set(then)
-                   if key != "raw" and not _same(now.get(key), then.get(key))
-                   and not (key in options and _same(spelled.get(key), options[key])))
+                   if key != "raw" and not same_setting(now.get(key), then.get(key))
+                   and not (key in options and same_setting(spelled.get(key), options[key])))
 
     def _sample_tracking_note(self) -> str:
         if not str(self._sample[1].get("track") or "").strip():

@@ -19,8 +19,8 @@ input/view:
 Keys are the Cell Gating row keys: bare fluor-channel names (``"gfp"``) and
 full ratio keys (``"ratio:<name>"``). An absent key means the default
 (FluorGating 0.0 = gate off; ThreshFracOn 50.0 for a readout channel and 0.0 for
-the nuclear one; ThreshCountOn -1.0) — encoded in the accessors, not here, so
-"never set" stays distinguishable from "set to the default value".
+the nuclear one; ThreshCountOn -1.0) — encoded in the accessors, not here.
+``own_cutoffs`` keeps "never set" distinguishable from "set to the default value".
 
 This is a **core** slice (a field on ``AppState``), like ``QcState``: the gate
 values feed the core channel/threshold layer consumed by every plot, stat, and
@@ -69,6 +69,10 @@ class CellGatingState:
 
     fluor_gates: dict[str, float] = field(default_factory=dict)
     thresh_frac_on: dict[str, float] = field(default_factory=dict)
+    #: The channels of ``thresh_frac_on`` whose cutoff was set in this window, or that the file names as set to the value they start
+    #: at. The Cell Gating page writes every channel's starting value into ``thresh_frac_on`` when it is built, so this is what tells a
+    #: cutoff set to that value from none.
+    own_cutoffs: set[str] = field(default_factory=set)
     thresh_count_on: dict[str, float] = field(default_factory=dict)
     thresh_spots3d_on: dict[str, float] = field(default_factory=dict)
     scatter_gates: list[dict] = field(default_factory=list)
@@ -96,8 +100,17 @@ class CellGatingState:
     #: Analyze run that finished without handing the dataset to Review (an error, a Suspend, a run on another pane)
     #: rewrites that block under Review, and the slice then holds values the run has replaced.
     sidecar_seen: dict | None = None
+    #: The drawn gates of the dataset's file that a restored saved plot took out of the window. The next save keeps them
+    #: (``persistence/cell_gating.set_own_gates_aside``).
+    own_gates_aside: list[dict] = field(default_factory=list)
     #: A status message to show after every gating pass that ends, because the pass's own status lines
     #: ("Applying cell gating", "Cell gating applied.") would otherwise replace it within a second. Set when a save is
     #: refused because the sidecar changed under Review; re-posted by the pass's finish / failure handlers until the
     #: next save that lands, or a dataset reset, clears it.
     notice_after_pass: str | None = None
+    #: Whether an intensity channel with no stored ON cutoff is cut at its starting value
+    #: (``gating_state.default_thresh_frac_on``). ``False`` cuts it nowhere: every included cell counts toward its mean and
+    #: its fraction and events are undefined. Never in the sidecar. Set for the replay of a
+    #: saved plot whose record says so (``persistence/cell_gating.restore_gating_block``), which is an agent's of the time
+    #: when it drew without the starting value.
+    starting_cutoffs: bool = True

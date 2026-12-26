@@ -36,6 +36,7 @@ from datasets.czi_import.czi_import_compute import (
 )
 from pipeline.czi_explode import czi_shortfall_summary, explode_czi, short_stack_summary
 from pipeline.czi_set import read_czi_set_safely
+from pipeline.explode_common import ExplodeResult
 from datasets.core.convert_marker import write_gap_record
 
 
@@ -51,6 +52,25 @@ def convert(
     status: Callable[[str], None] | None = None,
 ) -> str:
     """Convert *src* into ``<dest>/in`` and return a one-line summary.
+
+    :func:`convert_with_result` for a caller that wants only the sentence, as the page does.
+    """
+    return convert_with_result(src, dest, params, log=log, is_cancelled=is_cancelled, progress=progress,
+                               well_progress=well_progress, status=status)[0]
+
+
+def convert_with_result(
+    src: Path | str,
+    dest: Path | str,
+    params: ConversionParams,
+    *,
+    log: Callable[[str], None] | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    well_progress: Callable[[str, int, int], None] | None = None,
+    status: Callable[[str], None] | None = None,
+) -> tuple[str, ExplodeResult]:
+    """Convert *src* into ``<dest>/in``; the one-line summary, and what the exploder reports behind it.
 
     *status* receives a line naming the metadata pass in progress while no plane
     is being written (``pipeline.czi_explode.explode_czi``'s *status_fn*).
@@ -163,4 +183,4 @@ def convert(
     # is the silent substitution CLAUDE.md §7 is about.
     shortfall = " ".join(part for part in (czi_shortfall_summary(result),
                                            short_stack_summary(result.z_short)) if part)
-    return f"{summary} {shortfall}" if shortfall else summary
+    return (f"{summary} {shortfall}" if shortfall else summary), result

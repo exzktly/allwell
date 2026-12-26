@@ -67,7 +67,7 @@ def test_the_title_names_the_measurement_the_way_the_bar_tab_does(tab):
     channel = rctl.response_channel(tab.ctx).upper()
     metric = rctl.response_metric_label(tab.ctx)
     expected_measure = (
-        f"{channel} {metric}{threshold_qualifier(rctl.response_metric_key(tab.ctx))}"
+        f"{channel} {metric}{threshold_qualifier(True)}"
         f" ± {spread_label(True)}")
     assert _title(tab) == f"{expected_measure} — 24 h — vs Dose"
 

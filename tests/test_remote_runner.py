@@ -1838,6 +1838,7 @@ def test_required_files_list_is_what_we_promised():
         # The in-place append journal; the Analyze runner recovers with it
         # client-side, listed because the manifest mirrors every ``util/`` file.
         "util/zip_append.py",
+        "util/process_identity.py",     # imported by util.zip_append
         # The dataset's append-only provenance log. Written client-side only;
         # listed because the manifest mirrors every ``util/`` file.
         "util/provenance_log.py",

@@ -64,6 +64,10 @@ def _dataset(tmp_path, wells: dict, *, starts=STARTS, grids=None, scheme=SCHEME_
     (out / "pipeline_info.json").write_text(json.dumps({"nanowell": {"scheme_version": SCHEME_VERSION}}))
     if cells is not None:
         pd.DataFrame(cells).to_csv(out / "measurements_A01.csv", index=False)
+    # These plates hold a few nanowells of a few cells, so they are saved with *All nanowells* chosen, as a dataset last
+    # opened before the page had a default Subset is. The default keeps those that started with 6 cells or more; its own
+    # tests (``test_nanowell_default_subset.py``) remove this file.
+    (out / "persistence.json").write_text(json.dumps({"nanowell": {"subset": {"match": "all", "conditions": []}}}))
     if starts is not None:
         record = new_record()
         for tp, start in starts.items():
@@ -435,7 +439,9 @@ def test_a_saved_block_with_values_the_page_cannot_show_is_not_taken():
     st = NanowellState()
     st.apply_config({"view": "pie", "baseline": "latest", "axis": "diagonal", "metric": 3,
                      "selected_sites": [["A01", 1, 2], ["A01", "x", 2], ["A01", True, 0], "junk"]})
-    assert st.to_config() == {**NanowellState().to_config(), "selected_sites": [["A01", 1, 2]]}
+    # Settings saved without a Subset drew every nanowell, so they do not take the default a new dataset opens with.
+    assert st.to_config() == {**NanowellState().to_config(), "selected_sites": [["A01", 1, 2]],
+                              "subset": {"match": "all", "conditions": []}}
 
 
 # ── what the review of this section found ────────────────────────────────────

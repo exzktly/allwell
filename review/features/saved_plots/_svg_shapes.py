@@ -305,9 +305,11 @@ def _declarations(elem) -> dict:
 
 #: ``font: <style> <weight> <size>px <family list>`` — the shorthand Matplotlib
 #: writes for every text run. Style and weight are optional and may appear in
-#: either order, which is why they are matched as a single leading blob.
+#: either order, which is why they are matched as a single leading blob. The size
+#: is the number with a unit: Matplotlib writes bold as a number too
+#: (``700 10px``), which read as the size makes the label cover the slide.
 _FONT_SHORTHAND_RE = re.compile(
-    r"^\s*(?P<lead>(?:[a-z-]+\s+)*?)(?P<size>[\d.]+)(?P<unit>px|pt|em)?\s+(?P<family>.+)$",
+    r"^\s*(?P<lead>(?:[a-z0-9-]+\s+)*?)(?P<size>[\d.]+)(?P<unit>px|pt|em)\s+(?P<family>.+)$",
     re.I)
 
 

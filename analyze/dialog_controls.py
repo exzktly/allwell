@@ -271,6 +271,7 @@ class RemoteFormState:
     exclusive_node: bool = False
     jupyterhub_config_path: str = ""
     queue_wait_timeout_min: int = 0
+    keep_node: bool = True
     granted_time_limit_h: int = 0
     granted_idle_release_min: int = 0
     cache_budget_gb: int = 1
@@ -319,6 +320,13 @@ FORM_OK = ControlSpec(
     disabled=lambda store: store.read("remote.ok_reason") or None, on_press=lambda store: store.press("ok"))
 FORM_CANCEL = ControlSpec(id="remote_form_cancel", kind=k.ACTION, label="Cancel", button=k.DEFAULT, place=_FOOT,
                           on_press=lambda store: store.press("cancel"))
+
+FORM_KEEP_NODE = ControlSpec(
+    id="remote_form_keep_node", kind=k.CHECKBOX, label="Request and keep a node when a run starts", place=_BODY,
+    bind="remote.keep_node",
+    tooltip=("A run on this host first requests a node, as Request a node does, and the node stays when the run ends or "
+             "fails, so the next run does not queue. It is billed until it is released. Off: a run gets a node of its "
+             "own, which ends with it."))
 
 #: ``(state field, the dialog's attribute holding the box, how it is read)``.
 FORM_FIELDS = (

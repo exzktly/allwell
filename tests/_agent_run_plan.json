@@ -1,0 +1,30 @@
+{
+  "plan_id": "7c1e0a94d2b35f68",
+  "needs_an_answer": [],
+  "dataset": {"path": "", "input": "", "output": "", "output_is_really": ""},
+  "after_job": null, "rerun_for_anchors": null,
+  "found": {
+    "wells": ["A01", "A02", "B01", "B02"], "fields_per_well": {"A01": 4, "A02": 4, "B01": 4, "B02": 4},
+    "timepoints": ["0h", "24h"], "channels": ["PHASE", "GFP", "Cy5"], "z_planes": 1, "pixel_size_um": 1.3
+  },
+  "settings": {
+    "said": {"segmentation_method": "cellpose_labelfree", "nanowell_format": "100um", "force": true, "only_wells": ["A01", "A02", "B02"]},
+    "read_from_the_dataset": {"nuclear_token": "PHASE", "fluor_tokens": ["PHASE", "GFP", "Cy5"], "pixel_size_um": 1.3},
+    "app_defaults": {"nanowell_cell_diameter_um": "19.5"}
+  },
+  "settings_in_force": [
+    {"name": "analyze_only_wells", "label": "Only these wells", "value": "A01, A02, B02", "default": "", "from": "the request", "changes_results": true},
+    {"name": "analyze_nanowell_segment_on", "label": "Segment on", "value": "raw", "reads": "Raw image", "default": "rim", "default_reads": "Rim-removed", "from": "the request", "changes_results": true},
+    {"name": "analyze_workers", "label": "Wells in parallel", "value": "2", "default": "0", "from": "the request", "changes_results": false}
+  ],
+  "folders": {},
+  "run_on": {
+    "name": "hpc", "kind": "slurm", "host": "login.example.org", "partition": "gpu", "time_limit": "02:00:00", "cpus": 16,
+    "gpus": 1, "keeps_a_node": null
+  },
+  "would_do": {
+    "runs_wells": ["A01", "B02"], "keeps_wells": ["A02"], "replaces_wells": ["B02"], "adds_to_wells": [], "timepoints": "all",
+    "free_bytes_here": 60928409600
+  },
+  "warnings": ["No overlap is recorded."]
+}

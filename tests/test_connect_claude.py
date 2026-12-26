@@ -398,3 +398,15 @@ def test_what_all_well_s_python_lacks_is_said_when_it_is_connected(desk, tmp_pat
     out = capsys.readouterr().out
     assert said in out and ("It works: 30 tools" in out) is whole
     assert ("pip install -r" in out) is (found is not None)
+
+
+def test_the_check_names_what_all_well_s_python_lacks(desk, tmp_path, monkeypatch, capsys):
+    assert _connect(tmp_path) == 0
+    entry = json.loads(desk.read_text())
+    entry["mcpServers"]["allwell"]["command"] = sys.executable
+    desk.write_text(json.dumps(entry))
+    capsys.readouterr()
+    monkeypatch.setattr(C, "log_files", lambda: [])
+    monkeypatch.setattr(C.installing, "look", lambda python: {"python": "3.10.1", "missing": [], "parts": ["pyarrow"]})
+    assert C.main(["--check"]) == 0
+    assert "Not installed: pyarrow, for tracking" in capsys.readouterr().out

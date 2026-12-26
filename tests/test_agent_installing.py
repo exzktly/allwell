@@ -258,3 +258,35 @@ def test_one_that_ends_before_it_says_anything_is_no_start(home, monkeypatch):
     _child(home, monkeypatch, code=3)
     with pytest.raises(I.CannotInstall, match="code 3"):
         I.start(None)
+
+
+def test_by_hand_it_says_where_the_python_is_or_why_there_is_none(home, monkeypatch, capsys):
+    given = []
+
+    def install(app_python, *, unchecked):
+        given.append((app_python, unchecked))
+        if unchecked:
+            raise I.CannotInstall("no room")
+        return home / "python"
+
+    monkeypatch.setattr(I, "install", install)
+    assert I.main(["--app-python", "/their/python"]) == 0
+    out = capsys.readouterr().out
+    assert str(home / "python") in out and str(I.log_file()) in out
+    assert I.main(["--app-python", "/their/python", "--skip-certificate-check"]) == 1
+    assert "Not installed. no room" in capsys.readouterr().err
+    assert given == [("/their/python", False), ("/their/python", True)]
+    _child(home, monkeypatch, state=I.RUNNING)
+    I.start(None)
+    assert I.main([]) == 1 and "already" in capsys.readouterr().err and len(given) == 2
+
+
+def test_the_question_goes_when_whoever_asked_has_gone():
+    """On a Mac or Windows its box would otherwise stay on the screen with nobody to hear the answer."""
+    slow = ("import sys, time; sys.path.insert(0, '.'); from agent.mcp_server import plain_question as p; "
+            "p.ask = lambda text, yes: time.sleep(60); p.main()")
+    child = subprocess.Popen([sys.executable, "-c", slow], cwd=REPO_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    child.stdin.write(b'{"text": "t", "yes": "y"}\n')
+    child.stdin.close()
+    assert child.wait(timeout=20) == 0 and child.stdout.read() == b""
+    child.stdout.close()

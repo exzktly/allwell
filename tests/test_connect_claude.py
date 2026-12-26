@@ -464,3 +464,15 @@ def test_connecting_from_the_app_never_asks_in_a_terminal(desk, tmp_path, monkey
     args = C.arguments(["--allow", str(tmp_path / "plates"), "--env", str(tmp_path / "env")])
     C.connect(args, lambda _line: None, wait=lambda _tell: waited.append(desk.exists()))
     assert waited == [False] and C.standing().files == (desk,)
+
+
+def test_two_settings_files_that_allow_different_folders_are_a_problem(desk, tmp_path, monkeypatch):
+    other = tmp_path / "Packaged" / C.FILE
+    monkeypatch.setattr(C, "settings_files", lambda: [desk, other])
+    assert _connect(tmp_path) == 0
+    assert not any("other folders" in problem for problem in C.standing().problems)
+    held = json.loads(other.read_text())
+    held["mcpServers"]["allwell"]["args"][-1] = str(tmp_path)
+    _write(other, json.dumps(held))
+    found = C.standing()
+    assert found.folders == (str(tmp_path / "plates"),) and any(f"{other} allows other folders than {desk}" in p for p in found.problems)

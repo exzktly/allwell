@@ -143,3 +143,28 @@ def test_the_worker_reads_the_choice_from_the_folder_the_app_writes_it_in(tmp_pa
         [sys.executable, "-c", "import allwell_agent as A; A.use_own_state_folder(); from agent import preferences as p; print(p.held().may)"],
         capture_output=True, text=True, encoding="utf-8", cwd=Path(__file__).resolve().parents[1])
     assert said.stdout.strip() == preferences.LOOK, said.stderr
+
+
+def test_a_progress_window_opened_from_the_app_reads_the_agents_folder(tmp_path, packaged, monkeypatch):
+    from agent import run_windows
+
+    started = []
+
+    class Popen:
+        pid = 1
+
+        def __init__(self, command, env, **_kwargs) -> None:
+            started.append((command, env))
+    monkeypatch.setattr(run_windows.subprocess, "Popen", Popen)
+    monkeypatch.setattr(run_windows, "SCREEN", True)
+    monkeypatch.setattr(run_windows, "_opened", [])
+    folder = record(packaged, "run-2")
+    assert from_the_app.show(from_the_app.every_job()[0]) == run_windows.OPENED
+    (command, env), = started
+    assert str(folder) in command and env["ALLWELL_STATE_DIR"] == str(packaged)
+
+
+def test_a_stand_in_folder_that_is_not_there_yet_is_made(tmp_path):
+    with preferences.in_the_agents_folder():
+        _set(preferences.LOOK)
+    assert (tmp_path / "state/agent/preferences.json").is_file()

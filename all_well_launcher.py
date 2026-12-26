@@ -317,8 +317,9 @@ def _dispatch() -> None:
         # agent.job_process <folder>`` from source; ``agent.jobs.job_command``
         # builds both). Its output is the job's log, read while it runs, so a
         # line is written when it ends and not when a buffer fills.
-        from util.frozen_io import ensure_std_streams
+        from util.frozen_io import ensure_std_streams, speak_utf8
         ensure_std_streams()
+        speak_utf8()
 
         def job():
             for stream in (sys.stdout, sys.stderr):

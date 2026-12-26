@@ -84,3 +84,15 @@ def ensure_std_streams() -> None:
         if wrapper is None:
             wrapper = sys.stdout
         sys.stderr = wrapper
+
+
+def speak_utf8() -> None:
+    """Make this process and those it starts print UTF-8, whatever the computer's own encoding is.
+
+    On Windows a Python whose output is a file or a pipe writes the ANSI code page, cp1252 on most computers, and raises
+    ``UnicodeEncodeError`` for what it lacks. All-Well's own log lines hold arrows, so the first of them ended the process.
+    For the processes that nobody at a console started; what is read back from them is decoded as UTF-8."""
+    os.environ["PYTHONIOENCODING"] = "utf-8:replace"
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")

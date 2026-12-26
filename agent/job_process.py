@@ -212,5 +212,7 @@ if __name__ == "__main__":
     # Through the module's own name: run with -m this file is ``__main__``, and the Stopped a kind of job raises is
     # ``agent.job_process``'s, which would be another class here and be taken for a defect.
     from agent import job_process
+    from util.frozen_io import speak_utf8
 
+    speak_utf8()
     sys.exit(job_process.main(Path(sys.argv[1])))

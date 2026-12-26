@@ -78,7 +78,7 @@ def claim_streams() -> tuple:
     """``(requests, replies)`` over the real standard input and output, which nothing else in this process then holds.
 
     Raises ``OSError`` when there is no input or no output, as when a person starts the packaged app this way by hand."""
-    from util.frozen_io import ensure_std_streams
+    from util.frozen_io import ensure_std_streams, speak_utf8
 
     if sys.stdout is not None:
         sys.stdout.flush()
@@ -100,6 +100,7 @@ def claim_streams() -> tuple:
     os.dup2(2, 1)
     _tell_windows()
     ensure_std_streams()
+    speak_utf8()
     return requests, replies
 
 

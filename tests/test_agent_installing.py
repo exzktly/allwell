@@ -175,3 +175,54 @@ def test_the_question_speaks_as_the_approval_window_does(monkeypatch, capsys):
     monkeypatch.setattr(plain_question.os, "_exit", lambda code: None)
     plain_question.main()
     assert capsys.readouterr().out == "yes\n"
+
+
+@pytest.mark.parametrize("there, versions, starts, by", [
+    ({"/their/python": "/their/python"}, {"/their/python": "3.10"}, ["/their/python", "-m", "venv"], "the Python 3.10 on this computer"),
+    ({"/their/python": "/their/python", "python3.10": "/b/python3.10"}, {"/their/python": "3.12", "/b/python3.10": "3.10"},
+     ["/b/python3.10", "-m", "venv"], "the Python 3.10 on this computer"),
+    ({"/their/python": "/their/python", "uv": "/b/uv"}, {"/their/python": "3.12"}, ["/b/uv", "venv", "--seed", "--python", "3.10"], "uv"),
+    ({"/their/python": "/their/python"}, {"/their/python": None}, None, None),
+])
+def test_without_conda_a_python_3_10_is_looked_for_and_then_uv(tmp_path, monkeypatch, there, versions, starts, by):
+    from util import bounded_run
+
+    def answers(command, **_how):
+        version = versions[command[0]]
+        if version is None:
+            raise OSError("gone")
+        return subprocess.CompletedProcess(command, 0, version + "\n", "")
+
+    monkeypatch.setattr(I.shutil, "which", there.get)
+    monkeypatch.setattr(bounded_run, "run_bounded", answers)
+    made = I.how_to_make(tmp_path / "new", "/their/python")
+    if starts is None:
+        assert made is None
+    else:
+        assert made[0] == [*starts, str(tmp_path / "new")] and made[1] == by
+
+
+def test_with_nothing_that_can_make_it_uv_is_fetched_into_a_folder_beside_it(home, ran, monkeypatch):
+    monkeypatch.setattr(I, "how_to_make", lambda env, python: None)
+    I.install(None, tell=str)
+    first, second, third = [command for command, _settings in ran][:3]
+    assert first == [sys.executable, "-m", "venv", str(home / "allwell-env-uv")]
+    assert second[-1] == "uv" and second[0] == str(I.python_in(home / "allwell-env-uv"))
+    assert third[0].endswith(("uv", "uv.exe")) and third[1:] == ["venv", "--seed", "--python", "3.10", str(home / "allwell-env")]
+
+
+def test_a_command_s_words_go_to_the_log_and_its_failure_is_told(home):
+    with open(I.log_file(), "wb") as log:
+        I._run([sys.executable, "-c", "print('all fine')"], dict(os.environ), log)
+        with pytest.raises(I.CannotInstall, match="ERROR: no such package"):
+            I._run([sys.executable, "-c", "print('ERROR: no such package'); raise SystemExit(1)"], dict(os.environ), log)
+        with pytest.raises(I.CannotInstall, match="could not be started"):
+            I._run([str(home / "nothing")], dict(os.environ), log)
+    said = I.log_file().read_text()
+    assert "all fine" in said and said.startswith("\n$ ") and said.index("$ ") < said.index("all fine")
+
+
+@pytest.mark.parametrize("held", ["", "[]", "{"])
+def test_a_state_that_cannot_be_read_is_none_at_all(home, held):
+    (home / "allwell-install.json").write_text(held)
+    assert I.state() == {} and I.installed_python() is None

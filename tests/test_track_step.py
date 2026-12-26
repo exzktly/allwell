@@ -3183,3 +3183,37 @@ def test_a_model_fetched_before_another_failed_has_its_record(weights, stand_in)
     with pytest.raises(OSError, match="no network"):
         trk.fetch_weights()
     assert (weights / "general_2d" / trk.SIZES_NAME).is_file()
+
+
+def test_a_self_test_whose_result_cannot_be_saved_says_so_and_is_not_a_failed_case(monkeypatch, tmp_path, capsys):
+    """Every case passes, and the environment's folder cannot be written (a root-owned or shared environment; here
+    ``sys.prefix`` is a file, so writing beneath it fails as a read-only folder does). The self-test exits 1 with its own
+    last line, and the setup reads that as "could not be saved", not as a failed test whose cause was the test itself.
+    Wrong implementations: the raw ``OSError`` escaping (what ``_run_self_test`` did: "The test did not pass (the test
+    itself: PermissionError …)"), or a line the setup reads as a case that failed (WEEKLY_REVIEW_DEC26_TRACKER.md I2)."""
+    import sys
+
+    from pipeline.tracking_launch import SELFTEST_UNSAVED
+    from services import tracking_env
+
+    prefix = tmp_path / "env"
+    prefix.mkdir()
+    monkeypatch.setattr(sys, "prefix", str(prefix))
+    monkeypatch.setattr(trk, "self_test", lambda modes, device="cpu": dict.fromkeys(modes, "ok"))
+    monkeypatch.setattr(trk, "linker_versions", lambda: {})
+
+    def refused(path, _data, **_kw):          # what a folder this user cannot write gives (root writes anywhere)
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(trk, "write_json_atomic", refused)
+    assert trk._run_self_test() == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == f"{SELFTEST_UNSAVED}: {prefix} cannot be written (Permission denied)"
+    assert len(lines) > 1 and all(line.endswith(": ok") for line in lines[:-1])
+    problem = tracking_env._selftest_failure(lines, 1)
+    assert problem.code == "selftest_unsaved" and str(prefix) in problem.values["reason"]
+    # a marker left by an earlier test that cannot even be removed (``sys.prefix`` a file here) says the same, at once
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "file"))
+    (tmp_path / "file").write_text("")
+    assert trk._run_self_test() == 1
+    assert capsys.readouterr().out.startswith(f"{SELFTEST_UNSAVED}: {tmp_path / 'file'} cannot be written")

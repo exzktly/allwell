@@ -93,6 +93,9 @@ _IS_WINDOWS = os.name == "nt"
 #: watch and not ``PR_SET_PDEATHSIG``: the latter fires when the *thread* that spawned the child ends, and the
 #: launcher runs inside a worker with threads; ``preexec_fn`` is also unsafe to use from a threaded process.
 PARENT_PID_ENV = "ALLWELL_TRACK_PARENT_PID"
+#: How ``python -m pipeline.tracking --self_test``'s last line starts when every case may have passed but the result
+#: could not be recorded in the environment's folder; ``services.tracking_env`` reads it as its own problem, not a failed case.
+SELFTEST_UNSAVED = "self-test result not saved"
 
 #: The lock file that makes the step run for one well at a time on a node (row D3). It sits on the node's own disk
 #: (:func:`tracking_lock_path`), because what it protects is the node's one GPU, and because the shared output

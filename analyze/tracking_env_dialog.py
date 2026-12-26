@@ -101,6 +101,7 @@ HINTS: dict[str, str] = {
     **dict.fromkeys(("missing_file", "no_python_in_folder", "not_python", "could_not_start", "timeout",
                      "check_failed"), _OTHER),
     "download_failed": "Check the internet connection, then try again.",
+    "selftest_unsaved": "Choose a Python in an environment you can write to, in step 2.",
     **dict.fromkeys(("selftest_failed", "test_timeout", "cancelled"), _RETRY),
 }
 

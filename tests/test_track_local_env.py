@@ -83,6 +83,8 @@ _SENTENCES = [
     (Problem("download_failed", {"reason": "no network"}), "The models could not be downloaded: no network."),
     (Problem("selftest_failed", {"mode": "Greedy", "reason": "wrong pairing"}),
      "The test did not pass (Greedy: wrong pairing)."),
+    (Problem("selftest_unsaved", {"reason": "/opt/env cannot be written (Permission denied)"}),
+     "The test's result could not be saved: /opt/env cannot be written (Permission denied)."),
     (Problem("test_timeout", {"minutes": "10"}), "The test did not finish within 10 minutes."),
     (Problem("cancelled"), "Cancelled."),
 ]

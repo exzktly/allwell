@@ -2699,11 +2699,28 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_self_test() -> int:
     """``--self_test``: the marker goes first, so a test that is killed leaves none; then every mode is linked."""
     marker = Path(sys.prefix) / SELFTEST_MARKER_NAME
-    marker.unlink(missing_ok=True)
+    try:
+        marker.unlink(missing_ok=True)
+    except OSError as err:
+        print(_marker_unsaved(err), flush=True)
+        return 1
     results = self_test((*SELFTEST_MODES, SELFTEST_VOLUME_MODE), device="cpu")
     for mode, result in results.items():
         print(f"self-test {mode}: {result}")
-    return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
+    try:
+        return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
+    except OSError as err:
+        # a root-owned or shared environment: every case may have passed, and the raw PermissionError read as a failed
+        # test whose cause was the test itself (WEEKLY_REVIEW_DEC26_TRACKER.md I2)
+        print(_marker_unsaved(err), flush=True)
+        return 1
+
+
+def _marker_unsaved(err: OSError) -> str:
+    """The self-test's last line when its result cannot be recorded in the environment's own folder."""
+    from pipeline.tracking_launch import SELFTEST_UNSAVED
+
+    return f"{SELFTEST_UNSAVED}: {sys.prefix} cannot be written ({err.strerror or err})"
 
 
 def main(argv: Sequence[str] | None = None) -> int:

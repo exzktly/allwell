@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pipeline.tracking_check import PACKAGES
-from pipeline.tracking_launch import CODE_DIR, environment_hider, step_code_dir, step_environ
+from pipeline.tracking_launch import CODE_DIR, SELFTEST_UNSAVED, environment_hider, step_code_dir, step_environ
 from services.remote_bootstrap import TRACKING_VERSION_PINS
 from services.subprocess_kill import child_kwargs, kill_tree
 from services.subprocess_text import TEXT_UTF8
@@ -90,6 +90,7 @@ _FACTS = {
     "model_missing": "The {model} model has not been downloaded.",
     "download_failed": "The models could not be downloaded: {reason}.",
     "selftest_failed": "The test did not pass ({mode}: {reason}).",
+    "selftest_unsaved": "The test's result could not be saved: {reason}.",
     "test_timeout": "The test did not finish within {minutes} minutes.",
     "cancelled": "Cancelled.",
 }
@@ -155,7 +156,7 @@ class LocalTracking:
 class SetupResult:
     """How :func:`download_and_test` ended: its own *problem*, else the *status* of the check that followed."""
 
-    problem: Problem | None = None        # download_failed | selftest_failed | test_timeout | cancelled
+    problem: Problem | None = None        # download_failed | selftest_failed | selftest_unsaved | test_timeout | cancelled
     status: LocalTracking | None = None
 
 
@@ -446,7 +447,11 @@ def check_local_tracking(path: str, *, cancel: threading.Event | None = None,
 
 
 def _selftest_failure(lines: list[str], code: int | None) -> Problem:
-    """The first case the self-test did not pass, else why it ended before naming one."""
+    """The first case the self-test did not pass, else why it ended before naming one. A result that could not be
+    recorded (the environment's folder is not writable) is its own problem: the cases may all have passed."""
+    for line in lines:
+        if line.startswith(f"{SELFTEST_UNSAVED}: "):
+            return Problem("selftest_unsaved", {"reason": line.removeprefix(f"{SELFTEST_UNSAVED}: ").strip()})
     for line in lines:
         head, _sep, result = line.partition(": ")
         if head.startswith("self-test ") and result != "ok":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -207,7 +208,8 @@ def test_a_running_job_is_stopped_once_the_person_says_yes_and_a_finished_one_ca
     c.window.jobs.setCurrentRow(1)
     assert "not running" in reason(c, "mcp_stop_job") and "Only an analysis" in reason(c, "mcp_show_job")
     c.window.jobs.setCurrentRow(0)
-    assert "/plates/p" in c.window.job_details.text()
+    here = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc).astimezone()
+    assert c.window.job_details.text() == f"Started {here:%Y-%m-%d %H:%M}\n/plates/p"
     press(c, "mcp_show_job")
     settled(qtbot, c)
     assert shown == ["run-2"] and "opened on" in c.window.job_details.text()
@@ -247,6 +249,7 @@ def test_notes_are_added_changed_and_deleted_for_the_agent(home, opened, qtbot):
     QTest.keyClicks(field, "Blank is column 12")
     press(c, "mcp_save_note")
     assert notes(home) == [("channels", "GFP is the reporter"), ("channels", "Blank is column 12")] and field.text() == ""
+    assert c.window.note_status.text() == "Saved."
     c.window.notes.setCurrentRow(1)
     assert field.text() == "Blank is column 12" and c.window.binder.widget("mcp_save_note").text() == "Save changes"
     choose(c, "mcp_note_topic", "plate layout")
@@ -254,9 +257,10 @@ def test_notes_are_added_changed_and_deleted_for_the_agent(home, opened, qtbot):
     assert notes(home)[1] == ("plate layout", "Blank is column 12")
     c.window.notes.setCurrentRow(0)
     press(c, "mcp_delete_note")
-    assert notes(home) == [("plate layout", "Blank is column 12")]
+    assert notes(home) == [("plate layout", "Blank is column 12")] and c.window.note_status.text() == "Deleted."
     c.window.notes.setCurrentRow(0)
     press(c, "mcp_new_note")
+    assert field.text() == "" and c.window.notes.currentRow() == -1 and c.window.binder.widget("mcp_save_note").text() == "Add note"
     QTest.keyClicks(field, "blank is column 12")
     press(c, "mcp_save_note")
     assert "says that already" in c.window.note_status.text() and field.text() == "blank is column 12" and len(notes(home)) == 1

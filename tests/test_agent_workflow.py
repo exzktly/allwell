@@ -15,8 +15,11 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
+import signal
 import statistics
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -93,12 +96,28 @@ def _once_ended(agent, job: str) -> bool:
     return ended
 
 
+@contextmanager
+def _held(agent, job: str):
+    """*job* stopped where it is. Its plate is small, and on a busy computer it ended before the run after it was planned."""
+    process = agent.state / "agent" / "jobs" / job / "process.json"
+    deadline = time.monotonic() + 60
+    while not process.exists() and time.monotonic() < deadline:        # the job's own first act
+        time.sleep(0.01)
+    group = json.loads(process.read_text())["pid"]
+    os.killpg(group, signal.SIGSTOP)
+    try:
+        yield
+    finally:
+        os.killpg(group, signal.SIGCONT)
+
+
 def _run_after(agent, conversion: str) -> str:
-    open_questions = agent.do("plan_run", after_job=conversion, settings={"plate": "nanowell"})
+    ask = {"after_job": conversion, "settings": SAID, "run_on": HOST}
+    with _held(agent, conversion):
+        open_questions = agent.do("plan_run", after_job=conversion, settings={"plate": "nanowell"})
+        planned = agent.do("plan_run", **ask)
     assert [q["settings"] for q in open_questions["needs_an_answer"]] == [["nanowell_format"]]
     assert open_questions["plan_id"] is None
-    ask = {"after_job": conversion, "settings": SAID, "run_on": HOST}
-    planned = agent.do("plan_run", **ask)
     assert planned["needs_an_answer"] == [] and planned["would_do"]["runs_wells"] == painted.WELLS
     settings = planned["settings"]
     assert settings["read_from_the_dataset"]["nuclear_token"] == "PHASE", "the phase channel is the second of the files"

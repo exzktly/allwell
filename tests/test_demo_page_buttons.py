@@ -476,7 +476,7 @@ def test_a_build_without_a_converter_shows_the_sample_disabled_with_its_reason(q
 
 def test_the_card_says_before_a_run_that_its_settings_need_tracking(qtbot, page):
     problem = ["Local tracking is not set up. Set it up under Track cells."]
-    ctrl, *_ = page(presets={"cho": TRACKED}, tracking_problem=lambda: problem[0])
+    ctrl, *_ = page(presets={"cho": TRACKED}, tracking_problem=lambda _options: problem[0])
     card = ctrl.page.cards["cho"]
     assert card.note.isVisibleTo(card)
     assert card.note.text() == ("Its suggested settings track cells, which needs Trackastra on this computer. "
@@ -663,7 +663,7 @@ def test_the_progress_line_follows_the_stage_from_download_to_conversion(qtbot, 
 
 
 def test_a_tracking_check_that_raises_says_what_to_set_up(qtbot, page):
-    def broken():
+    def broken(_options):
         raise AttributeError("no Track cells section")
 
     ctrl, *_ = page(presets={"cho": TRACKED}, tracking_problem=broken)

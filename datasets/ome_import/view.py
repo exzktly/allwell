@@ -695,6 +695,10 @@ class OmeImportPage(ZRowsMixin, ChannelRolesMixin, LogPanelMixin, QWidget):
         self._subset_plate.setSelectedWellIds(list(params.well_subset))
         self.refresh_readout()
 
+    def run_plate(self):
+        """The acquisition plate, which this page's conversions fill (``DatasetToolController._run_plate``)."""
+        return self._plate, None
+
     # Differs from the packed pages': draws on the acquisition plate and recolours a finished well green (see below).
     def set_well_fraction(self, well_id: str, done: int, total: int) -> None:
         """Fill *well_id*'s dial on the acquisition plate.

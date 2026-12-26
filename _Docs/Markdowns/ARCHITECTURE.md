@@ -24489,10 +24489,17 @@ success-green from accent-lilac by colour alone), locking it
 (`setLocked(True)`) for the run's duration so the overlay can't be disturbed
 by further clicks, then unlocking it once finished. Locked rather than
 `setEnabled(False)`, which also lays the disabled veil over the dials the run is
-drawing; Convert OME-TIFF's acquisition plate locks the same way. Starting a run
-also calls `SubsetPage.reveal_plate`, which scrolls the plate to the top of the
-view when any of it is out of sight (`tool_page.reveal`): Run sits below the
-plate, and on a phone held sideways the two do not fit on the screen together.
+drawing; Convert OME-TIFF's acquisition plate locks the same way.
+
+**A run brings its plate into view, on every tool.** `DatasetToolController._start_worker`
+asks the tool for its `_run_plate()`, the plate its dials are drawn on and the
+dashboard holding it, and hands them to `tool_page.RevealOnRun`. That scrolls the
+page to the dashboard's top (or the plate's, where both do not fit) unless the whole
+plate is in view already, and does so again whenever the page's height changes in the
+next second, because phone layout restacks a dashboard over several turns after it is
+shown. Run and the plate do not fit on a phone's screen together on any tool's page.
+Watch Folder has no plate and answers `(None, None)`;
+`tests/test_a_locked_plate_shows_its_run.py` starts a run of every tool.
 
 **Progress within a stage goes to that same picker.** `SubsetWorker` carries
 the `wellFraction(well, done, total)` sub-progress signal every Datasets

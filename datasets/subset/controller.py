@@ -66,6 +66,9 @@ class SubsetController(DestinationToolController):
         self.page.openInReviewRequested.connect(self._on_open_in_review_requested)
         self.page.sourceChanged.connect(self._on_source_changed)
 
+    def _run_plate(self):
+        return self.page._plate, None       # the picker itself; the dashboard below Run has none
+
     def _launch(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
@@ -110,7 +113,6 @@ class SubsetController(DestinationToolController):
         # Locked, not disabled: a disabled plate is veiled, dials and all.
         self.page._plate.setLocked(True)
         self.page.set_running(True)
-        self.page.reveal_plate()
 
         worker = SubsetWorker(self.page.source_path(), "" if in_place else dest_path, filt,
                               schema=schema, separator=separator, in_place=in_place)

@@ -16,7 +16,7 @@ map sizes its cells from the room it is given).
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from ui import buttons, text_roles, theme
@@ -133,14 +133,50 @@ def scroll_to(widget: QWidget) -> None:
         area.verticalScrollBar().setValue(widget.mapTo(area.widget(), QPoint(0, 0)).y())
 
 
-def reveal(widget: QWidget) -> None:
-    """:func:`scroll_to`, unless all of *widget*'s height is already in view: a page the user can read does not move."""
+def reveal(widget: QWidget, panel: QWidget | None = None) -> None:
+    """Scroll *widget* into view, unless all of its height already is: a page the user can read does not move.
+
+    *panel*, when given, is what *widget* sits in (a run dashboard around its plate): the view then starts at the
+    panel's top, its headline and bar included, wherever *widget* still fits below them.
+    """
     area = _area_of(widget)
     if area is None or not widget.isVisible():
         return
+    room = area.viewport().height()
     top = widget.mapTo(area.viewport(), QPoint(0, 0)).y()
-    if top < 0 or top + widget.height() > area.viewport().height():
-        scroll_to(widget)
+    if top >= 0 and top + widget.height() <= room:
+        return
+    fits = panel is not None and widget.mapTo(panel, QPoint(0, 0)).y() + widget.height() <= room
+    scroll_to(panel if fits else widget)
+
+
+class RevealOnRun(QObject):
+    """:func:`reveal`, once the page has laid out and again each time its height changes in the next moment.
+
+    A launch shows the dashboard and phone layout then restacks it over several turns of the event loop, each moving
+    the plate; revealed on the first turn alone, a phone held upright ended with 36 px of Concatenate's plate in view.
+    """
+
+    #: How long the page is followed. After it a page that changes height stays where the user has it.
+    SETTLE_MS = 1000
+
+    def __init__(self, widget: QWidget, panel: QWidget | None = None) -> None:
+        super().__init__(widget)
+        self._widget, self._panel = widget, panel
+        self._turn = QTimer(self)
+        self._turn.setSingleShot(True)
+        self._turn.timeout.connect(self._reveal)
+        area = _area_of(widget)
+        if area is not None:
+            area.verticalScrollBar().rangeChanged.connect(self._on_range)
+        self._turn.start(0)
+        QTimer.singleShot(self.SETTLE_MS, self, self.deleteLater)
+
+    def _on_range(self, _low: int, _high: int) -> None:
+        self._turn.start(0)
+
+    def _reveal(self) -> None:
+        reveal(self._widget, self._panel)
 
 
 def fields_reason(page: QWidget) -> str:

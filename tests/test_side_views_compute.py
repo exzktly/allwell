@@ -224,3 +224,14 @@ def test_the_pages_a_stack_s_field_is_averaged_over_are_the_run_s_considered_pla
     assert sv.considered_pages(None, tuple(range(3))) == (0, 1, 2)
     with pytest.raises(ValueError):
         sv.considered_pages({"handling": "volume", "range_index": [0, 30]}, tuple(range(5)))
+
+
+def test_a_zero_plane_spacing_is_never_printed_as_a_true_spacing():
+    """A spacing of 0.0 is read as no spacing by the head (``unknown_scale_head``), so the line beneath it must not print
+    "true: 0 µm per plane", a spacing that reads as none on the line that exists to state one. Wrong implementation: printing
+    whatever is not ``None``."""
+    from review.domain import side_views as sv
+
+    assert sv.stretch_lines(sv.StretchPlan(1.0, 1, False, 0.0), 0.0) == ["Pixel size and Z spacing unknown: planes drawn ×1"]
+    assert sv.stretch_lines(sv.StretchPlan(1.0, 1, False, 2.0), None) == ["Pixel size unknown: planes drawn ×1",
+                                                                           "true: 2.0 µm per plane"]

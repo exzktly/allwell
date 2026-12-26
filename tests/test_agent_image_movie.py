@@ -117,7 +117,7 @@ def test_a_missing_image_is_a_gray_box_and_is_named_with_its_time(qtbot, tmp_pat
     gone = [name_of("B02", "GFP", "1", 24.0)]        # the other hour went above
     edit_archive(root / "out" / "B02_out.zip", {f"{n}_tophat.tif": None for n in gone})
     edit_archive(root / "in" / "B02.zip", {f"{n}.tif": None for n in gone})
-    assert refused(opened(qtbot, root), root.parent / "to" / "n.mp4", wells=["B02"]) == \
+    assert refused(opened(qtbot, root), root.parent / "to" / "n.gif", wells=["B02"]) == \
         "None of these images is there. There is no image of GFP of B02, field 1, 24 h."
     assert not list((tmp_path / "to").iterdir())
 

@@ -724,17 +724,32 @@ def test_the_rim_focus_control_on_the_band_changes_the_qc_layer_s_rule_and_the_m
                     and not getattr(canvas, "_draw_pending", False), timeout=5000)
 
 
-def test_a_recompute_that_finishes_after_the_page_is_deleted_touches_no_widget(qtbot, page):
+def test_a_recompute_that_finishes_after_the_page_is_deleted_touches_no_widget(qtbot, page, monkeypatch):
     """A recompute runs off the UI thread, and its result can arrive after the page is gone (the window closed, or a
     test's widgets reaped). It used to refresh the band's controls and redraw regardless, and raised
     ``Internal C++ object (PySide6.QtWidgets.QTabBar) already deleted`` from ``tab_view.refresh_controls`` — seen as a
-    teardown error in CI. The result still lands in the page's state; only the widgets are left alone."""
+    teardown error in CI. The result still lands in the page's state; only the widgets are left alone.
+
+    The worker is held until the page is gone. Left to run, it takes about 0.2 s, and on a busy runner it can start and
+    finish between two looks at ``st.computing``, so the wait for it to start never ends."""
+    import threading
+
     import shiboken6
 
+    import review.features.nanowell.controller as controller
+
     st = _loaded(qtbot, page)
+    real, page_gone = controller.site_metrics, threading.Event()
+
+    def held(*args, **kwargs):
+        page_gone.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(controller, "site_metrics", held)
     box = page.widgets.get("_nw_rim_focus_box")
     box.setChecked(False)                                           # the QC layer's update, then a recompute
     qtbot.waitUntil(lambda: st.computing, timeout=20000)            # off the UI thread
     shiboken6.delete(page.window.centralWidget())                   # the page goes while it runs
+    page_gone.set()
     qtbot.waitUntil(lambda: not st.computing, timeout=20000)        # its result arrives with no page to show it
     assert st.focus_for == (False,) and st.metrics is not None

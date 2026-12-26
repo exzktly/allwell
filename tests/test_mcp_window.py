@@ -423,3 +423,34 @@ def test_a_chosen_note_the_agent_has_deleted_meanwhile_leaves_the_fields_for_a_n
     (home / "state/agent/lab_notes.json").write_text('{"notes": []}')
     c.read_notes()
     assert c.window.binder.widget("mcp_note_text").text() == "" and c.window.binder.widget("mcp_save_note").text() == "Add note"
+
+
+def test_the_window_reads_down_with_every_part_in_it(home, opened):
+    from PySide6.QtWidgets import QLabel, QScrollArea
+
+    c = opened()
+    w = c.window
+    assert w.windowTitle() == "MCP" and w.log.isReadOnly()
+    area = w.findChild(QScrollArea)
+    for part in (w.log, w.folders, w.jobs, w.notes, w.status, w.may_problem, w.job_details, w.note_status,
+                 *(w.binder.widget(spec) for spec in ("mcp_may", "mcp_run_on", "mcp_note_topic", "mcp_note_text"))):
+        assert area.isAncestorOf(part)
+    assert not any(line.isVisibleTo(w) for line in (w.log, w.may_problem, w.job_details, w.note_status)), "an empty line takes room"
+    said = "\n".join(label.text() for label in w.findChildren(QLabel) if label.isVisibleTo(w))
+    for words in ("Claude can read everything in these folders", "newest first", "It asks whether a note"):
+        assert words in said
+    tops = [part.mapTo(w, part.rect().topLeft()).y() for part in (w.status, w.folders, w.binder.widget("mcp_may"), w.jobs, w.notes)]
+    assert tops == sorted(set(tops))
+    assert area.widget().width() <= area.viewport().width(), "the window scrolls sideways"
+    w.say(w.job_details, "<b>/plates/a&b</b>")
+    assert w.job_details.isVisibleTo(w) and w.job_details.textFormat() == Qt.PlainText
+
+
+def test_a_list_grows_with_its_rows_up_to_a_few_and_then_scrolls(opened):
+    w = opened().window
+    heights = []
+    for count in (0, 1, 3, 40, 80):
+        w.fill(w.jobs, [f"job {i}" for i in range(count)], -1, "No jobs yet")
+        heights.append(w.jobs.height())
+    assert heights[0] == heights[1] < heights[2] < heights[3] == heights[4]
+    assert w.jobs.item(3).toolTip() == "job 3"

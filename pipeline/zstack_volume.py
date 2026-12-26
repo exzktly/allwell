@@ -109,7 +109,7 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0,
                                         "cellpose_3d": 20.0, "cellpose_stitched": 20.0, "cellpose_3d_crops": 20.0}
 
-#: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by the ``m2`` case of ``pipeline/zstack_measure.py`` (an NVIDIA L4,
+#: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by M2 (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4; an NVIDIA L4,
 #: 2026-12-14): 18.7 GB of peak resident memory on an 11-plane, 2048 x 2048 stack at anisotropy 3, whose resampled
 #: volume is 33 x 2048 x 2048 voxels, is 18.7e9 / (33 x 2048^2) = 135. Cellpose resizes Z to ``planes x anisotropy x rescale``
 #: (``rescale = 30 / diameter`` when a diameter is set) and holds float32 flows of shape ``(planes x anisotropy, Y, X, 4)``, which

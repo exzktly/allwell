@@ -5,8 +5,8 @@ lives here, one row per item, and nowhere else. It is deleted by the pull reques
 that pull request says so in its body.
 
 **What this file is today.** The exploration, two design reviews and the user's decisions are done, and the
-rows are written. One piece of code exists: the tool that runs the GPU measurements of §4 from Manage remote
-servers. The row *specifications* (§10) are not: they are to be expanded, one per row, before any row
+rows are written. The tool that ran the GPU measurements of §4 from Manage remote servers has been removed (row D4).
+The row *specifications* (§10) are not: they are to be expanded, one per row, before any row
 is handed to an implementer. None of the rows of §7 has been implemented. The work is in two stages (§5), and the sixth
 Z handling, *Each plane separately*, is deferred. §2 is the design as decided; §6 is the design
 guidance; §8 and §8a are the user's decisions, and they rule wherever another section disagrees.
@@ -448,9 +448,10 @@ Z-plane counterpart or the reason it has none. No Datasets tool has a Z option o
 
 ## 4. Measurements owed before the rows that depend on them
 
-**How the GPU measurements are run.** M2, M6, M8 and M10 are run from the app: *Manage remote servers* ▸ select
-the server ▸ **Z-stack measurements…** ▸ **Run** (`analyze/zstack_measure_dialog.py`,
-`services/zstack_measure.py`, `pipeline/zstack_measure.py`). The script is sent to the server and launched as a
+**How the GPU measurements were run.** M2, M6, M8 and M10 were run from the app, with a tool that has since been
+removed (row D4): *Manage remote servers* ▸ select the server ▸ **Z-stack measurements…** ▸ **Run** (the files were
+`analyze/zstack_measure_dialog.py`, `services/zstack_measure.py`, `pipeline/zstack_measure.py`; they are in git
+history should a measurement need repeating). The script was sent to the server and launched as a
 run is, through the scheduler command and in the Cellpose environment. **Quick check** first shows that the launch
 works; the full run is the measurement. **Copy results** or **Save results…** gives the record as JSON, and that
 record is what closes each of these rows: its numbers are written into the row here. M2 and M6 use
@@ -1459,7 +1460,7 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 | D0 | §2 and §6 of this file agree with §8 and §8a. Evidence (a document row, so no test): §2 rewritten; §6.1–§6.10 corrected in place; the second design review is §6.11–§6.18, with the text adapted after Q14–Q31 marked †. As first written: the six modes, the reused page-0 wells, the phase channel, what the Z bar and the *As measured* rules mean in the two all-planes modes; the design review is repeated for those two modes, which it was told were cut | this file | — | done |
 | D1 | ARCHITECTURE.md describes Z as it now is: the module tree, §6.1, §6.2a–c, §6b, the sidecar and persistence sections, the Review data layer | `_Docs/Markdowns/ARCHITECTURE.md` | all; stage-1 pass 304ae3b9c reviewed (ACCEPT WITH SMALL FIXES: the OME ragged sentence, the Z chain's run log / resolve_detection / decode door hops, three "first page" sentences, history words, full paths for nine modules), fixed 79ff5d65d, merged f86ff9b05; stage-2 pass 5ebea44bf reviewed (ACCEPT WITH SMALL FIXES: the every-page timing, the micrometre columns derived on read, tracker-row ids in the Z sections, history words, derive_run_settings' steps), fixed 4bfdb4002 and merged; 1,636 passed in the files that read ARCHITECTURE.md | done |
 | D2 | The manual: Data, Filename schema, Image correction, each converter, Playground, each image tab, CSV output format | `_Docs/Markdowns/README_WellViewer.md`, `ui/help_topics.py` | all; stage-1 pass a5fe02191 reviewed (ACCEPT WITH SMALL FIXES: the Z bar is shared by Segmentation, Playground and smFISH, every column depends on the handling, one focus-score sentence, Whole volume no longer implied available), fixed 5ba648216, merged into integration; stage-2 pass eb0303529 reviewed (ACCEPT WITH SMALL FIXES: Tracking's Z bar shares Image Browser's choice, Whole volume in Data and the viewers, the plate-wide-model refusal names BaSiC), fixed and merged into integration; 1,324 passed in the 15 files that read the manual | done |
-| D4 | *Declined by the user on 2026-12-10: the tool is kept.* The measurement tool is removed once M2, M6, M8 and M10 are recorded here: the script, the launcher, the window, the button and its spec, the manifest line, the test file and its roster entry, and the paragraphs in ARCHITECTURE.md and the manual. (Decline this row to keep the tool) | `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`, `analyze/dialog_controls.py`, `analyze/remote_dialog.py`, `services/remote_manifest.py`, `tests/` | M2, M6, M8, M10 | declined |
+| D4 | *Declined by the user on 2026-12-10, then asked for by the user on 2026-12-26 and done: the tool is removed, and the measurements' results stay in §4.* The measurement tool is removed once M2, M6, M8 and M10 are recorded here: the script, the launcher, the window, the button and its spec, the manifest line, the test file and its roster entry, and the paragraphs in ARCHITECTURE.md and the manual. (Decline this row to keep the tool) | `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`, `analyze/dialog_controls.py`, `analyze/remote_dialog.py`, `services/remote_manifest.py`, `tests/` | M2, M6, M8, M10 | done |
 | W1 | The rows are worked by parallel Sonnet implementers in worktrees, and each result is reviewed by a fresh Opus reviewer before it is merged into the integration branch, as §10.0 sets out; a rejected result is fixed and reviewed again. Stays open until the last stage's pull request **Done for stages 2 and 3:** every row was built in a worktree and reviewed by a fresh Opus reviewer before it merged into the integration branch; from Q213 on, a row had at most one fix-and-review round after its pending review. | this file, the integration branch | — | done |
 | D3 | Reconcile every finding of §3 against the tree, move the deferred rows to §9 with their decisions, then delete this file **Deferred (user, 2026-12-21):** the tracker is kept as the record of the deferred rows, because R18 (the 3-D volume window) continued in its own pull request; D3 runs in the pull request that closes the last open row. R18 is now done, and the tracker is still kept: its 47 deferred rows are not closed, and deleting it would delete their only record and the user's decisions on them (CLAUDE.md §6.1 rule 7 deletes a tracker with its last row). | this file | all | deferred |
 
@@ -1933,7 +1934,7 @@ with a Cellpose method it refuses: `Whole volume needs the Z step. Enter it in Z
 - `pipeline/zstack_link.py` (V1b): `link_planes(plane_labels: np.ndarray, *, min_iou: float = 0.5) -> np.ndarray`
   — `ZYX` labels with independent ids per plane in, `ZYX` labels with one id per linked object out.
 - `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`: the GPU
-  measurement tool of §4; kept (row D4 declined).
+  measurement tool of §4; removed (row D4).
 - `analyze/z_stack_controls.py` (the specs) and `analyze/z_stack_section.py` (the card) (P5).
 - `review/domain/z_view.py` (R1, R2): `ZView`, a frozen dataclass `(kind: Literal["measured", "plane", "max",
   "mean"], plane_index: int | None = None)`; `ZView.MEASURED` is the default. Qt-free.

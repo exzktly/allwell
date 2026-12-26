@@ -535,7 +535,7 @@ def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize:
 
     A whole-volume field holds ``depth`` planes of every frame in both stacks, raw and corrected, and Trackastra's two
     copies, so each of those terms is multiplied by ``depth`` (the voxel count); the single-member transient above is
-    a 2-D reduction's and is not. **Host memory for 4-D input is a formula, not a per-voxel measurement**: the ``m6`` case of ``pipeline/zstack_measure.py``
+    a 2-D reduction's and is not. **Host memory for 4-D input is a formula, not a per-voxel measurement**: the M6 measurement (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4)
     on the CHO volumes measured 0.7 GB of GPU memory and 1.4 GB of host memory for the whole process (interpreter and Torch
     included), a total that cannot be split per voxel, so the figure is derived from the allocations Trackastra 0.5.3 makes,
     scaled by the voxel count."""

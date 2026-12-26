@@ -1876,12 +1876,6 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/run_settings_log.py",
         "pipeline/tiff_codecs.py",
         "pipeline/track_tables.py",
-        # The Z-stack GPU measurements, sent to a host on their own from Manage
-        # remote servers; listed so a packaged app ships the source it sends.
-        "pipeline/zstack_measure.py",
-        # The public datasets' records and fetcher, sent beside that script.
-        "util/public_archives.py",
-        "util/public_data.py",
         "pipeline/tracking.py",
         "pipeline/tracking_launch.py",
         # The check of a Python chosen for tracking.

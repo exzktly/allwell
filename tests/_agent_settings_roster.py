@@ -29,9 +29,9 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "the walk through timepoints that wait for an anchor, which a person sets by clicking on the image.",
         "nw_qc_problem"),
     "analyze.dialog_controls": (
-        "how long run files are kept on a computer, and which timings to take of a computer. Neither is part of a run. "
+        "how long run files are kept on a computer, which is not part of a run. "
         "And whether a connection keeps a node, which is the person's to set there; a run says it for itself with keep_node.",
-        "remote_form_keep_node storage_expire_days storage_host_days zmeasure_* zmeasure_quick"),
+        "remote_form_keep_node storage_expire_days storage_host_days"),
     "analyze.tracking_env_controls": (
         "where a program is on this computer.",
         "loctrack_path"),

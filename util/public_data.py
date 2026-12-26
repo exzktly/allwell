@@ -15,8 +15,8 @@ second waits, then finds the first one's verified archive. A volume that cannot 
 Failures are named by where they happened: :class:`PublicDataUnavailable` for the host or the network,
 :class:`PublicDataLocalError` for the folder being written to (full, read-only, a file held open), with its path.
 
-Standard library only; it imports nothing from this repository but the records. ``pipeline/zstack_measure.py``
-is sent to a remote host with both files beside it, where they are imported by their bare names. Certificate
+Standard library only; it imports nothing from this repository but the records, which it also finds by their
+bare name when this file is run from beside them, outside a checkout. Certificate
 verification is never disabled (``urllib`` honours the proxy variables and ``SSL_CERT_FILE``).
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ from pathlib import Path
 
 if __package__:   # imported as util.public_data in a checkout
     from util.public_archives import ARCHIVES, PublicArchive
-else:             # imported by its bare name beside public_archives.py on a remote host (services/zstack_measure.py)
+else:             # imported by its bare name beside public_archives.py, outside a checkout
     from public_archives import ARCHIVES, PublicArchive
 
 log = logging.getLogger(__name__)

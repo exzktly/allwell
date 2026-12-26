@@ -85,7 +85,7 @@ def _drawn(**changed) -> dict:
     ({}, "Nanowells used: g 1,200 of 3,400"),
     ({}, "First timepoint: each well's own"),
     ({"verdicts": [{"treatment": "a", "verdict": "no"}], "direction": "lower", "control": "c",
-      "donor": {"variable": "Donor", "is": "Each Donor's own."}}, "Donor: Each Donor's own."),
+      "stratify_by": {"variable": "Donor", "is": "Each Donor's own."}}, "Stratified by Donor: Each Donor's own."),
     ({"gates": [{"kind": "fluorescence", "channel": "dapi", "keeps_above": 40.0}]}, "Cell gate: dapi above 40"),
     ({"gates": [{"kind": "scatter", "name": "G1", "x": "a", "y": "b"}]}, "Cell gate: inside G1 (a against b)"),
     ({"settings_in_force": [{"label": "Fixed cohort", "value": True}, {"label": "Image", "value": "x", "reads": "Full"},

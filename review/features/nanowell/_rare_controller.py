@@ -24,10 +24,11 @@ The control cutoff and the counts are then those of the averaged values, so a re
 are different tests. The Compare unit and the Fixed cohort do not apply to it, and Details says so when they are
 set.
 
-**Each donor its own experiment.** With a *Donor* variable chosen on the band (by default the one named Donor;
-``rare_donor_compute``), each treatment is tested against the control group of its own donor and q is corrected
-within each donor; a group whose wells span donors or carry no donor value, and a donor with no control to match the
-chosen one, are named at the top of the figure and not tested.
+**Each stratum its own experiment.** With a variable chosen under *Stratify by* on the band (a donor, a patient,
+an animal, a batch — any sample variable; ``rare_strata_compute``), each treatment is tested against the control
+group of its own stratum and q is corrected within each stratum; a group whose wells span strata or carry no value,
+and a stratum with no control to match the chosen one, are named at the top of the figure and not tested. With none
+chosen, every group is tested against the one control.
 
 **On a worker, once.** :func:`compose` builds the per-nanowell table on the GUI thread (vectorised, cheap) and keys
 the result on a hash of that table and the parameters — everything the result is computed from, so a key can never
@@ -51,7 +52,7 @@ import pandas as pd
 from review.features.nanowell import controller as _controller
 from review.features.nanowell import distribution_compute as dc
 from review.features.nanowell import moving_compute as mvc
-from review.features.nanowell import rare_donor_compute as donors
+from review.features.nanowell import rare_strata_compute as strata
 from review.features.nanowell import window_compute as wc
 from review.features.nanowell._rare_render import needed_height, needs_relayout, render_rare_page
 from review.features.nanowell.rare_data_compute import RareParams, from_site_metrics
@@ -151,7 +152,7 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
             request, moving: int = 0, baseline_moving: int = 0, moving_centred: bool = False, cohort: bool = False,
             unit_set: bool = False, hidden: dict | None = None, guessed: str = "", column: str = "",
             value_label: str = "", direction: str = "higher", stamped: str = "", variables=None,
-            donor: str = donors.AUTO, z_note: str = "") -> RareResult | None:
+            stratify_by: str = strata.OFF, z_note: str = "") -> RareResult | None:
     """Draw the Rare responders test into *fig*: its result when *store* holds it, else a sentence while *request*
     (``request(key, job)``) has it computed, or one saying why it cannot run. Returns the result drawn, or ``None``.
 
@@ -161,17 +162,17 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
     other view draws them: a Subset with those conditions leaves them out of every view at once, this test included,
     so the views being compared show the same nanowells.
 
-    *variables* (the plate's ``VariableSet``) and *donor* (the band's choice, ``rare_donor_compute.resolve``) split the
-    groups by donor (:func:`donor_plan`): only the groups a donor family tests are read, and those that cannot be
-    placed are said above the result. *z_note* is the sentence saying which plane the page's images are of
+    *variables* (the plate's ``VariableSet``) and *stratify_by* (the band's choice, ``rare_strata_compute.resolve``)
+    stratify the groups (``rare_strata_compute.plan``): only the groups a stratum's family tests are read, and those
+    that cannot be placed are said above the result. *z_note* is the sentence saying which plane the page's images are of
     (``z_view.nanowell_z_sentence``), listed in Details with the page's other notes; ``""`` for a 2-D dataset."""
     timepoint = drawn_timepoint(metrics, groups, timepoint)
     reason = why_not(groups, control, metrics, timepoint, hidden, column)
     if reason:
         render_message(fig, reason, gid="nw-rare-why")
         return None
-    plan = donors.plan(variables, groups, control, donors.resolve(variables, donor), chosen_none=donor == donors.OFF)
-    unsplit = donors.single_donor_note(plan, control)
+    plan = strata.plan(variables, groups, control, strata.resolve(variables, stratify_by))
+    unsplit = strata.unstratified_note(plan, control)
     reason = plan_problem(plan)
     if reason:
         render_message(fig, reason, gid="nw-rare-why")
@@ -225,9 +226,9 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
     return held
 
 
-def plan_problem(plan: donors.DonorPlan) -> str:
-    """Why nothing can be tested once the groups are split by donor (:func:`donors.plan`), ``""`` when something
-    can: the control has no single donor, or no donor has both a control and a group to test against it."""
+def plan_problem(plan: strata.StrataPlan) -> str:
+    """Why nothing can be tested once the groups are stratified (:func:`strata.plan`), ``""`` when something can: the
+    control has no single stratum, or no stratum has both a control and a group to test against it."""
     if plan.problem:
         return plan.problem
     if plan.split and not plan.families:
@@ -265,7 +266,7 @@ def guessed_note(control: str) -> str:
     return f"⚠ {control} was taken as the control because of its name: choose another under Control if it is not."
 
 
-def computing_text(groups: dict, control: str, plan: donors.DonorPlan | None = None) -> str:
+def computing_text(groups: dict, control: str, plan: strata.StrataPlan | None = None) -> str:
     """What the figure says while the tests run: what is being tested against what, not where it runs."""
     if plan is not None and plan.families:
         return (f"{COMPUTING} each {plan.variable}'s groups against its own control for rare responders: "
@@ -291,7 +292,7 @@ def hook(ctx, st) -> dict:
                       failed=lambda message: f"The rare-responder tests could not be run: {message}")
     return {"store": st.rare_results, "request": request, "guessed": st.control_guessed,
             "direction": st.rare_direction, "variables": getattr(ctx.state.selection, "variables", None),
-            "donor": st.rare_donor}
+            "stratify_by": st.rare_strata}
 
 
 def flagged_rows(result: RareResult) -> list[dict]:

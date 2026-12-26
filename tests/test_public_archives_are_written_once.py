@@ -35,7 +35,7 @@ def copies(files, archives) -> list[str]:
 
 def test_the_scan_reaches_the_records_and_the_places_a_copy_has_lived():
     names = {rel(p) for p in scanned_files() if p.is_relative_to(REPO_ROOT)}
-    assert {RECORDS_FILE, "pipeline/zstack_measure.py", "scripts/fetch_public_data.py",
+    assert {RECORDS_FILE, "scripts/fetch_public_data.py",
             ".github/workflows/ci.yml"} <= names
 
 

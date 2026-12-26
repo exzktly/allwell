@@ -1,11 +1,12 @@
-"""The Rare responders test's *Donor* combo on the Nanowells page's Statistics view, driven through the real page
-builder: with a Donor variable on the plate, each donor's groups are tested against that donor's own control and
-corrected within the donor; choosing *none* goes back to one control for every group; a group whose wells come from
-two donors is named on the figure and not tested.
+"""The Rare responders test's *Stratify by* combo on the Nanowells page's Statistics view, driven through the real
+page builder, on a T-cell plate stratified by its Donor variable: nothing is stratified until a variable is chosen;
+with Donor chosen, each donor's groups are tested against that donor's own control and corrected within the donor;
+choosing *none* goes back to one control for every group; a group whose wells come from two donors is named on the
+figure and not tested; a page saved while the combo was *Donor* reads the variable named Donor as it did.
 
 Donor 2's wells all grow faster than donor 1's, so tested against donor 1's control its untreated wells read as
 responders — the figure's comparisons name which control each group was tested against, so a page that forgot to
-pass the donor plan would show ``vs D1 ctrl`` where it should show ``vs D2 ctrl (Donor 2)``.
+pass the strata plan would show ``vs D1 ctrl`` where it should show ``vs D2 ctrl (Donor 2)``.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.features.nanowell.sections_panel import is_offered  # noqa: E402
-from review.features.nanowell import rare_donor_compute as dn  # noqa: E402
+from review.features.nanowell import rare_strata_compute as dn  # noqa: E402
 from tests.test_nanowell_page import _loaded, _page, _prose, _texts, _write_nanowell_dataset  # noqa: E402
 from tests.test_nanowell_rare_responders_page import _choose  # noqa: E402
 from tests._rare_once import rare_analysed_once  # noqa: E402,F401  (autouse: one analysis per distinct input)
@@ -81,14 +82,24 @@ def _heads(ctx) -> list:
             + _texts(ctx, "nw-rare-comparison-head:1")]
 
 
-def test_each_donor_s_drug_is_tested_against_its_own_control_and_the_mixed_group_is_named(page, qtbot):
+def _all_heads(page) -> list:
+    return [t.replace("\n", " ") for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]
+
+
+def test_nothing_is_stratified_until_donor_is_chosen_and_then_each_donor_has_its_own_control(page, qtbot):
     st = _open_rare(qtbot, page)
-    combo = page.widgets.get("_nw_rare_donor_cb")
+    combo = page.widgets.get("_nw_rare_strata_cb")
     assert is_offered(page, combo)
-    # The variable named Donor is read while nothing has been chosen, and the combo shows it.
-    assert st.rare_donor == dn.AUTO and combo.currentData() == "v_donor"
     assert [combo.itemData(i) for i in range(combo.count())] == [dn.OFF, "v_donor", "v_mol"]
-    qtbot.waitUntil(lambda: len(_heads(page)) == 2, timeout=30000)
+    # No variable is guessed by its name: the combo shows none, and every group is tested against the one control.
+    assert st.rare_strata == dn.OFF and combo.currentData() == dn.OFF
+    qtbot.waitUntil(lambda: len(_all_heads(page)) == 4, timeout=30000)
+    assert all(h.endswith("vs D1 ctrl") for h in _all_heads(page)), _all_heads(page)
+    assert "Not stratified" not in _prose(_texts(page, "nw-rare-line"))
+    _choose(page, "_nw_rare_strata_cb", "v_donor")
+    assert st.rare_strata == "v_donor"
+    # The computation started on opening is not cancelled when the choice changes the key; give both time (one CPU).
+    qtbot.waitUntil(lambda: len(_heads(page)) == 2 and not _texts(page, "nw-rare-comparison-head:2"), timeout=120000)
     assert _heads(page) == ["Comparison 1 of 2: D1 drug vs D1 ctrl (Donor 1)",
                             "Comparison 2 of 2: D2 drug vs D2 ctrl (Donor 2)"]
     figure = _prose(_texts(page, "nw-rare-line"))
@@ -97,46 +108,47 @@ def test_each_donor_s_drug_is_tested_against_its_own_control_and_the_mixed_group
     result = st.rare_results[next(reversed(st.rare_results))]
     assert {u.treatment: u.control_name for u in result.units} == {"D1 drug": "D1 ctrl", "D2 drug": "D2 ctrl"}
     assert {u.treatment: u.family_n for u in result.units} == {"D1 drug": 1, "D2 drug": 1}
-
-
-def test_choosing_none_tests_every_group_against_the_one_control(page, qtbot):
-    st = _open_rare(qtbot, page)
-    qtbot.waitUntil(lambda: len(_heads(page)) == 2, timeout=30000)
-    _choose(page, "_nw_rare_donor_cb", dn.OFF)
-    assert st.rare_donor == dn.OFF
-    qtbot.waitUntil(lambda: len([t for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]) == 4,
-                    timeout=30000)
-    heads = [t.replace("\n", " ") for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]
-    assert all(h.endswith("vs D1 ctrl") for h in heads), heads
-    assert "Not tested" not in _prose(_texts(page, "nw-rare-line"))
-    # The choice is the page's, saved with it, and an unknown value is not invented into a variable.
+    # The choice is the page's, saved with it.
     from review.features.nanowell.state import NanowellState
 
     again = NanowellState()
     again.apply_config(st.to_config())
-    assert again.rare_donor == dn.OFF
+    assert again.rare_strata == "v_donor"
 
 
-def test_the_donor_combo_is_hidden_while_the_plate_has_no_variable(page, qtbot):
+def test_choosing_none_tests_every_group_against_the_one_control(page, qtbot):
+    page.state.feature_slice("nanowell").rare_strata = "v_donor"
+    st = _open_rare(qtbot, page)
+    qtbot.waitUntil(lambda: len(_heads(page)) == 2, timeout=30000)
+    _choose(page, "_nw_rare_strata_cb", dn.OFF)
+    assert st.rare_strata == dn.OFF
+    qtbot.waitUntil(lambda: len(_all_heads(page)) == 4, timeout=120000)
+    assert all(h.endswith("vs D1 ctrl") for h in _all_heads(page)), _all_heads(page)
+    assert "Not tested" not in _prose(_texts(page, "nw-rare-line"))
+
+
+def test_the_combo_is_hidden_while_the_plate_has_no_variable(page, qtbot):
     from review.domain.sample_variables import VariableSet
 
     page.state.selection.variables = VariableSet()
     _open_rare(qtbot, page)
-    assert not is_offered(page, page.widgets.get("_nw_rare_donor_cb"))
-    # With no donor given, every group is tested against the one control, and the figure says so at its top.
-    qtbot.waitUntil(lambda: len([t for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]) == 4,
-                    timeout=30000)
-    lines = _texts(page, "nw-rare-line")
-    assert _prose(lines[:3]).startswith("⚠ No donor given: no sample variable names a Donor")
-    assert "so every group is treated as one donor — each tested against D1 ctrl" in _prose(lines)
+    assert not is_offered(page, page.widgets.get("_nw_rare_strata_cb"))
+    qtbot.waitUntil(lambda: len(_all_heads(page)) == 4, timeout=30000)
+    assert all(h.endswith("vs D1 ctrl") for h in _all_heads(page))
+    # No variable was chosen, so there is nothing to warn of: no "Not stratified" line, no Donor named.
+    figure = _prose(_texts(page, "nw-rare-line"))
+    assert "Not stratified" not in figure and "Donor" not in figure
 
 
-def test_choosing_none_on_the_band_draws_no_missing_donor_warning(page, qtbot):
+def test_a_page_saved_with_the_donor_combo_s_default_is_still_stratified_by_donor(page, qtbot):
+    from review.features.nanowell.state import NanowellState
+
+    saved = NanowellState()
+    saved.apply_config({"rare_donor": ""})               # what every page saved with the Donor combo carries
+    assert saved.rare_strata == dn.LEGACY_AUTO
+    page.state.feature_slice("nanowell").rare_strata = saved.rare_strata
     _open_rare(qtbot, page)
-    _choose(page, "_nw_rare_donor_cb", dn.OFF)
-    # Two rare-responder computations are alive here: the one the page started on opening, which is not cancelled when
-    # the donor choice changes the key, and the one for "None". On one CPU each takes ~16 s (measured identically on
-    # origin/main and the integration branch), so both finishing is ~32 s, past the 30 s the other waits allow.
-    qtbot.waitUntil(lambda: len([t for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]) == 4,
-                    timeout=120000)
-    assert "No donor given" not in _prose(_texts(page, "nw-rare-line"))
+    assert page.widgets.get("_nw_rare_strata_cb").currentData() == "v_donor"
+    qtbot.waitUntil(lambda: len(_heads(page)) == 2, timeout=30000)
+    assert _heads(page) == ["Comparison 1 of 2: D1 drug vs D1 ctrl (Donor 1)",
+                            "Comparison 2 of 2: D2 drug vs D2 ctrl (Donor 2)"]

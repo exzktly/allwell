@@ -18,7 +18,7 @@ from tests.test_nanowell_cli import SCHEMA  # noqa: E402
 from tests.test_nanowell_form import _argv, _plate, _use_nanowell_schema  # noqa: E402
 from util.acquisition_record import new_record, new_timepoint, read_record_file, write_record_file  # noqa: E402
 
-#: ``m8`` (``pipeline/zstack_measure.py``, an NVIDIA L4): 32 nanowell crops of 160 px at anisotropy 3 made Cellpose run 335 network tiles at 5 planes and 353
+#: M8 (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4, an NVIDIA L4): 32 nanowell crops of 160 px at anisotropy 3 made Cellpose run 335 network tiles at 5 planes and 353
 #: at 11 (17.3 s and 18.2 s a crop), and the slower measured time a tile is 0.052 s.
 M8_TILES = {5: 335, 11: 353}
 SECONDS_A_TILE = 0.052

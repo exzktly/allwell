@@ -2414,7 +2414,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         test: Annotated[NanowellTestName | None, Field(
             description='"rare" is the exceedance test, for a response in a few nanowells. The others ask whether values differ '
                         'overall: "welch", "student", "mannwhitney", "ks" and "dunnett", every group against the control. Left out: "rare" with a direction or a '
-                        "donor, else the page's.")] = None,
+                        "stratify_by, else the page's.")] = None,
         control: Annotated[str | None, Field(description="The control: a group's name, or a well's when wells are compared. "
                                                          '"rare" and "dunnett" need one. Ask the person if they have not said; '
                                                          "never guess it. Left out: the page's, which \"control_guessed\" says "
@@ -2429,9 +2429,11 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         channel: NanowellChannel = None,
         timepoint_h: At = None,
         first_timepoint_h: First = None,
-        donor: Annotated[str | None, Field(description='The sample variable that says which donor a well is from, or "none" '
-                                                       "for no split. Left out: the page's, else the variable named Donor.")
-                         ] = None,
+        stratify_by: Annotated[str | None, Field(
+            description='For "rare": the sample variable whose values must not be compared with one another (a donor, a '
+                        "patient, an animal, a batch): each value's groups are tested against that value's own control and "
+                        'corrected on their own. "none": every group against the one control. Left out: the page\'s, which '
+                        "is none unless chosen.")] = None,
         rules: Rules = NanowellRules(),
         dpi: Annotated[int, Field(description="Resolution of the pictures. 110 is enough to read them.")] = 110,
         settings: NanowellSettings = {},
@@ -2450,7 +2452,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
         """
         return await picture("test_nanowells", groups=[g.model_dump() for g in groups], control=control, metric=metric, test=test, compare=compare,
                              channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
-                             direction=direction, donor=donor, rules=rules.model_dump(), dpi=dpi, settings=settings)
+                             direction=direction, stratify_by=stratify_by, rules=rules.model_dump(), dpi=dpi, settings=settings)
 
     @tool
     async def nanowell_image(

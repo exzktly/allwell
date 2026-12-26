@@ -4,8 +4,8 @@ A record is where an archive is, what it is called in the cache, and what it mus
 reads them is ``util/public_data.py``. Nothing else writes a URL, a size or a SHA-256 of one of these down
 (``tests/test_public_archives_are_written_once.py``).
 
-Standard library only, and no import from this repository: ``pipeline/zstack_measure.py`` is sent to a remote
-host with this file and ``public_data.py`` beside it, and CI runs the fetch before the test stack is installed.
+Standard library only, and no import from this repository: CI runs the fetch before the test stack is
+installed.
 
 ``licence``, ``attribution`` and ``terms_url`` are each host's own and are empty until they are recorded from
 the host's pages.

@@ -206,7 +206,7 @@ def _put(page: ap.AskedPage, ctx, params, rescale: TimeRescale) -> list[str]:
 
     What can be set besides depends on these, so they come first. A part of the page that is shown only under another choice
     is reached by that choice: naming a timepoint for the Distribution view chooses *Along x: Wells*, and naming a direction
-    or a donor chooses the Rare responders test."""
+    or a variable to stratify by chooses the Rare responders test."""
     st, data, named = page.st, page.st.data, []
     page.lift_asked = params.rules.lift_base_rules
     if params.first_timepoint_h is not None:
@@ -262,7 +262,7 @@ def _put_test(page: ap.AskedPage, params) -> None:
     st = page.st
     if params.control is not None:
         nwc.set_control(page, params.control)
-    if (test := params.test or ("rare" if params.direction or params.donor else None)) is not None:
+    if (test := params.test or ("rare" if params.direction or params.stratify_by else None)) is not None:
         nwc.set_stats_test(page, test)          # which takes a group named as a control for one where none is chosen
     st.stats_unit = UNITS.get(params.compare, st.stats_unit)
     st.rare_direction = params.direction or st.rare_direction

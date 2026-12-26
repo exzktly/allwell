@@ -1,7 +1,7 @@
 """Linking a whole-volume run with a model that takes volumes.
 
 Trackastra 0.5.3 ships ``general_2d`` for 2-D data only (it raises ``ValueError: Expected 2D data, got 3D data`` on a
-volume, measured on ``Fluo-N3DH-CHO`` by the ``m6`` case of ``pipeline/zstack_measure.py``) and ``ctc`` for 2-D and 3-D. A whole-volume run links with
+volume, measured on ``Fluo-N3DH-CHO`` by the M6 measurement, ``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4) and ``ctc`` for 2-D and 3-D. A whole-volume run links with
 ``ctc`` whatever model the person chose, and says so. Trackastra is stubbed here (as ``tests/test_track_step.py`` stubs it),
 so the stubs cannot tell whether ``ctc`` uses Z: the last test does, and runs only where Trackastra and its ``ctc``
 weights are present.

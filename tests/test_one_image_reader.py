@@ -45,11 +45,6 @@ ALLOWED: dict[str, str] = {
         "Reads one page, by the number the request gives, of any TIFF in a folder the person allowed, for looking at. The file need not be "
         "a well's image: it can be a time series or a montage, whose pages are no planes of a stack. Nothing is measured from it."
     ),
-    "pipeline/zstack_measure.py::load_cho": (
-        "Reads whole (T, Z, Y, X) volumes of the public CHO set for the GPU measurement tool, on purpose, and the "
-        "module is a file the Remotes dialog sends to a host without the rest of the repository, so it imports nothing "
-        "of it but the dataset fetcher (its docstring) and cannot call pipeline.zstack. A decode that fails is caught by stack_data and recorded."
-    ),
     "review/features/tracking/bundle_compute.py::read_returned": (
         "Reads the tracking bundle's own labels.tif that came back from the tracker, a T x Y x X stack by design "
         "(one frame per timepoint), whole: the bundle is not an input or output image member of a well."

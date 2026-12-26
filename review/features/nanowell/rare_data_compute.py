@@ -71,8 +71,8 @@ class RareParams:
     """Every choice the analysis makes, fixed before it runs and written into its output (:meth:`as_log`)."""
 
     control: str = "control"                       # the condition name of the control wells
-    #: Each donor its own experiment (``rare_donor_compute``): ``(label, control, treatments)`` per donor, each
-    #: treatment tested against its own donor's control and Benjamini–Hochberg run within each donor. Empty: every
+    #: Each stratum its own experiment (``rare_strata_compute``): ``(label, control, treatments)`` per stratum, each
+    #: treatment tested against its own stratum's control and Benjamini–Hochberg run within each stratum. Empty: every
     #: condition other than *control* against *control*, one correction over all of them.
     families: tuple = ()
     #: The conditions in the order to test and show them; one not named here comes after them, by name.

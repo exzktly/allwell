@@ -1,5 +1,5 @@
 """The Nanowells page's section controls as specs: the Display page's Plot section (**Show**, **Smoothing**, **Bins**)
-the Data page's Statistics section (**Compare**, **Test**, the Rare responders tail, donor and flagged crops, and
+the Data page's Statistics section (**Compare**, **Test**, the Rare responders tail, Stratify by and flagged crops, and
 **vs**), its Cohort section's **Rim focus** and its Wells section's **Exclude**.
 
 Written in the same shape as ``controls.py`` — whose :data:`SPECS` this module's :data:`SECTION_SPECS` joins, and whose
@@ -36,7 +36,7 @@ from review.features.nanowell import resolve_compute as rc_walk
 from review.features.nanowell import exclude_view as ev
 from review.features.nanowell import rim_focus_view as rv
 from review.features.nanowell import distribution_style_compute as dsc
-from review.features.nanowell import rare_donor_compute as donors
+from review.features.nanowell import rare_strata_compute as strata
 from review.features.nanowell import starting_cells_compute as scc
 from review.features.nanowell import statistics_compute as sc
 from review.features.nanowell import statistics_view as sv
@@ -145,7 +145,7 @@ CONTROL_CAPTION = "Control"
 VS_CAPTION = "vs"
 CONTROL_TIP = ("The group every other group is tested against on the Statistics view, with wells as the replicate "
                "unit.")
-DIRECTIONS, DIRECTION_TIP, DONOR_TIP, DONOR_NONE = sv.DIRECTIONS, sv._DIRECTION_TIP, sv._DONOR_TIP, sv.DONOR_NONE
+DIRECTIONS, DIRECTION_TIP, STRATA_TIP, STRATA_NONE = sv.DIRECTIONS, sv._DIRECTION_TIP, sv._STRATA_TIP, sv.STRATA_NONE
 
 
 def _statistics_view(s) -> bool:
@@ -164,12 +164,12 @@ def _on_rare(s) -> bool:
     return _statistics_view(s) and _rare(s)
 
 
-def _donor_variables(s):
-    return donors.donor_variables(getattr(s.ctx.state.selection, "variables", None))
+def _strata_variables(s):
+    return strata.strata_variables(getattr(s.ctx.state.selection, "variables", None))
 
 
-def _donor_options(s) -> list[Option]:
-    return [Option(donors.OFF, DONOR_NONE)] + [Option(v.id, v.name) for v in _donor_variables(s)]
+def _strata_options(s) -> list[Option]:
+    return [Option(strata.OFF, STRATA_NONE)] + [Option(v.id, v.name) for v in _strata_variables(s)]
 
 
 def _control_options(s) -> list[Option]:
@@ -195,7 +195,7 @@ def _flagged_reason(s) -> str | None:
 
 
 STATISTICS_SPECS: tuple[ControlSpec, ...] = (
-    # One row, "Compare": what one value of a sample is, the test, and — for Rare responders — the tail, the donor and the
+    # One row, "Compare": what one value of a sample is, the test, and — for Rare responders — the tail and the
     # review of the flagged nanowells. Each control appears only where it applies, hidden rather than greyed.
     ControlSpec(id="stats_unit", kind=k.CHOICE, label="Compare", place=k.data("Statistics", "compare"),
                 bind="nanowell.stats_unit", options=tuple(Option(key, sc.UNIT_LABELS[key]) for key in sc.UNITS),
@@ -212,9 +212,11 @@ STATISTICS_SPECS: tuple[ControlSpec, ...] = (
                 button=k.DEFAULT, visible=_on_rare, disabled=_flagged_reason,
                 tooltip=lambda s: sv._FLAGGED_TIP if s.st.rare_flagged else "",
                 on_press=lambda s: rc.open_flagged_popout(s.ctx), registry="_nw_stats_flagged_btn"),
-    ControlSpec(id="rare_donor", kind=k.CHOICE, label="Donor", place=k.data("Statistics"), bind="nanowell.rare_donor",
-                options=_donor_options, visible=lambda s: _on_rare(s) and bool(_donor_variables(s)),
-                tooltip=DONOR_TIP, compact=True, registry="_nw_rare_donor_cb"),
+    # Below it, for Rare responders, the sample variable that stratifies the test (a donor, a patient, a batch).
+    ControlSpec(id="rare_strata", kind=k.CHOICE, label="Stratify by", place=k.data("Statistics"),
+                bind="nanowell.rare_strata", options=_strata_options,
+                visible=lambda s: _on_rare(s) and bool(_strata_variables(s)),
+                tooltip=STRATA_TIP, compact=True, registry="_nw_rare_strata_cb"),
     # "vs" beside a comparison of samples, "Control" for the Rare responders test: a label that follows the state.
     ControlSpec(id="control", kind=k.CHOICE, label=lambda s: CONTROL_CAPTION if _on_rare(s) else VS_CAPTION,
                 place=k.data("Statistics"), bind="nanowell.control", options=_control_options,
@@ -769,8 +771,8 @@ def read(store, path: str) -> Any:
         return st.stats_test
     if path == "nanowell.rare_direction":
         return st.rare_direction
-    if path == "nanowell.rare_donor":
-        return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
+    if path == "nanowell.rare_strata":
+        return strata.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_strata) or strata.OFF
     if path == "nanowell.control":
         return st.control
     if path == "nanowell.subset_choice":
@@ -833,7 +835,7 @@ def write(store, path: str, value) -> None:
         "nanowell.stats_unit": lambda v: nwc.set_stats_unit(ctx, v or sc.NANOWELLS),
         "nanowell.stats_test": lambda v: nwc.set_stats_test(ctx, v or sc.TEST_KEYS[0]),
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
-        "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
+        "nanowell.rare_strata": lambda v: nwc.set_rare_strata(ctx, v or strata.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
         "nanowell.subset_choice": lambda v: _choose_subset(ctx, v),
         "nanowell.popout_source": lambda v: wnc.set_popout_source(ctx, v),

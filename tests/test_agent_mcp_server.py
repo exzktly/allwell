@@ -270,7 +270,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
         "track_images": {"track": {"well": "B02", "track_id": 7}, "channel": "rfp", "timepoints_h": [48.0, 6.5],
                          "stage": "corrected", "window_low": 1.5, "window_high": 90.0, "plane": 3, "projection": "mean", "panel_px": 333},
         "test_nanowells": {"groups": GROUPS, "control": GROUPS[1]["name"], "metric": "signal", "channel": "rfp",
-                           "timepoint_h": 48.0, "first_timepoint_h": 6.5, "direction": "lower", "donor": "Patient",
+                           "timepoint_h": 48.0, "first_timepoint_h": 6.5, "direction": "lower", "stratify_by": "Patient",
                            "rules": RULES, "dpi": 120, "test": "dunnett", "compare": "wells", "settings": {"cohort": True}},
         "nanowell_image": {"nanowells": [{"well": "B02", "q": 3, "r": -5}, {"well": "A01", "q": 0, "r": 7}],
                            "channel": "phase", "timepoints_h": [48.0, 6.5], "marks": False, "panel_px": 333,

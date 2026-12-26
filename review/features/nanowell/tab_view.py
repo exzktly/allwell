@@ -288,7 +288,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset", "identity_check")
     build_blink_timer(ctx, band)
     on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
-    on_rows(sec_stats, "rare_donor")
+    on_rows(sec_stats, "rare_strata")
     on_rows(sec_stats, "control")
     on_rows(sec_qc, "qc_wells")
     qc_controls = build_qc_controls(ctx, sec_qc)

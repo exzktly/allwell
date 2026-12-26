@@ -470,7 +470,7 @@ def _group_names(result, units, p_of, width_in: float) -> list[tuple[list[str], 
     """``(lines, first well, last well)`` of what stands over the control and each of *units* on axes *width_in* wide: the
     group's name with its p from *p_of*, wrapped to its own width, so the names of narrow groups stack rather than run into
     one another."""
-    # One donor's control per panel (:func:`well_dot_chunks`): the control the groups drawn here were tested against.
+    # One stratum's control per panel (:func:`well_dot_chunks`): the control the groups drawn here were tested against.
     control = (units[0].control_name if units else "") or result.prepared.params.control
     x = len(_shared_controls(units)) + 1
     groups = [(control if "control" in control.lower() else f"{control} (control)", 0, x - 2)]
@@ -574,7 +574,7 @@ def well_dot_chunks(units, axes_in: float) -> list:
     """*units* split into the runs that each fit one shared panel *axes_in* wide with every well's slot at least
     :data:`MIN_SLOT_PT`: each run's control wells, its groups' wells and a gap between groups, as
     :func:`draw_well_dots` lays them out. One run when they all fit; a run is never empty, so a comparison too
-    large for any panel still gets one of its own. A run never holds two donors' comparisons (``Unit.family``)."""
+    large for any panel still gets one of its own. A run never holds two strata's comparisons (``Unit.family``)."""
     capacity = max(1.0, axes_in * 72 / MIN_SLOT_PT)
     chunks, current = [], []
 
@@ -582,8 +582,8 @@ def well_dot_chunks(units, axes_in: float) -> list:
         return len(_shared_controls(run)) + sum(len(u.treated) + 1 for u in run) + 0.4
 
     for unit in units:
-        # A panel never spans two donors: each draws its own donor's control wells, the ones its groups were
-        # tested against (``rare_donor_compute``).
+        # A panel never spans two strata: each draws its own stratum's control wells, the ones its groups were
+        # tested against (``rare_strata_compute``).
         if current and (unit.family != current[-1].family or slots([*current, unit]) > capacity):
             chunks.append(current)
             current = []

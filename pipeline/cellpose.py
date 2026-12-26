@@ -531,7 +531,7 @@ def segment_volume(
     which needs *anisotropy*, the Z spacing between the planes held divided by the XY pixel size (``VolumeScale.anisotropy``,
     so a stride is already in it). ``False`` segments each plane in 2-D and has Cellpose join the masks of neighbouring
     planes that overlap (``stitch_threshold`` ``pipeline.zstack_volume.STITCH_THRESHOLD``), which needs no scale and is what the
-    ``m2`` measurement of ``pipeline/zstack_measure.py`` found 20 to 50 times quicker than the 3-D mode. The two are never mixed: a stack handed to Cellpose with
+    M2 measurement (``_Docs/Markdowns/Z_STACK_TRACKER.md`` §4) found 20 to 50 times quicker than the 3-D mode. The two are never mixed: a stack handed to Cellpose with
     neither flag comes back as one 2-D label image, which this refuses rather than returns (a one-plane stack comes back without
     its Z axis, so its masks are given the axis back).
 

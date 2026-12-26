@@ -257,7 +257,7 @@ def other_test(ctx, **asked):
     ({"direction": "higher", "control": "Untreated", "compare": "wells"}, "compare does not apply"),
     ({"test": "welch"}, "says nothing of the treatments. The page is set to wells."),
     ({"test": "welch", "compare": "groups", "direction": "higher"}, "direction is of the Rare responders test"),
-    ({"test": "welch", "compare": "groups", "donor": "none"}, "donor is of the Rare responders test"),
+    ({"test": "welch", "compare": "groups", "stratify_by": "none"}, "stratify_by is of the Rare responders test"),
     ({"test": "welch", "compare": "groups", "control": "A01"}, "Unknown control group 'A01'"),
     ({"test": "welch", "compare": "wells", "control": "Drug"}, "Unknown control well 'Drug'"),
     ({"test": "dunnett", "compare": "groups"}, "compares each sample against a control"),

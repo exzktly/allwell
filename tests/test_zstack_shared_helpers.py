@@ -1335,14 +1335,6 @@ WORD_EXEMPT: dict[str, str] = {
         "An internal error message ('No planes to choose a best focus from'): 'a best focus' is the noun for the sharpest "
         "plane in a programmer's message, not the handling's label."
     ),
-    "pipeline/zstack_measure.py::run_m6": (
-        "A measurement experiment's own case title ('on the max projection (T, Y, X)') in the Z-stack measurement harness, "
-        "naming the input given to a model, which is not a run's handling label."
-    ),
-    "pipeline/zstack_measure.py::run_m10": (
-        "A measurement experiment's own case title ('the mean projection of each crop (2-D)') in the Z-stack measurement "
-        "harness, naming the input given to a model, which is not a run's handling label."
-    ),
     "review/core/z_bar_view.py::<module>": (
         "The Z bar's Show choices ('As measured', 'One plane', 'Max projection', 'Mean projection') are the bar's own "
         "controls, which the bar's sync owns and rewrites; they are not a run's handling words."

@@ -22,7 +22,7 @@ from agent.protocol import NanowellTest, Refused, jsonable, need
 from . import _agent_data as nd
 from . import _rare_controller as rc
 from . import controller as nwc
-from . import rare_donor_compute as donors
+from . import rare_strata_compute as strata
 from . import rare_export_compute as rx
 from . import statistics_compute as sc
 from ._agent_keep import keep_figure
@@ -37,7 +37,8 @@ from .subset_compute import SITE_KEY
 _WIDTH_IN = 10.0
 #: The tallest a picture may be: a reader scales a taller one down until its type is lost.
 _PART_IN = 10.0
-NO_DONOR = "none"
+#: What ``stratify_by`` is given for "do not stratify".
+NO_STRATA = "none"
 #: How many nanowells past the cutoff an answer names, over all its treatments, and the fewest it does for each.
 MAX_LISTED, MIN_LISTED = 60, 10
 #: What a verdict is about. It is of one direction, and nothing else in the answer says that the other was left out.
@@ -51,7 +52,7 @@ def rare_responders(ctx, params: NanowellTest, tables: nd.Tables) -> dict:
     """The test *params* asks for as ``png``, ``more_png``, ``drawn`` and ``figure_id``, or :class:`Refused`. *tables* is what
     was read to know that it is this test."""
     asked = _asked(ctx, params, tables)
-    plate, channel, timepoint, donor_said = asked.plate, asked.channel, asked.timepoint, asked.donor_said
+    plate, channel, timepoint, strata_said = asked.plate, asked.channel, asked.timepoint, asked.strata_said
     # What a result is computed from is known before it is computed, so a setting without effect costs no second test.
     key = _key(ctx, asked)
     plate.force.find_idle(lambda settings: _key(ctx, _asked(ctx, replace(params, settings=settings), tables)), key)
@@ -69,7 +70,7 @@ def rare_responders(ctx, params: NanowellTest, tables: nd.Tables) -> dict:
         "timepoint": None if timepoint is None else nd.timepoint_said(plate.data, timepoint),
         "direction": result.prepared.params.direction, "direction_is": DIRECTION_IS[result.prepared.params.direction],
         "control": result.prepared.params.control, "control_guessed": bool(guessed),
-        "replicate_unit": "well", "donor": donor_said, "values_are": result.page_notes[0],
+        "replicate_unit": "well", "stratify_by": strata_said, "values_are": result.page_notes[0],
         "treatments": [_treatment(plate, result, unit, timepoint) for unit in result.units],
         "nanowells_tested": _tested(plate, result),
         "warnings": list(result.warnings), "report": rx.report_lines(result), "pictures": shows,
@@ -91,26 +92,25 @@ def _need_control(plate) -> None:
     need(control, names, "control group")
 
 
-def _donor(ctx, params: NanowellTest, plate) -> tuple[str, dict]:
-    """The page's Donor choice, the request's where it names one, and what it comes to."""
+def _strata(ctx, params: NanowellTest, plate) -> tuple[str, dict]:
+    """The page's *Stratify by* choice, the request's where it names one, and what it comes to."""
     variables = ctx.state.selection.variables
-    by_name = {v.name: v.id for v in donors.donor_variables(variables)}
-    if params.donor is None:
-        choice = plate.asked.rare_donor
-    elif params.donor == NO_DONOR:
-        choice = donors.OFF
+    by_name = {v.name: v.id for v in strata.strata_variables(variables)}
+    if params.stratify_by is None:
+        choice = plate.asked.rare_strata
+    elif params.stratify_by == NO_STRATA:
+        choice = strata.OFF
     else:
-        need(params.donor, [*by_name, NO_DONOR], "donor variable")
-        choice = by_name[params.donor]
-    plan = donors.plan(variables, plate.groups, params.control, donors.resolve(variables, choice),
-                       chosen_none=choice == donors.OFF)
+        need(params.stratify_by, [*by_name, NO_STRATA], "sample variable to stratify by")
+        choice = by_name[params.stratify_by]
+    plan = strata.plan(variables, plate.groups, params.control, strata.resolve(variables, choice))
     if plan.problem or plan.refused:
-        raise Refused(" ".join([plan.problem, *plan.refused]).strip() + f' Or set donor to "{NO_DONOR}" to test every group '
-                      "against the one control.")
-    said = donors.single_donor_note(plan, params.control).removeprefix("⚠ ")
+        raise Refused(" ".join([plan.problem, *plan.refused]).strip() + f' Or set stratify_by to "{NO_STRATA}" to test '
+                      "every group against the one control.")
+    said = strata.unstratified_note(plan, params.control).removeprefix("⚠ ")
     if plan.split:
         said = f"Each {plan.variable}'s groups are tested against that {plan.variable}'s own control."
-    return choice, {"variable": plan.variable or None, "is": said or "Not split by donor, as asked."}
+    return choice, {"variable": plan.variable or None, "is": said or "Not stratified: every group is tested against the one control."}
 
 
 @dataclass
@@ -121,8 +121,8 @@ class _Asked:
     plate: object
     channel: str | None
     timepoint: str | None
-    donor: str
-    donor_said: dict
+    stratify_by: str
+    strata_said: dict
 
 
 def _asked(ctx, params: NanowellTest, tables) -> _Asked:
@@ -132,13 +132,13 @@ def _asked(ctx, params: NanowellTest, tables) -> _Asked:
         plate.notes.append(rc.NOT_APPLIED)          # as the page says in Details, which takes the box all the same
     channel, timepoint = nd.check_metric(plate, params)
     params = plate.params
-    return _Asked(params, plate, channel, timepoint, *_donor(ctx, params, plate))
+    return _Asked(params, plate, channel, timepoint, *_strata(ctx, params, plate))
 
 
 def _on_the_page(ctx, asked: _Asked, fig, store: dict, request):
     plate, params = asked.plate, asked.params
     rare = {"store": store, "request": request, "direction": params.direction, "guessed": plate.asked.control_guessed,
-            "variables": ctx.state.selection.variables, "donor": asked.donor}
+            "variables": ctx.state.selection.variables, "stratify_by": asked.stratify_by}
     return nwc.draw_view(fig, "statistics", plate.added, plate.data, axis="wells", stats_test="rare", stats_unit=sc.WELLS,
                          rare=rare, **nd.draw_arguments(plate, asked.channel, asked.timepoint))[1]
 
@@ -224,7 +224,7 @@ def _treatment(plate, result, unit, timepoint) -> dict:
     group_of = {**dict.fromkeys((w.key for w in unit.treated), unit.treatment),
                 **dict.fromkeys((w.key for w in unit.controls), unit.control_name)}
     return {
-        "name": unit.treatment, "against": unit.control_name, "donor": unit.family or None,
+        "name": unit.treatment, "against": unit.control_name, "stratum": unit.family or None,
         "verdict": rx.verdict(unit, params), "says": rx.unit_text(result, unit)["headline"],
         "wells": {"treatment": len(unit.treated), "control": len(unit.controls)},
         "could_be_detected": _reach(result, unit),

@@ -1,5 +1,7 @@
-"""Each donor is its own experiment in the Rare responders test: every treatment is tested against the control group
-of its own donor, and Benjamini–Hochberg runs within each donor (``rare_donor_compute``, ``RareParams.families``).
+"""Each stratum is its own experiment in the Rare responders test: every treatment is tested against the control group
+of its own stratum, and Benjamini–Hochberg runs within each stratum (``rare_strata_compute``,
+``RareParams.families``). The stratifying variable is any sample variable; most of these tests use a T-cell plate's
+*Donor*, and :func:`test_any_variable_stratifies_and_every_sentence_names_it` runs the same plate under another name.
 
 The plate is built so a wrong rule gives a different answer than the right one:
 
@@ -19,7 +21,7 @@ import pandas as pd
 import pytest
 
 from review.domain.sample_variables import Variable, VariableSet, VariableValue
-from review.features.nanowell import rare_donor_compute as dn
+from review.features.nanowell import rare_strata_compute as dn
 from review.features.nanowell import rare_export_compute as rx
 from review.features.nanowell import rare_report_compute as rr
 from review.features.nanowell.rare_data_compute import RareParams
@@ -36,8 +38,8 @@ LAYOUT = {
 AGE = {"d1": "y30", "d2": "y50"}
 
 
-def _variables(layout=LAYOUT, *, age=True, unassigned=()) -> VariableSet:
-    donor = Variable("v_donor", "Donor", values=(VariableValue("d1", "1"), VariableValue("d2", "2")))
+def _variables(layout=LAYOUT, *, age=True, unassigned=(), name="Donor") -> VariableSet:
+    donor = Variable("v_donor", name, values=(VariableValue("d1", "1"), VariableValue("d2", "2")))
     molecule = Variable("v_mol", "Molecule", values=(VariableValue("ctrl", "control"), VariableValue("a", "A"),
                                                        VariableValue("b", "B")))
     variables = [donor, molecule]
@@ -114,7 +116,7 @@ def test_a_control_from_more_than_one_donor_stops_the_test_and_says_how_to_go_on
     plan = dn.plan(vset, _groups(), "D1 ctrl", "v_donor")
     assert plan.families == () and plan.problem == (
         "The control D1 ctrl cannot be placed with one Donor: its wells come from more than one Donor (1, 2): define "
-        "a group per Donor. Choose a control from one Donor, or set Donor to none on the band.")
+        "a group per Donor. Choose a control from one Donor, or set Stratify by to none on the band.")
 
 
 def test_with_nothing_but_the_donor_to_tell_the_control_apart_only_its_own_donor_is_tested():
@@ -126,29 +128,39 @@ def test_with_nothing_but_the_donor_to_tell_the_control_apart_only_its_own_donor
         "Donor 2 (D2 ctrl, D2 A): not tested — no variable but Donor sets D1 ctrl apart")
 
 
-def test_the_donor_variable_is_the_one_named_donor_unless_the_band_chose_another_or_none():
+def test_nothing_is_stratified_until_a_variable_is_chosen_and_no_name_is_guessed():
     vset = _variables()
-    assert dn.default_donor(vset) == "v_donor"
-    assert dn.resolve(vset, dn.AUTO) == "v_donor"
-    assert dn.resolve(vset, "v_mol") == "v_mol"
     assert dn.resolve(vset, dn.OFF) == ""
-    assert dn.resolve(vset, "v_gone") == "v_donor"                   # a stale id falls back to the default
-    renamed = VariableSet((Variable("v_x", "Donor ID"), Variable("v_y", "Dose")), {})
-    assert dn.default_donor(renamed) == "v_x"
-    assert dn.default_donor(VariableSet((Variable("v_x", "Dose"),), {})) == ""
-    # Not split: every group against one control — said, unless the band chose none.
-    assert dn.plan(vset, _groups(), "D1 ctrl", "") == dn.DonorPlan(unsplit_because=dn.NO_VARIABLE)
-    assert dn.plan(vset, _groups(), "D1 ctrl", "", chosen_none=True) == dn.DonorPlan()
+    assert dn.resolve(vset, "v_mol") == "v_mol"
+    assert dn.resolve(vset, "v_gone") == ""                          # a stale id is none, not a variable by name
+    assert dn.resolve(None, "v_donor") == ""
+    # Not stratified, and nothing to warn of: the user chose no variable, so every group against one control.
+    plan = dn.plan(vset, _groups(), "D1 ctrl", dn.resolve(vset, dn.OFF))
+    assert plan == dn.StrataPlan() and dn.unstratified_note(plan, "D1 ctrl") == ""
+    assert dn.plan(None, _groups(), "D1 ctrl", "") == dn.StrataPlan()
 
 
-def test_with_no_donor_given_every_group_is_one_donor_and_the_figure_is_told_why():
-    plan = dn.plan(None, _groups(), "D1 ctrl", "")
-    assert not plan.split and plan.families == () and plan.refused == ()
-    assert dn.single_donor_note(plan, "D1 ctrl") == (
-        f"⚠ No donor given: no sample variable names a Donor ({dn.WHERE}), so every group is treated as one donor — "
-        f"each tested against D1 ctrl, with q corrected across all of them. If these wells come from more than one "
-        f"donor, give each well its donor in a variable named Donor ({dn.WHERE}).")
-    assert dn.single_donor_note(dn.plan(None, _groups(), "D1 ctrl", "", chosen_none=True), "D1 ctrl") == ""
+def test_a_page_saved_with_the_donor_combo_s_default_still_reads_the_variable_named_donor():
+    # The *Donor* combo's default ("") read the variable named Donor; a page saved with it is analysed as it was.
+    vset = _variables()
+    assert dn.resolve(vset, dn.LEGACY_AUTO) == "v_donor"
+    assert dn.legacy_default(VariableSet((Variable("v_x", "Donor ID"), Variable("v_y", "Dose")), {})) == "v_x"
+    assert dn.legacy_default(VariableSet((Variable("v_x", "Dose"),), {})) == ""
+    assert dn.legacy_default(VariableSet((Variable("v_x", "Donor A"), Variable("v_y", "Donor B")), {})) == ""
+    assert dn.resolve(_variables(name="Patient"), dn.LEGACY_AUTO) == ""
+
+
+def test_any_variable_stratifies_and_every_sentence_names_it():
+    # The same plate with its strata called Mouse: the families, the refusals and the problems all say Mouse.
+    plan = dn.plan(_variables(name="Mouse"), _groups(), "D1 ctrl", "v_donor")
+    assert plan.variable == "Mouse"
+    assert [f.label for f in plan.families] == ["Mouse 1", "Mouse 2"]
+    layout = {k: v for k, v in LAYOUT.items() if k != "D2 ctrl"}
+    assert dn.plan(_variables(layout, name="Mouse"), _groups(layout), "D1 ctrl", "v_donor").refused == (
+        "Mouse 2 (D2 A): not tested — no group has Molecule = control, so it has no control.",)
+    vset = _variables(name="Mouse")
+    vset.assignments["v_donor"]["A04"] = "d2"
+    assert "donor" not in dn.plan(vset, _groups(), "D1 ctrl", "v_donor").problem.casefold()
 
 
 def test_a_donor_variable_no_drawn_well_holds_is_one_donor_too_not_every_group_refused():
@@ -157,6 +169,10 @@ def test_a_donor_variable_no_drawn_well_holds_is_one_donor_too_not_every_group_r
     plan = dn.plan(vset, _groups(), "D1 ctrl", "v_donor")
     assert plan.families == () and plan.refused == () and not plan.problem
     assert plan.unsplit_because == f"no well drawn has a Donor value ({dn.WHERE})"
+    assert dn.unstratified_note(plan, "D1 ctrl") == (
+        f"⚠ Not stratified: no well drawn has a Donor value ({dn.WHERE}), so every group is treated as one stratum — "
+        f"each tested against D1 ctrl, with q corrected across all of them. Give each well its value ({dn.WHERE}), or "
+        f"set Stratify by to none on the band.")
     # One well with a value is a partly filled variable, not an absent one: the rest are refused by name.
     vset.assignments["v_donor"]["A01"] = "d1"
     assert dn.plan(vset, _groups(), "D1 ctrl", "v_donor").problem.startswith("The control D1 ctrl cannot be placed")
@@ -231,14 +247,15 @@ def test_the_report_says_each_donor_is_corrected_on_its_own(results):
         f"p = {rx._num(d1a.primary.p)}, q = {rx._num(d1a.q['exceedance'])}, which treats nanowells as independent and tends "
         "to overstate the evidence (on wells alone, p = 0.0143)")
     assert rx.correction_line(split).startswith(
-        "Each donor is its own experiment: its groups are tested against its own control, and q is each p corrected "
-        "across the groups tested for the same donor (Benjamini–Hochberg, 2 families: Donor 1, Donor 2)")
+        "Each stratum is its own experiment: its groups are tested against its own control, and q is each p "
+        "corrected across the groups tested in the same stratum (Benjamini–Hochberg, 2 strata: Donor 1, Donor 2)")
     assert rx.correction_line(split) in rx.report_lines(split)
     last = len(split.units) - 1
     assert rx.comparison_title(split, last) == f"Comparison {last + 1} of 3: D2 A vs D2 ctrl (Donor 2)"
-    assert rx.groups_line(split).startswith("5 groups tested from 2 donors, each donor against its own control: "
+    assert rx.groups_line(split).startswith("5 groups tested in 2 strata, each against its own control: "
                                             "Donor 1: control D1 ctrl (A01, A02, A03, A04)")
-    assert split.table[["treatment", "donor", "control"]].values.tolist() == [
+    assert rx.groups_line(split).endswith("corrected within each stratum")
+    assert split.table[["treatment", "stratum", "control"]].values.tolist() == [
         ["D1 A", "Donor 1", "D1 ctrl"], ["D1 B", "Donor 1", "D1 ctrl"], ["D2 A", "Donor 2", "D2 ctrl"]]
 
 

@@ -127,15 +127,15 @@ def _unit_lines(result, unit, r) -> list[str]:
 
 
 def correction_line(result) -> str:
-    """What q is: each p corrected across the groups tested (Benjamini–Hochberg) — within each donor when the groups
-    are split by donor (``RareParams.families``), each donor's groups tested against that donor's own control."""
+    """What q is: each p corrected across the groups tested (Benjamini–Hochberg) — within each stratum when the groups
+    are stratified (``RareParams.families``), each stratum's groups tested against that stratum's own control."""
     tail = f"separately for each test; only the {NAME_A.lower()} decides the verdict."
     families = list(dict.fromkeys(u.family for u in result.units if u.family))
     if not families:
         return f"q is each p corrected across the {len(result.units)} group(s) tested (Benjamini–Hochberg), {tail}"
-    return (f"Each donor is its own experiment: its groups are tested against its own control, and q is each p "
-            f"corrected across the groups tested for the same donor (Benjamini–Hochberg, {len(families)} "
-            f"famil{'y' if len(families) == 1 else 'ies'}: {', '.join(families)}), {tail}")
+    return (f"Each stratum is its own experiment: its groups are tested against its own control, and q is each p "
+            f"corrected across the groups tested in the same stratum (Benjamini–Hochberg, {len(families)} "
+            f"strat{'um' if len(families) == 1 else 'a'}: {', '.join(families)}), {tail}")
 
 
 def report_lines(result) -> list[str]:
@@ -394,7 +394,7 @@ def deciding_line(unit, n_units: int, params) -> str:
         return (f"Deciding: {NAME_A.lower()} has no group p — {needs(unit, params)} With fewer, it gives each well's "
                 "own p only.")
     q = unit.q.get("exceedance", math.nan)
-    n = unit.family_n or n_units                    # within its donor when the groups are split by donor
+    n = unit.family_n or n_units                    # within its stratum when the groups are stratified
     family = f" for {unit.family}" if unit.family else ""
     corrected = f" (q = {_num(q)} across the {n} groups tested{family})" if n > 1 else ""
     return f"Deciding: {NAME_A.lower()} p = {_num(a.p)}{corrected}{independence_note(unit)}."
@@ -633,9 +633,9 @@ def groups_line(result) -> str:
         _family, control, treated, parts = blocks[0]
         return f"{len(treated) + 1} groups tested: {' · '.join(parts)} → {comparisons}, each against {control}"
     groups = sum(len(t) + 1 for _f, _c, t, _p in blocks)
-    return (f"{groups} groups tested from {len(families)} donors, each donor against its own control: "
-            + "; ".join(f"{family}: {' · '.join(parts)}" for family, _c, _t, parts in blocks)
-            + f" → {comparisons}, corrected within each donor")
+    return (f"{groups} groups tested in {len(families)} strat{'um' if len(families) == 1 else 'a'}, each against its "
+            f"own control: " + "; ".join(f"{family}: {' · '.join(parts)}" for family, _c, _t, parts in blocks)
+            + f" → {comparisons}, corrected within each stratum")
 
 
 def comparison_title(result, i: int) -> str:

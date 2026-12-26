@@ -42,7 +42,8 @@ def caption(drawn: dict, rescale=None) -> str:
     if "verdicts" in drawn:
         lines = [f"{drawn['kind']}: {measured}, {drawn['direction']} than {drawn['control']}"]
         lines += [f"{v['treatment']}: {v['verdict']}" for v in drawn["verdicts"]]
-        lines.append(f"Donor: {drawn['donor']['is']}" if drawn["donor"]["variable"] else "")
+        lines.append(f"Stratified by {drawn['stratify_by']['variable']}: {drawn['stratify_by']['is']}"
+                     if drawn["stratify_by"]["variable"] else "")
     elif "view" in drawn:
         lines = [f"{drawn['kind']}: {measured}, image of {drawn['image_of']}", drawn["is"]]
         if "range" in drawn:

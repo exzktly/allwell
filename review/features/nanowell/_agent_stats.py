@@ -53,7 +53,7 @@ def _test_of(ctx, params: NanowellTest) -> str:
     """The test the request names, by itself or by a setting only that one has, else the one the page is saved on."""
     if params.test is not None:
         return params.test
-    return RARE if params.direction or params.donor else ctx.state.feature_slice("nanowell").stats_test
+    return RARE if params.direction or params.stratify_by else ctx.state.feature_slice("nanowell").stats_test
 
 
 def _need_its_own(ctx, params: NanowellTest, test: str) -> None:
@@ -63,7 +63,7 @@ def _need_its_own(ctx, params: NanowellTest, test: str) -> None:
         raise Refused(f'{name} needs compare. "groups" compares the groups with one value for each well, and says something of the '
                       'treatments. "wells" compares single wells by their nanowells, which are not independent samples, and '
                       f"says nothing of the treatments. The page is set to {next(w for w, u in UNITS.items() if u == unit)}.", list(UNITS))
-    for what in ("direction", "donor"):
+    for what in ("direction", "stratify_by"):
         if getattr(params, what) is not None:
             raise Refused(f"{what} is of the Rare responders test. {name} does not use it.")
 

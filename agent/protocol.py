@@ -417,9 +417,10 @@ class NanowellTest:
     """A test of the Nanowells page's Statistics view.
 
     What is not given is what the view shows when a person opens the dataset, and the answer states it. ``test`` ``"rare"``
-    is Rare responders, the test chosen by a ``direction`` or a ``donor``: ``control`` is a group (left out, the page's, else
+    is Rare responders, the test chosen by a ``direction`` or a ``stratify_by``: ``control`` is a group (left out, the page's, else
     the one group whose name says it is a control), ``direction`` whether a responding nanowell is higher or lower than it,
-    and ``donor`` the sample variable that splits its groups by donor, or ``"none"``. The other tests need
+    and ``stratify_by`` the sample variable whose values are each their own experiment (a donor, a patient, a batch:
+    each value's groups against its own control, corrected on their own), or ``"none"``. The other tests need
     ``compare``: the groups, by one value a well, or single wells, by their nanowells. Their ``control`` is one of what is
     compared, or ``""`` for every pair."""
 
@@ -432,7 +433,7 @@ class NanowellTest:
     channel: str | None = None
     timepoint_h: float | None = None
     first_timepoint_h: float | None = None
-    donor: str | None = None
+    stratify_by: str | None = None
     rules: NanowellRules = field(default_factory=NanowellRules)
     dpi: int = 110
     settings: dict = field(default_factory=dict)

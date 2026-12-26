@@ -2846,7 +2846,7 @@ review/
 │   │                 rare_exceedance_compute.py, rare_hc_compute.py,
 │   │                 rare_ad_compute.py, rare_report_compute.py,
 │   │                 rare_validate_compute.py, rare_export_compute.py,
-│   │                 rare_design_compute.py, rare_donor_compute.py, rare_reach_compute.py,
+│   │                 rare_design_compute.py, rare_strata_compute.py, rare_reach_compute.py,
 │   │                 _agent_data.py, _agent_draw.py, _agent_rare.py, _agent_crop.py, _agent_keep.py, _agent_page.py,
 │   │                 _agent_look.py, _agent_view.py, _agent_stats.py, _agent_settings.py, _agent_save.py,
 │   │                 _agent_problems.py, _agent_anchor_view.py, _agent_anchor_set.py, _agent_check.py ← an AI agent's nanowell figures,
@@ -18068,7 +18068,7 @@ nanowells treated as independent. The modules, in the order the analysis runs th
 * `rare_report_compute` — one unit per treatment (or per plate and treatment with `by_plate`), the guardrail that
   refuses group inference with fewer than two wells on either side, the sensitivity percentiles (95, 99, 99.9; all
   shown), Benjamini–Hochberg for each test across the units of one family (`_bh_by_family`: one family of every
-  unit, or with `RareParams.families` one per donor — each `(label, control, treatments)`, every treatment tested
+  unit, or with `RareParams.families` one per stratum — each `(label, control, treatments)`, every treatment tested
   against its own family's control, the unit carrying `family`, `control_name` and `family_n`, and a family whose
   control or treatments lost every nanowell said in the warnings while the others are still tested), `interpret` (the exceedance test alone decides the verdict;
   HC and AD are supporting evidence), the flagged nanowells — past the control cutoff only — with their crop paths,
@@ -18084,17 +18084,22 @@ nanowells treated as independent. The modules, in the order the analysis runs th
   hands `_bh_by_family` and `interpret` the best result the design allows (a vanishing regression p, relabeling at its
   floor), once with every treatment responding and once with only one. The rule for how many wells allow a group test and
   the regression is `rare_report_compute.design_allows`, which `_run_unit` reads too.
-* `rare_donor_compute` — which donor each group belongs to and which control each donor's groups are tested
-  against (`plan`): the donor is a sample variable (`resolve`: the band's choice, else `default_donor`, the variable
-  named *Donor*), each group takes the one value its wells share (`sample_variables.roll_up`), the chosen control
-  serves its own donor, and every other donor's control is the group matching it on the variables that set it apart
-  within its own donor (`setting_apart` — so a donor-level variable such as an age never decides it). A group with
-  wells from two donors or an unassigned well, and a donor with no matching control or several, is a sentence in
-  `DonorPlan.refused` and is not tested; a control that cannot be placed is `DonorPlan.problem`, which stops the test.
-  With no donor given — no variable resolves (`NO_VARIABLE`), or the donor variable holds no value on any drawn well
-  — the plan is unsplit with `DonorPlan.unsplit_because` set, and `single_donor_note` is the warning `compose` draws
-  first in the figure's lead and repeats in Details; the band's *none* (`plan(chosen_none=True)`) is unsplit with no
-  warning, since the user chose it.
+* `rare_strata_compute` — which stratum each group belongs to and which control each stratum's groups are tested
+  against (`plan`). A stratum is one value of any sample variable the user chooses under *Stratify by* (a T-cell
+  plate's donor, a patient, an animal, a batch); the module knows nothing of what the variable means, and every
+  sentence names it by its own name (*Donor 1*, *its wells come from more than one Mouse*). `resolve` gives the
+  variable for the band's choice: an id the plate has, else none — nothing is guessed by name, and `OFF` is the
+  default. The one exception is `LEGACY_AUTO` (`""`), which only a page saved while the control was the *Donor* combo
+  carries (`NanowellState` reads its `rare_donor` key): it still resolves to the variable named *Donor*
+  (`legacy_default`), so a saved analysis is the same analysis when reopened. Each group takes the one value its
+  wells share (`sample_variables.roll_up`), the chosen control serves its own stratum, and every other stratum's
+  control is the group matching it on the variables that set it apart within its own stratum (`setting_apart` — so a
+  stratum-level variable such as a donor's age never decides it). A group with wells from two strata or an
+  unassigned well, and a stratum with no matching control or several, is a sentence in `StrataPlan.refused` and is
+  not tested; a control that cannot be placed is `StrataPlan.problem`, which stops the test. With no variable chosen
+  the plan is unstratified and says nothing; with a variable chosen that holds no value on any drawn well, the plan
+  is unstratified with `StrataPlan.unsplit_because` set, and `unstratified_note` is the warning `compose` draws first
+  in the figure's lead and repeats in Details.
 * `rare_validate_compute` — the self-check: control-versus-control splits for the false-positive share, and
   synthetic responders (2–4× the stratum's control 99th percentile, k = 1, 3, 5, 10, 20 per well) for power.
 * `rare_export_compute` — `report_lines` and `write`, which puts every table, the parameter log and the text report
@@ -18110,12 +18115,12 @@ nanowells treated as independent. The modules, in the order the analysis runs th
 refuses, since it compares no samples). `controller._compose_statistics` hands that kind to
 `_rare_controller.compose`, which takes each group the page draws as a condition and the *vs* control as the control
 (`statistics_view.control_choices` lists groups for this test on either unit, and the unit combo is hidden, since
-it never applies — a greyed control reads as one to unlock), splits them by donor when the plate has a donor
-variable (`rare_donor_compute.plan` over `ctx.state.selection.variables` and the band's **Donor** combo,
-`NanowellState.rare_donor`, saved — a variable id, `AUTO` for the variable named Donor, or `OFF`; the combo is hidden
-while the plate has no variable): only the groups a family tests are read, `RareParams.families` carries the
+it never applies — a greyed control reads as one to unlock), stratifies them when a variable is chosen
+(`rare_strata_compute.plan` over `ctx.state.selection.variables` and the band's **Stratify by** combo,
+`NanowellState.rare_strata`, saved — a variable id or `OFF`, the default; the combo is hidden while the plate has no
+variable): only the groups a family tests are read, `RareParams.families` carries the
 families into the key and the analysis, each refused group is drawn as a `⚠ Not tested:` line under the groups
-line and listed in Details, and `rc.plan_problem` draws instead of a result when no donor can be tested,
+line and listed in Details, and `rc.plan_problem` draws instead of a result when no stratum can be tested,
 resolves the timepoint through the call the view's sample tests resolve theirs with
 (`rc.drawn_timepoint` → `distribution_compute.drawn_timepoint`: the page's Timepoint when the drawn wells have it,
 else the latest they have — the page's one Timepoint is shared with the Array view, so it can name a timepoint only
@@ -18157,7 +18162,7 @@ two or none and nothing is guessed), recorded in `NanowellState.control_guessed`
 chooses a control (`set_control`) — and the figure says so under its groups line, at the top (`render_rare_page(lead=)`, never below the fold). **The verdict is decided by the
 exceedance test alone** (`rare_report_compute.interpret`: `DETECTED` when its q is below the FDR — and, in a design
 of `rare_exceedance_compute.SMALL_SAMPLE_WELLS` (16) wells or fewer, when its whole-well relabeling q is too
-(`small_design_gate`: the relabeling p is corrected by Benjamini–Hochberg within the donor family as `Unit.q["relabel"]`
+(`small_design_gate`: the relabeling p is corrected by Benjamini–Hochberg within the stratum's family as `Unit.q["relabel"]`
 over `Unit.relabel_m` units; a regression the relabeling does not confirm is `UNDECIDED` when the relabeling p is
 already at its floor, `at_relabel_floor`, and `NOT_DETECTED` otherwise, recorded on `Unit.gate` and written into
 the headline by `rare_export_compute.gate_reason` and into the table as `exceedance_perm_q` / `small_design_gate`); `UNDECIDED` when
@@ -18188,15 +18193,16 @@ says which. The comparisons come in the order the page has the groups in (`RareP
 condition it does not name follows by name). The figure points to nothing on the page, because it is also read as a saved
 picture. From the top: the groups tested, each with its wells, and the comparisons they make
 (`rare_export_compute.groups_line`, gid `nw-rare-groups`); each comparison's name
-(`comparison_title`, *Comparison i of n: group vs control*, with *(Donor 2)* after it when split by donor; the
-groups line then lists each donor's control and groups, and `correction_line` says q is corrected within each donor)
+(`comparison_title`, *Comparison i of n: group vs control*, with the stratum's label (*(Donor 2)*) after it when
+stratified; the groups line then lists each stratum's control and groups, and `correction_line` says q is corrected
+within each stratum)
 over its headline (gid `nw-rare-unit`); then the four
 rows of `rare_export_compute.TEST_ROWS` — the exceedance test (which decides), Higher Criticism and the shape test
 (supporting), and the pooled shape test (description only, its heading saying it treats nanowells as independent) —
 each headed by `test_heading` and the comparisons' p from `test_p` (gids `nw-rare-test:<key>`,
 `nw-rare-test-p:<key>`). In a row, a plot of one dot per well (each well's share past the cutoff labelled with its
 count, each well's peak HC score, each well's A²_R) holds **every comparison on one axes** (`draw_well_dots`, axes
-gid `nw-rare-shared:<key>`) — of one donor, when split by donor, since `well_dot_chunks` never puts two families on
+gid `nw-rare-shared:<key>`) — of one stratum, when stratified, since `well_dot_chunks` never puts two families on
 one panel: the control wells once as the band chance gives, then each group's wells, a rule between
 groups and each group's name and short p over them, wrapped to its own width; a well with no value is written in
 ("no HC score"), never left out. A plot of curves (the cumulative shares with the cutoff, the HC curves, the gap

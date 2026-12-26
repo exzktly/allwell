@@ -13,10 +13,11 @@
 * **Per unit**: Test A (``rare_exceedance_compute``) at the primary percentile and at each sensitivity percentile,
   all of them shown, none chosen after the fact; Test B (``rare_hc_compute``) and Test C (``rare_ad_compute``),
   each with a per-well empirical p against the control wells' leave-one-out values and a whole-well permutation p.
-* **Donors** (``RareParams.families``, from ``rare_donor_compute``): when the groups come from several donors, each
-  treatment is tested against its own donor's control, and each family's units are corrected among themselves.
-* **Multiple testing**: Benjamini–Hochberg across every unit of one donor (across every unit when the groups are not
-  split by donor), separately for each test's group p-values.
+* **Strata** (``RareParams.families``, from ``rare_strata_compute``): when the groups are stratified by a sample
+  variable (a donor, a patient, a batch), each treatment is tested against its own stratum's control, and each
+  family's units are corrected among themselves.
+* **Multiple testing**: Benjamini–Hochberg across every unit of one stratum (across every unit when the groups are not
+  stratified), separately for each test's group p-values.
 * **Interpretation** (:func:`interpret`): the exceedance test alone decides — "detected" when it is significant
   after correction and, in a small design (``rare_exceedance_compute.SMALL_SAMPLE_WELLS`` wells or fewer, where the
   regression's p is a large-sample approximation that comes out too small), its relabeling p corrected the same way
@@ -83,7 +84,7 @@ class Unit:
     q: dict = field(default_factory=dict)                # "exceedance" / "hc" / "ad" -> BH q
     interpretation: str = ""
     thresholds: dict = field(default_factory=dict)       # stratum -> primary threshold (from all control wells)
-    #: The donor this unit belongs to (``Donor 1``) when the groups are split by donor, ``""`` when they are not;
+    #: The stratum this unit belongs to (``Donor 1``) when the groups are stratified, ``""`` when they are not;
     #: its control group's name; and how many units its Benjamini–Hochberg family holds (:func:`_bh_by_family`).
     family: str = ""
     control_name: str = ""
@@ -151,7 +152,7 @@ def _units(wells: dict[str, Well], params: RareParams, exclusions: pd.DataFrame 
             continue
         out += [(*spec, label, control) for spec in specs]
     if not out:
-        raise ValueError("no donor has a group left to test: " + "; ".join(lost or []))
+        raise ValueError("no stratum has a group left to test: " + "; ".join(lost or []))
     return out
 
 
@@ -284,8 +285,8 @@ def _bh(units: list[Unit], key: str, ps: list[float]) -> None:
 
 
 def _bh_by_family(units: list[Unit]) -> None:
-    """Benjamini–Hochberg for each test within each donor's units (:attr:`Unit.family`; one family of every unit when
-    the groups are not split by donor), and each unit told how many units its family holds."""
+    """Benjamini–Hochberg for each test within each stratum's units (:attr:`Unit.family`; one family of every unit
+    when the groups are not stratified), and each unit told how many units its family holds."""
     families: dict = {}
     for unit in units:
         families.setdefault(unit.family, []).append(unit)
@@ -382,7 +383,7 @@ def _row(unit: Unit) -> dict:
     mean_hc = _finite_mean([unit.hc[w.key].value for w in unit.treated])
     mean_a2 = _finite_mean([unit.a2[w.key][0] for w in unit.treated])
     return {
-        "treatment": unit.treatment, "plate": unit.plate, "donor": unit.family, "control": unit.control_name,
+        "treatment": unit.treatment, "plate": unit.plate, "stratum": unit.family, "control": unit.control_name,
         "n_treatment_wells": len(unit.treated),
         "n_control_wells": len(unit.controls), "group_inference": unit.group_allowed, "refusal": unit.refusal,
         "exceedance_method": a.method, "percentile": a.percentile, "exceedance_or": a.odds_ratio,
@@ -499,7 +500,7 @@ def analyse(data, params: RareParams | None = None, *, validate: bool = False,
         u.interpretation = interpret(u, params.fdr)
     warnings = [f"{u.label}: {u.refusal}" for u in units if u.refusal]
     # A treatment group the exclusions emptied is not tested; said, so it is never silently missing from the figure.
-    warnings += lost                                     # a donor that could not be tested at all
+    warnings += lost                                     # a stratum that could not be tested at all
     # Every family's control, and the groups of a family *lost* already names, are not said again.
     said = {params.control} | {name for f in params.families for name in (f[1], *f[2])
                                if not any(u.family == f[0] for u in units)} | {f[1] for f in params.families}

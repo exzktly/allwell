@@ -65,7 +65,7 @@ _COMMON = {"metric": "metric", "channel": "channel", "timepoint": "timepoint_h",
 FIELDS: dict[str, dict[str, str]] = {
     "distribution": {**_COMMON, "axis": "axis", "dist_show": "style"},
     "statistics": {**_COMMON, "control": "control", "stats_unit": "compare", "stats_test": "test",
-                   "rare_direction": "direction", "rare_donor": "donor"},
+                   "rare_direction": "direction", "rare_strata": "stratify_by"},
     "array": {**_COMMON, "well": "well", "array_image_channel": "image_channel", "image_channel": "image_channel", **_WINDOW},
     "extremes": {**_COMMON, "well": "well", "image_channel": "image_channel", **_WINDOW},
     "gallery": {**_COMMON, "image_channel": "image_channel", "popout_source": "view", "popout_tps": "timepoints_h", **_WINDOW},

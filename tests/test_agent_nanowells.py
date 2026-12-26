@@ -445,7 +445,7 @@ def test_a_figure_that_is_not_the_one_asked_for_is_refused(ctx, monkeypatch, wro
 def test_what_a_person_saved_on_the_page_is_what_a_request_gives(ctx):
     st = page_state(ctx)
     st.baseline, st.moving, st.moving_centred, st.cohort = "tp:t_a", 3, True, True
-    st.control, st.excluded_wells, st.rare_direction, st.rare_donor = "Weak", ["B01"], "lower", "none"
+    st.control, st.excluded_wells, st.rare_direction, st.rare_strata = "Weak", ["B01"], "lower", "none"
     st.dist_style, st.thresholds, st.metric, st.axis, st.stats_test = "violin", {"n": 12.0}, "n", "time", "rare"
     before = copy.deepcopy(st.to_config())
     got = answer(ctx, "draw_nanowells", groups=GROUPS)["drawn"]
@@ -783,34 +783,45 @@ def test_a_test_of_something_else_is_refused(ctx, monkeypatch, wrong):
     assert "The app tested other" in refused(rare, ctx)
 
 
-# ── donors ───────────────────────────────────────────────────────────────────
+# ── strata (a T-cell plate's donors) ─────────────────────────────────────────
 #: Named after the wells of this plate: two donors, each with its own untreated group.
 BY_DONOR = {"D1 ctrl": (["A01", "A02"], "d1", "ctrl"), "D1 A": (["B01", "B02"], "d1", "a"),
             "D2 ctrl": (["A03", "A04"], "d2", "ctrl"), "D2 A": (["B03", "C01"], "d2", "a")}
 
 
-def test_each_donors_groups_are_tested_against_its_own_control(ctx):
+def test_each_stratum_s_groups_are_tested_against_its_own_control(ctx):
     ctx.state.selection.variables = _variables(BY_DONOR)
     groups = [{"name": n, "wells": wells} for n, (wells, _d, _m) in BY_DONOR.items()]
-    got = rare(ctx, groups=groups, control="D1 ctrl")
-    assert {t["name"]: (t["against"], t["donor"]) for t in got["treatments"]} == {
-        "D1 A": ("D1 ctrl", "Donor 1"), "D2 A": ("D2 ctrl", "Donor 2")}
-    assert got["donor"]["variable"] == "Donor" and got == rare(ctx, groups=groups, control="D1 ctrl", donor="Donor")
-    one = rare(ctx, groups=groups, control="D1 ctrl", donor="none")
+    # Nothing is stratified until asked: a variable named Donor is not guessed.
+    one = rare(ctx, groups=groups, control="D1 ctrl")
     assert {t["against"] for t in one["treatments"]} == {"D1 ctrl"} and len(one["treatments"]) == 3
-    assert one["donor"] == {"variable": None, "is": "Not split by donor, as asked."}
-    assert "Unknown donor variable 'Patient'" in refused(rare, ctx, groups=groups, control="D1 ctrl", donor="Patient")
+    assert one["stratify_by"] == {"variable": None, "is": "Not stratified: every group is tested against the one control."}
+    assert one == rare(ctx, groups=groups, control="D1 ctrl", stratify_by="none")
+    got = rare(ctx, groups=groups, control="D1 ctrl", stratify_by="Donor")
+    assert {t["name"]: (t["against"], t["stratum"]) for t in got["treatments"]} == {
+        "D1 A": ("D1 ctrl", "Donor 1"), "D2 A": ("D2 ctrl", "Donor 2")}
+    assert got["stratify_by"] == {"variable": "Donor", "is": "Each Donor's groups are tested against that Donor's own control."}
+    assert "Unknown sample variable to stratify by 'Patient'" in refused(rare, ctx, groups=groups, control="D1 ctrl",
+                                                                       stratify_by="Patient")
 
 
-def test_a_group_the_donor_split_would_drop_is_refused_with_the_apps_reason(ctx):
+def test_a_variable_under_any_name_stratifies_as_donor_does(ctx):
+    ctx.state.selection.variables = _variables(BY_DONOR, name="Patient")
+    groups = [{"name": n, "wells": wells} for n, (wells, _d, _m) in BY_DONOR.items()]
+    got = rare(ctx, groups=groups, control="D1 ctrl", stratify_by="Patient")
+    assert {t["name"]: (t["against"], t["stratum"]) for t in got["treatments"]} == {
+        "D1 A": ("D1 ctrl", "Patient 1"), "D2 A": ("D2 ctrl", "Patient 2")}
+
+
+def test_a_group_the_strata_would_drop_is_refused_with_the_apps_reason(ctx):
     ctx.state.selection.variables = _variables(BY_DONOR, unassigned=("B01",))
     groups = [{"name": n, "wells": wells} for n, (wells, _d, _m) in BY_DONOR.items()]
-    said = refused(rare, ctx, groups=groups, control="D1 ctrl")
-    assert "D1 A: not tested" in said and 'donor to "none"' in said
+    said = refused(rare, ctx, groups=groups, control="D1 ctrl", stratify_by="Donor")
+    assert "D1 A: not tested" in said and 'stratify_by to "none"' in said
 
 
-def test_with_no_donor_known_the_answer_says_so(ctx):
-    assert rare(ctx)["donor"]["is"].startswith("No donor given")
+def test_with_no_variable_chosen_the_answer_says_it_is_not_stratified(ctx):
+    assert rare(ctx)["stratify_by"]["is"].startswith("Not stratified")
 
 
 # ── how many wells it takes ──────────────────────────────────────────────────

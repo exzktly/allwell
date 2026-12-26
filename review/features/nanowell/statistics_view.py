@@ -41,10 +41,10 @@ _DIRECTION_TIP = ("Which tail of the Metric a rare responder is in. Higher: a fe
                   "control wells reach (growth, a rise in signal). Lower: far below (death, a loss of signal).")
 
 
-_DONOR_TIP = ("The sample variable that says which donor each group's wells come from (Home → Sample Map →\n"
-              "Variables). Each donor is its own experiment: its groups are tested against its own control — the group\n"
-              "that matches the one chosen under Control, as Molecule = control, say — and q is corrected within each\n"
-              "donor. A group whose wells come from more than one donor, or have no donor value, is named and not\n"
-              "tested. None: every group against the one control, corrected together.")
-#: What the *Donor* combo calls "do not split by donor".
-DONOR_NONE = "— none"
+_STRATA_TIP = ("A sample variable whose values must not be compared with one another — a donor, a patient, an animal,\n"
+               "a batch (Home → Sample Map → Variables). Each value is its own experiment: its groups are tested\n"
+               "against its own control — the group that matches the one chosen under Control, as Molecule = control,\n"
+               "say — and q is corrected within each value. A group whose wells hold more than one value, or none, is\n"
+               "named and not tested. None: every group against the one control, corrected together.")
+#: What the *Stratify by* combo calls "do not stratify".
+STRATA_NONE = "— none"

@@ -8236,22 +8236,24 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   every group again; *vs* keeps the control you chose meanwhile. Every other group drawn is tested against the
   control.
 
-  **Several donors.** Cells from different donors differ in how often a nanowell grows and in whether a molecule
-  wakes any T cell at all, so each donor is its own experiment. Define a sample variable that says which donor each
-  well comes from (Home → Sample Map → Variables; name it *Donor* and it is used without being chosen) and the
-  **Donor** combo beside the Test reads it. Each treatment group is then tested against the control group **of its
-  own donor**, and q corrects each p across the groups tested **for the same donor**, never across donors. The
-  control you choose under *Control* is your donor's; each other donor's control is the group that matches it on
-  the variables that set it apart within its donor — choose *D1 DMSO* (Donor 1, Molecule DMSO) and donor 2's
-  control is the group with Donor 2 and Molecule DMSO. A variable every group of a donor shares, such as the donor's
-  age, plays no part. Every group must come from one donor, so define replicate sets per donor (*D1 Drug X*,
-  *D2 Drug X*) rather than grouping by a variable that pools donors. The figure names, at its top, every group it
-  did not test and why: wells from more than one donor, a well with no donor value, or a donor with no group (or
-  two groups) matching the control. Choose **— none** under Donor to test every group against the one control and
-  correct them together; the combo is hidden while the plate has no variable. **With no donor given** — no variable
-  named Donor and none chosen, or a Donor variable that no drawn well has a value for — every group is treated as
-  one donor, tested against the one control and corrected together, and a warning at the top of the figure says so
-  (*⚠ No donor given: …*). Choosing *— none* yourself draws no warning.
+  **Stratify by — several donors, patients, animals or batches.** Wells that come from different donors (or
+  patients, animals, cell lines, batches, days of seeding) can differ in how often a nanowell grows and in whether a
+  treatment acts at all, so each should be its own experiment. Define a sample variable that says which one each
+  well comes from (Home → Sample Map → Variables; any name), and choose it in the **Stratify by** combo beside the
+  Test. Each value of the variable is then a stratum: each treatment group is tested against the control group **of
+  its own stratum**, and q corrects each p across the groups tested **in the same stratum**, never across strata.
+  The control you choose under *Control* is its own stratum's; each other stratum's control is the group that
+  matches it on the variables that set it apart within its stratum — on a T-cell plate stratified by *Donor*,
+  choose *D1 DMSO* (Donor 1, Molecule DMSO) and donor 2's control is the group with Donor 2 and Molecule DMSO. A
+  variable every group of a stratum shares, such as a donor's age, plays no part. Every group must come from one
+  stratum, so define replicate sets per stratum (*D1 Drug X*, *D2 Drug X*) rather than grouping by a variable that
+  pools them. The figure names, at its top, every group it did not test and why: wells from more than one value of
+  the variable, a well with no value, or a stratum with no group (or two groups) matching the control, each said
+  with the variable's own name. Nothing is stratified until you choose a variable — **— none** is the default, and
+  tests every group against the one control, corrected together; the combo is hidden while the plate has no
+  variable. If you choose a variable that no drawn well has a value for, every group is treated as one stratum and
+  a warning at the top of the figure says so (*⚠ Not stratified: …*). A page saved by an earlier version, when this
+  control was called *Donor* and read a variable named Donor by itself, still reads that variable when opened.
 
   The value is the page's **Metric** at the **Timepoint** — a fold-change metric compares each nanowell
   with its own **Baseline** — with no grouping by starting cells, and **Responders higher / lower** (beside the Test)
@@ -8268,8 +8270,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
 
   **Reading the figure.** The figure's first line says how its plots are grouped: how many groups were tested,
   each with its wells, and the comparisons that makes — each group against the control (for example *4 groups
-  tested: control DMSO (A01, A02, A03) · Drug X (B01, B02, B03) · … → 3 comparisons, each against DMSO*). Split by
-  donor, it lists each donor's control and groups in turn, and each comparison's name ends with its donor
+  tested: control DMSO (A01, A02, A03) · Drug X (B01, B02, B03) · … → 3 comparisons, each against DMSO*). Stratified,
+  it lists each stratum's control and groups in turn, and each comparison's name ends with its stratum
   (*Comparison 3 of 3: D2 Drug X vs D2 DMSO (Donor 2)*). Then each
   comparison's answer, under its name (*Comparison 1 of 3: Drug X vs DMSO*), in counts — and when it is *cannot be
   decided*, why, on the same line (for example *— the deciding test needs at least 3 control wells (this design has
@@ -14418,7 +14420,7 @@ where the treatment does nothing, with four to eight wells a group, 7 to 8 % of 
 is promised, and the excess is larger further out: 1.5 to 4 times too many below 0.01 and 0.001. The reason is that
 ρ is estimated from a handful of wells and usually comes out too small. So with **16 wells or fewer** in a
 comparison, *rare responders detected* needs both: the regression's q below 0.05 **and** the relabeling p, corrected
-by Benjamini–Hochberg the same way (within the donor), below 0.05. Relabeling is exact whatever the model gets
+by Benjamini–Hochberg the same way (within the stratum), below 0.05. Relabeling is exact whatever the model gets
 wrong, so this holds false calls to 5 % exactly where the regression overstates. The report says so beside the
 verdict and gives both. With more than 16 wells the regression's p is close enough and decides alone.
 
@@ -14591,10 +14593,10 @@ treatment from that well's own luck, and the test refuses to pretend otherwise.
 p-values are corrected separately by **Benjamini–Hochberg** (the *q* in the report), which controls the expected
 share of false discoveries among the results called significant. "Significant" in the report means q < 0.05.
 
-**Several donors.** With a Donor variable on the plate, each donor is its own experiment: its groups are tested
-against its own control, and the correction runs over that donor's groups only, so *m* below is the number of
-treatments tested for that donor. A donor with many molecules then cannot dilute the evidence for a donor with few,
-and a donor that grows faster than another is never read as a response.
+**Stratified.** With a variable chosen under *Stratify by* (a donor, a patient, a batch), each stratum is its own
+experiment: its groups are tested against its own control, and the correction runs over that stratum's groups only,
+so *m* below is the number of treatments tested in that stratum. A donor with many molecules then cannot dilute the
+evidence for a donor with few, and a donor whose cells grow faster than another's is never read as a response.
 
 **How many treatments a design can test.** Benjamini–Hochberg turns a raw p into
 
@@ -14602,8 +14604,8 @@ and a donor that grows faster than another is never read as a response.
 q = p × m / rank
 ```
 
-where *m* is the number of treatments tested against the control (for that donor, when the groups are split by
-donor) and *rank* is the p-value's place when all *m*
+where *m* is the number of treatments tested against the control (in that stratum, when the groups are
+stratified) and *rank* is the p-value's place when all *m*
 are sorted from smallest. A result is significant when q < 0.05, which is the same as p < 0.05 × rank / m. So
 every treatment added makes a hit need a smaller raw p, and q is never smaller than p. With 20 treatments and one
 real hit, that hit needs p < 0.05 × 1/20 = 0.0025; with 10 real hits, the weakest of them (rank 10) needs
@@ -14648,7 +14650,7 @@ which a treatment can be called *rare responders detected*:
    detected* — or *too few wells to detect rare responders* when these wells could not have given a *detected* at all
    (the rows marked *none* in the table below, or too few for the regression), or *cannot be decided* when the cutoff
    sits on a tie the treatment piles onto.
-3. **q < 0.05 after Benjamini–Hochberg across the m treatments tested** (for the same donor), which is raw
+3. **q < 0.05 after Benjamini–Hochberg across the m treatments tested** (in the same stratum), which is raw
    p < 0.05 × rank / m. The regression's p has no floor, so with more than 16 wells any number of treatments can be
    tested; each one added raises the effect a hit needs.
 4. **With 16 wells or fewer, the relabeling q < 0.05 too.** The relabeling p cannot go below one over the number of
@@ -14828,7 +14830,7 @@ not run on the Statistics view; the view's report covers the analysis itself.
 | **Control** (*vs*) | Statistics view band | The control group every other group is tested against; captioned Control for this test |
 | **Metric** / **Timepoint** / **Baseline** | Page band | The value tested, where, and what a fold-change metric is relative to |
 | **Responders higher / lower** | Statistics band | The tail the tests look in |
-| **Donor** | Statistics band | The sample variable naming each well's donor: each donor's groups are tested against its own control and corrected among themselves; *— none* tests every group against one control |
+| **Stratify by** | Statistics band | A sample variable whose values must not be compared with one another (a donor, a patient, a batch): each value's groups are tested against its own control and corrected among themselves; *— none*, the default, tests every group against one control |
 | **FC**, count fold change | Report, first panel | Nt / N0: count at the Timepoint over count at the Baseline (one Metric among the page's) |
 | **Control cutoff** (T, threshold) | Headline, first panel (dashed), report | The control's 99th percentile of the value (its top 1%), or its 1st (its bottom 1%) looking lower |
 | **Exceedance test**, k / n | Second panel's counts, report | Nanowells past the cutoff, out of those kept; the test that decides the verdict |
@@ -14840,7 +14842,7 @@ not run on the Statistics view; the view's report covers the analysis itself.
 | **Per-well empirical p** | Report | A treatment well's value placed among the control wells' values (≥ 0.25 with 3 control wells) |
 | **Permutation p**, **labelings** | Report, Tests B and C | Group p from shuffling whole wells between treatment and control |
 | **Lowest possible** p | Figure, report | The floor a design's permutations or control-well count allow |
-| **q** | Report | Benjamini–Hochberg corrected p across groups — across one donor's groups when split by donor |
+| **q** | Report | Benjamini–Hochberg corrected p across groups — across one stratum's groups when stratified |
 | **anti-conservative** | Report, Fisher line | Ignores well-to-well variation; p too small; shown, never used |
 | **uncalibrated; i.i.d. assumption** | Report, Scholz–Stephens line | Textbook test over pooled nanowells; description only |
 | **rare responders detected / not detected** | Headline | The verdict, decided by the exceedance test alone |

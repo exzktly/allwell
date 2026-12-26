@@ -30,12 +30,14 @@ def _rare_from(config: dict, fresh) -> str:
     return _one_of(config.get("rare_direction"), RARE_DIRECTIONS, fresh.rare_direction)
 
 
-def _donor_from(config: dict, fresh) -> str:
-    """The Rare responders test's saved Donor choice: any text (a variable id, ``AUTO`` or ``OFF``), since the plate's
-    variables are read after the page's settings; one this plate does not have reads as ``AUTO``
-    (``rare_donor_compute.resolve``)."""
-    value = config.get("rare_donor")
-    return value if isinstance(value, str) else fresh.rare_donor
+def _strata_from(config: dict, fresh) -> str:
+    """The Rare responders test's saved *Stratify by* choice: any text (a variable id or ``OFF``), since the plate's
+    variables are read after the page's settings; one this plate does not have reads as none
+    (``rare_strata_compute.resolve``). A page saved while the choice was the *Donor* combo has ``rare_donor`` instead,
+    read as it was saved — its ``""`` is ``rare_strata_compute.LEGACY_AUTO``, the variable named Donor — so a saved
+    analysis is the same analysis when it is opened again."""
+    value = config.get("rare_strata", config.get("rare_donor"))
+    return value if isinstance(value, str) else fresh.rare_strata
 
 
 def _one_of(value, allowed, default):
@@ -284,10 +286,10 @@ class NanowellState:
     #: The Rare responders test's direction: "higher" looks for responders in the top tail of the Metric, "lower"
     #: in the bottom tail (cell death, a loss of signal). Saved with the page.
     rare_direction: str = "higher"
-    #: The sample variable that says which donor a group's wells come from (``rare_donor_compute``): its id,
-    #: ``rare_donor_compute.AUTO`` (``""``, the variable named Donor when there is one) or ``OFF`` (``"none"``, one
-    #: control and one correction for every group). Saved with the page.
-    rare_donor: str = ""
+    #: The sample variable that stratifies the Rare responders test (``rare_strata_compute``) — a donor, a patient,
+    #: a batch: its id, or ``OFF`` (``"none"``, the default: one control and one correction for every group).
+    #: ``LEGACY_AUTO`` (``""``) only from a page saved with ``rare_donor``. Saved with the page.
+    rare_strata: str = "none"
     #: The value label of the Rare responders result drawn (the Metric it ran on), for the flagged-crops pop-out.
     rare_value_label: str = ""
     #: The QC view's *Wells* (:data:`QC_WELLS`).
@@ -503,7 +505,7 @@ class NanowellState:
                 "identity_mode": self.identity_mode, "identity_colour": self.identity_colour,
                 "excluded_wells": list(self.excluded_wells),
                 "stats_unit": self.stats_unit, "stats_test": self.stats_test, "rare_direction": self.rare_direction,
-                "rare_donor": self.rare_donor,
+                "rare_strata": self.rare_strata,
                 "qc_wells": self.qc_wells,
                 "selected_sites": [list(s) for s in self.selected_sites], "thresholds": dict(self.thresholds)}
 
@@ -535,7 +537,7 @@ class NanowellState:
         self.stats_unit = unit if unit in STATS_UNITS else fresh.stats_unit
         self.stats_test = test if test in STATS_TESTS else fresh.stats_test
         self.rare_direction = _rare_from(config, fresh)
-        self.rare_donor = _donor_from(config, fresh)
+        self.rare_strata = _strata_from(config, fresh)
         self.qc_wells = config.get("qc_wells") if config.get("qc_wells") in QC_WELLS else fresh.qc_wells
         self.subset = _subset_from(config)
         self.saved_subsets = saved_from_config(config.get("saved_subsets"))

@@ -60,7 +60,6 @@ class McpController(QObject):
         self._timer.timeout.connect(self.read_jobs)
         self._show_connection()
         self._show_jobs()
-        self._show_notes()
 
     def open(self) -> None:
         """Show the window, or bring it to the front."""
@@ -86,10 +85,10 @@ class McpController(QObject):
         self.read_connection()
         self.read_jobs()
 
-    def _off_thread(self, name: str, work: Callable, done: Callable, failed: Callable[[str], None], on_line=None) -> bool:
+    def _off_thread(self, name: str, work: Callable, done: Callable, failed: Callable[[str], None], on_line=None) -> None:
         """Run *work* on a thread, once at a time for each *name*. With *on_line*, *work* is given what sends it a line."""
         if name in self._calls or self._gone():
-            return False
+            return
 
         def end(then: Callable) -> Callable:
             def deliver(what) -> None:
@@ -101,7 +100,6 @@ class McpController(QObject):
         told = {} if on_line is None else {"on_stage": lambda line: None if self._gone() else on_line(line)}
         run = work if on_line is None else (lambda reporter: work(reporter.stage))
         self._calls[name] = run_off_thread(run, on_done=end(done), on_failed=end(failed), **told)
-        return True
 
     # ── the connection ──────────────────────────────────────────────────────
     def read_connection(self) -> None:
@@ -152,7 +150,6 @@ class McpController(QObject):
                 self.state.doing = ""
                 self.window.append_log("Nothing was changed.")
                 self._show_connection()
-                self.read_connection()
                 return
             self._off_thread("claude", work, lambda _none: ended(), ended, on_line=self.window.append_log)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -60,7 +61,6 @@ def choose(c: McpController, spec_id: str, value) -> None:
 
 
 def reason(c: McpController, spec_id: str) -> str:
-    c.window.binder.refresh()
     button = c.window.binder.widget(spec_id)
     return "" if button.isEnabled() else button.toolTip()
 
@@ -115,6 +115,7 @@ def test_nothing_is_written_while_claude_is_open_unless_the_person_goes_on(home,
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.Cancel)
     press(c, "mcp_connect")
     settled(qtbot, c)
+    assert c.window.status.text().startswith("Not connected") and reason(c, "mcp_connect") == ""
     assert not (home / "claude.json").exists() and "Nothing was changed" in c.window.log.toPlainText()
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.Ok)
     press(c, "mcp_connect")
@@ -140,6 +141,7 @@ def test_the_check_shows_its_lines_and_changes_nothing(home, opened, qtbot, monk
     press(c, "mcp_check")
     settled(qtbot, c)
     lines = c.window.log.toPlainText().splitlines()
+    assert len(lines) == 2 and reason(c, "mcp_check") == "" and c.window.status.text().startswith("Not connected")
     assert lines[0] == "the first line" and "does not start" in lines[1] and not (home / "claude.json").exists()
 
 
@@ -274,9 +276,11 @@ def test_an_answer_for_a_window_that_is_gone_is_dropped(home, qtbot):
     c = McpController()
     told = []
     c._off_thread("late", lambda: 1, told.append, told.append)
+    held = len(c._calls)
     shiboken6.delete(c.window)
     qtbot.waitUntil(lambda: "late" not in c._calls, timeout=5_000)
-    assert told == [] and not c._off_thread("later", lambda: 1, told.append, told.append)
+    c._off_thread("later", lambda: 1, told.append, told.append)
+    assert held == 1 and told == [] and not c._calls
 
 
 def test_the_apps_python_is_the_one_that_can_be_read_from(tmp_path, monkeypatch):
@@ -288,3 +292,121 @@ def test_the_apps_python_is_the_one_that_can_be_read_from(tmp_path, monkeypatch)
 
 def test_the_private_folders_are_not_looked_for_when_the_folder_is_named(home):
     assert from_the_app.homes() == [home / "state/agent"]
+
+
+class Gate:
+    """Work that stands still until the test lets it go."""
+
+    def __init__(self, answer=None) -> None:
+        self.answer, self.entered, self.leave = answer, threading.Event(), threading.Event()
+
+    def __call__(self, *_a, **_k):
+        self.entered.set()
+        assert self.leave.wait(10)
+        return self.answer
+
+
+def test_before_anything_was_read_the_window_says_what_it_has(home, qtbot):
+    c = McpController()
+    qtbot.addWidget(c.window)
+    assert c.window.status.text().startswith("Not connected") and c.window.folders.item(0).text() == "No folder yet"
+    assert c.window.jobs.item(0).text() == "No jobs yet"
+
+
+@pytest.mark.parametrize("button, says", [("mcp_connect", "Connecting"), ("mcp_check", "Checking")])
+def test_while_claudes_connection_is_worked_on_nothing_else_can_touch_it(home, opened, qtbot, monkeypatch, button, says):
+    c = opened()
+    add(monkeypatch, c, home / "plates")
+    c.window.append_log("from the time before")
+    gate = Gate(True)
+    monkeypatch.setattr(connecting, "check" if says == "Checking" else "make_environment", gate)
+    press(c, button)
+    assert c.window.status.text() == f"{says}…" and c.window.log.toPlainText() == "" and not c.window.log.isVisibleTo(c.window)
+    for other in ("mcp_connect", "mcp_check", "mcp_disconnect", "mcp_add_folder", "mcp_remove_folder"):
+        assert reason(c, other).endswith(f"{says}: wait until that is done."), other
+    qtbot.waitUntil(gate.entered.is_set, timeout=10_000)
+    gate.leave.set()
+    settled(qtbot, c)
+    assert reason(c, button) == ""
+
+
+def test_disconnecting_starts_its_lines_afresh(home, opened, qtbot):
+    connecting.write_settings(home / "claude.json", connecting.entry_for(Path("/env/python"), "/app/python", [home / "plates"]), lambda _l: None)
+    c = opened()
+    c.window.append_log("from the time before")
+    press(c, "mcp_disconnect")
+    settled(qtbot, c)
+    assert "from the time before" not in c.window.log.toPlainText() and "Disconnected" in c.window.log.toPlainText()
+
+
+def test_a_chosen_folder_that_is_gone_from_claudes_settings_is_no_longer_chosen(home, opened, qtbot):
+    (home / "more").mkdir()
+
+    def connected_with(*folders):
+        connecting.write_settings(home / "claude.json", connecting.entry_for(Path("/env/python"), "/app/python", list(folders)), lambda _l: None)
+    connected_with(home / "plates", home / "more")
+    c = opened()
+    c.window.folders.setCurrentRow(1)
+    assert c.state.folder == str(home / "more")
+    connected_with(home / "plates")
+    c.read_connection()
+    settled(qtbot, c)
+    assert c.state.folder == "" and "Choose a folder" in reason(c, "mcp_remove_folder")
+
+
+def test_what_cannot_be_read_is_said(home, opened, qtbot, monkeypatch):
+    def fails(*_a):
+        raise OSError("the disk is gone")
+    monkeypatch.setattr(connecting, "standing", fails)
+    monkeypatch.setattr(from_the_app, "every_job", fails)
+    monkeypatch.setattr(controller_module, "load_remotes", fails)
+    c = opened()
+    assert "settings could not be read: " in c.window.status.text() and "the disk is gone" in c.window.status.text()
+    assert "The jobs could not be read: " in c.window.job_details.text()
+    assert "connections could not be read: the disk is gone" in c.window.may_problem.text()
+    assert c.window.binder.widget("mcp_run_on").currentText() == "This computer (no connection is saved)"
+
+
+def test_a_choice_that_cannot_be_saved_is_said_and_taken_back(home, opened, monkeypatch):
+    c = opened()
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **_k: said.append(a[2]))
+
+    def fails(_chosen):
+        raise OSError("read-only disk")
+    monkeypatch.setattr(preferences, "save", fails)
+    choose(c, "mcp_may", preferences.LOOK)
+    assert said == ["The choice could not be saved: read-only disk"]
+    assert c.window.binder.widget("mcp_may").currentData() == preferences.CHANGE
+
+
+def test_a_connection_that_keeps_no_node_is_shown_so(home, opened):
+    write_remote(RemoteHost(name="cluster", ssh_alias="c", compute_launcher=SRUN, keep_node=False))
+    keep = opened().window.binder.widget("mcp_keep_node")
+    assert keep.isVisibleTo(keep.window()) and not keep.isChecked()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_job_is_asked_to_stop_once_and_a_failure_is_said(home, opened, qtbot, monkeypatch, fails):
+    record(home / "state/agent", "run-2", state="running")
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.Yes)
+    gate = Gate()
+
+    def stop(_job):
+        gate()
+        if fails:
+            raise OSError("no such folder")
+    monkeypatch.setattr(from_the_app, "stop", stop)
+    c = opened()
+    c.window.jobs.setCurrentRow(0)
+    press(c, "mcp_stop_job")
+    assert reason(c, "mcp_stop_job") == "A job is being asked to stop."
+    reads = []
+    monkeypatch.setattr(from_the_app, "every_job", lambda: reads.append(1) or [])
+    gate.leave.set()
+    settled(qtbot, c)
+    if fails:
+        assert "It could not be stopped: " in c.window.job_details.text() and "no such folder" in c.window.job_details.text()
+        assert reason(c, "mcp_stop_job") == "" and reads == []
+    else:
+        assert reads == [1] and "Choose a job" in reason(c, "mcp_stop_job")

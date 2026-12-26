@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent.mcp_server import installed
+from agent.mcp_server.approval_windows import ApprovalWindows
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import HELLO_LIMIT_S, WORKER_SCRIPT, Supervisor, WorkerError, worker_command
 
@@ -129,12 +130,14 @@ def end_worker_on_signals(worker: Supervisor) -> None:
 async def serve(config: Config) -> None:
     from agent.mcp_server.server import build_server        # here, so that the flags are readable without ``mcp``
 
+    windows = ApprovalWindows(config.command)
     worker = Supervisor(config.command, config.log_path, hello_limit_s=config.hello_limit_s)
     end_worker_on_signals(worker)
     try:
         hello = await worker.start()
-        await build_server(worker, config.allowed, hello).run_stdio_async()
+        await build_server(worker, config.allowed, hello, windows).run_stdio_async()
     finally:
+        await windows.close()
         await worker.close()
 
 

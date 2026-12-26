@@ -2086,8 +2086,8 @@ def test_a_report_stays_inside_the_allowed_folders(tmp_path, replace):
 
 def test_the_instructions_do_not_claim_that_nothing_is_written():
     said = " ".join(INSTRUCTIONS.split())
-    assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it in "
-            "their own client.") in said
+    assert ("start_conversion, start_run and start_dataset_change write files, and only after the person has approved it on "
+            "their own screen.") in said
     assert ("save_groups, save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, save_plot, remove_saved_plot and save_nanowell_settings change what is saved with the "
             "open dataset") in said
     assert "They are refused while an All-Well window on this computer has it open" in said
@@ -2479,3 +2479,127 @@ def test_what_is_not_about_the_dataset_says_that_one_is_loading_and_leaves_its_a
 
     talk(tmp_path, scenario)
     assert _opens(tmp_path) == [slow], "the plate is not loaded twice"
+
+
+# ── asked in a window of All-Well's own ──────────────────────────────────────
+
+#: Stands in for ``allwell_agent.py --ask-the-person``: writes down what it was asked and answers what ``answer`` says once it is there.
+WINDOW = """
+import json, pathlib, sys, time
+here = pathlib.Path(sys.argv[1])
+asked = json.loads(sys.stdin.readline())
+with (here / "asked").open("a") as f: f.write(json.dumps(asked) + "\\n")
+while not (here / "answer").exists(): time.sleep(0.02)
+print((here / "answer").read_text(), flush=True)
+"""
+
+
+def _with_windows(tmp_path, scenario, answer: str | None, monkeypatch, wait_s: float = 20.0, **client_options):
+    from agent.mcp_server import approval_windows as W
+
+    (tmp_path / "data" / "plate").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "window.py").write_text(WINDOW)
+    if answer is not None:
+        (tmp_path / "answer").write_text(answer)
+    monkeypatch.setattr(W, "WAIT_S", wait_s)
+
+    async def body():
+        worker = Supervisor([sys.executable, str(FAKE), str(tmp_path / "journal"), "all"], tmp_path / "log")
+        windows = W.ApprovalWindows([sys.executable, str(tmp_path / "window.py"), str(tmp_path)])
+        try:
+            built = build_server(worker, Allowed([str(tmp_path / "data")]), await worker.start(), windows)
+            async with Client(built, **client_options) as client:
+                await scenario(client)
+        finally:
+            await windows.close()
+            await worker.close()
+            build_server(None, None, Hello("0", ()))        # the next test's server has no windows
+
+    asyncio.run(asyncio.wait_for(body(), 60))
+    asked = tmp_path / "asked"
+    return [json.loads(line) for line in asked.read_text().splitlines()] if asked.exists() else []
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_a_client_without_forms_has_the_person_asked_in_a_window(tmp_path, monkeypatch, mode):
+    async def scenario(client):
+        result = await client.call_tool("start_run", _run_args(tmp_path))
+        assert not result.is_error, words(result)
+
+    asked, = _with_windows(tmp_path, scenario, "yes", monkeypatch, mode=mode)
+    seen: list = []
+
+    async def by_form(client):
+        await client.call_tool("start_run", _run_args(tmp_path))
+
+    talk(tmp_path, by_form, client_options={"elicitation_callback": _person(seen=seen)})
+    assert asked["text"] == seen[0].message, "the words are those of the form"
+    assert asked["yes"] == "Yes, run this analysis"
+
+
+@pytest.mark.parametrize("answer, said", [("no", "the person pressed Cancel"), ("maybe", "none could be shown"), ("", "none could be shown")])
+def test_only_a_yes_in_the_window_starts_anything(tmp_path, monkeypatch, answer, said):
+    async def scenario(client):
+        result = await client.call_tool("start_conversion", _start_args(tmp_path))
+        assert result.is_error and said in words(result)
+        if answer != "no":
+            again = await client.call_tool("start_conversion", _start_args(tmp_path))
+            assert again.is_error and "this client has no way to ask" in words(again) and "on its Datasets pane" in words(again)
+
+    assert len(_with_windows(tmp_path, scenario, answer, monkeypatch)) == 1
+    assert True not in _starts(tmp_path)
+
+
+def test_a_slow_person_is_waited_for_in_one_window_and_a_yes_counts_once(tmp_path, monkeypatch):
+    async def scenario(client):
+        for _ in range(2):
+            result = await client.call_tool("start_conversion", _start_args(tmp_path))
+            assert result.is_error and "has not answered" in words(result) and "with the same arguments" in words(result)
+        (tmp_path / "answer").write_text("yes")
+        await asyncio.sleep(0.5)                    # answered while no call is waiting
+        result = await client.call_tool("start_conversion", _start_args(tmp_path))
+        assert not result.is_error, words(result)
+        (tmp_path / "answer").unlink()
+        result = await client.call_tool("start_conversion", _start_args(tmp_path))
+        assert result.is_error and "has not answered" in words(result), "a second conversion is a second question"
+
+    assert len(_with_windows(tmp_path, scenario, None, monkeypatch, wait_s=0.6)) == 2
+    assert _starts(tmp_path).count(True) == 1
+
+
+def test_a_client_with_forms_is_asked_there_and_no_window_opens(tmp_path, monkeypatch):
+    async def scenario(client):
+        assert not (await client.call_tool("start_run", _run_args(tmp_path))).is_error
+
+    assert _with_windows(tmp_path, scenario, "no", monkeypatch, elicitation_callback=_person()) == []
+
+
+def test_a_new_question_closes_the_window_of_the_one_it_replaces(tmp_path):
+    from agent.mcp_server import approval_windows as W
+
+    async def body():
+        (tmp_path / "window.py").write_text(WINDOW)
+        windows = W.ApprovalWindows([sys.executable, str(tmp_path / "window.py"), str(tmp_path)])
+        W_WAIT, W.WAIT_S = W.WAIT_S, 0.5
+        try:
+            assert await windows.ask("run", "plan 1", "same words", "Yes") == W.WAITING
+            first, = windows._windows.values()
+            assert await windows.ask("run", "plan 2", "same words", "Yes") == W.WAITING
+            await asyncio.wait_for(first.proc.wait(), 10)
+            assert len(windows._windows) == 1, "an answer to the old plan can not be taken for the new"
+        finally:
+            W.WAIT_S = W_WAIT
+            await windows.close()
+        assert windows._windows == {}
+
+    asyncio.run(asyncio.wait_for(body(), 60))
+
+
+def test_every_tool_that_needs_a_yes_can_ask_for_it_in_a_window():
+    """All of them, by ``server.py``'s own code: one that asks only through the client can never be used from a client without forms."""
+    resolved = [c for c in ast.walk(parse_source(server.__file__)) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "Resolve"]
+    asks = [r.args[0] for r in resolved]
+    assert len(asks) >= 11 and all(isinstance(a, ast.Call) and a.func.id == "by_window_too" for a in asks)
+    forms = {fn.name for fn in ast.walk(parse_source(server.__file__)) if isinstance(fn, ast.AsyncFunctionDef)
+             and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "Elicit" for c in ast.walk(fn)) and fn.name.startswith("ask")}
+    assert forms == {a.args[0].id for a in asks}

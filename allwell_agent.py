@@ -703,6 +703,12 @@ def main() -> int:
     # A crash in a library's own code runs no Python: this leaves its stack in the client's log of the server.
     faulthandler.enable(file=2)
     use_own_state_folder()
+    if sys.argv[-1] == "--ask-the-person":
+        from ui.approval_window import ask
+
+        code = ask(requests, replies)
+        # At once: a thread is still reading the input, and an ordinary end would wait for it to let go.
+        os._exit(code)
     try:
         serve(requests, replies, Worker())
     except BrokenPipeError:

@@ -28580,9 +28580,15 @@ Claude Code runs the same bundle, unpacked, with the one line in the manual.
 service, which answers `open_dataset`. `Worker.open_dataset` refuses in such a build before the app is made, naming the
 profile and saying that the full app is needed.
 
-**Approval needs a client that shows forms.** A client that declares no form elicitation is refused by both starts, and
-there is no other way to approve. Claude's documentation describes forms for remote servers and for Claude Code; it says
-nothing about an extension in Claude Desktop, where users have reported that none is declared.
+**Approval is asked in the client's form, or in a window of All-Well's own.** `server.by_window_too` wraps every function that makes a
+form (`Resolve(by_window_too(ask_…))`). A client that declares form elicitation is asked there. For any other, Claude Desktop among them,
+`approval_windows.ApprovalWindows` starts the worker's own command with `--ask-the-person`, which is `ui/approval_window.py`: the same
+words, *Approve* and *Cancel*, and one word back on its output. Nothing an agent sends reaches it. *Approve* is off for the first second and
+no key presses it, because the window opens over whatever the person is typing. A call waits `WAIT_S`, then answers that the
+person has not answered yet; the same call again finds the same window or its answer. A yes is for the exact words and the plan's id,
+counts once, and lapses after `GOOD_FOR_S`. A new question from the same tool closes the old one's window, and a window closes itself
+as a no when the server ends. Where no window can be shown (no screen, `cannot`), the work is refused as before.
+`tests/test_approval_window.py` holds the window and `tests/test_agent_mcp_server.py` the rest.
 
 ### Jobs (`agent/jobs.py`, `agent/job_process.py`)
 

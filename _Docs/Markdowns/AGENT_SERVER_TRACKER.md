@@ -163,6 +163,7 @@ A throwaway prototype drove the real app on the synthetic mini dataset. These ar
 | R34 | 2026-12-25 | A run that names no place goes to the saved connection by default ("Make default always use remote config"): the first one, as the app's own Run on opens, and this computer only when none is saved or the person says so. The approval form names it. |
 | R35 | 2026-12-25 | "By default, request the remote node at the start of analysis through the remote run manager, so that it stays connected even if the analysis run fails." An agent's run on a Slurm connection asks for a kept node first (`keep_node`), and the run's own approval form says what it is, what it costs and what releases it. |
 | R36 | 2026-12-25 | Asked whether the app's own Run button should request and keep a node by default too: "Yes". A checkbox on the connection turns it off, for the app and for an agent (`RemoteHost.keep_node`). |
+| R37 | 2026-12-26 | Asked whether to build an approval window of All-Well's own, since Claude Desktop shows no forms and nothing that needs one could start there: "Ok". It is for every tool that needs a yes. |
 
 ## 4. Specification
 

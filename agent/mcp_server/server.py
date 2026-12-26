@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import inspect
 import json
 import os
@@ -30,6 +31,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent.mcp_server import manual, picture_view
+from agent.mcp_server.approval_windows import ApprovalWindows
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
 from agent.protocol import (
@@ -58,7 +60,7 @@ save_cell_rules, save_ratios, save_spot_counts, save_triage, save_cell_list, sav
 saved with the open dataset. They are refused
 while an All-Well window on this computer has it open ("open_in_a_window"): ask the person to close or switch it there. export_report
 writes the saved plots to one PDF, asking before it replaces an earlier one. start_conversion, start_run and
-start_dataset_change write files, and only after the person has approved it in their own client. Raw images are changed
+start_dataset_change write files, and only after the person has approved it on their own screen. Raw images are changed
 only by in_place, for a person who asked for it.
 
 To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
@@ -813,6 +815,44 @@ def can_ask(ctx: Context) -> bool:
     """Whether the client can put a question to the person. One that says only "elicitation" means a form."""
     asks = ctx.client_capabilities.elicitation if ctx.client_capabilities else None
     return asks is not None and (asks.form is not None or asks.url is None)
+
+
+#: What asks the person where their client cannot, once a server with a command to do it with was built.
+WINDOWS: ApprovalWindows | None = None
+
+
+def _about(form: Elicit, plan_id: str) -> Elicit:
+    """*form*, with the plan it was made of. For a tool that is not given the plan's id."""
+    form.plan_id = plan_id
+    return form
+
+
+def by_window_too(asks: Callable) -> Callable:
+    """*asks*, which makes the form for the person, asking in a window of All-Well's own when their client shows no forms."""
+    @functools.wraps(asks)
+    async def ask(ctx: Context, **about):
+        form = await asks(ctx, **about)
+        if form is None or can_ask(ctx):
+            return form
+        field, = form.schema.model_fields
+        yes = (form.schema.model_fields[field].description or "").partition(". ")[0].rstrip(".")
+        plan = f"{getattr(form, 'plan_id', '')} {json.dumps(about, sort_keys=True, default=str)}"
+        answer = await WINDOWS.ask(asks.__qualname__, plan, form.message, yes)
+        if answer == "yes":
+            return form.schema(**{field: True})
+        if answer == "waiting":
+            raise ToolError(
+                "Not started yet: the person has not answered. All-Well has opened a window on their computer that asks them to approve "
+                "this, because their client cannot show the question. Tell them in a line to look for the window \"All-Well: approve "
+                "this?\", which may be behind others. Then call this again at once with the same arguments, and as often as it takes: "
+                "it waits for the same window. Telling this tool that they agreed does not help.")
+        if answer == "no":
+            raise ToolError("Nothing was done: the person pressed Cancel, or closed the window, when All-Well asked them to approve "
+                            "this. Ask them what they want before you ask again.")
+        raise ToolError("Nothing was started. This needs the person's approval, and this client has no way to ask them (it does not support "
+                        "MCP elicitation). All-Well tried to ask in a window of its own, and none could be shown. Ask the person to do "
+                        "it in All-Well themselves. Telling this tool that they agreed does not help.")
+    return ask
 
 
 def why_not_approved(approval: ElicitationResult, answer: str) -> str:
@@ -2522,7 +2562,7 @@ def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:
 
 
 def must_be_able_to_ask(ctx: Context, by_hand: str) -> None:
-    if not can_ask(ctx):
+    if not (can_ask(ctx) or WINDOWS and not WINDOWS.cannot):
         raise ToolError(
             "Nothing was started. This needs the person's approval, and this client has no way to ask them (it does "
             f"not support MCP elicitation). Use a client that does, or ask the person to {by_hand}. Telling this tool "
@@ -2578,7 +2618,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     ) -> Annotated[CallToolResult, Answer]:
         """Convert files into an All-Well dataset, as plan_conversion planned it. Writes files.
 
-        The person is asked to approve it in their own client, and sees the source, the destination, the wells, the size
+        The person is asked to approve it on their own screen, and sees the source, the destination, the wells, the size
         and what is already there. Only that answer counts: telling this tool that they agreed is not approval. It is
         refused if the files, the destination or the settings are no longer what was planned. The conversion runs by
         itself and continues if this connection ends: the answer carries a job_id for job_status. The source files
@@ -2590,7 +2630,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
 
     # Set as an object: the SDK looks a written annotation up among the module's names, and the function that asks is
     # made here, with the worker it asks about.
-    start_conversion.__annotations__["approval"] = Annotated[ElicitationResult[Approval], Resolve(ask_the_person)]
+    start_conversion.__annotations__["approval"] = Annotated[ElicitationResult[Approval], Resolve(by_window_too(ask_the_person))]
     tool(start_conversion, STARTS_WRITING)
 
     # ── a new dataset out of others, and repairs ──
@@ -2720,7 +2760,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         return said(await ask("start_dataset_change", plan_id=plan_id, approved=True))
 
     start_dataset_change.__annotations__["approval"] = Annotated[
-        ElicitationResult[ChangeApproval], Resolve(ask_about_the_change)]
+        ElicitationResult[ChangeApproval], Resolve(by_window_too(ask_about_the_change))]
     tool(start_dataset_change, STARTS_WRITING)
 
 
@@ -2808,7 +2848,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
     ) -> Annotated[CallToolResult, Answer]:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
-        The person is asked to approve it in their own client, and sees the images, the results folder, where it runs, the
+        The person is asked to approve it on their own screen, and sees the images, the results folder, where it runs, the
         wells, the settings that are not All-Well's default, and every well whose results would be replaced or added to.
         Only that answer counts: telling this tool that they agreed is not approval. It is refused if anything is no longer
         what was planned, and if a saved connection needs the person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
@@ -2819,7 +2859,7 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         return said(await ask("start_run", plan_id=plan_id, path=path, after_job=after_job, settings=settings.model_dump(),
                               run_on=run_on, replace=replace, rerun_for_anchors=rerun_for_anchors, keep_node=keep_node, approved=True))
 
-    start_run.__annotations__["approval"] = Annotated[ElicitationResult[RunApproval], Resolve(ask_about_the_run)]
+    start_run.__annotations__["approval"] = Annotated[ElicitationResult[RunApproval], Resolve(by_window_too(ask_about_the_run))]
     tool(start_run, STARTS_WRITING)
 
     @tool
@@ -2940,7 +2980,7 @@ def _add_host_storage(tool: Callable, ask: Callable, said: Callable) -> None:
         planned, which = await ask("delete_host_storage", run_on=run_on, folders=folders, plan_id=None, approved=False), (run_on, *folders)
         if not ctx.input_responses or which not in shown:
             shown[which] = planned["plan_id"]
-        return Elicit(storage_question(planned), StorageApproval)
+        return _about(Elicit(storage_question(planned), StorageApproval), planned["plan_id"])
 
     async def delete_host_storage(
         run_on: Annotated[str, Field(description="A saved connection's name, as list_run_targets gives it.")],
@@ -2949,14 +2989,14 @@ def _add_host_storage(tool: Callable, ask: Callable, said: Callable) -> None:
     ) -> Annotated[CallToolResult, Answer]:
         """Delete folders All-Well keeps on a host, for good. Only when the person asked to free space there, and only those they mean.
 
-        The person is asked to approve it in their own client, and sees each folder, its size and what is lost. Only that answer
+        The person is asked to approve it on their own screen, and sees each folder, its size and what is lost. Only that answer
         counts: telling this tool that they agreed is not approval. Refused for a folder that is in use, that a suspended, running or
         waiting run would use, or that is not All-Well's or not theirs. The answer carries a job_id for job_status.
         """
         must_be_approved(approval, "agree", "deletion")
         return said(await ask("delete_host_storage", run_on=run_on, folders=folders, plan_id=shown[(run_on, *folders)], approved=True))
 
-    delete_host_storage.__annotations__["approval"] = Annotated[ElicitationResult[StorageApproval], Resolve(ask_about_the_storage)]
+    delete_host_storage.__annotations__["approval"] = Annotated[ElicitationResult[StorageApproval], Resolve(by_window_too(ask_about_the_storage))]
     tool(delete_host_storage, DELETES_ON_A_HOST)
 
 
@@ -2980,13 +3020,13 @@ def _add_kept_nodes(tool: Callable, ask: Callable, said: Callable, job: Callable
         planned = await ask("request_node", run_on=run_on, plan_id=None, approved=False)
         if not ctx.input_responses or run_on not in shown:
             shown[run_on] = planned["plan_id"]
-        return Elicit(node_question(planned), NodeApproval)
+        return _about(Elicit(node_question(planned), NodeApproval), planned["plan_id"])
 
     async def request_node(run_on: SavedConnection, *, approval) -> Annotated[CallToolResult, Answer]:
         """Ask a Slurm host for a node and keep it, so that the runs that follow need not queue, as Request a node in All-Well's
         Manage Remotes does. Only when the person wants several runs, or tries, on a node that is slow to get.
 
-        The person is asked to approve it in their own client, and sees the host, the partition, what is asked for, the time
+        The person is asked to approve it on their own screen, and sees the host, the partition, what is asked for, the time
         limit and what releases it. Only that answer counts: telling this tool that they agreed is not approval. It is refused
         when the host has a node already, since runs use that one. The answer carries a job_id: job_status follows the wait and
         the node, and the job lives as long as the node. Start runs at once, also while it is queued. A kept node costs money
@@ -2995,7 +3035,7 @@ def _add_kept_nodes(tool: Callable, ask: Callable, said: Callable, job: Callable
         must_be_approved(approval, "agree", "node")
         return said(await ask("request_node", run_on=run_on, plan_id=shown[run_on], approved=True))
 
-    request_node.__annotations__["approval"] = Annotated[ElicitationResult[NodeApproval], Resolve(ask_about_the_node)]
+    request_node.__annotations__["approval"] = Annotated[ElicitationResult[NodeApproval], Resolve(by_window_too(ask_about_the_node))]
     tool(request_node, STARTS_ON_A_HOST)
 
     async def release_node(job_id: JobId) -> Annotated[CallToolResult, Answer]:
@@ -3129,7 +3169,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
     ) -> Annotated[CallToolResult, Answer]:
         """Start every step of a recipe, as plan_recipe planned them. Writes files.
 
-        The person is asked once, in their own client, and sees every step in full. Only that answer counts: telling this
+        The person is asked once, on their own screen, and sees every step in full. Only that answer counts: telling this
         tool that they agreed is not approval. Each step is a job of its own that waits for the one before; if one fails or is
         stopped, those after it do not start. Follow them with list_jobs. Raw images are only read. A recipe with a step in place
         starts only the steps before it, and answers with a run_id: follow that with job_status, and when it says
@@ -3139,7 +3179,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
         return said(await ask("start_recipe", plan_id=plan_id, approved=True))
 
     start_recipe.__annotations__["approval"] = Annotated[
-        ElicitationResult[ChangeApproval], Resolve(ask_about_the_recipe)]
+        ElicitationResult[ChangeApproval], Resolve(by_window_too(ask_about_the_recipe))]
     tool(start_recipe, STARTS_WRITING)
 
     #: By run: the form last shown, and the plan it was made of.
@@ -3155,14 +3195,14 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
         # An answer is for the plan its form was made of, even when a later one reads the same.
         if not answering or run_id not in shown or shown[run_id][0] != form:
             shown[run_id] = form, answer["plan_id"]
-        return Elicit(form, ChangeApproval)
+        return _about(Elicit(form, ChangeApproval), answer["plan_id"])
 
     async def continue_recipe(
         run_id: Annotated[str, Field(description="The run_id start_recipe answered with, which list_jobs has too.")], *, approval,
     ) -> Annotated[CallToolResult, Answer]:
         """Ask the person about the step in place that a recipe has stopped before, and do it if they agree.
 
-        That step deletes images from a dataset's raw archives, or adds some. The person sees all of it, in their own client, and
+        That step deletes images from a dataset's raw archives, or adds some. The person sees all of it, on their own screen, and
         only that answer counts: telling this tool that they agreed is not approval. With it the steps after it start too, up
         to the next one in place. Call this only when the recipe is in the state "needs_approval" and the person wants to go
         on. Without their yes nothing changes and the recipe goes on waiting: do not ask again unless they say so. stop_job
@@ -3175,7 +3215,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
         return said(await ask("continue_recipe", run_id=run_id, plan_id=shown[run_id][1], approved=True))
 
     continue_recipe.__annotations__["approval"] = Annotated[
-        ElicitationResult[ChangeApproval], Resolve(ask_about_the_step)]
+        ElicitationResult[ChangeApproval], Resolve(by_window_too(ask_about_the_step))]
     tool(continue_recipe, STARTS_WRITING)
 
     async def ask_of_watch(method: str, **params) -> dict:
@@ -3223,7 +3263,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
     ) -> Annotated[CallToolResult, Answer]:
         """Watch the folder, and do what plan_watch planned once it has settled.
 
-        The person is asked now, in their own client, and not again: they see the folder, every step, where it may write and
+        The person is asked now, on their own screen, and not again: they see the folder, every step, where it may write and
         where it runs. Only that answer counts: telling this tool that they agreed is not approval. The answer carries a job_id.
         Tell the person what must_stay_running says. Ask job_status for how it goes: when it is "done", its result names the
         jobs it started; when it "failed", the error says why nothing was started. End a watch with stop_job.
@@ -3231,7 +3271,7 @@ def _add_the_queue_recipes_and_watches(tool: Callable, ask: Callable, said: Call
         must_be_approved(approval, "agree", "watch")
         return said(await ask("start_watch", plan_id=plan_id, approved=True))
 
-    start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(ask_about_the_watch)]
+    start_watch.__annotations__["approval"] = Annotated[ElicitationResult[WatchApproval], Resolve(by_window_too(ask_about_the_watch))]
     tool(start_watch, STARTS_WRITING)
 
 
@@ -3286,7 +3326,7 @@ def _add_sample_data(tool: Callable, ask: Callable, said: Callable, within: Call
     ) -> Annotated[CallToolResult, Answer]:
         """Download a sample, check the file and make its dataset, as plan_sample planned it.
 
-        The person is asked to approve it in their own client, and sees the host, the size, the folders and the terms. Only
+        The person is asked to approve it on their own screen, and sees the host, the size, the folders and the terms. Only
         that answer counts: telling this tool that they agreed is not approval. The answer carries a job_id for job_status;
         stop_job stops it, and what was downloaded is kept for the next time. To analyse the sample with the settings
         All-Well suggests for it, call plan_run with settings {"sample_settings": true}, and with after_job while it is
@@ -3295,7 +3335,7 @@ def _add_sample_data(tool: Callable, ask: Callable, said: Callable, within: Call
         must_be_approved(approval, "agree", "sample")
         return said(await ask("start_sample", plan_id=plan_id, approved=True))
 
-    start_sample.__annotations__["approval"] = Annotated[ElicitationResult[ChangeApproval], Resolve(ask_about_the_sample)]
+    start_sample.__annotations__["approval"] = Annotated[ElicitationResult[ChangeApproval], Resolve(by_window_too(ask_about_the_sample))]
     tool(start_sample, DOWNLOADS)
 
 
@@ -3480,7 +3520,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
                                    replace: bool) -> Elicit[ReplaceReport] | None:
         if not replace:
             return None
-        if not can_ask(ctx):
+        if not (can_ask(ctx) or WINDOWS and not WINDOWS.cannot):
             raise ToolError("Nothing was written. Replacing an earlier report needs the person's approval, and this client "
                             "has no way to ask them (it does not support MCP elicitation). Write the report under a new "
                             "name instead.")
@@ -3511,7 +3551,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         return said(await ask("export_report", destination=destination, plots=plots, title=title, replace=agreed,
                               approved=agreed))
 
-    export_report.__annotations__["approval"] = Annotated[ElicitationResult[ReplaceReport], Resolve(ask_before_replacing)]
+    export_report.__annotations__["approval"] = Annotated[ElicitationResult[ReplaceReport], Resolve(by_window_too(ask_before_replacing))]
     tool(export_report, STARTS_WRITING)
 
     async def batch_export(
@@ -3658,7 +3698,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         planned, which = await ask("save_spot_counts", channel=channel, threshold=threshold, plan_id=None, approved=False), (channel, threshold)
         if not ctx.input_responses or which not in counts_shown:
             counts_shown[which] = planned["plan_id"]
-        return Elicit(counts_question(planned), CountsApproval)
+        return _about(Elicit(counts_question(planned), CountsApproval), planned["plan_id"])
 
     async def save_spot_counts(
         channel: Annotated[str, Field(description="An smFISH channel of the dataset.")],
@@ -3678,7 +3718,7 @@ def _add_plate_map_and_what_is_saved(tool: Callable, ask: Callable, said: Callab
         return said(await ask("save_spot_counts", channel=channel, threshold=threshold, plan_id=counts_shown[(channel, threshold)],
                               approved=True))
 
-    save_spot_counts.__annotations__["approval"] = Annotated[ElicitationResult[CountsApproval], Resolve(ask_about_the_counts)]
+    save_spot_counts.__annotations__["approval"] = Annotated[ElicitationResult[CountsApproval], Resolve(by_window_too(ask_about_the_counts))]
     tool(save_spot_counts, CHANGES_SAVED)
 
     async def set_nanowell_anchor(
@@ -3809,7 +3849,10 @@ PROMPTS: tuple[tuple[Callable[..., str], tuple[str, ...]], ...] = (
 )
 
 
-def build_server(worker: Supervisor, allowed: Allowed, hello: Hello) -> MCPServer:
+def build_server(worker: Supervisor, allowed: Allowed, hello: Hello, windows: ApprovalWindows | None = None) -> MCPServer:
+    """The server. *windows* asks the person where their client cannot; without it what needs their yes is refused there."""
+    global WINDOWS
+    WINDOWS = windows
     tools = build_tools(worker, allowed)
     offered = [tools[m] for m in METHODS if m in tools and m in hello.methods]
     in_the_chat = Apps()

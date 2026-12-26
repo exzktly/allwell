@@ -13988,19 +13988,24 @@ D:\Microscopy\figures\A01 before and after.png."* A re-run replaces what the ear
 
 ### What needs your approval
 
+**Where the question appears.** Some apps, such as Claude Code, show All-Well's question in the chat. Claude Desktop may not. All-Well then
+opens a window of its own on your computer, *All-Well: approve this?*, with the same text and the buttons **Approve** and **Cancel**. Claude
+waits for your answer; typing "yes" in the chat does not count. If you do not see the window, look behind the others or on the
+taskbar. This is a different question from Claude's own *Allow this tool?*, which you may get as well.
+
 **Converting files, changing datasets and starting an analysis need your approval.** All-Well shows you a form with what would
 be read, made and replaced, and starts only when you accept it. No setting and nothing Claude says takes the form's place. Claude Code
 shows such forms in an interactive session. Accepting is not enough by itself: tick the box on the form too. A form names
 everything that would be replaced, deleted or written over. Folders and files are in quotation marks, because Claude shows a
 form as one paragraph. When it would be too long for Claude to show, it leaves out other
 things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
-named. Whether Claude Desktop shows them for an extension is not documented, and people have
-reported that it does not. Where no form can be shown, All-Well starts nothing and says so; reading, plotting and
+named. The window All-Well opens has no such limit to what it can show and no box: **Approve** is the yes. Where not even a window can be
+shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
 
 **Writing over your spot counts needs it too.** The form for saving smFISH counts names the dataset, the channel, the threshold, the wells
 whose counts are written over, and whether they can be brought back. If the tables or the counts change while the form is open, nothing is
-written and Claude has to ask again. Where no form can be shown, use **Apply global threshold** on the smFISH page.
+written and Claude has to ask again. Where neither a form nor a window can be shown, use **Apply global threshold** on the smFISH page.
 
 **Your raw images are changed only by two requests, and each is asked about by itself.** *Edit in place* of Subset / Split
 deletes the images you do not keep from the dataset, for good and with no copy: its form says so first, and names every well,

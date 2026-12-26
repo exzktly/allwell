@@ -11,7 +11,8 @@ alters image bytes, so it moves bytes rather than reconstructing them, in
 three tiers:
 
 1. **Whole-file copy.** A single zip source with every member kept under its
-   own name is copied with :func:`shutil.copy2` and never opened for reading.
+   own name is copied byte for byte, reporting progress by bytes, and its
+   members are never read.
    This is a wells-only Subset, and it is the case a user would otherwise do
    by hand in Finder — so it must cost what Finder costs.
 2. **Raw member passthrough.** Otherwise each kept member's *already
@@ -249,7 +250,46 @@ def container_dest(src: Path, dest_dir: Path, well: str) -> Path:
     return dest_dir / (well if src.is_dir() else f"{well}.zip")
 
 
-def publish_container(src: Path, dest: Path) -> None:
+#: How much of a file :func:`_copy_file` moves between two progress reports.
+_COPY_CHUNK = 1 << 20
+
+
+def _copy_file(src: Path, dest: Path, progress: MemberProgress) -> None:
+    """``shutil.copy2`` that reports ``progress(bytes copied, size)`` as it goes.
+
+    The last report is withheld: a full slice says the well's container is in place, and at this point it is only a
+    staging file. The caller closes the slice once the container is published.
+    """
+    total = src.stat().st_size
+    done = 0
+    buffer = memoryview(bytearray(_COPY_CHUNK))
+    with open(src, "rb") as reader, open(dest, "wb") as writer:
+        while count := reader.readinto(buffer):
+            writer.write(buffer[:count])
+            done += count
+            if done < total:
+                progress(done, total)
+    shutil.copystat(src, dest)
+
+
+def _copy_tree(src: Path, dest: Path, progress: MemberProgress) -> None:
+    """``shutil.copytree`` that reports ``progress(files copied, files)``, its last report withheld as
+    :func:`_copy_file`'s is."""
+    total = sum(len(files) for _root, _dirs, files in os.walk(src))
+    done = 0
+
+    def _copy_one(source: str, target: str) -> str:
+        nonlocal done
+        shutil.copy2(source, target)
+        done += 1
+        if done < total:
+            progress(done, total)
+        return target
+
+    shutil.copytree(src, dest, copy_function=_copy_one)
+
+
+def publish_container(src: Path, dest: Path, *, progress: MemberProgress | None = None) -> None:
     """Copy *src* to *dest* whole, through a staging name and a rename.
 
     The one way a Datasets tool puts a container at its destination without
@@ -267,6 +307,10 @@ def publish_container(src: Path, dest: Path) -> None:
 
     The staging name carries the repo-wide ``__aw_tmp_`` prefix so an
     interrupted run's leftovers are visible to the sweeps that clean them up.
+
+    *progress*, when given, is called ``progress(done, total)`` while the bytes move, so a well whose archive is
+    copied whole fills its dial like any other. It never reports the copy as complete; the caller closes its slice
+    with ``progress(1, 1)`` once this returns.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     staging = dest.with_name(f"__aw_tmp_{dest.name}.pid{os.getpid()}")
@@ -276,13 +320,18 @@ def publish_container(src: Path, dest: Path) -> None:
         elif staging.exists():
             staging.unlink()
         if src.is_dir():
-            shutil.copytree(src, staging)
+            if progress is None:
+                shutil.copytree(src, staging)
+            else:
+                _copy_tree(src, staging, progress)
             # ``os.replace`` onto a non-empty directory fails, and a retried run
             # may find one there from the attempt before it.
             if dest.is_dir():
                 shutil.rmtree(dest, ignore_errors=True)
-        else:
+        elif progress is None:
             shutil.copy2(src, staging)
+        else:
+            _copy_file(src, staging, progress)
         os.replace(str(staging), str(dest))
     except BaseException:
         if staging.is_dir():
@@ -294,7 +343,7 @@ def publish_container(src: Path, dest: Path) -> None:
 
 
 def _close_progress(progress: MemberProgress | None) -> None:
-    """Report a pass with no member-level steps as finished.
+    """Report a pass that has no last member to close it as finished.
 
     A container that is copied whole, or whose filter kept nothing, still owns
     its slice of the caller's :class:`WellFraction`; without this the well's
@@ -395,8 +444,8 @@ def copy_container_members(
     archives.
 
     *progress* is called ``progress(done, total)`` once per member written,
-    and once as ``(1, 1)`` for a pass that has no member-level steps (a
-    whole-file copy, or a filter that kept nothing). Either way the pass
+    by bytes for a whole-file copy (then ``(1, 1)`` once it is published), and
+    once as ``(1, 1)`` for a filter that kept nothing. Either way the pass
     closes out its slice of the caller's :class:`WellFraction`, so one
     container is one slice whichever tier serves it.
 
@@ -439,7 +488,7 @@ def copy_container_members(
             # from the one tier that was supposed to be the safest because it
             # moves the file whole. The comment below says nothing here is
             # written straight to the destination; this is what makes that true.
-            publish_container(sources[0], dest)
+            publish_container(sources[0], dest, progress=progress)
             if durable:
                 fsync_path(dest)
                 fsync_path(dest.parent)

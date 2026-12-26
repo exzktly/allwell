@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
@@ -32,6 +32,7 @@ from widgets.context_banner import ContextBanner
 from services.job_kinds import INPUT_TARGETS
 from widgets.rail_nav import RailNav
 from widgets.page_stack import NamedPageStack
+from datasets.core.tool_page import scroll_to
 from datasets.concatenate.controller import ConcatenateController
 from datasets.demo_data import card_compute, catalogue
 from datasets.demo_data.controller import DemoDataController
@@ -286,15 +287,6 @@ def _fill_from_queue(controller, kind: str, target: str, job_id: str, fill) -> N
         return
     fill(path)
     controller.show_links(kind)
-
-
-def _scroll_to(card: QWidget) -> None:
-    """Scroll the area holding *card* so that the card's top is at the top of the view."""
-    area = card.parentWidget()
-    while area is not None and not isinstance(area, QScrollArea):
-        area = area.parentWidget()
-    if area is not None:
-        area.verticalScrollBar().setValue(card.mapTo(area.widget(), QPoint(0, 0)).y())
 
 
 _FEATURES: tuple[_Feature, ...] = (
@@ -753,7 +745,7 @@ class DatasetsTab(QWidget):
         self._show_page(SAMPLE_PAGE)
         card = controller.page.cards.get(sample_id) if sample_id else None
         if card is not None:
-            QTimer.singleShot(0, card, lambda: _scroll_to(card))     # after the page has been laid out
+            QTimer.singleShot(0, card, lambda: scroll_to(card))     # after the page has been laid out
         return True
 
     def has_sample_datasets(self) -> bool:

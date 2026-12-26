@@ -26,7 +26,7 @@ from datasets.core.dataset_paths import dataset_wells
 from datasets.core.nanowell_tables import carry_nanowell_tables
 from datasets.core.track_files import TRACKS_NOT_CARRIED, wells_with_track_files, with_tracking_block
 from datasets.concatenate.nanowell_link import MONTAGE_SUFFIX, carry_linked_tables, counted_cells
-from datasets.core.containers import container_dest, publish_container
+from datasets.core.containers import MemberProgress, container_dest, publish_container
 from util.json_write import write_json_atomic
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -190,12 +190,12 @@ class _MemberRename:
         return f"{well}_{timepoint}{MONTAGE_SUFFIX}"
 
 
-def _copy_container_as_is(src: Path, dest_in_dir: Path, well: str) -> None:
+def _copy_container_as_is(src: Path, dest_in_dir: Path, well: str, progress: MemberProgress | None = None) -> None:
     """Taken for a well only one of the two datasets holds — the common case
     for two plates that were imaged separately. Staged and renamed by
     ``publish_container``, like the member-by-member path beside it, and named
     for the well by ``container_dest``, like every other branch here."""
-    publish_container(src, container_dest(src, dest_in_dir, well))
+    publish_container(src, container_dest(src, dest_in_dir, well), progress=progress)
 
 
 def merge_input(
@@ -219,15 +219,16 @@ def merge_input(
 
     *fraction* owns this well's dashboard dial; this pass claims its first
     :data:`_INPUT_SLICES` slices. A pass with no work (the well is on neither
-    side, or the whole container is copied byte-for-byte) is closed out with
+    side) is closed out with
     ``skip`` rather than left unclaimed, so a well that is in fact finished
     doesn't leave its dial short.
     """
     frac = fraction if fraction is not None else _detached_fraction(well)
     dest_zip = plan.dest.in_dir / f"{well}.zip"
     if c1 and not c2:
-        _copy_container_as_is(c1, plan.dest.in_dir, well)
-        frac.skip(_INPUT_SLICES)
+        progress = frac.slice_progress()
+        _copy_container_as_is(c1, plan.dest.in_dir, well, progress)
+        progress(1, 1)
         return 0, None, frozenset(), 0
     if c2 and not c1:
         rename = _MemberRename(plan, passthrough=None)
@@ -258,8 +259,9 @@ def merge_qc_zip(
     frac = fraction if fraction is not None else _detached_fraction(well)
     dest_zip = plan.dest.out_dir / f"{well}_out.zip"
     if z1 and not z2:
-        publish_container(z1, dest_zip)
-        frac.skip(_QC_SLICES)
+        progress = frac.slice_progress()
+        publish_container(z1, dest_zip, progress=progress)
+        progress(1, 1)
         return 0, frozenset(), 0
     if z2 and not z1:
         rename = _MemberRename(plan, passthrough=None)

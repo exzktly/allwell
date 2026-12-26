@@ -77,6 +77,9 @@ class WatchFolderController(DatasetToolController):
         self.page.runRequested.connect(lambda: self._launch())
         self.page.queueRequested.connect(self._on_queue_requested)
 
+    def _run_plate(self):
+        return None, None                   # it waits for a folder to go quiet; no well is drawn
+
     # ── run ──────────────────────────────────────────────────────────────────
     def _launch(self, spec: dict | None = None) -> None:
         """Start watching. *spec* is a queued job's own settings; without one

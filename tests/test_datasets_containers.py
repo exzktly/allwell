@@ -21,13 +21,15 @@ corpus of well-formed TIFs validates the happy path and hides everything else.
 from __future__ import annotations
 
 import io
+import os
 import struct
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from datasets.core.containers import copy_container_members
+from datasets.core.containers import WellFraction, copy_container_members, publish_container
 from datasets.core.zip_passthrough import (
     _UNICODE_PATH_EXTRA_ID,
     _ZIP64_EXTRA_ID,
@@ -551,3 +553,60 @@ def test_a_rename_drops_the_records_that_carry_the_old_name(tmp_path):
         kept, [src], lambda _c, n: n if n == "A01_old.tif" else None,
     )
     assert b"A01_old.tif" in _infos(kept)["A01_old.tif"].extra
+
+
+# ── progress of a container copied whole ────────────────────────────────────
+def _big_zip(path: Path, mib: int = 4) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("img.tif", bytes(range(256)) * (mib * 4096))
+    os.utime(path, (1_600_000_000, 1_600_000_000))
+    return path
+
+
+def test_an_archive_copied_whole_reports_the_bytes_as_they_move(tmp_path):
+    """A wells-only Subset copies every archive whole, and reported only ``(1, 1)`` at the end: each well's dial stood
+    empty for the whole copy, then was full. The copy is never reported complete while it is still a staging file."""
+    src, dest = _big_zip(tmp_path / "A01.zip"), tmp_path / "out" / "A01.zip"
+    calls: list[tuple[int, int, bool]] = []
+    copy_container_members(dest, [src], lambda _c, name: name,
+                           progress=lambda done, total: calls.append((done, total, dest.exists())))
+    size, mib = src.stat().st_size, 1 << 20
+    assert calls == [(n * mib, size, False) for n in range(1, 5)] + [(1, 1, True)]
+    assert dest.read_bytes() == src.read_bytes()
+    assert dest.stat().st_mtime == src.stat().st_mtime
+
+
+def test_a_folder_well_copied_whole_reports_its_files(tmp_path):
+    src, dest = tmp_path / "A01", tmp_path / "out" / "A01"
+    (src / "sub").mkdir(parents=True)
+    for name in ("a.tif", "b.tif", "sub/c.tif"):
+        (src / name).write_bytes(name.encode())
+    calls: list[tuple[int, int]] = []
+    publish_container(src, dest, progress=lambda done, total: calls.append((done, total)))
+    assert calls == [(1, 3), (2, 3)]
+    assert (dest / "sub" / "c.tif").read_bytes() == b"sub/c.tif"
+
+
+def _merge_plates_passes(plan, src, fraction):
+    from datasets.merge_plates import apply as mp
+    mp._merge_input(plan, "A01", "A01", src, fraction=fraction)
+    mp._merge_qc_zip(plan, "A01", "A01", src, fraction=fraction)
+
+
+def _concatenate_passes(plan, src, fraction):
+    from datasets.concatenate import apply as ccat
+    ccat.merge_input(plan, "A01", src, None, fraction=fraction)
+    ccat.merge_qc_zip(plan, "A01", src, None, fraction=fraction)
+
+
+@pytest.mark.parametrize("passes", [_merge_plates_passes, _concatenate_passes])
+def test_a_well_the_other_tools_copy_as_it_is_fills_its_dial_too(tmp_path, passes):
+    root = tmp_path / "dest"
+    (root / "out").mkdir(parents=True)
+    plan = SimpleNamespace(dest=SimpleNamespace(in_dir=root / "in", out_dir=root / "out"))
+    steps: list[int] = []
+    fraction = WellFraction(lambda _well, done, _total: steps.append(done), "A01", 2)
+    passes(plan, _big_zip(tmp_path / "A01.zip"), fraction)
+    # Four whole MiB of a file a few bytes longer, in each half of the dial; each half closes as its archive lands.
+    assert steps == [12, 24, 37, 49, 50, 62, 74, 87, 99, 100]

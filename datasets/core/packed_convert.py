@@ -291,6 +291,9 @@ class PackedConverterController(DatasetToolController):
         worker.finished.connect(self._on_finished)
         self._start_worker(worker)
 
+    def _run_plate(self):
+        return self.page.run_plate()
+
     # ── job queue ────────────────────────────────────────────────────────────
     def _tuple_fields(self) -> frozenset[str]:
         """Params this converter declares as a tuple.

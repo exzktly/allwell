@@ -666,6 +666,10 @@ class PlateProgress(QWidget):
             return 0
         return max(0, self._rail_host.minimumSizeHint().height() - plate.minimumHeight())
 
+    def plate(self) -> WellPlateSelector | None:
+        """The plate the wells' dials are drawn on; ``None`` for a dashboard built without one."""
+        return getattr(self, "_plate", None)
+
     def plate_room_width(self) -> int:
         """The width the plate could take in the body as it is laid out now,
         whatever cap it carries: the body's width, less the stage rail and the

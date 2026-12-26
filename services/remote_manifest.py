@@ -194,6 +194,10 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
     # writes through it, so the host needs the module beside pipeline/tracking.py.
     "pipeline/track_tables.py",
+    # The public datasets' records and fetcher. Nothing on the host imports them today; they are listed because
+    # util/ is synced file by file and the manifest holds every file of it (tests/test_remote_manifest.py).
+    "util/public_archives.py",
+    "util/public_data.py",
     # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
     # it as `python -m pipeline.tracking` on the host.
     "pipeline/tracking.py",

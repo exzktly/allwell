@@ -1876,6 +1876,9 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/run_settings_log.py",
         "pipeline/tiff_codecs.py",
         "pipeline/track_tables.py",
+        # The public datasets' records and fetcher: every util/ file is listed.
+        "util/public_archives.py",
+        "util/public_data.py",
         "pipeline/tracking.py",
         "pipeline/tracking_launch.py",
         # The check of a Python chosen for tracking.

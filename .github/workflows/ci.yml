@@ -96,8 +96,9 @@ jobs:
     # match the matrix below). Whole, it measured about 13 minutes on a runner, and the 20-minute cap was
     # reached twice when installing Qt's system libraries took 6m47s and 9m52s instead of under a minute.
     # Each half runs in its own job beside the other, so the lane now takes about half that.
-    # The cap stays 20: it is the backstop for a hang, not a budget.
-    timeout-minutes: 20
+    # The cap is 25, as a backstop for a hang and not a budget: part 1 passed in 14 and in 16 minutes, and on a runner
+    # slower throughout it was cancelled at a cap of 20 with 97% of its tests passed and none failed (PR #1435).
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -457,7 +458,7 @@ jobs:
           ALLWELL_AGENT_REQUIRED: "1"
         run: |
           export ALLWELL_AGENT_PYTHON="$RUNNER_TEMP/agent/bin/python"
-          scripts/test.sh tests/test_agent_mcp_real_worker.py tests/test_agent_workflow.py -m "" --junitxml=.pytest-agent.xml || true
+          scripts/test.sh tests/test_agent_mcp_real_worker.py tests/test_agent_workflow.py tests/test_agent_anchor_workflow.py -m "" --junitxml=.pytest-agent.xml || true
           python scripts/junit_gate.py .pytest-agent.xml
 
   gl:

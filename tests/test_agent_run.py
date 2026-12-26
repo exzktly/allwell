@@ -524,7 +524,8 @@ def _told(*lines) -> list[dict]:
     queue, told = Queue(), []
     for line in (*lines, None):
         queue.put(("line", line) if line else ("finished", None))
-    job = SimpleNamespace(stop_asked=lambda: False, suspend_asked=lambda: False, progress=lambda **how: told.append(how), log=lambda _line: None)
+    job = SimpleNamespace(stop_asked=lambda: False, suspend_asked=lambda: False, progress=lambda **how: told.append(how), log=lambda _line: None,
+                          event=lambda *_what: None)
     R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: None), job)
     return told
 
@@ -561,7 +562,7 @@ def test_a_wells_transfer_is_told_in_words(tmp_path):
     for line in ("[remote] ⋯ xfer up A02 1.0000", "[remote] ⋯ xfer down B04 0.4180", "[remote] ⋯ waiting for a node"):
         queue.put(("line", line))
     queue.put(("finished", None))
-    job = SimpleNamespace(stop_asked=lambda: False, suspend_asked=lambda: False, progress=lambda **how: stages.append(how["stage"]))
+    job = SimpleNamespace(stop_asked=lambda: False, event=lambda *_what: None, suspend_asked=lambda: False, progress=lambda **how: stages.append(how["stage"]))
     R._follow(SimpleNamespace(log_q=queue, wait_for_teardown=lambda: None), job)
     assert stages == ["Sending A02: 100%", "Fetching B04: 42%", "[remote] ⋯ waiting for a node"]
 

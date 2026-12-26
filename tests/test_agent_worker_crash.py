@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from agent.mcp_server.supervisor import _with_conda_folders
+from agent.mcp_server.supervisor import with_conda_folders
 from tests._repo_scan import REPO_ROOT
 
 
@@ -26,9 +26,9 @@ def test_a_native_crash_leaves_its_stack_in_the_client_s_log(tmp_path):
 def test_a_conda_python_finds_the_libraries_of_its_environment(tmp_path):
     python = tmp_path / "python.exe"
     before = {"PATH": "/theirs", "OTHER": "1"}
-    assert _with_conda_folders(str(python), before) == before
+    assert with_conda_folders(str(python), before) == before
     (tmp_path / "conda-meta").mkdir()
-    env = _with_conda_folders(str(python), before)
+    env = with_conda_folders(str(python), before)
     places = env["PATH"].split(os.pathsep)
     assert places[0] == str(tmp_path) and str(tmp_path / "Library/bin") in places and places[-1] == "/theirs"
     assert (env["CONDA_PREFIX"], env["OTHER"]) == (str(tmp_path), "1") and before["PATH"] == "/theirs"

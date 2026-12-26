@@ -121,6 +121,11 @@ class AnalyzeProgressMixin:
     #: completion recorded as failed is a well with no image groups.
     _JOURNAL_REASONS = {"skipped": "already up to date", "failed": "no image groups found"}
 
+    def _now(self) -> float:
+        """The clock the ETA and the queue wait are counted on. A host that is told of events later than they happened
+        (``analyze.run_window``) answers with the time of the event."""
+        return _time.monotonic()
+
     # ── the headline: one phase, one writer ─────────────────────────────────
     # The headline had several writers and none of them owned it. Each wrote a
     # string when its own phase started, and that string stayed on screen until
@@ -399,7 +404,7 @@ class AnalyzeProgressMixin:
         self._dashboard.set_transfer(None)
         self._set_run_phase(_PHASE_QUEUED)
         if getattr(self, "_sched_since", None) is None:
-            self._sched_since = _time.monotonic()
+            self._sched_since = self._now()
             self._sched_breadcrumb_at = self._sched_since
         # "allocated" is Slurm picking a node that may still have to boot. The
         # wait goes on — the boot can fail and the wrapper then asks again — so
@@ -444,7 +449,7 @@ class AnalyzeProgressMixin:
         self._sched_early = True
         self._sched_booting = state == "allocated"
         if getattr(self, "_sched_since", None) is None:
-            self._sched_since = _time.monotonic()
+            self._sched_since = self._now()
             self._sched_breadcrumb_at = self._sched_since
         if job_id:
             self._sched_job = job_id
@@ -465,7 +470,7 @@ class AnalyzeProgressMixin:
         since = getattr(self, "_sched_since", None)
         if since is None:
             return
-        waited = _time.monotonic() - since
+        waited = self._now() - since
         job = getattr(self, "_sched_job", "")
         what = ("Node allocated, waiting for it to boot" if getattr(self, "_sched_booting", False)
                 else "Waiting for the scheduler")
@@ -473,8 +478,8 @@ class AnalyzeProgressMixin:
             f"{what} — {_fmt_secs(waited)}"
             f"{f' (job {job})' if job else ''}")
         last = getattr(self, "_sched_breadcrumb_at", since)
-        if waited > 0 and _time.monotonic() - last >= self._SCHED_BREADCRUMB_S:
-            self._sched_breadcrumb_at = _time.monotonic()
+        if waited > 0 and self._now() - last >= self._SCHED_BREADCRUMB_S:
+            self._sched_breadcrumb_at = self._now()
             launcher = getattr(self, "_sched_launcher", "")
             # The request goes in the breadcrumb because an unsatisfiable one —
             # a partition that does not exist, a --gres the cluster cannot
@@ -533,11 +538,11 @@ class AnalyzeProgressMixin:
             and self._eta_total > 0
             and self._eta_done < self._eta_total
         ):
-            elapsed = _time.monotonic() - started
+            elapsed = self._now() - started
             if elapsed > 0.0:
                 per_well_rate = elapsed / self._eta_done
                 remaining_wells = self._eta_total - self._eta_done
-                self._eta_deadline = _time.monotonic() + remaining_wells * per_well_rate
+                self._eta_deadline = self._now() + remaining_wells * per_well_rate
         self._render_eta()
         # Start the 1-Hz tick timer the first time we get usable progress
         # so the label counts down even when no new well_done arrives.
@@ -571,7 +576,7 @@ class AnalyzeProgressMixin:
             # placeholder so the user sees the timer is alive.
             self._dashboard.set_eta("ETA")
             return
-        remaining = deadline - _time.monotonic()
+        remaining = deadline - self._now()
         self._dashboard.set_eta(f"ETA {_fmt_secs(remaining)}")
 
     def _stop_eta_timer(self) -> None:
@@ -632,7 +637,7 @@ class AnalyzeProgressMixin:
             self._dashboard.set_eta("ETA")
             # Reset the per-phase clock so the pipeline-phase ETA isn't biased
             # by the (typically short) grouping phase.
-            self._pipeline_started_at = _time.monotonic()
+            self._pipeline_started_at = self._now()
         elif kind == "stage_total":
             stage, total = payload  # type: ignore[misc]
             self._dashboard.set_stage_total(str(stage), int(total))

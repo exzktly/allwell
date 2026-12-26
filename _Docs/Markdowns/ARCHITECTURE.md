@@ -28590,6 +28590,18 @@ counts once, and lapses after `GOOD_FOR_S`. A new question from the same tool cl
 as a no when the server ends. Where no window can be shown (no screen, `cannot`), the work is refused as before.
 `tests/test_approval_window.py` holds the window and `tests/test_agent_mcp_server.py` the rest.
 
+**Work an agent starts has a window of its own** (`agent/run_windows.py`, `agent/job_window.py`). The job writes each event its page would draw to
+`events.jsonl` in its folder (`Job.event`; the first through `Job.show`), and the window is a process (`--show-run <folder>` after the
+worker's command) that reads the file from its beginning. `start_run` and `start_conversion` open it at once, `Job.show` for a job that has had
+none, `job_status` with `show_window` again. `JobWindow` is the frame, the reading and the end, from `result.json` or from `jobs.state` when
+the process died. The plate is the page's own: `analyze/run_window.py` is `AnalyzeProgressMixin` over a `RunDashboard`, and
+`datasets/job_window.py` gives each tool its page's dashboard (`DASHBOARDS`). A run's `_now` is the time of the event being drawn, so
+the time left is right in one opened late. The worker draws offscreen and its jobs inherit that, so it tells them of the person's screen
+in the environment (`tell_the_jobs`). It has no way to stop the work. `tests/test_agent_run_window.py` holds it.
+
+A process an agent starts prints UTF-8 (`util.frozen_io.speak_utf8`): on Windows a Python whose output is a file or pipe writes the ANSI
+code page and raises for the arrows in All-Well's log lines.
+
 ### Jobs (`agent/jobs.py`, `agent/job_process.py`)
 
 Work that takes minutes or hours is a **job**: a process in a session of its own, so that it survives the worker that

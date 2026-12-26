@@ -93,7 +93,10 @@ class ConcatenateInPlace(InPlace, Concatenate):
         ended: list[str] = []
         job.progress(stage="Adding the images", done=0, total=len(self.items), unit="wells")
 
+        job.show("plate", {"tool": "concatenate", "wells": [[item.well for item in self.items]]})
+
         def on_well(well: str, stage: str) -> None:
+            job.event("well", [well, stage])
             if stage == "merged":
                 ended.append(well)
                 job.progress(done=len(ended))

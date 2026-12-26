@@ -11,13 +11,12 @@ keyboard, and is off for the first moment. Closing the window or pressing Escape
 from __future__ import annotations
 
 import json
-import os
-import sys
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit, QWidget
 
+from agent.run_windows import has_a_screen
 from ui import buttons, dialog_chrome, text_roles
 
 #: How long *Approve* stays off, so that a click meant for what was there a moment ago does not land on it.
@@ -58,17 +57,8 @@ class _Gone(QObject):
     happened = Signal()
 
 
-def _has_a_screen() -> bool:
-    if os.environ.get("QT_QPA_PLATFORM", "").startswith(("offscreen", "minimal")):
-        return False
-    return not sys.platform.startswith("linux") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-
-
-def ask(requests, replies) -> int:
-    """Read the question from *requests*, show it, and write the answer to *replies*."""
-    if not _has_a_screen():
-        return 3
-    question = json.loads(requests.readline())
+def start_app() -> QApplication:
+    """The application of a process that shows one window for the agent, in the fonts and colours All-Well has."""
     app = QApplication.instance() or QApplication([])
     from startup.app_fonts import register_qt_fonts
     from ui import theme
@@ -77,6 +67,15 @@ def ask(requests, replies) -> int:
     register_qt_fonts()
     apply_startup_palette()
     app.setStyleSheet(theme.qss())
+    return app
+
+
+def ask(requests, replies) -> int:
+    """Read the question from *requests*, show it, and write the answer to *replies*."""
+    if not has_a_screen():
+        return 3
+    question = json.loads(requests.readline())
+    start_app()
     window, gone = ApprovalWindow(question["text"], question["yes"]), _Gone()
     gone.happened.connect(window.reject)
 

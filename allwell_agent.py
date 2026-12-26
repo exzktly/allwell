@@ -52,6 +52,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
+from agent import run_windows
 from agent.picture_size import fit_pictures
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
 from util.state_dir import AGENT_SUBDIR
@@ -353,7 +354,10 @@ def _plan_conversion(_worker: Worker, params) -> dict:
 def _start_conversion(_worker: Worker, params) -> dict:
     from datasets.agent_conversion import start
 
-    return start(params)
+    begun = start(params)
+    if not params.approved:
+        return begun
+    return {**begun, "progress_window": run_windows.open_for(begun["job_id"])}
 
 
 def _plan_dataset_change(_worker: Worker, params) -> dict:
@@ -389,7 +393,10 @@ def _plan_run(_worker: Worker, params) -> dict:
 def _start_run(_worker: Worker, params) -> dict:
     from analyze.agent_run import start
 
-    return start(params)
+    begun = start(params)
+    if not params.approved:
+        return begun
+    return {**begun, "progress_window": run_windows.open_for(begun["job_id"])}
 
 
 def _nanowell_test_design(_worker: Worker, params) -> dict:
@@ -406,6 +413,8 @@ def _job_status(_worker: Worker, params) -> dict:
 
     if params.job_id is None:
         return {"jobs": [*recipe_runs.waiting(), *jobs.listing()["jobs"]]}
+    if params.show_window:
+        return {**jobs.status(params.job_id), "progress_window": run_windows.open_for(params.job_id)}
     if recipe_runs.is_run(params.job_id):
         return recipe_runs.status(params.job_id)
     return {**jobs.status(params.job_id), **recipe_runs.note_of(params.job_id)}
@@ -695,6 +704,10 @@ def serve(requests, replies, worker: Worker) -> None:
 
 
 def main() -> int:
+    if len(sys.argv) > 2 and sys.argv[-2] == run_windows.FLAG:
+        from agent.job_window import show
+
+        return show(Path(sys.argv[-1]))
     try:
         requests, replies = claim_streams()
     except OSError:
@@ -704,6 +717,7 @@ def main() -> int:
     # A crash in a library's own code runs no Python: this leaves its stack in the client's log of the server.
     faulthandler.enable(file=2)
     use_own_state_folder()
+    run_windows.tell_the_jobs()
     if sys.argv[-1] == "--ask-the-person":
         from ui.approval_window import ask
 

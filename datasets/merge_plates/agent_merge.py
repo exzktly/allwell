@@ -82,6 +82,9 @@ class MergePlates(Copy):
     def makes(self) -> tuple[list[str], list[str]]:
         return sorted({*self.plan.wells_ds1, *self.plan.wells_ds2}), list(self.plan.merged_info["available_timepoints"])
 
+    def plate(self, wells: list[str]) -> list[list[str]]:
+        return [sorted(self.plan.wells_ds1), sorted(self.plan.wells_ds2)]
+
     def fields_of(self, well: str) -> set[str]:
         came_from = {new: old for old, new in self._moves().items()}
         source, name = (self.sources[1], came_from[well]) if well in came_from else (self.sources[0], well)

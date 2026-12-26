@@ -13988,6 +13988,12 @@ D:\Microscopy\figures\A01 before and after.png."* A re-run replaces what the ear
 
 ### What needs your approval
 
+**Watching the work.** When you approve an analysis, a conversion or a change of datasets, All-Well opens a window with the display of its own page:
+the plate, with each well's dial filling, the stage and the count, and for an analysis the time left. The steps of a recipe or a watched
+folder open theirs as they begin, and a finished step's window closes itself when the next one opens, unless something was missing. The
+window goes on when Claude stops looking or is closed. Closing it does not stop the work; ask *"show me the run's window"* to have it
+back. *Subset* shows counts and no plate, as its page does. A repair and a node have no window.
+
 **Where the question appears.** Some apps, such as Claude Code, show All-Well's question in the chat. Claude Desktop may not. All-Well then
 opens a window of its own on your computer, *All-Well: approve this?*, with the same text and the buttons **Approve** and **Cancel**. Claude
 waits for your answer; typing "yes" in the chat does not count. If you do not see the window, look behind the others or on the

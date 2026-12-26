@@ -1194,10 +1194,12 @@ class JobStatus:
     """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``).
 
     Without a *job_id* the answer lists the jobs there are. Waiting for one to end is the MCP server's, which asks this
-    again and again, so that no request holds the worker meanwhile.
+    again and again, so that no request holds the worker meanwhile. *show_window* opens a run's window for the person
+    (``agent/run_windows.py``).
     """
 
     job_id: str | None = None
+    show_window: bool = False
 
 
 @dataclass(frozen=True)

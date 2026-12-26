@@ -327,7 +327,7 @@ def test_every_argument_reaches_the_worker(tmp_path):
                      "replace": True, "rerun_for_anchors": True, "keep_node": False},
         "start_run": {"plan_id": "7c1e", "path": str(tmp_path / "data" / "plate"), "after_job": None, "settings": RUN,
                       "run_on": "hpc", "replace": True, "rerun_for_anchors": True, "keep_node": False},
-        "job_status": {"job_id": str(tmp_path / "data" / "one")},
+        "job_status": {"job_id": str(tmp_path / "data" / "one"), "show_window": True},
         "stop_job": {"job_id": str(tmp_path / "data" / "one"), "force": True},
         "suspend_job": {"job_id": str(tmp_path / "data" / "one")},
         "plan_resume": {"path": str(tmp_path / "data" / "plate")},
@@ -419,9 +419,8 @@ def test_every_argument_reaches_the_worker(tmp_path):
     assert [p.pop("plan_id", None) for m, p in got if m == "request_node"][-1] == _asked_node()["plan_id"]
     assert [p.pop("plan_id", None) for m, p in got if m == "delete_host_storage"][-1] == _asked_storage()["plan_id"]
     assert [p.pop("plan_id", None) for m, p in got if m == "save_spot_counts"][-1] == _asked_counts()["plan_id"]
-    names = [m for m, _p in got]
-    got = [c for i, c in enumerate(got) if not (c[0] == "job_status" and next(m for m in names[i:] if m != "job_status") in (
-        "plan_concatenate", "suspend_job", "move_job", "save_recipe", "release_node"))]
+    # A job is looked at before work follows it, changes it or shows it: that it is of an allowed folder.
+    got = [c for c in got if c[0] != "job_status" or "show_window" in c[1]]
     assert [c for i, c in enumerate(got) if i == 0 or c != got[i - 1]] == list(calls.items())
 
 

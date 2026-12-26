@@ -143,7 +143,10 @@ class SubsetInPlace(InPlace, Subset):
         wells, ended = list(self.plan.wells_kept), []
         job.progress(stage="Cutting the archives", done=0, total=len(wells), unit="wells")
 
+        job.show("plate", {"tool": "subset", "wells": [wells]})
+
         def on_well(well: str, stage: str) -> None:
+            job.event("well", [well, stage])
             if stage in ("done", "empty"):
                 ended.append(well)
                 job.progress(done=len(ended))

@@ -221,7 +221,16 @@ def run(instructions: dict, job: Job) -> dict:
     finished = set(worked.kept)
     job.progress(done=len(finished), total=len(worked.writes), unit="wells")
 
+    job.show("plate", {"tool": "conversion", "wells": [sorted({*worked.writes, *finished})]})
+    drawn = {}
+    for well in finished:
+        job.event("well", [well, [1, 1]])
+
     def on_well(well: str, done: int, total: int) -> None:
+        share = done * 50 // max(total, 1)          # an image at a time is more than a dial can show
+        if drawn.get(well) != share:
+            drawn[well] = share
+            job.event("well", [well, [done, total]])
         if done >= total and well not in finished:
             finished.add(well)
             job.progress(done=len(finished))

@@ -265,6 +265,10 @@ def test_from_czi_files_to_the_report_in_one_session(tmp_path, cluster):
         assert len(images) == len(painted.WELLS)
         _it_was_measured_through_slurm(agent, cluster, run)
         # This stand-in host has no sbatch, so no node can be kept: the run went on, and its answer says so.
+        # What the person's window draws: the plate first, and every well to its end.
+        for job_id, first in ((conversion, "plate"), (run, "begin")):
+            drawn = [json.loads(line) for line in next(tmp_path.rglob(f"jobs/{job_id}/events.jsonl")).read_text().splitlines()]
+            assert drawn[0][1] == first and len({what[0] for _at, kind, what in drawn if kind in ("well", "well_stage")}) == len(painted.WELLS)
         kept = agent.do("job_status", job_id=run)["result"]["node_kept"]
         assert kept["job_id"] is None and "did not get it to the scheduler" in kept["note"]
         counts = _the_counts_are_the_painted_ones(plate, dest / "out")

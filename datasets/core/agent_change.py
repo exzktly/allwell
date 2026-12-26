@@ -464,6 +464,10 @@ class Copy(Change):
             "would_write": would, "next": self.next_step() if settled else None, "folders": self.folders(),
             "warnings": [self._by_its_name(text) for text in said if text]}
 
+    def plate(self, wells: list[str]) -> list[list[str]]:
+        """What the tool's dashboard is given as its wells: one list, or one for each dataset."""
+        return [wells]
+
     def carry_out(self, job: Job) -> dict:
         wells, _timepoints = self.makes()
         there_before = self.dest.exists()
@@ -471,7 +475,10 @@ class Copy(Change):
         ended: dict[str, str] = {}
         job.progress(stage="Copying", done=0, total=len(wells), unit="wells")
 
+        job.show("plate", {"tool": self.TOOL, "wells": self.plate(wells)})
+
         def on_well(well: str, stage: str) -> None:
+            job.event("well", [well, stage])
             if stage in ("done", "empty", "merged", "warned") and well not in ended:
                 ended[well] = stage
                 job.progress(done=len(ended), stage="Checking the copy" if len(ended) == len(wells) else "Copying")

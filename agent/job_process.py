@@ -9,6 +9,7 @@ when it did less than its work.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -17,8 +18,9 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from agent import jobs, turns
+from agent import jobs, run_windows, turns
 from agent.protocol import Refused
+from util.aw_safe import swallow
 from util.json_write import try_write_json_atomic, write_json_atomic
 from util.process_identity import process_started
 
@@ -94,6 +96,17 @@ class Job:
             self._progress.update(what)
             self._unwritten = True
         self._catch_up()
+
+    def event(self, kind: str, what: object = None) -> None:
+        """Write down an event of the work, for a window that shows it as it goes (``agent/run_windows.py``)."""
+        with swallow("noting an event of a job"), self._lock, open(self._folder / run_windows.EVENTS, "a", encoding="utf-8") as out:
+            out.write(json.dumps([round(time.time(), 1), kind, what], default=str) + "\n")
+
+    def show(self, kind: str, what: object) -> None:
+        """The first event of the work, once its plate is known, and the window that draws it."""
+        self.event(kind, what)
+        with swallow("opening a job's window"):
+            run_windows.open_first(self._folder)
 
     def _catch_up(self) -> None:
         with self._lock:

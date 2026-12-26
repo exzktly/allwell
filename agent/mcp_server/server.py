@@ -2851,7 +2851,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         The person is asked to approve it on their own screen, and sees the images, the results folder, where it runs, the
         wells, the settings that are not All-Well's default, and every well whose results would be replaced or added to.
         Only that answer counts: telling this tool that they agreed is not approval. It is refused if anything is no longer
-        what was planned, and if a saved connection needs the person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status, and
+        what was planned, and if a saved connection needs the person to sign in. The run goes on by itself if this connection ends: the answer carries a job_id for job_status,
+        progress_window says whether All-Well opened a window that shows them the plate as it goes (mention it in a line), and
         under warnings what is to be noted about the plate, which can be more than the person was shown. Raw images are only
         read.
         """
@@ -2871,6 +2872,8 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
             ge=0, le=LONGEST_WAIT_S,
             description="Wait up to this many seconds for the job to end or for something to act on, and answer then. Use "
                         "45 to follow a job, and call again as often as it takes. 0 answers at once.")] = 0,
+        show_window: Annotated[bool, Field(description="Open the job's window on the person's screen, with the plate filling well by well. "
+                                                       "Only when they ask: it opens once by itself. For an analysis, a conversion or a change of datasets.")] = False,
     ) -> Annotated[CallToolResult, Answer]:
         """Say how a job is going: its state, how much is done, and the last lines of its log. With wait_s it waits first.
 
@@ -2884,8 +2887,13 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         if job_id is None:
             if wait_s:
                 raise ToolError("wait_s needs the job_id of the job to wait for.")
+            if show_window:
+                raise ToolError("show_window needs the job_id of the run to show.")
             answer = await ask("job_status", job_id=None)
             return said({**answer, "jobs": [j for j in answer["jobs"] if within(j["folder"])]})
+        if show_window:
+            await job(job_id)
+            return said(await ask("job_status", job_id=job_id, show_window=True))
         status = await (jobs_told.follow(ctx, job, job_id, wait_s) if wait_s else job(job_id))
         jobs_told.note(job_id, status)
         return said(status)

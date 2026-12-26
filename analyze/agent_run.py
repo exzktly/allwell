@@ -751,6 +751,7 @@ def run(instructions: dict, job: Job) -> dict:
     job.progress(stage="Running", done=0, total=len(worked.to_run), unit="wells")
     runner = PipelineRunner()
     spec = worked.spec
+    job.show("begin", {"remote": worked.host is not None, "tracking": bool(str(spec.opts.get("track") or "").strip())})
     runner.start(
         _pipeline_script(), spec.runner_opts(), resolve_dirs=lambda _opts, _log: (worked.input, worked.output),
         remote=worked.host, output_filter=spec.output_filter, cleanup_remote=spec.cleanup_remote,
@@ -791,12 +792,24 @@ def _live(line: str) -> str:
     return f"{'Sending' if way == 'up' else 'Fetching'} {well}: {share:.0%}"
 
 
+#: What the runner says besides lines, which the Analyze page draws and so does the run's window.
+_DRAWN = ("zipper_start", "zipper_well", "zipper_done", "stage_total", "stage", "remote_xfer")
+
+
+def _for_the_window(tracker: ProgressTracker, kind: str, value: object) -> list[tuple[str, object]]:
+    """The events the Analyze page would draw for one item of the runner's queue, for ``analyze.run_window`` to draw."""
+    if kind == "line":
+        return [event for event in tracker.parse(str(value)) if event[0] != "workers"]
+    return [(kind, value)] if kind in _DRAWN else []
+
+
 def _follow(runner: PipelineRunner, job: Job) -> tuple[list[str], bool]:
     """Pass on what the run says until it has ended, and stop or suspend it when that is asked. The errors it gave, in order,
     and whether it ended as a suspended run does.
 
     ``attention`` in the progress names each well that failed or came out short, as soon as the run says so."""
     tracker, reasons, attention, stopping = ProgressTracker(), [], [], False
+    window_tracker = ProgressTracker()
     suspended, asked_at = False, None
     while True:
         # As the Analyze page's Suspend: not before the pipeline runs and its output folder is known, since till then there
@@ -816,6 +829,8 @@ def _follow(runner: PipelineRunner, job: Job) -> tuple[list[str], bool]:
             kind, value = runner.log_q.get(timeout=_LOOK_EVERY_S)
         except queue.Empty:
             continue
+        for event in _for_the_window(window_tracker, kind, value):
+            job.event(*event)
         if kind == "finished":
             runner.wait_for_teardown()
             return reasons, suspended

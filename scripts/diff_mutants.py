@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import os
 import re
 import signal
@@ -176,19 +177,21 @@ def run_tests(tree: Path, tests: list[str], timeout: float | None, workers: int 
         proc = subprocess.Popen(["bash", "scripts/test.sh", *tests, "-x"], cwd=tree, env=env, stdout=handle,
                                 stderr=subprocess.STDOUT, **own_process_group_kwargs())
         began = None
-        while proc.poll() is None:
-            if began is None and "JUnit report ->" in log.read_text(encoding="utf-8"):     # printed past the gate
-                began = time.monotonic()
-            late = timeout is not None and began is not None and time.monotonic() - began > timeout
-            if late or _stop.is_set():
-                os.killpg(proc.pid, 15)
-                try:
-                    proc.wait(10)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, 9)
-                    proc.wait()
-                return "timed out"
-            time.sleep(0.1)
+        try:
+            while proc.poll() is None:
+                if began is None and "JUnit report ->" in log.read_text(encoding="utf-8"):     # printed past the gate
+                    began = time.monotonic()
+                late = timeout is not None and began is not None and time.monotonic() - began > timeout
+                if late or _stop.is_set():
+                    _stop_group(proc)
+                    return "timed out"
+                time.sleep(0.1)
+        except BaseException:
+            # Ctrl-C or a kill reaches the main thread as SystemExit from the signal handler, mid-sleep: the run is in a
+            # process group of its own, which the terminal's SIGINT never reaches, so it is stopped here before the
+            # worktrees it writes into are removed (WEEKLY_REVIEW_DEC26_TRACKER.md H1)
+            _stop_group(proc)
+            raise
     # The report decides, not the exit status: Qt can crash at exit after a green run (CLAUDE.md §2). A run that wrote
     # no report broke before its tests could say anything, which is a broken import noticed.
     try:
@@ -196,6 +199,20 @@ def run_tests(tree: Path, tests: list[str], timeout: float | None, workers: int 
     except (OSError, ET.ParseError):
         return "failed"
     return "failed" if any(int(s.get(k, 0)) for s in suites for k in ("failures", "errors")) else "passed"
+
+
+def _stop_group(proc: subprocess.Popen) -> None:
+    """End the test run *proc* and everything it started: SIGTERM to its process group, SIGKILL after ten seconds."""
+    if proc.poll() is not None:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, 15)
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, 9)
+        proc.wait()
 
 
 def main(argv: list[str] | None = None, root: Path = REPO) -> int:

@@ -10,7 +10,7 @@ computer; what this computer can do is ``analyze.tracking_local``. The control s
 from __future__ import annotations
 
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
@@ -230,9 +230,12 @@ class AnalyzeTrackingSectionMixin:
             return INTERVAL_PROBLEM
         return None
 
-    def _local_tracking_problem(self) -> str | None:
+    def _local_tracking_problem(self, options: Mapping | None = None) -> str | None:
         """What stops tracking on this computer, or ``None``: its state, else what is wrong with the chosen linking or
-        model. A check that is still running is no problem."""
+        model. A check that is still running is no problem. The linking, the model and whether the run is a whole volume
+        are the form's, or, given *options* (a sample's ``execution_options``: ``track``, ``track_model``,
+        ``z_handling``), those settings' — the Sample Data page asks about a sample's settings before they are in the form,
+        and the form's would answer for another run (WEEKLY_REVIEW_DEC26_TRACKER.md S4)."""
         state = self._form_state
         if state.track_local == "unset":
             return UNSET_PROBLEM
@@ -242,8 +245,14 @@ class AnalyzeTrackingSectionMixin:
             return NOT_READY_PROBLEM.format(fact=fact(state.track_local_result.problem))
         if state.track_local != "ready":
             return None
-        volume = self._z_option_values().get("z_handling") == "volume"
-        found = state.track_local_result.problem_for(state.track_mode, state.track_model, volume=volume)
+        if options is None:
+            mode, model = state.track_mode, state.track_model
+            volume = self._z_option_values().get("z_handling") == "volume"
+        else:
+            mode = str(options.get("track") or state.track_mode)
+            model = str(options.get("track_model") or state.track_model)
+            volume = options.get("z_handling") == "volume"
+        found = state.track_local_result.problem_for(mode, model, volume=volume)
         if found is None:
             return None
         if found.code.startswith("ilp_"):

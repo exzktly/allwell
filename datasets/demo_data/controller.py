@@ -21,7 +21,8 @@ After a run the card shows the diagnostic of ``check_compute.check_result``, che
 folder Analyze writes the sample's results to (the input planner's output folder, ``<sample>/out``), whenever the
 page is shown. Each check carries the sample's generation, which a new preparation and a delete move on, so a check
 that was already running when the sample changed is dropped when it lands, as is any check landing after the page
-was torn down. *tracking_problem* is Analyze's own answer to "what stops tracking on this computer", so a sample
+was torn down. *tracking_problem* is Analyze's own answer to "what stops tracking on this computer" for a sample's own
+settings (its ``execution_options``, never the form's), so a sample
 whose settings track cells says so before anything runs (ruling S3).
 """
 from __future__ import annotations
@@ -74,7 +75,7 @@ class DemoDataController(DatasetToolController):
     def __init__(self, *, on_open_in_analyze: Callable[..., None] | None = None,
                  on_open_in_review: Callable[[str], None] | None = None,
                  converters: Mapping[str, Callable | None] | None = None,
-                 tracking_problem: Callable[[], str | None] | None = None,
+                 tracking_problem: Callable[[Mapping], str | None] | None = None,
                  samples_root: Path | None = None) -> None:
         super().__init__()
         self._on_open_in_analyze = on_open_in_analyze
@@ -122,11 +123,14 @@ class DemoDataController(DatasetToolController):
     def _preparers(self) -> dict[str, Callable | None]:
         return make_compute.preparers(self._converters.get("loose"))
 
-    def _tracking(self) -> tuple[str | None, bool]:
+    def _tracking(self, sample: catalogue.SampleEntry) -> tuple[str | None, bool]:
+        """What stops *sample*'s settings tracking on this computer: Analyze is asked about the sample's own linking, model
+        and Z handling, never the form's, which describe whatever run the form holds now."""
         if self._tracking_problem is None:
             return None, False
+        options = (sample.preset or {}).get("execution_options") or {}
         try:
-            return self._tracking_problem(), True
+            return self._tracking_problem(options), True
         except Exception:
             swallowed("asking Analyze whether this computer can track", logger=_logger)
             return None, False
@@ -134,7 +138,7 @@ class DemoDataController(DatasetToolController):
     def state_of(self, sample_id: str) -> card_compute.CardState:
         sample = self._by_id[sample_id]
         running = self._worker.sample.id if self.is_busy() else None
-        problem, known = self._tracking()
+        problem, known = self._tracking(sample)
         return card_compute.card_state(
             sample, samples_root=self._root, downloads=self._downloads,
             working=self._stage if running == sample_id else None,

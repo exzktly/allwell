@@ -269,6 +269,10 @@ class PackedConverterPage(ZRowsMixin):
     def _restore_extra(self, params: Any) -> None:
         """What a page puts back beyond the shared set (CZI's whole-folder box)."""
 
+    def run_plate(self):
+        """The plate a conversion fills, and the dashboard holding it (``DatasetToolController._run_plate``)."""
+        return self._dashboard.plate(), self._dashboard
+
     def set_well_fraction(self, well_id: str, done: int, total: int) -> None:
         self._dashboard.set_well_progress(well_id, done, total)
 

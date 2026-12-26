@@ -232,6 +232,8 @@ class _PlateGrid(QWidget):
         #: is not enough on its own: the corner is deliberately live there, for
         #: the group plates whose host wires ``cornerToggled`` to show/hide all.
         self._report_only = False
+        #: Disabled to be read, not dimmed (``WellPlateSelector.setLocked``): the plate is showing a run.
+        self._locked = False
         form_registry.declare_drag_owner(self)   # a drag on the grid selects wells (``set_report_only``)
         self._drag_active = False
         self._drag_adding = True
@@ -599,6 +601,11 @@ class _PlateGrid(QWidget):
 
     def drag_mode(self) -> str:
         return self._drag_mode
+
+    def set_locked(self, on: bool) -> None:
+        """Whether a disabled plate is drawn at full strength; see ``WellPlateSelector.setLocked``."""
+        self._locked = bool(on)
+        self.update()
 
     def set_report_only(self, on: bool) -> None:
         """Make this plate a read-out rather than a control.
@@ -1616,7 +1623,8 @@ class _PlateGrid(QWidget):
         # clicks as on the one that reads them. ``setEnabledWells([])`` is not
         # the same thing and must not be used for it: an empty socket already
         # means "this well is not in the dataset".
-        if not self.isEnabled():
+        # A locked plate (``setLocked``) refuses input too and takes no veil: it is a run's progress display.
+        if not self.isEnabled() and not self._locked:
             p.setPen(Qt.NoPen)
             p.setBrush(with_alpha(QColor(c.rail), 0.62))
             p.drawRect(self.rect())
@@ -1933,6 +1941,19 @@ class WellPlateSelector(QWidget):
 
     def dragMode(self) -> str:
         return self._grid.drag_mode()
+
+    def setLocked(self, on: bool) -> None:
+        """Refuse every press, on the wells and on All / Invert / Clear, while the wells stay at full strength.
+
+        For a picker that becomes its run's progress display. ``setEnabled(False)`` alone also lays a veil over the
+        grid, which says "not active here" and hides the dials the run is drawing. A locked plate selects nothing, so
+        in phone layout a drag that starts on it scrolls the page.
+        """
+        self._grid.set_locked(on)
+        self.setEnabled(not on)
+        owns = not on and not self._grid.is_report_only()
+        for widget in (self, self._grid):
+            form_registry.declare_drag_owner(widget, owns)
 
     def setReportOnly(self, on: bool) -> None:
         """See ``_PlateGrid.set_report_only``."""

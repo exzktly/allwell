@@ -11180,6 +11180,8 @@ Every tool's page reads the same way: its title and a line saying what it does
 foot the reason it cannot run yet (when it cannot), **Add to queue** and the
 tool's own action, last. The tool's action is the blue button; until it can run
 it is grey with a blue edge, so you can tell it from the buttons beside it.
+Pressing it brings the plate that shows the run's progress into view, if it is
+scrolled off the screen; after that the page is yours to scroll.
 
 **Your exclusions travel with the data.** Subset, Merge Plates and Concatenate
 carry what decides which cells count: cells you excluded by hand, your QC limits
@@ -12724,9 +12726,7 @@ trimming a drifted tail of timepoints.
    plate map elsewhere on the page. A well being copied fills clockwise as a
    dial, the same way Analyze's run plate does, so you can see whether a big
    well is nearly through or has barely started; it ends as a full circle
-   with a ✓, or as a plain `!` well if nothing in it matched your filter. A
-   well you kept whole is the exception: it is copied as a single file, so it
-   goes straight from empty to full with nothing to report in between.
+   with a ✓, or as a plain `!` well if nothing in it matched your filter.
 
 **Z-planes.** When the source is a dataset that has not been analysed and its images are Z-stacks, a **Z-planes**
 row lists one box per plane, numbered as you read them (1, 2, 3 …), all ticked. Unticking planes keeps only the ticked

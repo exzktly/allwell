@@ -1591,3 +1591,18 @@ def test_a_strided_run_s_cell_is_read_on_the_raw_planes_it_was_measured_on(world
     assert not isinstance(data, str), data
     assert data.plane_numbers == (1, 3, 5) and data.intensity.shape[0] == 3
     assert [float(data.intensity[k][data.mask[k]].max()) for k in (1, 2)] == [30.0, 50.0]
+
+
+def test_a_z_range_run_counts_the_cell_s_planes_against_the_acquisition_not_the_measured_planes(world):
+    """A run with a Z range of acquisition planes 3–5 (indices 2, 3 and 4) of five wrote three label pages; the cell sits on its
+    measured pages 1 and 2, acquisition planes 4 and 5. The Planes row counts those numbers against the five planes acquired.
+    Wrong implementation: against the three measured pages ("4–5 of 3", what the inspector printed: the label volume's depth)."""
+    from pipeline.zstack import write_stack
+    from review.data import image_discovery as D
+    from review.features.cell_inspector.collect import read_cell
+
+    write_stack(world.mask_path, _labels()[[2, 3, 4]], z_step_um=2.0, plane_indices=[2, 3, 4])
+    D.invalidate_decode_cache()
+    data = read_cell(world.ctx, CELL, "gfp", stage="raw", lut=None)
+    assert not isinstance(data, str), data
+    assert data.depth == 3 and data.total_planes == 5

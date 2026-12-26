@@ -105,10 +105,13 @@ def scale_line(um_per_px, um_per_plane, stretch: int) -> str:
     """The line saying what Z is drawn at, in the side views' words (``review.domain.side_views``): ``Z at true scale · 2.0 µm
     per plane``, ``Z stretched ×4 · true: 2.0 µm per plane``, or, when a size is not recorded (one plane is then drawn one pixel
     deep, times the stretch), the side views' head naming it (``side_views.unknown_scale_head``): ``Z spacing unknown: planes drawn
-    ×1``, ``Pixel size unknown: planes drawn ×1`` or ``Pixel size and Z spacing unknown: planes drawn ×1``."""
+    ×1``, ``Pixel size unknown: planes drawn ×1 · true: 2.0 µm per plane`` (the step is recorded, the pixel size is not: the step is
+    still a fact, as the side views print it) or ``Pixel size and Z spacing unknown: planes drawn ×1``."""
     unknown = sv.unknown_scale_head(um_per_px, um_per_plane)
     if unknown:
-        return f"{unknown}{stretch}"
+        # the side views' own lines: with only the pixel size missing, the recorded Z step still follows the head
+        step = float(um_per_plane) if known(um_per_plane) else None
+        return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), False, step), um_per_px))
     if stretch <= 1:
         return f"{sv.TRUE_SCALE} · {sv.um_text(um_per_plane)} µm per plane"
     return " · ".join(sv.stretch_lines(sv.StretchPlan(float(stretch), int(stretch), True, float(um_per_plane)), um_per_px))

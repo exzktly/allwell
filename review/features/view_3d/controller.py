@@ -282,9 +282,9 @@ def _read(ctx, win, src, read, flat) -> None:
         def build():
             return prepare(stack, labels, included, max_3d=limit, focused=focused, lut=src.lut, volume=src.volume, um=um)
 
-        _run(st, build, lambda result=None: prepared_landed(result, included, focused))
+        _run(st, build, lambda result=None: prepared_landed(result, included, focused, um))
 
-    def prepared_landed(result, included, centred_on) -> None:
+    def prepared_landed(result, included, centred_on, um) -> None:
         if win.src is not src:
             return
         if not isinstance(result, Prepared):
@@ -296,10 +296,15 @@ def _read(ctx, win, src, read, flat) -> None:
             win.show_prepared(result)                   # the order only decides which cells the face budget leaves out
             return
 
-        def rebuild():                                  # the surfaces only, from the shrunk labels: the image is as it was
-            return replace(result, meshes=vc.build_meshes(result.labels, included, focused=now, budget=meshes.budget))
+        # the surfaces only, from the shrunk labels: the image is as it was, and the order measures distance in micrometres
+        # as the first build's did (``order_spacing``), not in voxels
+        spacing = vc.order_spacing(um[0], um[1], result.stride)
 
-        _run(st, rebuild, lambda again=None: prepared_landed(again, included, now))
+        def rebuild():
+            return replace(result, meshes=vc.build_meshes(result.labels, included, focused=now, budget=meshes.budget,
+                                                          spacing=spacing))
+
+        _run(st, rebuild, lambda again=None: prepared_landed(again, included, now, um))
 
     _run(st, lambda: read(ctx, src, flat), read_landed)
 

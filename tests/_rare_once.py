@@ -21,8 +21,13 @@ _RESULTS: dict[bytes, object] = {}
 def remembered(analyse):
     """*analyse*, computing each distinct ``(table, params, value_label)`` once; an exception is never remembered."""
     def call(table, params, *, value_label):
-        key = pickle.dumps((list(table.columns), list(table.index), table.to_dict("list"), table.attrs, params,
-                            value_label))
+        # The dtypes are part of the input: ``to_dict`` gives a categorical column and an object column of the same
+        # values the same lists. An input that cannot be pickled has no key and is computed, never refused.
+        try:
+            key = pickle.dumps((list(table.columns), list(table.index), table.dtypes.astype(str).tolist(),
+                                table.to_dict("list"), table.attrs, params, value_label))
+        except Exception:  # noqa: BLE001 — whatever pickle raises, the input has no key
+            return analyse(table, params, value_label=value_label)
         if key not in _RESULTS:
             _RESULTS[key] = analyse(table, params, value_label=value_label)
         return copy.deepcopy(_RESULTS[key])

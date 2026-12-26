@@ -330,6 +330,7 @@ def test_every_code_has_its_hint():
         "timeout": other, "check_failed": other,
         "download_failed": "Check the internet connection, then try again.",
         "selftest_failed": retry, "test_timeout": retry, "cancelled": retry,
+        "selftest_unsaved": "Choose a Python in an environment you can write to, in step 2.",
     }
     assert HINTS == expected
     assert set(HINTS) == set(tracking_env._FACTS) - {"unset", "unsupported"}

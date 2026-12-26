@@ -24,7 +24,9 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QWidget
 
+from datasets.core.tool_page import RevealOnRun
 from util.aw_safe import swallowed
 
 _logger = logging.getLogger("review")
@@ -75,6 +77,14 @@ class DatasetToolController(QObject):
         stop and still have something to tear down.
         """
 
+    def _run_plate(self) -> tuple[QWidget | None, QWidget | None]:
+        """The plate this tool draws a run's dials on, and the panel holding it, if any.
+
+        A run scrolls it into view as it starts. On a phone no tool's page shows Run and its plate at once, so the
+        dials filled where nobody could see them. ``(None, None)`` for a tool whose run has no plate.
+        """
+        return self.page.dashboard.plate(), self.page.dashboard
+
     def _start_worker(self, worker) -> None:
         """Start *worker* as this tool's run, and say so.
 
@@ -85,6 +95,9 @@ class DatasetToolController(QObject):
         """
         self._worker = worker
         worker.start()
+        plate, panel = self._run_plate()
+        if plate is not None:
+            RevealOnRun(plate, panel)
         try:
             spec = self.collect_spec()
         except Exception:

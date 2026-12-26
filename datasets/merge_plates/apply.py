@@ -17,7 +17,7 @@ from util.acquisition_record import (
     AcquisitionRecordError, read_record, write_record, merge_plate_records, validate_against_archives,
 )
 import threading
-from datasets.core.containers import container_dest, publish_container
+from datasets.core.containers import MemberProgress, container_dest, publish_container
 from util.json_write import write_json_atomic
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -143,13 +143,13 @@ def _remap(plan: PlateMergePlan, src_well: str, dest_well: str, unrewritten: lis
     return _rename
 
 
-def _copy_container_as_is(src: Path, dest_dir: Path, well: str) -> None:
+def _copy_container_as_is(src: Path, dest_dir: Path, well: str, progress: MemberProgress | None = None) -> None:
     """The path taken for every well this merge does not remap — which is all
     of dataset 1's. Staged and renamed by ``publish_container`` for the same
     reason the member-by-member path is: an interrupted copy must not leave a
     truncated well behind. Named for the well by ``container_dest``, the way
     the remapping branch below and the QC branch beside it already were."""
-    publish_container(src, container_dest(src, dest_dir, well))
+    publish_container(src, container_dest(src, dest_dir, well), progress=progress)
 
 
 def _needs_rewrite(src_well: str, dest_well: str) -> bool:
@@ -216,16 +216,16 @@ def _merge_input(
     nothing rewritten to check against.
 
     *fraction* owns this well's dashboard dial; this pass claims the first of
-    its two slices. A byte-for-byte copy has no member-level steps to report,
-    so it closes that slice out at once rather than leaving the dial stuck
-    below half for a well that is in fact done.
+    its two slices. A byte-for-byte copy reports the bytes moved and closes the
+    slice once the container is in place.
     """
     if container is None:
         fraction.skip()
         return None
     if not _needs_rewrite(src_well, dest_well):
-        _copy_container_as_is(container, plan.dest.in_dir, dest_well)
-        fraction.skip()
+        progress = fraction.slice_progress()
+        _copy_container_as_is(container, plan.dest.in_dir, dest_well, progress)
+        progress(1, 1)
         return None
     if container.is_dir():
         raise MergePlatesError(
@@ -255,8 +255,9 @@ def _merge_qc_zip(
         fraction.skip()
         return
     if not _needs_rewrite(src_well, dest_well):
-        publish_container(container, plan.dest.out_dir / f"{dest_well}_out.zip")
-        fraction.skip()
+        progress = fraction.slice_progress()
+        publish_container(container, plan.dest.out_dir / f"{dest_well}_out.zip", progress=progress)
+        progress(1, 1)
         return
     unrewritten: list[str] = []
     _written, dropped = copy_container_members(

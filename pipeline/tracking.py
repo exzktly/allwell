@@ -1514,13 +1514,23 @@ def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
         try:
             _download(Trackastra.from_pretrained, wanted, root)
         except OSError as err:
-            if err.errno not in _UNWRITABLE or not str(err.filename or "").startswith(str(root)):
+            if err.errno not in _UNWRITABLE or not _about_root(err.filename, root):
                 raise
             raise TrackingUnavailable(f"the models cannot be downloaded into {root}, which cannot be written "
                                       f"({err.strerror})") from err
     for name in models:
         _record_sizes(root / name)
     return {name: weights_hash(name) for name in models}
+
+
+def _about_root(filename, root: Path) -> bool:
+    """Whether an error naming *filename* is about writing the weights root: the root itself, a path inside it, or a
+    folder above it that creating the root (``mkdir(parents=True)``) could not write in. Only an ancestor was missed by
+    a prefix test, so a root not made yet under an unwritable parent escaped as a raw ``PermissionError``."""
+    if not filename:
+        return False
+    path, root = Path(filename), Path(root)
+    return path == root or root in path.parents or path in root.parents
 
 
 def _loads(load: Callable[..., object], name: str, root: Path, *, level: int = logging.DEBUG) -> bool:
@@ -2699,11 +2709,28 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_self_test() -> int:
     """``--self_test``: the marker goes first, so a test that is killed leaves none; then every mode is linked."""
     marker = Path(sys.prefix) / SELFTEST_MARKER_NAME
-    marker.unlink(missing_ok=True)
+    try:
+        marker.unlink(missing_ok=True)
+    except OSError as err:
+        print(_marker_unsaved(err), flush=True)
+        return 1
     results = self_test((*SELFTEST_MODES, SELFTEST_VOLUME_MODE), device="cpu")
     for mode, result in results.items():
         print(f"self-test {mode}: {result}")
-    return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
+    try:
+        return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
+    except OSError as err:
+        # a root-owned or shared environment: every case may have passed, and the raw PermissionError read as a failed
+        # test whose cause was the test itself (WEEKLY_REVIEW_DEC26_TRACKER.md I2)
+        print(_marker_unsaved(err), flush=True)
+        return 1
+
+
+def _marker_unsaved(err: OSError) -> str:
+    """The self-test's last line when its result cannot be recorded in the environment's own folder."""
+    from pipeline.tracking_launch import SELFTEST_UNSAVED
+
+    return f"{SELFTEST_UNSAVED}: {sys.prefix} cannot be written ({err.strerror or err})"
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -122,8 +122,18 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
         well=cell.well, fov=cell.fov, tp=cell.tp, nucleus_id=nid, channel=channel, intensity=crop, mask=lab == nid,
         others=np.where(lab == nid, 0, lab).astype(np.int32), plane_numbers=tuple(plane_number(i) for i in planes),
         centre_page=planes.index(site.plane), depth=depth,
-        total_planes=depth if kept is None else total, um_per_px=um_per_px, um_per_plane=um_per_plane, row=row,
+        total_planes=total if kept is not None else _acquired_pages(raw, depth), um_per_px=um_per_px, um_per_plane=um_per_plane, row=row,
         mean_columns=means, at_edge=at_edge, note=note, window=window, window_rule=rule)
+
+
+def _acquired_pages(raw, depth: int) -> int:
+    """The acquisition's plane count on a dataset whose files hold every acquired plane: the raw member's pages. The label
+    volume's *depth* counts only the planes a run with a Z range or a stride measured, so a span printed in acquisition plane
+    numbers against it read "planes 8–10 of 6" (WEEKLY_REVIEW_DEC26_TRACKER.md S1). *depth* only when there is no raw member."""
+    from review.data.image_repository import ImageRepository
+
+    pages = ImageRepository.page_count(raw) if raw is not None else 0
+    return pages if pages and pages >= depth else depth
 
 
 def _flat_field(ctx, stack: np.ndarray, planes, flat: tuple) -> tuple[np.ndarray | None, bool]:

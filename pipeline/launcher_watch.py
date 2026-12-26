@@ -1,7 +1,9 @@
 """End this process when the process that launched it is gone: the watch of every child run for tracking.
 
-Standard library only, because ``pipeline.tracking_check`` starts it before it imports any package, and an import that
-hangs is one of the things it must outlive. The step (``pipeline.tracking``) starts it too.
+Standard library only, at import and when it runs, because ``pipeline.tracking_check`` starts it before it imports any
+package, and an import that hangs is one of the things it must outlive. The step (``pipeline.tracking``) starts it too.
+So the variable it reads is defined here and ``pipeline.tracking_launch`` takes it from here, never the other way round
+(``tests/test_track_check.py`` holds that it imports no other module of the app).
 """
 
 from __future__ import annotations
@@ -9,19 +11,24 @@ from __future__ import annotations
 import logging
 import os
 
-__all__ = ["ORPHAN_EXIT_CODE", "exit_with_launcher"]
+__all__ = ["ORPHAN_EXIT_CODE", "PARENT_PID_ENV", "exit_with_launcher"]
+
+#: Set for the step to the pid of the process that launched it (``pipeline.tracking_launch`` sets it). A launcher killed
+#: outright (the OOM killer picks the largest worker) cannot stop its step, so the step watches for its parent to change
+#: and ends itself. A parent watch and not ``PR_SET_PDEATHSIG``: the latter fires when the *thread* that spawned the
+#: child ends, and the launcher runs inside a worker with threads; ``preexec_fn`` is also unsafe to use from a threaded
+#: process.
+PARENT_PID_ENV = "ALLWELL_TRACK_PARENT_PID"
 
 def exit_with_launcher(poll_s: float = 1.0) -> bool:
     """End this process when the process that launched it is gone; ``False`` when it was not launched by one.
 
-    ``pipeline.tracking_launch`` sets :data:`pipeline.tracking_launch.PARENT_PID_ENV` to its own pid. A launcher
+    ``pipeline.tracking_launch`` sets :data:`PARENT_PID_ENV` to its own pid. A launcher
     killed outright cannot stop its step, and a step left running would write files over those of a resumed run, so
     a daemon thread waits for it to go (:func:`_wait_for_launcher`) and ends the process with ``os._exit``: nothing
     is left to report to, and what it was writing is staging that the next launch removes.
     """
     import threading
-
-    from pipeline.tracking_launch import PARENT_PID_ENV
 
     raw = os.environ.get(PARENT_PID_ENV, "")
     if not raw.isdigit() or not hasattr(os, "getppid"):

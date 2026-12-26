@@ -986,6 +986,8 @@ WALK_EXEMPT = {
                            "dialogs that use it, review.core.recipe_view and review.core.reset_scopes_view",
     "ui.dataset_tools": "one action spec per tool and no value; tests/test_review_dialogs_are_specs.py presses one "
                         "and holds that none is the default",
+    "ui.mcp_window.controls": "the MCP window, whose controls follow files that other programs write; tests/test_mcp_window.py presses "
+                              "every button and makes every choice, and reads the files back",
     "ui.local_storage_view": "its area checkboxes are built after an asynchronous survey of the disk; "
                              "tests/test_review_dialogs_are_specs.py waits for it and drives a tick into the state",
     "review.features.home.cell_gating.optimizer_view": "a window only a full app opens (its test uses loaded_app); "

@@ -2363,6 +2363,8 @@ allwell/
 │   ├── remote_node_button.py   ← RemoteNodeButton, the title bar's server icon in every mode: a
 │   │                              dot green / yellow / grey for a granted node ready / asked for /
 │   │                              none (services.remote_hold.node_summary), opening Manage Remotes
+│   ├── mcp_window/             ← what an AI agent may use and do, and its jobs and notes, behind the title bar's MCP
+│   │                              button (§6c)
 │   ├── local_storage_view.py   ← StorageDialog, behind the title bar's hard-drive button: the
 │   │                              view over core/local_storage.py, split as phone layout is
 │   ├── phone_drawer.py         ← phone layout's side rail (RailDrawer): lends each pane's left
@@ -3851,7 +3853,7 @@ by keeping every segment filled (§7).
 
 **The shell's own controls are specs on one binder** (`ui/shell_controls.py`; the values are
 `core/shell_state.ShellState`). `ReviewApp` makes one `ShellControls` when it builds its shell, so every window
-that has a rail has it. The title bar's mode bar, presentation toggle, Refresh, Help and remote-node indicator, the
+that has a rail has it. The title bar's mode bar, presentation toggle, Refresh, Help, MCP and remote-node indicator, the
 rail's section list and the phone strip's ☰, Wells, Controls and Share are custom widgets, so each is **adopted**
 into its spec with its own adapter (`bindingAdapter()` on the `ModeBar` and the `RailNav`, a generic button adapter
 for the buttons), keeping its look and kind; the shell has a `SHELL` home of its own in the spec homes. The valued
@@ -28596,7 +28598,7 @@ The approval is the usual form. Where the client has none, All-Well's own window
 through a real client was done on Linux; the boxes are held by `tests/test_agent_installing.py` with the systems stood in for.
 `scripts/connect_claude.py` says at once what `installing.look` finds missing, the parts of `PARTS` included.
 
-### From source (`scripts/connect_claude.py`)
+### From source (`agent/connecting.py`, `scripts/connect_claude.py`)
 
 `python scripts/connect_claude.py --allow <folder>`, run by the Python that runs `allwell.py`, makes the server's environment
 (`agent-env` in `util/state_dir.gui_state_dir`), starts the server and the worker once through a real MCP client, and only
@@ -28606,6 +28608,27 @@ without it. A settings file that is not understood is refused before anything is
 changes, and the file as it was before the first time is kept beside it as `.before-all-well`. On Windows a packaged
 Claude Desktop reads a file under `%LOCALAPPDATA%\Packages\Claude_*` and has been reported to open the one under `%APPDATA%`
 for *Edit Config*, so `settings_files` answers both. Held by `tests/test_connect_claude.py`; not tried on Windows or macOS.
+The script is a thin command over `agent/connecting.py`, whose `standing`, `allow_only` and `connect` the MCP window uses too.
+
+### The MCP window (`ui/mcp_window/`)
+
+What a person sets for an agent, and what the agent is doing, behind the title bar's **MCP** button in every mode. It is in `ui/` because it is
+about the whole app and no pane's. `controls.py` has the specs and their store, `view.py` the window, `controller.py` the behaviour. All it shows
+is in files others write too, so it reads them when it is shown and the jobs every 5 s while it is; whatever starts a program or waits runs
+through `run_off_thread`, one call of a kind at a time.
+
+- **`agent/preferences.py`** is one file, `preferences.json` in the agent's folder: whether an agent may change anything, and where a run that
+  names no place goes (`analyze/agent_run._where`). No request writes it. It is read at each request, so a change needs no restart. *Look only* is
+  enforced in `allwell_agent.answer`: a method in `protocol.CHANGES_SOMETHING`, or in no list, is refused before it is called.
+  `tests/test_agent_mcp_server.py` holds that set equal to the tools not marked read-only. A file that cannot be read allows no change. The server
+  asks the worker for what a form says, so what is refused never reaches a form.
+- **`agent/from_the_app.py`** reads and stops the agent's jobs and edits its notes from the app's process. The agent's records are in a folder of
+  their own, which `util.state_dir.state_dir_is` puts in place of the app's for one thread and one block. A packaged Claude Desktop on Windows
+  gives the programs it starts a private copy of `AppData\Local`, so jobs are looked for in
+  `Packages\*Claude*\LocalCache\Local\allwell\agent` too, and notes are written where the agent already has them.
+- Keeping a node is the connection's own `RemoteHost.keep_node`, not a second setting.
+
+`tests/test_mcp_window.py` presses every control; `tests/test_agent_preferences.py` holds the enforcement.
 
 ### The extension (`agent/mcpb/`, `scripts/build_mcpb.py`)
 

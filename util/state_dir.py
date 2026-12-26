@@ -83,8 +83,10 @@ Stdlib-only and Qt-free: ``startup.boot_diag`` imports it before PySide6, and
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
+from contextvars import ContextVar
 from pathlib import Path
 
 
@@ -192,11 +194,29 @@ def gui_candidate_dirs() -> list[Path]:
     return out
 
 
+#: The folder :func:`gui_state_dir` answers inside :func:`state_dir_is`, in that thread alone.
+_stands_in: ContextVar[Path | None] = ContextVar("allwell_state_dir", default=None)
+
+
+@contextlib.contextmanager
+def state_dir_is(folder: Path):
+    """Have :func:`gui_state_dir` answer *folder* for the calls made inside, in this thread and no other: the app's MCP window
+    reads the agent worker's records so. The environment variable would move the whole app's."""
+    before = _stands_in.set(folder)
+    try:
+        yield
+    finally:
+        _stands_in.reset(before)
+
+
 def gui_state_dir() -> Path:
     """The desktop app's one local folder: the first of :func:`gui_candidate_dirs`
     that exists or can be made *and* can be written; the system temp folder when
     none can. The writability check is :func:`user_state_dir`'s, for its reason.
     """
+    if (stand_in := _stands_in.get()) is not None:
+        stand_in.mkdir(parents=True, exist_ok=True)
+        return stand_in
     for d in gui_candidate_dirs():
         try:
             d.mkdir(parents=True, exist_ok=True)

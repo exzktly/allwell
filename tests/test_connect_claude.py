@@ -1,4 +1,4 @@
-"""``scripts/connect_claude.py``: what it writes into Claude's settings, and what it leaves alone.
+"""``scripts/connect_claude.py`` and what it runs, ``agent/connecting.py``: what it writes into Claude's settings, and what it leaves alone.
 
 The environment and the trial start are stood in for, except in the last test, which starts the real server and All-Well
 and is skipped without ``ALLWELL_AGENT_PYTHON``.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import connect_claude as C
+from agent import connecting as C
 
 OTHER = {"theme": "dark", "mcpServers": {"other": {"command": "x"}}}
 
@@ -410,3 +410,57 @@ def test_the_check_names_what_all_well_s_python_lacks(desk, tmp_path, monkeypatc
     monkeypatch.setattr(C.installing, "look", lambda python: {"python": "3.10.1", "missing": [], "parts": ["pyarrow"]})
     assert C.main(["--check"]) == 0
     assert "Not installed: pyarrow, for tracking" in capsys.readouterr().out
+
+
+# ── what the app's MCP window shows and changes ─────────────────────────────
+
+def test_the_standing_says_what_is_connected_and_what_keeps_it_from_working(desk, tmp_path):
+    assert C.standing() == C.Standing()
+    assert _connect(tmp_path) == 0
+    found = C.standing()
+    assert found.files == (desk,) and found.folders == (str(tmp_path / "plates"),)
+    assert [p for p in found.problems if "plates" in p] == []
+    (tmp_path / "plates").rmdir()
+    held = json.loads(desk.read_text())
+    held["mcpServers"]["allwell"]["env"]["PYTHONPATH"] = str(tmp_path / "another copy")
+    _write(desk, json.dumps(held))
+    said = "\n".join(C.standing().problems)
+    assert f"{tmp_path / 'plates'} is not there any more" in said and f"in {tmp_path / 'another copy'}" in said
+
+
+@pytest.mark.parametrize("text, says", [
+    ("{", "is not valid JSON"),
+    ('{"mcpServers": {"allwell": {"command": "x"}}}', "not written as it should be"),
+    ('{"mcpServers": {"allwell": 3}}', "not written as it should be")])
+def test_settings_that_make_no_sense_are_a_problem_and_no_crash(desk, tmp_path, text, says):
+    _write(desk, text)
+    assert says in C.standing().problems[0]
+    (tmp_path / "plates").mkdir(exist_ok=True)
+    with pytest.raises(C.CannotConnect, match=says):
+        C.allow_only([str(tmp_path / "plates")])
+    assert desk.read_text() == text
+
+
+def test_the_folders_change_and_nothing_else_does(desk, tmp_path):
+    with pytest.raises(C.CannotConnect, match="not connected"):
+        C.allow_only([str(tmp_path / "plates")])
+    assert _connect(tmp_path) == 0
+    held = json.loads(desk.read_text())
+    held["mcpServers"]["allwell"]["args"].insert(0, "-X")
+    _write(desk, json.dumps(held))
+    (tmp_path / "more").mkdir()
+    C.allow_only([str(tmp_path / "more"), str(tmp_path / "plates")])
+    held["mcpServers"]["allwell"]["args"].insert(-1, str(tmp_path / "more"))
+    assert json.loads(desk.read_text()) == held
+    for names, says in (([], "At least one"), ([str(tmp_path / "none")], "is not a folder")):
+        with pytest.raises(C.CannotConnect, match=says):
+            C.allow_only(names)
+    assert json.loads(desk.read_text()) == held
+
+
+def test_connecting_from_the_app_never_asks_in_a_terminal(desk, tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "wait_until_closed", lambda *_: pytest.fail("asked in a terminal"))
+    waited = []
+    args = C.arguments(["--allow", str(tmp_path / "plates"), "--env", str(tmp_path / "env")])
+    C.connect(args, lambda _line: None, wait=lambda _tell: waited.append(desk.exists()))
+    assert waited == [False] and C.standing().files == (desk,)

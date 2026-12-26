@@ -13726,6 +13726,9 @@ standard way of giving an assistant such as Claude a tool on your computer.
 - What Claude reads leaves your computer: the numbers, names, plots and pictures in an answer are sent to Claude, like
   anything else in the conversation. The image files and tables themselves are not.
 
+**From All-Well itself.** If you start All-Well with `python allwell.py`, press **MCP** at the top right of its window, add your folders and press
+*Connect*: see [The MCP window](#the-mcp-window). The rest of this section is for the installed app, for Claude Code and for the terminal.
+
 **In Claude Desktop** (macOS and Windows)
 
 1. Open *Settings*, then *Extensions*, and drag the `.mcpb` file onto that page. Press *Install*. If your organization
@@ -13785,7 +13788,7 @@ when more follows, save, quit Claude Desktop completely and open it again.
   from CZI files to a PDF, that is the CZI files, the plate map, the new dataset and the report.
 - Name more folders after the first, separated by spaces, with quotation marks around one whose name holds a space:
   `--allow D:\Microscopy "D:\Plate maps"`. Choose the narrowest folders that cover the work, not a whole drive.
-- To change the folders, run the command again with the whole new list, and open Claude Desktop again.
+- To change the folders, use the [MCP window](#the-mcp-window), or run the command again with the whole new list. Then open Claude Desktop again.
 - `--claude-code` connects Claude Code instead, `--dry-run` only shows what would be done, and `--remove` takes All-Well out
   again.
 - The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or
@@ -13997,6 +14000,25 @@ independent, so p-values from them look stronger than the experiment supports. C
 **Groups and saved plots.** Claude can add, change, rename and remove your groups and sample variables, and can put them back as they
 were. It can save a figure to Saved Plots, and remove only those it saved itself, which cannot be undone.
 
+### The MCP window
+
+**MCP**, at the top right of All-Well's window (in phone layout: ⋯ ▸ *MCP…*), opens a window about Claude and nothing else. Claude cannot change
+anything in it.
+
+- **Connection to Claude Desktop.** *Connect* does what `scripts/connect_claude.py` does and says each step below the buttons. It asks you to quit
+  Claude Desktop first if it is open. *Check* starts the connection as Claude does, shows what Claude Desktop logged, and changes nothing.
+  *Disconnect* takes All-Well out of Claude Desktop's settings. The installed app is connected with its extension instead, and a connection made that
+  way, or for Claude Code, is not shown here. The other parts of the window hold for those too.
+- **Folders it may use.** Claude can read everything in them. A change counts once Claude Desktop has been quit and opened again.
+- **What it may do.** *Look and change* is the usual setting: Claude can start and save things, and still asks you before a run, a conversion or
+  anything that replaces results. With *Look only* All-Well refuses everything that starts, saves, changes or stops something. That
+  holds from Claude's next request on, with no restart. Work that is running already goes on.
+- **Where its runs go.** The place for a run when you name none: the first saved connection, another one, or this computer. For a Slurm
+  connection, *Request and keep a node when a run starts* is the same setting as in Manage Remotes and holds for your own runs too.
+- **Its jobs.** Every analysis, conversion and other long work that Claude started, with its state. *Show progress* opens the window with the plate,
+  and *Stop…* ends a job after asking you.
+- **Lab notes.** What Claude remembers of how you work. Add, change or delete a note; Claude reads them the next time it looks.
+
 ### Working on an image
 
 Claude can open any image in the folders you allowed (TIFF, PNG or JPEG, also inside a `.zip`), any field of the open dataset, and a nanowell
@@ -14078,7 +14100,7 @@ the dataset stays open until another one is opened or Claude is closed.
 ### Where Claude's analyses run
 
 An analysis Claude starts goes to your first saved connection, the one **Run on** opens with on the Analyze page, unless you say otherwise: *"run it on
-this computer"*, or the name of another connection. With none saved it runs on this computer. The form you approve names the place.
+this computer"*, or the name of another connection. With none saved it runs on this computer. The [MCP window](#the-mcp-window) sets another usual place. The form you approve names the place.
 
 ### Naming your cell populations
 
@@ -14159,7 +14181,7 @@ the decisions back exactly as they were. No image or measurement is deleted.
 - Set how long All-Well keeps things on a host, or delete what a suspended run there would go on with.
 - Turn the 3-D view in its window, or make a movie of it turning.
 - Edit tracks by hand, or delete loose images after zipping them.
-- Set well labels on the Sample Map page, or use the Review CSV page.
+- Change what you set in the MCP window: its folders, whether it may only look, and where its runs go.
 - Mark a nanowell array's square that is not visible, or mend an array that was turned the wrong way.
 - Change or remove a ratio you made. You do that on the [Ratios](#ratios) page.
 - Save anything to a dataset that is open in an All-Well window on the same computer. Close it there first. All-Well cannot see

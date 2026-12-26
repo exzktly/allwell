@@ -455,6 +455,10 @@ class AllWellApp(QMainWindow):
         # and not ready yet, grey for none (ui/remote_node_button.py).
         from ui.remote_node_button import RemoteNodeButton
         self._remote_node_btn = RemoteNodeButton()
+        # What an AI agent may use and do, and what it is doing: it is about the whole app, so it is here in every mode too.
+        self._mcp_btn = IconButton("terminal-square", text="MCP",
+                                   tooltip="Connect Claude to All-Well, and decide what it may use and do")
+        self._mcp = None  # its window's controller, built on first open
         self._help_drawer = None  # built lazily on first open
         self._help_content = None
         self._help_manual_view = None  # None in trimmed builds without the manual
@@ -729,6 +733,7 @@ class AllWellApp(QMainWindow):
             fill_inspector=lambda: inspector_service.fill(review._ctx),
             dataset_tools=self._dataset_tools,
             manage_remotes=self._open_manage_remotes,
+            open_mcp=self._open_mcp_window,
         )
         self._phone = PhoneShell(self, handles, settings=app_settings)
         # Review's dataset menu lists these as its last group; the key is
@@ -1107,7 +1112,7 @@ class AllWellApp(QMainWindow):
     def _adopt_title_bar_controls(self) -> None:
         """Bind the title bar's controls to the shell's state and binder (``ui/shell_controls.py``).
 
-        The mode bar, the presentation toggle, Refresh, Help and the remote-node indicator keep their looks and kinds; what
+        The mode bar, the presentation toggle, Refresh, Help, MCP and the remote-node indicator keep their looks and kinds; what
         each does is registered here, where the handlers live, and the state they show follows what the panes report."""
         shell = self._shell = self._review._shell
         shell.on("mode", lambda mode: self._on_titlebar_mode_seg(pane_index(mode)))
@@ -1115,9 +1120,10 @@ class AllWellApp(QMainWindow):
         shell.on("refresh", self._on_refresh_clicked)
         shell.on("help", self._toggle_help_drawer)
         shell.on("remote", self._open_manage_remotes)
+        shell.on("mcp", self._open_mcp_window)
         for key, widget in (("mode", self._mode_seg), ("present", self._present_btn),
                             ("refresh", self._refresh_btn), ("help", self._help_btn),
-                            ("remote", self._remote_node_btn)):
+                            ("remote", self._remote_node_btn), ("mcp", self._mcp_btn)):
             shell.adopt(key, widget)
         shell.note(mode=self._review.currentMode())
 
@@ -1516,6 +1522,7 @@ class AllWellApp(QMainWindow):
                   getattr(split, "pane_combo", None),
                   getattr(self, "_review_actions", None),
                   getattr(self, "_remote_node_btn", None),
+                  getattr(self, "_mcp_btn", None),
                   getattr(self, "_help_btn", None)):
             if w is not None:
                 # Re-parenting by hand first: a widget that already belongs to
@@ -1663,6 +1670,13 @@ class AllWellApp(QMainWindow):
             dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+
+    def _open_mcp_window(self) -> None:
+        """Show the MCP window (``ui/mcp_window/``): one for this window's life, which stands beside it."""
+        if self._mcp is None:
+            from ui.mcp_window.controller import McpController
+            self._mcp = McpController(self)
+        self._mcp.open()
 
     def _open_manage_remotes(self) -> None:
         """Open Manage Remotes from the header's remote-node indicator.

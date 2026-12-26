@@ -128,7 +128,7 @@ def test_the_presentation_the_owner_sets_from_code_moves_the_button_and_the_app(
 # ── the commands ─────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("button, command", [("_refresh_btn", "refresh"), ("_help_btn", "help"),
-                                             ("_remote_node_btn", "remote")])
+                                             ("_remote_node_btn", "remote"), ("_mcp_btn", "mcp")])
 def test_a_command_button_runs_the_action_its_owner_registered(window, button, command):
     """Pressed for real: the spec's press reaches the registered handler. Wrong implementation: a button still connected
     to the handler itself, which a replaced action would not reach."""
@@ -146,11 +146,24 @@ def test_the_help_button_still_opens_the_drawer(window):
     assert window._help_drawer is not None
 
 
+def test_the_mcp_button_opens_one_window_and_brings_it_back(window):
+    assert window._mcp is None
+    QTest.mouseClick(window._mcp_btn, Qt.LeftButton)
+    _settle()
+    first = window._mcp
+    assert first.window.isVisible() and first.window.parent() is window
+    first.window.close()
+    QTest.mouseClick(window._mcp_btn, Qt.LeftButton)
+    _settle()
+    assert window._mcp is first and first.window.isVisible()
+    first.window.close()
+
+
 def test_every_title_bar_control_is_a_spec_on_the_shell_binder(window):
     bound = {b.spec.id for b in window._shell.binder.controls()}
-    assert {"shell_mode", "shell_present", "shell_refresh", "shell_help", "shell_remote"} <= bound
+    assert {"shell_mode", "shell_present", "shell_refresh", "shell_help", "shell_remote", "shell_mcp"} <= bound
     for widget in (window._mode_seg, window._present_btn, window._refresh_btn, window._help_btn,
-                   window._remote_node_btn):
+                   window._remote_node_btn, window._mcp_btn):
         assert widget.property("specId"), f"{type(widget).__name__} was never adopted"
 
 

@@ -1710,6 +1710,15 @@ class SaveLabNote:
     remove: str | None = None
 
 
+#: The methods that start, save, change or stop something: all that a person who set *look only* does without (``agent/preferences.py``).
+#: They are the tools the MCP server does not mark as read-only, which ``tests/test_agent_preferences.py`` holds.
+CHANGES_SOMETHING = frozenset({
+    "save_lab_note", "start_conversion", "start_run", "start_dataset_change", "stop_job", "suspend_job", "test_connection",
+    "delete_host_storage", "request_node", "release_node", "move_job", "save_recipe", "start_recipe", "start_watch", "continue_recipe",
+    "start_sample", "export_report", "batch_export", "save_groups", "save_plot", "image_movie", "save_image", "save_cell_list",
+    "save_cell_rules", "save_ratios", "save_spot_counts", "save_triage", "save_nanowell_settings", "set_nanowell_anchor",
+    "remove_saved_plot"})
+
 #: Every method and the params it takes. A worker answers a subset and says which in :func:`hello`.
 METHODS: dict[str, type] = {
     "open_dataset": OpenDataset,

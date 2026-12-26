@@ -2668,3 +2668,8 @@ def test_a_client_that_cannot_ask_installs_nothing_and_says_how_to_by_hand(tmp_p
         assert got.is_error and "python -m agent.mcp_server.installing" in got.content[0].text
 
     assert _install_server(tmp_path, monkeypatch, scenario) == []
+
+
+def test_what_look_only_refuses_is_what_is_marked_as_changing_something():
+    """The worker goes by the protocol's list (``agent/preferences.py``), a client by the tools' marks."""
+    assert protocol.CHANGES_SOMETHING == set(CHANGES)

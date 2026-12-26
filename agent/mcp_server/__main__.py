@@ -15,7 +15,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent.mcp_server import installed
+from agent.mcp_server import installed, installing
 from agent.mcp_server.approval_windows import ApprovalWindows
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import HELLO_LIMIT_S, WORKER_SCRIPT, Supervisor, WorkerError, worker_command
@@ -30,6 +30,9 @@ class Config:
     allowed: Allowed
     log_path: Path | None
     hello_limit_s: float = HELLO_LIMIT_S
+    #: The Python that runs All-Well's source, as it was given, and why it cannot be used, if so.
+    app_python: str | None = None
+    problem: str = ""
 
 
 def _given(value: str | None) -> str | None:
@@ -101,15 +104,18 @@ def read_config(argv: list[str] | None = None) -> Config:
         try:
             return Config(installed_app(given_app).command, allowed, log_path, installed.HELLO_LIMIT_S)
         except ValueError as exc:
-            parser.error(str(exc))
-    app_python = shutil.which(given_python)
-    if app_python is None:
-        parser.error(f"--app-python: {given_python} is not a program that can be run.")
+            if given_app:
+                parser.error(str(exc))
+            return Config([], allowed, log_path, problem=str(exc))
     if not WORKER_SCRIPT.is_file():
         parser.error(f"--app-python needs All-Well's source, and {WORKER_SCRIPT} is not there. Use --app.")
+    app_python = shutil.which(given_python)
+    if app_python is None:
+        return Config([], allowed, log_path, app_python=given_python, problem=f"{given_python} is not a program that can be run.")
     # Made absolute because the worker starts in another folder, and not resolved: a virtual environment's python is a
     # link, and following it leaves the environment.
-    return Config(worker_command(os.path.abspath(app_python)), allowed, log_path)
+    app_python = os.path.abspath(app_python)
+    return Config(worker_command(app_python), allowed, log_path, app_python=app_python)
 
 
 def end_worker_on_signals(worker: Supervisor) -> None:
@@ -128,17 +134,50 @@ def end_worker_on_signals(worker: Supervisor) -> None:
 
 
 async def serve(config: Config) -> None:
+    if config.problem:
+        print(f"All-Well's MCP server: {config.problem}", file=sys.stderr)
     from agent.mcp_server.server import build_server        # here, so that the flags are readable without ``mcp``
 
-    windows = ApprovalWindows(config.command)
-    worker = Supervisor(config.command, config.log_path, hello_limit_s=config.hello_limit_s)
+    command, missing, hello = config.command, (), None
+    worker = Supervisor(command, config.log_path, hello_limit_s=config.hello_limit_s)
     end_worker_on_signals(worker)
     try:
-        hello = await worker.start()
+        if command:
+            hello = await worker.start()
+            missing = hello.missing
+        if hello is None or missing:
+            await worker.close()
+            mended = installing.installed_python()
+            if mended is None:
+                await serve_the_install(config, missing)
+                return
+            print(f"All-Well's MCP server uses the Python it installed, {mended}.", file=sys.stderr)
+            command = worker_command(mended)
+            worker = Supervisor(command, config.log_path, hello_limit_s=config.hello_limit_s)
+            end_worker_on_signals(worker)
+            hello = await worker.start()
+            if hello.missing:
+                raise WorkerError(f"The Python it installed, {mended}, does not have {', '.join(hello.missing)} any more.")
+    except BaseException:
+        await worker.close()
+        raise
+    windows = ApprovalWindows(command)
+    try:
         await build_server(worker, config.allowed, hello, windows).run_stdio_async()
     finally:
         await windows.close()
         await worker.close()
+
+
+async def serve_the_install(config: Config, missing: tuple[str, ...]) -> None:
+    """Serve what says what All-Well lacks and installs it, for a source whose Python cannot run it."""
+    from agent.mcp_server.server import build_install_server
+
+    windows = ApprovalWindows([sys.executable, str(Path(__file__).with_name("plain_question.py"))])
+    try:
+        await build_install_server(config.app_python, config.problem, missing, windows).run_stdio_async()
+    finally:
+        await windows.close()
 
 
 def main(argv: list[str] | None = None) -> int:

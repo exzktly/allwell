@@ -1080,7 +1080,8 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     forms = _every_form()
     asked_with = {name for name in vars(server) if name.endswith("_question")}
     assert asked_with == {"approval_question", "run_question", "change_question", "replace_question", "recipe_question",
-                          "step_question", "watch_question", "changed_question", "sample_question", "node_question", "storage_question", "counts_question"}, "a new form belongs in this test"
+                          "step_question", "watch_question", "changed_question", "sample_question", "node_question", "storage_question", "counts_question",
+                          "install_question"}, "a new form belongs in this test"
     quoted = ODD.replace('"', '\\"')
     for which, (_plan, form) in forms.items():
         lines = [line for line in form.splitlines() if line]
@@ -1098,6 +1099,13 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
     # A folder whose name begins with another's is not the other.
     two = {"source": {"path": "/data/plate"}, "destination": {"path": "/data/plate 2, new"}}
     assert server._quoting(["To: /data/plate 2, new"], two) == ['To: "/data/plate 2, new"']
+
+
+def test_the_form_for_an_install_reads_as_statements_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.installing, "home", lambda: tmp_path / "a, b")
+    lines = [line for line in server.install_question("/my python").splitlines() if line]
+    assert all(line[-1] in ".?" for line in lines), lines
+    assert f'Folder: "{tmp_path}/a, b/allwell-env".' in lines and 'Your own Python ("/my python") is not changed, and nothing is deleted.' in lines
 
 
 def test_a_note_in_a_recipe_calls_an_earlier_job_by_its_step():
@@ -2602,3 +2610,61 @@ def test_every_tool_that_needs_a_yes_can_ask_for_it_in_a_window():
     forms = {fn.name for fn in ast.walk(parse_source(server.__file__)) if isinstance(fn, ast.AsyncFunctionDef)
              and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "Elicit" for c in ast.walk(fn)) and fn.name.startswith("ask")}
     assert forms == {a.args[0].id for a in asks}
+
+
+# ── before All-Well can run ─────────────────────────────────────────────────
+
+def _install_server(tmp_path, monkeypatch, scenario, missing=("pandas",), problem="", **client_options):
+    from agent.mcp_server import installing
+    from agent.mcp_server.server import build_install_server
+
+    monkeypatch.setattr(installing, "home", lambda: tmp_path)
+    started = []
+    monkeypatch.setattr(installing, "start", started.append)
+    monkeypatch.setattr(installing, "look", lambda python: {"python": "3.10.1", "missing": list(missing), "parts": ["openpyxl"]})
+
+    async def body():
+        async with Client(build_install_server("/their/python", problem, tuple(missing), None), **client_options) as client:
+            await scenario(client)
+
+    asyncio.run(asyncio.wait_for(body(), 60))
+    return started
+
+
+def test_without_its_packages_it_says_which_and_offers_only_to_install_them(tmp_path, monkeypatch):
+    async def scenario(client):
+        assert [t.name for t in (await client.list_tools()).tools] == ["check_installation", "install_allwell"]
+        said = (await client.call_tool("check_installation", {})).structured_content
+        assert said["missing"] == [{"package": "pandas", "needed_for": "starting All-Well"},
+                                   {"package": "openpyxl", "needed_for": "plate maps in Excel files"}]
+        assert not said["ready"] and "install_allwell" in said["next"]
+        (tmp_path / "allwell-install.json").write_text(json.dumps({"state": "failed", "doing": "downloading", "error": "no network"}))
+        assert (await client.call_tool("check_installation", {})).structured_content["last_install"]["error"] == "no network"
+        (tmp_path / "allwell-install.json").write_text(json.dumps({"state": "done", "python": sys.executable}))
+        said = (await client.call_tool("check_installation", {})).structured_content
+        assert said["installed"] and said["missing"] == [] and "quit" in said["next"]
+
+    assert _install_server(tmp_path, monkeypatch, scenario) == []
+
+
+@pytest.mark.parametrize("answer, starts", [("accept", ["/their/python"]), ("decline", [])])
+def test_nothing_is_installed_without_the_persons_yes_and_they_see_what_and_where(tmp_path, monkeypatch, answer, starts):
+    seen = []
+
+    async def person(_context, params):
+        seen.append(params.message)
+        return ElicitResult(action=answer, content={"agree": True} if answer == "accept" else None)
+
+    async def scenario(client):
+        assert (await client.call_tool("install_allwell", {})).is_error is (answer != "accept")
+
+    assert _install_server(tmp_path, monkeypatch, scenario, elicitation_callback=person) == starts
+    assert len(seen) == 1 and str(tmp_path / "allwell-env") in seen[0] and "GB" in seen[0] and '("/their/python") is not changed' in seen[0]
+
+
+def test_a_client_that_cannot_ask_installs_nothing_and_says_how_to_by_hand(tmp_path, monkeypatch):
+    async def scenario(client):
+        got = await client.call_tool("install_allwell", {})
+        assert got.is_error and "python -m agent.mcp_server.installing" in got.content[0].text
+
+    assert _install_server(tmp_path, monkeypatch, scenario) == []

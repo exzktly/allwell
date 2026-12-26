@@ -91,7 +91,7 @@ def test_it_starts_by_itself_and_without_an_app_says_what_to_do(bundle, tmp_path
     assert flags == ["--allow", str(tmp_path), "--app", "${user_config.app}"]
     (tmp_path / "Applications").mkdir()
     done = _start(bundle, tmp_path, *flags)
-    assert done.returncode == 2 and done.stdout == ""
+    assert done.stdout == ""
     said = " ".join(done.stderr.split())
     assert "no installed All-Well was found in" in said and "in Claude Desktop: the All-Well extension's settings" in said
 

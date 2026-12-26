@@ -28464,7 +28464,8 @@ others asks for approval: a change of groups, rules, ratios or of the page's set
 `export_report` is marked destructive because it can replace an earlier report, and asks only then.
 
 - **Start.** `__main__.serve` starts the worker, reads its `hello`, builds the server from it, then serves. A tool is
-  offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. A worker that
+  offered only when `hello` lists its method, and a prompt only when every tool its text names is offered. For a worker that lacks its
+  packages see *Without All-Well's packages*, below. A worker that
   does not greet properly ends the server with exit code 1 and the reason on standard error. No usable `--allow` is exit
   code 2.
 - **The app (`installed.py`).** `look_at` accepts the program, its folder or `AllWell.app`, links resolved, and reads the
@@ -28575,6 +28576,25 @@ gone is kept for the next.
 The worker leads its own process group on POSIX, so what it started is killed with it. If the server itself is killed
 with `SIGKILL`, the worker sees the end of its input and leaves once its current request is done. A job is outside that
 group on purpose.
+
+### Without All-Well's packages (`installing.py`, `plain_question.py`)
+
+A worker whose Python lacks one of `installing.NEEDED` answers `{"hello": {"missing": [...]}}` before it imports anything else, and
+ends. `__main__.serve` then uses the Python of an earlier install if there is one, and otherwise serves `server.build_install_server`: two
+tools, `check_installation` and `install_allwell`. The same is served when `--app-python` names no program, and, with the check alone,
+when no installed app is found: the extension brings no source to install for.
+
+`installing` is of the standard library, because it runs where nothing else is there (it takes the state folder and
+`util.process_identity` from the source, inside functions). `install` makes `allwell-env` in the state folder with Python 3.10, by the
+conda or mamba that made the person's own environment, a Python 3.10, or uv, and installs `BASE` and `requirements.txt`. An agent passes no
+argument, so it cannot name a package, an address, or a run without certificate checks. The install is a process of its own that outlives the
+server; `allwell-install.json` holds its state and `allwell-install.log` what was said. A half-made environment is gone on with, and nothing is ever
+deleted: a folder of that name that is something else makes the next one `allwell-env-2`.
+
+The approval is the usual form. Where the client has none, All-Well's own window cannot be shown either, since Qt may be what is missing, so
+`plain_question.py` asks in the system's message box (Windows and macOS) by the same protocol as `ui/approval_window.py`. A real install
+through a real client was done on Linux; the boxes are held by `tests/test_agent_installing.py` with the systems stood in for.
+`scripts/connect_claude.py` says at once what `installing.look` finds missing, the parts of `PARTS` included.
 
 ### From source (`scripts/connect_claude.py`)
 

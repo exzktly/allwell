@@ -29,6 +29,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from agent.mcp_server import installing  # noqa: E402
+from agent.mcp_server.installing import python_in  # noqa: E402
 from util.bounded_run import run_bounded  # noqa: E402
 from util.json_write import write_json_atomic  # noqa: E402
 from util.state_dir import gui_state_dir  # noqa: E402
@@ -83,12 +85,6 @@ class CannotConnect(Exception):
 
 # ── the server's own environment ────────────────────────────────────────────
 
-def python_in(env: Path) -> Path:
-    if os.name == "nt" and (env / "python.exe").is_file():
-        return env / "python.exe"        # one that conda or mamba made
-    return env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-
-
 def _version(command: list[str]) -> tuple[int, int] | None:
     try:
         said = run_bounded([*command, "-c", "import sys; print(*sys.version_info[:2])"], capture_output=True, text=True,
@@ -100,15 +96,7 @@ def _version(command: list[str]) -> tuple[int, int] | None:
 
 _NO_PYTHON = ("The part that talks to Claude needs Python 3.11 or newer. None was found, and one could not be fetched. Install "
               "Python 3.12 from python.org, which can stand beside the Python that All-Well uses, and run this again")
-#: uv trusts only the certificates it brings, so behind an office network or a virus scanner that signs traffic itself its
-#: downloads fail with "invalid peer certificate". These make it trust what the computer trusts; the second is the older name.
-_TRUST = {"UV_SYSTEM_CERTS": "1", "UV_NATIVE_TLS": "1"}
-#: ``--skip-certificate-check``, for one run and the places it downloads from: conda, mamba, uv and pip each read their own.
-#: Set for the commands this script starts and written nowhere, so nothing else on the computer stops checking.
-_UNCHECKED = {"CONDA_SSL_VERIFY": "false", "MAMBA_SSL_VERIFY": "false",
-              "UV_INSECURE_HOST": "github.com objects.githubusercontent.com release-assets.githubusercontent.com releases.astral.sh "
-                                  "pypi.org files.pythonhosted.org",
-              "PIP_TRUSTED_HOST": "pypi.org files.pythonhosted.org"}
+_TRUST, _UNCHECKED = installing.TRUST, installing.UNCHECKED
 
 
 def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
@@ -134,14 +122,7 @@ def how_to_make(env: Path, uv: str | None = None) -> list[str] | None:
 
 def conda_command() -> str | None:
     """The mamba or conda of the environment this runs in, if it is one of theirs."""
-    prefix = Path(sys.prefix)
-    if not (prefix / "conda-meta").is_dir():
-        return None
-    places = [os.environ.get("MAMBA_EXE"), os.environ.get("CONDA_EXE")]
-    for root in (prefix, prefix.parent.parent):        # the base environment itself, or one in its folder "envs"
-        places += [root / "Library/bin/mamba.exe", root / "Scripts/conda.exe", root / "bin/mamba", root / "bin/conda"]
-    found = next((str(place) for place in places if place and Path(place).is_file()), None)
-    return found or shutil.which("mamba") or shutil.which("conda")
+    return installing.conda_beside(Path(sys.prefix))
 
 
 def fetch_uv(env: Path, settings: dict[str, str] | None = None) -> str:
@@ -216,6 +197,21 @@ def try_dataset(python: Path, entry: dict, dataset: str) -> tuple[bool, str]:
     except (IndexError, ValueError):
         answer = {"failed": True, "said": f"The try ended with code {done.returncode}."}
     return not answer["failed"], f"{done.stderr.strip()}\n{answer['said'] if answer['failed'] else 'It opened.'}".strip()
+
+
+def say_what_is_missing(entry: dict, tell) -> bool:
+    """Say which of All-Well's packages the Python of *entry* lacks. Whether it has all it cannot start without."""
+    found = installing.look(entry["args"][entry["args"].index("--app-python") + 1])
+    if found is None:
+        tell("  PROBLEM: the Python that is to run All-Well does not run")
+        return False
+    for package in found["missing"]:
+        tell(f"  PROBLEM: All-Well cannot start without {package}, and its Python does not have it")
+    for package in found["parts"]:
+        tell(f"  Not installed: {package}, for {installing.needed_for(package)}")
+    if found["missing"] or found["parts"]:
+        tell(f'  To install what is missing, with All-Well\'s environment active: python -m pip install -r "{installing.REQUIREMENTS}"')
+    return not found["missing"]
 
 
 def try_it(python: Path, entry: dict) -> int:
@@ -363,6 +359,7 @@ def _check_entry(entry, tell, dataset: str | None) -> bool:
         tell(f"  PROBLEM: there is no {name}")
     if missing:
         return False
+    say_what_is_missing(entry, tell)
     try:
         tell(f"  OK: it starts, and offers {try_it(python, entry)} tools")
     except CannotConnect as exc:
@@ -434,8 +431,11 @@ def connect(args: argparse.Namespace, tell=print) -> None:
         return
     python = make_environment(env, tell, unchecked=args.skip_certificate_check)
     entry = entry_for(python, os.path.abspath(args.app_python), allowed)        # where it is shows only once it is made
+    whole = say_what_is_missing(entry, tell)
     tell("Starting All-Well once to try it. This can take a minute")
-    tell(f"It works: {try_it(python, entry)} tools are offered")
+    offered = try_it(python, entry)
+    tell(f"It works: {offered} tools are offered" if whole else f"The connection works. Until All-Well has what it needs, {offered} tools "
+         "are offered, and one of them installs it: ask Claude to")
     if files:
         wait_until_closed(tell)
     for path in files:

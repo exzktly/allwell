@@ -192,7 +192,9 @@ def test_the_best_of_the_apps_found_is_used_and_named(tmp_path, monkeypatch, cap
 
 def test_with_no_app_to_be_found_the_places_and_what_to_do_are_named(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(installed, "usual_places", lambda: [tmp_path / "Applications", tmp_path / "opt"])
-    said = _refused(capsys, "--allow", str(tmp_path))
+    config = read_config(["--allow", str(tmp_path)])
+    said = config.problem
+    assert config.command == []
     assert f"no installed All-Well was found in {tmp_path}/Applications, {tmp_path}/opt." in said
     assert "name it with --app" in said and "install it first" in said
 
@@ -206,10 +208,9 @@ def test_the_usual_places_of_each_system(tmp_path, monkeypatch):
     assert str(installed.usual_places("linux", {})[0]) == "/opt"
 
 
-def test_a_python_that_cannot_be_run_is_refused(tmp_path, capsys):
-    with pytest.raises(SystemExit):
-        read_config(["--app-python", str(tmp_path / "python"), "--allow", str(tmp_path)])
-    assert "is not a program that can be run" in capsys.readouterr().err
+def test_a_python_that_cannot_be_run_is_what_the_server_then_says(tmp_path):
+    config = read_config(["--app-python", str(tmp_path / "python"), "--allow", str(tmp_path)])
+    assert config.command == [] and "is not a program that can be run" in config.problem
 
 
 def test_a_log_folder_that_cannot_be_made_is_refused(tmp_path, capsys):
@@ -262,7 +263,11 @@ def test_the_server_imports_only_what_its_environment_has():
     assert len(files) >= 6
     for path in files:
         third_party = {"mcp", "pydantic"} if path.name == "server.py" else set()
+        # Of the source, and asked for only where there is one: its folder for the person's files, and whose a process id is.
+        source = {"util.state_dir", "util.process_identity"} if path.name == "installing.py" else set()
         for name in _imports(path):
+            if any(name.startswith(module) for module in source):
+                continue
             top = name.split(".")[0]
             ours = name.startswith(("agent.protocol", "agent.mcp_server"))
             assert ours or top in sys.stdlib_module_names | third_party, f"{path.name} imports {name}"

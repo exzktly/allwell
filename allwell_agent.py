@@ -45,6 +45,7 @@ thread's last signal was delivered. ``review/core/headless_session.settle`` runs
 from __future__ import annotations
 
 import faulthandler
+import json
 import logging
 import os
 import sys
@@ -53,6 +54,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agent import run_windows
+from agent.mcp_server.installing import missing
 from agent.picture_size import fit_pictures
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
 from util.state_dir import AGENT_SUBDIR
@@ -716,6 +718,10 @@ def main() -> int:
         return 2
     # A crash in a library's own code runs no Python: this leaves its stack in the client's log of the server.
     faulthandler.enable(file=2)
+    if not getattr(sys, "frozen", False) and (lacking := missing()):
+        # Said before anything is imported that needs them. The server then offers to install them (agent.mcp_server.installing).
+        replies.write(json.dumps({"hello": {"missing": lacking}}) + "\n")
+        return 0
     use_own_state_folder()
     run_windows.tell_the_jobs()
     if sys.argv[-1] == "--ask-the-person":

@@ -298,7 +298,9 @@ def test_on_windows_what_conda_made_is_used_where_conda_put_it(tmp_path, monkeyp
 
     ran = _only_an_old_python(monkeypatch, makes)
     monkeypatch.setattr(C, "conda_command", lambda: "mamba")
-    monkeypatch.setattr(C, "os", type("Windows", (), {"name": "nt", "environ": {}}))
+    windows = type("Windows", (), {"name": "nt", "environ": {}})
+    monkeypatch.setattr(C, "os", windows)
+    monkeypatch.setattr(C.installing, "os", windows)
     assert C.make_environment(env, lambda _text: None) == env / "python.exe"
     assert ran[-1][0][:3] == [str(env / "python.exe"), "-m", "pip"]
 
@@ -319,7 +321,7 @@ def test_an_environment_that_is_not_conda_s_does_not_look_for_conda(tmp_path, mo
 
 
 def test_on_windows_the_python_of_an_environment_conda_made_is_found(tmp_path, monkeypatch):
-    monkeypatch.setattr(C, "os", type("Windows", (), {"name": "nt"}))
+    monkeypatch.setattr(C.installing, "os", type("Windows", (), {"name": "nt"}))
     assert C.python_in(tmp_path) == tmp_path / "Scripts/python.exe"
     (tmp_path / "python.exe").write_text("")
     assert C.python_in(tmp_path) == tmp_path / "python.exe"
@@ -383,3 +385,17 @@ def test_a_try_that_dies_is_a_failure_with_its_stack(monkeypatch):
     entry = {"args": ["--app-python", sys.executable, "--allow", "x"]}
     monkeypatch.setattr(C.subprocess, "run", lambda *a, **k: C.subprocess.CompletedProcess(a, 7, "", "Fatal Python error"))
     assert C.try_dataset(C.Path("python"), entry, "plate") == (False, "Fatal Python error\nThe try ended with code 7.")
+
+
+@pytest.mark.parametrize("found, said, whole", [
+    ({"python": "3.10.1", "missing": ["pandas"], "parts": ["openpyxl"]}, "cannot start without pandas", False),
+    ({"python": "3.10.1", "missing": [], "parts": ["openpyxl"]}, "Not installed: openpyxl, for plate maps in Excel files", True),
+    (None, "does not run", False),
+])
+def test_what_all_well_s_python_lacks_is_said_when_it_is_connected(desk, tmp_path, monkeypatch, capsys, found, said, whole):
+    """The server starts without them, and the first person to try it learned of a missing one from a crash in Claude."""
+    monkeypatch.setattr(C.installing, "look", lambda python: found)
+    assert _connect(tmp_path) == 0
+    out = capsys.readouterr().out
+    assert said in out and ("It works: 30 tools" in out) is whole
+    assert ("pip install -r" in out) is (found is not None)

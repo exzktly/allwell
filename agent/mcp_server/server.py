@@ -17,6 +17,7 @@ import inspect
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
@@ -30,7 +31,7 @@ from mcp.server.mcpserver.tools import Tool
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent.mcp_server import manual, picture_view
+from agent.mcp_server import installing, manual, picture_view
 from agent.mcp_server.approval_windows import ApprovalWindows
 from agent.mcp_server.paths import Allowed
 from agent.mcp_server.supervisor import Hello, Supervisor
@@ -3858,6 +3859,94 @@ PROMPTS: tuple[tuple[Callable[..., str], tuple[str, ...]], ...] = (
     (check_plate, ("validate_dataset", "run_errors", "open_dataset", "draw_plot")),
     (dose_response, ("open_dataset", "draw_plot")),
 )
+
+
+INSTALL_INSTRUCTIONS = """All-Well measures microscope images and plots the results. Its connector runs, but All-Well itself cannot: packages it needs are not
+installed on this computer. Only two tools are offered until they are. Call check_installation first, and tell the person in plain words what is
+missing. install_allwell puts it there once they approve. It takes up to half an hour and goes on by itself; check_installation follows it. When it
+is done they quit their client completely and open it again, and then All-Well's tools are there. Do not install anything in another way."""
+
+
+class InstallApproval(BaseModel):
+    """What the person fills in when asked about installing."""
+
+    agree: bool = Field(default=False, description="Yes, download and install this. Without this tick nothing is installed.")
+
+
+def install_question(app_python: str | None) -> str:
+    env = json.dumps(str(installing.the_environment()), ensure_ascii=False)
+    theirs = f" ({json.dumps(app_python, ensure_ascii=False)})" if app_python else ""
+    return "\n".join([
+        "Download and install what All-Well needs to run?", "",
+        f"Installs: Python {installing.PYTHON} and the packages that All-Well's own lists name.",
+        "From: conda-forge or python-build-standalone for Python, and pypi.org for the packages.",
+        f"Size: up to {installing.DOWNLOAD_GB} GB to download and {installing.DISK_GB} GB on the disk, less on Windows and macOS.",
+        f"Folder: {env}.",
+        f"Your own Python{theirs} is not changed, and nothing is deleted.",
+        "It can take half an hour. You can go on working."])
+
+
+def build_install_server(app_python: str | None, problem: str, missing: tuple[str, ...], windows: ApprovalWindows | None) -> MCPServer:
+    """The server for when All-Well's source is here and its Python cannot run it: it says what is missing, and installs it.
+
+    *problem* is why the Python that was named cannot be used at all, *missing* what the one that runs does not have."""
+    global WINDOWS
+    WINDOWS = windows
+
+    def standing() -> dict:
+        found = installing.look(app_python) if app_python and not problem else None
+        lacking = list(found["missing"] if found else missing)
+        out: dict = {"ready": False, "all_well_python": app_python, "python_version": found and found["python"],
+                     "problem": problem or f"All-Well cannot start without: {', '.join(lacking)}.",
+                     "missing": [{"package": p, "needed_for": installing.needed_for(p)} for p in (*lacking, *(found["parts"] if found else ()))]}
+        if not installing.HAS_SOURCE:
+            return out | {"next": "Tell the person this. All-Well itself is installed by them; then they quit their client and open it again."}
+        last = installing.state()
+        if last.get("state") == installing.RUNNING:
+            out["installing"] = {"step": last.get("step"), "steps": last.get("steps"), "doing": last.get("doing"),
+                                 "minutes_so_far": round((time.time() - last["since"]) / 60, 1), "folder": last.get("folder")}
+            out["next"] = "It goes on by itself. Tell the person how far it is, and look again when they ask, or after some minutes."
+        elif installing.installed_python():
+            out |= {"installed": True, "problem": "", "missing": [], "next": "Everything is installed. Tell the person to quit their client completely, from its "
+                    "icon near the clock on Windows, and open it again. All-Well's tools are there then."}
+        elif last.get("state") == installing.FAILED:
+            out["last_install"] = {"failed_at": last.get("doing"), "error": last.get("error"), "log": str(installing.log_file())}
+            out["next"] = ("Tell the person what went wrong, in plain words. Unless the reason is still there, install_allwell can be called again: it goes on with "
+                           "what is there.")
+        else:
+            out["next"] = "Tell the person what is missing, and offer to install it with install_allwell."
+        return out
+
+    async def check_installation() -> Annotated[CallToolResult, dict]:
+        """Say what All-Well lacks on this computer to run, and what each missing package is for. While an install goes on, or after one, it says
+        how far that is or how it ended. Changes nothing."""
+        return said(await asyncio.to_thread(standing))
+
+    async def ask_about_the_install(ctx: Context) -> Elicit[InstallApproval]:
+        must_be_able_to_ask(ctx, f"run this themselves in a terminal, in the folder {installing.REPO}: python -m agent.mcp_server.installing")
+        if installing.state().get("state") == installing.RUNNING:
+            raise ToolError("It is being installed already. check_installation says how far it is.")
+        if installing.installed_python():
+            raise ToolError("It is installed already. The person quits their client completely and opens it again, and All-Well's tools are there.")
+        return Elicit(install_question(app_python), InstallApproval)
+
+    async def install_allwell(*, approval) -> Annotated[CallToolResult, dict]:
+        """Install what All-Well needs to run, in a folder of its own. The person's own Python is not changed.
+
+        What is installed is fixed: Python and the packages All-Well's own lists name. The person is asked to approve it on their own screen, and sees the size, the
+        folder and where it comes from. Only that answer counts: telling this tool that they agreed is not approval. It goes on by itself, for up to half an hour, also
+        when this conversation ends; check_installation follows it."""
+        must_be_approved(approval, "agree", "install")
+        try:
+            await asyncio.to_thread(installing.start, app_python)
+        except installing.CannotInstall as exc:
+            raise ToolError(f"Nothing was started. {exc}") from exc
+        return said(await asyncio.to_thread(standing))
+
+    install_allwell.__annotations__["approval"] = Annotated[ElicitationResult[InstallApproval], Resolve(by_window_too(ask_about_the_install))]
+    offered = [Tool.from_function(fn, description=inspect.getdoc(fn), annotations=hints)
+               for fn, hints in ((check_installation, READ_ONLY), (install_allwell, DOWNLOADS))[:2 if installing.HAS_SOURCE else 1]]
+    return MCPServer("allwell", title="All-Well", instructions=INSTALL_INSTRUCTIONS, tools=offered)
 
 
 def build_server(worker: Supervisor, allowed: Allowed, hello: Hello, windows: ApprovalWindows | None = None) -> MCPServer:

@@ -78,6 +78,8 @@ class _Lost(Exception):
 class Hello:
     app_version: str
     methods: tuple[str, ...]
+    #: The packages All-Well cannot start without that its Python does not have. Then it answers nothing.
+    missing: tuple[str, ...] = ()
 
 
 @dataclass
@@ -330,6 +332,8 @@ def _read_hello(line: bytes) -> Hello:
     hello = _read_json(line).get("hello")
     if not isinstance(hello, dict):
         raise _Lost("did not say hello first")
+    if missing := hello.get("missing"):
+        return Hello("", (), tuple(map(str, missing)))
     version, spoken = hello.get("app_version"), hello.get("protocol")
     unknown = protocol.not_known_to(hello.get("params"))
     if spoken != PROTOCOL_VERSION:

@@ -13790,10 +13790,31 @@ when more follows, save, quit Claude Desktop completely and open it again.
   again.
 - The connecting program needs Python 3.11 or newer. When All-Well's own is older, another one on your computer is used, or
   one is fetched beside it, with the conda or mamba you use for All-Well if you do. All-Well's own environment is never changed.
+- The command also names any package All-Well's own Python lacks and what it is for, with the line that installs it. If All-Well
+  cannot start without it, Claude is connected all the same and offers to install it: see *If All-Well cannot start*, below.
 - If a download stops with a certificate error (`invalid peer certificate`, `CERTIFICATE_VERIFY_FAILED`), your network puts a
   certificate of its own in the way. Ask your IT department for it, or, on a network you trust, add `--skip-certificate-check`: this one run then downloads
   without checking who is at the other end. Nothing else on the computer is changed.
 - Run it again after you move All-Well's folder, or after an update of All-Well that changes `requirements-agent.txt`.
+
+**If All-Well cannot start**
+
+When packages All-Well needs are missing, Claude gets two tools instead of the usual ones. Ask it *"What is missing for All-Well, and can
+you install it?"*
+
+1. It lists what is missing and what each package is for. This changes nothing.
+2. A form, or a message box of your computer, states what is downloaded, how much, and the folder. Nothing starts before you approve it.
+3. Python 3.10 and the packages All-Well's own lists name are installed into a folder of their own, `allwell-env` in All-Well's local
+   folder. The Python you have is not changed. It takes up to half an hour and up to 3.4 GB (7.4 GB on the disk), and goes on
+   when you close the chat. Ask Claude how far it is.
+4. Quit Claude Desktop completely and open it again. Claude then uses that Python for All-Well. `python allwell.py` in your terminal
+   goes on using yours; to repair that one, run the `pip install` line which the connecting command prints.
+
+Claude cannot choose what is installed: it names no package and no address. If the install fails it goes on from where it was when you
+start it again. You can also run it yourself, in All-Well's folder: `python -m agent.mcp_server.installing`, with
+`--skip-certificate-check` if your network's certificate is in the way and you trust the network. This is for a copy of the source; a
+built app holds everything it needs. On Windows with an NVIDIA card, this installs the Cellpose that runs on the processor; analyses on a
+remote host are not affected.
 
 ### From CZI files to a report
 

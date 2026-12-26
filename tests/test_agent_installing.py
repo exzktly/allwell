@@ -226,3 +226,35 @@ def test_a_command_s_words_go_to_the_log_and_its_failure_is_told(home):
 def test_a_state_that_cannot_be_read_is_none_at_all(home, held):
     (home / "allwell-install.json").write_text(held)
     assert I.state() == {} and I.installed_python() is None
+
+
+def _child(home, monkeypatch, state=None, code=None):
+    """What :func:`start` starts, stood in for by this process: it says *state* of itself, or ends with *code*."""
+    from util.process_identity import process_started
+
+    began = []
+
+    def popen(command, **kwargs):
+        began.append((command, kwargs))
+        if state:
+            I._keep(state=state, pid=os.getpid(), began=process_started(os.getpid()), since=0)
+        return type("Child", (), {"pid": os.getpid(), "poll": lambda self: code})()
+
+    monkeypatch.setattr(I.subprocess, "Popen", popen)
+    monkeypatch.setattr(I.shutil, "disk_usage", lambda place: type("Usage", (), {"free": 90e9}))
+    return began
+
+
+def test_it_is_started_in_a_process_of_its_own_and_waited_for_until_it_says_so(home, monkeypatch):
+    began = _child(home, monkeypatch, state=I.RUNNING)
+    I.start("/their/python")
+    (command, kwargs), = began
+    assert command[1:] == ["-m", "agent.mcp_server.installing", "--app-python", "/their/python"]
+    assert kwargs["start_new_session"] is True, "it outlives the server"
+    assert I.state()["state"] == I.RUNNING
+
+
+def test_one_that_ends_before_it_says_anything_is_no_start(home, monkeypatch):
+    _child(home, monkeypatch, code=3)
+    with pytest.raises(I.CannotInstall, match="code 3"):
+        I.start(None)

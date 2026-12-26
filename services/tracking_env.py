@@ -29,6 +29,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pipeline.launcher_watch import ORPHAN_EXIT_CODE
 from pipeline.tracking_check import PACKAGES
 from pipeline.tracking_launch import CODE_DIR, SELFTEST_UNSAVED, environment_hider, step_code_dir, step_environ
 from services.remote_bootstrap import TRACKING_VERSION_PINS
@@ -437,6 +438,10 @@ def check_local_tracking(path: str, *, cancel: threading.Event | None = None,
     if problem is not None:
         return LocalTracking(path, problem)
     found = _json_object(lines, "format")
+    if code == ORPHAN_EXIT_CODE and found is None:
+        # the check ended itself because its parent was not the app: the chosen program starts Python as a child of its
+        # own instead of becoming it, and "exit code 4" told the person nothing (WEEKLY_REVIEW_DEC26_TRACKER.md I5)
+        return LocalTracking(path, Problem("check_failed", {"path": path, "reason": WRAPPER_REASON}))
     if code != 0 or found is None:
         return LocalTracking(path, Problem("check_failed", {"path": path, "reason": _last_useful(lines, code)}))
     status = LocalTracking(
@@ -444,6 +449,11 @@ def check_local_tracking(path: str, *, cancel: threading.Event | None = None,
         broken=dict(found.get("broken", {})), missing=tuple(found.get("missing", ())),
         weights=dict(found.get("weights", {})), self_test=found.get("self_test", "missing"))
     return LocalTracking(**{**vars(status), "problem": _package_problem(status)})
+
+
+#: Why the check stopped when the chosen program is a wrapper that starts Python as its child (``ORPHAN_EXIT_CODE``).
+WRAPPER_REASON = ("it starts Python as a child of its own rather than becoming Python, so the check could not see the app; "
+                  "choose the Python program itself")
 
 
 def _selftest_failure(lines: list[str], code: int | None) -> Problem:

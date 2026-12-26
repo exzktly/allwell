@@ -1514,13 +1514,23 @@ def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
         try:
             _download(Trackastra.from_pretrained, wanted, root)
         except OSError as err:
-            if err.errno not in _UNWRITABLE or not str(err.filename or "").startswith(str(root)):
+            if err.errno not in _UNWRITABLE or not _about_root(err.filename, root):
                 raise
             raise TrackingUnavailable(f"the models cannot be downloaded into {root}, which cannot be written "
                                       f"({err.strerror})") from err
     for name in models:
         _record_sizes(root / name)
     return {name: weights_hash(name) for name in models}
+
+
+def _about_root(filename, root: Path) -> bool:
+    """Whether an error naming *filename* is about writing the weights root: the root itself, a path inside it, or a
+    folder above it that creating the root (``mkdir(parents=True)``) could not write in. Only an ancestor was missed by
+    a prefix test, so a root not made yet under an unwritable parent escaped as a raw ``PermissionError``."""
+    if not filename:
+        return False
+    path, root = Path(filename), Path(root)
+    return path == root or root in path.parents or path in root.parents
 
 
 def _loads(load: Callable[..., object], name: str, root: Path, *, level: int = logging.DEBUG) -> bool:

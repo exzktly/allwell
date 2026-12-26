@@ -54,6 +54,9 @@ from pathlib import Path
 
 from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
+# PARENT_PID_ENV, set for the step to the pid that launched it, is defined where it is read: launcher_watch imports
+# nothing beyond the standard library, so it cannot take it from here (it is re-exported for the callers here).
+from pipeline.launcher_watch import PARENT_PID_ENV
 from util.aw_safe import swallow, swallowed
 from util.track_models import model_for_volume
 from util.well_token import canonical_well_label
@@ -88,11 +91,6 @@ RECORD_FORMAT_VERSION = 2
 #: Whether the conda folders a Windows Python loads its libraries from must be put on the step's ``PATH``.
 _IS_WINDOWS = os.name == "nt"
 
-#: Set for the step to the pid of the process that launched it. A launcher killed outright (the OOM killer picks
-#: the largest worker) cannot stop its step, so the step watches for its parent to change and ends itself. A parent
-#: watch and not ``PR_SET_PDEATHSIG``: the latter fires when the *thread* that spawned the child ends, and the
-#: launcher runs inside a worker with threads; ``preexec_fn`` is also unsafe to use from a threaded process.
-PARENT_PID_ENV = "ALLWELL_TRACK_PARENT_PID"
 #: How ``python -m pipeline.tracking --self_test``'s last line starts when every case may have passed but the result
 #: could not be recorded in the environment's folder; ``services.tracking_env`` reads it as its own problem, not a failed case.
 SELFTEST_UNSAVED = "self-test result not saved"

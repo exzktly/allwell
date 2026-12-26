@@ -3076,6 +3076,23 @@ def test_an_incomplete_folder_that_cannot_be_written_says_so_with_its_name(weigh
                                        "cannot be written (Read-only file system)\n")
 
 
+def test_a_weights_folder_that_cannot_be_made_under_an_unwritable_parent_says_so_with_its_name(weights, stand_in):
+    """The weights root does not exist yet and its parent cannot be written, so creating it fails on the parent. That is
+    the root that cannot be written, said in the step's words. Wrong implementation: a test of whether the failing path
+    starts with the root's, which a parent never does (the raw ``PermissionError`` escaped: WEEKLY_REVIEW_DEC26_TRACKER.md
+    I3)."""
+    _calls, state = stand_in
+    state["fail"] = PermissionError(13, "Permission denied", str(weights.parent))
+    with pytest.raises(trk.TrackingUnavailable, match="cannot be written"):
+        trk.fetch_weights()
+    state["fail"] = PermissionError(13, "Permission denied", str(weights / "general_2d" / "model.pt"))
+    with pytest.raises(trk.TrackingUnavailable, match="cannot be written"):
+        trk.fetch_weights()
+    state["fail"] = PermissionError(13, "Permission denied", str(weights.parent / f"{weights.name}-sibling"))
+    with pytest.raises(PermissionError, match="sibling"):                  # beside the root, not above or in it
+        trk.fetch_weights()
+
+
 def test_an_error_that_is_not_about_the_weights_folder_keeps_its_own_words(weights, stand_in):
     _calls, state = stand_in
     state["fail"] = PermissionError(13, "Permission denied", "/elsewhere/cache")

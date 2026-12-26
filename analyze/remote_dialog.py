@@ -56,7 +56,7 @@ from analyze.scheduler_test_dialog import SchedulerTestDialog
 from services.subprocess_text import TEXT_UTF8
 from ui import theme
 from ui.controls.binding import Binder
-from ui.controls.build import render_actions, render_foot
+from ui.controls.build import build_control, render_actions, render_foot
 from widgets.spin_box import SpinBox
 from ui import buttons, dialog_chrome, text_roles
 from widgets.card import Card
@@ -224,7 +224,7 @@ class RemoteFormDialog(QDialog):
         # What ``result_host`` starts from, so a setting this form does not show
         # (auto_gc, the measured bandwidth, the storage expiry) survives an Edit.
         self._base_host = host
-        self._state = dc.RemoteFormState(editing=self._editing)
+        self._state = dc.RemoteFormState(editing=self._editing, keep_node=host.keep_node)
         self._binder = Binder(dc.DialogStore(self._state, "remote", {
             "ok": self._on_ok, "cancel": self.reject, "test_ssh": self._test_ssh,
             "setup_key": self._open_ssh_key_wizard, "fetch": self._fetch_profiles,
@@ -388,13 +388,8 @@ class RemoteFormDialog(QDialog):
         # and how long it may sit unused. Both are per host (RemoteHost.granted_time_limit_h /
         # granted_idle_release_min). The scheduler command's own --time is a different thing: it is one run's.
         sched.add_eyebrow("Granted node")
-        self._keep_node_cb = QCheckBox("Request and keep a node when a run starts", self._scheduled_box)
-        self._keep_node_cb.setToolTip(
-            "A run on this host first requests a node, as Request a node does, and the node stays when the run ends or "
-            "fails, so the next run does not queue. It is billed until it is released. Off: a run gets a node of its "
-            "own, which ends with it."
-        )
-        self._keep_node_cb.setChecked(host.keep_node)
+        self._keep_node_cb, adapter = build_control(dc.FORM_KEEP_NODE, self._scheduled_box, store=self._binder.store)
+        self._binder.attach(dc.FORM_KEEP_NODE, self._keep_node_cb, adapter, home=dc.FORM_KEEP_NODE.place.home)
         sched.add_wide(self._keep_node_cb)
         self._granted_limit_spin = SpinBox(self._scheduled_box)
         self._granted_limit_spin.setRange(*GRANTED_TIME_LIMIT_H_RANGE)

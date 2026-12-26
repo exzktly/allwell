@@ -69,6 +69,43 @@ def test_a_patched_pipeline_neither_takes_nor_leaves_a_result(counted, monkeypat
     assert locate(*_args()).grid == {"call": 1} and len(calls) == 2
 
 
+def test_a_dictionary_changed_in_place_is_a_patch_too(counted, monkeypatch):
+    """``monkeypatch.setitem`` on a module's dictionary rebinds no name, so a check of what each name is bound to sees
+    nothing. Wrong implementation: comparing objects alone, which served the result computed with the plate formats as
+    they were (WEEKLY_REVIEW_DEC26_TRACKER.md H2)."""
+    locate, calls = counted
+    locate(*_args())
+    with monkeypatch.context() as patch:
+        patch.setitem(nanowell_run.PLATE_FORMATS, "999um", (999.0, 1.0))
+        assert locate(*_args()).grid == {"call": 2}
+    assert locate(*_args()).grid == {"call": 1} and len(calls) == 2
+
+
+def test_a_private_memo_a_detection_fills_is_no_patch(counted):
+    """``tile_grid._SEAM_ESTIMATES`` is filled by the code a detection runs. Wrong implementation: reading the contents of
+    every module-level dictionary, which would call the call after any detection patched and remember nothing."""
+    from pipeline import tile_grid
+
+    locate, calls = counted
+    locate(*_args())
+    tile_grid._SEAM_ESTIMATES["filled by a detection"] = 1
+    try:
+        assert locate(*_args()).grid == {"call": 1} and len(calls) == 1
+    finally:
+        tile_grid._SEAM_ESTIMATES.pop("filled by a detection", None)
+
+
+def test_a_module_that_begins_with_a_patch_on_is_not_served_another_module_s_result(counted, monkeypatch):
+    """The results are shared by every module of the process. A module whose tests begin with a patch already on (a
+    module-scoped fixture) sees no change from its own start, so the state the result was computed in must be part of
+    the key. Wrong implementation: keying on the input alone, which handed the second module the first one's result."""
+    locate, calls = counted
+    locate(*_args())
+    monkeypatch.setattr(nanowell_detect, "_RAYS", 5)
+    other_module = _located_once.remembered(lambda *a, **k: (calls.append("other"), _Found({"call": "other"}))[1])
+    assert other_module(*_args()).grid == {"call": "other"} and calls == ["T0", "other"]
+
+
 def test_tiles_that_are_read_when_asked_for_are_always_located(counted):
     class Lazy(dict):
         pass

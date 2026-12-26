@@ -246,6 +246,12 @@ def harness_warning(mix: tuple[list[str], list[str]]) -> str:
             "in its own pull request.")
 
 
+def harness_allowed(value: str | None) -> bool:
+    """Whether ``ALLWELL_HARNESS_WITH_FEATURE`` allows the mix: ``1``, ``true`` or ``yes``. Any value at all once did, so
+    ``ALLWELL_HARNESS_WITH_FEATURE=0`` let a mixed branch through (WEEKLY_REVIEW_DEC26_TRACKER.md H5)."""
+    return (value or "").strip().lower() in {"1", "true", "yes"}
+
+
 def harness_gate(mix: tuple[list[str], list[str]] | None, allowed: bool) -> tuple[int, str]:
     """``(exit status, message)`` of the check CI and ``scripts/preflight.sh`` run on *mix* (:func:`harness_mix`)."""
     if mix is None:
@@ -266,7 +272,7 @@ def main(argv: list[str]) -> int:
                         help="exit 4 when the branch mixes them and ALLWELL_HARNESS_WITH_FEATURE is not set")
     args = parser.parse_args(argv)
     if args.harness_gate:
-        status, message = harness_gate(harness_mix(args.base), bool(os.environ.get("ALLWELL_HARNESS_WITH_FEATURE")))
+        status, message = harness_gate(harness_mix(args.base), harness_allowed(os.environ.get("ALLWELL_HARNESS_WITH_FEATURE")))
         print(message, file=sys.stderr)
         return status
     if args.harness_warning:

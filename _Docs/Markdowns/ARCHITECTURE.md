@@ -29997,12 +29997,18 @@ you're in before you type the command.
     (`tests/_located_once.py`): it hands out a deep copy of a worker's earlier
     `nanowell_run.locate_timepoint` result when the images' bytes, the record,
     the settings and every argument are the same, and runs the detection
-    whenever a test has patched anything in `pipeline` that a detection could use.
+    whenever a test has patched anything in `pipeline` that a detection could use
+    (a name rebound, or a public module-level dictionary, list, set or array
+    changed in place; a private memo such as `tile_grid._SEAM_ESTIMATES`, which a
+    detection fills, compares by the object alone). The state of those modules is
+    part of every key, because the results are shared by every module of a worker.
     A file whose subject is the detection, its threads, its reads or a resumed
     run does not import it.
     `tests/test_a_detection_is_remembered_by_its_whole_input.py` holds the key
     and the list of modules left out of the patch check. `tests/_rare_once.py`
-    does the same for the Rare responders analysis on six Nanowells page files,
+    does the same for the Rare responders analysis on six Nanowells page files
+    (its key holds the columns' dtypes, and an input that cannot be pickled is
+    computed rather than refused),
     held by `tests/test_the_rare_analysis_is_remembered_by_its_whole_input.py`.
     The Z-stack work's stacks have a 3-D painter held the same way:
     `tests/_nanowell_stack.paint_cell_3d` adds an ellipsoid (an XY radius in

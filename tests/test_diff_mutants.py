@@ -138,6 +138,34 @@ def test_a_stopped_run_ends_its_tests_and_leaves_no_worktree(tmp_path):
             time.sleep(0.1)
 
 
+def test_a_run_stopped_during_its_unbroken_test_run_ends_that_run_too(tmp_path):
+    """Stopped while the tests run with nothing broken (the baseline, run on the main thread, where the signal handler's
+    ``SystemExit`` lands mid-sleep), the tool still ends that run before removing its worktree. Wrong implementation:
+    stopping a run only when a later poll sees the stop flag, which a ``SystemExit`` raised in the poll never reaches, so
+    the run went on writing into a deleted worktree (WEEKLY_REVIEW_DEC26_TRACKER.md H1)."""
+    branch = _BASE + "\n\ndef one():\n    return 1\n"
+    ran = tmp_path / "ran"
+    root = _repo(tmp_path, branch, "import os, pathlib, time\nimport app\n\n\ndef test_slow():\n"
+                 f"    pathlib.Path({str(ran)!r}).write_text(str(os.getpid()))\n    assert app.one() == 1\n"
+                 "    time.sleep(600)\n")
+    proc = subprocess.Popen([sys.executable, "scripts/diff_mutants.py", "--base", "main", "--jobs", "1"], cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    end = time.monotonic() + 60
+    while time.monotonic() < end and not (ran.exists() and ran.read_text()):
+        time.sleep(0.1)
+    sleeping = int(ran.read_text())
+    os.kill(sleeping, 0)
+    proc.terminate()
+    out = proc.communicate(timeout=25)[0].decode()
+    assert proc.returncode == 143, out
+    assert len(_git(root, "worktree", "list").splitlines()) == 1, "a worktree was left behind"
+    end = time.monotonic() + 10
+    with pytest.raises(ProcessLookupError):               # the unbroken run does not outlive the tool either
+        while time.monotonic() < end:
+            os.kill(sleeping, 0)
+            time.sleep(0.1)
+
+
 def test_a_mutant_every_test_receives_is_undecided(tmp_path):
     root = _repo(tmp_path, _BASE + "\n\ndef one():\n    return 1\n")
     (root / "tests" / "conftest.py").write_text(

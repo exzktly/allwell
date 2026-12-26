@@ -107,8 +107,10 @@ class SubsetController(DestinationToolController):
         self.page._plate.clearWellFractions()
         # Lock the picker for the duration of the run — it's about to become
         # the progress display for exactly the selection it holds right now.
-        self.page._plate.setEnabled(False)
+        # Locked, not disabled: a disabled plate is veiled, dials and all.
+        self.page._plate.setLocked(True)
         self.page.set_running(True)
+        self.page.reveal_plate()
 
         worker = SubsetWorker(self.page.source_path(), "" if in_place else dest_path, filt,
                               schema=schema, separator=separator, in_place=in_place)
@@ -236,6 +238,10 @@ class SubsetController(DestinationToolController):
             self.page._plate.setWellFraction(w, 1.0)
         elif stage == "empty":
             self.page._plate.setWellFraction(w, None)
+        elif stage == "copying":
+            # An empty dial from the moment the well starts, so a well whose first report is slow to come already
+            # reads as under way rather than as a finished disc.
+            self.page._plate.setWellFraction(w, 0.0)
 
     def _on_well_fraction(self, well_id: str, done: int, total: int) -> None:
         """Fill *well_id*'s dial on the picker plate to ``done / total``.
@@ -273,7 +279,7 @@ class SubsetController(DestinationToolController):
 
     def _on_finished(self) -> None:
         self.page.set_running(False)
-        self.page._plate.setEnabled(True)
+        self.page._plate.setLocked(False)
         # A cancelled or failed in-place run leaves an interrupted edit, and a finished one removes it.
         self.page.refresh_interrupted_edit()
         self.page.revalidate_fields()

@@ -12612,9 +12612,9 @@ trimming a drifted tail of timepoints.
    plate map elsewhere on the page. A well being copied fills clockwise as a
    dial, the same way Analyze's run plate does, so you can see whether a big
    well is nearly through or has barely started; it ends as a full circle
-   with a ✓, or as a plain `!` well if nothing in it matched your filter. A
-   well you kept whole is the exception: it is copied as a single file, so it
-   goes straight from empty to full with nothing to report in between.
+   with a ✓, or as a plain `!` well if nothing in it matched your filter. If
+   the plate is scrolled out of view when you press **Subset**, as on a phone
+   held sideways, the page scrolls back up to it.
 
 **Z-planes.** When the source is a dataset that has not been analysed and its images are Z-stacks, a **Z-planes**
 row lists one box per plane, numbered as you read them (1, 2, 3 …), all ticked. Unticking planes keeps only the ticked

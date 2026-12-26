@@ -16,7 +16,7 @@ map sizes its cells from the room it is given).
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from ui import buttons, text_roles, theme
@@ -117,6 +117,30 @@ def foot_row(page: QWidget, primary_text: str, *, on_run, on_queue=None,
     row = ActionRow(page._run_btn, page, others=others)
     page._run_btn.installEventFilter(_ReasonFromFields(page, row))
     return row
+
+
+def _area_of(widget: QWidget) -> QScrollArea | None:
+    area = widget.parentWidget()
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    return area
+
+
+def scroll_to(widget: QWidget) -> None:
+    """Scroll the area holding *widget* so that the widget's top is at the top of the view."""
+    area = _area_of(widget)
+    if area is not None:
+        area.verticalScrollBar().setValue(widget.mapTo(area.widget(), QPoint(0, 0)).y())
+
+
+def reveal(widget: QWidget) -> None:
+    """:func:`scroll_to`, unless all of *widget*'s height is already in view: a page the user can read does not move."""
+    area = _area_of(widget)
+    if area is None or not widget.isVisible():
+        return
+    top = widget.mapTo(area.viewport(), QPoint(0, 0)).y()
+    if top < 0 or top + widget.height() > area.viewport().height():
+        scroll_to(widget)
 
 
 def fields_reason(page: QWidget) -> str:

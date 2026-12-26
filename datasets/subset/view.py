@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from datasets.core.tool_page import cards, fields_reason, foot_row, tool_page
+from datasets.core.tool_page import cards, fields_reason, foot_row, reveal, tool_page
 from ui import theme
 from datasets.core.log_panel import LogPanelMixin
 from util.timepoint import sort_key as tp_sort_key
@@ -556,6 +556,11 @@ class SubsetPage(LogPanelMixin, QWidget):
             self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
         self._binder.refresh()
+
+    def reveal_plate(self) -> None:
+        """Bring the plate into view once the page has laid out: it is the run's only per-well progress, and Run sits
+        below it, so on a phone held sideways pressing Run left the plate scrolled off the top."""
+        QTimer.singleShot(0, self._plate, lambda: reveal(self._plate))
 
     def show_open_in_review(self, dest_root: str) -> None:
         self._state.dest_root = dest_root

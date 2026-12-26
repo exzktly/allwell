@@ -778,7 +778,8 @@ class OmeImportPage(ZRowsMixin, ChannelRolesMixin, LogPanelMixin, QWidget):
         # mid-run re-seeds the preview, so the plate would show wells that are
         # not being written, with their dials wiped, while the conversion
         # carries on against the order it actually started with.
-        self._plate.setEnabled(not running)
+        # Locked, not disabled: a disabled plate is veiled, and the dials with it.
+        self._plate.setLocked(running)
         # The form's own boxes are specs and say so through their disabled reasons; these are what the page built.
         for w in (self._timepoint_pick, self._plane_pick, self._seed_btn, self._clear_path_btn, self._suggest_btn, self._mirror_row):
             w.setEnabled(not running)

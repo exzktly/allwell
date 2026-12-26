@@ -83,6 +83,8 @@ _SENTENCES = [
     (Problem("download_failed", {"reason": "no network"}), "The models could not be downloaded: no network."),
     (Problem("selftest_failed", {"mode": "Greedy", "reason": "wrong pairing"}),
      "The test did not pass (Greedy: wrong pairing)."),
+    (Problem("selftest_unsaved", {"reason": "/opt/env cannot be written (Permission denied)"}),
+     "The test's result could not be saved: /opt/env cannot be written (Permission denied)."),
     (Problem("test_timeout", {"minutes": "10"}), "The test did not finish within 10 minutes."),
     (Problem("cancelled"), "Cancelled."),
 ]
@@ -213,6 +215,21 @@ def test_each_failure_gets_its_own_code(tmp_path, monkeypatch):
     assert _found(tmp_path / "w0", weights={}) == Problem("weights_missing")
     assert _found(tmp_path / "w1", weights={"general_2d": False, "ctc": True}) is None
     assert _found(tmp_path / "mo", missing=["motile"]) is None
+
+
+def test_a_wrapper_that_starts_python_as_its_child_is_named_as_such(tmp_path):
+    """The check ends itself with ``launcher_watch.ORPHAN_EXIT_CODE`` when its parent is not the app, which is what a
+    wrapper that starts Python as a child (rather than ``exec``-ing it) makes happen at once. The problem says so.
+    Wrong implementations: "exit code 4", which tells the person nothing; or naming a wrapper for any other exit
+    code, here 3 (WEEKLY_REVIEW_DEC26_TRACKER.md I5)."""
+    from pipeline.launcher_watch import ORPHAN_EXIT_CODE
+
+    wrapper = make_python(tmp_path / "wrapper", check={"code": ORPHAN_EXIT_CODE})
+    assert te.check_local_tracking(wrapper).problem == \
+        Problem("check_failed", {"path": wrapper, "reason": te.WRAPPER_REASON})
+    assert te.fact(te.check_local_tracking(wrapper).problem).endswith("choose the Python program itself.")
+    other = make_python(tmp_path / "other", check={"code": 3})
+    assert te.check_local_tracking(other).problem == Problem("check_failed", {"path": other, "reason": "exit code 3"})
 
 
 def test_an_interpreter_that_vanishes_between_the_two_questions_could_not_start(tmp_path, monkeypatch):

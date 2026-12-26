@@ -446,3 +446,26 @@ def test_the_arrow_s_tooltip_names_both_lists_whichever_is_offered_last(qtbot):
         for which in order:
             AnalyzeRunMixin._offer_browse_list(host, which, list, print, "", f"{which} tip", submenu=which == "sample")
         assert button.toolTip() == "sample tip", order
+
+
+def test_the_cho_card_asks_about_cho_s_own_tracking_settings_not_the_form_s(qtbot, rig):
+    """This computer has the 2-D model and not the 3-D one; the form holds 2-D settings (greedy, ``general_2d``, a maximum
+    projection) and CHO's settings link a whole volume with ``ctc``. The CHO card names the missing volume model, through the
+    real Datasets tab and Analyze's own check. Wrong implementation: asking about the form's settings, which can track, so the
+    card says nothing and the run is then refused (WEEKLY_REVIEW_DEC26_TRACKER.md S4)."""
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
+    from services.tracking_env import LocalTracking
+
+    datasets, form, _shell = rig
+    state = form._form_state
+    state.track_local = "ready"
+    state.track_local_result = LocalTracking(python="3.10.14", weights={"general_2d": True, "ctc": False},
+                                             self_test="passed")
+    state.track_mode, state.track_model = "greedy", "general_2d"
+    assert form._local_tracking_problem() is None                       # the form's own settings can track
+    cho = next(s for s in catalogue.CATALOGUE if s.id == "cho")
+    said = form._local_tracking_problem(cho.preset["execution_options"])
+    assert said, "CHO's whole-volume settings need the 3-D model this computer lacks"
+    ctrl = datasets._controllers["demo_data"]
+    ctrl.refresh()
+    assert said in ctrl.page.cards["cho"].note.text()

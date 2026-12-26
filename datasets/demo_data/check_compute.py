@@ -32,7 +32,9 @@ from util.json_write import write_json_atomic
 
 ANSWER_KEY_NAME = "demo.json"
 FORMAT_VERSION = 1
-#: Where a sample's run writes its results, inside the sample's folder (the Analyze hand-off sets it).
+#: The results folder assumed when no other is given: only for a dataset the input planner gives no output folder.
+#: An app run of a sample writes to the planner's output folder (``<sample>/out``), which the Sample Data controller
+#: passes as *output_dir* (``controller.results_dir``); the hand-off sets no output folder of its own.
 RESULTS_DIR_NAME = "results"
 
 log = logging.getLogger(__name__)
@@ -69,7 +71,9 @@ def write_answer_key(dataset_root: str | Path, *, sample: str, expected: dict | 
 
 
 def check_result(dataset_root: str | Path, output_dir: str | Path | None = None) -> CheckReport:
-    """What the run in *output_dir* (default ``<dataset_root>/results``) found, against *dataset_root*'s answer key."""
+    """What the run in *output_dir* found, against *dataset_root*'s answer key. Pass the folder the run wrote to
+    (``controller.results_dir``: the input planner's, ``<sample>/out`` for a sample); with none, ``<dataset_root>/results``
+    (:data:`RESULTS_DIR_NAME`), which only a dataset the planner gives no output folder uses."""
     root = Path(dataset_root)
     out = Path(output_dir) if output_dir is not None else root / RESULTS_DIR_NAME
     key_path = root / ANSWER_KEY_NAME

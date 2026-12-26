@@ -254,12 +254,13 @@ def test_a_cell_focused_while_the_surfaces_are_built_has_them_built_again_off_th
     _focus(w, 1)
     prepares = []
     prepare_started, prepare_gate = _hold(monkeypatch, controller, "prepare", calls=prepares)
-    builds = []
+    builds, spacings = [], []
     real_build = vc.build_meshes
     rebuild_started, rebuild_gate = threading.Event(), threading.Event()
 
     def build(*a, **k):
         builds.append((k.get("focused"), threading.current_thread()))
+        spacings.append(k.get("spacing"))
         out = real_build(*a, **k)
         if len(builds) == 2:
             rebuild_started.set()
@@ -283,6 +284,9 @@ def test_a_cell_focused_while_the_surfaces_are_built_has_them_built_again_off_th
     assert [focused for focused, _thread in builds] == [1, 2, 1]
     assert len(prepares) == 1
     assert all(thread is not threading.main_thread() for _focused, thread in builds)
+    # a rebuild orders the cells by the dataset's scale, as the first build did, not in voxels (which a rebuild given no spacing
+    # measures in: WEEKLY_REVIEW_DEC26_TRACKER.md S2)
+    assert spacings[0] is not None and spacings == [spacings[0]] * 3
 
 
 def test_a_focus_change_with_room_for_every_cell_rebuilds_nothing(volume_world, monkeypatch):

@@ -66,3 +66,24 @@ def test_an_analysis_that_failed_is_tried_again(counted, monkeypatch):
         with pytest.raises(ValueError):
             _rare_once.remembered(fails)(_table(), RareParams(), value_label="FC")
     assert len(calls) == 2
+
+
+def test_a_column_of_another_dtype_with_the_same_values_is_computed_again(counted):
+    """A categorical column and an object column of the same values give ``to_dict`` the same lists. Wrong implementation:
+    a key without the dtypes, which handed the categorical table the object table's result (WEEKLY_REVIEW_DEC26_TRACKER.md
+    H3)."""
+    analyse, calls = counted
+    plain = pd.DataFrame({"well": ["A01", "B01"], "value": [1.0, 2.0]})
+    categorical = plain.astype({"well": "category"})
+    analyse(plain, RareParams(), value_label="FC")
+    analyse(categorical, RareParams(), value_label="FC")
+    assert len(calls) == 2
+
+
+def test_an_input_that_cannot_be_pickled_is_computed_not_refused(counted):
+    """Wrong implementation: letting the key's ``PicklingError`` escape into the test that asked for an analysis."""
+    analyse, calls = counted
+    held = _table()
+    held.attrs["callback"] = lambda: None
+    assert analyse(held, RareParams(), value_label="FC") == {"rows": [1]}
+    assert analyse(held, RareParams(), value_label="FC") == {"rows": [2]} and len(calls) == 2

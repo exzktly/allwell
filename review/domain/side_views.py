@@ -223,7 +223,9 @@ def stretch_lines(plan: StretchPlan, um_per_px: float | None) -> list[str]:
         head = f"{unknown_scale_head(um_per_px, plan.um_per_plane) or SPACING_UNKNOWN}{plan.factor}"
     else:
         head = f"Z stretched ×{plan.factor}" if plan.factor > 1 else TRUE_SCALE
-    return [head, f"true: {um_text(plan.um_per_plane)} µm per plane"] if plan.um_per_plane is not None else [head]
+    # a spacing of zero is no recorded spacing (``unknown_scale_head`` reads it so): never "true: 0 µm per plane"
+    spacing = plan.um_per_plane is not None and plan.um_per_plane > 0
+    return [head, f"true: {um_text(plan.um_per_plane)} µm per plane"] if spacing else [head]
 
 
 def um_text(value: float) -> str:

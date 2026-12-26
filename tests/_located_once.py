@@ -8,7 +8,9 @@ It is reused only where that cannot hide anything:
 
 * the key is the whole input — the record, every tile's pixels, dtype and shape, the settings and each argument;
 * a call made while anything in the ``pipeline`` modules differs from what was there when the module's tests began (a
-  test's monkeypatch) is computed and not kept, because the patch is an input too;
+  test's monkeypatch, a name rebound or a public module-level dictionary, list, set or array changed in place) is computed and
+  not kept, because the patch is an input too; and the state of those modules is part of every key, since the results are
+  shared by every module of the process;
 * so is a call whose tiles are not a plain dictionary of arrays, since when those are read may be what a test counts,
   and a call with an argument that cannot be pickled.
 
@@ -46,8 +48,27 @@ _POOLS = ("_POOL", "_POOL_SIZE", "_AHEAD")
 _NOT_LOCATING = ("pipeline.nanowell_measure", "pipeline.nanowell_task", "pipeline.suspend")
 
 
-def _pipeline_state() -> dict[tuple[str, str], int]:
-    """What every name in the loaded ``pipeline`` modules, and every attribute of their classes, is bound to."""
+#: Module-level values whose contents a test can change in place (``monkeypatch.setitem``, an array written into): for a
+#: public name their contents are part of the state, not only what the name is bound to (a few dozen values, about 8 ms
+#: to read them all). A private one (``_SEAM_ESTIMATES``, ``_WARNED_NO_STAT``) is a memo a detection fills as it runs, so
+#: reading its contents would call every second call a patch and keep nothing; it compares by the object alone.
+_MUTABLE = (dict, list, set, np.ndarray)
+
+
+def _bound(value, name: str = "") -> tuple[int, bytes | None]:
+    """What a name is bound to: the object, and for a public container a digest of what it holds (``None`` when it
+    cannot be pickled, which then compares by the object alone)."""
+    if type(value) not in _MUTABLE or name.startswith("_"):
+        return id(value), None
+    try:
+        return id(value), hashlib.sha256(pickle.dumps(value)).digest()
+    except Exception:  # noqa: BLE001 — whatever pickle raises, the object alone stands for it
+        return id(value), None
+
+
+def _pipeline_state() -> dict[tuple[str, str], tuple[int, bytes | None]]:
+    """What every name in the loaded ``pipeline`` modules, and every attribute of their classes, is bound to, with what
+    each module-level container holds: rebinding a name and changing a dictionary in place are both patches."""
     state = {}
     for module_name, module in list(sys.modules.items()):
         if module is None or not module_name.startswith("pipeline.") or module_name in _NOT_LOCATING:
@@ -55,10 +76,10 @@ def _pipeline_state() -> dict[tuple[str, str], int]:
         for name, value in list(vars(module).items()):
             if name == _NAME or name in _POOLS:
                 continue
-            state[module_name, name] = id(value)
+            state[module_name, name] = _bound(value, name)
             if isinstance(value, type) and value.__module__ == module_name:
                 for attr, held in list(vars(value).items()):
-                    state[module_name, f"{name}.{attr}"] = id(held)
+                    state[module_name, f"{name}.{attr}"] = _bound(held, attr)
     return state
 
 
@@ -86,7 +107,9 @@ def remembered(locate):
         key = None if patched else _key((timepoint, record, well), images, settings, kwargs)
         if key is None:
             return locate(timepoint, record, well, images, settings, **kwargs)
-        key = hashlib.sha256(key).digest()
+        # The results are shared by every module of the process, and each module's tests begin from their own state: the
+        # state a result was computed in is part of its key, so one module's patch is never served another's result.
+        key = hashlib.sha256(key + pickle.dumps(sorted(now.items()))).digest()
         with _LOCK:
             held = _RESULTS.get(key)
             if held is not None:

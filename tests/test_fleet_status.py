@@ -141,6 +141,24 @@ def test_the_gate_counts_the_slots_that_are_locked_not_the_files_that_exist(repo
             held.close()
 
 
+def test_the_gate_line_names_the_spare_slot_and_the_heavy_turn(repo, tmp_path):
+    """``scripts/test.sh`` also locks ``spare`` (a light run beside a heavy one) and ``heavy`` (the heavy runs' turn).
+    Wrong implementation: counting ``slot1``–``slot4`` alone, which read "0 of 4 slots held" while a run held the spare."""
+    gate = tmp_path / "gate"
+    gate.mkdir()
+    files = {name: open(gate / name, "w") for name in ("slot1", "spare", "heavy")}
+    try:
+        fcntl.flock(files["spare"], fcntl.LOCK_EX)
+        assert "- Test gate: 0 of 4 slots held, and the spare slot" in _report(repo, tmp_path)
+        fcntl.flock(files["heavy"], fcntl.LOCK_EX)
+        fcntl.flock(files["slot1"], fcntl.LOCK_EX)
+        assert "- Test gate: 1 of 4 slots held, and the spare slot; a heavy run has its turn" in _report(repo, tmp_path)
+    finally:
+        for held in files.values():
+            held.close()
+    assert [ln for ln in _report(repo, tmp_path) if ln.startswith("- Test gate")] == ["- Test gate: 0 of 4 slots held"]
+
+
 def test_the_backup_loops_last_pass_is_the_newest_wip_branch(repo, tmp_path):
     assert _report(repo, tmp_path)[-1] == "- Backup loop: last pass none: no wip/ branch pushed from here"
     for ref, minutes in (("wip/agent-a", 45), ("wip/test-reports", 7), ("main", 1)):

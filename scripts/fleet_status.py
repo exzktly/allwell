@@ -84,18 +84,33 @@ def run_row(run: lane_status.Run, now: float, booted: float | None, alive: bool)
     return f"{run.lane} lane", where, f"stop pid {run.pid}" if word == "HUNG" else _NEXT[word], expected
 
 
+def _locked(path: Path) -> bool:
+    """Whether another process holds a lock on *path*; a shared lock, taken and dropped at once, is the probe."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except FileNotFoundError:
+        return False
+    return False
+
+
 def slots_held(gate_dir: Path) -> list[int]:
-    """The gate's slots another process holds a lock on; a shared lock, taken and dropped at once, is the probe."""
-    held = []
-    for n in range(1, SLOTS + 1):
-        try:
-            with open(gate_dir / f"slot{n}", encoding="utf-8") as handle:
-                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            held.append(n)
-        except FileNotFoundError:
-            continue
-    return held
+    """The gate's slots another process holds a lock on."""
+    return [n for n in range(1, SLOTS + 1) if _locked(gate_dir / f"slot{n}")]
+
+
+def gate_line(gate_dir: Path) -> str:
+    """The test gate's line: the four slots, and the two locks beside them that ``scripts/test.sh`` also takes — the spare
+    slot a light run takes beside a heavy one, and the heavy runs' turn. Counting the slots alone read "0 of 4 slots
+    held" while a run held the spare (WEEKLY_REVIEW_DEC26_TRACKER.md H5)."""
+    line = f"- Test gate: {len(slots_held(gate_dir))} of {SLOTS} slots held"
+    if _locked(gate_dir / "spare"):
+        line += ", and the spare slot"
+    if _locked(gate_dir / "heavy"):
+        line += "; a heavy run has its turn"
+    return line
 
 
 def last_backup(root: Path, now: float) -> str:
@@ -114,7 +129,6 @@ def report(root: Path, *, now: float, results: Path, gate_dir: Path, since_h: fl
         if now - run.started <= since_h * 3600:
             alive = alive_fn(run) if alive_fn else lane_status.pid_alive(run.pid, run.started, booted)
             rows.append(run_row(run, now, booted, alive))
-    held = slots_held(gate_dir)
     memory = "unknown"
     if Path("/proc/meminfo").exists():
         kb = next(ln for ln in Path("/proc/meminfo").read_text().splitlines() if ln.startswith("MemAvailable"))
@@ -122,7 +136,7 @@ def report(root: Path, *, now: float, results: Path, gate_dir: Path, since_h: fl
     return [f"Status at {clock(now)}:", "", "| Row | Where it is | Next | Expected |", "|---|---|---|---|",
             *("| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in rows), "",
             "Machine state:",
-            f"- Test gate: {len(held)} of {SLOTS} slots held",
+            gate_line(gate_dir),
             f"- Disk: {shutil.disk_usage(root).free / 1024 ** 3:.0f} GB free",
             f"- Memory: {memory}",
             f"- Backup loop: last pass {last_backup(root, now)}"]

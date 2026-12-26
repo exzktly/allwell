@@ -137,6 +137,9 @@ def test_preflight_fails_on_a_mixed_branch_unless_overridden(tmp_path):
     assert "WARNING: this branch changes the test harness" in run.stdout, run.stdout
     run = _bash(root, _env(tmp_path, ALLWELL_HARNESS_WITH_FEATURE="1"), "scripts/preflight.sh", "--quick")
     assert failed not in run.stderr and "Allowed: ALLWELL_HARNESS_WITH_FEATURE is set." in run.stdout, run.stdout
+    # "0" says no: any value at all once allowed the mix (WEEKLY_REVIEW_DEC26_TRACKER.md H5)
+    run = _bash(root, _env(tmp_path, ALLWELL_HARNESS_WITH_FEATURE="0"), "scripts/preflight.sh", "--quick")
+    assert failed in run.stderr and run.returncode == 1, run.stderr
     _git(root, "checkout", "-q", "app.py")
     run = _bash(root, _env(tmp_path), "scripts/preflight.sh", "--quick")
     assert failed not in run.stderr and "not mixed" in run.stdout, run.stdout + run.stderr

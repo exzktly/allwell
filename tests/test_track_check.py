@@ -194,3 +194,18 @@ def test_the_check_watches_its_launcher_before_it_imports_anything(monkeypatch, 
     monkeypatch.setattr(check, "check", lambda: order.append("check") or {"format": 1})
     assert check.main() == 0
     assert order == ["watch", "check"] and capsys.readouterr().out == '\n{"format": 1}\n'
+
+
+def test_the_launcher_watch_imports_no_other_module_of_the_app(tmp_path):
+    """``launcher_watch`` is started before any package is imported, and promises the standard library only, at import and
+    when it runs. A fresh interpreter imports it and starts the watch: no module of the app beyond the ``pipeline`` package
+    itself is loaded. Wrong implementation: reading ``PARENT_PID_ENV`` from ``pipeline.tracking_launch``, which pulls in
+    ``pipeline.suspend``, ``pipeline.file_lock`` and four ``util`` modules (WEEKLY_REVIEW_DEC26_TRACKER.md I4)."""
+    script = ("import os, sys\n"
+              "import pipeline.launcher_watch as w\n"
+              "os.environ['ALLWELL_TRACK_PARENT_PID'] = str(os.getppid())\n"
+              "assert w.exit_with_launcher(poll_s=60)\n"
+              "print(sorted(m for m in sys.modules if m.split('.')[0] in {'pipeline', 'util', 'services', 'review'}))\n")
+    out = subprocess.run([sys.executable, "-c", script], cwd=str(Path(__file__).resolve().parents[1]), capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "['pipeline', 'pipeline.launcher_watch']"

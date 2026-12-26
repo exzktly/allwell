@@ -29,6 +29,7 @@ from datasets.import_loose import agent_conversion as loose
 from datasets.import_loose import apply as loose_apply
 from datasets.nd2_import import agent_conversion as nd2
 from datasets.ome_import import agent_conversion as ome
+from pipeline.czi_set import natural_key
 from pipeline.ome_explode import read_end_image
 from tests._agent_worker import AgentProcess
 from tests._nd2_fixture import plate_value, write_nd2
@@ -743,6 +744,34 @@ def test_a_failed_conversion_of_loose_images_is_told_apart(tmp_path, monkeypatch
     monkeypatch.setattr(loose, "archive_falls_short", loses_one)
     with pytest.raises(Failed, match="The archive of well A10 is not what its images are: it does not hold gone.tif"):
         _run(tmp_path, source, tmp_path / "e", **SCHEMA)
+
+
+@pytest.mark.parametrize("backwards", [False, True])
+def test_the_order_a_disk_lists_loose_images_in_changes_nothing(tmp_path, monkeypatch, backwards):
+    """Each file system lists a folder in an order of its own. The first image of an archive decides which channel All-Well's
+    form names first, so the archives, and the plan of a run on them, came out differently from one computer to the next."""
+    from datasets.import_loose import import_loose_compute as compute
+
+    source = _loose(tmp_path)
+
+    class Listing:
+        def __init__(self, folder):
+            with os.scandir(folder) as found:
+                self.entries = sorted(found, key=lambda e: e.name, reverse=backwards)
+
+        def __enter__(self):
+            return iter(self.entries)
+
+        def __exit__(self, *_exc):
+            return False
+
+        def __iter__(self):
+            return iter(self.entries)
+
+    monkeypatch.setattr(compute, "os", type("Os", (), {"scandir": Listing, "path": os.path, "walk": os.walk}))
+    by_well = compute.group_files_by_well(source, filename_schema=SCHEMA["filename_schema"], filename_sep="-")
+    assert list(by_well) == sorted(by_well, key=natural_key) and len(by_well) > 1
+    assert all([p.name for p in files] == sorted((p.name for p in files), key=natural_key) for files in by_well.values())
 
 
 # ── carried on, and followed by a run ───────────────────────────────────────

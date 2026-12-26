@@ -24,6 +24,7 @@ from pathlib import Path
 
 import tifffile
 
+from pipeline.czi_set import natural_key
 from pipeline.zstack import open_stack, page_count
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
@@ -596,6 +597,9 @@ def _walk(
         if channel_idx is not None and channel_idx < len(parts):
             channels.add(parts[channel_idx])
 
+    # A file system lists a folder in an order of its own, and the first image of an archive decides which channel the Analyze form
+    # names first. By name, so that one folder makes the same archives on every computer.
+    by_well = {well: sorted(by_well[well], key=lambda p: natural_key(str(p))) for well in sorted(by_well, key=natural_key)}
     return _WalkResult(
         by_well=by_well, fovs=fovs, timepoints=timepoints, channels=channels,
         examined=examined, unreadable_count=unreadable, unparsed_files=unparsed,

@@ -13999,7 +13999,7 @@ shows such forms in an interactive session. Accepting is not enough by itself: t
 everything that would be replaced, deleted or written over. Folders and files are in quotation marks, because Claude shows a
 form as one paragraph. When it would be too long for Claude to show, it leaves out other
 things first and says what and how many. If a list of files is still too long to name whole, its line says how many are not
-named. The window All-Well opens has no such limit to what it can show and no box: **Approve** is the yes. Where not even a window can be
+named. The window All-Well opens has the same text and no box: **Approve** is the yes. Where not even a window can be
 shown, All-Well starts nothing and says so; reading, plotting and
 comparing work all the same, and you can start the conversion or the run in All-Well's own window.
 

@@ -21,6 +21,7 @@ import csv
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -103,7 +104,8 @@ def _look_and_set(agent, well: str, hours: float, square) -> dict:
 
 
 @pytest.mark.timeout(900)
-def test_lost_and_mistaken_squares_are_mended_and_the_counts_become_the_painted_ones(tmp_path, cluster):  # noqa: F811
+def test_lost_and_mistaken_squares_are_mended_and_the_counts_become_the_painted_ones(tmp_path, cluster, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("AW_NODE_KEEPS_MASKS", "1")
     data, squares = tmp_path / "data", {}
     plate = painted.write_plate(data / "czi", WELLS, off_middle={LOST: (250.0, 200.0)}, spoil=_spoil(squares))
     truth = {well: _painted(plate, well) for well in WELLS}
@@ -142,6 +144,8 @@ def test_lost_and_mistaken_squares_are_mended_and_the_counts_become_the_painted_
         # The run again.
         untouched = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (out / "nanowells").glob("A01*.csv")}
         assert untouched
+        plain = agent.do("plan_run", path=str(folder), run_on=HOST, settings=SAID)
+        assert any("Anchors no run has used yet: A02, B01" in w and "rerun_for_anchors" in w for w in plain["warnings"])
         ask = {"path": str(folder), "run_on": HOST, "rerun_for_anchors": True}
         planned = agent.do("plan_run", **ask)
         assert planned["would_do"]["runs_wells"] == planned["would_do"]["replaces_wells"] == ["A02", "B01"], planned
@@ -153,6 +157,13 @@ def test_lost_and_mistaken_squares_are_mended_and_the_counts_become_the_painted_
         ended = agent.follow(begun["job_id"], limit_s=600)
         assert (ended["state"], ended["result"]["shortfall"]) == ("done", None), ended
         assert "A01.zip" not in cluster.uploaded()[uploaded:]
+        # The masks of the first run went to the host with the wells. Where the square was lost, every cell came from them. Where it
+        # was mistaken, the array's edge moves with it, and so do the nanowells the well's template is taken over: what the
+        # segmenter is given is not what it was.
+        log = next(tmp_path.rglob(f"jobs/{begun['job_id']}/log.txt")).read_text()
+        kept = re.findall(r"Well (\w+) — (\d+) of (\d+) segmenter input\(s\) had their cell masks from an earlier run, (\d+) segmented", log)
+        assert {well for well, *_n in kept} == {"A02", "B01"}, log[-3000:]
+        assert all(int(had) == int(asked_for) > 0 and made == "0" for well, had, asked_for, made in kept if well == "A02"), kept
 
         # After: every nanowell that can be followed has the painted counts, and the well nobody touched is what it was.
         agent.do("open_dataset", path=str(folder))

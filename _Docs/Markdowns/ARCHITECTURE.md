@@ -16413,7 +16413,9 @@ the Cellpose and Torch versions, the device kind, the precision the model runs i
 `pipeline.cellpose` and
 `pipeline.cellpose_masks` (the compiled code, with each function's default arguments and every module constant of a
 plain type, since a code object holds neither — the run leaves Cellpose's `flow_threshold` and `cellprob_threshold`
-at their signature defaults — so an edit there retires every mask without a version to remember); a
+at their signature defaults — so an edit there retires every mask without a version to remember; it reads what each code object does and neither
+its file's path nor its marshalled bytes, because a host keeps each version of All-Well in a folder of its own and code
+just compiled marshals otherwise than the same code read from `__pycache__`); a
 segmenter with no identity — every test stand-in — is never cached. The precision is `cellpose.planned_precision`
 (bfloat16 on a GPU that computes in it under Cellpose 4 and a recent enough Torch, float32 with TF32 on any other
 GPU, float32 on the CPU), the one decision `cellpose._build_model` builds by, so the key is worked out with no model

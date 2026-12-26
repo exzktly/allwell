@@ -39,6 +39,13 @@ def _positive_or_none(value) -> object | None:
     return value if positive_number(value) is not None else None
 
 
+def hosts_own_cpu_only(d: dict, foreign: bool) -> bool:
+    """Whether the ``cpu_only`` of a run recorded elsewhere (*foreign*) says nothing of the person's choice: a host's own launch adds
+    it when its login node has no GPU, and Cellpose, which *d* ran, uses the GPU of its node whatever it says. Put back in the
+    form it read as a run without a GPU."""
+    return foreign and str(d.get("segmentation_method") or "").startswith("cellpose")
+
+
 def recorded_elsewhere(d: dict, source: Path | None) -> bool:
     """Whether a flattened sidecar's paths belong to another machine.
 
@@ -395,7 +402,7 @@ class AnalyzePipelineInfoMixin:
         s("_tf_threads_edit", d.get("tf_threads"))
         s("_workers_edit", d.get("workers"))
         s("_stardist_tile_px_edit", d.get("stardist_tile_px"))
-        chk("_cpu_only_cb", d.get("cpu_only"))
+        chk("_cpu_only_cb", False if hosts_own_cpu_only(d, foreign) else d.get("cpu_only"))
         # Not a pipeline argument: the client stamps it into the sidecar after
         # a remote run's fetch (``services.pipeline_runner.record_remote_batch_size``).
         # Absent on a local run's sidecar, which leaves the field alone.

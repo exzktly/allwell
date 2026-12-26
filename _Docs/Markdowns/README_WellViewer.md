@@ -709,7 +709,9 @@ used the button is greyed. One click per well is enough when the rest of the pla
 addressed from it at the end of the run, through the plate's other wells. A timepoint that still cannot be
 addressed says so, and takes a click of its own. The re-run does not segment the well's cells again: a click
 changes which nanowell is which, not the pixels Cellpose is shown, so each nanowell takes back the cell masks the
-last run made of exactly the same pixels (the run log says how many, per well). A click that is not on a nanowell (more than a quarter of the
+last run made of exactly the same pixels (the run log says how many, per well). The exception is a well whose square was
+*mistaken* for another nanowell: its array's edge moves with the square, which changes the levels its nanowells are brought to, so its cells
+are segmented again. The images of the wells that run are uploaded again to a remote host, which does not keep them. A click that is not on a nanowell (more than a quarter of the
 spacing from every one), or that is off the array (more than one and a half spacings from every nanowell
 found), is not used, and the well's record says how far off it was. A run limited to a few wells — on this
 computer or on a remote host — carries the click through the rest of the plate as a whole-plate run does: a

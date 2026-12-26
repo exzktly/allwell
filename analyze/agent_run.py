@@ -40,7 +40,7 @@ from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 from analyze import tracking_hook
 from analyze.agent_form import FOLDERS, role_name, settings_of
 from analyze.agent_inspect import image_of, pixel_size_um, tiles_need_describing
-from analyze.agent_anchor_rerun import anchors_told, settle_rerun
+from analyze.agent_anchor_rerun import anchors_told, settle_rerun, unused_anchors_note
 from analyze.agent_run_settings import GRID, SAID, Dataset, Settled, by_origin, defaults_of, settle
 from analyze.nanowell_hook import nanowell_modules
 from analyze.run_spec import _earlier_run_still_alive
@@ -406,6 +406,8 @@ def _work_out(request: PlanRun | StartRun, *, only_settings: bool = False) -> _W
     unfinished = "" if worked.waiting else unfinished_dataset_note(input_dir)
     if unfinished:
         worked.warnings.append(unfinished)
+    if settled.opts.get("nanowell_format") and not request.rerun_for_anchors and not worked.waiting:
+        worked.warnings += filter(None, [unused_anchors_note(input_dir, output_dir)])
     if input_dir.is_dir():
         worked.files = _keep_off_the_raw_images(input_dir, output_dir, settled.opts["scratch_dir"])
     alive = _earlier_run_still_alive(worked.spec) if not worked.waiting else None

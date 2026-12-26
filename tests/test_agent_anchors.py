@@ -477,6 +477,42 @@ def test_a_run_for_anchors_is_the_buttons(ctx, plate, runs):
                                           "x_um": plate.truth[MISTAKEN][0], "y_um": plate.truth[MISTAKEN][1]}]
 
 
+def test_a_run_for_anchors_on_a_host_asks_for_what_the_buttons_does(ctx, plate, runs, tmp_path, monkeypatch, qtbot):
+    """The whole request, each option of it, against the Analyze page's own form after *Re-run anchored wells…*. The last run was
+    on a host, whose record holds what only a host is given."""
+    from analyze.tab import AnalyzeTab
+    from services.remote_config import RemoteHost, write_remote
+    from tests._remotes import add_remote
+
+    write_remote(RemoteHost(name="lab", ssh_alias="lab", compute_launcher="srun -p gpu --gres=gpu:1 --cpus-per-task=8"),
+                 path=tmp_path / "remotes.toml")
+    set_at(ctx, MISTAKEN, plate.truth[MISTAKEN])
+    path = plate.out / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    info["execution_options"].update(no_run_check=True, no_auto_threshold=True, cpu_only=True, suspend_file="/home/somebody/x", input_dir="/home/somebody/.allwell-staging/datasets/1/",
+                                     remote_batch_size=3,
+                                     output_dir="/home/somebody/.allwell-staging/runs/1/out", remote_upload_ahead="well", workers=2)
+    path.write_text(json.dumps(info))
+
+    form = AnalyzeTab()
+    qtbot.addWidget(form)
+    form._apply_pipeline_info(info)
+    form._input_edit.setText(str(plate.folder))
+    form._existing_output_cb.setValue("skip")
+    form._only_wells_edit.setText("B01")
+    form._force_wells_edit.setText("B01")
+    add_remote(form, "lab")
+    page = form._collect_run_spec()
+    agents = runs._work_out(PlanRun(path=str(plate.folder), run_on="lab", rerun_for_anchors=True)).spec
+
+    from analyze.domain.run_options import same_setting
+
+    ours, theirs = agents.runner_opts(), page.runner_opts()
+    assert theirs["run_check"] and not theirs["cpu_only"] and (int(theirs["workers"]), int(theirs["remote_batch_size"])) == (2, 3)
+    assert {k: (ours.get(k), theirs.get(k)) for k in {*ours, *theirs} if not same_setting(ours.get(k), theirs.get(k))} == {}
+    assert (agents.remote_name, agents.cleanup_remote, agents.output_filter) == (page.remote_name, page.cleanup_remote, page.output_filter)
+
+
 def test_moving_an_anchor_makes_it_another_plan(ctx, plate, runs):
     set_at(ctx, MISTAKEN, plate.truth[MISTAKEN])
     first = planned(runs, plate)["plan_id"]

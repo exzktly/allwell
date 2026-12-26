@@ -2826,7 +2826,10 @@ def _add_what_starts_work(tool: Callable, ask: Callable, said: Callable, within:
         All-Well's default and who chose them. If needs_an_answer is not empty, put each question to the person and call
         this again with the settings it names; do not answer for them, because a wrong answer measures the wrong thing
         without an error. Otherwise plan_id is what start_run takes. A run always covers every timepoint.
-        After set_nanowell_anchor use rerun_for_anchors, with path and no settings.
+        After set_nanowell_anchor use rerun_for_anchors, with path and no settings: it runs only the wells whose anchors
+        changed and takes their cells from the last run, where a plan without it is a run of its own, often of the whole plate.
+        Its settings are the last run's, as the app's Re-run anchored wells has them. If one looks wrong, ask the person; do not
+        plan a run without it instead, which measures everything anew.
         On a Slurm connection the run first asks for a node and keeps it (run_on, keeps_a_node), as the person wants by default.
         """
         return said(await ask_of_run("plan_run", path=path, after_job=after_job, settings=settings.model_dump(),

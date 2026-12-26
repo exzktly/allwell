@@ -1043,6 +1043,10 @@ def record_remote_batch_size(output_dir: Path, opts: dict) -> bool:
     exec_opts["remote_batch_size"] = batch_size
     # How the next batch went up beside it: also the client's choice, never a pipeline argument (remote_batch_step).
     exec_opts["remote_upload_ahead"] = upload_ahead_mode(opts.get("remote_upload_ahead"))
+    # A batch is always launched with --no_auto_threshold, because the pass is run here over the whole plate afterwards. What
+    # the person chose is what a run set up from this file should do.
+    if isinstance(opts.get("auto_threshold"), bool):
+        exec_opts["no_auto_threshold"] = not opts["auto_threshold"]
     info["execution_options"] = exec_opts
     return try_write_json_atomic(info_path, info)
 

@@ -19,6 +19,7 @@ from analyze.agent_form import WindowlessForm
 from analyze.agent_run_settings import LABELFREE, READ, Dataset, Settled, _not_default, fresh_state
 from analyze.form_state import AnalyzeFormState, ChannelState
 from analyze.nanowell_hook import nanowell_modules
+from analyze.pinfo import hosts_own_cpu_only, recorded_elsewhere
 from pipeline.cli_args import run_options_from_argv
 from pipeline.output_policy import PHASE_OUTPUT_COPY, TOPHAT_DTYPE_FLOAT32
 from util.nanowell_anchors import AnchorsFileError, anchors_path, read_anchors, wells_with_unused_anchors
@@ -56,7 +57,15 @@ def settle_rerun(said: RunSettings, info: dict | None, data: Dataset, folder: st
         raise Refused("No anchor was set, moved or cleared since the last run, so there is nothing to run again. "
                       "nanowell_problems lists what is in doubt, and set_nanowell_anchor sets an anchor.")
     recorded = {**recorded, "background_radius": info.get("background_radius") or recorded.get("background_radius")}
-    state, warnings = _state_of(recorded, data), []
+    foreign, warnings = recorded_elsewhere(recorded, output_dir / "pipeline_info.json"), []
+    if foreign:
+        recorded.pop("no_run_check", None)      # what every remote launch is given, since the check is made here afterwards
+        if hosts_own_cpu_only(recorded, foreign):
+            recorded.pop("cpu_only", None)
+        if recorded.get("no_auto_threshold"):
+            warnings.append("Automatic ON/OFF cutoffs are recorded as off, as a run in batches on a remote host records them. The "
+                            "cutoffs saved now stay as they are, and the cells and their measurements do not depend on them.")
+    state = _state_of(recorded, data)
     state.input_dir, state.remote_name = folder, remote
     state.only_wells = state.force_wells = ", ".join(wells)
     if state.nanowell.get(REGISTRATION) and (recorded.get("nanowell_registration_carried")
@@ -72,6 +81,19 @@ def settle_rerun(said: RunSettings, info: dict | None, data: Dataset, folder: st
     in_force = [{**one, "from": "the last run of this dataset"} for one in _not_default(form, said, origin)
                 if one["name"] not in ("analyze_only_wells", "analyze_force_wells")]        # the plan names the wells itself
     return Settled(opts, origin, [], [*warnings, *form.said], form, in_force)
+
+
+def unused_anchors_note(input_dir, output_dir) -> str:
+    """What a run that is not for the anchors is told when some wait for one, or ``""``."""
+    try:
+        wells = wells_with_unused_anchors(input_dir, output_dir)
+    except AnchorsFileError:
+        return ""                            # the run itself says what is wrong with the file
+    if not wells:
+        return ""
+    return (f"Anchors no run has used yet: {', '.join(wells)}. This is a run of its own, under the settings it names, for every well "
+            "it lists. If it is meant only to put the anchors to use, plan it with rerun_for_anchors instead: that runs just those "
+            "wells, under the last run's settings, and takes their cells from the last run without segmenting them again.")
 
 
 def _state_of(recorded: dict, data: Dataset) -> AnalyzeFormState:

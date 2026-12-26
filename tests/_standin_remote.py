@@ -527,7 +527,17 @@ def _segmenter(module):
     from tests._nanowell_run_fixture import threshold_segmenter
 
     options = __import__("json").loads(os.environ.get("AW_NODE_SEGMENTER_OPTIONS") or "{}")
-    module.cellpose_segmenter = lambda *a, **k: threshold_segmenter(**options)
+
+    def segmenter(*_a, **_k):
+        from pipeline import cellpose_masks
+        from pipeline.nanowell_masks import code_digest
+
+        made = threshold_segmenter(**options)
+        if os.environ.get("AW_NODE_KEEPS_MASKS"):    # known by its code, as Cellpose's segmenter is, so its masks are kept
+            made.cache_identity = "stand-in " + code_digest(cellpose_masks)
+        return made
+
+    module.cellpose_segmenter = segmenter
 
 
 def _locate(module):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -310,3 +311,35 @@ def test_the_code_digest_is_stable_for_defaults_whose_repr_names_an_address():
     for m in (m1, m2):
         exec("class Marker:\n    pass\ndef f(x, sentinel=Marker()):\n    return x\n", m.__dict__)
     assert masks.code_digest(m1) == masks.code_digest(m2)
+
+
+def test_the_code_digest_is_the_same_in_every_folder_and_every_process(tmp_path):
+    """A remote host keeps each version of All-Well in a folder of its own, and the first process to run one compiles it while the
+    next reads ``__pycache__``. Either once changed the digest, and a well re-run after a click was segmented from the beginning."""
+    import subprocess
+    import sys
+
+    ask = ("import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; import cellpose_masks; "
+           "from pipeline.nanowell_masks import code_digest; print(code_digest(cellpose_masks))")
+    root, said = Path(masks.__file__).resolve().parent.parent, []
+    for folder in ("version_1", "version_1", "version_2"):
+        (tmp_path / folder).mkdir(exist_ok=True)
+        copy = tmp_path / folder / "cellpose_masks.py"
+        if not copy.exists():
+            copy.write_text((root / "pipeline" / "cellpose_masks.py").read_text(encoding="utf-8"), encoding="utf-8")
+        said.append(subprocess.run([sys.executable, "-c", ask, str(tmp_path / folder), str(root)], capture_output=True, text=True,
+                                   check=True, timeout=60).stdout.strip())
+    assert len(said[0]) == 24 and len(set(said)) == 1, said
+
+
+def test_the_code_digest_sees_a_function_inside_a_function():
+    import types
+
+    source = "def outer(x):\n    def inner(y):\n        return y {} 2\n    return inner(x) in {{'a', 'b', 'c'}}\n"
+    digests = []
+    for op in ("+", "+", "*"):
+        module = types.ModuleType("m")
+        exec(source.format(op), module.__dict__)
+        module.outer.__module__ = "m"
+        digests.append(masks.code_digest(module))
+    assert digests[0] == digests[1] != digests[2]

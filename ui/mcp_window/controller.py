@@ -139,7 +139,7 @@ class McpController(QObject):
 
         def ended(problem: str = "") -> None:
             self.state.doing = ""
-            self.window.append_log(f"✗ {problem}" if problem else f"✓ {after}")
+            self.window.append_log(f"Failed: {problem}" if problem else f"Done: {after}")
             self.state.problems = (problem,) if problem else ()
             self._show_connection()
             if not problem:
@@ -156,23 +156,23 @@ class McpController(QObject):
         self._off_thread("claude", connecting.desktop_is_open, asked, ended)
 
     def _go_on(self) -> bool:
-        return QMessageBox.question(self.window, "Quit Claude Desktop first", QUIT_CLAUDE, QMessageBox.Ok | QMessageBox.Cancel,
+        return QMessageBox.question(self.window, "Claude is still open", QUIT_CLAUDE, QMessageBox.Ok | QMessageBox.Cancel,
                                     QMessageBox.Ok) == QMessageBox.Ok
 
     def connect_claude(self) -> None:
         args = connecting.arguments(["--app-python", the_apps_python(), "--allow", *self.state.folders])
         self.window.clear_log()
-        self._change_claude("Connecting", lambda tell: connecting.connect(args, tell, wait=lambda _tell: None), f"Connected. {OPEN_AGAIN}")
+        self._change_claude("Connecting", lambda tell: connecting.connect(args, tell, wait=lambda _tell: None), f"connected. {OPEN_AGAIN}")
 
     def disconnect_claude(self) -> None:
         self.window.clear_log()
-        self._change_claude("Disconnecting", lambda tell: connecting.connect(connecting.arguments(["--remove"]), tell), f"Disconnected. {OPEN_AGAIN}")
+        self._change_claude("Disconnecting", lambda tell: connecting.connect(connecting.arguments(["--remove"]), tell), f"disconnected. {OPEN_AGAIN}")
 
     def check(self) -> None:
         def ended(problem: str = "") -> None:
             self.state.doing = ""
             if problem:
-                self.window.append_log(f"✗ {problem}")
+                self.window.append_log(f"Failed: {problem}")
             self._show_connection()
 
         self.window.clear_log()
@@ -198,7 +198,7 @@ class McpController(QObject):
             self.state.folders, self.state.folder = folders, ""
             self._show_connection()
             return
-        self._change_claude("Changing the folders", lambda tell: connecting.allow_only(folders, tell), f"The folders were changed. {OPEN_AGAIN}")
+        self._change_claude("Changing the folders", lambda tell: connecting.allow_only(folders, tell), f"the folders were changed. {OPEN_AGAIN}")
 
     # ── what it may do, and where its runs go ───────────────────────────────
     def read_preferences(self) -> None:

@@ -85,7 +85,7 @@ def test_connecting_needs_a_folder_then_writes_the_entry_and_disconnecting_takes
     settled(qtbot, c)
     assert allowed(home) == [str(home / "plates")]
     said = c.window.log.toPlainText()
-    assert c.window.log.isVisibleTo(c.window) and "91 tools are offered" in said and said.splitlines()[-1].startswith("✓ Connected.")
+    assert c.window.log.isVisibleTo(c.window) and "91 tools are offered" in said and said.splitlines()[-1].startswith("Done: connected.")
     assert "/env/python is not there any more" in c.window.status.text()        # the stand-in environment
     assert c.window.binder.widget("mcp_connect").text() == "Connect again"
     press(c, "mcp_disconnect")
@@ -340,7 +340,7 @@ def test_disconnecting_starts_its_lines_afresh(home, opened, qtbot):
     c.window.append_log("from the time before")
     press(c, "mcp_disconnect")
     settled(qtbot, c)
-    assert "from the time before" not in c.window.log.toPlainText() and "Disconnected" in c.window.log.toPlainText()
+    assert "from the time before" not in c.window.log.toPlainText() and "Done: disconnected" in c.window.log.toPlainText()
 
 
 def test_a_chosen_folder_that_is_gone_from_claudes_settings_is_no_longer_chosen(home, opened, qtbot):

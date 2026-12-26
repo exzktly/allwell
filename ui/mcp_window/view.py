@@ -21,6 +21,8 @@ MORE = ("MCP, the Model Context Protocol, is how an assistant such as Claude use
         "extension, or for Claude Code, is not listed under Connection: the other cards hold for those too.")
 #: A list is as tall as it needs up to this many rows, and scrolls after that.
 ROWS = 6
+#: Beyond its rows, so that a list whose rows all fit has no scroll bar.
+_LIST_SLACK = 4
 LOG_LINES = 9
 
 
@@ -114,7 +116,9 @@ class McpWindow(QDialog):
                     item.setFlags(Qt.ItemFlag.NoItemFlags)
                     listing.addItem(item)
                 height = max(listing.sizeHintForRow(0), listing.fontMetrics().height())
-                listing.setFixedHeight(height * min(max(len(rows), 1), ROWS) + 2 * listing.frameWidth() + 4)
+                shown = min(len(rows) or 1, ROWS)
+                edges = listing.height() - listing.viewport().height()
+                listing.setFixedHeight(height * shown + edges + _LIST_SLACK)
             listing.setCurrentRow(chosen if rows else -1)
         finally:
             self._filling = False

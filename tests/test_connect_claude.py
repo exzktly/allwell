@@ -360,8 +360,7 @@ def test_the_real_server_starts_from_the_entry(tmp_path):
         pytest.skip("needs ALLWELL_AGENT_PYTHON, a Python made from requirements-agent.txt")
     assert C.try_it(Path(python), C.entry_for(Path(python), sys.executable, [tmp_path])) > 10
     broken = C.entry_for(Path(python), "/no/such/python", [tmp_path])
-    with pytest.raises(C.CannotConnect, match="did not start"):
-        C.try_it(Path(python), broken)
+    assert C.try_it(Path(python), broken) == 2, "what is missing, and installing it"
 
 
 @pytest.mark.parametrize("opened, code", [(True, 0), (False, 1)])

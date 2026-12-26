@@ -28584,8 +28584,8 @@ ends. `__main__.serve` then uses the Python of an earlier install if there is on
 tools, `check_installation` and `install_allwell`. The same is served when `--app-python` names no program, and, with the check alone,
 when no installed app is found: the extension brings no source to install for.
 
-`installing` is of the standard library, because it runs where nothing else is there (it takes the state folder and
-`util.process_identity` from the source, inside functions). `install` makes `allwell-env` in the state folder with Python 3.10, by the
+`installing` is of the standard library, because it runs where nothing else is there (it takes the state folder,
+`util.process_identity` and `util.bounded_run` from the source, inside functions). `install` makes `allwell-env` in the state folder with Python 3.10, by the
 conda or mamba that made the person's own environment, a Python 3.10, or uv, and installs `BASE` and `requirements.txt`. An agent passes no
 argument, so it cannot name a package, an address, or a run without certificate checks. The install is a process of its own that outlives the
 server; `allwell-install.json` holds its state and `allwell-install.log` what was said. A half-made environment is gone on with, and nothing is ever

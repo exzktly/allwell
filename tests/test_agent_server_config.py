@@ -263,8 +263,9 @@ def test_the_server_imports_only_what_its_environment_has():
     assert len(files) >= 6
     for path in files:
         third_party = {"mcp", "pydantic"} if path.name == "server.py" else set()
-        # Of the source, and asked for only where there is one: its folder for the person's files, and whose a process id is.
-        source = {"util.state_dir", "util.process_identity"} if path.name == "installing.py" else set()
+        # Of the source, and asked for only where there is one: its folder for the person's files, whose a process
+        # id is, and a wait that ends on Windows too.
+        source = {"util.state_dir", "util.process_identity", "util.bounded_run"} if path.name == "installing.py" else set()
         for name in _imports(path):
             if any(name.startswith(module) for module in source):
                 continue

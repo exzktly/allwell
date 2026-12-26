@@ -25,7 +25,8 @@ def ask(text: str, yes: str) -> bool | None:
         box = ctypes.windll.user32.MessageBoxW(None, f"{text}\n\n{yes}?", TITLE, 0x4 | 0x20 | 0x100 | 0x10000 | 0x40000)
         return None if box == 0 else box == 6
     if sys.platform == "darwin":
-        done = subprocess.run(["osascript", "-e", _MAC, text, TITLE], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        done = subprocess.run(["osascript", "-e", _MAC, text, TITLE], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", stdin=subprocess.DEVNULL)
         return True if done.returncode == 0 else False if "-128" in done.stderr else None        # -128: they pressed Cancel
     return None
 

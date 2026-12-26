@@ -75,11 +75,13 @@ def missing(modules=NEEDED) -> list[str]:
 
 def look(python: str) -> dict | None:
     """What *python* has: its version, the packages it lacks and the parts that need them. ``None`` when it does not run."""
+    from util.bounded_run import run_bounded
+
     code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from agent.mcp_server import installing as i; "
             "print(json.dumps({'python': '%d.%d.%d' % sys.version_info[:3], 'missing': i.missing(), 'parts': i.missing(i.PARTS)}))")
     try:
-        done = subprocess.run([python, "-c", code, str(REPO)], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=60, stdin=subprocess.DEVNULL, **quietly())
+        done = run_bounded([python, "-c", code, str(REPO)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=60, stdin=subprocess.DEVNULL, **quietly())
         return json.loads(done.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return None
@@ -173,9 +175,11 @@ def _prefix_of(python: Path) -> Path:
 
 
 def _is_right(command: list[str]) -> bool:
+    from util.bounded_run import run_bounded
+
     try:
-        said = subprocess.run([*command, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"], capture_output=True, text=True,
-                              timeout=60, stdin=subprocess.DEVNULL, **quietly()).stdout.strip()
+        said = run_bounded([*command, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL, **quietly()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False
     return said == PYTHON

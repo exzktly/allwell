@@ -13,8 +13,9 @@ display and style buttons out of the row (they are what the Appearance tab is fo
 page's Share at the group's end (a disabled one for a page with nothing to share), and keeps the group last.
 
 **While the inspector is open at a desk, the group sits in a cap across the inspector's top**, stretched to its
-width, level with the band (``inspector_service``, which lends it with ``ControlBand.lendActions`` and returns it when
-the inspector closes, when the page changes and when phone layout comes on); the page's row gets its width back. In
+width (``inspector_service``, which lends it with ``ControlBand.lendActions`` and returns it when the inspector closes,
+when the page changes and when phone layout comes on), and the rest of the band is the inspector's Data tab
+(``desk_data_band``), hidden on its page meanwhile. In
 phone layout the Controls sheet has its own tab row and the group is not shown (``control_band_form.TAB_ROLES``).
 """
 

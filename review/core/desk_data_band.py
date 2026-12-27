@@ -24,11 +24,9 @@ from PySide6.QtWidgets import QWidget
 from ui import theme
 from widgets.control_band import ControlBand
 
-#: The attribute a held band carries: whether its page had it hidden before the inspector took it, so
-#: :func:`release` gives that back rather than showing a band its page meant to hide.
+#: The attribute a held band carries (and each of its Data pages' buttons): whether it was hidden before the
+#: inspector took it, so :func:`release` gives that back rather than showing what its page meant to hide.
 _WAS_HIDDEN = "_aw_desk_data_band_was_hidden"
-#: The object name of the inspector page a held band's form is laid out in.
-FORM_PAGE_NAME = "InspectorDataForm"
 
 
 def can_hold(band) -> bool:
@@ -49,8 +47,7 @@ def hold(inspector, band) -> bool:
     its page. Returns whether it did. Call it after the band's own buttons were lent (``lendActions``)."""
     if not can_hold(band) or is_held(band) or band.form() is not None:
         return False
-    page = QWidget()
-    page.setObjectName(FORM_PAGE_NAME)
+    page = QWidget()                     # ``setForm`` names it ``ControlBandForm``, the application sheet's rule
     band.setForm(True, label_width=theme.Metrics.form_label_w, row_height=ControlBand.ROW_H,
                  gap=theme.Spacing.sm, host=page)
     # A page's Data page was the tab's first page while the band was in its row; it gives the tab back, and its
@@ -64,27 +61,40 @@ def hold(inspector, band) -> bool:
     return True
 
 
-def release(inspector, band) -> None:
+def release(inspector, band, *, phone: bool = False) -> None:
     """Undo :func:`hold`: every control back in *band*'s row, the inspector's page dropped, the band shown (unless its
-    page had hidden it)."""
+    page had hidden it). *phone* says phone layout is coming on (the caller, which picks the inspector's host, knows):
+    a Data page's button then takes its phone rule, a row of the sheet's form, rather than the desk's hidden."""
     if not is_held(band):
         return
     was_hidden = getattr(band, _WAS_HIDDEN)
     delattr(band, _WAS_HIDDEN)
     form = band.form()
     page = form.host if form is not None else None
-    _show_data_page_rows(band, False)
+    _show_data_page_rows(band, False, phone=phone)
     band.setForm(False)
     if page is not None and shiboken6.isValid(inspector) and inspector.tabWidget("data") is page:
         inspector.setTabWidget("data", None)          # owned: the inspector deletes it
     band.setHidden(was_hidden)
 
 
-def _show_data_page_rows(band, on: bool) -> None:
-    """Show the buttons of *band*'s Data pages while it is a form in the inspector; give them back their own rule
-    (shown in phone layout only) when it is a row again."""
-    from core import phone_layout
+def _show_data_page_rows(band, on: bool, *, phone: bool = False) -> None:
+    """Show the buttons of *band*'s Data pages while it is a form in the inspector; when it is a row again, give each
+    back its own rule for the layout (``form_registry.custom_apply``: shown in phone layout only), or else the
+    visibility it had before."""
     from review.core import inspector_panels
+    from widgets import form_registry
 
     for button in inspector_panels.data_page_buttons(band):
-        button.setVisible(on or phone_layout.is_on())
+        if on:
+            setattr(button, _WAS_HIDDEN, button.isHidden())
+            button.show()
+            continue
+        was_hidden = getattr(button, _WAS_HIDDEN, button.isHidden())
+        if hasattr(button, _WAS_HIDDEN):
+            delattr(button, _WAS_HIDDEN)
+        apply = form_registry.custom_apply(button)
+        if apply is not None:
+            apply(phone)
+        else:
+            button.setHidden(was_hidden)

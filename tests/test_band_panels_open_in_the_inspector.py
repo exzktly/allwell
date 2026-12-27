@@ -179,7 +179,9 @@ def test_a_page_change_gives_the_appearance_page_back(qtbot, mini_dataset, monke
     page = insp.tabWidget("appearance")
     assert page is not None and insp.holds(page)
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Bar Plots")
-    bands[0].hide()                     # another page is on screen
+    # Another page is on screen: the page goes, not only its band — the open inspector holds the band as its Data tab
+    # and has hidden it already (``desk_data_band``), so a hidden band alone still reads as the page on screen's.
+    bands[0].parentWidget().hide()
     svc.sync(ctx)
     assert not insp.holds(page)
 

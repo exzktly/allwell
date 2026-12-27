@@ -105,19 +105,20 @@ def test_every_plotting_leaf_the_registry_lists_finishes_a_slot():
 # ── measured ──────────────────────────────────────────────────────────────────
 
 #: Pages built here through the registry's builder, with which of the group's tabs each has something for
-#: (Data, Appearance, Detail) — nothing is picked, so no Detail — and whether its Share is a working menu.
+#: (Data, Appearance, Detail) — nothing is picked, so no Detail — and whether its Share is a working menu. Data is every
+#: page's: at the desk its band is the Data tab while the inspector is open (``desk_data_band``).
 from tests._track_build import keep  # noqa: E402
 
 PAGES = {
-    "Bar Plots": ((False, True, False), True),
-    "Line Graphs": ((False, True, False), True),
-    "Response Curves": ((False, True, False), True),
-    "Heat Map": ((False, True, False), True),
-    "Distribution": ((False, True, False), True),
-    "Multivariate": ((False, True, False), True),
-    "Spatial": ((False, True, False), True),
-    "Tracking": ((False, True, False), True),
-    "Nanowells": ((True, True, False), True),     # its Data page: the Subset, Cohort, Baseline, Smoothing, …
+    "Bar Plots": ((True, True, False), True),
+    "Line Graphs": ((True, True, False), True),
+    "Response Curves": ((True, True, False), True),
+    "Heat Map": ((True, True, False), True),
+    "Distribution": ((True, True, False), True),
+    "Multivariate": ((True, True, False), True),
+    "Spatial": ((True, True, False), True),
+    "Tracking": ((True, True, False), True),
+    "Nanowells": ((True, True, False), True),
 }
 
 # A build that deleted the Tracking feature has no such page (row J14).
@@ -129,9 +130,13 @@ def test_the_row_ends_in_the_tab_group_with_share_at_its_end(name, qtbot, mini_d
     """Wrong implementations: a page that never calls the factory (its row ends in whatever it added last, and
     its Display and Style buttons still stand in it), a factory that leaves Share outside the group, a tab the page
     has nothing for left pressable, or a Share placeholder left enabled."""
+    from review.core import inspector_service
     from tests._minimal_shell import build_page
-    _ctx, _window, _frame, bands = build_page(qtbot, name, mini_dataset)
+    ctx, _window, _frame, bands = build_page(qtbot, name, mini_dataset)
     assert bands, f"{name} built no band"
+    # The row, as the page shows it with the inspector closed: at the desk the inspector opens by default and holds
+    # the group in its cap and the rest of the band as its Data tab.
+    inspector_service.close(ctx)
     band = bands[0]
     group = fixed.group_of(band)
     assert group is not None, f"{name}'s band has no tab group"

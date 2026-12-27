@@ -1,0 +1,163 @@
+"""At the desk the inspector opens by default on its Data tab, and the Data tab is the page's controls band.
+
+While the inspector is open at a desk, ``review/core/desk_data_band`` lays the page's band out as a one-column form
+(``ControlBand.setForm`` with a page the inspector owns) and lends that page as the Data tab, hiding the band on its
+page; closing the inspector, changing page or leaving the desk puts every control back in the row. A window's
+inspector starts *wanted*, so ``inspector_service.sync`` opens it, on the Data tab, on the first page that has
+anything for it.
+
+The widget halves are driven bare; the decision is driven through the real Nanowells page builder in the minimal shell
+of ``test_nanowell_page.py``, pressing the band's tab group as a user does.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QComboBox, QPushButton, QWidget  # noqa: E402
+
+from review.core import desk_data_band  # noqa: E402
+from review.core import inspector_service as svc  # noqa: E402
+from review.core.band_fixed_actions import group_of  # noqa: E402
+from tests.test_nanowell_page import _loaded, page  # noqa: E402,F401
+from widgets.control_band import ControlBand  # noqa: E402
+from widgets.inspector import Inspector  # noqa: E402
+
+
+def _bare(qtbot):
+    host = QWidget()
+    qtbot.addWidget(host)
+    band = ControlBand(host)
+    first, second = QComboBox(), QComboBox()
+    first.addItem("GFP")
+    second.addItem("Mean")
+    band.add_scope("Channel", first)
+    band.add_scope("Property", second)
+    run = QPushButton("Run")
+    band.add_action(run)
+    insp = Inspector()
+    insp.setTabs([("data", "Data"), ("appearance", "Appearance"), ("detail", "Detail")])
+    qtbot.addWidget(insp)
+    return host, band, first, second, run, insp
+
+
+def test_a_held_band_is_the_data_tab_and_goes_back_to_its_row_in_order(qtbot):
+    """Wrong implementations: the controls copied rather than moved (the page's connections no longer land), the band
+    left shown (an empty row above the plot), the page the inspector owns never dropped, or the controls put back out
+    of order."""
+    host, band, first, second, run, insp = _bare(qtbot)
+    host.show()
+    before = band.scopeItems()
+    assert desk_data_band.hold(insp, band)
+    page = insp.tabWidget("data")
+    assert page is not None and page.objectName() == "ControlBandForm"
+    assert page.isAncestorOf(first) and page.isAncestorOf(second) and page.isAncestorOf(run)
+    assert not band.isAncestorOf(first)
+    assert band.isHidden() and desk_data_band.is_held(band)
+    assert not desk_data_band.hold(insp, band), "held twice"
+    desk_data_band.release(insp, band)
+    assert insp.tabWidget("data") is None
+    assert band.scopeItems() == before and band.actions() == [run]
+    assert band.isAncestorOf(first) and band.isAncestorOf(run)
+    assert not band.isHidden() and not desk_data_band.is_held(band)
+
+
+def test_a_band_its_page_had_hidden_stays_hidden_when_it_comes_back(qtbot):
+    _host, band, *_rest, insp = _bare(qtbot)
+    band.hide()
+    assert desk_data_band.hold(insp, band)
+    desk_data_band.release(insp, band)
+    assert band.isHidden()
+
+
+def test_a_band_with_nothing_but_its_buttons_or_only_hidden_controls_is_not_a_data_tab(qtbot):
+    host = QWidget()
+    qtbot.addWidget(host)
+    band = ControlBand(host)
+    band.add_action(QPushButton("Share"))
+    assert not desk_data_band.can_hold(band)
+    combo = QComboBox()
+    band.add_scope("Channel", combo)
+    assert desk_data_band.can_hold(band)
+    for w in band.scopeItems():
+        w.hide()                                    # another leaf's control of a shared band
+    assert not desk_data_band.can_hold(band)
+    insp = Inspector()
+    qtbot.addWidget(insp)
+    assert not desk_data_band.hold(insp, band) and insp.tabWidget("data") is None
+    assert not desk_data_band.can_hold(None)
+
+
+def test_a_window_s_inspector_starts_wanted(page):  # noqa: F811
+    """The default the user asked for: nothing has opened it, and it is wanted, so ``sync`` opens it."""
+    assert svc.host(page).wanted is True
+
+
+def _band(page):  # noqa: F811
+    band = page.widgets.get("_nw_metric_cb").parentWidget()
+    while not isinstance(band, ControlBand):
+        band = band.parentWidget()
+    return band
+
+
+def test_the_inspector_opens_on_its_own_on_the_data_tab_holding_the_band(page, qtbot, monkeypatch):  # noqa: F811
+    """A page change at the desk, with nothing pressed: the inspector opens on the Data tab and the page's Metric
+    combo is in it. Wrong implementations: the inspector left closed until a tab is pressed (the old default), opened
+    on Appearance, or opened with the band still in its row and the Data tab greyed."""
+    _loaded(qtbot, page)
+    band = _band(page)
+    metric = page.widgets.get("_nw_metric_cb")
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Nanowells")
+    assert not svc.is_open(page)
+    svc.sync(page)                                  # the page change that brings Nanowells on screen
+    insp = svc.inspector(page)
+    assert svc.is_open(page) and insp.currentTab() == "data"
+    assert insp.tabWidget("data").isAncestorOf(metric) and band.isHidden()
+    assert group_of(band).current() == "data"
+
+
+def test_pressing_the_tab_group_moves_the_band_into_the_data_tab_and_closing_puts_it_back(page, qtbot):  # noqa: F811
+    """The real control: the group's Data segment. Closed, the controls are in the row and the Data page's Settings
+    button is hidden at the desk; open, they are rows of the Data tab and Settings is one of them."""
+    _loaded(qtbot, page)
+    band = _band(page)
+    group = group_of(band)
+    metric = page.widgets.get("_nw_metric_cb")
+    settings = page.widgets.get("_nw_data_btn")
+    svc.close(page)
+    assert not svc.is_open(page) and band.isAncestorOf(metric) and not band.isHidden()
+    assert settings.isHidden() and svc.host(page).wanted is False
+    group.segment("data").click()
+    insp = svc.inspector(page)
+    assert svc.is_open(page) and insp.currentTab() == "data"
+    form_page = insp.tabWidget("data")
+    assert form_page.isAncestorOf(metric) and form_page.isAncestorOf(settings)
+    assert not settings.isHidden(), "the Data page's button is not a row of the form"
+    assert band.isHidden() and group in insp.headerActions()
+    settings.click()                                 # the Data page opens on top of the form
+    assert insp.depth() == 1 and insp.currentWidget() is page.widgets.get("_nw_data_panel")
+    insp.back_button.click()                         # back to the form
+    assert insp.depth() == 0 and insp.currentWidget() is form_page
+    group.segment("data").click()                    # the lit one closes it
+    assert not svc.is_open(page)
+    assert not svc.is_open(page)
+    assert band.isAncestorOf(metric) and not band.isHidden() and band.isAncestorOf(group)
+    assert settings.isHidden()
+
+
+def test_a_page_change_keeps_the_tab_the_user_is_on(page, qtbot, monkeypatch):  # noqa: F811
+    """The Data tab is the default, not a reset: on Appearance, a page change keeps Appearance, though the band goes
+    home and comes back (taking the Data tab with it) on the way."""
+    _loaded(qtbot, page)
+    group = group_of(_band(page))
+    group.segment("appearance").click()
+    insp = svc.inspector(page)
+    assert insp.currentTab() == "appearance"
+    leaf = {"name": "Nanowells"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    svc.host(page).leaf = ""                         # as on a page change back to this page
+    svc.sync(page)
+    assert svc.is_open(page) and insp.currentTab() == "appearance"
+    assert insp.isTabEnabled("data")

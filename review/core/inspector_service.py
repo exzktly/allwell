@@ -373,7 +373,7 @@ def _first_usable(insp: Inspector) -> str | None:
     return next((k for k, _t in insp.tabs() if insp.isTabEnabled(k)), None)
 
 
-def _data_band(h: InspectorHost):
+def _data_band(h: InspectorHost) -> ControlBand | None:
     """The page on screen's band, when it can be the Data tab at the desk (``desk_data_band``); else ``None``."""
     if _page_actions is None or _on_phone(h):
         return None
@@ -424,7 +424,7 @@ def _return_page_actions(h: InspectorHost) -> None:
         except (RuntimeError, TypeError):
             pass  # the band never said it was resized: nothing to undo
     if band is not None and shiboken6.isValid(band):
-        desk_data_band.release(h.inspector, band)    # its controls back in the row, before its buttons
+        desk_data_band.release(h.inspector, band, phone=_on_phone(h))   # its controls back in the row, before its buttons
     held = h.inspector.takeHeaderActions()
     if band is not None and shiboken6.isValid(band):
         band.reclaimActions()

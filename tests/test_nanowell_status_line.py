@@ -17,6 +17,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 
 from review.core import inspector_service as svc  # noqa: E402
 from review.features.nanowell import _anchor_queue as aq  # noqa: E402
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from review.features.nanowell import _window_controller as wnc  # noqa: E402
 from review.features.nanowell import anchor_queue_compute as aqc  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
@@ -117,7 +118,7 @@ def test_a_walk_has_a_chip_and_opens_its_guide_and_ending_it_leaves_the_page(pag
     guide = page.widgets.get("_nw_resolve_guide")
     assert svc.is_showing(page, guide) and page.widgets.get("_nw_resolve_problem").isVisibleTo(page.window)
     # Back, Skip and Stop stay on the band, in the Well's place, with their keys, and are on the page as well.
-    assert page.widgets.get("_nw_queue_skip_btn").isVisibleTo(page.window)
+    assert is_offered(page, page.widgets.get("_nw_queue_skip_btn"))
     assert not page.widgets.get("_nw_resolve_back_btn").isEnabled()           # nothing before the first timepoint
     qtbot.mouseClick(page.widgets.get("_nw_resolve_skip_btn"), Qt.LeftButton)
     assert queue.index == 1 and page.widgets.get("_nw_resolve_back_btn").isEnabled()

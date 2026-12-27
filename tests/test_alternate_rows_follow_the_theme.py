@@ -11,7 +11,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QColor, QCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTreeWidget, QTreeWidgetItem  # noqa: E402
 
 
@@ -27,6 +28,10 @@ def test_a_tree_s_alternate_rows_are_the_theme_s_colour(qtbot):
     for text in ("first", "second", "third"):
         QTreeWidgetItem(tree, [text])
     tree.resize(240, 160)
+    # The cursor away from the tree before it is shown: the cursor is the process's, and a test before this one in
+    # the same worker can leave it over the row measured, which then draws in ``Colors.hover`` (#212b3b) and fails a
+    # check that is not about hover.
+    QCursor.setPos(QPoint(10_000, 10_000))
     tree.show()
     QApplication.processEvents()
     second = tree.visualItemRect(tree.topLevelItem(1))

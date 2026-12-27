@@ -445,6 +445,12 @@ def has_data_page(ctx) -> bool:
     return False
 
 
+def data_page_buttons(band: QWidget) -> list[QWidget]:
+    """The buttons of *band*'s Data pages (``make_data_page``): hidden at the desk while the band is a row, a row of
+    the form while the band is the inspector's Data tab (``desk_data_band``)."""
+    return [button for button, panel in _items() if panel.desk_root and _band_of(button) is band]
+
+
 def open_root(panel: Panel) -> None:
     """Run *panel*'s refreshes as it is about to be shown, and mark it shown."""
     _run_on_open(panel)

@@ -60,6 +60,12 @@ def _rows(ctx) -> list[int]:
 
 
 def _settle(qtbot, ctx, width: int) -> None:
+    from review.core import inspector_service
+
+    # The band measured here is the row above the plot. At the desk the inspector opens by default and holds the band
+    # as its Data tab (``desk_data_band``), a form rather than a row, so it is closed first: the row is what the page
+    # shows with the inspector closed.
+    inspector_service.close(ctx)
     ctx.window.resize(width, 900)
     qtbot.wait(200)
     QApplication.processEvents()
@@ -184,7 +190,12 @@ def test_no_layer_choice_moves_a_band_control(qc_page, themed, qtbot):
     names = ("_nw_metric_cb", "_nw_channel_cb", "_nw_subset_cb", "_nw_well_cb", "_nw_tp_cb", "_nw_fit_btn",
              "_nw_overlays_btn")
 
+    from review.core import inspector_service
+
     def where():
+        # Measured in the row: the layer pages these steps open are pages of the inspector, and at the desk the open
+        # inspector holds the band as its Data tab (``desk_data_band``), so it is closed to put the band back first.
+        inspector_service.close(ctx)
         QApplication.processEvents()
         return {n: ctx.widgets.get(n).mapTo(ctx.window, QPoint()) for n in names}
 

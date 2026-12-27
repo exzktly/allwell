@@ -105,7 +105,7 @@ def test_the_tests_own_rosters_carry_the_tracking_page():
     rail_rows = next(m.args[1] for m in rails.test_the_tab_switch_shows_exactly_the_page_s_frames.pytestmark
                      if m.name == "parametrize")
     checks = [
-        ("tests.test_a_page_has_the_three_fixed_actions.PAGES", fixed.PAGES.get(d.name), ((False, True, False), True)),
+        ("tests.test_a_page_has_the_three_fixed_actions.PAGES", fixed.PAGES.get(d.name), ((True, True, False), True)),
         ("tests.test_plot_save_menu.PLOT_TAB_VIEWS", "tracking/tab_view.py" in save.PLOT_TAB_VIEWS, True),
         ("tests.test_export_menu_acts_on_its_own_card._TAB_VIEWS",
          "review/features/tracking/tab_view.py" in export._TAB_VIEWS, True),

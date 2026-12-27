@@ -70,13 +70,17 @@ def test_at_a_desk_the_detail_is_the_inspector_s_tab_beside_the_whole_page(qtbot
     detail, card = page.widgets.get("_nw_detail_pane"), page.widgets.get("_nw_card")
     insp = svc.inspector(page)
     assert svc.is_open(page) and insp.currentTab() == "detail" and insp.tabWidget("detail") is detail
-    band = next(b for b in page.window.findChildren(ControlBand) if b.isVisible())
+    # The band is the inspector's Data tab while the inspector is open (``desk_data_band``), so its row is hidden; the
+    # page's column is still where the band was built, and the figure must sit left of the inspector.
+    band = next(b for b in page.window.findChildren(ControlBand) if b.isAncestorOf(card) or b.parentWidget().isAncestorOf(card))
     qtbot.waitUntil(lambda: detail.isVisible() and detail.width() > 0)
-    d, i, b, c = _window_rect(detail), _window_rect(insp), _window_rect(band), _window_rect(card)
+    d, i, c = _window_rect(detail), _window_rect(insp), _window_rect(card)
     column = _window_rect(band.parentWidget())       # the page's column: band, figure and footer
-    assert i.top() <= b.top(), f"the inspector starts at y={i.top()}, below the band's top at y={b.top()}"
+    assert i.top() <= column.top(), f"the inspector starts at y={i.top()}, below the page's top at y={column.top()}"
     assert i.bottom() >= column.bottom(), f"the inspector ends at y={i.bottom()}, above the page's at {column.bottom()}"
-    assert b.right() < i.left() and c.right() < i.left(), "the band or the figure runs under the inspector"
+    assert c.right() < i.left(), "the figure runs under the inspector"
+    if band.isVisible():
+        assert _window_rect(band).right() < i.left(), "the band runs under the inspector"
     # The detail has exactly the tab's height: a figure asks for none of its own, and given its preferred height
     # instead it was 1,547 px in an 820 px tab, scrolled, its crops under the fold.
     slot = insp.slotOf(detail)

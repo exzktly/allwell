@@ -47,10 +47,10 @@ def test_well_and_timepoint_are_one_item_and_the_timepoint_stands_alone_where_no
     assert where.isAncestorOf(well) and where.isAncestorOf(tp)
     assert _shown(ctx, "_nw_well_cb") and _shown(ctx, "_nw_tp_cb") and _shown(ctx, "_nw_exclude_well_btn")
     nwc.set_view(ctx, "position")                                     # one timepoint, every well
-    assert where.isVisibleTo(ctx.window) and _shown(ctx, "_nw_tp_cb") and not _shown(ctx, "_nw_well_cb")
+    assert _shown(ctx, "_nw_where_group") and _shown(ctx, "_nw_tp_cb") and not _shown(ctx, "_nw_well_cb")
     assert not _shown(ctx, "_nw_exclude_well_btn")                  # it acts on the Well's well: none drawn here
     nwc.set_view(ctx, "trajectories")                                 # neither
-    assert not where.isVisibleTo(ctx.window)
+    assert not _shown(ctx, "_nw_where_group")
 
 
 def test_the_zoom_and_overlays_sit_under_the_figure_on_the_array_view_only(qc_page):

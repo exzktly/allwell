@@ -18929,9 +18929,12 @@ a holder widget that is never shown, so a refresh that shows one shows it only w
   `ADVANCE_DELAY_MS`, dropping the move if Back, Skip or Stop changed the position meanwhile. While it runs, on the
   view its item is shown on, a *Queue* group (`anchor_queue_view`) shows `3 of 17 · B04 at 24h`, *Back*, *Skip*,
   *One per well* and *Stop*, with keys for three of them (`anchor_queue_view.KEYS`: ← Back, → Skip, Esc Stop) as
-  `QShortcut`s parented on the group with a window context, so they act only while the group is shown. It stands in
+  `QShortcut`s with a window context, parented on the page the band is built in (its plot area) rather than on the
+  group, and enabled only while the group is shown (`refresh_queue_controls`): a shortcut acts only while its widget
+  is on screen, and the group is not while the band is the inspector's Data tab with the walk's guide over it, or
+  while the phone's Controls sheet is closed. It stands in
   the place of the Where item, which the walk drives and its label names, and *Re-run wells…* steps aside while it
-  runs, so a walk adds nothing to the band's width. Because its keys and card die with the group, choosing a view
+  runs, so a walk adds nothing to the band's width. Because its keys and card go with the group, choosing a view
   other than the one the current item is on ends the walk (`controller.set_view` calls `_anchor_queue.stop` with the
   view chosen). The page's checkable buttons (*Set anchor*, *Overlays*, *One per well*) take the theme's `toggle`
   variant: a default button's rule overrides the `:checked` fill, so on and off painted the same. Stop, stepping past the last

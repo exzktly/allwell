@@ -77,28 +77,75 @@ coordinator, because another worker may own it.
 ## 3. Order, workers and branches
 
 The coordinator keeps the integration branch, `claude/trusting-knuth-1m8ax7` (no pull request is open on it, so
-pushing to it bills nothing). Each worker is a Sonnet subagent in its own worktree under `.claude/worktrees/`, on a
-branch `claude/ms<row>-<word>` made from the integration branch's head when the row starts. The coordinator merges a
-finished, reviewed row into the integration branch, runs that row's checks there again (section 5), and starts the
-rows it unblocks in the same turn (§6.1 item 8).
+pushing to it bills nothing). For each row the coordinator makes the worktree itself, from the integration branch's
+head at that moment, and records that commit as the row's **base**:
+
+```
+git worktree add .claude/worktrees/ms<row> -b claude/ms<row>-<word> <integration head>
+```
+
+It does not leave this to the Agent tool's own worktree option, whose starting commit is not the integration head. Each
+worker is a Sonnet subagent told the worktree's path and the base commit. The coordinator merges a finished, checked row
+into the integration branch, runs the checks section 5 gives for a merge, moves the row in this tracker in the same
+merge commit, and starts the rows it unblocks in the same turn (§6.1 item 8).
+
+**Pushing.** This session may push only to the integration branch until the user allows more. Until then the row
+branches stay local (the worktrees share one repository, so the coordinator merges them without a push), and the
+backup loop of CLAUDE.md §6 (the `wip/<agent-dir>` snapshots and the `wip/<row>-handoff` branches) cannot run, which
+means a container reclaim loses unmerged work. With the user's permission to push `claude/ms*` and `wip/*`, workers
+push their row branch at each commit and the loop runs as §6 describes. Ask before wave 1 starts.
 
 | Wave | Rows, one worker each | Starts when | Why these together |
 |---|---|---|---|
 | 1 | MS1 and MS9 (one worker, MS1 first: it takes minutes), MS6 | now | No shared files |
-| 2 | MS2, MS3, MS8 | MS1, MS9 and MS6 are merged | MS2 and MS3 cut different line ranges of `server.py` and both edit the import block of `tests/test_agent_mcp_server.py`; the coordinator merges MS2 first and resolves that block by hand. MS8 touches neither |
-| 3 | MS4a, MS10a | MS2 and MS3 are merged | MS10a owns `schemas.py` and `INSTRUCTIONS`, which MS4a does not touch |
-| 4 | MS4b, MS4c, MS4d, MS4e | MS4a is merged | Each moves a different set of tools out of `server.py` into a module of its own. The one shared line is the registration list in `server.py`; the coordinator resolves it when merging |
-| 5 | MS10b, MS10c, MS10d, MS10e, MS5 | each row's MS4 row is merged; MS5 when all four are | Each owns one tool module; MS5 owns only docs, docstrings and budgets |
+| 2 | MS2, MS3, MS8 | MS1, MS9 and MS6 are merged | MS2 and MS3 cut different line ranges of `server.py` and both edit the import block of `tests/test_agent_mcp_server.py`; the coordinator merges MS2 first and resolves that block by hand. Measured 2026-12-27: the code MS3 moves names none of MS2's models, so neither waits for the other. MS8 touches neither |
+| 3 | MS4a, MS10a | MS2 and MS3 are merged | MS10a owns `schemas.py` and the `INSTRUCTIONS` string, which MS4a does not touch |
+| 4 | MS4b, MS4c, MS4d, MS4e | MS4a is merged | Each moves a different set of tools out of `server.py` into a module of its own. The one shared region is `build_tools`'s list of calls; the coordinator resolves it when merging |
+| 5 | MS10b, MS10c, MS10d, MS10e, MS5 | each row's MS4 row is merged; MS5 when all four and MS6 are | Each owns one tool module; MS5 owns only docs, docstrings and budgets |
 | 6 | MS10f, then MS11 | MS10a to MS10e are merged; MS11 also needs ruling R3 | |
 
 Run at most four workers at once (§2's test gate takes four slots). Waves overlap: start a row as soon as what it
-depends on is merged, without waiting for the rest of its wave. During the work, CLAUDE.md §6 applies as written: the
-ten-minute backup loop, a hand-off branch for each open row (`wip/<row>-handoff`), an hourly check-in, and the
-usage-limit restart.
+depends on is merged, without waiting for the rest of its wave. CLAUDE.md §6's hourly check-in and usage-limit restart
+apply as written; the backup loop applies once pushing is allowed (above).
+
+**Rules every worker follows, which keep parallel rows from colliding:**
+
+1. **Edit only the files your row owns** (section 1's Owns, section 4's text). Another file: stop and ask.
+2. **Do not edit this tracker.** Report the evidence; the coordinator moves the row in the merge commit. Every row
+   editing adjacent lines of one table would conflict at every merge.
+3. **ARCHITECTURE.md: only the part your row names.** MS9 and MS10f: §6c; MS8: §3; MS6: the lines that name
+   `agent/job_window.py`. MS2, MS3 and MS4a to MS4e edit no document: the module descriptions those rows change are
+   MS5's, written once for the final set of modules.
+4. **Do not merge the integration branch into your row branch,** and do not rebase it. If your row needs something
+   merged since your base, stop and ask; the coordinator decides whether to restart the row from a newer base.
+5. **Work, run and read only inside your own worktree.** Scratch files go in `${TMPDIR:-/tmp}/ms<row>/`, never in the
+   worktree, so that nothing stray is committed; read `git status` before every commit.
+6. **One test run of yours at a time,** each through `scripts/test.sh` (which queues behind the container's gate), with
+   `ALLWELL_TEST_WORKERS` unset. Never the whole lane: that is the coordinator's, once, at the end.
+7. **Budget.** Stop and report what is done and what is left when the row has taken twice its estimate (section 4) or
+   3M weighted tokens, whichever comes first.
+
+**What the coordinator checks at each merge.** For every row: the worker's report against section 5's list; the merge
+resolved by editing conflict markers, never by taking a whole file from one side; `scripts/test.sh` (the selection) and
+the agent environment's command on the merged integration branch. For a refactor row also `compare` between the
+integration branch before and after the merge, which must exit 0. For an MS10 row, `compare --descriptions-only`, which
+must exit 0 while plain `compare` shows only that row's files' tools and models.
+
+**Reviews, by what the row's own checks cannot see.** A pure move (MS2, MS3, MS4b to MS4e) is checked by the
+coordinator: the oracle again, the AST comparison, and a `git diff --stat` that shows code leaving `server.py` and
+arriving in the new module with nothing else changed. A fresh reviewer for those rows costs more than it finds. Rows
+that write new code or new text get a first review by a fresh agent, briefed as CLAUDE.md §6.2 item 2 says: MS4a (the
+kit, the globals, the scan), MS5 (the docstring test), MS6, MS8 (the guard), MS9 (the script), every MS10 row (every
+removed sentence, against rule 3 of the MS10 section) and MS10f. A row rejected twice gets its next fix round from
+Opus (§6.2 item 3).
 
 Once every row but MS11 is done, the coordinator runs the whole fast lane (`ALLWELL_FULL_LANE=1 scripts/test.sh`), CI's
-agent job's two commands (section 5) and `tests/test_agent_mcp_real_worker.py` on the integration branch, then opens
-the pull request, labelled neither `minor` nor `major`.
+agent job's commands (section 5) and `tests/test_agent_mcp_real_worker.py` on the integration branch, then opens the
+pull request, labelled neither `minor` nor `major`.
+
+**Estimates per row**, for the budget in rule 7 and for the status table: MS1 0.3 h, MS9 1.5 h, MS6 1.5 h, MS2 1 h,
+MS3 1.5 h, MS8 2 h, MS4a 2.5 h, MS4b 1.5 h, MS4c 1.5 h, MS4d 2 h, MS4e 1 h, MS5 1 h, MS10a 2 h, MS10b 1.5 h, MS10c 1 h,
+MS10d 2 h, MS10e 1.5 h, MS10f 0.5 h, MS11 1.5 h (the coordinator's).
 
 ## 4. Specification of each row
 
@@ -117,14 +164,18 @@ Its name starts with `scripts/agent_` so that CI's agent job runs on a change to
 that prefix). It must not need a worker: `build_tools(None, None)` works today, and `tests/test_agent_mcp_server.py`
 calls it that way.
 
-- `dump <out.json>` writes one canonical JSON file (sorted keys, two-space indent, UTF-8, a newline at the end) holding:
-  for every tool, its `name`, `title`, `description`, `parameters` (the input schema), `output_schema` if it has one,
+- `dump <out.json>` writes one canonical JSON file (sorted keys, two-space indent, UTF-8, a newline at the end) holding,
+  in the order a client receives them (`build_server` offers `[tools[m] for m in METHODS if …]`: the order of
+  `agent.protocol.METHODS`, not the order `build_tools` registers them in, which is therefore free to change), as a list
+  under `tools`: for every tool, its `name`, `title`, `description`, `parameters` (the input schema), `output_schema` if it has one,
   `annotations` and `meta`; `INSTRUCTIONS`; the install server's tools and `INSTALL_INSTRUCTIONS`
   (`build_install_server(None, "", (), None)`); and the server's resources and prompts as `build_server` registers them,
   given `Hello(app_version="0", methods=tuple(METHODS))`. Read how `build_server` filters by `hello.methods` and
   include every tool. Two dumps of the same tree must be byte-identical: check by running it twice.
 - `compare <a.json> <b.json>` prints each tool (and each other top-level key) that differs, with a unified diff of
-  that entry, and exits 1 when anything differs, 0 when nothing does.
+  that entry, and exits 1 when anything differs, 0 when nothing does. With `--descriptions-only`, every `description`
+  and `title` string (of tools, arguments, models and fields) and `INSTRUCTIONS` are blanked in both dumps before they
+  are compared, so it exits 0 exactly when nothing but text changed: the oracle of every MS10 row.
 - `size [--json]` prints: the number of tools and of read-only tools; the characters of the whole `tools/list` (each
   tool as `{"name", "description", "inputSchema"}` serialised with `json.dumps` and default separators, summed); of
   tool descriptions; of argument descriptions (every `description` inside the input schemas); of `$defs`, in total and
@@ -135,7 +186,8 @@ calls it that way.
 
 Tests, at the end of `tests/test_agent_mcp_server.py` (which needs `mcp`, so it runs in CI's agent job): `dump` twice
 gives identical bytes; `compare` exits 0 on two dumps of the same tree and 1 with the tool's name in its output when
-one description is changed by a character; `size --json` gives the counts above computed from a dump, not from a
+one description is changed by a character; `compare --descriptions-only` exits 0 for that change and 1 when an
+argument's default changes; `size --json` gives the counts above computed from a dump, not from a
 second code path. Add the script's usage to ARCHITECTURE §6c, beside the paragraph that says how to run
 `tests/test_agent_mcp_server.py`.
 
@@ -163,8 +215,10 @@ Cut, without changing a character of any definition: every pydantic model from `
 Cut, without changing a character of any definition, the functions and classes from `explain` (~807) to `watch_question`
 (~1398), together with `_JobsTold` and `_QuestionsAsked` (~1421–1505), into `agent/mcp_server/questions.py`, which must
 import no `mcp` and no `pydantic`. What needs `mcp` stays in `server.py`: at least `can_ask` and `_about` (they take a
-`Context` or `Elicit`), `by_window_too`, and `why_not_approved` (an `ElicitationResult`). Read each function's
-signature and body and decide; list in the report what stayed and why.
+`Context` or `Elicit`), `by_window_too`, and `why_not_approved` (an `ElicitationResult`). Measured 2026-12-27, the range
+also raises `ToolError` at five places: a function that raises it stays in `server.py`, because rewriting it to raise
+something else is not a move. Read each function's signature and body and decide; list in the report what stayed and
+why. `WINDOWS` (line ~822) stays in `server.py` for MS4a.
 
 - `tests/test_agent_mcp_server.py` uses `server.run_lines`, `sample_question`, `recipe_question`, `counts_question`,
   `approval_question`, `watch_question`, `storage_question`, `step_question`, `replace_question`, `node_question`,
@@ -192,7 +246,18 @@ which takes four to six of them. Replace that with:
   `validate_dataset`, `run_errors`, `inspect_input`.
 - `build_tools` stays in `server.py`, with the same signature and the same return value, and becomes: make a `Kit`, call
   `reading.add(kit)`, then the remaining tools as they are today (still inline, or still `_add_*(kit.tool, kit.ask, …)`),
-  return `kit.tools`. The order tools are registered in must not change: it is the order of `tools/list`.
+  return `kit.tools`. `_add_what_starts_work` returns `job`, which `_add_kept_nodes` and
+  `_add_the_queue_recipes_and_watches` take: put it on the kit too. The order of registration is free, because the
+  client receives the tools in `METHODS` order (MS9).
+- **Two module globals change at run time, and a moved reader must still see the change.** `WINDOWS` (~822) is set by
+  `build_server` and `build_install_server` (`global WINDOWS`) and read by `by_window_too`, `must_be_able_to_ask` and a
+  tool in `_add_plate_map_and_what_is_saved`; `SENT` (~1531) is a dict filled as pictures are sent. A module that does
+  `from agent.mcp_server.server import WINDOWS` binds the `None` it held at import, and every approval that should open
+  a window on the person's screen is then refused, with every surface check still green. Put both on the `Kit`
+  instance (or keep them in one module and read them only as `module.WINDOWS`), and write in `kit.py` why. The tests
+  that drive approvals through windows (`_with_windows` in `tests/test_agent_mcp_server.py`, about line 2503) build the
+  real server; check by hand that setting `WINDOWS` in the old place only (a deliberate break) makes them fail, and say
+  which failed. MS4b to MS4e read the kit's, never a copy.
 - Every tool module imports `mcp` and `pydantic`. Change `tests/test_agent_server_config.py`'s scan to read
   `agent/mcp_server/` recursively (it uses `SERVER.glob("*.py")` today, which would not see `tools/`: a blind guard,
   CLAUDE.md §7.5 #3), allow `mcp` and `pydantic` in `server.py`, `schemas.py` and `tools/*.py`, and check by adding a
@@ -207,8 +272,9 @@ which takes four to six of them. Replace that with:
 
 Each row moves its tools out of `server.py` into its module, following the pattern MS4a wrote in `tools/__init__.py`,
 and changes nothing else about them. Where a tool comes from an `_add_*` function, that function is deleted and its
-tools become the module's `add(kit)`. `build_tools` calls each module's `add` in the position its tools held before,
-so that the order of `tools/list` does not change. Oracle: section 5, byte-identical.
+tools become the module's `add(kit)`. The order `build_tools` calls the modules in is free (MS9:
+the client receives the tools in `METHODS` order); the plot and image tools are interleaved in `build_tools`'s body
+today, and need not stay so. Oracle: section 5, byte-identical.
 
 - **MS4b, `tools/plots.py`** (from `build_tools`'s body): `draw_plot`, `draw_multivariate`, `draw_spatial`,
   `list_settings`, `compare_groups`, `suggest_cutoff`, `draw_nanowells`, `draw_tracks`, `list_tracks`, `test_nanowells`,
@@ -321,7 +387,8 @@ is left. The rules for cutting:
 
 Target: the five rows together take `tools/list` from 258,973 characters to under 180,000 (about 30% less). A row that
 cannot reach its share without breaking rule 3 says so and stops there; a smaller surface that loses a needed fact is
-worse than a larger one. Each row's oracle is `compare` against its base: only descriptions in its own files may differ.
+worse than a larger one. Each row's oracle is `compare --descriptions-only` against its base, which must exit 0, while plain `compare` shows
+only tools and models in the row's own files.
 
 - **MS10a**: the models and aliases in `schemas.py`, and `INSTRUCTIONS`. Largest share, because of rule 2.
 - **MS10b**: `tools/reading.py` and `tools/plots.py`.
@@ -348,51 +415,64 @@ row's evidence is the two runs' results and their cost.
 ## 5. How every row is checked, and how every worker reports
 
 **The agent environment.** `tests/test_agent_mcp_server.py` and the MS9 script need `mcp`, which the suite's
-environment does not have. The coordinator makes one environment at the start and every worker uses it, read-only:
+environment does not have. The coordinator makes one environment before wave 1 and every worker uses it, read-only:
 
 ```
 python3.11 -m venv ~/.allwell-agent-venv && ~/.allwell-agent-venv/bin/pip install -r requirements-agent.txt pytest
 ```
 
-CI's agent job runs, and so does every worker before reporting, from its own worktree:
+CI's agent job runs the command below, and so does every worker before reporting, from its own worktree. It does not go
+through `scripts/test.sh`, so give it a base temp of its own, or it draws from the pool every run shares (CLAUDE.md §2):
 
 ```
-~/.allwell-agent-venv/bin/python -m pytest --noconftest -p no:cacheprovider -q tests/test_agent_mcp_server.py tests/test_agent_mcpb.py
+~/.allwell-agent-venv/bin/python -m pytest --noconftest -p no:cacheprovider -q \
+    --basetemp="${TMPDIR:-/tmp}/aw-bt/agent-ms<row>" tests/test_agent_mcp_server.py tests/test_agent_mcpb.py
 ```
 
-**The oracle of a refactor row (MS2 to MS6, MS4a to MS4e).** Before the first edit, at the row's base:
-`PYTHONPATH=. ~/.allwell-agent-venv/bin/python scripts/agent_mcp_surface.py dump /tmp/<row>-before.json`; after the last
-commit, the same to `/tmp/<row>-after.json`; then `compare` must exit 0. Paste the `compare` line into the report. The
-suite staying green is not enough: a description that lost a sentence passes every test. When the coordinator merges a
-refactor row, it runs `compare` between the integration branch before and after the merge, and expects 0.
+That file holds the server's behaviour (134 tests at `9d71a26`, the approval windows among them); the oracle below
+holds only what a client is sent. A refactor row needs both.
+
+**The oracle of a refactor row (MS2, MS3, MS4a to MS4e).** Before the first edit, at the row's base:
+`PYTHONPATH=. ~/.allwell-agent-venv/bin/python scripts/agent_mcp_surface.py dump ${TMPDIR:-/tmp}/ms<row>/before.json`;
+after the last commit, the same to `after.json`; then `compare` must exit 0. Paste the `compare` line into the report.
+The suite staying green is not enough: a description that lost a sentence passes every test. MS2 and MS3 also hold
+every moved definition to the original by `ast.dump` (their sections say how). MS1, MS6 and MS8 do not touch what a
+client receives; MS9 makes the oracle.
 
 **Every row, before reporting** (CLAUDE.md §6.2 item 1 and §6.3 item 7):
 
-- Work, run and read only inside your own worktree.
 - The guard family as a set (CLAUDE.md §2 lists it), `ruff check .`, and the row's fast-lane selection:
   `scripts/test.sh` with no file arguments.
 - The agent environment's command above.
-- `python scripts/diff_mutants.py` on the committed row, with its last line pasted into the report; each `SURVIVED`
-  line has a test or a sentence saying why losing that statement changes nothing. For a pure move, say that the oracle
-  covers it.
-- A guard or test the row adds is seen failing on a deliberate break, and the failure message is read (CLAUDE.md §7.4
-  #4).
-- Docs in the same commit series: ARCHITECTURE for what moved (except the `agent/` tree, which is MS5's), and this
-  tracker's row moved to `done` with its evidence.
-- Commit on the row's branch and push it; report the commit.
+- **Mutation, where it can see.** `scripts/diff_mutants.py` runs only fast-lane tests, and the tests of
+  `agent/mcp_server/` need `mcp`, so for that code it reports every mutant as surviving and measures nothing. So:
+  - For code outside `agent/mcp_server/` (MS6's `ui/job_window.py` and `allwell_agent.py`, and `questions.py` once
+    MS3 has moved its tests into the fast lane): `python scripts/diff_mutants.py --base <the row's base>`. Without
+    `--base` it measures against `origin/main` and mutates every earlier row's code too. Paste its last line; each
+    `SURVIVED` line has a test or a sentence saying why its loss changes nothing.
+  - For new code under `agent/mcp_server/` and in `scripts/agent_mcp_surface.py` (MS4a's kit, MS9, MS10f): break it by
+    hand, one break at a time, and run the agent environment's command. At the least: MS4a, the strict-arguments
+    subclass removed, and `WINDOWS` set only in the old place; MS9, `compare` that ignores one key, and `dump` that
+    drops a tool's `meta`; MS10f, the budget raised by the change it should catch. Report each break and the test that
+    failed, with its message.
+  - A pure move needs none of this: the oracle and the AST comparison cover it. Say so in the report.
+- Each guard or test the row adds is seen failing on a deliberate break, and the failure message is read
+  (CLAUDE.md §7.4 #4): the message must name what broke, not an `ImportError` or `NameError` of the test's own.
+- Commit on the row's branch (and push it, once pushing is allowed: section 3); report the commit.
 
 **A worker's brief** is this, with the row filled in:
 
 ```
 You are implementing row <row> of _Docs/Markdowns/MCP_SERVER_STRUCTURE_TRACKER.md, in the worktree <path>, on branch
-<branch>, made from <integration head>. Read CLAUDE.md, then the tracker's sections 1, 4 (<row>) and 5, then the
-code the row names. The row owns: <Owns>. If you must edit another file, stop and say which and why.
-Do: section 4's <row>. Check: section 5, all of it. Report: the commit; the compare line (or the size figures for an
-MS10 row); the diff_mutants line; the tests run and their results; every user-visible or model-visible string you
-changed; anything in section 4 you found not to be true of the tree, with what you measured.
-Work, run and read only inside your own worktree. Do not open a pull request.
+<branch>, whose base is <base commit>. CLAUDE.md is already in your context. Read the tracker's sections 1 and 3, its
+section 4 for <row>, and section 5; then the code the row names. Do not read ARCHITECTURE.md whole: grep for the part
+you need. Your row owns: <Owns>. Follow section 3's worker rules 1 to 7.
+Do: section 4's <row>. Check: section 5, all of it. Report: the commit; the compare line (or, for an MS10 row, the
+size figures before and after, the compare --descriptions-only line, and every sentence removed or merged, by tool);
+the mutation results; the tests run and their results; every user-visible or model-visible string you changed;
+anything section 4 says that you found not to be true of the tree, with what you measured.
+Do not edit the tracker. Do not open a pull request. Work, run and read only inside your own worktree.
 ```
 
-**A first review** follows CLAUDE.md §6.2 item 2's brief, with "It claims" taken from the row's section 4. For an MS10
-row the reviewer also reads every removed sentence against rule 3 of the MS10 section. A row rejected twice gets its
-next fix round from Opus (§6.2 item 3).
+**A first review**, for the rows section 3 names, follows CLAUDE.md §6.2 item 2's brief, with "It claims" taken from the
+row's section 4 and "Read" being the diff from the row's base.

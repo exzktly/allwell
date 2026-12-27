@@ -362,8 +362,8 @@ def add(kit: Kit) -> None:
                                                         "every job is listed, newest first.")] = None,
         wait_s: Annotated[float, Field(
             ge=0, le=LONGEST_WAIT_S,
-            description="Seconds to wait for the job to end, or for something to act on, before answering. 0 answers "
-                        "at once.")] = 0,
+            description="Seconds to wait for the job to end, or for something to act on, before answering. Use 45 to "
+                        "follow a job, and call again as often as it takes. 0 answers at once.")] = 0,
         show_window: Annotated[bool, Field(description="Open the job's window on the person's screen, with the plate filling well by well. "
                                                        "Only when they ask: it opens once by itself. For an analysis, a conversion or a change of datasets.")] = False,
     ) -> Annotated[CallToolResult, Answer]:

@@ -144,7 +144,7 @@ def talk(tmp_path, scenario, hello: str = "all", client_options: dict | None = N
 def test_one_tool_per_method_with_the_protocols_own_params():
     """The arguments are written out in ``server.py`` for their descriptions, so this holds them to the dataclasses."""
     tools = build_tools(None, None)
-    assert list(tools) == OFFERED
+    assert set(tools) == set(OFFERED)          # in any order: what a client is sent is put in the protocol's order
     for name, tool in tools.items():
         fields = {f.name: f for f in dataclasses.fields(METHODS[name]) if (name, f.name) not in NOT_OFFERED}
         shown = {k: v for k, v in tool.parameters["properties"].items() if (name, k) not in SERVERS_OWN}

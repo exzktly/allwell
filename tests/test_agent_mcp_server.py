@@ -23,6 +23,7 @@ import sys
 import time
 import typing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -160,7 +161,7 @@ def test_the_queue_tools_read_the_job_reader_when_they_are_called():
     assert asked == ["j1"]
 
 def test_one_tool_per_method_with_the_protocols_own_params():
-    """The arguments are written out in ``server.py`` for their descriptions, so this holds them to the dataclasses."""
+    """The arguments are written out in the modules of ``tools`` for their descriptions, so this holds them to the dataclasses."""
     tools = build_tools(None, None)
     assert set(tools) == set(OFFERED)          # in any order: what a client is sent is put in the protocol's order
     for name, tool in tools.items():
@@ -831,10 +832,13 @@ def test_the_form_for_an_install_reads_as_statements_too(tmp_path, monkeypatch):
 
 
 def test_the_servers_only_form_of_its_own_is_the_installs():
-    """The others are in ``questions.py``, where every one of them is checked. A form added here would be in neither test."""
-    own = {name for name, value in vars(server).items()
-           if name.endswith("_question") and getattr(value, "__module__", None) == server.__name__}
-    assert own == {"install_question"}
+    """The others are in ``questions.py``, where every one of them is checked (``test_agent_mcp_questions.py``). A form
+    written in ``server.py`` or in a module of ``tools``, nested in its ``add`` or not, would be in neither test."""
+    questions_py = Path(server.__file__).with_name("questions.py")
+    forms = {(path.name, node.name) for path in (*TOOL_SOURCES, questions_py) for node in ast.walk(parse_source(path))
+             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.endswith("_question")}
+    assert ("questions.py", "run_question") in forms, "the scan sees the forms"
+    assert {form for form in forms if form[0] != questions_py.name} == {("server.py", "install_question")}
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -2298,17 +2302,18 @@ def test_every_tool_that_needs_a_yes_can_ask_for_it_in_a_window():
 
 # ── before All-Well can run ─────────────────────────────────────────────────
 
-def _install_server(tmp_path, monkeypatch, scenario, missing=("pandas",), problem="", **client_options):
+def _install_server(tmp_path, monkeypatch, scenario, missing=("pandas",), problem="", windows=None, **client_options):
     from agent.mcp_server import installing
     from agent.mcp_server.server import build_install_server
 
     monkeypatch.setattr(installing, "home", lambda: tmp_path)
+    monkeypatch.setattr(kit, "WINDOWS", None)         # building the server sets it: put back afterwards
     started = []
     monkeypatch.setattr(installing, "start", started.append)
     monkeypatch.setattr(installing, "look", lambda python: {"python": "3.10.1", "missing": list(missing), "parts": ["openpyxl"]})
 
     async def body():
-        async with Client(build_install_server("/their/python", problem, tuple(missing), None), **client_options) as client:
+        async with Client(build_install_server("/their/python", problem, tuple(missing), windows), **client_options) as client:
             await scenario(client)
 
     asyncio.run(asyncio.wait_for(body(), 60))
@@ -2352,6 +2357,23 @@ def test_a_client_that_cannot_ask_installs_nothing_and_says_how_to_by_hand(tmp_p
         assert got.is_error and "python -m agent.mcp_server.installing" in got.content[0].text
 
     assert _install_server(tmp_path, monkeypatch, scenario) == []
+
+
+def test_the_install_is_asked_in_a_window_where_the_client_has_no_form(tmp_path, monkeypatch):
+    asked = []
+
+    async def ask(_tool, _plan, text, yes):
+        asked.append((text, yes))
+        return "yes"
+
+    async def scenario(client):
+        got = await client.call_tool("install_allwell", {})
+        assert not got.is_error, words(got)
+
+    started = _install_server(tmp_path, monkeypatch, scenario, windows=SimpleNamespace(ask=ask, cannot=False))
+    assert started == ["/their/python"]
+    (text, yes), = asked
+    assert text == server.install_question("/their/python") and yes.startswith("Yes, download and install this")
 
 
 def test_what_look_only_refuses_is_what_is_marked_as_changing_something():

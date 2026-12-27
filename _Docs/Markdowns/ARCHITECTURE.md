@@ -1845,6 +1845,14 @@ allwell/
 ├── agent/                       ← All-Well for an AI agent. protocol.py: the line-by-line JSON contract between
 │                                  the MCP server and the headless worker, standard library only because the two
 │                                  run in different environments; every param is checked, an unknown key refused
+│   ├── lab_notes.py            ← what a lab does on every plate, kept between conversations: `lab_notes`, `save_lab_note`
+│   ├── briefings.py            ← a plate's last briefing, kept while the dataset's results are what it was made of
+│   ├── preferences.py          ← what the person set for an agent in the MCP window: *Look only*, where a run goes
+│   ├── from_the_app.py         ← the agent's jobs and notes as the MCP window reads and changes them, from the app's process
+│   ├── connecting.py           ← connects a copy of the source to Claude, for scripts/connect_claude.py and the MCP window
+│   ├── settings.py             ← a page's settings as an agent sees them, read off the page's control specs
+│   ├── pictures.py             ← each picture drawn, kept as a file that `show_pictures` opens in the browser
+│   ├── run_windows.py          ← the window of work an agent starts: what its job writes for ui/job_window.py to draw
 │   ├── jobs.py                 ← long work as a process of its own that outlives the worker: start, status, stop,
 │   │                              all of it files in one folder (§6c, *Jobs*)
 │   ├── plans.py                ← what every plan shares: questions, the id that is a digest, what changed since
@@ -1865,9 +1873,28 @@ allwell/
 │   ├── picture_size.py         ← recodes the pictures of an answer that is more than a client takes
 │   ├── tries.py                ← StarDist on single frames in a job, and what it found, for `try_segmentation`
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
-│   └── mcp_server/              ← the server an agent's client starts, in an environment of its own
-│                                  (requirements-agent.txt): tools, allowed folders, worker supervision, finding the
-│                                  installed app (§6c)
+│   ├── mcp_server/              ← the server an agent's client starts, in an environment of its own
+│   │   │                          (requirements-agent.txt, §6c)
+│   │   ├── __main__.py         ← the flags, starting the worker, serving, and ending the worker
+│   │   ├── server.py           ← the full server (tools, resources, prompts) and the one that installs what is lacking
+│   │   ├── supervisor.py       ← the one worker process: a request at a time, limits, restarts
+│   │   ├── paths.py            ← which folders a tool may be pointed at
+│   │   ├── schemas.py          ← the pydantic models and type aliases of the tools' arguments
+│   │   ├── questions.py        ← the words the person reads before they approve something, from All-Well's own plan
+│   │   ├── approval_windows.py ← that question in a window of All-Well's own, where the client has no form
+│   │   ├── plain_question.py   ← a question in the system's message box, for when All-Well's packages are missing
+│   │   ├── installed.py        ← an installed All-Well: found, looked at, and the command that starts its worker
+│   │   ├── installing.py       ← what a copy of the source lacks to run, and installing it
+│   │   ├── manual.py           ← the user manual cut into sections
+│   │   ├── picture_view.py     ← the page that shows a tool's pictures in the chat (MCP Apps)
+│   │   └── tools/              ← the full server's tools, each module with one `add(kit)`
+│   │       ├── kit.py          ← no tool: what they are built with (asking the worker, annotations, approval)
+│   │       ├── reading.py      ← opening and describing a dataset, what is wrong with it, lab notes
+│   │       ├── images.py       ← images and cells, cell lists, trying a segmentation, what needs a look
+│   │       ├── plots.py        ← plots, statistics, nanowells and tracks
+│   │       ├── saved.py        ← reading a plate map, writing reports, changing what a dataset has saved
+│   │       ├── work.py         ← planning and starting work, its jobs, a host's connection, samples
+│   │       └── recipes.py      ← the queue's order, recipes and watches
 │   └── mcpb/                   ← what scripts/build_mcpb.py adds to it for Claude Desktop's extension (§6c)
 ├── analyze/                     ← Analyze pane: the form, the run controls, the live log.
 │   │                              Every module but `remote_dialog`, `well_scope` and `slurm_job_view` is a mixin of the one
@@ -5765,7 +5792,7 @@ counts nothing, so threshold, overlays and the CDF are refused there. A whole-vo
 `agent.save_spot_counts(ctx, SaveSpotCounts)` is *Apply global threshold*: the page's own worker (`worker.apply_global_threshold_async`),
 with exactly the wells' tables and `pipeline_info.json` let through the write suspension. Without `approved` it writes nothing and answers what
 would be written, with a `plan_id` made from that and each table's inode and time of change; an approval with another `plan_id` is refused, so it
-does not hold once the threshold, the channel, a table or the recorded threshold differs. The tool asks the person with `server.counts_question`, as
+does not hold once the threshold, the channel, a table or the recorded threshold differs. The tool asks the person with `questions.counts_question`, as
 `delete_host_storage` does, and offers an agent neither argument. Counts whose threshold was never recorded may be written over, and the form says that they
 cannot be brought back. `_Clock` is its cancel event and progress callback in one.
 When the counting has not ended after `COUNT_S` the worker is cancelled, and it then writes nothing, also not later; once the writing has begun
@@ -28475,8 +28502,9 @@ MCP client ── stdio ── agent/mcp_server   (requirements-agent.txt, Pytho
 
 `python -m agent.mcp_server [--app <installed All-Well> | --app-python <All-Well's python>] --allow <folder> [<folder> …]
 [--log-dir <folder>]`, run from the repository root or with it on `PYTHONPATH`. `--app-python` is for a copy of the source. It imports the standard library, `mcp`, `pydantic` and `agent.protocol`,
-and only `server.py` imports the middle two (`tests/test_agent_server_config.py`), so the rest is tested in All-Well's
-own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
+and of its modules only `server.py` and those of `tools/` import `mcp`, and only they and `schemas.py` import `pydantic`
+(`tests/test_agent_server_config.py`, which also holds the table of the package's docstring to its modules), so the
+others can be tested in All-Well's own environment. Every tool that reads a dataset is read-only: no file of it is changed, though loading one adds the
 `.aw_parquet` cache the app adds. `start_conversion` and `start_run` write, after the person's approval, and are marked
 destructive, and so is `start_dataset_change`; `stop_job` and `release_node` are marked as neither read-only nor destructive. `request_node` is asked for in a form too, and is marked
 as not destructive and as one that reaches beyond this computer. Of the tools that save in the open dataset only `save_spot_counts` asks in a form. `save_groups`, `save_cell_rules`, `save_ratios`, `save_spot_counts`, `save_nanowell_settings` and `remove_saved_plot` are marked
@@ -28503,13 +28531,13 @@ others asks for approval: a change of groups, rules, ratios or of the page's set
   know, so a server that knows a name the app does not would fail on some later request; `supervisor._read_hello` refuses
   such an app at the start and says it is older and what to install. An app that knows more is used.
   `PROTOCOL_VERSION` is raised only when something both know changes its meaning or shape.
-- **The queue, recipes and watches** are one part of `build_tools` (`_add_the_queue_recipes_and_watches`): `list_jobs`,
+- **The queue, recipes and watches** are one module of tools (`tools/recipes.py`): `list_jobs`,
   `move_job`, `list_recipes`, `read_recipe`, `save_recipe`, `plan_recipe`, `start_recipe`, `continue_recipe`, `plan_watch` and `start_watch`. Every
   folder in a plan's answer is held against the allowed ones, those a stored recipe names too. The form of `start_recipe` states
   each step as the form of that step alone would; the form of `start_watch` states the folder, the steps and their settings,
   where it writes and runs, that nobody will be asked then, and what has to stay on. A plan is made again until what the
   person saw is what is approved, by the same `_QuestionsAsked` as a run's.
-- **Sample datasets** are another part (`_add_sample_data`): `list_samples`, `plan_sample` and `start_sample`. The form states the
+- **Sample datasets** are among the tools of `tools/work.py`: `list_samples`, `plan_sample` and `start_sample`. The form states the
   host, the file and its size, where the file is kept, what is made and where, and the sample's terms whole.
 - **Allowed folders (`paths.py`).** The path a tool is given, a folder or a plate map file, is resolved, links included, and must lie in an allowed
   folder. The resolved path is what the worker receives. A path outside is refused in the same words whether or not it
@@ -28551,13 +28579,14 @@ others asks for approval: a change of groups, rules, ratios or of the page's set
 - **An answer that is no yes (`why_not_approved`).** The protocol tells apart *decline*, *cancel* and an accepted form
   without the tick, and the refusal says which it was. A client may decline or cancel without showing the form, and nothing
   tells that from the person doing it, so the refusal names both possibilities.
-- **Arguments.** `server.py` writes out each tool's arguments, for the descriptions a model reads, and a test holds their
-  names and defaults to `METHODS`' dataclasses. The SDK drops an argument it does not know and calls the tool with the
-  default, so `build_tools` puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
+- **Arguments.** Each tool's arguments are written out where the tool is, in the modules of `tools/`, and the models they
+  share in `schemas.py`, for the descriptions a model reads; a test holds their names and defaults to `METHODS`'
+  dataclasses. The SDK drops an argument it does not know and calls the tool with the default, so `Kit.tool`
+  (`tools/kit.py`) puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
   never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
 - **The person's own names.** `agent.describe` lists the size classes under `size_classes` and, under `nanowells`, every metric with its key
   and the page's label (`nanowell.metric_names`); `_agent_data.metric_named` takes either, and a refusal lists both.
-- **Loading a dataset (`server._Opening`).** `open_dataset` waits `OPEN_WAIT_S` (45 s) and then answers `loading`, while the load goes on in
+- **Loading a dataset (`tools/kit.py`'s `_Opening`).** `open_dataset` waits `OPEN_WAIT_S` (45 s) and then answers `loading`, while the load goes on in
   a task of its own; the same call again waits for that load. A full plate has taken four minutes. Calls are cut off at 60 s by some clients,
   and a model whose calls end so takes the server for hung, so every wait is under that. Requests about no dataset wait too, for the one worker is busy. A request about the open dataset waits for the load in the same way and is not sent before it is over, and so does the
   reload after a worker was lost (`Supervisor.to_reopen`). An answer nobody fetched is given for `OPENED_KEPT_S`, then read afresh.
@@ -28663,7 +28692,7 @@ Claude Code runs the same bundle, unpacked, with the one line in the manual.
 service, which answers `open_dataset`. `Worker.open_dataset` refuses in such a build before the app is made, naming the
 profile and saying that the full app is needed.
 
-**Approval is asked in the client's form, or in a window of All-Well's own.** `server.by_window_too` wraps every function that makes a
+**Approval is asked in the client's form, or in a window of All-Well's own.** `by_window_too` (`tools/kit.py`) wraps every function that makes a
 form (`Resolve(by_window_too(ask_…))`). A client that declares form elicitation is asked there. For any other, Claude Desktop among them,
 `approval_windows.ApprovalWindows` starts the worker's own command with `--ask-the-person`, which is `ui/approval_window.py`: the same
 words, *Approve* and *Cancel*, and one word back on its output. Nothing an agent sends reaches it. *Approve* is off for the first second and
@@ -28784,7 +28813,7 @@ that is not over is kept however long the person takes.
   what is otherwise and nothing starts: the edit cannot be undone, so it is not begun for a recipe that cannot go on. A conversion
   names its timepoints only when it has read the images, so the approved plans count them; what the edit leaves is then marked
   `links.NAMED_SINCE` (`agent_change._leaves`), and the later steps are held to the number and not to the names. The person
-  sees the step's own form (`server.step_question`, which is `in_place_lines` with what goes on after a yes). The approval names the
+  sees the step's own form (`questions.step_question`, which is `in_place_lines` with what goes on after a yes). The approval names the
   plan its form was made of, which the server remembers and no argument can give; if the files are others by then it is refused.
 - **Nothing starts twice.** One call at a time looks at a run and starts its steps (a lock file for each run), a step starts only when
   the run waits before it, and a job's fixed id starts at most one job ever. If a later step cannot be started, those begun after the
@@ -28848,7 +28877,7 @@ three that read packed files.
 - **What is left out** is listed under `left_out`, on the approval form too: images of no well, other files in a source
   folder, folders inside it, and files of the same kind beside a chosen one. What a page can do and an agent may not is
   under `not_offered`: grouping loose images in place, which deletes the originals.
-- **The form says what the places rest on** (`server._as_told`): the grid, the order of the wells or the reading of the file
+- **The form says what the places rest on** (`questions._as_told`): the grid, the order of the wells or the reading of the file
   names, so that an answer an agent made up for the person is in front of them before they approve.
 - **The plan's id** is a digest of the resolved settings, the destination, every source file's path, size and
   modification time, and the converted wells that would be written over. `start_conversion` works all of it out again and
@@ -28920,7 +28949,7 @@ cut short had changed. `datasets.agent_change.IN_PLACE` has the class for each, 
 the pages' own code: `subset/apply_raw.py`, `concatenate/in_place.py` and `util/zip_append.py`, whose order of writing is what
 protects the only copy of the images. They keep the plan, id and `start_dataset_change` of the section above, and add:
 
-- **One approval for one change.** The form (`server.in_place_lines`) begins with `asks`, the sentence that says what is
+- **One approval for one change.** The form (`questions.in_place_lines`) begins with `asks`, the sentence that says what is
   at stake, then `told`, every name under `deletes` and `named` (the wells that stay, are added to or are put back),
   `explains`, the notes, and `last`. Only `explains` and the notes can be left out of a form that would be too long: a cut of
   300 of a plate's 384 wells names all of them. A plan in place takes no `after_jobs` and
@@ -29172,7 +29201,7 @@ what was left out. Text that comes from files, such as an exception's message, i
   has nanowells, so that is `yes` only when results made as one are beside it. `problem` is worded for the agent where the
   page's own words name a page (`_only_once_converted`).
 
-`server.py` withholds `inspect_input`'s answer when the images or the results it is about lie outside the allowed folders
+`tools/reading.py` withholds `inspect_input`'s answer when the images or the results it is about lie outside the allowed folders
 (`within_the_allowed`), as it does a run's plan.
 
 **Tests.** `test_agent_run_errors.py` starts with the real worker and a real run in which one well fails;
@@ -34342,7 +34371,7 @@ The map (each rule links to the test that holds it):
 | A `feature_slice("…")` names a slice some feature registers, and `_FEATURE_STATE_OWNERS` covers exactly the registered set. A misspelled name answers `None` in *every* build, so the branch it guards is dead everywhere — silently (§5) | `tests/test_feature_slice_names.py` |
 | No Datasets tool imports another Datasets tool, so each stays independently deletable (§6b) | `tests/test_datasets_tool_isolation.py` |
 | Every Datasets dashboard ends a run through the shared outcome setters rather than its own copies (§6b) | `tests/test_datasets_dashboard_outcomes.py` |
-| The MCP server imports the standard library, `mcp`, `pydantic` and `agent.protocol` only, and only its `server.py` the packages (§6c) | `tests/test_agent_server_config.py::test_the_server_imports_only_what_its_environment_has` |
+| The MCP server imports the standard library, `mcp`, `pydantic` and `agent.protocol` only, and of them only `server.py` and `tools/` `mcp`, and those and `schemas.py` `pydantic` (§6c) | `tests/test_agent_server_config.py::test_the_server_imports_only_what_its_environment_has` |
 | Every Datasets tool controller owns its worker through `DatasetToolController`, and the one tool whose worker cannot be interrupted still reaches its own stop method (§6b) | `tests/test_datasets_controller_lifecycle.py` |
 | The plot-card roster is written once **and completely** — the shell reads `plot_card_actions.PLOT_CARD_ATTRS` rather than restating the names, and every `PlotCard` a feature registers is in it (§5.3) | `tests/test_plot_card_roster.py` |
 | The Response figure follows the Screen/Publication toggle through the shell's own loop, and its free text artists are drawn in the theme's ink | `tests/test_response_follows_the_plot_theme.py` |

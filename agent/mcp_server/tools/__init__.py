@@ -10,6 +10,9 @@ and hands it to each module here.
 |             | ``read_cells``, ``cell_lists``, ``save_cell_list``, ``try_segmentation``, ``nanowell_image``,            |
 |             | ``track_images``, ``list_files``, ``edit_image``, ``save_image``, ``qc_triage``, ``run_record``,         |
 |             | ``nanowell_fiducials``, ``nanowell_problems``, ``nanowell_anchor_view``                                  |
+| ``saved``   | ``read_plate_map``, ``export_report``, ``batch_export``, ``save_groups``, ``save_cell_rules``,           |
+|             | ``save_ratios``, ``save_spot_counts``, ``set_nanowell_anchor``, ``save_triage``,                         |
+|             | ``save_nanowell_settings``, ``save_plot``, ``remove_saved_plot``                                         |
 
 The tools not named here are still in ``server.py``.
 

@@ -32,12 +32,14 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
 from agent import protocol  # noqa: E402
-from agent.mcp_server import server  # noqa: E402
+from agent.mcp_server import schemas, server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
+from agent.mcp_server.schemas import (  # noqa: E402
+    Approval, CellAddress, CellChannel, CellRange, ChangeApproval, ChangedCellList, ConversionSettings, GridChannel, NanowellCondition, NanowellRules, ReplaceReport,
+    RunApproval, RunSettings,
+)
 from agent.mcp_server.server import (  # noqa: E402
-    Approval, CellAddress, CellChannel, CellRange, ChangeApproval, ChangedCellList, ConversionSettings, GridChannel, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
-    RunApproval, RunSettings, _QuestionsAsked, approval_question, build_server, build_tools, change_question,
-    run_question,
+    INSTRUCTIONS, _QuestionsAsked, approval_question, build_server, build_tools, change_question, run_question,
 )
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
@@ -163,11 +165,11 @@ def test_one_tool_per_method_with_the_protocols_own_params():
 
 
 def test_a_plate_maps_proposal_and_a_before_are_the_protocols():
-    for ours, theirs in ((server.PlateMapProposal, protocol.PlateMapProposal), (server.RenameGroup, protocol.RenameGroup),
-                         (server.PlateMapVariable, protocol.PlateMapVariable), (server.PlateMapValue, protocol.PlateMapValue),
-                         (server.SavedDefinitions, protocol.SavedDefinitions),
-                         (server.ArrayPlace, protocol.ArrayPlace),
-                         (server.SavedNanowellSettings, protocol.SavedNanowellSettings)):
+    for ours, theirs in ((schemas.PlateMapProposal, protocol.PlateMapProposal), (schemas.RenameGroup, protocol.RenameGroup),
+                         (schemas.PlateMapVariable, protocol.PlateMapVariable), (schemas.PlateMapValue, protocol.PlateMapValue),
+                         (schemas.SavedDefinitions, protocol.SavedDefinitions),
+                         (schemas.ArrayPlace, protocol.ArrayPlace),
+                         (schemas.SavedNanowellSettings, protocol.SavedNanowellSettings)):
         assert list(ours.model_fields) == [f.name for f in dataclasses.fields(theirs)]
         # An earlier version's "before" has no labels, and None leaves the saved ones as they are.
         optional = {name for name, f in ours.model_fields.items() if not f.is_required()} - {"well_labels"}
@@ -183,7 +185,7 @@ def test_the_settings_are_the_protocols(offered, protocols):
     # A choice is shown to the agent as its values; the worker checks it again against its own build.
     if "other" in hints:            # any setting's value; the worker's dataclass says only that it is an object
         assert hints["other"] is dict
-        hints["other"] = dict[str, server.SettingValue]
+        hints["other"] = dict[str, schemas.SettingValue]
     hints |= {n: f.annotation for n, f in ours.items() if "Literal" in str(f.annotation) and hints[n] == (str | None)}
     assert {n: f.annotation for n, f in ours.items()} == hints and all(f.description for f in ours.values())
 

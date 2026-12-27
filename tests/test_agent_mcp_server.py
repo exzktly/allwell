@@ -14,6 +14,7 @@ import ast
 import asyncio
 import base64
 import dataclasses
+import importlib.util
 import json
 import os
 import re
@@ -2648,3 +2649,19 @@ def test_the_sizes_are_those_of_a_dump(dumped):
     }
     plain = _surface("size")
     assert f"tools/list: {sizes['tools_list']:,} characters" in plain.stdout, plain.stdout
+
+
+# Every character of tools/list is sent to the model at the start of every session, so the figure only moves down. It
+# is what MS10a to MS10e left after cutting repeated and empty description text (258,973 before them). A new tool or a
+# longer description pays for itself by shortening others; raise this only with the person's agreement.
+TOOL_SURFACE_BUDGET = 251_592
+
+
+def test_the_tool_surface_stays_within_its_budget(dumped):
+    spec = importlib.util.spec_from_file_location("agent_mcp_surface", SURFACE)
+    surface_script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(surface_script)
+    size = surface_script.measure(json.loads(dumped))["tools_list"]
+    assert size <= TOOL_SURFACE_BUDGET, (
+        f"tools/list is {size:,} characters, over its budget of {TOOL_SURFACE_BUDGET:,}: shorten descriptions "
+        f"elsewhere rather than raising it")

@@ -1,4 +1,5 @@
-"""The MCP server's halves that need no ``mcp``: its flags, the folders it allows, the manual, and what it may import."""
+"""The MCP server's halves that need no ``mcp``: its flags, the folders it allows, the manual, what it may import, and that
+the package's docstring names its modules."""
 
 from __future__ import annotations
 
@@ -242,6 +243,29 @@ def test_the_real_manual_is_offered_whole_and_in_pieces():
     assert "".join("".join(p.text.split()) for p in parts) == "".join(text.split()), "text was lost in the cutting"
     assert len({p.slug for p in parts}) == len(parts) > 100
     assert len(manual.contents(parts)) < 30_000
+
+
+# ── every module of the server is in the package's table ──
+
+def modules_not_as_the_table_says(package) -> tuple[list[str], list[str]]:
+    """*package*'s modules and subpackages that the table of its docstring leaves out, and the names it has that are none."""
+    doc = ast.get_docstring(parse_source(package / "__init__.py")) or ""
+    named, rules = set(), 0
+    for line in doc.splitlines():
+        if line.startswith("==="):
+            rules += 1
+        elif rules == 1 and line.startswith("``"):
+            named.add(line.split("``")[1])
+    there = {path.stem for path in package.glob("*.py")} - {"__init__"}
+    there |= {path.parent.name for path in package.glob("*/__init__.py")}
+    return sorted(there - named), sorted(named - there)
+
+
+def test_the_package_names_every_module():
+    """A module left out of the table of ``agent/mcp_server/__init__.py`` is one a reader does not know is there."""
+    missing, unknown = modules_not_as_the_table_says(SERVER)
+    assert not missing and not unknown, (
+        f"the table in agent/mcp_server/__init__.py: add a line for {missing}; {unknown} is in it and does not exist")
 
 
 # ── what the server may import ──────────────────────────────────────────────

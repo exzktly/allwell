@@ -3,7 +3,8 @@ and hands it to each module here.
 
 | module    | holds                                                                                                    |
 |-----------|----------------------------------------------------------------------------------------------------------|
-| ``kit``     | no tool: what tools are built with (the annotations, ``said``, ``with_its_pictures``, asking the worker) |
+| ``kit``     | no tool: what tools are built with (the annotations, ``said``, ``with_its_pictures``, asking the worker, |
+|             | ``by_window_too``, which asks for an approval in a window, and ``_JobsTold``, which follows a job)       |
 | ``reading`` | ``open_dataset``, ``describe_dataset``, ``plate_briefing``, ``explain_value``, ``show_pictures``, ``lab_notes``, |
 |             | ``save_lab_note``, ``validate_dataset``, ``run_errors``, ``inspect_input``                                |
 | ``images``  | ``field_image``, ``smfish_image``, ``volume_image``, ``image_grid``, ``image_movie``, ``cell_images``,   |
@@ -16,7 +17,6 @@ and hands it to each module here.
 | ``saved``   | ``read_plate_map``, ``export_report``, ``batch_export``, ``save_groups``, ``save_cell_rules``,           |
 |             | ``save_ratios``, ``save_spot_counts``, ``set_nanowell_anchor``, ``save_triage``,                         |
 |             | ``save_nanowell_settings``, ``save_plot``, ``remove_saved_plot``                                         |
-
 | ``work``    | ``list_conversion_settings``, ``plan_conversion``, ``start_conversion``, ``plan_concatenate``,           |
 |             | ``plan_subset``, ``plan_merge_plates``, ``plan_repair``, ``plan_undo_addition``, ``start_dataset_change``, |
 |             | ``list_run_targets``, ``list_run_settings``, ``plan_run``, ``start_run``, ``job_status``, ``stop_job``,  |
@@ -25,7 +25,8 @@ and hands it to each module here.
 | ``recipes`` | ``list_jobs``, ``move_job``, ``list_recipes``, ``read_recipe``, ``save_recipe``, ``plan_recipe``,         |
 |             | ``start_recipe``, ``continue_recipe``, ``plan_watch``, ``start_watch``                                    |
 
-Every tool is in one of these modules; ``server.py`` builds the Kit, calls each ``add`` and serves the result.
+Every tool of the full server is in one of these modules; ``server.py`` builds the Kit, calls each ``add`` and serves the
+result. The two tools of the server that installs what All-Well lacks are in ``server.py`` itself.
 
 **How a tool module is written.** It has one function, ``add(kit: Kit)``, which registers its tools:
 
@@ -43,6 +44,6 @@ Every tool is in one of these modules; ``server.py`` builds the Kit, calls each 
 * ``kit.job`` is set after the module that registers ``job_status`` has run, so a tool reads it when it is called and
   ``add`` does not take it with the others (``recipes`` asks for it through a function of its own, so that it can be
   added before ``work``);
-* a tool module imports ``kit``, ``schemas``, ``questions``, ``agent.mcp_server.paths`` and ``agent.protocol``, and
-  never ``server``.
+* of this server a tool module imports only ``kit``, ``schemas``, ``questions`` and ``paths``, of All-Well only
+  ``agent.protocol`` besides, and never ``server``.
 """

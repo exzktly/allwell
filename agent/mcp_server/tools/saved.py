@@ -69,7 +69,7 @@ def add(kit: Kit) -> None:
             description='What the person said the comma in a number such as 1,000 is: "," the decimal mark, "." a thousands '
                         'separator. Only when an earlier call asked.')] = None,
         rename: Annotated[list[RenameGroup], Field(
-            description="Variables to rename, when the person says what one is.")] = [],
+            description="Variables to rename, by the names an earlier answer gave, when the person says what one is.")] = [],
         blanks_in_groups: Annotated[bool, Field(description="Make groups of the \"likely_blanks\" too: when the person says they "
                                                             "have cells, or wants them in the plots.")] = False,
     ) -> Annotated[CallToolResult, Answer]:

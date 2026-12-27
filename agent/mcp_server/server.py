@@ -14,14 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import functools
 import inspect
 import json
 import os
 import time
 from collections.abc import Callable
-from dataclasses import replace
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from mcp.server import MCPServer
 from mcp.server.apps import Apps
@@ -107,24 +105,19 @@ from agent.mcp_server.schemas import (
     rules,
 )
 from agent.mcp_server.questions import (
-    LONGEST_FORM,
-    _Line,
-    _joined,
-    _lost,
-    _minutes,
-    _notes,
-    _place,
-    _quote,
-    _quoting,
-    _size,
-    _some,
-    _told,
-    approval_lines,
+    _QuestionsAsked,
+    approval_question,
     change_lines,
+    counts_question,
     explain,
-    later_lines,
+    node_question,
+    recipe_question,
+    replace_question,
     run_lines,
+    sample_question,
     step_lines,
+    storage_question,
+    watch_question,
 )
 from agent.mcp_server.supervisor import Hello, Supervisor
 from agent.mcp_server.tools import images, kit, reading
@@ -133,10 +126,14 @@ from agent.mcp_server.tools.kit import (
     CHANGES_SAVED,
     DELETES_ON_A_HOST,
     DOWNLOADS,
+    LONGEST_WAIT_S,
     READ_ONLY,
     STARTS_ON_A_HOST,
     STARTS_WRITING,
     STOPS_WORK,
+    _JobsTold,
+    _about,
+    by_window_too,
     can_ask,
     must_be_able_to_ask,
     must_be_approved,
@@ -214,350 +211,6 @@ again on other files, save_recipe and plan_recipe. To start work when a microsco
 plan_watch. One approval covers all of either, but a recipe stops before a step in place: see continue_recipe."""
 
 
-#: The longest one job_status call waits. Claude Desktop documents 180 s a call, but calls are reported to end at
-#: 60 s there and in Claude Code where it is set so, whatever progress is sent (ARCHITECTURE.md 6c). So every wait is under 60 s.
-LONGEST_WAIT_S = 45
-
-def _about(form: Elicit, plan_id: str) -> Elicit:
-    """*form*, with the plan it was made of. For a tool that is not given the plan's id."""
-    form.plan_id = plan_id
-    return form
-
-
-def by_window_too(asks: Callable) -> Callable:
-    """*asks*, which makes the form for the person, asking in a window of All-Well's own when their client shows no forms."""
-    @functools.wraps(asks)
-    async def ask(ctx: Context, **about):
-        form = await asks(ctx, **about)
-        if form is None or can_ask(ctx):
-            return form
-        field, = form.schema.model_fields
-        yes = (form.schema.model_fields[field].description or "").partition(". ")[0].rstrip(".")
-        plan = f"{getattr(form, 'plan_id', '')} {json.dumps(about, sort_keys=True, default=str)}"
-        answer = await kit.WINDOWS.ask(asks.__qualname__, plan, form.message, yes)
-        if answer == "yes":
-            return form.schema(**{field: True})
-        if answer == "waiting":
-            raise ToolError(
-                "Not started yet: the person has not answered. All-Well has opened a window on their computer that asks them to approve "
-                "this, because their client cannot show the question. Tell them in a line to look for the window \"All-Well: approve "
-                "this?\", which may be behind others. Then call this again at once with the same arguments, and as often as it takes: "
-                "it waits for the same window. Telling this tool that they agreed does not help.")
-        if answer == "no":
-            raise ToolError("Nothing was done: the person pressed Cancel, or closed the window, when All-Well asked them to approve "
-                            "this. Ask them what they want before you ask again.")
-        raise ToolError("Nothing was started. This needs the person's approval, and this client has no way to ask them (it does not support "
-                        "MCP elicitation). All-Well tried to ask in a window of its own, and none could be shown. Ask the person to do "
-                        "it in All-Well themselves. Telling this tool that they agreed does not help.")
-    return ask
-
-
-def _form(lines: list) -> str:
-    """The form, short enough for all of it to be shown. *lines* end in an empty one and what is never touched.
-
-    The same lines give the same words. What is lost, where the work goes and where it runs is never left out in silence: a
-    form that has no room for it says so, and where even that does not fit there is no form."""
-    text = _joined(lines)
-    if len(text) <= LONGEST_FORM:
-        return text
-    left_out: dict[str, int] = {}
-    for line in [None, *sorted((x for x in lines if isinstance(x, _Line) and x.kind), key=lambda x: (x.turn, -len(x.words())))]:
-        if line is not None:
-            lines = [x for x in lines if x is not line]
-            left_out[line.kind] = left_out.get(line.kind, 0) + 1
-        said = [f"NOT ON THIS FORM, which would be too long: {', '.join(f'{n} {kind}' for kind, n in left_out.items())}. The "
-                "agent has the plan: ask it."] if left_out else []
-        shown = [*lines[:-2], *said, *lines[-2:]]
-        text = _joined(shown, runs=True)
-        if len(text) <= LONGEST_FORM:
-            return text
-    for most in range(max((len(x.names) for x in lines if isinstance(x, _Line)), default=0) - 1, -1, -1):
-        text = _joined(shown, runs=True, most=most)
-        if len(text) <= LONGEST_FORM:
-            return text
-    raise ToolError(f"Nothing was started or written: what the person has to read before they approve this is over {LONGEST_FORM} "
-                    "characters long, more than a client may show them. Ask them to do it in All-Well themselves, or use "
-                    "shorter folder names.")
-
-
-def approval_question(plan: dict) -> str:
-    """What the person reads before a conversion starts, from the plan All-Well made and not from what an agent says.
-
-    The same plan must give the same words: a newer client's answer is matched to its question, and one that had changed
-    would be asked again. So it carries nothing that moves by itself, such as the free space.
-    """
-    return _form(approval_lines(plan))
-
-
-def node_question(asked: dict) -> str:
-    """What the person reads before a node is asked for, from what All-Well would ask for."""
-    on, idle, wait = asked["run_on"], asked["idle_release_min"], asked["queue_wait_min"]
-    amounts = [*(f"{on[key]} {word}" for key, word in (("gpus", "GPU(s)"), ("cpus", "CPUs")) if on[key]),
-               *([f"{asked['memory']} of memory"] if asked["memory"] else []),
-               *(["the whole node for itself"] if asked["whole_node"] else [])]
-    return _form([
-        f"An AI agent asks to request a node on {on['name']} and keep it between runs.", "",
-        f"Host: {on['host']}", f"Partition: {on['partition'] or 'the default of the cluster'}",
-        f"Asked for: {', '.join(amounts) or 'what the cluster gives when nothing is named'}",
-        f"Time limit: {_minutes(asked['time_limit_min'])}, after which the cluster ends the node, even if a run is on it",
-        f"Released when no run has used it for {_minutes(idle)}" if idle else
-        "NOT RELEASED WHEN IDLE: this connection has that turned off, so an unused node stays until the time limit",
-        "Also released when you or the agent release it, and a few minutes after this computer stops or loses its connection. "
-        "Closing All-Well or the agent does not release it",
-        f"If no node is free: it waits in the queue for at most {_minutes(wait)}" if wait else
-        "If no node is free: it waits in the queue with no limit",
-        "Runs on this host, the agent's and your own, use this node, one at a time", "",
-        "A node costs what the cluster charges while it is kept, also when nothing runs on it."])
-
-
-def storage_question(asked: dict) -> str:
-    """What the person reads before folders on a host are deleted: each of them, and what is lost."""
-    on, lines = asked["run_on"], []
-    for folder in asked["folders"]:
-        run = folder["kind"] == "run"
-        about = [f"{folder['size']}", f"{'a run' if run else 'the uploaded images'} of {folder['project'] or 'a plate it has no name for'}",
-                 f"last used {folder['last_used']}"]
-        if run:
-            about.append("results downloaded" if folder["results_downloaded"] else "ITS RESULTS WERE NEVER CONFIRMED AS DOWNLOADED")
-        if folder["local_output"]:
-            about.append(f"results on this computer go to {_quote(folder['local_output'])}")
-        if folder["kept_forever"]:
-            about.append("MARKED TO BE KEPT in All-Well")
-        lines.append(f"{folder['folder']}: {', '.join(about)}")
-    others = asked["other_computers"]
-    return _form([
-        f"An AI agent asks to DELETE {len(lines)} folder(s), {asked['size']}, that All-Well keeps on {on['name']}.", "",
-        f"Host: {on['host']}", f"In: {asked['staging_folder']}", *lines, "", *asked["loses"],
-        *([f"Made from another computer ({_some(others)}). Whether a run there still needs them is not known here"] if others else []),
-        "Your images and results on this computer are not touched. A folder found in use at that moment is left alone", "",
-        "This cannot be undone."])
-
-
-def counts_question(asked: dict) -> str:
-    """What the person reads before spot counts are written into a dataset's tables: at which threshold, and over what."""
-    wells, had, before = asked["wells_to_write"], asked["wells_with_counts"], asked["threshold_before"]
-    columns = " and ".join(filter(None, (asked["column"], asked["also"])))
-    if had:
-        there = [_lost(f"WRITTEN OVER, the counts of {asked['channel']} there now in {len(had)} well(s): ", had),
-                 "The threshold they were made with was never recorded. THEY CANNOT BE BROUGHT BACK" if before is None else
-                 f"The dataset records the threshold {before:.12g} for them. Counting again at {before:.12g} brings them back, "
-                 "unless an older All-Well made them: with two smFISH channels it could count the first one's images for both"]
-    else:
-        there = [f"No well has counts of {asked['channel']} yet, so none are lost. The new columns cannot be taken out again by the agent"]
-    without = asked["wells_without_images"]
-    return _form([
-        f"An AI agent asks to count the smFISH spots of every cell and WRITE the counts into {len(wells)} table(s), one for each of "
-        f"{len(wells)} well(s).", "",
-        f"Dataset: {_quote(asked['folder'])}", f"Channel: {asked['channel']}", f"Threshold: {asked['threshold']:.12g}",
-        f"Columns written: {columns}", *there,
-        *([_lost(f"Not counted, for want of images, {len(without)} well(s): ", without)] if without else []), "",
-        "Every plot, gate and filter that uses these counts changes with them. Your images and the other columns are not touched."])
-
-
-def run_question(plan: dict) -> str:
-    """What the person reads before a run starts, under the same rules as :func:`approval_question`."""
-    return _form(run_lines(plan))
-
-
-def changed_question(before: list, now: list) -> str:
-    """The form of the lines *now*, which is asked because they are not what the person answered a moment ago, saying first
-    what is different. The form itself follows whole, so of what does not fit, what was said before goes first, and what is new before any note."""
-    def marked(mark: str, lines: list, others: list, kind: str, turn: int) -> list[_Line]:
-        lines = [line if isinstance(line, _Line) else _Line(line) for line in lines if line not in others]
-        return [replace(line, text=f"{mark}: {line.text}", kind=kind, turn=turn) for line in lines]
-
-    return _form(["You were asked about this a moment ago. Something changed before your answer was used, so nothing was "
-                  "started.", *marked("NEW", now, before, "line(s) that say again what is new", 3),
-                  *marked("NO LONGER SO", before, now, "line(s) on what is no longer so", 0), "", *now])
-
-
-def replace_question(plan: dict) -> str:
-    """What the person reads before an earlier report is written over. Like the others, it says only what cannot move."""
-    there, plots = plan["would_replace"], plan["plots"]
-    return _form(_quoting([
-        "An AI agent asks to write over an earlier report of All-Well's.", "", f"WILL BE WRITTEN OVER: {there['path']}",
-        f"Written: {there['written_at']} ({_size(there['bytes'])})",
-        *_told([f"With a report of {len(plots)} saved plot(s): {_some([p['title'] for p in plots])}"],
-               "line on the new report's plots", 1), "",
-        "The dataset and its saved plots are not changed."], plan))
-
-
-def change_question(plan: dict) -> str:
-    """What the person reads before Concatenate, Subset, Merge plates, a repair or a change in place starts, under the rules
-    of :func:`approval_question`."""
-    return _form(change_lines(plan))
-
-
-def sample_question(plan: dict) -> str:
-    """What the person reads before a sample dataset is downloaded and made. The licence is there whole, in its own words."""
-    download, makes, disk = plan["download"], plan["makes"], plan["disk_needed"]
-    if download is None:
-        lines = ["An AI agent asks to make one of All-Well's sample datasets.", "", f"Sample: {plan['title']}",
-                 "Download: none. It is drawn on this computer"]
-    else:
-        here = download["bytes_already_here"]
-        rest = download["bytes"] - here
-        lines = ["An AI agent asks to download one of All-Well's sample datasets.", "", f"Sample: {plan['title']}",
-                 f"Download: {_size(rest)} from {download['host']} ({download['from']}), the file {download['address']}" if rest else
-                 f"Download: none. The file, {_size(here)} from {download['host']} ({download['from']}), is on this computer already"]
-        if rest and here:
-            lines.append(f"Another {_size(here)} of it is on this computer already")
-        lines += [f"The file is kept in {download['kept_in']}, All-Well's own folder for its samples",
-                  "What is sent: a plain request for that file, with nothing about you or your data in it"] if rest else [
-                  f"The file is in {download['kept_in']}, All-Well's own folder for its samples"]
-    lines.append(f"The dataset is made in: {plan['destination']}")
-    if makes is not None:
-        lines.append(f"What it makes: {len(makes['wells'])} well(s), {makes['fields']} field(s), channel(s) {_some(makes['channels'])}, "
-                     f"{makes['timepoints']} timepoint(s), {makes['z_planes']} Z plane(s), about {_size(disk['dataset_bytes'])}")
-    if plan["unpacks_beside_it"]:
-        lines.append("While it works, the images it takes from the file are in a new folder beside the dataset's. It removes that at "
-                     "the end, and any such folder there that an earlier one was killed over")
-    if plan["terms"]:
-        lines.append(" ".join(plan["terms"].split("\n")))
-    if plan["credit"]:
-        lines.append(plan["credit"])
-    return _form(_quoting([*lines, "", "None of your own files is read or changed."], plan))
-
-
-def recipe_question(plan: dict) -> str:
-    """What the person reads before a recipe starts: every step as its own question has it, a job called by its step."""
-    asks = {"plan_conversion": approval_lines, "plan_run": run_lines}
-    number = {step["job_id"]: f"step {n}" for n, step in enumerate(plan["steps"], 1)}
-
-    def called(line: Any) -> Any:
-        if isinstance(line, _Line):
-            return replace(line, text=called(line.text))
-        for job_id, step in number.items():
-            line = line.replace(f"job {job_id}", step).replace(job_id, step)
-        return line
-
-    stops = [n for n, step in enumerate(plan["steps"], 1) if step["plan"].get("not_asked_yet")]
-    answers = ([f"THIS ANSWER IS NOT FOR STEP {' OR '.join(map(str, stops))}, which changes raw image files in place. The recipe stops "
-                "before each such step. You then have to come back and answer again, on a form that says what will be deleted or "
-                "added. Until you do, it goes no further"] if stops else [])
-    whose = "Your answer is for the other steps" if stops else "One answer is for all of it"
-    lines = _quoting([f"An AI agent asks to run a recipe {plan['saved_by']} saved, with {len(number)} step(s): {plan['recipe']}",
-                      f"On: {plan['source']}", *answers,
-                      f"{whose}. A step starts only when the one before it ended whole"], plan)
-    for n, step in enumerate(plan["steps"], 1):
-        lines_of = later_lines if n in stops else asks.get(step["method"], change_lines)
-        first, *others = lines_of(step["plan"])
-        lines += ["", f"STEP {n} OF {len(number)}. {called(first)}", *map(called, others)]
-    return _form(lines)
-
-
-def step_question(answer: dict) -> str:
-    """What the person reads when a recipe has stopped before a step in place."""
-    return _form(step_lines(answer))
-
-
-def watch_question(plan: dict) -> str:
-    """What the person reads before a watch is set up. It is the only time they are asked, so it names all that may follow."""
-    new = "after something in it has changed and then nothing" if plan["waits_for_new_files"] else "when nothing in it"
-    lines = ["An AI agent asks to watch a folder and to start work by itself when the files are there.", "",
-             f"Folder watched: {plan['folder']}",
-             f"Starts {new} has changed for {plan['settled_after_quiet_minutes']:g} minute(s), once"]
-    if plan["gives_up_after_hours"]:
-        lines.append(f"Gives up after {plan['gives_up_after_hours']:g} hour(s)")
-    if plan["recipe"]:
-        lines.append(f"What it does is the recipe {plan['recipe']}")
-    for n, step in enumerate(plan["steps"], 1):
-        lines += ["", f"Step {n}: {step['does']}" + (f" ({step['on']})" if step["on"] else ""), *_told(step["settings"], "line(s) on the settings", 1),
-                  f"Writes: {step['writes']}"]
-        if step["runs_on"]:
-            lines.append(f"Runs on: {_place(step['runs_on'])}")
-    lines += ["", "Every other setting is read from the files or is All-Well's default.",
-              _lost("May read: ", plan["folders"]["reads"]),
-              _lost("May write, and only where nothing is yet: ", plan["folders"]["writes"]),
-              "YOU WILL NOT BE ASKED AGAIN. If anything would be otherwise, or needs an answer, nothing is started.",
-              plan["must_stay_running"], *_notes(plan), "", "The files in the folder are only read."]
-    return _form(_quoting(lines, plan))
-
-
-class _JobsTold:
-    """What the agent was last told of each job, and the wait for more to tell."""
-
-    def __init__(self) -> None:
-        self._told: dict[str, tuple[str, int]] = {}
-
-    def note(self, job_id: str, status: dict) -> None:
-        self._told[job_id] = self._to_act_on(status)
-
-    @staticmethod
-    def _to_act_on(status: dict) -> tuple[str, int]:
-        """``(the state, unless it is just going; how many wells have come out short so far)``."""
-        state = status["state"]
-        return "" if state in ("starting", "waiting", "running") else state, len((status.get("progress") or {}).get("attention", []))
-
-    async def follow(self, ctx: Context, read, job_id: str, wait_s: float) -> dict:
-        """The job's status once there is something to do about it, or when *wait_s* is over.
-
-        The worker is asked again and again, by *read*, so other calls are answered in between. Cancelled, it ends at once."""
-        clock = asyncio.get_running_loop().time
-        began, status = clock(), None
-        while True:
-            try:
-                status = await asyncio.wait_for(read(job_id), max(0.1, began + wait_s - clock()))
-            except asyncio.TimeoutError:
-                if status is None:
-                    raise ToolError(f"All-Well was busy with another call for {wait_s:g} s, so nothing is known of this job "
-                                    "yet. It goes on by itself. Ask again.") from None
-            waited, (state, short) = clock() - began, self._to_act_on(status)
-            before, short_before = self._told.get(job_id, ("", 0))
-            # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
-            if state == "needs_approval":
-                why = "The recipe waits for the person, and for no job. See what_next."
-            elif state not in ("", "stopping"):
-                why = "The job has ended."
-            elif status.get("server_notices"):
-                why = "All-Well was started again: see server_notices. The job is not affected."
-            elif state != before or short >= max(1, 2 * short_before):
-                why = "Something changed: see state, and attention under progress."
-            elif waited >= wait_s:
-                why = f"The {wait_s:g} s are over and the job is still going. Call again to go on waiting."
-            else:
-                progress = status.get("progress") or {}
-                await ctx.report_progress(waited, wait_s, progress.get("stage"))
-                await asyncio.sleep(min(kit.LOOK_EVERY_S, max(0.0, began + wait_s - clock())))
-                continue
-            return {**status, "waited_s": round(waited), "answered_because": why}
-
-
-class _QuestionsAsked:
-    """The questions asked about work that can follow a job, so that an answer is not lost to a change that is not of the work.
-
-    On a client of the newer protocol the question is worked out once more when the person has answered, and their answer
-    counts only if it is word for word the one they saw. A job that ends meanwhile puts notes about its images in place of the
-    note that it is running, and the number of them where it was not known. Where all else is the same they approved this
-    work, and a run's start answers with the notes. The plan's id covers what the question does not say. A call of its own is always asked afresh."""
-
-    def __init__(self) -> None:
-        #: By plan: the facts of the question last asked, the question as the plan gave it, and as it was shown.
-        self._asked: dict[str, tuple[list, list, str]] = {}
-
-    @staticmethod
-    def _but_for_the_job(plan: dict) -> dict:
-        """*plan* without what the end of the job it follows changes."""
-        plan = {**plan, "warnings": []}
-        if plan.get("after_jobs"):
-            plan["sources"] = [{**source, "made_by_job": None} for source in plan["sources"]]
-            plan["would_write"] = {**plan["would_write"], "images": None, "about_bytes": None}
-        return plan
-
-    def question(self, lines_of: Callable, plan_id: str, plan: dict, *, answering: bool) -> str:
-        """The form of the lines *lines_of* makes of *plan*."""
-        facts, question = lines_of(self._but_for_the_job(plan)), lines_of(plan)
-        before = self._asked.get(plan_id) if answering else None
-        if before is None:
-            shown = _form(question)
-        else:
-            facts_before, question_before, shown_before = before
-            if question == question_before or facts == facts_before and (plan.get("after_job") or plan.get("after_jobs")):
-                question, shown = question_before, shown_before
-            else:
-                shown = changed_question(question_before, question)
-        self._asked[plan_id] = facts, question, shown
-        return shown
 
 
 def build_tools(worker: Supervisor, allowed: Allowed) -> dict[str, Tool]:

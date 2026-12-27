@@ -27,17 +27,14 @@ def add(kit: Kit) -> None:
 
     @tool
     async def open_dataset(ctx: Context, path: Folder) -> Annotated[CallToolResult, Answer]:
-        """Open an analysed All-Well dataset so that the other tools can read it. Call this first.
+        """Open an analysed All-Well dataset so that the other tools can read it.
 
-        A dataset is one folder holding a plate's images and All-Well's measurements of them. The answer lists its wells,
-        channels, metrics, timepoints in hours, saved groups and sample variables, the gates and cutoffs in force, and under size_classes the kinds of cell the person
-        named by size on Cell Gating. A population they speak of ("T cells") is most often one of those: look there first.
-        Other tools accept only names from these lists, spelled as they are here. It also says which replicate unit the
-        dataset uses and whether the plate was recorded as completely measured. Opening another dataset replaces this
-        one. Loading a full plate takes many minutes, which is usual and no error. While the answer has "loading", call open_dataset
-        again at once with the same path, in the same turn, however many times it takes, until the wells are listed. Waiting is your
-        part: do not stop, ask whether to go on, or have the person remind you. Once it is loaded, tell the person what "tell_the_person" says. None of the dataset's files is changed; All-Well may add a cache
-        folder of its own, .aw_parquet, so that the next load is quicker.
+        The answer lists its wells, channels, metrics, timepoints in hours, saved groups and sample variables, the gates and
+        cutoffs in force, and under size_classes the kinds of cell the person named by size on Cell Gating. A population they
+        speak of ("T cells") is most often one of those: look there first. It also says which replicate unit the dataset uses
+        and whether the plate was recorded as completely measured. Once it is loaded, tell the person what "tell_the_person"
+        says. None of the dataset's files is changed; All-Well may add a cache folder of its own, .aw_parquet, so that the next
+        load is quicker.
         """
         try:
             path = allowed.check(path)
@@ -50,7 +47,7 @@ def add(kit: Kit) -> None:
     async def describe_dataset() -> Annotated[CallToolResult, Answer]:
         """List again what the open dataset contains, as open_dataset did, and whether a window has it open now.
 
-        Use it to look up a well, channel, timepoint or group name. Needs an open dataset.
+        Use it to look up a well, channel, timepoint or group name.
         """
         return said(await ask("describe_dataset"))
 
@@ -71,11 +68,11 @@ def add(kit: Kit) -> None:
 
     @tool
     async def explain_value(
-        well: Annotated[str, Field(description="The well whose value is in question.")],
-        channel: Annotated[str, Field(description="The channel, ratio or shape, as open_dataset lists it.")],
+        well: Annotated[str, Field(description="The well in question.")],
+        channel: Annotated[str, Field(description="The channel, ratio or shape.")],
         timepoint_h: Hours,
-        statistic: Annotated[Statistic, Field(description="How its cells become one value, as in compare_groups. mean_all is of every counted "
-                                                          "cell; use the one that the plot in question shows.")] = "mean_all",
+        statistic: Annotated[Statistic, Field(description="How its cells become one value, as in compare_groups. Use the one that the plot in question "
+                                                          "shows.")] = "mean_all",
         compare_with: Annotated[list[str], Field(description="The wells to hold it against. Empty: the others of its saved group, else of "
                                                              "the whole plate.")] = [],
         settings: Annotated[dict[str, SettingValue], Field(description='property, by the name list_settings("Statistics") gives.')] = {},
@@ -102,8 +99,8 @@ def add(kit: Kit) -> None:
     ) -> Annotated[CallToolResult, Answer]:
         """Open pictures All-Well drew in the person's own browser, on one page.
 
-        Pictures belong in the chat, under the call that drew them, and most people want them there. Call this only when the person asks for
-        a browser or says they cannot see a picture in the chat: then draw all of it first and call this once. It changes no data.
+        Pictures belong in the chat, under the call that drew them. Call this only when the person asks for a browser or says they
+        cannot see a picture in the chat: then draw all of it first and call this once. It changes no data.
         """
         return said(await ask("show_pictures", files=files, captions=captions, title=title))
 
@@ -113,7 +110,7 @@ def add(kit: Kit) -> None:
     ) -> Annotated[CallToolResult, Answer]:
         """Read what was noted of how this person works: usual blanks and controls, nanowell size, channels, where runs go.
 
-        Read it before planning a conversion or an analysis, or setting up groups. Name the notes that apply and ask whether they hold
+        Read it before planning or setting up groups. Name the notes that apply and ask whether they hold
         for this plate; never fill in a setting from one without saying so. Needs no open dataset.
         """
         return said(await ask("lab_notes", topic=topic))

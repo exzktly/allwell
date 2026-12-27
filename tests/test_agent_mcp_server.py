@@ -43,6 +43,7 @@ from agent.mcp_server.server import (  # noqa: E402
     INSTRUCTIONS, _QuestionsAsked, approval_question, build_server, build_tools, change_question, run_question,
 )
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
+from agent.mcp_server.tools import kit  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import CellAddress as ProtocolCellAddress  # noqa: E402
 from agent.protocol import CellChannel as ProtocolCellChannel  # noqa: E402
@@ -1723,7 +1724,7 @@ async def _wait(client, job: str, wait_s: float = 30, **more) -> dict:
 
 @pytest.fixture
 def looks_often(monkeypatch):
-    monkeypatch.setattr(server, "LOOK_EVERY_S", 0.05)
+    monkeypatch.setattr(kit, "LOOK_EVERY_S", 0.05)
 
 
 def test_a_wait_ends_at_once_when_a_recipe_waits_for_the_person(tmp_path, looks_often):
@@ -1803,7 +1804,7 @@ def _opens(tmp_path):
 
 def test_a_dataset_that_loads_for_long_is_waited_for_over_several_calls(tmp_path, looks_often, monkeypatch):
     """Claude Desktop gives up a call that lasts as long as a full plate takes to load."""
-    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.3)
+    monkeypatch.setattr(kit, "OPEN_WAIT_S", 0.3)
     (tmp_path / "data" / "slow").mkdir(parents=True)
     slow, other = str(tmp_path / "data" / "slow"), str(tmp_path / "data" / "plate")
 
@@ -1824,13 +1825,13 @@ def test_a_dataset_that_loads_for_long_is_waited_for_over_several_calls(tmp_path
 
 
 def test_a_load_whose_answer_nobody_fetched_is_the_next_requests_dataset(tmp_path, looks_often, monkeypatch):
-    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.1)
+    monkeypatch.setattr(kit, "OPEN_WAIT_S", 0.1)
     (tmp_path / "data" / "slow").mkdir(parents=True)
     slow = str(tmp_path / "data" / "slow")
 
     async def scenario(client):
         assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
-        monkeypatch.setattr(server, "OPEN_WAIT_S", 30.0)
+        monkeypatch.setattr(kit, "OPEN_WAIT_S", 30.0)
         got = await client.call_tool("describe_dataset", {})
         assert got.structured_content["open"] == slow
         # And opening it again now reads it afresh.
@@ -1841,14 +1842,14 @@ def test_a_load_whose_answer_nobody_fetched_is_the_next_requests_dataset(tmp_pat
 
 
 def test_an_answer_nobody_fetched_is_not_given_long_after(tmp_path, looks_often, monkeypatch):
-    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.1)
+    monkeypatch.setattr(kit, "OPEN_WAIT_S", 0.1)
     (tmp_path / "data" / "slow").mkdir(parents=True)
     slow = str(tmp_path / "data" / "slow")
 
     async def scenario(client):
         assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
         await asyncio.sleep(1.5)
-        monkeypatch.setattr(server, "OPENED_KEPT_S", 0.0)
+        monkeypatch.setattr(kit, "OPENED_KEPT_S", 0.0)
         assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
 
     talk(tmp_path, scenario)
@@ -1856,7 +1857,7 @@ def test_an_answer_nobody_fetched_is_not_given_long_after(tmp_path, looks_often,
 
 
 def test_a_dataset_that_is_loaded_again_after_a_crash_is_waited_for_too(tmp_path, looks_often, monkeypatch):
-    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.3)
+    monkeypatch.setattr(kit, "OPEN_WAIT_S", 0.3)
     (tmp_path / "data" / "slow").mkdir(parents=True)
     slow = str(tmp_path / "data" / "slow")
 
@@ -1890,7 +1891,7 @@ def test_an_image_outside_the_allowed_folders_is_not_opened_in_any_panel(tmp_pat
 
 
 def test_a_picture_is_named_for_what_it_is():
-    made = server.with_its_pictures("field_image", {"png": "/9j/4AAQ", "more_png": ["iVBORw0K"], "drawn": {}})
+    made = kit.with_its_pictures("field_image", {"png": "/9j/4AAQ", "more_png": ["iVBORw0K"], "drawn": {}})
     assert [part.mime_type for part in made.content if part.type == "image"] == ["image/jpeg", "image/png"]
 
 
@@ -2101,8 +2102,17 @@ def test_the_instructions_do_not_claim_that_nothing_is_written():
 
 # ── the picture in the chat ──────────────────────────────────────────────────
 
-#: Every tool whose answer has a picture, as ``server.py``'s own code says it: a new one that is not shown in the chat fails here.
-DRAWS = {fn.name for fn in ast.walk(parse_source(server.__file__)) if isinstance(fn, ast.AsyncFunctionDef)
+#: The files that register tools: ``server.py`` and the modules of ``tools``. A scan of one file alone would not see a
+#: tool that lives in another.
+TOOL_SOURCES = [Path(server.__file__), *sorted(Path(server.__file__).with_name("tools").glob("*.py"))]
+
+
+def _nodes_of_the_tools():
+    return (node for path in TOOL_SOURCES for node in ast.walk(parse_source(path)))
+
+
+#: Every tool whose answer has a picture, as the server's own code says it: a new one that is not shown in the chat fails here.
+DRAWS = {fn.name for fn in _nodes_of_the_tools() if isinstance(fn, ast.AsyncFunctionDef)
          and fn.name in METHODS and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("picture", "with_its_pictures") for c in ast.walk(fn))}
 
 
@@ -2448,11 +2458,11 @@ def test_a_value_explained_without_a_picture_is_still_an_answer(tmp_path):
 
 def test_a_picture_the_client_kept_back_is_read_by_the_page_from_the_server(tmp_path, monkeypatch):
     from agent.mcp_server import picture_view
-    monkeypatch.setattr(server, "SENT", {})
-    monkeypatch.setattr(server, "MOST_SENT", 2)
+    monkeypatch.setattr(kit, "SENT", {})
+    monkeypatch.setattr(kit, "MOST_SENT", 2)
     old = {"png": "/9j/4AAQ", "drawn": {}, "picture_files": ["C:\\Users\\x\\old-1.jpg"]}
-    server.with_its_pictures("draw_plot", old)
-    server.with_its_pictures("draw_plot", {"png": "iVBORw0K", "more_png": ["/9j/4AAQ"], "drawn": {}, "picture_files": ["/p/a-1.png", "/p/a-2.jpg"]})
+    kit.with_its_pictures("draw_plot", old)
+    kit.with_its_pictures("draw_plot", {"png": "iVBORw0K", "more_png": ["/9j/4AAQ"], "drawn": {}, "picture_files": ["/p/a-1.png", "/p/a-2.jpg"]})
 
     async def scenario(client):
         for name, data in (("a-1.png", "iVBORw0K"), ("a-2.jpg", "/9j/4AAQ")):
@@ -2466,11 +2476,11 @@ def test_a_picture_the_client_kept_back_is_read_by_the_page_from_the_server(tmp_
 
 def test_no_wait_is_as_long_as_the_shortest_limit_of_a_client():
     """Cut off at 60 s, a model takes the server for hung and gives up (seen with a real one)."""
-    assert max(server.LONGEST_WAIT_S, server.TRY_WAIT_S, server.OPEN_WAIT_S) <= 50
+    assert max(server.LONGEST_WAIT_S, server.TRY_WAIT_S, kit.OPEN_WAIT_S) <= 50
 
 
 def test_what_is_not_about_the_dataset_says_that_one_is_loading_and_leaves_its_answer(tmp_path, looks_often, monkeypatch):
-    monkeypatch.setattr(server, "OPEN_WAIT_S", 0.1)
+    monkeypatch.setattr(kit, "OPEN_WAIT_S", 0.1)
     (tmp_path / "data" / "slow").mkdir(parents=True)
     slow = str(tmp_path / "data" / "slow")
 
@@ -2478,7 +2488,7 @@ def test_what_is_not_about_the_dataset_says_that_one_is_loading_and_leaves_its_a
         assert "loading" in (await client.call_tool("open_dataset", {"path": slow})).structured_content
         early = await client.call_tool("list_jobs", {}) if "list_jobs" in server.METHODS else await client.call_tool("job_status", {})
         assert early.is_error and "slow is still loading" in words(early)
-        monkeypatch.setattr(server, "OPEN_WAIT_S", 30.0)
+        monkeypatch.setattr(kit, "OPEN_WAIT_S", 30.0)
         assert not (await client.call_tool("show_pictures", {})).is_error
         assert (await client.call_tool("open_dataset", {"path": slow})).structured_content["open"] == slow
 
@@ -2601,11 +2611,11 @@ def test_a_new_question_closes_the_window_of_the_one_it_replaces(tmp_path):
 
 
 def test_every_tool_that_needs_a_yes_can_ask_for_it_in_a_window():
-    """All of them, by ``server.py``'s own code: one that asks only through the client can never be used from a client without forms."""
-    resolved = [c for c in ast.walk(parse_source(server.__file__)) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "Resolve"]
+    """All of them, by the server's own code: one that asks only through the client can never be used from a client without forms."""
+    resolved = [c for c in _nodes_of_the_tools() if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "Resolve"]
     asks = [r.args[0] for r in resolved]
     assert len(asks) >= 11 and all(isinstance(a, ast.Call) and a.func.id == "by_window_too" for a in asks)
-    forms = {fn.name for fn in ast.walk(parse_source(server.__file__)) if isinstance(fn, ast.AsyncFunctionDef)
+    forms = {fn.name for fn in _nodes_of_the_tools() if isinstance(fn, ast.AsyncFunctionDef)
              and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "Elicit" for c in ast.walk(fn)) and fn.name.startswith("ask")}
     assert forms == {a.args[0].id for a in asks}
 

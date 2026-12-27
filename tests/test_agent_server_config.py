@@ -259,10 +259,11 @@ def _imports(path) -> set[str]:
 
 def test_the_server_imports_only_what_its_environment_has():
     """Anything else of All-Well's needs packages that cannot be installed beside ``mcp``."""
-    files = sorted(SERVER.glob("*.py"))
-    assert len(files) >= 6
+    files = sorted(SERVER.rglob("*.py"))
+    assert len(files) >= 6 and SERVER / "tools" / "reading.py" in files
     for path in files:
-        third_party = {"server.py": {"mcp", "pydantic"}, "schemas.py": {"pydantic"}}.get(path.name, set())
+        third_party = ({"mcp", "pydantic"} if path == SERVER / "server.py" or path.parent == SERVER / "tools"
+                       else {"pydantic"} if path == SERVER / "schemas.py" else set())
         # Of the source, and asked for only where there is one: its folder for the person's files, whose a process
         # id is, and a wait that ends on Windows too.
         source = {"util.state_dir", "util.process_identity", "util.bounded_run"} if path.name == "installing.py" else set()
@@ -271,7 +272,8 @@ def test_the_server_imports_only_what_its_environment_has():
                 continue
             top = name.split(".")[0]
             ours = name.startswith(("agent.protocol", "agent.mcp_server"))
-            assert ours or top in sys.stdlib_module_names | third_party, f"{path.name} imports {name}"
+            assert ours or top in sys.stdlib_module_names | third_party, (
+                f"{path.relative_to(SERVER).as_posix()} imports {name}")
 
 
 def test_the_flags_are_answered_in_an_environment_with_nothing_installed():

@@ -2327,6 +2327,8 @@ allwell/
 │   ├── palettes.py             ← the palettes as data: the grey bundle, role by role (§8)
 │   ├── buttons.py              ← the four kinds of button (primary, default, quiet, destructive),
 │   │                              their builders and sheet rules (§8)
+│   ├── job_window.py           ← the frame of the window of work an AI agent starts; each pane's window fills in
+│   │                              its plate (§6c)
 │   ├── page_chrome.py          ← a form page's head (PageHeader: title, detail, quiet commands) and
 │   │                              foot (ActionRow: the primary action, its neighbours, and why it is
 │   │                              disabled while it is)
@@ -28654,11 +28656,11 @@ counts once, and lapses after `GOOD_FOR_S`. A new question from the same tool cl
 as a no when the server ends. Where no window can be shown (no screen, `cannot`), the work is refused as before.
 `tests/test_approval_window.py` holds the window and `tests/test_agent_mcp_server.py` the rest.
 
-**Work an agent starts has a window of its own** (`agent/run_windows.py`, `agent/job_window.py`). The job writes each event its page would draw to
+**Work an agent starts has a window of its own** (`agent/run_windows.py`, `ui/job_window.py`). The job writes each event its page would draw to
 `events.jsonl` in its folder (`Job.event`; the first through `Job.show`), and the window is a process (`--show-run <folder>` after the
 worker's command) that reads the file from its beginning. `start_run` and `start_conversion` open it at once, `Job.show` for a job that has had
 none, `job_status` with `show_window` again. `JobWindow` is the frame, the reading and the end, from `result.json` or from `jobs.state` when
-the process died. The plate is the page's own: `analyze/run_window.py` is `AnalyzeProgressMixin` over a `RunDashboard`, and
+the process died. `allwell_agent.py`'s `show` answers `--show-run` and makes the window of the job's kind, so `ui/` imports no pane. The plate is the page's own: `analyze/run_window.py` is `AnalyzeProgressMixin` over a `RunDashboard`, and
 `datasets/job_window.py` gives each tool its page's dashboard (`DASHBOARDS`). A run's `_now` is the time of the event being drawn, so
 the time left is right in one opened late. The worker draws offscreen and its jobs inherit that, so it tells them of the person's screen
 in the environment (`tell_the_jobs`). It has no way to stop the work. `tests/test_agent_run_window.py` holds it.

@@ -172,8 +172,8 @@ writes the saved plots to one PDF, asking before it replaces an earlier one. sta
 start_dataset_change write files, and only after the person has approved it on their own screen. Raw images are changed
 only by in_place, for a person who asked for it.
 
-To read a dataset, call open_dataset first. Only the names of wells, channels, timepoints and groups it answers with work
-elsewhere. One is open at a time. A full plate loads for many minutes: while an answer says so, call again at
+Call open_dataset first: other tools take only the well, channel, timepoint and group names it answers with.
+One dataset is open at a time. A full plate loads for many minutes: while an answer says so, call again at
 once, as often as it takes, and never end your turn or ask the person about it.
 
 Every answer states the wells, the replicate unit, n, the gates and cutoffs in force. Report those
@@ -203,7 +203,7 @@ person its needs_an_answer, then call start_conversion with the plan_id.
 
 To make one out of others, use plan_concatenate (a later imaging of the same plate, joined in time),
 plan_merge_plates (other wells, onto one plate) or plan_subset (part of one). plan_repair says which of the problems
-validate_dataset finds All-Well can put right. start_dataset_change starts any of them by its plan_id.
+validate_dataset finds All-Well can put right. start_dataset_change starts any of these plans by plan_id.
 
 To measure a dataset, call plan_run, put its needs_an_answer questions to the person, then call start_run with the
 plan_id. Give plan_run only what the person said: it states where every other setting came from. A run that ends as

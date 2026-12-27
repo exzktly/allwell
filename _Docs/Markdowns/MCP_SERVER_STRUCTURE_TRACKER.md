@@ -26,7 +26,7 @@ function or class first, and treat the numbers as a guide to where it was.
 Estimate: about 25 h of worker time; 10 to 14 h of wall time if each row converges in one or two review rounds
 (§6.2). Each extra round on a row of the critical path adds about 1 h.
 
-Critical path: MS9 -> MS2 -> MS4a -> MS4b -> MS10b -> MS10f -> MS11.
+Critical path: MS1 -> MS2 -> MS4a -> MS3b -> MS4d -> MS10d -> MS10f -> MS11.
 
 MS1 -> MS2 -> MS4a -> MS4b -> MS10b -> MS10f -> MS11 is as long, and so is the same chain through MS3 or through any
 of MS4c, MS4d and MS4e. Section 3 gives the order the workers take the rows in.

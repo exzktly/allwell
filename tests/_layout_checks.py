@@ -352,7 +352,9 @@ def _figure_texts(fig) -> list:
     for ax in fig.axes:
         texts += [ax.title, ax._left_title, ax._right_title, ax.xaxis.label, ax.yaxis.label] + list(ax.texts)
         legend = ax.get_legend()
-        if legend is not None:
+        if legend is not None and legend.get_visible():
+            # A hidden legend (Line Graphs keeps one only on its top panel) is never drawn, but its entries stay
+            # visible: unplaced, they measure at the figure's corner and read as text outside it.
             texts += list(legend.get_texts())
     return [t for t in texts if t.get_visible() and t.get_text().strip()]
 
@@ -386,13 +388,13 @@ def figure_text_overlap(window: QWidget) -> list[Finding]:
             canvas.draw()
             renderer = canvas.get_renderer()
             legend_entries = {id(t) for ax in canvas.figure.axes if ax.get_legend() is not None
-                              for t in ax.get_legend().get_texts()}
+                              for t in ax.get_legend().get_texts()}   # hidden legends' entries: _figure_texts drops them
             # A legend's own entries sit inside its box by design: the box stands for them.
             boxes = [(t.get_text()[:30], t.get_window_extent(renderer))
                      for t in _figure_texts(canvas.figure) if id(t) not in legend_entries]
             for ax in canvas.figure.axes:
                 legend = ax.get_legend()
-                if legend is not None:
+                if legend is not None and legend.get_visible():
                     boxes.append(("legend", legend.get_window_extent(renderer)))
             for i, (a_text, a) in enumerate(boxes):
                 for b_text, b in boxes[i + 1:]:

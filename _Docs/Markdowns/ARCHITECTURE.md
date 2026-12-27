@@ -907,9 +907,12 @@ the band is its Data tab, as in the phone's Controls sheet:
 `ControlBand.ROW_H` — the same widgets moved, nothing rebuilt, so every connection
 a page made still lands), lends that page to the inspector as the Data tab
 (`owned`, so the inspector deletes it when it leaves) and hides the band on its
-page, which gives the plot the row's height. `release` undoes the form, drops the
-page and shows the band again (unless its page had hidden it, which `hold`
-records). `inspector_service._sync_page_actions` holds the band right after
+page, which gives the plot the row's height. While held, every segmented control
+in the band is collapsible (`SegmentedControl.setCollapsible`), as an inspector
+row's are, so one wider than the column (Spatial's *Level*) becomes a pop-up of
+the same choices rather than being cut off. `release` undoes the form, gives each
+segmented control back its own collapsible setting, drops the page and shows the
+band again (unless its page had hidden it, which `hold` records). `inspector_service._sync_page_actions` holds the band right after
 lending its group (`lendActions` refuses a band that is already a form) and
 `_return_page_actions` releases it before taking the group back — on close, on a
 page change (also from `_fill_roots`, before it empties the tabs, so the owned

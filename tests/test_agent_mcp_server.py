@@ -2184,6 +2184,16 @@ def test_a_client_without_forms_has_the_person_asked_in_a_window(tmp_path, monke
     assert asked["yes"] == "Yes, run this analysis"
 
 
+def test_a_client_without_forms_has_the_person_asked_in_a_window_before_a_report_is_replaced(tmp_path, monkeypatch):
+    """``export_report`` looks for a window itself, before it asks: the one set when the server was built."""
+    async def scenario(client):
+        result = await client.call_tool("export_report", {"destination": str(tmp_path / "data" / "earlier.pdf"), "replace": True})
+        assert not result.is_error, words(result)
+
+    asked, = _with_windows(tmp_path, scenario, "yes", monkeypatch)
+    assert asked["text"].startswith("An AI agent asks to write over an earlier report") and _exports(tmp_path)[-1] == (True, True)
+
+
 @pytest.mark.parametrize("answer, said", [("no", "the person pressed Cancel"), ("maybe", "none could be shown"), ("", "none could be shown")])
 def test_only_a_yes_in_the_window_starts_anything(tmp_path, monkeypatch, answer, said):
     async def scenario(client):

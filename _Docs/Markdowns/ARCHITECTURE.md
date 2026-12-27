@@ -29180,6 +29180,24 @@ run from the repository root, in an environment made from `requirements-agent.tx
 <agent env>/bin/python -m pytest --noconftest -p no:cacheprovider tests/test_agent_mcp_server.py
 ```
 
+The same environment runs `scripts/agent_mcp_surface.py`, which reads everything a client receives from the server
+(built without a worker, listed through an in-memory client). It is how a change to the server is shown to leave that
+alone, or to change only what it meant to:
+
+```
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py dump <out.json>
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py compare <a.json> <b.json> [--descriptions-only]
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py size [--json]
+```
+
+`dump` writes the tools (name, title, description, input and output schema, annotations, meta) in the order a client
+lists them, `INSTRUCTIONS`, the resources, resource templates and prompts with their text, and the install server's
+tools and instructions; two dumps of one tree are the same bytes. `compare` prints a diff for each entry that differs
+and exits 1, or exits 0; `--descriptions-only` leaves every description, title and `INSTRUCTIONS` out of both first, so
+it exits 0 when nothing but that text changed. `size` counts the characters of `tools/list`, of the tool and argument
+descriptions, of `$defs` (in all, and each model once) and of `INSTRUCTIONS`, and names the ten largest tools. The
+server read is the one on `PYTHONPATH`, so one checkout's script can dump another's server.
+
 **The parts together.** Two files run in the suite's environment and start a real client, the real server and the real
 worker, each in a process of its own (`tests/_real_agent.py`; the client is `tests/_mcp_client_process.py`, in the
 server's environment, spoken to in JSON lines). `ALLWELL_AGENT_PYTHON` names that environment's Python. Without it they

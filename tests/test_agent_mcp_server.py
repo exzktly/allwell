@@ -15,6 +15,7 @@ import asyncio
 import base64
 import dataclasses
 import json
+import os
 import re
 import signal
 import subprocess
@@ -2673,3 +2674,169 @@ def test_a_client_that_cannot_ask_installs_nothing_and_says_how_to_by_hand(tmp_p
 def test_what_look_only_refuses_is_what_is_marked_as_changing_something():
     """The worker goes by the protocol's list (``agent/preferences.py``), a client by the tools' marks."""
     assert protocol.CHANGES_SOMETHING == set(CHANGES)
+
+
+# ── what a client receives, as scripts/agent_mcp_surface.py writes it ───────
+
+SURFACE = REPO / "scripts" / "agent_mcp_surface.py"
+
+
+def _surface(*args, seed: str = "0") -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SURFACE), *map(str, args)], capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "PYTHONPATH": str(REPO), "PYTHONHASHSEED": seed})
+
+
+@pytest.fixture(scope="module")
+def dumped(tmp_path_factory) -> bytes:
+    out = tmp_path_factory.mktemp("surface") / "a.json"
+    got = _surface("dump", out)
+    assert got.returncode == 0, got.stderr
+    return out.read_bytes()
+
+
+def _changed(tmp_path, dumped: bytes, change=lambda surface: None, *flags) -> subprocess.CompletedProcess:
+    """``compare`` of the dump with a copy of it that *change* has edited."""
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    a.write_bytes(dumped)
+    surface = json.loads(dumped)
+    change(surface)
+    b.write_text(json.dumps(surface), encoding="utf-8")
+    return _surface("compare", a, b, *flags)
+
+
+def _tool(surface: dict, name: str) -> dict:
+    return next(t for t in surface["tools"] if t["name"] == name)
+
+
+def test_two_dumps_of_one_tree_are_the_same_bytes(tmp_path, dumped):
+    got = _surface("dump", tmp_path / "again.json", seed="1")
+    assert got.returncode == 0, got.stderr
+    assert (tmp_path / "again.json").read_bytes() == dumped
+    assert dumped.endswith(b"}\n")
+
+
+def test_a_dump_holds_every_tool_as_the_server_made_it(dumped):
+    surface = json.loads(dumped)
+    made = build_tools(None, None)
+    assert [t["name"] for t in surface["tools"]] == [m for m in METHODS if m in made]
+    for sent in surface["tools"]:
+        tool = made[sent["name"]]
+        assert sent == {"name": tool.name, "title": tool.title, "description": tool.description, "parameters": tool.parameters,
+                        "output_schema": tool.output_schema, "annotations": tool.annotations.model_dump(mode="json", by_alias=True, exclude_none=True),
+                        "meta": tool.meta}, sent["name"]
+    assert any(t["meta"] for t in surface["tools"])
+    assert surface["INSTRUCTIONS"] == INSTRUCTIONS and surface["INSTALL_INSTRUCTIONS"] == server.INSTALL_INSTRUCTIONS
+    assert [t["name"] for t in surface["install_tools"]] == ["check_installation", "install_allwell"]
+    assert [r["name"] for r in surface["resources"]] == ["picture", "user_manual"]
+    assert [r["name"] for r in surface["resource_templates"]] == ["sent_picture", "user_manual_section"]
+    assert [p["name"] for p in surface["prompts"]] == [fn.__name__ for fn, _ in server.PROMPTS]
+    assert all(p["messages"] for p in surface["prompts"])
+
+
+def test_compare_is_quiet_about_equal_dumps_and_names_the_tool_one_character_changed(tmp_path, dumped):
+    same = _changed(tmp_path, dumped)
+    assert same.returncode == 0 and "nothing differs" in same.stdout, same.stdout + same.stderr
+
+    def one_character(surface):
+        _tool(surface, "open_dataset")["description"] += "."
+
+    other = _changed(tmp_path, dumped, one_character)
+    assert other.returncode == 1 and "== tools: open_dataset differs" in other.stdout, other.stdout + other.stderr
+    assert other.stdout.count("== ") == 1
+
+
+def _other(value):
+    """A value of the same shape that is not *value*."""
+    if isinstance(value, str):
+        return value + "."
+    if isinstance(value, list):
+        return value[:-1]
+    if isinstance(value, dict):
+        return {**value, "one_more": True}
+    return "other"
+
+
+def test_compare_sees_a_change_in_every_part_of_a_dump(tmp_path, dumped):
+    surface = json.loads(dumped)
+    parts = [(key,) for key in surface]
+    for listed in ("tools", "install_tools", "resources", "resource_templates", "prompts"):
+        parts += [(listed, 0, key) for key in surface[listed][0]]
+    for part in parts:
+        def change(other, part=part):
+            for step in part[:-1]:
+                other = other[step]
+            other[part[-1]] = _other(other[part[-1]])
+
+        got = _changed(tmp_path, dumped, change)
+        assert got.returncode == 1 and part[0] in got.stdout, (part, got.stdout, got.stderr)
+    moved = _changed(tmp_path, dumped, lambda s: s["tools"].reverse())
+    assert moved.returncode == 1 and "== tools: the order differs" in moved.stdout, moved.stdout
+
+
+def test_descriptions_only_passes_over_text_and_nothing_else(tmp_path, dumped):
+    def text(surface):
+        surface["INSTRUCTIONS"] = "Shorter."
+        tool = _tool(surface, "explain_value")
+        tool["description"] += "."
+        tool["title"] = "Why"
+        del tool["parameters"]["properties"]["well"]["description"]
+        next(iter(_tool(surface, "start_run")["parameters"]["$defs"].values()))["description"] = "A model."
+
+    got = _changed(tmp_path, dumped, text, "--descriptions-only")
+    assert got.returncode == 0, got.stdout + got.stderr
+    assert _changed(tmp_path, dumped, text).returncode == 1
+
+    def a_default(surface):
+        _tool(surface, "explain_value")["parameters"]["properties"]["picture"]["default"] = False
+
+    def a_default_that_is_words(surface):
+        _tool(surface, "explain_value")["parameters"]["properties"]["statistic"]["default"] = "median"
+
+    def an_argument(surface):
+        del _tool(surface, "explain_value")["parameters"]["properties"]["cells"]
+
+    for change in (a_default, a_default_that_is_words, an_argument):
+        got = _changed(tmp_path, dumped, change, "--descriptions-only")
+        assert got.returncode == 1 and "explain_value" in got.stdout, got.stdout + got.stderr
+
+
+def test_an_argument_named_like_a_keyword_is_read_as_an_argument(tmp_path):
+    def schema(text: str, value: str) -> dict:
+        named = {name: {"type": "string", "description": text} for name in ("title", "description", "default")}
+        named["kept"] = {"default": {"title": value}}
+        return {"tools": [{"name": "t", "parameters": {"properties": named}}]}
+
+    a, b, c = (tmp_path / f"{n}.json" for n in "abc")
+    a.write_text(json.dumps(schema("one", "x")))
+    b.write_text(json.dumps(schema("two", "x")))
+    c.write_text(json.dumps(schema("one", "y")))
+    assert _surface("compare", a, b, "--descriptions-only").returncode == 0
+    # A "title" inside a default is what the argument takes.
+    assert _surface("compare", a, c, "--descriptions-only").returncode == 1
+
+
+def test_the_sizes_are_those_of_a_dump(dumped):
+    surface = json.loads(dumped)
+    tools = surface["tools"]
+    listed = {t["name"]: len(json.dumps({"name": t["name"], "description": t["description"], "inputSchema": t["parameters"]}))
+              for t in tools}
+    defs = [t["parameters"]["$defs"] for t in tools if "$defs" in t["parameters"]]
+    described = re.compile(r'"description": "((?:[^"\\]|\\.)*)"')
+    got = _surface("size", "--json")
+    assert got.returncode == 0, got.stderr
+    sizes = json.loads(got.stdout)
+    assert sizes == {
+        "tools": len(tools),
+        "read_only_tools": len(tools) - len(set(CHANGES) & set(listed)),
+        "tools_list": sum(listed.values()),
+        "tool_descriptions": sum(len(t["description"]) for t in tools),
+        # No argument is itself called "description", so each such string in a schema is one.
+        "argument_descriptions": sum(len(json.loads(f'"{text}"')) for t in tools
+                                     for text in described.findall(json.dumps(t["parameters"]))),
+        "defs": sum(len(json.dumps(d)) for d in defs),
+        "defs_each_model_once": sum(len(one) for one in {json.dumps(model, sort_keys=True) for d in defs for model in d.values()}),
+        "instructions": len(surface["INSTRUCTIONS"]),
+        "largest_tools": [list(one) for one in sorted(listed.items(), key=lambda one: (-one[1], one[0]))[:10]],
+    }
+    plain = _surface("size")
+    assert f"tools/list: {sizes['tools_list']:,} characters" in plain.stdout, plain.stdout

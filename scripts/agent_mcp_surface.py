@@ -8,12 +8,18 @@
 The agent environment is the one made from ``requirements-agent.txt``. No worker is started: the server is built
 without one and asked over an in-memory client, so what is written is what a client is sent, in the order it is sent.
 
-``dump`` writes one canonical JSON file (sorted keys, two-space indent, UTF-8, a final newline): every tool of the
-server, its instructions, resources, resource templates and prompts (with their text), and the tools and instructions
-of the server offered before All-Well can run. ``compare`` prints what differs between two such files and exits 1, or
-exits 0 when nothing does; with ``--descriptions-only`` every description, title and ``INSTRUCTIONS`` is left out of
-both first, so it exits 0 when nothing but that text changed. ``size`` counts the characters of the tool surface,
-which a model is sent at the start of every session.
+``dump`` writes one JSON file (two-space indent, UTF-8, a final newline), with every object's keys in the order a
+client receives them, since a client reads a tool's arguments in that order: for the server and for the one offered
+before All-Well can run, its name, version, capabilities and protocol version, its tools, instructions, resources,
+resource templates, prompts (with their text) and the text of its resources. The manual is read whole, the list and
+every section it names; ``allwell://picture/{name}`` holds only pictures drawn in a session and is listed, not read.
+Two dumps of one tree are the same bytes.
+
+``compare`` prints what differs between two such files and exits 1, or exits 0 when nothing does. Values are held to
+their JSON text, so ``false`` and ``0``, or ``20`` and ``20.0``, differ, and so does a change of order. With
+``--descriptions-only`` every description, title and ``INSTRUCTIONS`` is left out of both first, so it exits 0 when
+nothing but that text changed. ``meta``, the text of prompts and resources and ``INSTALL_INSTRUCTIONS`` are not left
+out. ``size`` counts the characters of the tool surface, which a model is sent at the start of every session.
 
 The repository whose server is read is the one on ``PYTHONPATH``, not the one this file lies in, so the script of one
 checkout can dump another.
@@ -25,14 +31,18 @@ import argparse
 import asyncio
 import difflib
 import json
+import re
 import sys
 from pathlib import Path
 
 #: Keys of a tool as a client is sent them, and what a dump calls them.
 _RENAMED = {"inputSchema": "parameters", "outputSchema": "output_schema", "_meta": "meta"}
-#: What a schema keeps as data: a "title" or "description" in there is a value an argument takes, not text about one.
-_DATA = frozenset({"default", "enum", "const", "examples"})
+#: What holds data: a "title" or "description" in there is a value (one an argument takes, or one a client's program
+#: reads from ``meta``), not text about something.
+_DATA = frozenset({"default", "enum", "const", "examples", "meta", "_meta"})
 _TEXT = frozenset({"description", "title"})
+#: An entry one dump has and the other has not.
+_ABSENT = object()
 
 
 def collect() -> dict:
@@ -62,29 +72,44 @@ async def _collect() -> dict:
 
     def tool(model) -> dict:
         sent = {_RENAMED.get(key, key): value for key, value in plain(model).items()}
-        return {"title": None, "meta": None, **sent}
+        return {"title": None, **sent, "meta": None}
 
-    out: dict = {}
+    async def offered(built, prefix: str, instructions: str) -> dict:
+        async with Client(built) as client:
+            found: dict = {
+                f"{prefix}server_info": plain(client.server_info),
+                f"{prefix}capabilities": plain(client.server_capabilities),
+                f"{prefix}protocol_version": client.protocol_version,
+                f"{prefix}tools": [tool(t) for t in await every(client.list_tools, "tools")],
+                instructions: client.instructions,
+            }
+            resources = await every(client.list_resources, "resources")
+            found[f"{prefix}resources"] = [plain(r) for r in resources]
+            found[f"{prefix}resource_templates"] = [
+                plain(r) for r in await every(client.list_resource_templates, "resource_templates")]
+            contents, to_read = [], [str(r.uri) for r in resources]
+            for uri in to_read:
+                read = [plain(c) for c in (await client.read_resource(uri)).contents]
+                contents += read
+                # The manual's list names its sections, which only the template offers.
+                if uri == "allwell://manual":
+                    to_read += re.findall(r"allwell://manual/[a-z0-9-]+", read[0]["text"])
+            found[f"{prefix}resource_contents"] = contents
+            prompts = found[f"{prefix}prompts"] = []
+            for prompt in await every(client.list_prompts, "prompts"):
+                # Each argument stands for itself, so the dump holds the words around what a person fills in.
+                got = await client.get_prompt(prompt.name, {a.name: f"<{a.name}>" for a in prompt.arguments or []})
+                prompts.append({**plain(prompt), "messages": [plain(m) for m in got.messages]})
+        return found
+
     full = server.build_server(None, None, Hello(app_version="0", methods=tuple(METHODS)))
-    async with Client(full) as client:
-        out["tools"] = [tool(t) for t in await every(client.list_tools, "tools")]
-        out["INSTRUCTIONS"] = client.instructions
-        out["resources"] = [plain(r) for r in await every(client.list_resources, "resources")]
-        out["resource_templates"] = [plain(r) for r in await every(client.list_resource_templates, "resource_templates")]
-        out["prompts"] = []
-        for prompt in await every(client.list_prompts, "prompts"):
-            # Each argument stands for itself, so the dump holds the words around what a person fills in.
-            got = await client.get_prompt(prompt.name, {a.name: f"<{a.name}>" for a in prompt.arguments or []})
-            out["prompts"].append({**plain(prompt), "messages": [plain(m) for m in got.messages]})
-    install = server.build_install_server(None, "", (), None)
-    async with Client(install) as client:
-        out["install_tools"] = [tool(t) for t in await every(client.list_tools, "tools")]
-        out["INSTALL_INSTRUCTIONS"] = client.instructions
+    out = await offered(full, "", "INSTRUCTIONS")
+    out |= await offered(server.build_install_server(None, "", (), None), "install_", "INSTALL_INSTRUCTIONS")
     return out
 
 
 def as_text(value) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
 def _keywords(node: dict, names: bool):
@@ -114,37 +139,51 @@ def without_text(surface: dict) -> dict:
     return {key: strip(value) for key, value in surface.items() if key != "INSTRUCTIONS"}
 
 
-def _named(value) -> dict | None:
-    """A list's entries by their name, or None for what is not such a list."""
-    if not isinstance(value, list) or not all(isinstance(item, dict) and "name" in item for item in value):
+def _keyed(value) -> dict | None:
+    """A list's entries by what tells them apart, or None for what is not such a list, or where two share it."""
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
         return None
-    return {item["name"]: item for item in value}
+    # Resources are told apart by their address: two may have one name.
+    for field in ("uri", "uriTemplate", "name"):
+        if all(field in item for item in value):
+            keyed = {item[field]: item for item in value}
+            return keyed if len(keyed) == len(value) else None
+    return None
 
 
 def _diff(label: str, a, b) -> str:
     def lines(value) -> list[str]:
-        return [] if value is None else as_text(value).splitlines()
+        return [] if value is _ABSENT else as_text(value).splitlines()
 
     body = "\n".join(difflib.unified_diff(lines(a), lines(b), "a", "b", lineterm=""))
     return f"== {label} differs\n{body}"
 
 
+def _same(a, b) -> bool:
+    """Whether a client is sent the same: Python's ``==`` takes false for 0, 20 for 20.0 and no notice of order."""
+    if a is _ABSENT or b is _ABSENT:
+        return a is b
+    return json.dumps(a) == json.dumps(b)
+
+
 def differences(a: dict, b: dict) -> list[str]:
     """One report for each entry that differs: a tool, a resource, a prompt, an order, or another top-level key."""
     found = []
-    for key in sorted(a.keys() | b.keys()):
-        old, new = a.get(key), b.get(key)
-        if old == new:
+    for key in dict.fromkeys([*a, *b]):
+        old, new = a.get(key, _ABSENT), b.get(key, _ABSENT)
+        if _same(old, new):
             continue
-        old_named, new_named = _named(old), _named(new)
-        if old_named is None or new_named is None:
+        old_keyed, new_keyed = _keyed(old), _keyed(new)
+        if old_keyed is None or new_keyed is None:
             found.append(_diff(key, old, new))
             continue
-        each = [_diff(f"{key}: {name}", old_named.get(name), new_named.get(name))
-                for name in dict.fromkeys([*old_named, *new_named]) if old_named.get(name) != new_named.get(name)]
-        order_a, order_b = [item["name"] for item in old], [item["name"] for item in new]
-        if order_a != order_b:
-            each.append(_diff(f"{key}: the order", order_a, order_b))
+        each = []
+        for name in dict.fromkeys([*old_keyed, *new_keyed]):
+            one, other = old_keyed.get(name, _ABSENT), new_keyed.get(name, _ABSENT)
+            if not _same(one, other):
+                each.append(_diff(f"{key}: {name}", one, other))
+        if list(old_keyed) != list(new_keyed):
+            each.append(_diff(f"{key}: the order", list(old_keyed), list(new_keyed)))
         found += each
     return found
 
@@ -201,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     comparing.add_argument("a", type=Path)
     comparing.add_argument("b", type=Path)
     comparing.add_argument("--descriptions-only", action="store_true",
-                           help="leave out descriptions, titles and INSTRUCTIONS, so that only other changes count")
+                           help="leave out descriptions, titles and INSTRUCTIONS, so that only other changes count; meta, "
+                                "prompt and resource text and INSTALL_INSTRUCTIONS are still compared")
     commands.add_parser("size", help="count the characters of the tool surface").add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 

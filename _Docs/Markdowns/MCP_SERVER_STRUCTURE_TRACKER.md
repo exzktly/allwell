@@ -104,6 +104,10 @@ push their row branch at each commit and the loop runs as §6 describes. Ask bef
 | 5 | MS10b, MS10c, MS10d, MS10e, MS5 | each row's MS4 row is merged; MS5 when all four and MS6 are | Each owns one tool module; MS5 owns only docs, docstrings and budgets |
 | 6 | MS10f, then MS11 | MS10a to MS10e are merged; MS11 also needs ruling R3 | |
 
+**Started early, by the user's choice on 2026-12-27:** MS2 and MS3 began beside wave 1, from base `8139ebf`, before
+MS9's script existed. Their workers check with the `ast.dump` comparison and the agent environment's tests; the
+coordinator runs MS9's `compare` on each before merging it, and merges neither until MS9 is merged.
+
 Run at most four workers at once (§2's test gate takes four slots). Waves overlap: start a row as soon as what it
 depends on is merged, without waiting for the rest of its wave. CLAUDE.md §6's hourly check-in and usage-limit restart
 apply as written; the backup loop applies once pushing is allowed (above).

@@ -1,7 +1,7 @@
 """The window that shows the person how work an agent started is going: the plate of the work's own page, well by well.
 
 The job writes each event the page would draw to :data:`EVENTS` in its folder (``Job.event``). The window is a process of its
-own (``agent/job_window.py``: ``python allwell_agent.py --show-run <the job's folder>``) that reads them. So it goes on when the agent or its
+own (``ui/job_window.py``: ``python allwell_agent.py --show-run <the job's folder>``) that reads them. So it goes on when the agent or its
 client has gone, closing it stops nothing, and one opened late draws the work from its beginning.
 
 An analysis, a conversion and a change of datasets have one (:data:`SHOWN`), whatever began them: ``start_run`` and ``start_conversion`` open it at

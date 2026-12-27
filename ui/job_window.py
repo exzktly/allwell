@@ -1,14 +1,13 @@
 """The window of an agent's job, whatever its kind: what it is, how far it is, how it ended. The kinds fill in the plate.
 
 ``analyze/run_window.py`` draws an analysis and ``datasets/job_window.py`` a conversion or a change of datasets, each with the dashboard its own
-page has. This reads the job's folder (``agent/run_windows.py`` says what is in it) and writes nothing there but which process it is. It has
-no way to stop the work: closing it is only closing it.
+page has. This reads the job's folder (``agent/run_windows.py`` says what is in it) and writes nothing there: the process that shows the window
+(``allwell_agent.py``'s ``show``) writes down which process it is. It has no way to stop the work: closing it is only closing it.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 
@@ -18,8 +17,6 @@ from PySide6.QtWidgets import QWidget
 from agent import jobs, run_windows
 from core.safe import swallow
 from ui import buttons, dialog_chrome, text_roles
-from util.json_write import try_write_json_atomic
-from util.process_identity import process_started
 from widgets.plate_progress import PlateProgress
 
 POLL_MS = 400
@@ -162,28 +159,3 @@ class JobWindow(QWidget):
                 self.close()
                 return
 
-
-def _window_of(folder: Path, kind: str) -> JobWindow:
-    if kind == "run":
-        from analyze.run_window import RunWindow
-
-        return RunWindow(folder)
-    from datasets.job_window import DatasetsWindow
-
-    return DatasetsWindow(folder)
-
-
-def show(folder: Path) -> int:
-    """Show the window of the job in *folder* until the person closes it."""
-    asked = jobs.read(folder / "job.json")
-    if not run_windows.has_a_screen() or asked is None or asked["kind"] not in run_windows.SHOWN:
-        return 3
-    from ui.approval_window import start_app
-
-    try_write_json_atomic(folder / run_windows.WINDOW, {"pid": os.getpid(), "started": process_started(os.getpid())}, what="a job's window",
-                          durable=False)
-    app = start_app()
-    window = _window_of(folder, asked["kind"])
-    window.show()
-    window.raise_()
-    return app.exec()

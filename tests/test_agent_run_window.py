@@ -1,4 +1,4 @@
-"""The window that shows a run an agent started (``agent/run_windows.py``, ``agent/job_window.py``,
+"""The window that shows a run an agent started (``agent/run_windows.py``, ``ui/job_window.py``,
 ``analyze/run_window.py``, ``datasets/job_window.py``).
 
 Wrong implementations these reject: one that counts the time left from when it was opened, one that calls a short or failed run complete,

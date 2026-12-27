@@ -74,6 +74,10 @@ coordinator, because another worker may own it.
   surface as it is.
 - **R3. Whether MS11 may spend API credit, and how much.** Choice: not yet made. Ask the user once MS10f is merged,
   with the cost of the last runs.
+- **R4. MS10's target, once MS10a showed text edits cut about 1%.** Choice: **text only, honest target**, by the user on
+  2026-12-27: keep R2 = (a); MS10b to MS10e cut repeated and empty text; MS10f ratchets at what is reached (section 4,
+  MS10a to MS10e). Rejected: reusing shared models instead of copying them and merging the `plan_*` tools (R2 (b)), and
+  stopping after MS10a.
 
 ## 3. Order, workers and branches
 
@@ -390,8 +394,13 @@ is left. The rules for cutting:
 5. Each row lists, in its report, every sentence it removed or merged, grouped by tool, and the `size` figures before
    and after. The reviewer reads that list against rule 3.
 
-Target: the five rows together take `tools/list` from 258,973 characters to under 180,000 (about 30% less). A row that
-cannot reach its share without breaking rule 3 says so and stops there; a smaller surface that loses a needed fact is
+Target (ruling R4, 2026-12-27): there is no fixed figure. The earlier aim, under 180,000 characters, needed about 79,000
+cut, 62% of all description text (126,700 characters); the rest of `tools/list` is names, types and schema structure that
+R2 = (a) leaves alone, and the biggest single cost is shared models copied into each tool ($defs 106,387, of which 32,889
+unique), which text edits barely touch. MS10a cut 2,669. The user chose text only with an honest target: MS10b to MS10e
+cut what is repeated or says nothing a name and type do not (expected 8 to 15% of the surface in all), and MS10f ratchets
+`TOOL_SURFACE_BUDGET` at whatever is reached. A row that
+cannot cut more without breaking rule 3 says so and stops there; a smaller surface that loses a needed fact is
 worse than a larger one. Each row's oracle is `compare --descriptions-only` against its base, which must exit 0, while plain `compare` shows
 only tools and models in the row's own files.
 

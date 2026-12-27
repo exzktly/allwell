@@ -2626,7 +2626,8 @@ def build_install_server(app_python: str | None, problem: str, missing: tuple[st
     """The server for when All-Well's source is here and its Python cannot run it: it says what is missing, and installs it.
 
     *problem* is why the Python that was named cannot be used at all, *missing* what the one that runs does not have."""
-    kit.WINDOWS = windows
+    global WINDOWS
+    WINDOWS = windows
 
     def standing() -> dict:
         found = installing.look(app_python) if app_python and not problem else None
@@ -2686,7 +2687,8 @@ def build_install_server(app_python: str | None, problem: str, missing: tuple[st
 
 def build_server(worker: Supervisor, allowed: Allowed, hello: Hello, windows: ApprovalWindows | None = None) -> MCPServer:
     """The server. *windows* asks the person where their client cannot; without it what needs their yes is refused there."""
-    kit.WINDOWS = windows
+    global WINDOWS
+    WINDOWS = windows
     tools = build_tools(worker, allowed)
     offered = [tools[m] for m in METHODS if m in tools and m in hello.methods]
     in_the_chat = Apps()

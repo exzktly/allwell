@@ -50,19 +50,17 @@ def add(kit: Kit) -> None:
     @tool
     async def draw_plot(
         kind: Annotated[PlotKind, Field(description="Which figure to draw.")],
-        channel: Annotated[str | None, Field(description="The channel, ratio or shape to plot, as open_dataset lists it. For "
-                                                         "Scatter Plot, the x axis. Left out: the page's.")] = None,
-        groups: Annotated[list[Group], Field(description="Wells to draw together, each group under one name. Leave "
-                                                         "empty to use the dataset's own.")] = [],
-        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours, as open_dataset lists them. "
-                                                               "Empty: those the plot's own page draws.")] = [],
+        channel: Annotated[str | None, Field(description="The channel, ratio or shape to plot. For Scatter Plot, the x axis. Left out: "
+                                                         "the page's.")] = None,
+        groups: Annotated[list[Group], Field(description="The groups to draw. Empty: the dataset's own.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours. Empty: those the plot's page draws.")] = [],
         replicate_unit: Annotated[ReplicateUnit | None, Field(
-            description="What counts as one replicate for the spread and n: a well, or a field of view. Fields of one "
-                        "well are not independent samples. Leave out to keep the dataset's own setting.")] = None,
+            description="What counts as one replicate for the spread and n. Fields of one well are not independent "
+                        "samples. Leave out to keep the dataset's own setting.")] = None,
         channel_y: Annotated[str | None, Field(description="Scatter Plot only: the channel on the y axis. Left out: the page's.")] = None,
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
                                                           "such as a dose, as open_dataset lists it. Left out: the page's.")] = None,
-        dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = 80,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
                         '"y_lim_min": 0}. They apply to this figure alone.')] = {},
@@ -74,7 +72,7 @@ def add(kit: Kit) -> None:
         "drawn" states what is in the picture, read back after drawing: the groups with their wells, the timepoints, the
         replicate unit, the gates and cutoffs, and the values with their spread and n. Take numbers from "drawn", never
         by eye from the picture. A setting the figure does not use is refused, not ignored. "figure_id" is what save_plot
-        takes to keep the figure with the dataset. Needs an open dataset.
+        takes to keep the figure with the dataset.
         """
         return await picture("draw_plot", kind=kind, channel=channel, groups=[g.model_dump() for g in groups],
                              timepoints_h=timepoints_h, replicate_unit=replicate_unit, channel_y=channel_y,
@@ -92,15 +90,14 @@ def add(kit: Kit) -> None:
         all_timepoints: Annotated[bool, Field(description="Pool the cells of every timepoint, whatever the page has saved.")] = False,
         settings: PageSettings = {},
         cells: Cells = None,
-        dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = 80,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw how cells differ in many features at once, as All-Well's Multivariate page draws it: do the treatments separate, and which
         features drive it.
 
         "drawn" has the numbers of the picture: for a PCA each axis's share of the variance, every feature's loading, and where each
         well and group lies. Compare the wells' values: a cell is no independent sample, and this tests nothing (compare_groups does).
-        Say what "notes" and "cells" state was left out. Whatever you leave out is as the page has it saved for the dataset; "as_the_page_has_it"
-        names it. save_plot takes "figure_id". Needs an open dataset.
+        Say what "notes" and "cells" state was left out. "as_the_page_has_it" names what the page's saved settings filled in.
         """
         return await picture("draw_multivariate", features=features, groups=[g.model_dump() for g in groups], view=view,
                              timepoint_h=timepoint_h, all_timepoints=all_timepoints, settings=settings, cells=rules(cells), dpi=dpi)
@@ -115,13 +112,13 @@ def add(kit: Kit) -> None:
                                                         "unknown name is refused with the dataset's list.")] = None,
         settings: PageSettings = {},
         cells: Cells = None,
-        dpi: Annotated[int, Field(description="Resolution of the picture. 80 is enough to read it.")] = 80,
+        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = 80,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw where cells lie, as All-Well's Spatial page draws it: do they cluster, how far apart are they, what are their colonies like.
 
         A picture has a panel a well, twelve at most; "wells_not_drawn" names the others and why. "drawn" has each well's numbers and each
         group's over its wells. Compare the wells' values: a cell is no independent sample, and this tests nothing. Pass on what "notes"
-        says. Whatever you leave out is as the page opens. save_plot takes "figure_id". Needs an open dataset measured with shape features.
+        says. Needs a dataset measured with shape features.
         """
         return await picture("draw_spatial", groups=[g.model_dump() for g in groups], view=view, timepoint_h=timepoint_h, metric=metric,
                              settings=settings, cells=rules(cells), dpi=dpi)
@@ -137,28 +134,27 @@ def add(kit: Kit) -> None:
                                                         "\"Batch Export: …\" is a kind of batch_export.")],
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
-        channel: Annotated[str | None, Field(description="The channel the figure is of, since what it offers can depend "
-                                                         "on it. Leave out for the page's.")] = None,
+        channel: Annotated[str | None, Field(description="The channel of the figure; what it offers can depend on it. Left out: the page's.")] = None,
         settings: Annotated[dict[str, SettingValue], Field(
             description="Settings to put in force first, to see what they reveal, hide or limit.")] = {},
     ) -> Annotated[CallToolResult, Answer]:
         """List what can be set on a figure: the names its tool takes in settings.
 
         Ask without a group first, then for the group that holds what the person's words need. A setting with "not_now"
-        cannot be set until the reason it gives is gone, usually by giving another setting with it. Needs an open dataset.
+        cannot be set until the reason it gives is gone, usually by giving another setting with it.
         """
         return said(await ask("list_settings", kind=kind, group=group, channel=channel, settings=settings))
 
     @tool
     async def compare_groups(
-        groups: Annotated[list[Group], Field(description="The groups to compare, two or more, each with its wells.")],
-        channel: Annotated[str, Field(description="The channel, ratio or shape to compare, as open_dataset lists it.")],
+        groups: Annotated[list[Group], Field(description="The groups to compare, two or more.")],
+        channel: Annotated[str, Field(description="The channel, ratio or shape to compare.")],
         timepoint_h: Hours,
         test: Annotated[str, Field(description='The test by its name in All-Well, for example "t-test (Welch, unequal '
                                                'var)" or "Mann-Whitney U". An unknown name is refused with the list.')],
         replicate_unit: Annotated[ReplicateUnit, Field(
-            description="What counts as one sample. Use \"well\" unless the person asks otherwise: fields of one well "
-                        "are not independent, and counting them as samples makes p-values far too small.")],
+            description="Use \"well\" unless the person asks otherwise: fields of one well are not independent samples, "
+                        "and counting them makes p-values far too small.")],
         statistic: Annotated[Statistic, Field(description="How a replicate's cells become one value: their mean, their "
                                                           "median, or the fraction above the channel's cutoff. mean is of "
                                                           "the ON cells, mean_all of every counted cell. A channel or ratio with no saved cutoff "
@@ -171,8 +167,7 @@ def add(kit: Kit) -> None:
         """Test whether groups of wells differ in one channel at one timepoint.
 
         The answer gives p-values, whether they were adjusted for multiple comparisons, the effect size, and each group's
-        replicate values and n. Report n and the replicate unit beside every p-value. Too few replicates is refused, with
-        n per group. Needs an open dataset.
+        replicate values and n. Too few replicates is refused, with n per group.
         """
         return said(await ask("compare_groups", groups=[g.model_dump() for g in groups], channel=channel,
                               timepoint_h=timepoint_h, test=test, replicate_unit=replicate_unit, statistic=statistic,
@@ -180,9 +175,9 @@ def add(kit: Kit) -> None:
 
     @tool
     async def suggest_cutoff(
-        channel: Annotated[str, Field(description="The channel or ratio the cutoff is for.")],
-        positive_well: Annotated[str, Field(description="A well whose cells should be ON. The person says which.")],
-        negative_well: Annotated[str, Field(description="A well whose cells should not be ON. The person says which.")],
+        channel: Annotated[str, Field(description="The channel or ratio.")],
+        positive_well: Annotated[str, Field(description="A well whose cells should be ON.")],
+        negative_well: Annotated[str, Field(description="A well whose cells should not be ON.")],
         timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out: all of them together.")] = None,
         value_min: Annotated[float | None, Field(description="The lowest cutoff to try. Left out: the wells' lowest value.")] = None,
         value_max: Annotated[float | None, Field(description="The highest cutoff to try. Left out: the wells' highest value.")] = None,
@@ -210,8 +205,7 @@ def add(kit: Kit) -> None:
 
     @tool
     async def draw_nanowells(
-        groups: Annotated[list[Group], Field(description="The groups to draw beside each other, each with its wells, in "
-                                                         "the order they should stand in. Empty: those the page shows.")] = [],
+        groups: Annotated[list[Group], Field(description="The groups to draw beside each other, in order. Empty: those the page shows.")] = [],
         metric: Metric = None,
         channel: NanowellChannel = None,
         timepoint_h: At = None,
@@ -224,15 +218,14 @@ def add(kit: Kit) -> None:
         responding_above: Annotated[float | None, Field(
             description="Also give the fraction of nanowells above this value of the metric.")] = None,
         rules: Rules = NanowellRules(),
-        dpi: Annotated[int, Field(description="Resolution of the picture. 100 is enough to read it.")] = 100,
+        dpi: Annotated[int, Field(description="100 is enough to read the picture.")] = 100,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
-        """Draw the nanowells of each group, well by well, in one metric. What is left out is as on the page.
+        """Draw the nanowells of each group, well by well, in one metric.
 
         "drawn" gives each well's n, median, quartiles, minimum and maximum, each group's value over its wells, the rules
         that chose the nanowells, and how many each well kept and left out. Take numbers from it, not from the picture.
-        "figure_id" is what save_plot takes.
-        Needs an open dataset that was measured as a nanowell plate.
+        Only for a nanowell plate.
         """
         return await picture("draw_nanowells", groups=[g.model_dump() for g in groups], metric=metric, channel=channel,
                              timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h, axis=axis, style=style,
@@ -244,15 +237,14 @@ def add(kit: Kit) -> None:
             description='"motility": speed, straightness, displacement and paths. "divisions": cell-cycle length, the fraction that '
                         'divided, and divisions over time. "traces": a measurement of each cell over time, with group means. '
                         '"lineage": one family of cells as a tree. Left out: traces, as the page opens.')] = None,
-        groups: Annotated[list[Group], Field(description="The groups to draw, each with its wells. Empty: the groups saved with "
-                                                         "the dataset, as All-Well itself draws them.")] = [],
-        channel: Annotated[str | None, Field(description="For traces and lineage: the channel or shape feature to follow, as "
-                                                         "open_dataset lists it.")] = None,
+        groups: Annotated[list[Group], Field(description="The groups to draw. Empty: those saved with the dataset, as All-Well itself "
+                                                         "draws them.")] = [],
+        channel: Annotated[str | None, Field(description="For traces and lineage: the channel or shape feature to follow.")] = None,
         metric: Annotated[str | None, Field(description="For traces and lineage: what is measured in the channel, for example "
                                                         '"mean_intensity".')] = None,
         track: Annotated[TrackAddress | None, Field(description="One track to follow in the figure. The lineage view then draws its "
                                                                 "family.")] = None,
-        dpi: Annotated[int, Field(description="Resolution of the picture. 100 is enough to read it.")] = 100,
+        dpi: Annotated[int, Field(description="100 is enough to read the picture.")] = 100,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Any other setting of the view, by the names list_settings gives for "Tracking motility" and so on, for '
                         'example {"min_steps": 3}, the shortest track in hours.')] = {},
@@ -263,19 +255,17 @@ def add(kit: Kit) -> None:
         "drawn" gives each group's and well's values, how many tracks are behind them, and what was left out and why. The well is
         the unit: never give a number of tracks as the n of a comparison. "units" says whether speeds are in µm/h, and which
         frame interval and pixel size were used; without them they are in pixels or per frame, so do not convert them.
-        "figure_id" is what save_plot takes. Needs an open dataset whose cells were tracked ("tracks" in describe_dataset).
+        Needs tracked cells ("tracks" in describe_dataset).
         """
         return await picture("draw_tracks", view=view, groups=[g.model_dump() for g in groups], channel=channel, metric=metric,
                              track=track and track.model_dump(), dpi=dpi, settings=settings, cells=rules(cells))
 
     @tool
     async def list_tracks(
-        groups: Annotated[list[Group], Field(description="Whose tracks to list, each group with its wells. Empty: the groups saved "
-                                                         "with the dataset.")] = [],
+        groups: Annotated[list[Group], Field(description="Whose tracks to list. Empty: the groups saved with the dataset.")] = [],
         track: Annotated[TrackAddress | None, Field(description="One track, to get it timepoint by timepoint instead of the "
                                                                 "table.")] = None,
-        channel: Annotated[str | None, Field(description="With track: the channel or shape feature to give at each timepoint, as "
-                                                         "open_dataset lists it.")] = None,
+        channel: Annotated[str | None, Field(description="With track: the channel or shape feature to give at each timepoint.")] = None,
         metric: Annotated[str | None, Field(description='With track: what is measured in the channel, for example '
                                                         '"mean_intensity".')] = None,
         sort_by: Annotated[str | None, Field(description='A column of the table by its name, for example "Straightness". Left out: '
@@ -292,7 +282,7 @@ def add(kit: Kit) -> None:
 
         Use it to find a cell worth following: sort it, then give a row's Well and Track as track here, to draw_tracks or to
         track_images. The columns name their units. Compare groups with draw_tracks, whose values are per well, not with these
-        rows. Needs an open dataset whose cells were tracked.
+        rows. Needs tracked cells.
         """
         return said(await ask("list_tracks", groups=[g.model_dump() for g in groups], track=track and track.model_dump(),
                               channel=channel, metric=metric, sort_by=sort_by, descending=descending, first_row=first_row,
@@ -300,8 +290,8 @@ def add(kit: Kit) -> None:
 
     @tool
     async def test_nanowells(
-        groups: Annotated[list[Group], Field(description="The groups to test, each with its wells: for \"rare\", the control group "
-                                                         "and one or more treatments. Empty: those the page shows.")] = [],
+        groups: Annotated[list[Group], Field(description="The groups to test: for \"rare\", the control group and one or more "
+                                                         "treatments. Empty: those the page shows.")] = [],
         metric: Metric = None,
         test: Annotated[NanowellTestName | None, Field(
             description='"rare" is the exceedance test, for a response in a few nanowells. The others ask whether values differ '
@@ -327,7 +317,7 @@ def add(kit: Kit) -> None:
                         'corrected on their own. "none": every group against the one control. Left out: the page\'s, which '
                         "is none unless chosen.")] = None,
         rules: Rules = NanowellRules(),
-        dpi: Annotated[int, Field(description="Resolution of the pictures. 110 is enough to read them.")] = 110,
+        dpi: Annotated[int, Field(description="110 is enough to read the pictures.")] = 110,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """The nanowell exceedance test (Rare responders): do more of a treatment's nanowells pass the control's cutoff?
@@ -340,7 +330,7 @@ def add(kit: Kit) -> None:
         not: report it beside the verdict. The figure comes as several pictures, and save_plot
         keeps them as one figure by its "figure_id". "nanowells_past_cutoff" names each nanowell counted past the cutoff:
         look at the furthest with nanowell_image before you call them responders. All of this is of the test "rare". For the
-        others "comparisons" holds each p and what it is adjusted for. Needs an open nanowell dataset.
+        others "comparisons" holds each p and what it is adjusted for. Only for a nanowell plate.
         """
         return await picture("test_nanowells", groups=[g.model_dump() for g in groups], control=control, metric=metric, test=test, compare=compare,
                              channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
@@ -373,15 +363,14 @@ def add(kit: Kit) -> None:
         window_high: Annotated[float | None, Field(description="The value drawn white.")] = None,
         saved_window: SavedWindow = False,
         rules: Rules = NanowellRules(),
-        dpi: Annotated[int, Field(description="Resolution of the picture. 110 is enough to read it.")] = 110,
+        dpi: Annotated[int, Field(description="110 is enough to read the picture.")] = 110,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show many nanowells at once, as the Nanowells page does: a well's whole array, its extremes, or a gallery.
 
         "drawn" names the nanowells shown with their values, the rules that chose them, the brightness and the plane. The array's
         layers, the hexagon's layout, color and order, and how many rows are settings: ask list_settings. The hexagon is not a
-        real array: it puts nanowells of several wells side by side. "figure_id" is what save_plot takes. Needs an open nanowell
-        dataset.
+        real array: it puts nanowells of several wells side by side. Only for a nanowell plate.
         """
         return await picture("nanowell_view", view=view, metric=metric, well=well, groups=[g.model_dump() for g in groups],
                              channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,
@@ -392,9 +381,8 @@ def add(kit: Kit) -> None:
 
     @tool
     async def nanowell_test_design(
-        control_wells: Annotated[int, Field(description="How many control wells there are.")],
-        treatment_wells: Annotated[list[int], Field(description="How many wells each treatment group has, one number per "
-                                                                "group.")],
+        control_wells: Annotated[int, Field(description="Number of control wells.")],
+        treatment_wells: Annotated[list[int], Field(description="Wells in each treatment group, one number per group.")],
     ) -> Annotated[CallToolResult, Answer]:
         """Say whether test_nanowells could detect anything with these numbers of wells, before running it.
 

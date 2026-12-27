@@ -730,6 +730,13 @@ class ControlBand(QWidget):
         return tuple(self._slots)
 
     # ── geometry ────────────────────────────────────────────────────────────
+    def scopeItems(self) -> list[QWidget]:  # noqa: N802 - Qt naming, beside ``actions``
+        """The scope zone's widgets, in order — the row's, or the form's while the band is one."""
+        if self._form is not None:
+            return list(self._form_items[0])
+        return [self._scope.itemAt(i).widget() for i in range(self._scope.count())
+                if self._scope.itemAt(i).widget() is not None]
+
     @property
     def scope_host(self) -> QWidget:
         """The widget hosting the scope flow — for tests and for hiding the zone."""

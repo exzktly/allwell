@@ -49,7 +49,9 @@ from core import phone_layout
 from core import app_settings as _settings
 from core.safe import swallowed
 from core.weak_slot import weak_ctx_slot
+from review.core import desk_data_band
 from ui import theme
+from widgets.control_band import ControlBand
 from widgets.docked_panel import DockedPanel
 from widgets.inspector import Inspector
 
@@ -124,8 +126,11 @@ class InspectorHost(QObject):
         #: The leaf the inspector was last filled from.
         self.leaf = ""
         #: Whether the user wants the desk column open: it closes itself on a
-        #: page with nothing to show and returns on the next page that has.
-        self.wanted = False
+        #: page with nothing to show and returns on the next page that has. A
+        #: window starts with it wanted, so the column opens on the first page
+        #: that has anything for it, on its Data tab (:func:`sync`); closing it
+        #: keeps it closed until one of its tabs is opened again.
+        self.wanted = True
         self.dock = None
         #: The phone's Controls sheet, as the shell registered it.
         self.phone = None
@@ -231,6 +236,8 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
     leaf = current_leaf(ctx)
     insp = h.inspector
     if leaf != h.leaf:
+        if not _on_phone(h):
+            _return_page_actions(h)       # the last page's band, as the Data tab, goes home before the tabs are emptied
         insp.popToRoot()
         for key, _t in TABS:
             if key != "data" or not _on_phone(h):
@@ -260,10 +267,10 @@ def fill(ctx) -> None:
 def sync(ctx) -> None:
     """Follow a page change: give the last page its widgets back, and — while
     the inspector is open, or wanted at the desk — fill it from the new one."""
-    if not ctx.widgets.has(KEY):
+    if not ctx.widgets.has(KEY) and phone_layout.is_on():
         _notify(ctx)                      # no inspector yet: the page's group still learns what its page has
         return
-    h = host(ctx)
+    h = host(ctx)                         # at the desk a window's inspector starts wanted, so it is made here
     leaf = current_leaf(ctx)
     if leaf == h.leaf:
         return
@@ -276,6 +283,8 @@ def sync(ctx) -> None:
                 h.inspector.setTabWidget(key, None)
         h.leaf = ""
         return
+    # The tab the user was on, read before the last page's band (the Data tab) goes home and takes the tab with it.
+    was_on = h.inspector.currentTab() if is_open(ctx) else None
     # The last page's buttons go home first: lent, they sit in the inspector, where they read as the page on screen's
     # to every finder that asks whether a button is current — the Appearance tab filled from the last page's style.
     _return_page_actions(h)
@@ -285,14 +294,16 @@ def sync(ctx) -> None:
         return
     _fill_roots(ctx, h)
     _sync_page_actions(h)
-    if _first_usable(h.inspector) is None:
+    if _first_usable(h.inspector) is None and not _has_data_band(h):
         _close_desk(h)                    # nothing to show here; ``wanted`` holds
         # Not yet, perhaps: a section built on its first visit has no band when this runs, so the page is not marked
         # as served, and its band asks again once it is on screen (``retry``).
         h.leaf = ""
     elif h.wanted and not is_open(ctx):
-        _open_desk(h)
+        _open_desk(h)                     # which lends the page's band as the Data tab, the first tab
         h.inspector.showTab(_first_usable(h.inspector))
+    elif was_on and h.inspector.isTabEnabled(was_on):
+        h.inspector.showTab(was_on)
     elif not h.inspector.isTabEnabled(h.inspector.currentTab() or ""):
         h.inspector.showTab(_first_usable(h.inspector))
     _notify(ctx)
@@ -304,7 +315,7 @@ def retry(ctx) -> None:
     ``sync`` runs as the page changes, which on a section's first visit is before the section is built: it finds no
     tab, closes the inspector and leaves ``wanted`` set. The band's tab group calls this when it is shown, so the
     inspector the user left open opens on this page too, as it does on a page already built."""
-    if ctx is None or not ctx.widgets.has(KEY):
+    if ctx is None or (not ctx.widgets.has(KEY) and phone_layout.is_on()):
         return
     h = host(ctx)
     if _on_phone(h) or not h.wanted or is_open(ctx):
@@ -350,7 +361,7 @@ def page_mode_changed(ctx) -> None:
     if not _on_phone(h):
         _sync_page_actions(h)
         if is_open(ctx) and insp.depth() == 0 and not insp.isTabEnabled(insp.currentTab() or ""):
-            first = _first_usable(insp)
+            first = "data" if insp.isTabEnabled("data") else _first_usable(insp)
             if first is None:
                 _close_desk(h)
             else:
@@ -360,6 +371,23 @@ def page_mode_changed(ctx) -> None:
 
 def _first_usable(insp: Inspector) -> str | None:
     return next((k for k, _t in insp.tabs() if insp.isTabEnabled(k)), None)
+
+
+def _data_band(h: InspectorHost):
+    """The page on screen's band, when it can be the Data tab at the desk (``desk_data_band``); else ``None``."""
+    if _page_actions is None or _on_phone(h):
+        return None
+    band = h.lent_band if desk_data_band.is_held(h.lent_band) else _page_actions[0](h._ctx)
+    return band if desk_data_band.is_held(band) or desk_data_band.can_hold(band) else None
+
+
+def _has_data_band(h: InspectorHost) -> bool:
+    return _data_band(h) is not None
+
+
+def has_data_band(ctx) -> bool:
+    """Whether the page on screen's controls band is, or opening the inspector at the desk makes it, the Data tab."""
+    return ctx is not None and ctx.widgets.has(KEY) and _has_data_band(host(ctx))
 
 
 # ── opening and closing ──────────────────────────────────────────────────────
@@ -395,6 +423,8 @@ def _return_page_actions(h: InspectorHost) -> None:
             band.resized.disconnect(relevel)
         except (RuntimeError, TypeError):
             pass  # the band never said it was resized: nothing to undo
+    if band is not None and shiboken6.isValid(band):
+        desk_data_band.release(h.inspector, band)    # its controls back in the row, before its buttons
     held = h.inspector.takeHeaderActions()
     if band is not None and shiboken6.isValid(band):
         band.reclaimActions()
@@ -421,6 +451,8 @@ def _sync_page_actions(h: InspectorHost) -> None:
         anchor = next((w for w in band.actions() if lend(w) and not w.isHidden()), None)
         band.lendActions(lend, h.inspector.setHeaderActions)
         h.lent_band = band
+        # And the rest of the band is the Data tab: its controls read down as a form, the row hidden meanwhile.
+        desk_data_band.hold(h.inspector, band)
         if anchor is not None:
             _level_page_actions(h, anchor)
             QTimer.singleShot(0, lambda: _level_page_actions(h, anchor))   # once the column has its geometry
@@ -440,8 +472,15 @@ def _level_page_actions(h: InspectorHost, anchor: QWidget) -> None:
         return
     win = h.inspector.window()
     band_top = band.mapTo(win, QPoint(0, 0)).y()
-    h.inspector.setCapGeometry(band_top - h.inspector.mapTo(win, QPoint(0, 0)).y(), band.height(),
-                               band.actionsTop())
+    header = band_top - h.inspector.mapTo(win, QPoint(0, 0)).y()
+    if desk_data_band.is_held(band):
+        # The band is the Data tab and hidden on its page, so there is no row to stand level with: the cap holds the
+        # group alone, as tall as one row of the band without its caption line. The band's height would be the
+        # height it had wrapped to before it left — two or three rows of empty cap above the Data tab.
+        pad = theme.Spacing.sm
+        h.inspector.setCapGeometry(header, ControlBand.ROW_H + 2 * pad, pad)
+        return
+    h.inspector.setCapGeometry(header, band.height(), band.actionsTop())
 
 
 def _open_host(ctx, h: InspectorHost) -> bool:
@@ -457,9 +496,10 @@ def open_tab(ctx, tab: str | None = None, *, anchor: QWidget | None = None) -> b
     h = host(ctx)
     _fill_roots(ctx, h)
     insp = h.inspector
+    band_is_data = _has_data_band(h)      # opening at the desk lends it as the Data tab
     tab = tab or (insp.currentTab() if insp.isTabEnabled(insp.currentTab() or "") else None) \
-        or _first_usable(insp)
-    if tab is None or not insp.isTabEnabled(tab):
+        or ("data" if band_is_data else _first_usable(insp))
+    if tab is None or not (insp.isTabEnabled(tab) or (tab == "data" and band_is_data)):
         return False
     if not _open_host(ctx, h):
         return False
@@ -550,6 +590,7 @@ def close(ctx) -> None:
     if _on_phone(h):
         h.phone.close_inspector()
         return
+    _return_page_actions(h)               # the band, as the Data tab, before the page it is laid out in is deleted
     h.inspector.giveBackAll()
     h.leaf = ""
     _close_desk(h)

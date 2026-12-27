@@ -41,7 +41,7 @@ from agent.mcp_server.schemas import (  # noqa: E402
 from agent.mcp_server.questions import change_question  # noqa: E402
 from agent.mcp_server.server import INSTRUCTIONS, build_server, build_tools  # noqa: E402
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
-from agent.mcp_server.tools import images, kit  # noqa: E402
+from agent.mcp_server.tools import images, kit, recipes  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import CellAddress as ProtocolCellAddress  # noqa: E402
 from agent.protocol import CellChannel as ProtocolCellChannel  # noqa: E402
@@ -143,6 +143,21 @@ def talk(tmp_path, scenario, hello: str = "all", client_options: dict | None = N
 
 
 # ── the tools ───────────────────────────────────────────────────────────────
+
+def test_the_queue_tools_read_the_job_reader_when_they_are_called():
+    """``kit.job`` is set by the module that registers ``job_status``, which may be added after ``recipes``: a copy taken
+    when ``recipes`` is added would be ``None``."""
+    the_kit, asked = kit.Kit(None, None), []
+    recipes.add(the_kit)
+
+    async def job(job_id):
+        asked.append(job_id)
+        raise LookupError("stop here, before the worker is asked")
+
+    the_kit.job = job
+    with pytest.raises(LookupError):
+        asyncio.run(the_kit.tools["save_recipe"].fn(name="a", job_id="j1"))
+    assert asked == ["j1"]
 
 def test_one_tool_per_method_with_the_protocols_own_params():
     """The arguments are written out in ``server.py`` for their descriptions, so this holds them to the dataclasses."""
@@ -1646,7 +1661,7 @@ def test_a_later_session_finds_its_jobs_and_only_those_it_may_see(tmp_path):
 def test_the_instructions_are_whole_in_a_client_that_cuts_them_and_say_how_to_wait():
     said = " ".join(INSTRUCTIONS.split())
     assert len(INSTRUCTIONS) < 4096, "Claude Code cuts them there"
-    assert f"call job_status with its job_id and wait_s {server.LONGEST_WAIT_S}:" in said
+    assert f"call job_status with its job_id and wait_s {kit.LONGEST_WAIT_S}:" in said
     assert "A job goes on when this session ends." in said and "list_jobs has every job, also of earlier sessions" in said
 
 
@@ -2108,7 +2123,7 @@ def test_a_picture_the_client_kept_back_is_read_by_the_page_from_the_server(tmp_
 
 def test_no_wait_is_as_long_as_the_shortest_limit_of_a_client():
     """Cut off at 60 s, a model takes the server for hung and gives up (seen with a real one)."""
-    assert max(server.LONGEST_WAIT_S, images.TRY_WAIT_S, kit.OPEN_WAIT_S) <= 50
+    assert max(kit.LONGEST_WAIT_S, images.TRY_WAIT_S, kit.OPEN_WAIT_S) <= 50
 
 
 def test_what_is_not_about_the_dataset_says_that_one_is_loading_and_leaves_its_answer(tmp_path, looks_often, monkeypatch):

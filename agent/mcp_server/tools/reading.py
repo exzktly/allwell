@@ -32,9 +32,10 @@ def add(kit: Kit) -> None:
         The answer lists its wells, channels, metrics, timepoints in hours, saved groups and sample variables, the gates and
         cutoffs in force, and under size_classes the kinds of cell the person named by size on Cell Gating. A population they
         speak of ("T cells") is most often one of those: look there first. It also says which replicate unit the dataset uses
-        and whether the plate was recorded as completely measured. Once it is loaded, tell the person what "tell_the_person"
-        says. None of the dataset's files is changed; All-Well may add a cache folder of its own, .aw_parquet, so that the next
-        load is quicker.
+        and whether the plate was recorded as completely measured. A full plate can take minutes to load: while the answer
+        has "loading", call open_dataset again at once with the same path until the wells are listed. Once it is loaded,
+        tell the person what "tell_the_person" says. None of the dataset's files is changed; All-Well may add a cache folder
+        of its own, .aw_parquet, so that the next load is quicker.
         """
         try:
             path = allowed.check(path)

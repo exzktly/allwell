@@ -148,6 +148,7 @@ def test_the_help_button_still_opens_the_drawer(window):
 
 def test_the_mcp_button_opens_one_window_and_brings_it_back(window):
     assert window._mcp is None
+    assert window._mcp_btn.text() == "" and window._mcp_btn.accessibleName().startswith("MCP: ")
     QTest.mouseClick(window._mcp_btn, Qt.LeftButton)
     _settle()
     first = window._mcp

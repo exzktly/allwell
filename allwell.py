@@ -456,8 +456,8 @@ class AllWellApp(QMainWindow):
         from ui.remote_node_button import RemoteNodeButton
         self._remote_node_btn = RemoteNodeButton()
         # What an AI agent may use and do, and what it is doing: it is about the whole app, so it is here in every mode too.
-        self._mcp_btn = IconButton("terminal-square", text="MCP",
-                                   tooltip="Connect Claude to All-Well, and decide what it may use and do")
+        self._mcp_btn = IconButton("terminal-square",
+                                   tooltip="MCP: connect Claude to All-Well, and decide what it may use and do")
         self._mcp = None  # its window's controller, built on first open
         self._help_drawer = None  # built lazily on first open
         self._help_content = None

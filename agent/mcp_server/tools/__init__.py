@@ -6,6 +6,9 @@ and hands it to each module here.
 | ``kit``     | no tool: what tools are built with (the annotations, ``said``, ``with_its_pictures``, asking the worker) |
 | ``reading`` | ``open_dataset``, ``describe_dataset``, ``plate_briefing``, ``explain_value``, ``show_pictures``, ``lab_notes``, |
 |             | ``save_lab_note``, ``validate_dataset``, ``run_errors``, ``inspect_input``                                |
+| ``plots``   | ``draw_plot``, ``draw_multivariate``, ``draw_spatial``, ``list_settings``, ``compare_groups``,          |
+|             | ``suggest_cutoff``, ``draw_nanowells``, ``draw_tracks``, ``list_tracks``, ``test_nanowells``,            |
+|             | ``nanowell_view``, ``nanowell_test_design``                                                             |
 
 The tools not named here are still in ``server.py``.
 

@@ -354,7 +354,7 @@ def _line_count(rel: str) -> int:
 # The MCP server's one module of tools: every tool an agent sees, the argument models, the question texts and the two
 # servers (the full one and the install one). The MS2 to MS4 rows of the structure tracker move the models, the question
 # texts and the tools into modules of their own and are expected to lower this budget; MS5 lowers it to what is left.
-MCP_SERVER_BUDGET = 2723
+MCP_SERVER_BUDGET = 2351
 # The agent protocol: the request dataclasses and vocabulary the worker and the MCP server agree on.
 AGENT_PROTOCOL_BUDGET = 1967
 

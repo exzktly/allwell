@@ -18,8 +18,8 @@ class Group(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
-    wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
+    name: str = Field(description="Shown on the figure and in the answer. Must be unique.")
+    wells: list[str] = Field(description='Well ids as open_dataset lists them, such as "A01".')
 
 
 class FigureGroups(BaseModel):
@@ -27,8 +27,8 @@ class FigureGroups(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(description="The figure's title, and part of its file name. Each needs its own.")
-    groups: list[str] = Field(description="Names of groups, in the order to draw them.")
+    name: str = Field(description="The figure's title, and part of its file name. Must be unique.")
+    groups: list[str] = Field(description="Names of groups, in drawing order.")
 
 
 #: A setting's value; a mapping gives one for each panel of the figure, by its number.
@@ -41,13 +41,13 @@ class Gate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    x: str = Field(description="The channel on the x axis.")
-    y: str = Field(description="The channel on the y axis.")
+    x: str = Field(description="Channel on the x axis.")
+    y: str = Field(description="Channel on the y axis.")
     x_min: float
     x_max: float
     y_min: float
     y_max: float
-    x_property: str = Field("Mean Intensity", description="Which measure of the channel, as All-Well names it.")
+    x_property: str = Field("Mean Intensity", description="Measure of the channel, as All-Well names it.")
     y_property: str = "Mean Intensity"
 
 
@@ -56,8 +56,8 @@ class CellRules(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    on_cutoffs: dict[str, float | None] = Field({}, description='{channel or ratio: number}: a cell is ON above it, for '
-                                                                'example {"gfp": 40}. null: All-Well\'s starting one.')
+    on_cutoffs: dict[str, float | None] = Field({}, description="{channel or ratio: number}: a cell is ON above it. null: "
+                                                                "All-Well's starting one.")
     spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
     spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
     inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
@@ -118,8 +118,8 @@ class Ratio(BaseModel):
     denominator: str = Field(description="A channel.")
     numerator_metric: str = Field("mean_intensity", description="mean_intensity, total_intensity, max_intensity or smfish_count.")
     denominator_metric: str = "mean_intensity"
-    epsilon: float = Field(0.0, description="The least the denominator is taken to be. At 0 a cell whose denominator is 0 has no "
-                                            "value.")
+    epsilon: float = Field(0.0, description="The least the denominator is taken to be. At 0, a cell with denominator 0 "
+                                            "has no value.")
 
 
 class RatioChange(BaseModel):
@@ -172,7 +172,7 @@ class PlateMapVariable(BaseModel):
 class ValueOfWells(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    label: str | None = Field(description="The value, such as \"10\" or \"DMSO\". Null: these wells get no value.")
+    label: str | None = Field(description='The value, such as "10" or "DMSO". Null: these wells get no value.')
     wells: list[str] = []
 
 
@@ -182,7 +182,7 @@ class SetVariable(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    values: list[ValueOfWells] = Field(default=[], description="In the order they are to be listed and drawn.")
+    values: list[ValueOfWells] = Field(default=[], description="In listing and drawing order.")
     kind: Literal["number", "text"] | None = Field(default=None, description="Needed for a new variable. A number can be a plot's axis.")
     unit: str | None = Field(default=None, description="Of a number: \"uM\".")
 
@@ -244,15 +244,15 @@ class NanowellCondition(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    field: str = Field(description='What is tested, for example "ring", "n0" (starting cells), "n" (cell count) or "gate". '
-                                   "An unknown field is refused with the list.")
+    field: str = Field(description='What is tested, such as "ring", "n0" (starting cells), "n" (cell count) or "gate"; '
+                                   "an unknown one is refused with the list.")
     op: str = Field(description='"ge", "le", "eq", "between" or "outside" for a number, "yes" or "no" for a yes/no field, '
                                 '"in" or "not_in" for a list such as gates.')
     a: float | None = Field(default=None, description="The number, or the lower of two.")
     b: float | None = Field(default=None, description='The upper number, for "between" and "outside".')
     values: list[str] = Field(default=[], description='The names, for "in" and "not_in".')
-    at: NanowellAt | None = Field(default=None, description="For a field measured at every timepoint, which one is read. "
-                                                            "Left out: the first timepoint.")
+    at: NanowellAt | None = Field(default=None, description="For a field measured over time, the timepoint read. Left "
+                                                            "out: the first.")
     at_timepoint_h: float | None = Field(default=None, description='A timepoint in hours, instead of "at".')
 
 
@@ -271,25 +271,29 @@ class Mark(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["circle", "box", "cross", "arrow", "line", "text"] = Field("circle", description="A cross is an x. An arrow points at x2, y2.")
-    x: float | None = Field(None, description="Where, from the image's left, in the panel's unit. The middle of a circle, cross or box; "
-                                              "the start of a line, an arrow, or a box given with x2 and y2.")
+    x: float | None = Field(None, description="Where, from the image's left, in the panel's unit: the middle of a "
+                                              "circle, cross or box, or the start of a line, arrow, or box given with "
+                                              "x2 and y2.")
     y: float | None = Field(None, description="The same, from the top.")
     x2: float | None = Field(None, description="The other end or corner.")
     y2: float | None = Field(None, description="The same, from the top.")
     radius: float | None = Field(None, description="Half the size of a circle, cross or box, in the panel's unit.")
-    at: str | None = Field(None, description='In a montage, instead of x and y: a nanowell\'s name from nanowell_anchor_view\'s picture, such '
-                                             'as "n41"; "the_runs_square", what the run took for the central square; or "anchor", the '
-                                             'one that is set. Ask for the_runs_square only after you have chosen a square yourself.')
+    at: str | None = Field(None, description="In a montage, instead of x and y: a nanowell's name in "
+                                             'nanowell_anchor_view\'s picture, such as "n41"; "the_runs_square", the '
+                                             'run\'s central square; or "anchor", the one set. Ask for the_runs_square '
+                                             "only after you have chosen a square yourself.")
     label: str | None = Field(None, description="Words beside it, or the text itself.")
     color: str = Field("yellow", description="A color name or #RRGGBB.")
 
 
 class Panel(BaseModel):
-    """One image: a file; or, of the open dataset, a field (well, timepoint_h, fov, channel) or a montage (well, timepoint_h)."""
+    """One image: a file, or, of the open dataset, a field (well, timepoint_h, fov, channel) or a montage (well,
+    timepoint_h)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    file: str | None = Field(None, description="An image file's absolute path: TIFF, PNG or JPEG. Or a .zip that holds one, with member.")
+    file: str | None = Field(None, description="Absolute path of a TIFF, PNG or JPEG image, or of a .zip holding one, "
+                                               "with member.")
     member: str | None = Field(None, description="The image's name inside the .zip, as list_files gives it.")
     page: int = Field(1, description="Of a file with several pages, which, from 1.")
     well: str | None = Field(None, description="A well of the open dataset.")
@@ -299,8 +303,9 @@ class Panel(BaseModel):
     stage: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image. "corrected": the run\'s.')
     plane: int | None = Field(None, description="Of a Z stack, which plane, from 1.")
     montage: bool = Field(False, description="The well's stitched image, in place of fov and channel. Nanowell datasets only.")
-    unit: Literal["px", "um"] = Field("px", description='What region and marks are in. "px": pixels of the image itself, not of a picture '
-                                                        'made of it. "um": micrometers; in a montage those nanowell_anchor_view gives.')
+    unit: Literal["px", "um"] = Field("px", description='The unit of region and marks. "px": pixels of the image '
+                                                        'itself, not of a picture made of it. "um": micrometers; in a '
+                                                        "montage, those nanowell_anchor_view gives.")
     region: list[float] | None = Field(None, description="Show only [left, top, right, bottom]. Left out: all of it.")
     window_low: float | None = Field(None, description="The value drawn black.")
     window_high: float | None = Field(None, description="The value drawn white.")
@@ -329,25 +334,28 @@ class NanowellRules(BaseModel):
 
     conditions: list[NanowellCondition] = Field(default=[], description="Extra conditions. Empty adds none.")
     match: Literal["all", "any"] = Field(default="all", description="Whether a nanowell must meet all of them, or any.")
-    lift_base_rules: bool = Field(default=False, description="Where the dataset has no Subset of its own, also use nanowells "
-                                                             "beyond ring 21 or with 5 or fewer starting cells. Only when the "
-                                                             "person asked for exactly that.")
+    lift_base_rules: bool = Field(default=False, description="Where the dataset has no Subset of its own, also use "
+                                                             "nanowells beyond ring 21 or with 5 or fewer starting cells. "
+                                                             "Only when the person asked for exactly that.")
     saved: list[str] = Field(default=[], description="Names of subsets saved on the Nanowells page, each added as a rule.")
 
 
 class GridChannel(BaseModel):
-    """One channel of a grid of images. What is left out is as the saved Image Table has it, or as the page starts one."""
+    """One channel of a grid of images. What is left out is as saved in the Image Table, or as a new page has it."""
 
     model_config = ConfigDict(extra="forbid")
     channel: str = Field(description="A channel, calculated channel or nanowell map, as open_dataset lists it.")
     show: Literal["corrected", "raw", "mask", "threshold"] | None = Field(
         None, description='"corrected": the image the run measured, which a new page starts with. "raw": the camera\'s own. '
                           '"mask": every cell as a white shape. "threshold": only the cells above the ON cutoff, which the answer gives.')
-    window_low: float | None = Field(None, description="The value drawn black. With only one end given, each image has its own other end.")
-    window_high: float | None = Field(None, description="The value drawn brightest. A page without a window uses the highest of all the "
-                                                        "images, which a few bright pixels can set far too high for the rest to show.")
-    window_per_cell: bool | None = Field(None, description="true: stretch each image on its own, so brightness says nothing between them. "
-                                                           "false: take a saved window off, for one over all the images.")
+    window_low: float | None = Field(None, description="The value drawn black. With one end given, each image keeps its"
+                                                       " own other end.")
+    window_high: float | None = Field(None, description="The value drawn brightest. Without a window a page uses the "
+                                                        "highest of all images, which a few bright pixels can set far "
+                                                        "too high for the rest to show.")
+    window_per_cell: bool | None = Field(None, description="true: stretch each image on its own, so brightness cannot be"
+                                                           " compared. false: remove a saved window, so all images share"
+                                                           " one.")
     colors: str | None = Field(None, description='A color map: "Greys", "Greens", "Magenta" and others.')
     log: bool | None = Field(None, description="A logarithmic brightness scale, to show dim beside bright.")
     outlines: bool | None = Field(None, description="Draw the outline of each measured cell.")
@@ -362,10 +370,11 @@ class CellChannel(BaseModel):
     channel: str = Field(description="A channel, as open_dataset lists it.")
     show: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image, as the page starts. "corrected": the '
                                                                  'image the run measured.')
-    window_low: float | None = Field(None, description="The value drawn black in every cell. Give both ends or neither: without them each "
-                                                       "cell is stretched on its own.")
+    window_low: float | None = Field(None, description="The value drawn black in every cell. Give both ends or neither;"
+                                                       " without them each cell is stretched on its own.")
     window_high: float | None = Field(None, description="The value drawn brightest in every cell.")
-    colors: str | None = Field(None, description='A color: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
+    colors: str | None = Field(None, description='A color: "Greys", "Greens", "Magenta" and others. Left out: the '
+                                                 "page's for the channel.")
 
 
 class CellAddress(BaseModel):
@@ -406,8 +415,8 @@ class ConversionSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     well_source: Literal["file", "grid"] = Field(
-        default="file", description='Where each image\'s well comes from: "file", the names in the files, or "grid", the '
-                                    "order the images were taken in, laid over a grid of wells.")
+        default="file", description='Where wells come from: "file", the names in the files, or "grid", the order the '
+                                    "images were taken in, laid over a grid of wells.")
     grid_rows: int | None = Field(default=None, description="Grid only: rows of wells that were imaged.")
     grid_cols: int | None = Field(default=None, description="Grid only: columns of wells that were imaged.")
     origin: str | None = Field(default=None, description='Grid only: the well imaged first, for example "A01".')
@@ -432,16 +441,15 @@ class ConversionSettings(BaseModel):
         default=None, description='What the source is. Leave out unless plan_conversion asks. "ome_tiff" is one TIFF file that '
                                   'holds a whole scan, "loose_images" a folder of TIFF files that are one image each.')
     frame_order: Literal["single", "pos_in_time", "time_in_pos"] | None = Field(
-        default=None, description='OME-TIFF only, when the file is one long sequence of frames: "single", every frame is '
-                                  'another place; "pos_in_time", all places at one timepoint, then at the next; '
-                                  '"time_in_pos", all timepoints of one place, then the next place.')
+        default=None, description='OME-TIFF only, when the file is one long sequence of frames: "single", each frame '
+                                  'another place; "pos_in_time", all places at one timepoint, then the next; '
+                                  '"time_in_pos", all timepoints of one place, then the next.')
     well_order: list[str] = Field(
         default=[], description="OME-TIFF only: every well in the order it was imaged, in place of the grid settings, for a "
                                 "scan that is no full rectangle.")
     flip_x: bool = Field(default=False, description="OME-TIFF only: suggest the layout with left and right exchanged. "
                                                     "Changes the suggestion alone.")
-    flip_y: bool = Field(default=False, description="OME-TIFF only: suggest the layout with top and bottom exchanged. "
-                                                    "Changes the suggestion alone.")
+    flip_y: bool = Field(default=False, description="Like flip_x, with top and bottom exchanged.")
     filename_schema: str | None = Field(
         default=None, description="Loose images only: what each part of a file's name is, with colons between, for example "
                                   '"experiment:channel:well:fov:timepoint". Other parts are "z" and "ignore".')
@@ -453,22 +461,22 @@ class ConversionSettings(BaseModel):
 
 
 class RunSettings(BaseModel):
-    """What the person said about how to analyse the plate. Leave out the rest: it is read from the dataset, asked, or
-    All-Well's default, and the plan says which."""
+    """What the person said about the analysis. What is left out is read from the dataset, asked, or All-Well's default;
+    the plan says which."""
 
     model_config = ConfigDict(extra="forbid")
 
     sample_settings: bool = Field(
-        default=False, description="Only for a dataset start_sample made or list_samples names: use the settings All-Well suggests "
-                                   "for that sample. They are complete, so give nothing else but wells with it.")
+        default=False, description="Only for a dataset start_sample made or list_samples names: use All-Well's "
+                                   "suggested settings for it, which are complete, so give nothing else but wells.")
 
     plate: Literal["ordinary", "nanowell"] | None = Field(
         default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
     nanowell_format: Literal["100um", "50um", "custom"] | None = Field(
-        default=None, description="Nanowell plates only: the size of the nanowells. custom needs "
-                                  "analyze_nanowell_diameter_um and analyze_nanowell_pitch_um in other.")
+        default=None, description="Nanowell plates only: the nanowell size. custom needs analyze_nanowell_diameter_um "
+                                  "and analyze_nanowell_pitch_um in other.")
     segmentation_channel: str | None = Field(
-        default=None, description="The channel in which cells are found: usually a nuclear stain, or the phase image for a "
+        default=None, description="The channel cells are found in: usually a nuclear stain, or the phase image on a "
                                   "nanowell plate.")
     channels: list[str] | None = Field(
         default=None, description="The channels to measure. Left out: every channel but the segmentation channel.")
@@ -487,8 +495,9 @@ class RunSettings(BaseModel):
         default=None, description="Nanowell plates only: the cell diameter in micrometres.")
     wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
     blank_wells: list[str] | None = Field(
-        default=None, description="Wells the person confirmed have no cells and were imaged like the rest. A nanowell run takes one, to "
-                                  "read confluence against; an ordinary run subtracts their background. Empty list: there are none.")
+        default=None, description="Wells the person confirmed have no cells and were imaged like the rest. A nanowell "
+                                  "run takes one, to read confluence against; an ordinary run subtracts their "
+                                  "background. []: there are none.")
     z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = Field(
         default=None, description="Z stacks only: measure the brightest value, the mean, the sharpest plane, one plane "
                                   "(analyze_z_plane in other), or the whole volume.")
@@ -506,8 +515,7 @@ class RunSettings(BaseModel):
                                   "experiment:channel:well:fov:timepoint.")
     filename_separator: str | None = Field(default=None, description="With filename_schema: what stands between the parts.")
     other: dict[str, SettingValue] = Field(
-        default={}, description="Every other setting of the Analyze form, as {name: value}, by the names list_run_settings "
-                                "gives.")
+        default={}, description="Other Analyze-form settings, as {name: value}, named as list_run_settings gives them.")
 
 
 # The box is not required, as Claude's documentation asks: a client may leave an unticked one out. Left out is no.
@@ -585,16 +593,17 @@ Folder = Annotated[str, Field(description="The absolute path of the folder.")]
 Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
 Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
 
-Metric = Annotated[str | None, Field(description='What is measured in each nanowell, left out the page\'s: "n" (cell count), "count_fc" (fold change of the '
-                                          'cell count from the first timepoint), "growth_rate", "brightness" (needs '
-                                          "channel) and others: open_dataset lists all under nanowells, metrics. A population the "
-                                          'person names, such as T cells, is one of size_classes there, and its metrics carry its name: '
-                                          '"T cells count fold change". The name or the label is taken.')]
+Metric = Annotated[str | None, Field(description='What is measured in each nanowell, left out the page\'s: "n" (cell '
+                                                 'count), "count_fc" (fold change of cell count from the first '
+                                                 'timepoint), "growth_rate", "brightness" (needs channel) and others; '
+                                                 "open_dataset lists all under nanowells, metrics. A population the "
+                                                 "person names, such as T cells, is one of size_classes there; its "
+                                                 'metrics carry its name ("T cells count fold change"). The name or '
+                                                 "label is taken.")]
 NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
-At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Left out: the page's, which is "
-                                               "the last, or the first for the view array.")]
-PageGroups = Annotated[list[Group], Field(description="Wells to take together, each group under one name. Leave empty to use the "
-                                                       "dataset's own.")]
+At = Annotated[float | None, Field(description="Timepoint in hours, as open_dataset lists it. Left out: the page's, "
+                                               "which is the last, or the first for the view array.")]
+PageGroups = Annotated[list[Group], Field(description="Groups of wells. Empty: the dataset's own.")]
 PageSettings = Annotated[dict[str, SettingValue], Field(
     description="Any other setting of the page, by the names list_settings gives. They apply to this figure alone.")]
 MULTIVARIATE_VIEWS = ("What to draw; left out, the page's own view. Dimension reduction: each cell on two axes (method: dimred_method). Correlation: which "
@@ -603,14 +612,13 @@ MULTIVARIATE_VIEWS = ("What to draw; left out, the page's own view. Dimension re
 SPATIAL_VIEWS = ("What to draw; left out, the page's own view. Of cells: Cell map, Nearest neighbour (the distance to the nearest other cell), Ripley (clustered or spread out, "
                  "by distance). Of colonies: Colony map, Colony size, Colony distribution (metric by colony). Within colonies: Intra-colony "
                  "map, Radial profile and Boundary vs interior (metric from the middle to the edge). Summary: one number a well over time.")
-Cells = Annotated[CellRules | None, Field(description="Which cells count and are ON, for this request alone. Leave out for the "
-                                                      "dataset's own gates and cutoffs.")]
-First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
-                                                  "fold change is from. Left out: the page's Baseline, which is "
-                                                  "each well's earliest unless another was saved.")]
+Cells = Annotated[CellRules | None, Field(description="For this request alone. Left out: the dataset's own gates and cutoffs.")]
+First = Annotated[float | None, Field(description="Hours: where starting cells are counted and fold change is from. "
+                                                  "Left out: the page's Baseline (each well's earliest unless another "
+                                                  "was saved).")]
 Rules = Annotated[NanowellRules, Field(description="Conditions beyond the dataset's Subset, and whether to lift the base rules.")]
 NanowellSettings = Annotated[dict[str, SettingValue], Field(
-    description='Any other setting of the page, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
+    description='Other page settings, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
 Plane = Annotated[int | None, Field(description="One plane of a Z stack, from 1. Left out: what the run measured.")]
 Projection = Annotated[Literal["max", "mean"] | None, Field(description="A projection of a Z stack's planes, instead of one plane.")]
 GridWells = Annotated[list[str], Field(description="The wells to show, as open_dataset lists them. They stand in plate order. Left out: as saved.")]
@@ -635,10 +643,10 @@ Source = Annotated[str, Field(description=(
     "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
 Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
                                                "cannot be a folder that holds the source files.")]
-Settings = Annotated[ConversionSettings, Field(description="How to convert. Leave out what the person has not said.")]
-Analyse = Annotated[RunSettings, Field(description="What the person said about the analysis. Leave out the rest.")]
+Settings = Annotated[ConversionSettings, Field(description="The conversion settings.")]
+Analyse = Annotated[RunSettings, Field(description="The analysis settings.")]
 DatasetFolder = Annotated[str | None, Field(
-    description="The absolute path of the dataset folder: the one that holds the folder in. Leave out with after_job.")]
+    description="Absolute path of the dataset folder, which holds the folder in. Leave out with after_job.")]
 AfterJob = Annotated[str | None, Field(
     description="In place of path: the job_id of the job that is making the dataset. The run waits for it and starts only if it "
                 "ends whole.")]
@@ -646,15 +654,16 @@ AfterJobs = Annotated[list[str], Field(description=(
     "The job_id of each job that is still making one of the datasets named here. The work waits for them and starts only if "
     "they end whole."))]
 RunOn = Annotated[str | None, Field(
-    description='Where to run: "this computer", or a name list_run_targets gives. Left out: where the person\'s MCP window says, '
-                "else the first saved connection, or this computer when none is saved. Leave it out unless the person says where.")]
+    description='"this computer" or a name list_run_targets gives. Left out: where the person\'s MCP window says, else '
+                "the first saved connection, else this computer. Leave out unless the person says where.")]
 SavedConnection = Annotated[str, Field(description="A slurm connection's name, as list_run_targets gives it.")]
 Replace = Annotated[bool, Field(
     description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
                 "asked for that.")]
 KeepNode = Annotated[bool | None, Field(
-    description="On a Slurm connection: ask for a node first and keep it when the run ends or fails, so that the next run need not "
-                "queue. Left out: as the connection is set, which is yes until the person turns it off. False only when the person wants none kept.")]
+    description="Slurm only: ask for a node first and keep it after the run ends or fails, so the next run need not "
+                "queue. Left out: the connection's setting, yes until the person turns it off. False only when the "
+                "person wants none kept.")]
 ForAnchors = Annotated[bool, Field(
     description="Run again, with the last run's own settings, exactly the wells whose nanowell anchors were set, moved or cleared "
                 "since, as Re-run anchored wells on the Nanowells page does. Their results are replaced.")]

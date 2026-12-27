@@ -8600,6 +8600,52 @@ def test_the_one_copy_of_an_archive_guard_fires_on_each_way_of_writing_one_again
     assert guard.copies([clean], ARCHIVES) == []
 
 
+# ── agent/ imports a pane only where declared ──────────────────────────────
+
+def _agent_imports(tmp_path, monkeypatch, body, roster):
+    _write(tmp_path, "agent/synthetic.py", body)
+    return _run_rooted_scan(monkeypatch, "tests.test_architecture_contracts",
+                            "test_agent_imports_a_pane_only_where_declared", tmp_path, {"AGENT_PANE_IMPORTS": roster})
+
+
+@pytest.mark.parametrize("line", ["from review.something import thing", "import review.something",
+                                  "from review import something", "import PySide6.QtCore"])
+def test_agent_pane_guard_catches_an_undeclared_import_inside_a_function(tmp_path, monkeypatch, line):
+    exc = _agent_imports(tmp_path, monkeypatch, f"def go():\n    {line}\n", {})
+    module = line.split()[1]
+    assert exc is not None and f"agent/synthetic.py:2 imports {module}, which is not in" in str(exc), str(exc)
+
+
+def test_agent_pane_guard_clears_a_clean_module_and_a_declared_import(tmp_path, monkeypatch):
+    clean = "def go():\n    from agent.protocol import Refused\n    from util.aw_safe import swallow\n"
+    assert _agent_imports(tmp_path, monkeypatch, clean, {}) is None
+    declared = {("agent/synthetic.py", "review.something"): "why"}
+    assert _agent_imports(tmp_path, monkeypatch, "def go():\n    import review.something\n", declared) is None
+
+
+def test_agent_pane_guard_does_not_let_a_listed_package_bring_in_its_submodules(tmp_path, monkeypatch):
+    _write(tmp_path, "ui/controls/__init__.py", "")
+    _write(tmp_path, "ui/controls/spec.py", "")
+    _write(tmp_path, "ui/controls/build.py", "")
+    listed = {("agent/synthetic.py", "ui.controls"): "why", ("agent/synthetic.py", "ui.controls.spec"): "why"}
+    body = "from ui.controls import spec, ControlSpec\nfrom ui.controls import build\n"
+    exc = _agent_imports(tmp_path, monkeypatch, body, listed)
+    assert exc is not None and "agent/synthetic.py:2 imports ui.controls.build, which is not in" in str(exc), str(exc)
+    assert "imports ui.controls," not in str(exc) and "imports ui.controls.spec" not in str(exc), str(exc)
+
+
+def test_agent_pane_guard_reports_only_the_pane_of_a_mixed_import(tmp_path, monkeypatch):
+    exc = _agent_imports(tmp_path, monkeypatch, "import os, analyze.tab\n", {})
+    assert exc is not None and "agent/synthetic.py:1 imports analyze.tab, which is not in" in str(exc), str(exc)
+    assert "imports os" not in str(exc), str(exc)
+
+
+def test_agent_pane_guard_names_a_roster_entry_with_no_import(tmp_path, monkeypatch):
+    stale = {("agent/synthetic.py", "review.gone"): "why"}
+    exc = _agent_imports(tmp_path, monkeypatch, "x = 1\n", stale)
+    assert exc is not None and "agent/synthetic.py -> review.gone, which that file no longer imports" in str(exc), str(exc)
+
+
 # ── trackers state their cost ───────────────────────────────────────────────
 
 _TRACKER = """# X

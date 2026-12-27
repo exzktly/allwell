@@ -13,6 +13,9 @@ and hands it to each module here.
 | ``plots``   | ``draw_plot``, ``draw_multivariate``, ``draw_spatial``, ``list_settings``, ``compare_groups``,          |
 |             | ``suggest_cutoff``, ``draw_nanowells``, ``draw_tracks``, ``list_tracks``, ``test_nanowells``,            |
 |             | ``nanowell_view``, ``nanowell_test_design``                                                             |
+| ``saved``   | ``read_plate_map``, ``export_report``, ``batch_export``, ``save_groups``, ``save_cell_rules``,           |
+|             | ``save_ratios``, ``save_spot_counts``, ``set_nanowell_anchor``, ``save_triage``,                         |
+|             | ``save_nanowell_settings``, ``save_plot``, ``remove_saved_plot``                                         |
 
 The tools not named here are still in ``server.py``.
 

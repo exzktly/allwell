@@ -41,7 +41,7 @@ from agent.mcp_server.schemas import (  # noqa: E402
 from agent.mcp_server.questions import change_question  # noqa: E402
 from agent.mcp_server.server import INSTRUCTIONS, build_server, build_tools  # noqa: E402
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
-from agent.mcp_server.tools import images, kit, reading  # noqa: E402
+from agent.mcp_server.tools import images, kit, reading, saved  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import CellAddress as ProtocolCellAddress  # noqa: E402
 from agent.protocol import CellChannel as ProtocolCellChannel  # noqa: E402
@@ -846,7 +846,7 @@ def test_a_form_that_is_too_long_reaches_the_client_as_a_tool_error_that_says_so
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 @pytest.mark.parametrize("tool, arguments, module, name", [
     ("describe_dataset", {}, reading, "said"),                                                  # in the tool's body
-    ("save_spot_counts", {"channel": "rfp", "threshold": 20.5}, server, "counts_question"),     # in its resolver
+    ("save_spot_counts", {"channel": "rfp", "threshold": 20.5}, saved, "counts_question"),     # in its resolver
 ])
 def test_a_crash_tells_the_client_no_more_than_the_tools_name(tmp_path, monkeypatch, mode, tool, arguments, module, name):
     """The kit gives a client the text of one exception only, the refusal of a form. Any other may hold anything."""

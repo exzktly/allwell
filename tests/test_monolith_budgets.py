@@ -354,9 +354,10 @@ def _line_count(rel: str) -> int:
 # The MCP server's one module of tools: every tool an agent sees, the argument models, the question texts and the two
 # servers (the full one and the install one). The MS2 to MS4 rows of the structure tracker move the models, the question
 # texts and the tools into modules of their own and are expected to lower this budget; MS5 lowers it to what is left.
-# 2723 -> 1480: the image, cell and needs-a-look tools went to tools/images.py, the plot tools to
-# tools/plots.py, the question texts and the helpers every tool shares to questions.py and tools/kit.py.
-MCP_SERVER_BUDGET = 1480
+# 2723 -> 1115: the image, cell and needs-a-look tools went to tools/images.py, the plot tools to
+# tools/plots.py, the plate map and saving tools to tools/saved.py, the question texts and the helpers
+# every tool shares to questions.py and tools/kit.py.
+MCP_SERVER_BUDGET = 1115
 # The agent protocol: the request dataclasses and vocabulary the worker and the MCP server agree on.
 AGENT_PROTOCOL_BUDGET = 1967
 

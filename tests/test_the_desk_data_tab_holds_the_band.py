@@ -211,3 +211,24 @@ def test_a_page_with_no_data_page_of_its_own_opens_on_data_from_the_group(qtbot,
     insp = svc.inspector(ctx)
     assert svc.is_open(ctx) and insp.currentTab() == "data"
     assert desk_data_band.is_held(band) and insp.tabWidget("data") is band.form().host
+
+
+def test_a_segmented_control_wider_than_the_column_gives_way_and_gets_its_segments_back(qtbot):
+    """Spatial's *Level* (Cell · Colony · Intra-colony · Surface) is wider than the inspector's column: held, the
+    band lets each segmented control collapse to a pop-up of its choices, as an inspector row's do; released, each
+    gets back what it had (a control already collapsible stays so)."""
+    from widgets.segmented_control import SegmentedControl
+
+    host, band, *_rest, insp = _bare(qtbot)
+    level, already = SegmentedControl(), SegmentedControl()
+    for seg in (level, already):
+        for text in ("Cell", "Colony", "Intra-colony", "Surface"):
+            seg.addSegment(text)
+    already.setCollapsible(True)
+    band.add_scope("Level", level)
+    band.add_scope("Other", already)
+    assert desk_data_band.hold(insp, band)
+    assert level.isCollapsible() and already.isCollapsible()
+    desk_data_band.release(insp, band)
+    assert not level.isCollapsible(), "the row's control was left collapsible"
+    assert already.isCollapsible()

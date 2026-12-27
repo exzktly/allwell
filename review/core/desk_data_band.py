@@ -56,6 +56,7 @@ def hold(inspector, band) -> bool:
         inspector.setTabWidget("data", None)
     inspector.setTabWidget("data", page, owned=True)
     _show_data_page_rows(band, True)
+    _let_segments_collapse(band, True)
     setattr(band, _WAS_HIDDEN, band.isHidden())
     band.hide()
     return True
@@ -72,6 +73,7 @@ def release(inspector, band, *, phone: bool = False) -> None:
     form = band.form()
     page = form.host if form is not None else None
     _show_data_page_rows(band, False, phone=phone)
+    _let_segments_collapse(band, False)
     band.setForm(False)
     if page is not None and shiboken6.isValid(inspector) and inspector.tabWidget("data") is page:
         inspector.setTabWidget("data", None)          # owned: the inspector deletes it
@@ -98,3 +100,25 @@ def _show_data_page_rows(band, on: bool, *, phone: bool = False) -> None:
             apply(phone)
         else:
             button.setHidden(was_hidden)
+
+
+#: The attribute a segmented control of a held band carries: whether it was collapsible before the hold.
+_WAS_COLLAPSIBLE = "_aw_desk_data_band_was_collapsible"
+
+
+def _let_segments_collapse(band, on: bool) -> None:
+    """While *band* is the Data tab, let each segmented control in it give way to the column's width as a pop-up of
+    the same choices (``SegmentedControl.setCollapsible``), as an inspector row's are: Spatial's *Level* (Cell ·
+    Colony · Intra-colony · Surface) is wider than the column and was cut off. Back in the row, each gets back what
+    it had."""
+    from widgets.segmented_control import SegmentedControl
+
+    for item in band.scopeItems():
+        found = [item] if isinstance(item, SegmentedControl) else item.findChildren(SegmentedControl)
+        for seg in found:
+            if on:
+                setattr(seg, _WAS_COLLAPSIBLE, seg.isCollapsible())
+                seg.setCollapsible(True)
+            elif hasattr(seg, _WAS_COLLAPSIBLE):
+                seg.setCollapsible(getattr(seg, _WAS_COLLAPSIBLE))
+                delattr(seg, _WAS_COLLAPSIBLE)

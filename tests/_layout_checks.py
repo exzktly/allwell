@@ -1149,7 +1149,7 @@ def page_inset(window: QWidget) -> list[Finding]:
     on every page. Measured on what a reader reads — a label with text, a button, a field, a combo — not on a canvas,
     a table or a scroll area, which may run to the edge. *window* without the Review centre (Analyze, Datasets) has
     nothing to measure."""
-    from PySide6.QtCore import QPoint
+    from PySide6.QtCore import QPoint, Qt
     from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QTabBar
 
     from ui import theme
@@ -1169,6 +1169,11 @@ def page_inset(window: QWidget) -> list[Finding]:
             continue                                    # a picture (a thumbnail, an image label) is not a line of text
         if isinstance(w.parentWidget(), (QAbstractSpinBox, QComboBox)):
             continue                                    # a box's own editor sits inside the box
+        if isinstance(w, QLabel) and w.alignment() & Qt.AlignHCenter:
+            # A centred line (an empty state's message across the page) sets no margin: its box may start anywhere
+            # and its text starts wherever centring puts it. With the band in its row the band's first control was
+            # always further left, so these were never the ones measured; with the band in the inspector they are.
+            continue
         xs.append((w.mapTo(window, QPoint()).x() + w.contentsMargins().left() - origin, w))   # where its text starts
     if not xs:
         return []

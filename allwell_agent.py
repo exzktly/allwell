@@ -52,12 +52,16 @@ import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent import preferences, run_windows
 from agent.mcp_server.installing import missing
 from agent.picture_size import fit_pictures
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
 from util.state_dir import AGENT_SUBDIR
+
+if TYPE_CHECKING:
+    from ui.job_window import JobWindow
 
 _logger = logging.getLogger("allwell.agent")
 
@@ -706,10 +710,38 @@ def serve(requests, replies, worker: Worker) -> None:
             break
 
 
+def _window_of(folder: Path, kind: str) -> JobWindow:
+    if kind == "run":
+        from analyze.run_window import RunWindow
+
+        return RunWindow(folder)
+    from datasets.job_window import DatasetsWindow
+
+    return DatasetsWindow(folder)
+
+
+def show(folder: Path) -> int:
+    """Show the window of the job in *folder* until the person closes it."""
+    from agent import jobs
+
+    asked = jobs.read(folder / "job.json")
+    if not run_windows.has_a_screen() or asked is None or asked["kind"] not in run_windows.SHOWN:
+        return 3
+    from ui.approval_window import start_app
+    from util.json_write import try_write_json_atomic
+    from util.process_identity import process_started
+
+    try_write_json_atomic(folder / run_windows.WINDOW, {"pid": os.getpid(), "started": process_started(os.getpid())}, what="a job's window",
+                          durable=False)
+    app = start_app()
+    window = _window_of(folder, asked["kind"])
+    window.show()
+    window.raise_()
+    return app.exec()
+
+
 def main() -> int:
     if len(sys.argv) > 2 and sys.argv[-2] == run_windows.FLAG:
-        from agent.job_window import show
-
         return show(Path(sys.argv[-1]))
     try:
         requests, replies = claim_streams()

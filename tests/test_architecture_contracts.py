@@ -173,6 +173,83 @@ def test_domain_imports_nothing_above_it():
     )
 
 
+# ── agent/ is the seam between the headless worker and the panes ─────────────
+
+#: Every import of a pane (or of ``ui``, ``widgets`` or Qt) under ``agent/``, by ``(file, imported module)``, with why
+#: it is there.
+AGENT_PANE_IMPORTS = {
+    ("agent/app_jobs.py", "analyze.agent_run_settings"):
+        "the options of an untouched Analyze form, to tell which ones a saved queue job or recipe step set",
+    ("agent/check/sections.py", "review.data.dataset_layout"):
+        "the check opens a dataset from where Review would find its results",
+    ("agent/check/sections.py", "review.features.registry"):
+        "the check asks the features how much memory there is, and to keep their cached tables out of the dataset",
+    ("agent/job_process.py", "analyze.agent_connection"):
+        "a job process runs the pane code of its kind: a test of a saved connection",
+    ("agent/job_process.py", "analyze.agent_node"): "a job process runs the pane code of its kind: a cluster node kept",
+    ("agent/job_process.py", "analyze.agent_run"): "a job process runs the pane code of its kind: an analysis",
+    ("agent/job_process.py", "analyze.agent_storage"):
+        "a job process runs the pane code of its kind: deleting what All-Well keeps on a host",
+    ("agent/job_process.py", "datasets.agent_change"): "a job process runs the pane code of its kind: a dataset change",
+    ("agent/job_process.py", "datasets.agent_conversion"): "a job process runs the pane code of its kind: a conversion",
+    ("agent/job_process.py", "datasets.agent_sample"): "a job process runs the pane code of its kind: making a sample",
+    ("agent/recipe_runs.py", "datasets.agent_change"):
+        "a recipe's step in place is planned, checked again and started by the change it is",
+    ("agent/samples.py", "datasets.agent_sample"):
+        "which sample a folder is, and its run options, are defined with what makes the samples",
+    ("agent/settings.py", "ui.controls.spec"):
+        "the control specs, which import no Qt, are the one description of every setting an agent may set",
+    ("agent/steps.py", "analyze.agent_run"): "each step of a recipe or watch is planned and started by its own kind: a run",
+    ("agent/steps.py", "datasets.agent_change"):
+        "each step of a recipe or watch is planned and started by its own kind: a dataset change",
+    ("agent/steps.py", "datasets.agent_conversion"):
+        "each step of a recipe or watch is planned and started by its own kind: a conversion",
+    ("agent/watches.py", "analyze.agent_run"):
+        "where each analysis will run, and what it must ask, is settled before the images exist",
+    ("agent/watches.py", "datasets.core.agent_conversion"):
+        "a watch refuses a destination that could not be made, by the conversions' own test",
+    ("agent/watches.py", "datasets.watch_folder.watch_folder_compute"):
+        "an agent's watch decides that a folder has settled by the Watch Folder tool's own rule",
+}
+
+
+def _imported_from(node):
+    """The modules *node* imports. ``from X import name`` names ``X.name`` where that is a module or a package of the
+    tree, so that a package on a roster does not let in its submodules."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    out = []
+    for alias in node.names:
+        path = REPO_ROOT.joinpath(*node.module.split("."), alias.name)
+        is_module = path.with_suffix(".py").is_file() or path.is_dir()
+        out.append(f"{node.module}.{alias.name}" if is_module else node.module)
+    return out
+
+
+def test_agent_imports_a_pane_only_where_declared():
+    """ARCHITECTURE §3: ``agent/`` imports the panes on purpose, and only where ``AGENT_PANE_IMPORTS`` says why.
+
+    Imports at any nesting count, since most of these are inside the function that needs them. A roster entry that no
+    longer matches an import fails too, so that it cannot go on excusing a later one.
+    """
+    checked = {"analyze", "datasets", "review", "ui", "widgets"} | QT_ROOTS
+    found = {}
+    for path in _walk_py(REPO_ROOT / "agent"):
+        name = path.relative_to(REPO_ROOT).as_posix()
+        for node, top in _all_imports(_parse(path)):
+            if top not in checked:
+                continue
+            for module in _imported_from(node):
+                if module.split(".")[0] in checked:
+                    found.setdefault((name, module), node.lineno)
+    problems = [f"{name}:{line} imports {module}, which is not in AGENT_PANE_IMPORTS"
+                for (name, module), line in sorted(found.items()) if (name, module) not in AGENT_PANE_IMPORTS]
+    problems += [f"AGENT_PANE_IMPORTS lists {name} -> {module}, which that file no longer imports: delete the entry"
+                 for name, module in sorted(set(AGENT_PANE_IMPORTS) - set(found))]
+    assert not problems, (
+        "agent/ imports a pane only where the roster says why (ARCHITECTURE §3):\n  " + "\n  ".join(problems))
+
+
 # ── widgets/ have no All-Well app coupling ────────────────────────────────────
 
 def test_widgets_do_not_import_the_app():

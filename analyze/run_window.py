@@ -1,7 +1,7 @@
 """The window of an analysis that an AI agent started: the Analyze page's own plate, headline, time left and stages.
 
 It draws with :class:`analyze.progress.AnalyzeProgressMixin` over a :class:`widgets.run_dashboard.RunDashboard`, so a run looks as it
-does on the page. ``agent/job_window.py`` is what it shares with the other work an agent starts.
+does on the page. ``ui/job_window.py`` is what it shares with the other work an agent starts.
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QWidget
 
 from agent import jobs
-from agent.job_window import JobWindow
 from analyze.progress import AnalyzeProgressMixin
+from ui.job_window import JobWindow
 from widgets.run_dashboard import RunDashboard
 
 _GROUPING = ("zipper_start", "zipper_well", "zipper_done", "stage_total", "stage")

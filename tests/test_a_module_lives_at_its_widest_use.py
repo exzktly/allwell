@@ -75,10 +75,10 @@ ALLOWED: dict[str, str] = {
         "The Storage window of this pane's Manage Remotes, for the agent worker: `allwell_agent.py` calls it to list and plan and "
         "`agent/job_process.py` to delete. Its words are the window's (`analyze/remote_storage_dialog.py`).",
     "analyze/run_window.py":
-        "The window of a run an AI agent started, which `agent/job_window.py` opens in a process of its own. It is the Analyze page's own "
+        "The window of a run an AI agent started, which `allwell_agent.py` opens in a process of its own. It is the Analyze page's own "
         "progress mixin over the run dashboard, so it can only be this pane's.",
     "datasets/job_window.py":
-        "The window of a conversion or a change of datasets an AI agent started, which `agent/job_window.py` opens in a process of its own. "
+        "The window of a conversion or a change of datasets an AI agent started, which `allwell_agent.py` opens in a process of its own. "
         "It gives each tool the dashboard of its own page.",
     "analyze/agent_run_settings.py":
         "The settings an agent can give a run, as the Analyze form's options. `agent/app_jobs.py` reads the untouched form from "

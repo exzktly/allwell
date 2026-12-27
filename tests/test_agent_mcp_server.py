@@ -33,7 +33,7 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapability  # noqa: E402
 
 from agent import protocol  # noqa: E402
-from agent.mcp_server import server  # noqa: E402
+from agent.mcp_server import manual, picture_view, server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
 from agent.mcp_server.server import (  # noqa: E402
     Approval, CellAddress, CellChannel, CellRange, ChangeApproval, ChangedCellList, ConversionSettings, GridChannel, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
@@ -2715,22 +2715,88 @@ def test_two_dumps_of_one_tree_are_the_same_bytes(tmp_path, dumped):
     assert dumped.endswith(b"}\n")
 
 
-def test_a_dump_holds_every_tool_as_the_server_made_it(dumped):
+_TOOL = ("name", "title", "description", "parameters", "output_schema", "annotations", "meta")
+#: Every key of each kind of entry in a dump. A new one is added here, and is then walked by the tests of ``compare``.
+ENTRIES = {
+    "tools": _TOOL,
+    # The install server's two tools declare no shape for their answers.
+    "install_tools": tuple(k for k in _TOOL if k != "output_schema"),
+    "resources": ("name", "uri", "description", "mimeType"),
+    "resource_templates": ("name", "uriTemplate", "description", "mimeType"),
+    "resource_contents": ("uri", "mimeType", "text"),
+    "prompts": ("name", "description", "arguments", "messages"),
+}
+_OF_EACH_SERVER = ("server_info", "capabilities", "protocol_version", "tools", "resources", "resource_templates",
+                   "resource_contents", "prompts")
+TOP = (*_OF_EACH_SERVER, "INSTRUCTIONS", *(f"install_{key}" for key in _OF_EACH_SERVER), "INSTALL_INSTRUCTIONS")
+
+
+def _plain(model) -> dict:
+    return model.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+async def _as_the_server_has_it(built) -> dict:
+    """What *built* offers, from its own methods: not the way the script reads it."""
+    found = {"tools": [_plain(t) for t in await built.list_tools()],
+             "resources": [_plain(r) for r in await built.list_resources()],
+             "resource_templates": [_plain(r) for r in await built.list_resource_templates()], "prompts": []}
+    for prompt in await built.list_prompts():
+        got = await built.get_prompt(prompt.name, {a.name: f"<{a.name}>" for a in prompt.arguments or []})
+        found["prompts"].append({**_plain(prompt), "messages": [_plain(m) for m in got.messages]})
+    async with Client(built) as client:
+        found |= {"server_info": _plain(client.server_info), "capabilities": _plain(client.server_capabilities),
+                  "protocol_version": client.protocol_version, "instructions": client.instructions}
+    return found
+
+
+def _manual_contents() -> list[dict]:
+    parts = manual.sections(manual.MANUAL.read_text(encoding="utf-8"))
+    return [{"uri": picture_view.URI, "mimeType": "text/html;profile=mcp-app", "text": picture_view.PAGE},
+            {"uri": "allwell://manual", "mimeType": "text/markdown", "text": manual.contents(parts)},
+            *({"uri": f"allwell://manual/{p.slug}", "mimeType": "text/markdown", "text": p.text} for p in parts)]
+
+
+def test_a_dump_holds_every_field_of_everything_the_server_offers(dumped):
     surface = json.loads(dumped)
+    assert sorted(surface) == sorted(TOP)
+    for kind, keys in ENTRIES.items():
+        # The install server offers no resource or prompt; one that appears has the keys of the other server's.
+        more = surface.get(f"install_{kind}", []) if kind not in ("tools", "install_tools") else []
+        for entry in surface[kind] + more:
+            assert sorted(entry) == sorted(keys), (kind, entry.get("name", entry.get("uri")))
     made = build_tools(None, None)
     assert [t["name"] for t in surface["tools"]] == [m for m in METHODS if m in made]
     for sent in surface["tools"]:
         tool = made[sent["name"]]
-        assert sent == {"name": tool.name, "title": tool.title, "description": tool.description, "parameters": tool.parameters,
-                        "output_schema": tool.output_schema, "annotations": tool.annotations.model_dump(mode="json", by_alias=True, exclude_none=True),
-                        "meta": tool.meta}, sent["name"]
+        expected = {"name": tool.name, "title": tool.title, "description": tool.description, "parameters": tool.parameters,
+                    "output_schema": tool.output_schema, "annotations": _plain(tool.annotations), "meta": tool.meta}
+        assert sent == expected, sent["name"]
+        # In order too: a client reads the arguments as they are listed, and ``==`` takes no notice. The order of a
+        # schema's own keywords is the SDK's, so what each keyword holds is compared and not their order.
+        for key in ("parameters", "output_schema"):
+            assert ({word: json.dumps(value) for word, value in sent[key].items()}
+                    == {word: json.dumps(value) for word, value in expected[key].items()}), (sent["name"], key)
     assert any(t["meta"] for t in surface["tools"])
+
+    full = server.build_server(None, None, Hello(app_version="0", methods=tuple(METHODS)))
+    offered = asyncio.run(_as_the_server_has_it(full))
+    install = asyncio.run(_as_the_server_has_it(server.build_install_server(None, "", (), None)))
+    for prefix, had in (("", offered), ("install_", install)):
+        for key in ("server_info", "capabilities", "protocol_version", "resources", "resource_templates", "prompts"):
+            assert surface[prefix + key] == had[key], prefix + key
+    assert surface["install_tools"] == [
+        {"title": None, "meta": None, **{{"inputSchema": "parameters", "outputSchema": "output_schema", "_meta": "meta"}.get(k, k): v
+                                         for k, v in t.items()}} for t in install["tools"]]
     assert surface["INSTRUCTIONS"] == INSTRUCTIONS and surface["INSTALL_INSTRUCTIONS"] == server.INSTALL_INSTRUCTIONS
+    assert surface["server_info"] == {"name": "allwell", "title": "All-Well", "version": "0"}
+    assert surface["capabilities"]["extensions"] == {"io.modelcontextprotocol/ui": {}}
     assert [t["name"] for t in surface["install_tools"]] == ["check_installation", "install_allwell"]
     assert [r["name"] for r in surface["resources"]] == ["picture", "user_manual"]
     assert [r["name"] for r in surface["resource_templates"]] == ["sent_picture", "user_manual_section"]
     assert [p["name"] for p in surface["prompts"]] == [fn.__name__ for fn, _ in server.PROMPTS]
-    assert all(p["messages"] for p in surface["prompts"])
+    assert "<path>" in json.dumps(surface["prompts"][0]["messages"])
+    assert surface["resource_contents"] == _manual_contents()
+    assert surface["install_resource_contents"] == []
 
 
 def test_compare_is_quiet_about_equal_dumps_and_names_the_tool_one_character_changed(tmp_path, dumped):
@@ -2746,31 +2812,43 @@ def test_compare_is_quiet_about_equal_dumps_and_names_the_tool_one_character_cha
 
 
 def _other(value):
-    """A value of the same shape that is not *value*."""
+    """A value that is not *value*."""
     if isinstance(value, str):
         return value + "."
     if isinstance(value, list):
-        return value[:-1]
+        return value[:-1] if value else [{"name": "one_more"}]
     if isinstance(value, dict):
         return {**value, "one_more": True}
     return "other"
 
 
-def test_compare_sees_a_change_in_every_part_of_a_dump(tmp_path, dumped):
+@pytest.mark.parametrize("flags, text", [((), frozenset()),
+                                         (("--descriptions-only",), frozenset({"description", "title", "INSTRUCTIONS"}))],
+                         ids=["whole", "descriptions-only"])
+def test_compare_sees_a_change_in_every_part_of_a_dump(tmp_path, dumped, flags, text):
     surface = json.loads(dumped)
-    parts = [(key,) for key in surface]
-    for listed in ("tools", "install_tools", "resources", "resource_templates", "prompts"):
-        parts += [(listed, 0, key) for key in surface[listed][0]]
+    parts = [(key,) for key in TOP if key not in text]
+    parts += [(listed, 0, key) for listed, keys in ENTRIES.items() if surface[listed] for key in keys if key not in text]
     for part in parts:
         def change(other, part=part):
             for step in part[:-1]:
                 other = other[step]
             other[part[-1]] = _other(other[part[-1]])
 
-        got = _changed(tmp_path, dumped, change)
-        assert got.returncode == 1 and part[0] in got.stdout, (part, got.stdout, got.stderr)
-    moved = _changed(tmp_path, dumped, lambda s: s["tools"].reverse())
-    assert moved.returncode == 1 and "== tools: the order differs" in moved.stdout, moved.stdout
+        got = _changed(tmp_path, dumped, change, *flags)
+        assert got.returncode == 1 and part[0] in got.stdout, (part, got.stdout[:2000], got.stderr)
+    moved = _changed(tmp_path, dumped, lambda s: s["tools"].reverse(), *flags)
+    assert moved.returncode == 1 and "== tools: the order differs" in moved.stdout, moved.stdout[:2000]
+
+
+@pytest.mark.parametrize("flags", [(), ("--descriptions-only",)], ids=["whole", "descriptions-only"])
+def test_compare_sees_the_arguments_of_a_tool_in_another_order(tmp_path, dumped, flags):
+    def reversed_arguments(surface):
+        schema = _tool(surface, "explain_value")["parameters"]
+        schema["properties"] = dict(reversed(schema["properties"].items()))
+
+    got = _changed(tmp_path, dumped, reversed_arguments, *flags)
+    assert got.returncode == 1 and "== tools: explain_value differs" in got.stdout, got.stdout + got.stderr
 
 
 def test_descriptions_only_passes_over_text_and_nothing_else(tmp_path, dumped):
@@ -2786,33 +2864,80 @@ def test_descriptions_only_passes_over_text_and_nothing_else(tmp_path, dumped):
     assert got.returncode == 0, got.stdout + got.stderr
     assert _changed(tmp_path, dumped, text).returncode == 1
 
+    def schema(surface):
+        return _tool(surface, "explain_value")["parameters"]
+
     def a_default(surface):
-        _tool(surface, "explain_value")["parameters"]["properties"]["picture"]["default"] = False
+        schema(surface)["properties"]["picture"]["default"] = False
 
     def a_default_that_is_words(surface):
-        _tool(surface, "explain_value")["parameters"]["properties"]["statistic"]["default"] = "median"
+        schema(surface)["properties"]["statistic"]["default"] = "median"
 
     def an_argument(surface):
-        del _tool(surface, "explain_value")["parameters"]["properties"]["cells"]
+        del schema(surface)["properties"]["cells"]
 
-    for change in (a_default, a_default_that_is_words, an_argument):
+    def what_is_required(surface):
+        schema(surface)["required"].pop()
+
+    def what_is_allowed(surface):
+        schema(surface)["properties"]["statistic"]["enum"].pop()
+
+    for change in (a_default, a_default_that_is_words, an_argument, what_is_required, what_is_allowed):
         got = _changed(tmp_path, dumped, change, "--descriptions-only")
-        assert got.returncode == 1 and "explain_value" in got.stdout, got.stdout + got.stderr
+        assert got.returncode == 1 and "explain_value" in got.stdout, (change.__name__, got.stdout, got.stderr)
 
 
-def test_an_argument_named_like_a_keyword_is_read_as_an_argument(tmp_path):
-    def schema(text: str, value: str) -> dict:
-        named = {name: {"type": "string", "description": text} for name in ("title", "description", "default")}
+def _compared(tmp_path, a: dict, b: dict, *flags) -> subprocess.CompletedProcess:
+    for name, surface in (("a.json", a), ("b.json", b)):
+        (tmp_path / name).write_text(json.dumps(surface), encoding="utf-8")
+    return _surface("compare", tmp_path / "a.json", tmp_path / "b.json", *flags)
+
+
+def _one_tool(**parameters) -> dict:
+    return {"tools": [{"name": "t", "parameters": parameters}]}
+
+
+@pytest.mark.parametrize("before, after", [
+    (_one_tool(properties={"x": {"default": False}}), _one_tool(properties={"x": {"default": 0}})),
+    (_one_tool(properties={"x": {"default": True}}), _one_tool(properties={"x": {"default": 1}})),
+    (_one_tool(properties={"x": {"default": 20}}), _one_tool(properties={"x": {"default": 20.0}})),
+    (_one_tool(properties={"x": {"enum": [1, 2]}}), _one_tool(properties={"x": {"enum": [True, 2]}})),
+    (_one_tool(properties={"x": {"const": 0}}), _one_tool(properties={"x": {"const": False}})),
+    ({"capabilities": {"listChanged": 1}}, {"capabilities": {"listChanged": True}}),
+], ids=["false-0", "true-1", "20-20.0", "enum", "const", "outside-the-tools"])
+def test_compare_tells_apart_what_python_calls_equal(tmp_path, before, after):
+    for flags in ((), ("--descriptions-only",)):
+        got = _compared(tmp_path, before, after, *flags)
+        assert got.returncode == 1 and "differs" in got.stdout, (flags, got.stdout, got.stderr)
+
+
+@pytest.mark.parametrize("field, twice", [("prompts", {"name": "p"}), ("resources", {"name": "r", "uri": "u"})])
+def test_entries_that_share_what_tells_them_apart_are_all_compared(tmp_path, field, twice):
+    before = {field: [{**twice, "text": "one"}, {**twice, "text": "two"}]}
+    after = {field: [{**twice, "text": "changed"}, {**twice, "text": "two"}]}
+    assert _compared(tmp_path, before, after).returncode == 1
+
+
+def test_resources_are_told_apart_by_their_address(tmp_path):
+    before = {"resources": [{"name": "r", "uri": "a://1", "mimeType": "x"}, {"name": "r", "uri": "a://2", "mimeType": "x"}]}
+    after = {"resources": [{"name": "r", "uri": "a://1", "mimeType": "y"}, before["resources"][1]]}
+    got = _compared(tmp_path, before, after)
+    assert got.returncode == 1 and "== resources: a://1 differs" in got.stdout, got.stdout + got.stderr
+
+
+def test_descriptions_only_keeps_what_is_data(tmp_path):
+    def surface(text: str = "one", value: str = "x", meta: str = "x", keyword: str = "x", other: str = "x") -> dict:
+        named = {name: {"type": "string", "description": text} for name in ("title", "description", "default", "meta")}
         named["kept"] = {"default": {"title": value}}
-        return {"tools": [{"name": "t", "parameters": {"properties": named}}]}
+        # What is not words is never text to leave out, whatever its key.
+        tool = {"name": "t", "meta": {"title": meta}, "parameters": {"properties": named, "title": {"type": keyword}}}
+        return {"tools": [tool], "resources": [{"name": "r", "uri": "u", "_meta": {"description": other}}]}
 
-    a, b, c = (tmp_path / f"{n}.json" for n in "abc")
-    a.write_text(json.dumps(schema("one", "x")))
-    b.write_text(json.dumps(schema("two", "x")))
-    c.write_text(json.dumps(schema("one", "y")))
-    assert _surface("compare", a, b, "--descriptions-only").returncode == 0
-    # A "title" inside a default is what the argument takes.
-    assert _surface("compare", a, c, "--descriptions-only").returncode == 1
+    got = _compared(tmp_path, surface(), surface(text="two"), "--descriptions-only")
+    assert got.returncode == 0, got.stdout + got.stderr
+    for changed in ("value", "meta", "keyword", "other"):
+        got = _compared(tmp_path, surface(), surface(**{changed: "y"}), "--descriptions-only")
+        assert got.returncode == 1, (changed, got.stdout, got.stderr)
 
 
 def test_the_sizes_are_those_of_a_dump(dumped):

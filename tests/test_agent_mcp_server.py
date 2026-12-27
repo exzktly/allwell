@@ -44,7 +44,7 @@ from agent.mcp_server.server import (  # noqa: E402
     INSTRUCTIONS, _QuestionsAsked, approval_question, build_server, build_tools, change_question, run_question,
 )
 from agent.mcp_server.supervisor import Hello, Supervisor  # noqa: E402
-from agent.mcp_server.tools import kit  # noqa: E402
+from agent.mcp_server.tools import images, kit  # noqa: E402
 from agent.protocol import METHODS  # noqa: E402
 from agent.protocol import CellAddress as ProtocolCellAddress  # noqa: E402
 from agent.protocol import CellChannel as ProtocolCellChannel  # noqa: E402
@@ -1783,7 +1783,7 @@ def test_a_try_waits_for_its_job_and_answers_with_the_picture(tmp_path, looks_of
 
 
 def test_a_try_that_takes_too_long_says_so_and_ends(tmp_path, looks_often, monkeypatch):
-    monkeypatch.setattr(server, "TRY_WAIT_S", 0.3)
+    monkeypatch.setattr(images, "TRY_WAIT_S", 0.3)
 
     async def scenario(client):
         job = _job(tmp_path, state="waiting")
@@ -1899,7 +1899,7 @@ def test_a_picture_is_named_for_what_it_is():
 def test_the_states_of_a_job_that_goes_on_are_the_workers():
     from agent import jobs
 
-    assert set(server.GOING) == jobs.LIVE
+    assert set(images.GOING) == jobs.LIVE
 
 
 def test_a_wait_that_is_over_says_that_the_job_goes_on(tmp_path, looks_often):
@@ -2477,7 +2477,7 @@ def test_a_picture_the_client_kept_back_is_read_by_the_page_from_the_server(tmp_
 
 def test_no_wait_is_as_long_as_the_shortest_limit_of_a_client():
     """Cut off at 60 s, a model takes the server for hung and gives up (seen with a real one)."""
-    assert max(server.LONGEST_WAIT_S, server.TRY_WAIT_S, kit.OPEN_WAIT_S) <= 50
+    assert max(server.LONGEST_WAIT_S, images.TRY_WAIT_S, kit.OPEN_WAIT_S) <= 50
 
 
 def test_what_is_not_about_the_dataset_says_that_one_is_loading_and_leaves_its_answer(tmp_path, looks_often, monkeypatch):

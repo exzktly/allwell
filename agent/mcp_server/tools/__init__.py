@@ -6,6 +6,10 @@ and hands it to each module here.
 | ``kit``     | no tool: what tools are built with (the annotations, ``said``, ``with_its_pictures``, asking the worker) |
 | ``reading`` | ``open_dataset``, ``describe_dataset``, ``plate_briefing``, ``explain_value``, ``show_pictures``, ``lab_notes``, |
 |             | ``save_lab_note``, ``validate_dataset``, ``run_errors``, ``inspect_input``                                |
+| ``images``  | ``field_image``, ``smfish_image``, ``volume_image``, ``image_grid``, ``image_movie``, ``cell_images``,   |
+|             | ``read_cells``, ``cell_lists``, ``save_cell_list``, ``try_segmentation``, ``nanowell_image``,            |
+|             | ``track_images``, ``list_files``, ``edit_image``, ``save_image``, ``qc_triage``, ``run_record``,         |
+|             | ``nanowell_fiducials``, ``nanowell_problems``, ``nanowell_anchor_view``                                  |
 
 The tools not named here are still in ``server.py``.
 

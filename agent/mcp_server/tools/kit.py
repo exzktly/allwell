@@ -15,14 +15,15 @@ the install server, which has no ``Kit``, asks in a window too.
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import json
 import re
 from collections.abc import Callable
 
 from mcp.server.mcpserver import Context
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.mcpserver.resolve import AcceptedElicitation, DeclinedElicitation, ElicitationResult
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.server.mcpserver.resolve import AcceptedElicitation, DeclinedElicitation, Elicit, ElicitationResult
 from mcp.server.mcpserver.tools import Tool
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import ConfigDict
@@ -30,7 +31,7 @@ from pydantic import ConfigDict
 from agent.mcp_server import picture_view
 from agent.mcp_server.approval_windows import ApprovalWindows
 from agent.mcp_server.paths import Allowed
-from agent.mcp_server.questions import explain
+from agent.mcp_server.questions import FormTooLong, explain
 from agent.mcp_server.supervisor import Supervisor
 from agent.protocol import ABOUT_THE_OPEN_DATASET, Refused
 
@@ -282,7 +283,7 @@ class Kit:
 
     def tool(self, fn: Callable, annotations: ToolAnnotations = READ_ONLY) -> Callable:
         """Register *fn* as the tool of its name. A decorator, or called with other annotations."""
-        made = Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations, meta=picture_view.meta_of(fn))
+        made = _Tool.from_function(fn, description=inspect.getdoc(fn), annotations=annotations, meta=picture_view.meta_of(fn))
 
         # The SDK drops an argument it does not know, and the call then succeeds with the default: a plausible picture
         # of something that was not asked for.
@@ -293,3 +294,107 @@ class Kit:
         made.parameters["additionalProperties"] = False
         self.tools[made.name] = made
         return fn
+
+
+class _Tool(Tool):
+    """A tool whose form, if there is none because it would be too long, is answered as a tool error that says so.
+
+    The questions are made by :mod:`agent.mcp_server.questions`, which knows no MCP, and mostly in a resolver, so the
+    error is turned here, around the whole call: the SDK has by then taken it for a crash, whose text a client is not
+    given."""
+
+    async def run(self, arguments: dict, context: Context, convert_result: bool = False):
+        try:
+            return await super().run(arguments, context, convert_result)
+        except UnexpectedToolError as exc:
+            if not isinstance(exc.__cause__, FormTooLong):
+                raise
+            raise ToolError(f"Error executing tool {self.name}: {exc.__cause__}") from exc.__cause__
+
+
+#: The longest one job_status call waits. Claude Desktop documents 180 s a call, but calls are reported to end at
+#: 60 s there and in Claude Code where it is set so, whatever progress is sent (ARCHITECTURE.md 6c). So every wait is under 60 s.
+LONGEST_WAIT_S = 45
+
+
+def _about(form: Elicit, plan_id: str) -> Elicit:
+    """*form*, with the plan it was made of. For a tool that is not given the plan's id."""
+    form.plan_id = plan_id
+    return form
+
+
+def by_window_too(asks: Callable) -> Callable:
+    """*asks*, which makes the form for the person, asking in a window of All-Well's own when their client shows no forms."""
+    @functools.wraps(asks)
+    async def ask(ctx: Context, **about):
+        form = await asks(ctx, **about)
+        if form is None or can_ask(ctx):
+            return form
+        field, = form.schema.model_fields
+        yes = (form.schema.model_fields[field].description or "").partition(". ")[0].rstrip(".")
+        plan = f"{getattr(form, 'plan_id', '')} {json.dumps(about, sort_keys=True, default=str)}"
+        answer = await WINDOWS.ask(asks.__qualname__, plan, form.message, yes)
+        if answer == "yes":
+            return form.schema(**{field: True})
+        if answer == "waiting":
+            raise ToolError(
+                "Not started yet: the person has not answered. All-Well has opened a window on their computer that asks them to approve "
+                "this, because their client cannot show the question. Tell them in a line to look for the window \"All-Well: approve "
+                "this?\", which may be behind others. Then call this again at once with the same arguments, and as often as it takes: "
+                "it waits for the same window. Telling this tool that they agreed does not help.")
+        if answer == "no":
+            raise ToolError("Nothing was done: the person pressed Cancel, or closed the window, when All-Well asked them to approve "
+                            "this. Ask them what they want before you ask again.")
+        raise ToolError("Nothing was started. This needs the person's approval, and this client has no way to ask them (it does not support "
+                        "MCP elicitation). All-Well tried to ask in a window of its own, and none could be shown. Ask the person to do "
+                        "it in All-Well themselves. Telling this tool that they agreed does not help.")
+    return ask
+
+
+class _JobsTold:
+    """What the agent was last told of each job, and the wait for more to tell."""
+
+    def __init__(self) -> None:
+        self._told: dict[str, tuple[str, int]] = {}
+
+    def note(self, job_id: str, status: dict) -> None:
+        self._told[job_id] = self._to_act_on(status)
+
+    @staticmethod
+    def _to_act_on(status: dict) -> tuple[str, int]:
+        """``(the state, unless it is just going; how many wells have come out short so far)``."""
+        state = status["state"]
+        return "" if state in ("starting", "waiting", "running") else state, len((status.get("progress") or {}).get("attention", []))
+
+    async def follow(self, ctx: Context, read, job_id: str, wait_s: float) -> dict:
+        """The job's status once there is something to do about it, or when *wait_s* is over.
+
+        The worker is asked again and again, by *read*, so other calls are answered in between. Cancelled, it ends at once."""
+        clock = asyncio.get_running_loop().time
+        began, status = clock(), None
+        while True:
+            try:
+                status = await asyncio.wait_for(read(job_id), max(0.1, began + wait_s - clock()))
+            except asyncio.TimeoutError:
+                if status is None:
+                    raise ToolError(f"All-Well was busy with another call for {wait_s:g} s, so nothing is known of this job "
+                                    "yet. It goes on by itself. Ask again.") from None
+            waited, (state, short) = clock() - began, self._to_act_on(status)
+            before, short_before = self._told.get(job_id, ("", 0))
+            # Every well of a bad run is not worth an answer of its own: the first is, and then each doubling.
+            if state == "needs_approval":
+                why = "The recipe waits for the person, and for no job. See what_next."
+            elif state not in ("", "stopping"):
+                why = "The job has ended."
+            elif status.get("server_notices"):
+                why = "All-Well was started again: see server_notices. The job is not affected."
+            elif state != before or short >= max(1, 2 * short_before):
+                why = "Something changed: see state, and attention under progress."
+            elif waited >= wait_s:
+                why = f"The {wait_s:g} s are over and the job is still going. Call again to go on waiting."
+            else:
+                progress = status.get("progress") or {}
+                await ctx.report_progress(waited, wait_s, progress.get("stage"))
+                await asyncio.sleep(min(LOOK_EVERY_S, max(0.0, began + wait_s - clock())))
+                continue
+            return {**status, "waited_s": round(waited), "answered_because": why}

@@ -590,7 +590,10 @@ def close(ctx) -> None:
     if _on_phone(h):
         h.phone.close_inspector()
         return
-    _return_page_actions(h)               # the band, as the Data tab, before the page it is laid out in is deleted
+    # The band, as the Data tab, goes home before the page it is laid out in is deleted. ``_close_desk`` below would
+    # release it too, and in time, because the inspector deletes an owned page with ``deleteLater``; this keeps the
+    # order from resting on that.
+    _return_page_actions(h)
     h.inspector.giveBackAll()
     h.leaf = ""
     _close_desk(h)

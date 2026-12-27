@@ -161,3 +161,53 @@ def test_a_page_change_keeps_the_tab_the_user_is_on(page, qtbot, monkeypatch):  
     svc.sync(page)
     assert svc.is_open(page) and insp.currentTab() == "appearance"
     assert insp.isTabEnabled("data")
+
+
+def test_a_page_change_keeps_the_data_tab_though_the_band_takes_it_away_on_the_way(page, qtbot, monkeypatch):  # noqa: F811
+    """On Data, a page change releases the band (the tab goes, and the inspector falls to Appearance) and holds the
+    next page's (the tab comes back): the user must still be on Data, not left on the tab the fall landed on."""
+    _loaded(qtbot, page)
+    group = group_of(_band(page))
+    svc.close(page)
+    group.segment("data").click()
+    insp = svc.inspector(page)
+    assert insp.currentTab() == "data"
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Nanowells")
+    svc.host(page).leaf = ""                         # as on a page change back to this page
+    svc.sync(page)
+    assert svc.is_open(page) and insp.currentTab() == "data"
+
+
+def test_closing_from_the_header_keeps_every_control_alive_and_in_its_row(page, qtbot):  # noqa: F811
+    """✕ gives back everything the inspector was lent, and the form's page is the inspector's own, which it deletes:
+    the band must be released first, or the page goes with the page's controls still in it."""
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+
+    _loaded(qtbot, page)
+    band = _band(page)
+    metric = page.widgets.get("_nw_metric_cb")
+    svc.close(page)
+    group_of(band).segment("data").click()
+    assert svc.inspector(page).tabWidget("data").isAncestorOf(metric)
+    svc.inspector(page).close_button.click()
+    for _ in range(3):
+        QApplication.processEvents()                 # a deleteLater runs here
+    assert shiboken6.isValid(metric) and band.isAncestorOf(metric) and not band.isHidden()
+
+
+def test_a_page_with_no_data_page_of_its_own_opens_on_data_from_the_group(qtbot, mini_dataset):
+    """Bar Plots has no Data page (only Nanowells does), so its Data tab is empty until the band is lent as the
+    inspector opens: the group's Data segment must open it rather than refuse a tab that is not filled yet."""
+    from tests._minimal_shell import build_page
+
+    ctx, _window, _frame, bands = build_page(qtbot, "Bar Plots", mini_dataset)
+    band = bands[0]
+    svc.close(ctx)
+    assert band.isVisible() and svc.inspector(ctx).tabWidget("data") is None
+    group = group_of(band)
+    assert group.segment("data").isEnabled()
+    group.segment("data").click()
+    insp = svc.inspector(ctx)
+    assert svc.is_open(ctx) and insp.currentTab() == "data"
+    assert desk_data_band.is_held(band) and insp.tabWidget("data") is band.form().host

@@ -19,7 +19,7 @@ import os
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
@@ -34,14 +34,122 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent.mcp_server import installing, manual, picture_view
 from agent.mcp_server.approval_windows import ApprovalWindows
 from agent.mcp_server.paths import Allowed
+from agent.mcp_server.schemas import (
+    MULTIVARIATE_VIEWS,
+    SPATIAL_VIEWS,
+    AddInPlace,
+    AfterJob,
+    AfterJobs,
+    Analyse,
+    Answer,
+    Approval,
+    ArrayPlace,
+    At,
+    CellAddress,
+    CellChannel,
+    CellRange,
+    CellRules,
+    Cells,
+    ChangeApproval,
+    ChangedCellList,
+    Channel,
+    Chosen,
+    ConversionSettings,
+    CountsApproval,
+    CutInPlace,
+    DatasetFolder,
+    Destination,
+    FigureGroups,
+    First,
+    FirstDataset,
+    Folder,
+    ForAnchors,
+    Gate,
+    GateChange,
+    GridBands,
+    GridBlend,
+    GridChannels,
+    GridColumns,
+    GridCrop,
+    GridFields,
+    GridPlate,
+    GridProjection,
+    GridRows,
+    GridTimes,
+    GridWells,
+    Group,
+    Hours,
+    JobId,
+    KeepNode,
+    Metric,
+    NanowellAddress,
+    NanowellChannel,
+    NanowellRules,
+    NanowellSettings,
+    NewDataset,
+    NodeApproval,
+    PageGroups,
+    PageSettings,
+    Panel,
+    PictureAnswer,
+    Plane,
+    PlateMapProposal,
+    Projection,
+    Ratio,
+    RatioChange,
+    RecipeName,
+    RenameGroup,
+    Replace,
+    ReplaceReport,
+    Rules,
+    RunApproval,
+    RunOn,
+    RunSettings,
+    SavedAnchor,
+    SavedCellRules,
+    SavedConnection,
+    SavedDefinitions,
+    SavedNanowellSettings,
+    SavedRatios,
+    SavedTriage,
+    SavedWindow,
+    SecondDataset,
+    SetVariable,
+    SettingValue,
+    Settings,
+    Source,
+    StorageApproval,
+    TrackAddress,
+    TryAnswer,
+    WatchApproval,
+    rules,
+)
+from agent.mcp_server.questions import (
+    LONGEST_FORM,
+    _Line,
+    _joined,
+    _lost,
+    _minutes,
+    _notes,
+    _place,
+    _quote,
+    _quoting,
+    _size,
+    _some,
+    _told,
+    approval_lines,
+    change_lines,
+    explain,
+    later_lines,
+    run_lines,
+    step_lines,
+)
 from agent.mcp_server.supervisor import Hello, Supervisor
 from agent.protocol import (
     ABOUT_THE_OPEN_DATASET,
     METHODS,
     BatchKind,
-    GridAxis,
     MultivariateView,
-    NanowellAt,
     NanowellKind,
     NanowellProblem,
     NanowellTestName,
@@ -111,670 +219,12 @@ again on other files, save_recipe and plan_recipe. To start work when a microsco
 plan_watch. One approval covers all of either, but a recipe stops before a step in place: see continue_recipe."""
 
 
-class Group(BaseModel):
-    """Wells drawn or tested together under one name."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(description="The name shown on the figure and in the answer. Each group needs its own.")
-    wells: list[str] = Field(description='Well ids as open_dataset lists them, for example ["A01", "A02"].')
-
-
-class FigureGroups(BaseModel):
-    """One figure of several groups."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(description="The figure's title, and part of its file name. Each needs its own.")
-    groups: list[str] = Field(description="Names of groups, in the order to draw them.")
-
-
-#: A setting's value; a mapping gives one for each panel of the figure, by its number.
-SettingValue = bool | int | float | str | list[str | float] | dict[str, bool | int | float | str]
-
-
-class Gate(BaseModel):
-    """A box on two measured values of a cell."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    x: str = Field(description="The channel on the x axis.")
-    y: str = Field(description="The channel on the y axis.")
-    x_min: float
-    x_max: float
-    y_min: float
-    y_max: float
-    x_property: str = Field("Mean Intensity", description="Which measure of the channel, as All-Well names it.")
-    y_property: str = "Mean Intensity"
-
-
-class CellRules(BaseModel):
-    """Which cells count and which are ON. What is left out stays as the dataset has it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    on_cutoffs: dict[str, float | None] = Field({}, description='{channel or ratio: number}: a cell is ON above it, for '
-                                                                'example {"gfp": 40}. null: All-Well\'s starting one.')
-    spot_cutoffs: dict[str, float | None] = Field({}, description="The same for a channel's spot count.")
-    spot_cutoffs_3d: dict[str, float | None] = Field({}, description="The same for its 3-D spot count.")
-    inclusion_floors: dict[str, float | None] = Field({}, description="{channel: number}: only cells above it count at all.")
-    gates_to_count: list[str] | None = Field(None, description="Drawn gates a cell has to be in to count. []: none.")
-    gates_to_be_on: list[str] | None = Field(None, description="Drawn gates a cell has to be in to be ON. []: none.")
-    fields: list[str] | None = Field(None, description="The fields of view that count. []: all.")
-    gates_to_draw: list[Gate] = Field([], description="Gates for this request alone. Name each in gates_to_count or "
-                                                      "gates_to_be_on too.")
-    quality: dict[str, bool | float | str | None] = Field({}, description='Quality filters by the names '
-                                                                          'list_settings("Quality filters") gives.')
-
-
-def rules(cells: CellRules | None) -> dict | None:
-    """As the worker reads them."""
-    return cells.model_dump() if cells else None
-
-
-class GateChange(BaseModel):
-    """What is left out stays."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    new_name: str | None = None
-    x_min: float | None = None
-    x_max: float | None = None
-    y_min: float | None = None
-    y_max: float | None = None
-
-
-class SavedCellRules(BaseModel):
-    """The "before" of an earlier save_cell_rules answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dataset: str
-    gating: dict[str, Any] | None
-    quality: dict[str, Any] | None
-
-
-class SavedTriage(BaseModel):
-    """The "before" of an earlier save_triage answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dataset: str
-    excluded_fields: list[dict[str, Any]] | None
-    accepted: dict[str, dict[str, Any]] | None
-
-
-class Ratio(BaseModel):
-    """numerator / max(denominator, epsilon), for each cell."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    numerator: str = Field(description="A channel.")
-    denominator: str = Field(description="A channel.")
-    numerator_metric: str = Field("mean_intensity", description="mean_intensity, total_intensity, max_intensity or smfish_count.")
-    denominator_metric: str = "mean_intensity"
-    epsilon: float = Field(0.0, description="The least the denominator is taken to be. At 0 a cell whose denominator is 0 has no "
-                                            "value.")
-
-
-class RatioChange(BaseModel):
-    """What is left out stays."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    new_name: str | None = None
-    numerator: str | None = None
-    denominator: str | None = None
-    numerator_metric: str | None = None
-    denominator_metric: str | None = None
-    epsilon: float | None = None
-
-
-class SavedRatios(BaseModel):
-    """The "before" of an earlier save_ratios answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dataset: str
-    ratios: list[dict[str, Any]] | None
-
-
-class RenameGroup(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(description="The name it has now.")
-    new_name: str = Field(description="The name it gets.")
-
-
-class PlateMapValue(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    label: str
-    number: float | None
-    wells: list[str]
-
-
-class PlateMapVariable(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    kind: Literal["text", "number"]
-    unit: str
-    values: list[PlateMapValue]
-
-
-class ValueOfWells(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    label: str | None = Field(description="The value, such as \"10\" or \"DMSO\". Null: these wells get no value.")
-    wells: list[str] = []
-
-
-class SetVariable(BaseModel):
-    """A sample variable to make, or a saved one to change on the wells named; its other wells keep their values."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    values: list[ValueOfWells] = Field(default=[], description="In the order they are to be listed and drawn.")
-    kind: Literal["number", "text"] | None = Field(default=None, description="Needed for a new variable. A number can be a plot's axis.")
-    unit: str | None = Field(default=None, description="Of a number: \"uM\".")
-
-
-class PlateMapProposal(BaseModel):
-    """The "proposal" of read_plate_map's answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    variables: list[PlateMapVariable]
-    groups: list[Group]
-
-
-class SavedDefinitions(BaseModel):
-    """The "before" of an earlier save_groups answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dataset: str
-    groups: list[dict[str, Any]] | None
-    current_group_id: str | None
-    variables: dict[str, Any] | None
-    well_labels: dict[str, str] | None = None
-
-
-class SavedAnchor(BaseModel):
-    """The "before" of a set_nanowell_anchor answer. Pass it back unchanged; do not write one."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dataset: str
-    well: str
-    timepoint: str
-    x_um: float | None
-    y_um: float | None
-    set_by: Literal["person", "agent"] | None
-
-
-class SavedNanowellSettings(BaseModel):
-    """The "before" of an earlier save_nanowell_settings answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dataset: str
-    settings: dict[str, Any] | None
-
-
-class ArrayPlace(BaseModel):
-    """A nanowell's place in its well's array: "nanowell 2,-4" has q 2 and r -4."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    q: int
-    r: int
-
-
-class NanowellCondition(BaseModel):
-    """One thing a nanowell must be."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    field: str = Field(description='What is tested, for example "ring", "n0" (starting cells), "n" (cell count) or "gate". '
-                                   "An unknown field is refused with the list.")
-    op: str = Field(description='"ge", "le", "eq", "between" or "outside" for a number, "yes" or "no" for a yes/no field, '
-                                '"in" or "not_in" for a list such as gates.')
-    a: float | None = Field(default=None, description="The number, or the lower of two.")
-    b: float | None = Field(default=None, description='The upper number, for "between" and "outside".')
-    values: list[str] = Field(default=[], description='The names, for "in" and "not_in".')
-    at: NanowellAt | None = Field(default=None, description="For a field measured at every timepoint, which one is read. "
-                                                            "Left out: the first timepoint.")
-    at_timepoint_h: float | None = Field(default=None, description='A timepoint in hours, instead of "at".')
-
-
-class TrackAddress(BaseModel):
-    """One track: a cell followed over time."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    well: str
-    track_id: int = Field(description="Its number within the well.")
-
-
-class Mark(BaseModel):
-    """Something to draw over an image."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["circle", "box", "cross", "arrow", "line", "text"] = Field("circle", description="A cross is an x. An arrow points at x2, y2.")
-    x: float | None = Field(None, description="Where, from the image's left, in the panel's unit. The middle of a circle, cross or box; "
-                                              "the start of a line, an arrow, or a box given with x2 and y2.")
-    y: float | None = Field(None, description="The same, from the top.")
-    x2: float | None = Field(None, description="The other end or corner.")
-    y2: float | None = Field(None, description="The same, from the top.")
-    radius: float | None = Field(None, description="Half the size of a circle, cross or box, in the panel's unit.")
-    at: str | None = Field(None, description='In a montage, instead of x and y: a nanowell\'s name from nanowell_anchor_view\'s picture, such '
-                                             'as "n41"; "the_runs_square", what the run took for the central square; or "anchor", the '
-                                             'one that is set. Ask for the_runs_square only after you have chosen a square yourself.')
-    label: str | None = Field(None, description="Words beside it, or the text itself.")
-    color: str = Field("yellow", description="A color name or #RRGGBB.")
-
-
-class Panel(BaseModel):
-    """One image: a file; or, of the open dataset, a field (well, timepoint_h, fov, channel) or a montage (well, timepoint_h)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    file: str | None = Field(None, description="An image file's absolute path: TIFF, PNG or JPEG. Or a .zip that holds one, with member.")
-    member: str | None = Field(None, description="The image's name inside the .zip, as list_files gives it.")
-    page: int = Field(1, description="Of a file with several pages, which, from 1.")
-    well: str | None = Field(None, description="A well of the open dataset.")
-    timepoint_h: float | None = Field(None, description="Its timepoint in hours.")
-    fov: str | None = Field(None, description="Its field of view.")
-    channel: str | None = Field(None, description="Its channel.")
-    stage: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image. "corrected": the run\'s.')
-    plane: int | None = Field(None, description="Of a Z stack, which plane, from 1.")
-    montage: bool = Field(False, description="The well's stitched image, in place of fov and channel. Nanowell datasets only.")
-    unit: Literal["px", "um"] = Field("px", description='What region and marks are in. "px": pixels of the image itself, not of a picture '
-                                                        'made of it. "um": micrometers; in a montage those nanowell_anchor_view gives.')
-    region: list[float] | None = Field(None, description="Show only [left, top, right, bottom]. Left out: all of it.")
-    window_low: float | None = Field(None, description="The value drawn black.")
-    window_high: float | None = Field(None, description="The value drawn white.")
-    gamma: float = Field(1.0, description="Below 1 brightens the dark parts.")
-    smooth_px: float | None = Field(None, description="Blur by this many pixels of the image, against noise.")
-    invert: bool = Field(False, description="Dark for bright.")
-    color: str | None = Field(None, description="Tint the image, as for a fluorescence channel.")
-    title: str | None = Field(None, description="Written above it.")
-    marks: list[Mark] = Field([], description="What to draw on it, in order.")
-
-
-class NanowellAddress(BaseModel):
-    """One nanowell."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    well: str = Field(description="Its well.")
-    q: int = Field(description='The first number of its address: "A01 · nanowell 2,-4" has q 2.')
-    r: int = Field(description='The second number: "A01 · nanowell 2,-4" has r -4.')
-
-
-class NanowellRules(BaseModel):
-    """Which nanowells are used, beyond the Subset of the dataset's Nanowells page. Conditions here can only leave more out."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    conditions: list[NanowellCondition] = Field(default=[], description="Extra conditions. Empty adds none.")
-    match: Literal["all", "any"] = Field(default="all", description="Whether a nanowell must meet all of them, or any.")
-    lift_base_rules: bool = Field(default=False, description="Where the dataset has no Subset of its own, also use nanowells "
-                                                             "beyond ring 21 or with 5 or fewer starting cells. Only when the "
-                                                             "person asked for exactly that.")
-    saved: list[str] = Field(default=[], description="Names of subsets saved on the Nanowells page, each added as a rule.")
-
-
-class GridChannel(BaseModel):
-    """One channel of a grid of images. What is left out is as the saved Image Table has it, or as the page starts one."""
-
-    model_config = ConfigDict(extra="forbid")
-    channel: str = Field(description="A channel, calculated channel or nanowell map, as open_dataset lists it.")
-    show: Literal["corrected", "raw", "mask", "threshold"] | None = Field(
-        None, description='"corrected": the image the run measured, which a new page starts with. "raw": the camera\'s own. '
-                          '"mask": every cell as a white shape. "threshold": only the cells above the ON cutoff, which the answer gives.')
-    window_low: float | None = Field(None, description="The value drawn black. With only one end given, each image has its own other end.")
-    window_high: float | None = Field(None, description="The value drawn brightest. A page without a window uses the highest of all the "
-                                                        "images, which a few bright pixels can set far too high for the rest to show.")
-    window_per_cell: bool | None = Field(None, description="true: stretch each image on its own, so brightness says nothing between them. "
-                                                           "false: take a saved window off, for one over all the images.")
-    colors: str | None = Field(None, description='A color map: "Greys", "Greens", "Magenta" and others.')
-    log: bool | None = Field(None, description="A logarithmic brightness scale, to show dim beside bright.")
-    outlines: bool | None = Field(None, description="Draw the outline of each measured cell.")
-    color_each_cell: bool | None = Field(None, description="With mask or threshold: each cell in a color of its own.")
-    centre_on_no_change: bool | None = Field(None, description="For a nanowell fold change's map: the middle color is no change.")
-
-
-class CellChannel(BaseModel):
-    """One channel of a picture of single cells."""
-
-    model_config = ConfigDict(extra="forbid")
-    channel: str = Field(description="A channel, as open_dataset lists it.")
-    show: Literal["corrected", "raw"] = Field("raw", description='"raw": the camera\'s own image, as the page starts. "corrected": the '
-                                                                 'image the run measured.')
-    window_low: float | None = Field(None, description="The value drawn black in every cell. Give both ends or neither: without them each "
-                                                       "cell is stretched on its own.")
-    window_high: float | None = Field(None, description="The value drawn brightest in every cell.")
-    colors: str | None = Field(None, description='A color: "Greys", "Greens", "Magenta" and others. Left out: the page\'s own for the channel.')
-
-
-class CellAddress(BaseModel):
-    """One cell at one timepoint, as cell_images and cell_lists give it."""
-
-    model_config = ConfigDict(extra="forbid")
-    well: str
-    fov: str
-    timepoint_h: float
-    cell: int = Field(description="The cell's number in its image.")
-
-
-class CellRange(BaseModel):
-    """Cells with a value from low to high. One of the two can be left out."""
-
-    model_config = ConfigDict(extra="forbid")
-    property: str = Field(description='A measured property, for example "GFP Mean Intensity". An unknown one is refused with the list.')
-    low: float | None = None
-    high: float | None = None
-
-
-class ChangedCellList(BaseModel):
-    """The "before" of an earlier save_cell_list answer, unchanged."""
-
-    model_config = ConfigDict(extra="forbid")
-    dataset: str
-    name: str
-    place: int
-    saved: dict[str, Any] | None
-    cells_left: int
-    put_back: list[list[str]]
-    take_out: list[list[str]]
-
-
-class ConversionSettings(BaseModel):
-    """How the files become a dataset. Leave out what the person has not said: what matters is then asked."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    well_source: Literal["file", "grid"] = Field(
-        default="file", description='Where each image\'s well comes from: "file", the names in the files, or "grid", the '
-                                    "order the images were taken in, laid over a grid of wells.")
-    grid_rows: int | None = Field(default=None, description="Grid only: rows of wells that were imaged.")
-    grid_cols: int | None = Field(default=None, description="Grid only: columns of wells that were imaged.")
-    origin: str | None = Field(default=None, description='Grid only: the well imaged first, for example "A01".')
-    direction: Literal["row", "col"] | None = Field(
-        default=None, description="Grid only: whether the scan went along rows or down columns.")
-    serpentine: bool | None = Field(default=None, description="Grid only: whether every second line ran backwards.")
-    fovs_per_well: int | None = Field(default=None, description="Fields of view per well, when the files do not say.")
-    timepoint_stride: int = Field(default=1, description="Keep every n-th timepoint.")
-    timepoint_subset: list[str] = Field(
-        default=[], description="Timepoints to keep, as plan_conversion lists them. Empty means all.")
-    z_import: Literal["kept", "max_projection"] | None = Field(
-        default=None, description="For Z stacks: keep every plane, or one image of the brightest value at each pixel.")
-    z_plane_stride: int = Field(default=1, description="With kept stacks: keep every n-th plane.")
-    z_plane_indices: list[int] = Field(
-        default=[], description="With kept stacks: the planes to keep, counted from 0. Empty means all.")
-    experiment: str = Field(default="", description="The experiment's name, used in file names. Empty takes the source's.")
-    well_subset: list[str] = Field(default=[], description="Wells to convert. Empty means all.")
-    workers: int = Field(default=0, description="Processes to use. 0 lets All-Well choose.")
-    use_folder: bool | None = Field(
-        default=None, description="CZI only, when the source is one file: convert every CZI file beside it too, as one plate.")
-    format: Literal["czi", "nd2", "ome_tiff", "loose_images"] | None = Field(
-        default=None, description='What the source is. Leave out unless plan_conversion asks. "ome_tiff" is one TIFF file that '
-                                  'holds a whole scan, "loose_images" a folder of TIFF files that are one image each.')
-    frame_order: Literal["single", "pos_in_time", "time_in_pos"] | None = Field(
-        default=None, description='OME-TIFF only, when the file is one long sequence of frames: "single", every frame is '
-                                  'another place; "pos_in_time", all places at one timepoint, then at the next; '
-                                  '"time_in_pos", all timepoints of one place, then the next place.')
-    well_order: list[str] = Field(
-        default=[], description="OME-TIFF only: every well in the order it was imaged, in place of the grid settings, for a "
-                                "scan that is no full rectangle.")
-    flip_x: bool = Field(default=False, description="OME-TIFF only: suggest the layout with left and right exchanged. "
-                                                    "Changes the suggestion alone.")
-    flip_y: bool = Field(default=False, description="OME-TIFF only: suggest the layout with top and bottom exchanged. "
-                                                    "Changes the suggestion alone.")
-    filename_schema: str | None = Field(
-        default=None, description="Loose images only: what each part of a file's name is, with colons between, for example "
-                                  '"experiment:channel:well:fov:timepoint". Other parts are "z" and "ignore".')
-    filename_separator: str | None = Field(
-        default=None, description='Loose images only: what stands between the parts of a name, for example "_".')
-    leave_out_unmatched: bool | None = Field(
-        default=None, description="Loose images only: go on without the images whose names give no well. Only when the person "
-                                  "has seen which they are.")
-
-
-class RunSettings(BaseModel):
-    """What the person said about how to analyse the plate. Leave out the rest: it is read from the dataset, asked, or
-    All-Well's default, and the plan says which."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    sample_settings: bool = Field(
-        default=False, description="Only for a dataset start_sample made or list_samples names: use the settings All-Well suggests "
-                                   "for that sample. They are complete, so give nothing else but wells with it.")
-
-    plate: Literal["ordinary", "nanowell"] | None = Field(
-        default=None, description='"nanowell" when every well holds an array of nanowells whose cells are to be counted.')
-    nanowell_format: Literal["100um", "50um", "custom"] | None = Field(
-        default=None, description="Nanowell plates only: the size of the nanowells. custom needs "
-                                  "analyze_nanowell_diameter_um and analyze_nanowell_pitch_um in other.")
-    segmentation_channel: str | None = Field(
-        default=None, description="The channel in which cells are found: usually a nuclear stain, or the phase image for a "
-                                  "nanowell plate.")
-    channels: list[str] | None = Field(
-        default=None, description="The channels to measure. Left out: every channel but the segmentation channel.")
-    segmentation_method: Literal["stardist_nuclei", "stardist_seeded_watershed_cell", "cellpose", "cellpose_labelfree",
-                                 "classical_threshold"] | None = Field(
-        default=None, description="How cells are found. A nanowell plate always uses its own.")
-    cytoplasm_channel: str | None = Field(
-        default=None, description="stardist_seeded_watershed_cell only: the channel that shows the whole cell.")
-    min_nucleus_area_px: int | None = Field(
-        default=None, description="stardist_seeded_watershed_cell only: smaller nuclei are ignored, in pixels.")
-    nucleus_diameter_um: float | None = Field(
-        default=None, description="classical_threshold only: the usual nucleus diameter in micrometres.")
-    cell_diameter_px: float | None = Field(
-        default=None, description="The Cellpose methods on an ordinary plate: the cell diameter in pixels.")
-    cell_diameter_um: float | None = Field(
-        default=None, description="Nanowell plates only: the cell diameter in micrometres.")
-    wells: list[str] | None = Field(default=None, description="The wells to analyse. Left out: all of them.")
-    blank_wells: list[str] | None = Field(
-        default=None, description="Wells the person confirmed have no cells and were imaged like the rest. A nanowell run takes one, to "
-                                  "read confluence against; an ordinary run subtracts their background. Empty list: there are none.")
-    z_handling: Literal["max", "mean", "best_focus", "plane", "volume"] | None = Field(
-        default=None, description="Z stacks only: measure the brightest value, the mean, the sharpest plane, one plane "
-                                  "(analyze_z_plane in other), or the whole volume.")
-    tile_grid: str | None = Field(
-        default=None, description="Asked for when a nanowell plate's acquisition record does not place its images: rows by "
-                                  'columns of images in a well, for example "5x5".')
-    scan_order: str | None = Field(
-        default=None, description='With tile_grid: the order they were taken in, for example "top-left-row-serpentine".')
-    tile_overlap_percent: float | None = Field(
-        default=None, description="With tile_grid: how much neighbouring images overlap.")
-    pixel_size_um: float | None = Field(
-        default=None, description="With tile_grid: the width of a pixel in micrometres.")
-    filename_schema: str | None = Field(
-        default=None, description="Only where All-Well reads the file names wrongly: what each part of a name is, like "
-                                  "experiment:channel:well:fov:timepoint.")
-    filename_separator: str | None = Field(default=None, description="With filename_schema: what stands between the parts.")
-    other: dict[str, SettingValue] = Field(
-        default={}, description="Every other setting of the Analyze form, as {name: value}, by the names list_run_settings "
-                                "gives.")
-
-
-# The box is not required, as Claude's documentation asks: a client may leave an unticked one out. Left out is no.
-class Approval(BaseModel):
-    """What the person fills in when asked."""
-
-    convert: bool = Field(default=False, description="Yes, convert these files. Without this tick nothing is started.")
-
-
-class ReplaceReport(BaseModel):
-    """What the person fills in when asked."""
-
-    replace: bool = Field(default=False, description="Yes, write over this report. Without this tick nothing is written.")
-
-
-class RunApproval(BaseModel):
-    """What the person fills in when asked about a run."""
-
-    run: bool = Field(default=False, description="Yes, run this analysis. Without this tick nothing is started.")
-
-
-class ChangeApproval(BaseModel):
-    """What the person fills in when asked about work on datasets."""
-
-    agree: bool = Field(default=False, description="Yes, do this. Without this tick nothing is started.")
-
-
-class NodeApproval(BaseModel):
-    """What the person fills in when asked about a node to keep."""
-
-    agree: bool = Field(default=False, description="Yes, ask for this node and keep it. Without this tick none is asked for.")
-
-
-class StorageApproval(BaseModel):
-    """What the person fills in when asked about folders to delete on a host."""
-
-    agree: bool = Field(default=False, description="Yes, delete these folders for good. Without this tick nothing is deleted.")
-
-
-class CountsApproval(BaseModel):
-    """What the person fills in when asked about spot counts to write."""
-
-    agree: bool = Field(default=False, description="Yes, write these counts into the tables. Without this tick nothing is written.")
-
-
-class WatchApproval(BaseModel):
-    """What the person fills in when asked about work that starts later by itself."""
-
-    agree: bool = Field(description="Yes, watch the folder, and do all of this when it has settled, without asking me again.")
-
-
 #: Said each time a dataset has loaded, because the person cannot see what tools there are.
 WHAT_IS_OFFERED = (
     "Tell the person in a line or two, in your own words, that they can ask for: a plate briefing (what failed, what looks odd, what to look at "
     "first); why any well's value is high or low, with its images; and that you can remember their lab's habits, such as the usual blanks and controls, "
     "for next time. Offer them; start none unasked.")
 
-
-class Answer(BaseModel):
-    """The worker's answer, whatever it holds, and what this server has to add."""
-
-    model_config = ConfigDict(extra="allow")
-
-    server_notices: list[str] = Field(
-        default=[], description="Present when something changed since the last call, such as All-Well being restarted.")
-
-
-class PictureAnswer(Answer):
-    """What the picture shows, read back from All-Well after it was drawn."""
-
-    drawn: dict[str, Any] = Field(description="What is in the picture: names, settings in force, values and n.")
-
-
-class TryAnswer(Answer):
-    """What a try found, or, while StarDist is still at it, how far it is."""
-
-    drawn: dict[str, Any] | None = Field(default=None, description="What is in the picture: the frame, the settings in force and the cells.")
-    going: dict[str, Any] | None = Field(default=None, description="The job that is still segmenting. There is no picture yet.")
-
-
-Folder = Annotated[str, Field(description="The absolute path of the folder.")]
-Channel = Annotated[str, Field(description="A fluorescence channel, as open_dataset lists it.")]
-Hours = Annotated[float, Field(description="A timepoint in hours, as open_dataset lists it.")]
-
-Metric = Annotated[str | None, Field(description='What is measured in each nanowell, left out the page\'s: "n" (cell count), "count_fc" (fold change of the '
-                                          'cell count from the first timepoint), "growth_rate", "brightness" (needs '
-                                          "channel) and others: open_dataset lists all under nanowells, metrics. A population the "
-                                          'person names, such as T cells, is one of size_classes there, and its metrics carry its name: '
-                                          '"T cells count fold change". The name or the label is taken.')]
-NanowellChannel = Annotated[str | None, Field(description="The channel, for a metric that has one.")]
-At = Annotated[float | None, Field(description="The timepoint in hours, as open_dataset lists it. Left out: the page's, which is "
-                                               "the last, or the first for the view array.")]
-PageGroups = Annotated[list[Group], Field(description="Wells to take together, each group under one name. Leave empty to use the "
-                                                       "dataset's own.")]
-PageSettings = Annotated[dict[str, SettingValue], Field(
-    description="Any other setting of the page, by the names list_settings gives. They apply to this figure alone.")]
-MULTIVARIATE_VIEWS = ("What to draw; left out, the page's own view. Dimension reduction: each cell on two axes (method: dimred_method). Correlation: which "
-                      "features go together. Clustering: kinds of cells, and each group's share of them. Faceting: one feature by well, "
-                      "group or timepoint.")
-SPATIAL_VIEWS = ("What to draw; left out, the page's own view. Of cells: Cell map, Nearest neighbour (the distance to the nearest other cell), Ripley (clustered or spread out, "
-                 "by distance). Of colonies: Colony map, Colony size, Colony distribution (metric by colony). Within colonies: Intra-colony "
-                 "map, Radial profile and Boundary vs interior (metric from the middle to the edge). Summary: one number a well over time.")
-Cells = Annotated[CellRules | None, Field(description="Which cells count and are ON, for this request alone. Leave out for the "
-                                                      "dataset's own gates and cutoffs.")]
-First = Annotated[float | None, Field(description="The first timepoint, in hours: where starting cells are counted and what a "
-                                                  "fold change is from. Left out: the page's Baseline, which is "
-                                                  "each well's earliest unless another was saved.")]
-Rules = Annotated[NanowellRules, Field(description="Conditions beyond the dataset's Subset, and whether to lift the base rules.")]
-NanowellSettings = Annotated[dict[str, SettingValue], Field(
-    description='Any other setting of the page, by the names list_settings gives, for example {"moving": 3, "cohort": true}.')]
-Plane = Annotated[int | None, Field(description="One plane of a Z stack, from 1. Left out: what the run measured.")]
-Projection = Annotated[Literal["max", "mean"] | None, Field(description="A projection of a Z stack's planes, instead of one plane.")]
-GridWells = Annotated[list[str], Field(description="The wells to show, as open_dataset lists them. They stand in plate order. Left out: as saved.")]
-GridChannels = Annotated[list[GridChannel], Field(description="The channels to show, each with how. One is the usual. Left out: as saved.")]
-GridTimes = Annotated[list[float], Field(description="The timepoints in hours. Empty: as saved, else the last, or all on rows or columns.")]
-GridFields = Annotated[list[str], Field(description="The fields of view of each well. Empty: as saved, else the first, or all on rows or columns.")]
-GridRows = Annotated[list[GridAxis], Field(
-    description='What the rows are: "well", "timepoint" or "field", with "channel" after it to give each channel a row of its '
-                'own inside it. Left out with columns: as saved, where that fits, else wells down and time across.')]
-GridColumns = Annotated[list[GridAxis], Field(description="What the columns are, likewise.")]
-GridBands = Annotated[int | None, Field(description="Fold a long row into bands of this many columns.")]
-GridBlend = Annotated[bool | None, Field(description="Blend the channels into one image.")]
-GridPlate = Annotated[Literal["upright", "turned"] | None, Field(
-    description='Put each well where it is on the plate ("turned": its letter across). For one field.')]
-GridCrop = Annotated[list[int] | None, Field(
-    description="[left, top, right, bottom] in image pixels, to show the same part of every image. []: whole images, without a saved crop.")]
-GridProjection = Annotated[Literal["measured", "max", "mean"] | None, Field(
-    description='A projection of a Z stack\'s planes, instead of one plane. "measured": what the run measured, without a saved plane.')]
-SavedWindow = Annotated[bool, Field(description="Insist on the Display range saved on the Nanowells page. It is used anyway where "
-                                                "there is one; this refuses where there is none.")]
-Source = Annotated[str, Field(description=(
-    "The absolute path of one CZI, ND2 or OME-TIFF file, or of the folder that holds such files or loose TIFF images."))]
-Destination = Annotated[str, Field(description="The absolute path of the dataset folder to write. It need not exist. It "
-                                               "cannot be a folder that holds the source files.")]
-Settings = Annotated[ConversionSettings, Field(description="How to convert. Leave out what the person has not said.")]
-Analyse = Annotated[RunSettings, Field(description="What the person said about the analysis. Leave out the rest.")]
-DatasetFolder = Annotated[str | None, Field(
-    description="The absolute path of the dataset folder: the one that holds the folder in. Leave out with after_job.")]
-AfterJob = Annotated[str | None, Field(
-    description="In place of path: the job_id of the job that is making the dataset. The run waits for it and starts only if it "
-                "ends whole.")]
-AfterJobs = Annotated[list[str], Field(description=(
-    "The job_id of each job that is still making one of the datasets named here. The work waits for them and starts only if "
-    "they end whole."))]
-RunOn = Annotated[str | None, Field(
-    description='Where to run: "this computer", or a name list_run_targets gives. Left out: where the person\'s MCP window says, '
-                "else the first saved connection, or this computer when none is saved. Leave it out unless the person says where.")]
-SavedConnection = Annotated[str, Field(description="A slurm connection's name, as list_run_targets gives it.")]
-Replace = Annotated[bool, Field(
-    description="Measure again also the wells whose results are finished, writing over those results. Only when the person "
-                "asked for that.")]
-KeepNode = Annotated[bool | None, Field(
-    description="On a Slurm connection: ask for a node first and keep it when the run ends or fails, so that the next run need not "
-                "queue. Left out: as the connection is set, which is yes until the person turns it off. False only when the person wants none kept.")]
-ForAnchors = Annotated[bool, Field(
-    description="Run again, with the last run's own settings, exactly the wells whose nanowell anchors were set, moved or cleared "
-                "since, as Re-run anchored wells on the Nanowells page does. Their results are replaced.")]
-FirstDataset = Annotated[str, Field(description="The absolute path of dataset 1, the folder that holds in.")]
-SecondDataset = Annotated[str, Field(description="The absolute path of dataset 2.")]
-NewDataset = Annotated[str | None, Field(description=(
-    "The absolute path of the new dataset's folder, outside the others. It need not exist, and must hold no dataset."))]
-AddInPlace = Annotated[bool, Field(description=(
-    "Add dataset 2's images to dataset 1's own raw archives, without a destination. Only when the person asked for just that."))]
-CutInPlace = Annotated[bool, Field(description=(
-    "DELETE what is not kept from this dataset's own raw images, for good, without a destination. Only when the person asked for "
-    "just that. With nothing chosen to keep, it finishes such an edit that was interrupted."))]
-Chosen = Annotated[list[str] | None, Field(description="Those to keep, as plan_subset's answer names them. Left out: all.")]
-RecipeName = Annotated[str, Field(description="The recipe's name, as list_recipes gives it.")]
-JobId = Annotated[str, Field(description="The job_id the tool that started the job answered with.")]
 
 #: The longest one job_status call waits. Claude Desktop documents 180 s a call, but calls are reported to end at
 #: 60 s there and in Claude Code where it is set so, whatever progress is sent (ARCHITECTURE.md 6c). So every wait is under 60 s.
@@ -802,14 +252,6 @@ DOWNLOADS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempo
 STARTS_ON_A_HOST = DOWNLOADS
 DELETES_ON_A_HOST = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-
-
-def explain(exc: Exception) -> str:
-    """The message for the model, with what is available unless the message already lists it."""
-    available = exc.available if isinstance(exc, Refused) else None
-    if not available or "Available:" in str(exc):
-        return str(exc)
-    return f"{exc} Available: {', '.join(map(str, available))}."
 
 
 def can_ask(ctx: Context) -> bool:
@@ -868,126 +310,6 @@ def why_not_approved(approval: ElicitationResult, answer: str) -> str:
             "show it to them.")
 
 
-def _size(n: int) -> str:
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if n < 1000:
-            break
-        n /= 1000
-    else:
-        unit = "TB"
-    return f"{n:.0f} {unit}" if n >= 10 or unit == "bytes" else f"{n:.1f} {unit}"
-
-
-def _name(name: str) -> str:
-    """*name* as a list on a form has it. A file's is quoted, so that what follows it is not read as part of it."""
-    return _quote(name) if re.search(r"[/\\]|\.[A-Za-z_]\w*$|[^\w)]$", name) else name
-
-
-def _quote(name: str) -> str:
-    return '"' + name.replace('"', '\\"') + '"'
-
-
-def _some(names: list[str], total: int | None = None) -> str:
-    total = len(names) if total is None else total
-    shown = [_name(name) for name in names[:24]]
-    return ", ".join(shown) + (f" and {total - len(shown)} more" if total > len(shown) else "")
-
-
-#: How many characters of a question Claude's chat shows (claude.com/docs/connectors/building/elicitation, *Limits*).
-LONGEST_FORM = 4000
-
-
-@dataclass(frozen=True)
-class _Line:
-    """A line of a form that can say less when the form would be too long. What a plain ``str`` says always stays.
-
-    With *names*, those are what is lost: every one is named, wells as runs (``A01 to A12``) when that is needed. Should even
-    that not fit, the line says how many it does not name. Without, the line is left out in its *turn*, and the form says how
-    many of its *kind* were."""
-
-    text: str
-    kind: str = ""
-    turn: int = 0
-    names: tuple[str, ...] = ()
-    #: How many there are, when All-Well's answer does not name them all, and where the others are.
-    total: int = 0
-    where: str = ""
-
-    def words(self, *, runs: bool = False, most: int | None = None) -> str:
-        if not self.names:
-            return self.text
-        names = list(self.names[:most])
-        words = self.text + ", ".join(map(_name, _runs(names) if runs else names))
-        if more := max(self.total, len(self.names)) - len(names):
-            words += f" and {more} more{self.where}" + (", which this form has no room to name" if most is not None else "")
-        return words
-
-
-def _lost(text: str, names: list[str], total: int = 0, where: str = "") -> _Line:
-    return _Line(text, names=tuple(names), total=total, where=where)
-
-
-def _told(texts: list[str], kind: str, turn: int) -> list[_Line]:
-    return [_Line(text, kind, turn) for text in texts]
-
-
-def _notes(plan: dict) -> list[_Line]:
-    return _told([f"Note: {text}" for text in plan["warnings"]], "note(s)", 4)
-
-
-def _runs(names: list[str]) -> list[str]:
-    """Wells in order of row and column, three or more beside each other as ``A01 to A12``. Another name stays as it is."""
-    wells = sorted((len(m[1]), m[1], int(m[2]), m[0]) for m in (re.fullmatch(r"([A-Z]{1,2})([0-9]{1,2})", n) for n in names) if m)
-    runs: list[list[tuple]] = []
-    for well in wells:
-        if runs and runs[-1][-1][1] == well[1] and runs[-1][-1][2] + 1 == well[2]:
-            runs[-1].append(well)
-        else:
-            runs.append([well])
-    named = {well[3] for well in wells}
-    return [*(word for run in runs for word in ([f"{run[0][3]} to {run[-1][3]}"] if len(run) > 2 else [w[3] for w in run])),
-            *(n for n in names if n not in named)]
-
-
-#: What of a plan is sentences. Everything else in it that begins as a full path does is one.
-SENTENCES = frozenset({"asks", "last", "told", "explains", "warnings", "summary", "differences", "next", "notes", "title", "does"})
-
-
-def _places(plan: Any, key: str = "") -> set[str]:
-    """Every full path *plan* names."""
-    if isinstance(plan, str):
-        plan = plan.partition(": ")[2] if key == "settings" else plan       # a step of a watch: "source: /data/new"
-        return {plan} if key not in SENTENCES and re.match(r"/.|[A-Za-z]:[/\\]|\\\\", plan) else set()
-    if isinstance(plan, dict):
-        return {place for k, value in plan.items() for place in _places(value, k)}
-    return {place for value in plan for place in _places(value, key)} if isinstance(plan, list) else set()
-
-
-def _quoting(lines: list, plan: dict) -> list:
-    """*lines* with each path of *plan*, and what lies in one, in quotes. Claude shows a form as one paragraph
-    (its documentation, *Limits*), where nothing else says how far a folder's name goes."""
-    places = sorted(_places(plan), key=len, reverse=True)
-    if not places:
-        return lines
-    place = re.compile(rf"""(?<![\w"/\\])(?:{"|".join(map(re.escape, places))})(?:[/\\][\w-]+(?:\.[\w-]+)*)*(?![\w"/\\-]|\.\w)""")
-
-    def quoted(text: str) -> str:
-        return place.sub(lambda found: _quote(found[0]), text)
-
-    return [replace(line, text=quoted(line.text)) if isinstance(line, _Line) else quoted(line) for line in lines]
-
-
-def _statement(line: str) -> str:
-    """*line* with an end. Without one, what the next line says reads as more of it where a form is one paragraph."""
-    return line if not line or re.search(r"[.!?]\)?$", line) else line + "."
-
-
-def _joined(lines: list, **how) -> str:
-    """The lines a person reads. A name can hold a line break or worse, and none may start a line of its own."""
-    return "\n".join(_statement("".join(c if c.isprintable() else "?" for c in (
-        line.words(**how) if isinstance(line, _Line) else line)).rstrip()) for line in lines)
-
-
 def _form(lines: list) -> str:
     """The form, short enough for all of it to be shown. *lines* end in an empty one and what is never touched.
 
@@ -1016,23 +338,6 @@ def _form(lines: list) -> str:
                     "shorter folder names.")
 
 
-#: What each format's files are called on the form.
-SOURCES = {"czi": "CZI files", "nd2": "ND2 files", "ome_tiff": "OME-TIFF files", "loose_images": "loose images"}
-
-
-def _as_told(settings: dict) -> list[str]:
-    """What the images' places rest on that no file says: an answer the person gave, or one an agent gave for them."""
-    if settings.get("filename_schema"):
-        return [f"File names are read as: {settings['filename_schema']}, with {settings['filename_separator']!r} between the parts"]
-    if settings.get("well_order"):
-        return [f"Wells in the order they were imaged: {_some(settings['well_order'])}"]
-    if settings.get("well_source", "grid") == "file" or not settings.get("grid_rows"):
-        return []
-    return [f"Wells are laid out as: {settings['grid_rows']} row(s) by {settings['grid_cols']} column(s) from "
-            f"{settings['origin']}, {'along rows' if settings['direction'] == 'row' else 'down columns'}, "
-            f"{'every second line backwards' if settings['serpentine'] else 'every line the same way'}"]
-
-
 def approval_question(plan: dict) -> str:
     """What the person reads before a conversion starts, from the plan All-Well made and not from what an agent says.
 
@@ -1040,64 +345,6 @@ def approval_question(plan: dict) -> str:
     would be asked again. So it carries nothing that moves by itself, such as the free space.
     """
     return _form(approval_lines(plan))
-
-
-def approval_lines(plan: dict) -> list:
-    source, dest, would = plan["source"], plan["destination"], plan["would_write"]
-    what = SOURCES[source["format"]]
-    lines = [f"An AI agent asks to convert {what} into an All-Well dataset.", "",
-             f"From: {source['path']} ({source['files']['count']} file(s), {_size(source['bytes'])})",
-             f"To: {dest['path']}",
-             f"Wells to write ({len(would['wells'])}): {_some(would['wells'])}",
-             *_told([f"What it makes: {plan['summary']}", *_as_told(plan["settings"])], "line(s) on what it makes", 1),
-             f"Size: about {_size(would['about_bytes'])}"]
-    if not dest["exists"]:
-        lines.append("Already there: nothing. The folder will be made.")
-    else:
-        holds = dest["holds"]
-        lines += _told([f"Already there: {_some(holds['names'], holds['count']) or 'an empty folder'}"],
-                       "list of what is already there", 1)
-    if would["keeps_wells"]:
-        lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
-    if would["replaces_wells"]:
-        lines.append(_lost("WILL BE WRITTEN OVER: ", would["replaces_wells"]))
-    return _quoting([*lines, *_settings_told(plan["settings_in_force"]), *_left_out(plan), *_notes(plan), "",
-                     f"The {what} themselves are not changed."], plan)
-
-
-def _left_out(plan: dict) -> list[_Line]:
-    return _told([f"Left out, {left['what']}: {_some(left['names'], left['count'])}" for left in plan["left_out"]],
-                 "list(s) of what is left out", 1)
-
-
-def _place(run_on: dict) -> str:
-    if run_on["kind"] == "this computer":
-        return "this computer"
-    if run_on["kind"] == "ssh":
-        return f"{run_on['name']} (over ssh, host {run_on['host']})"
-    asks = [f"host {run_on['host']}", f"partition {run_on['partition'] or 'the cluster default'}"]
-    asks += [f"{run_on[key]} {word}" for key, word in (("gpus", "GPU(s)"), ("cpus", "CPUs")) if run_on[key]]
-    asks += [f"time limit {run_on['time_limit']}"] if run_on["time_limit"] else []
-    return f"{run_on['name']} (through Slurm: {', '.join(asks)}){_kept_node(run_on.get('keeps_a_node'))}"
-
-
-def _kept_node(node: dict | None) -> str:
-    """What is approved with a run that leaves its node there. Empty for one whose node goes with it."""
-    if not node:
-        return ""
-    idle = node["idle_release_min"]
-    return (". A NODE IS REQUESTED AND KEPT, also if the run fails. It costs what the cluster charges until "
-            + (f"no run has used it for {_minutes(idle)}, " if idle else "")
-            + f"you release it, or {_minutes(node['time_limit_min'])} have passed")
-
-
-def _in_words(settings: dict) -> str:
-    return ", ".join(f"{name.replace('_', ' ')} {', '.join(map(str, value)) if isinstance(value, list) else value}"
-                     for name, value in settings.items())
-
-
-def _minutes(n: int) -> str:
-    return f"{n // 60} h" if n >= 60 and n % 60 == 0 else f"{n} min"
 
 
 def node_question(asked: dict) -> str:
@@ -1170,78 +417,6 @@ def run_question(plan: dict) -> str:
     return _form(run_lines(plan))
 
 
-def run_lines(plan: dict) -> list:
-    """The lines of :func:`run_question`. Wells whose results are lost are all named, however many there are."""
-    data, found, would = plan["dataset"], plan["found"], plan["would_do"]
-    suggested = plan["settings"].get("from_the_sample", {})
-    settings = {**plan["settings"]["app_defaults"], **plan["settings"]["read_from_the_dataset"], **suggested, **plan["settings"]["said"]}
-    nanowell, segment = settings.get("nanowell_format"), settings["nuclear_token"]
-    lines = ["An AI agent asks to run All-Well's analysis on a plate.", "",
-             f"Images: {data['input']}", f"Results go to: {data['output']}"]
-    if data["output_is_really"] != data["output"]:
-        lines.append(f"... which is really {data['output_is_really']}")
-    lines += [f"Runs on: {_place(plan['run_on'])}",
-              f"Plate: {f'nanowell array, {nanowell}' if nanowell else 'ordinary'}",
-              *_told([f"Cells are found in {segment}, by {settings['segmentation_method']}",
-                      f"Channels measured: {', '.join(settings['fluor_tokens'])}",
-                      *([f"The settings are those All-Well suggests for this sample: {_in_words(suggested)}"] if suggested else [])],
-                     "line(s) on the settings", 1),
-              f"Wells to run ({len(would['runs_wells'])} of {len(found['wells'])}): {_some(would['runs_wells'])}"]
-    if plan.get("rerun_for_anchors") is not None:
-        lines += _anchors_told(plan)
-    if plan["after_job"]:
-        lines.append(f"Starts when job {plan['after_job']} has ended whole, and not otherwise")
-    if would["keeps_wells"]:
-        lines.append(f"Kept as they are: {_some(would['keeps_wells'])}")
-    lines += _settings_told(plan["settings_in_force"])
-    if would["adds_to_wells"]:
-        added = would["adds_to_wells"]
-        lines.append(_lost(f"RESULTS THAT WILL BE ADDED TO ({len(added)}), where images are not measured yet: ", added))
-    replaced = would["replaces_wells"]
-    lines.append(_lost(f"RESULTS THAT WILL BE REPLACED ({len(replaced)}): ", replaced) if replaced else
-                 "Results that will be replaced: none")
-    return _quoting([*lines, *_notes(plan), "", "The raw images are only read."], plan)
-
-
-def _anchors_told(plan: dict) -> list:
-    """What a run for anchors is, and each anchor it uses. One an agent set is nobody's word but the agent's."""
-    whose = {"agent": "set by an AI agent", "person": "set by a person"}
-    anchors = [f"{one['well']} at {one['timepoint']} ({whose[one['set_by']]})" for one in plan["rerun_for_anchors"]]
-    return ["This runs wells AGAIN, with the last run's settings, because the marks of their nanowell arrays' central square changed. "
-            "Every timepoint of these wells gets its nanowell addresses anew.",
-            _lost(f"Marks it uses ({len(anchors)}): ", anchors) if anchors else "Marks it uses: none. They were cleared."]
-
-
-#: Settings the lines above them on the form say already.
-_ON_THE_FORM = {"analyze_plate_type", "analyze_nanowell_format", "analyze_seg_method", "analyze_seg_channel",
-                "analyze_only_wells",
-                # ... and of a conversion, on the layout of its wells, the names of its files and the wells it writes.
-                "well_source", "grid_rows", "grid_cols", "origin", "direction", "serpentine", "well_order", "well_subset",
-                "filename_schema", "filename_separator", "format"}
-
-
-def _settings_told(in_force: list[dict]) -> list[_Line]:
-    """Each setting that is not All-Well's default. Those no result depends on are the first to go when room is short."""
-    def reads(value: Any) -> str:
-        if isinstance(value, bool):
-            return "on" if value else "off"
-        if isinstance(value, list):
-            return ", ".join(map(str, value)) or "none"
-        return "not set" if value in ("", None) else str(value)
-
-    lines = []
-    for one in in_force:
-        if one["name"] in _ON_THE_FORM or one["from"] == "the sample":     # those have a line of their own
-            continue
-        text = (f"{one['label']}: {reads(one.get('reads', one['value']))} (All-Well's default: "
-                f"{reads(one.get('default_reads', one['default']))})")
-        if one["from"] != "the request":
-            text += f", from {one['from']}"
-        lines.append(_Line(text, "setting(s) that change the results", 2) if one["changes_results"] else
-                     _Line(text, "setting(s) that change no result", 0))
-    return lines
-
-
 def changed_question(before: list, now: list) -> str:
     """The form of the lines *now*, which is asked because they are not what the person answered a moment ago, saying first
     what is different. The form itself follows whole, so of what does not fit, what was said before goes first, and what is new before any note."""
@@ -1265,52 +440,10 @@ def replace_question(plan: dict) -> str:
         "The dataset and its saved plots are not changed."], plan))
 
 
-def in_place_lines(plan: dict) -> list:
-    """What the person reads before a dataset's own raw archives are changed. What is at stake, everything that is deleted or
-    changed and what stays is never left out."""
-    lines = [plan["asks"], "", *plan["told"]]
-    lines += [_lost(f"WILL BE DELETED FOR GOOD, {gone['what']} ({gone['count']}): ", gone["names"]) for gone in plan["deletes"]]
-    lines += [_lost(f"{those['what']} ({those['count']}): ", those["names"] or ["none"]) for those in plan["named"]]
-    return [*lines, *_told(plan["explains"], "line(s) that explain it", 1), *_notes(plan), "", plan["last"]]
-
-
 def change_question(plan: dict) -> str:
     """What the person reads before Concatenate, Subset, Merge plates, a repair or a change in place starts, under the rules
     of :func:`approval_question`."""
     return _form(change_lines(plan))
-
-
-def change_lines(plan: dict) -> list:
-    """The lines of :func:`change_question`."""
-    if plan.get("in_place"):
-        return _quoting(in_place_lines(plan), plan)
-    if plan["tool"] == "repair":
-        lines = ["An AI agent asks to repair the records of a dataset.", "", f"Dataset: {plan['dataset']}"]
-        for repair in plan["repairs"]:
-            lines += [f"Repair: {repair['does']}", _lost("  WRITES OVER: ", repair["writes"])]
-        last = "The raw images are not changed."
-    else:
-        dest, would = plan["destination"], plan["would_write"]
-        does = {"concatenate": "join two datasets in time", "merge_plates": "put two datasets on one plate",
-                "subset": "copy part of a dataset"}[plan["tool"]]
-        lines = [f"An AI agent asks to {does}, as a new dataset.", ""]
-        lines += [f"From {s['called']}: {s['path']} ({s['wells']['count']} well(s), {s['timepoints']['count']} timepoint(s))"
-                  + (f", which job {s['made_by_job']} is still making" if s["made_by_job"] else "") for s in plan["sources"]]
-        size = (", as many images as are there then" if would["images"] is None else
-                f", {would['images']} image(s), about {_size(would['about_bytes'])}")
-        lines += [f"To: {dest['path']}", *_told(plan["told"], "line(s) on what it makes", 1),
-                  f"The new dataset: {plan['summary']}{size}",
-                  f"Its wells: {_some(would['wells']['names'], would['wells']['count'])}"]
-        lines += [*_left_out(plan), *_told([f"Differs: {text}" for text in plan["differences"]], "difference(s)", 2)]
-        lines += (_told([f"Already there: {_some(dest['holds']['names'], dest['holds']['count']) or 'an empty folder'}"],
-                        "list of what is already there", 1)
-                  if dest["exists"] else ["Already there: nothing. The folder will be made."])
-        left = would["clears_leftovers"]
-        if left["count"]:
-            lines.append(_lost("WILL BE DELETED, left by an earlier attempt that did not finish: ", left["names"], left["count"],
-                               ", all in its folders in and out"))
-        last = "The datasets it is made from are only read."
-    return _quoting([*lines, *_notes(plan), "", last], plan)
 
 
 def sample_question(plan: dict) -> str:
@@ -1369,25 +502,6 @@ def recipe_question(plan: dict) -> str:
         first, *others = lines_of(step["plan"])
         lines += ["", f"STEP {n} OF {len(number)}. {called(first)}", *map(called, others)]
     return _form(lines)
-
-
-def later_lines(plan: dict) -> list:
-    """What the form of a recipe says of a step in place: what it is for, and that this is not the answer to it."""
-    return _quoting(["THE RECIPE STOPS HERE and asks you again before this step.", plan["asks"], f"Dataset: {plan['dataset']}",
-                     *plan["told"], *_notes(plan), "How many images that is, and all it touches, is counted when the steps before "
-                     "it are done, and is on the form you are then asked with"], plan)
-
-
-def step_lines(answer: dict) -> list:
-    """The form of a recipe's step in place: the one that change has by itself, and what goes on with it."""
-    *form, _empty, last = change_lines(answer["plan"])
-    then = ", ".join(f"step {later['step']} ({later['does']})" for later in answer["then"])
-    again = answer["stops_again_before"]
-    goes_on = [f"With your yes this starts too, as you approved it before: {then}" if then else "No other step starts with it",
-               *([f"The recipe stops again before step {again}"] if again else [])]
-    return [*form, *_quoting([f"This is step {answer['step']} of {answer['steps_in_all']} of the recipe {answer['recipe']}, on "
-                              f"{answer['source']}. If you do not agree, the dataset stays as it is and no later step starts",
-                              *goes_on], answer), "", last]
 
 
 def step_question(answer: dict) -> str:

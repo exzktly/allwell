@@ -262,7 +262,7 @@ def test_the_server_imports_only_what_its_environment_has():
     files = sorted(SERVER.glob("*.py"))
     assert len(files) >= 6
     for path in files:
-        third_party = {"mcp", "pydantic"} if path.name == "server.py" else set()
+        third_party = {"server.py": {"mcp", "pydantic"}, "schemas.py": {"pydantic"}}.get(path.name, set())
         # Of the source, and asked for only where there is one: its folder for the person's files, whose a process
         # id is, and a wait that ends on Windows too.
         source = {"util.state_dir", "util.process_identity", "util.bounded_run"} if path.name == "installing.py" else set()

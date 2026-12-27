@@ -1,4 +1,4 @@
-"""The window that shows a run an agent started (``agent/run_windows.py``, ``agent/job_window.py``,
+"""The window that shows a run an agent started (``agent/run_windows.py``, ``ui/job_window.py``,
 ``analyze/run_window.py``, ``datasets/job_window.py``).
 
 Wrong implementations these reject: one that counts the time left from when it was opened, one that calls a short or failed run complete,
@@ -17,9 +17,12 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
 from agent import jobs, run_windows as W  # noqa: E402
 from agent.protocol import Refused  # noqa: E402
 from tests._repo_scan import REPO_ROOT  # noqa: E402
+from ui.job_window import JobWindow  # noqa: E402
 from util.process_identity import process_started  # noqa: E402
 
 BEGIN = ("begin", {"remote": True, "tracking": False})
@@ -274,3 +277,29 @@ def test_the_worker_s_command_with_the_flag_is_the_window(job):
     done = subprocess.run([sys.executable, str(REPO_ROOT / "allwell_agent.py"), W.FLAG, str(job[0])], capture_output=True, timeout=60,
                           stdin=subprocess.DEVNULL, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
     assert done.returncode == 3 and not (job[0] / W.WINDOW).exists()
+
+
+@pytest.mark.parametrize("kind, window", [("run", "RunWindow"), ("conversion", "DatasetsWindow")])
+def test_showing_a_job_opens_its_pane_s_window_and_writes_down_the_process(job, qtbot, monkeypatch, kind, window):
+    """``--show-run`` past its refusals: the window of the job's kind, shown, and the exit code of the event loop."""
+    import allwell_agent
+    import ui.approval_window
+
+    job[1]("job", {**jobs.read(job[0] / "job.json"), "kind": kind})
+    shown = []
+
+    class App:
+        def exec(self):
+            shown.extend(w for w in QApplication.topLevelWidgets() if isinstance(w, JobWindow) and w.isVisible())
+            for w in shown:
+                qtbot.addWidget(w)
+            return 7
+
+    monkeypatch.setattr(W, "has_a_screen", lambda: True)  # the suite draws offscreen, which ``show`` refuses
+    monkeypatch.setattr(ui.approval_window, "start_app", App)
+    made = []
+    build = allwell_agent._window_of
+    monkeypatch.setattr(allwell_agent, "_window_of", lambda *args: made.append(build(*args)) or made[-1])
+    assert allwell_agent.show(job[0]) == 7
+    assert [type(w).__name__ for w in shown] == [window] and shown == made
+    assert jobs.read(job[0] / W.WINDOW) == {"pid": os.getpid(), "started": process_started(os.getpid())}

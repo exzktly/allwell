@@ -343,9 +343,22 @@ ANALYZE_TAB_BUDGET = 568
 # 408 -> 406: the follow_form call and its import went with the last mirrors.
 ANALYZE_TAB_FORM_BUDGET = 406
 
+#: Every module of the MCP server's ``tools/`` stays under this many lines.
+AGENT_TOOL_MODULE_BUDGET = 800
+
 
 def _line_count(rel: str) -> int:
     return len((REPO_ROOT / rel).read_text().splitlines())
+
+
+# The MCP server's one module of tools: every tool an agent sees, the argument models, the question texts and the two
+# servers (the full one and the install one). The MS2 to MS4 rows of the structure tracker move the models, the question
+# texts and the tools into modules of their own and are expected to lower this budget; MS5 lowers it to what is left.
+# 2723 -> 275: every tool went to tools/ (reading, images, plots, saved, work, recipes), the question texts
+# and the helpers every tool shares to questions.py and tools/kit.py.
+MCP_SERVER_BUDGET = 275
+# The agent protocol: the request dataclasses and vocabulary the worker and the MCP server agree on.
+AGENT_PROTOCOL_BUDGET = 1967
 
 
 def test_process_microscopy_line_budget():
@@ -470,3 +483,33 @@ def test_analyze_tab_form_line_budget():
         "_build_* method; extract a cohesive group of them into a sibling module "
         "rather than appending. The ratchet only moves down."
     )
+
+
+def test_mcp_server_line_budget():
+    n = _line_count("agent/mcp_server/server.py")
+    assert n <= MCP_SERVER_BUDGET, (
+        f"agent/mcp_server/server.py is {n} lines, over the {MCP_SERVER_BUDGET} budget. "
+        "Extract a cohesive module (argument models, question texts, or a group of tools) "
+        "into agent/mcp_server/ rather than appending; the ratchet only moves down."
+    )
+
+
+def test_agent_protocol_line_budget():
+    n = _line_count("agent/protocol.py")
+    assert n <= AGENT_PROTOCOL_BUDGET, (
+        f"agent/protocol.py is {n} lines, over the {AGENT_PROTOCOL_BUDGET} budget. "
+        "Extract one family of request dataclasses (nanowells, conversion, runs) into a "
+        "sibling module under agent/ rather than appending; the ratchet only moves down."
+    )
+
+
+def test_agent_server_tool_modules_stay_small():
+    modules = sorted((REPO_ROOT / "agent" / "mcp_server" / "tools").glob("*.py"))
+    assert REPO_ROOT / "agent" / "mcp_server" / "tools" / "reading.py" in modules
+    over = {path.name: n for path in modules
+            if (n := _line_count(f"agent/mcp_server/tools/{path.name}")) >= AGENT_TOOL_MODULE_BUDGET}
+    assert not over, (
+        f"agent/mcp_server/tools/ modules of {AGENT_TOOL_MODULE_BUDGET} lines or more: {over}. Each holds the tools "
+        "about one subject; split that subject's tools into a second module rather than appending."
+    )
+

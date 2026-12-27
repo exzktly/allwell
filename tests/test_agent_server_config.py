@@ -1,4 +1,5 @@
-"""The MCP server's halves that need no ``mcp``: its flags, the folders it allows, the manual, and what it may import."""
+"""The MCP server's halves that need no ``mcp``: its flags, the folders it allows, the manual, what it may import, and that
+the package's docstring names its modules."""
 
 from __future__ import annotations
 
@@ -244,6 +245,29 @@ def test_the_real_manual_is_offered_whole_and_in_pieces():
     assert len(manual.contents(parts)) < 30_000
 
 
+# ── every module of the server is in the package's table ──
+
+def modules_not_as_the_table_says(package) -> tuple[list[str], list[str]]:
+    """*package*'s modules and subpackages that the table of its docstring leaves out, and the names it has that are none."""
+    doc = ast.get_docstring(parse_source(package / "__init__.py")) or ""
+    named, rules = set(), 0
+    for line in doc.splitlines():
+        if line.startswith("==="):
+            rules += 1
+        elif rules == 1 and line.startswith("``"):
+            named.add(line.split("``")[1])
+    there = {path.stem for path in package.glob("*.py")} - {"__init__"}
+    there |= {path.parent.name for path in package.glob("*/__init__.py")}
+    return sorted(there - named), sorted(named - there)
+
+
+def test_the_package_names_every_module():
+    """A module left out of the table of ``agent/mcp_server/__init__.py`` is one a reader does not know is there."""
+    missing, unknown = modules_not_as_the_table_says(SERVER)
+    assert not missing and not unknown, (
+        f"the table in agent/mcp_server/__init__.py: add a line for {missing}; {unknown} is in it and does not exist")
+
+
 # ── what the server may import ──────────────────────────────────────────────
 
 def _imports(path) -> set[str]:
@@ -259,10 +283,11 @@ def _imports(path) -> set[str]:
 
 def test_the_server_imports_only_what_its_environment_has():
     """Anything else of All-Well's needs packages that cannot be installed beside ``mcp``."""
-    files = sorted(SERVER.glob("*.py"))
-    assert len(files) >= 6
+    files = sorted(SERVER.rglob("*.py"))
+    assert len(files) >= 6 and SERVER / "tools" / "reading.py" in files
     for path in files:
-        third_party = {"mcp", "pydantic"} if path.name == "server.py" else set()
+        third_party = ({"mcp", "pydantic"} if path == SERVER / "server.py" or path.parent == SERVER / "tools"
+                       else {"pydantic"} if path == SERVER / "schemas.py" else set())
         # Of the source, and asked for only where there is one: its folder for the person's files, whose a process
         # id is, and a wait that ends on Windows too.
         source = {"util.state_dir", "util.process_identity", "util.bounded_run"} if path.name == "installing.py" else set()
@@ -271,7 +296,8 @@ def test_the_server_imports_only_what_its_environment_has():
                 continue
             top = name.split(".")[0]
             ours = name.startswith(("agent.protocol", "agent.mcp_server"))
-            assert ours or top in sys.stdlib_module_names | third_party, f"{path.name} imports {name}"
+            assert ours or top in sys.stdlib_module_names | third_party, (
+                f"{path.relative_to(SERVER).as_posix()} imports {name}")
 
 
 def test_the_flags_are_answered_in_an_environment_with_nothing_installed():

@@ -67,7 +67,7 @@ def test_the_bundle_holds_the_server_and_nothing_else_of_all_wells(bundle):
     with zipfile.ZipFile(bundle) as archive:
         names = archive.namelist()
         manifest = json.loads(archive.read("manifest.json"))
-    server = {p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "agent" / "mcp_server").glob("*.py")}
+    server = {p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "agent" / "mcp_server").rglob("*.py")}
     assert set(names) == server | {"agent/__init__.py", "agent/protocol.py", "manifest.json", "pyproject.toml", "start.py",
                                    "uv.lock", "_Docs/Markdowns/README_WellViewer.md"}
     assert manifest["server"]["entry_point"] in names

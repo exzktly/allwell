@@ -1,6 +1,6 @@
 """The window of a conversion, or of a change of datasets, that an AI agent started: the dashboard of the tool's own page.
 
-``agent/job_window.py`` is what it shares with the other work an agent starts. The work says ``plate``, with the tool and its wells, and
+``ui/job_window.py`` is what it shares with the other work an agent starts. The work says ``plate``, with the tool and its wells, and
 ``well`` for each step of one: a stage by the page's name for it, or how many of its images are written.
 """
 
@@ -11,7 +11,7 @@ from collections.abc import Callable
 from PySide6.QtWidgets import QWidget
 
 from agent import jobs
-from agent.job_window import JobWindow
+from ui.job_window import JobWindow
 from widgets.plate_progress import PlateProgress
 
 CONVERSION = "conversion"

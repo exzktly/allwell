@@ -1770,6 +1770,21 @@ package existed to remove. Guarded by
 `::test_domain_imports_nothing_above_it`, each proved against every forbidden
 package in turn.
 
+**`agent/` is the seam between the headless worker and the panes, and imports
+them on purpose.** Most of its modules import no pane, and the panes' modules
+for an agent import them: `protocol`, `plans`, `jobs`, `links`, `unfinished` and
+`open_windows` among them, and `settings`, which of the GUI side imports only the
+Qt-free control specs of `ui.controls`. The modules that plan, start, check or
+describe work import the pane code that does it. Every import of `analyze`,
+`datasets`, `review`, `ui`, `widgets` or Qt under `agent/` is listed with its
+reason in
+`test_architecture_contracts.py::test_agent_imports_a_pane_only_where_declared`,
+which fails on an unlisted one and on an entry that no longer matches. No Qt
+import is listed, so `agent/` holds none. `agent/mcp_server/` runs in an
+environment of its own: of All-Well outside itself it imports `agent.protocol`
+and, in `installing.py` only, three `util/` modules that only a copy of the
+source has (`tests/test_agent_server_config.py`).
+
 **Rule 4 — Qt is a boundary, and it separates packages that would otherwise look
 alike.** `widgets/` holds Qt widgets that know nothing about All-Well; `ui/` is
 app-level UI every pane shares; `core/` is app infrastructure and may import Qt;

@@ -177,6 +177,11 @@ class _CommandBox(QTextEdit):
         for _command in commands[:-1]:
             cursor.mergeBlockFormat(gap)
             cursor.movePosition(QTextCursor.NextBlock)
+        # The text's height also changes with no resize of the box: a new type size, or the same commands wrapping
+        # differently. A resize alone grew the box (the scroll bar that appears relays it out) but never shrank it,
+        # so smaller type left empty space under the commands until something else happened to resize the window.
+        self.document().documentLayout().documentSizeChanged.connect(
+            lambda _size: QTimer.singleShot(0, self, self._fit_height))
 
     def createMimeDataFromSelection(self) -> QMimeData:  # noqa: N802 - Qt's name
         data = QMimeData()                 # plain text alone: a rich paste would carry the margins along

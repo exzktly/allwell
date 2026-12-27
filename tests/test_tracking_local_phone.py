@@ -301,6 +301,10 @@ def test_the_box_follows_a_change_of_type_size(qtbot, check):  # noqa: F811
     qtbot.addWidget(parent)
     dialog = LocalTrackingDialog(parent)
     dialog.show()
+    # The window's one-second clock refreshes it, and where that grows the window (it does or not, depending on how
+    # the commands' path wraps) the resize fits the box as a side effect. Stopped, so that only the box's own fitting
+    # is measured, wherever the repository is.
+    dialog._clock.stop()
     _pump(qtbot)
     box = dialog._commands
     was = box.height()
@@ -315,4 +319,7 @@ def test_the_box_follows_a_change_of_type_size(qtbot, check):  # noqa: F811
     font.setPointSizeF(font.pointSizeF() / 2)
     box.document().setDefaultFont(font)
 
-    qtbot.waitUntil(lambda: box.height() < tall, timeout=2000)     # and no empty space is left under smaller type
+    # Back to the height it had: no empty space is left under the smaller type. A box that only ever grew kept the
+    # tall height, and "shorter than tall" was met only where the clock's refresh happened to resize the window.
+    qtbot.waitUntil(lambda: box.height() == was, timeout=2000)
+    assert box.height() < tall

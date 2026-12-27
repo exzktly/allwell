@@ -20793,7 +20793,8 @@ off; a run going on this computer (the form's `_running` without `_run_remote`, 
 The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
 allows. The two text boxes take the fixed-pitch face from the theme's `#MonoBox` rule. The commands box (`_CommandBox`,
 a `QTextEdit`) parts the three commands with a paragraph margin, so what is selected and copied stays the three lines,
-as plain text. In phone layout the whole window scrolls (`ui/phone_window.py`), so the area around the cards, a
+as plain text. It is as tall as its text at its width, fitted on a resize and whenever the document's height changes
+(`documentSizeChanged`), so a change of type size grows and shrinks it without the window being resized. In phone layout the whole window scrolls (`ui/phone_window.py`), so the area around the cards, a
 `widgets.page_scroll_area.PageScrollArea` registered with `widgets.form_registry`, stops scrolling and takes its
 content's height; the dialog brings a download into view through `scroller()`, whichever area that is. The status line
 here and on the card is a `widgets.breaking_label.BreakingLabel`, which lets a path wrap after `/`, `\` and `_` by

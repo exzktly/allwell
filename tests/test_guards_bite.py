@@ -8726,3 +8726,21 @@ def test_tracker_guard_passes_a_complete_tracker_and_notices_a_stale_exemption(m
     monkeypatch.setattr(module, "EXEMPT", {"GONE_TRACKER.md": "predates the rule"})
     with pytest.raises(AssertionError, match="GONE_TRACKER.md"):
         module.test_every_exempt_tracker_still_exists()
+
+
+def test_the_mcp_table_guard_names_a_module_left_out_and_a_name_with_no_module(monkeypatch, tmp_path):
+    table = '"""A package.\n\n=====  =====\n``a``    one\n``tools``  more\n=====  =====\n\n``prose`` after it names nothing.\n"""\n'
+    _write(tmp_path, "pkg/__init__.py", table)
+    _write(tmp_path, "pkg/a.py", "")
+    _write(tmp_path, "pkg/tools/__init__.py", "")
+    module = importlib.import_module("tests.test_agent_server_config")
+    monkeypatch.setattr(module, "SERVER", tmp_path / "pkg")
+    module.test_the_package_names_every_module()
+
+    _write(tmp_path, "pkg/b.py", "")
+    with pytest.raises(AssertionError, match=r"add a line for \['b'\]; \[\] is in it"):
+        module.test_the_package_names_every_module()
+    (tmp_path / "pkg" / "b.py").unlink()
+    (tmp_path / "pkg" / "a.py").unlink()
+    with pytest.raises(AssertionError, match=r"add a line for \[\]; \['a'\] is in it"):
+        module.test_the_package_names_every_module()

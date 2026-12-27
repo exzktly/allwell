@@ -232,3 +232,32 @@ def test_a_segmented_control_wider_than_the_column_gives_way_and_gets_its_segmen
     desk_data_band.release(insp, band)
     assert not level.isCollapsible(), "the row's control was left collapsible"
     assert already.isCollapsible()
+
+
+def test_the_walk_s_keys_still_step_it_while_the_resolve_guide_covers_the_band(page, qtbot):  # noqa: F811
+    """During a Resolve walk the Data tab shows the walk's guide over the band's form, so the band's Queue group is not
+    on screen. ← → Esc are the walk's keys and must still act: they are most of a fifty-click walk."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from review.features.nanowell import _anchor_queue as aq
+    from review.features.nanowell import anchor_queue_compute as aqc
+    from review.features.nanowell import controller as nwc
+
+    _loaded(qtbot, page)
+    st = page.state.feature_slice("nanowell")
+    queue = aqc.AnchorQueue([aqc.QueueItem("A01", "t_a"), aqc.QueueItem("A01", "t_c")], index=0,
+                            data_dir=str(page.state.dataset.data_dir))
+    st.anchor_queue = queue
+    nwc.set_view(page, aq.current_view(page))
+    page.widgets.get("_nw_refresh_controls")()
+    assert svc.is_showing(page, page.widgets.get("_nw_resolve_guide"))
+    assert not page.widgets.get("_nw_queue_skip_btn").isVisibleTo(page.window), "the case this test is for"
+    window = page.window
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=5000)
+    QTest.keyClick(window, Qt.Key_Right)
+    assert queue.index == 1
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert aq.active_queue(page) is None

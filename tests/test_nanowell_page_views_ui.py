@@ -148,7 +148,7 @@ def test_the_map_draws_the_chosen_well_and_the_timepoint_control_steps_its_timep
     # The Plotting tabs' control: the timepoints in time order, named by their hours, the first one shown.
     assert [tp_cb.itemText(i) for i in range(tp_cb.count())] == ["0 h", "5 h"]
     assert [tp_cb.itemData(i) for i in range(tp_cb.count())] == ["t_c", "t_a"] and tp_cb.currentIndex() == 0
-    assert tp_cb.isVisibleTo(page.window)
+    assert is_offered(page, tp_cb)                  # on the band, wherever the band is (its row or the Data tab)
     tp_cb.setCurrentIndex(1)
     assert st.timepoint == "t_a"
     title = [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]

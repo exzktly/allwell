@@ -111,10 +111,10 @@ def add(kit: Kit) -> None:
         name: Annotated[str, Field(description="A name for it. A recipe saved here before under this name is replaced.")],
         job_id: Annotated[str, Field(description="Any job of the chain. The whole chain is saved.")],
     ) -> Annotated[CallToolResult, Answer]:
-        """Save a chain of jobs as a recipe, to do the same with other files.
+        """Save a chain of jobs as a recipe.
 
         What belonged to that one acquisition is left out, and "notes" says what. The chain must begin with one job, and each
-        new folder must be named after its input. Then use plan_recipe. The person's own recipes are never changed.
+        new folder must be named after its input. The person's own recipes are never changed.
         """
         await job(job_id)
         return said(await ask("save_recipe", name=name, job_id=job_id))
@@ -143,9 +143,9 @@ def add(kit: Kit) -> None:
         """Work out what a recipe would do with a file or folder. Writes no dataset.
 
         "steps" holds the plan of every step, as plan_conversion, plan_run and the others give it. If needs_an_answer is not
-        empty the recipe cannot be used as it is: put the questions to the person and plan the steps one by one. Otherwise
-        plan_id is what start_recipe takes. Tell the person about each step's warnings, and about "stops_before": the steps that
-        change raw image files in place, where the recipe stops until they come back and approve that step.
+        empty the recipe cannot be used as it is: put the questions to the person and plan the steps one by one. Tell
+        the person about each step's warnings, and about "stops_before": the steps that change raw image files in place,
+        where the recipe stops until they come back and approve that step.
         """
         return said(within_the_allowed_steps(await ask("plan_recipe", name=name, source=source)))
 
@@ -222,7 +222,7 @@ def add(kit: Kit) -> None:
             "The absolute path of the dataset folder to make, outside the watched folder. It must be new or empty."))] = None,
         convert: Settings = ConversionSettings(),
         analyse: Annotated[RunSettings | None, Field(description=(
-            "Analyse the new dataset too, with what the person said about that. Left out: convert only."))] = None,
+            "Analyse the new dataset too. Left out: convert only."))] = None,
         run_on: RunOn = None,
         quiet_minutes: Annotated[float | None, Field(description=(
             "How long nothing in the folder may have changed before the work starts. It must be longer than the longest pause "
@@ -235,7 +235,7 @@ def add(kit: Kit) -> None:
 
         Nobody is asked when the files are there, so settle everything now: put needs_an_answer to the person and call this
         again with the answers. Ask them how long the pauses between timepoints are. Tell them what must_stay_running says.
-        Otherwise plan_id is what start_watch takes. A watch works once.
+        A watch works once.
         """
         refuse_outside([folder])
         return said(await ask_of_watch(

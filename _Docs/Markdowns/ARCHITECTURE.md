@@ -29180,6 +29180,29 @@ run from the repository root, in an environment made from `requirements-agent.tx
 <agent env>/bin/python -m pytest --noconftest -p no:cacheprovider tests/test_agent_mcp_server.py
 ```
 
+The same environment runs `scripts/agent_mcp_surface.py`, which reads everything a client receives from the server
+(built without a worker, listed through an in-memory client). It is how a change to the server is shown to leave that
+alone, or to change only what it meant to:
+
+```
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py dump <out.json>
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py compare <a.json> <b.json> [--descriptions-only]
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py size [--json]
+```
+
+`dump` writes one JSON file with every object's keys in the order a client receives them, since a client reads a
+tool's arguments in that order. For the server, and for the one offered before All-Well can run, it holds the name,
+version, capabilities and protocol version; the tools (name, title, description, input and output schema, annotations,
+meta); the instructions; the resources, resource templates and prompts with their text; and the text of the resources,
+the manual whole (its list and every section). `allwell://picture/{name}` holds only pictures drawn in a session and is
+listed, not read. Two dumps of one tree are the same bytes. `compare` prints a diff for each entry that differs and
+exits 1, or exits 0; it holds values to their JSON text (`false` and `0` differ, and so does a change of order).
+`--descriptions-only` leaves every description, title and `INSTRUCTIONS` out of both first, so it exits 0 when nothing
+but that text changed; `meta`, the text of prompts and resources and `INSTALL_INSTRUCTIONS` are still compared. `size`
+counts the characters of `tools/list`, of the tool and argument descriptions, of `$defs` (in all, and each model once)
+and of `INSTRUCTIONS`, and names the ten largest tools. The server read is the one on `PYTHONPATH`, so one checkout's
+script can dump another's server.
+
 **The parts together.** Two files run in the suite's environment and start a real client, the real server and the real
 worker, each in a process of its own (`tests/_real_agent.py`; the client is `tests/_mcp_client_process.py`, in the
 server's environment, spoken to in JSON lines). `ALLWELL_AGENT_PYTHON` names that environment's Python. Without it they

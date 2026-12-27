@@ -58,32 +58,29 @@ def add(kit: Kit) -> None:
 
     @tool
     async def read_plate_map(
-        path: Annotated[str, Field(description="The absolute path of the plate map file: an Excel workbook (.xlsx), or "
-                                               "comma-, tab- or semicolon-delimited text.")],
-        sheet: Annotated[str | None, Field(description="Read only this sheet of a workbook, which may be a hidden one. "
-                                                       "Leave out to read every visible sheet.")] = None,
-        leave_out: Annotated[list[str], Field(description="Variables to ignore, by the names an earlier answer gave: those "
-                                                          "that only label the wells, such as a replicate number or a "
-                                                          "sample name, and would put every well in a group of its "
-                                                          "own.")] = [],
+        path: Annotated[str, Field(description="Absolute path of an Excel workbook (.xlsx), or comma-, tab- or "
+                                               "semicolon-delimited text.")],
+        sheet: Annotated[str | None, Field(description="The only sheet of a workbook to read, which may be hidden. Leave out "
+                                                       "to read every visible sheet.")] = None,
+        leave_out: Annotated[list[str], Field(description="Variables to ignore, as an earlier answer named them: those that "
+                                                          "only label wells, such as a replicate number or sample name, and "
+                                                          "would put every well in its own group.")] = [],
         decimal_mark: Annotated[Literal[".", ","] | None, Field(
-            description="What the person said a comma in a number such as 1,000 is: \",\" for the decimal mark, \".\" for "
-                        "a separator of thousands. Only when an earlier call asked for it.")] = None,
+            description='What the person said the comma in a number such as 1,000 is: "," the decimal mark, "." a thousands '
+                        'separator. Only when an earlier call asked.')] = None,
         rename: Annotated[list[RenameGroup], Field(
-            description="Variables to give another name, by the names an earlier answer gave: for when the person says "
-                        "what one is.")] = [],
+            description="Variables to rename, when the person says what one is.")] = [],
         blanks_in_groups: Annotated[bool, Field(description="Make groups of the \"likely_blanks\" too: when the person says they "
                                                             "have cells, or wants them in the plots.")] = False,
     ) -> Annotated[CallToolResult, Answer]:
         """Read a plate map file: what each well was given, and the replicate groups that would follow. Saves nothing.
 
         Works before a dataset is open. With one open, the answer also lists the wells only the map or only the dataset
-        has. "proposal" holds the variables and groups; "group_sizes" how many wells each group has. Show the person the
-        proposal, "notes" and "not_used" before relying on it: every cell that was not understood is listed with the
-        reason. A null value was not stated, or could not be read where "wells_left_out_of_groups" says so; it is never
-        zero. "likely_controls" is a guess from the names, so ask which group is the control. "likely_blanks" are
-        wells that seem to have no cells: do what "about_the_blanks" says before planning the analysis. A refusal names the cells in
-        question: ask the person rather than choose.
+        has. Show the person "proposal" (the variables and groups), "notes" and "not_used" before relying on it: every cell that
+        was not understood is listed with the reason. A null value was not stated, or could not be read where
+        "wells_left_out_of_groups" says so; it is never zero. "likely_controls" is a guess from the names, so ask which group
+        is the control. "likely_blanks" are wells that seem to have no cells: do what "about_the_blanks" says before planning
+        the analysis. A refusal names the cells in question: ask the person rather than choose.
         """
         return said(await ask("read_plate_map", path=path, sheet=sheet, leave_out=leave_out, decimal_mark=decimal_mark,
                               rename=[r.model_dump() for r in rename], blanks_in_groups=blanks_in_groups))
@@ -100,10 +97,10 @@ def add(kit: Kit) -> None:
         return Elicit(replace_question(plan), ReplaceReport) if plan["would_replace"] else None
 
     async def export_report(
-        destination: Annotated[str, Field(description="The absolute path of the PDF file to write, ending in .pdf, in a "
-                                                      "folder that exists and holds no raw images.")],
-        plots: Annotated[list[str], Field(description="Ids from saved_plots in open_dataset's answer, in the order they "
-                                                      "should appear. Empty means all of them.")] = [],
+        destination: Annotated[str, Field(description="Absolute path of the .pdf to write, in a folder that exists and holds "
+                                                      "no raw images.")],
+        plots: Annotated[list[str], Field(description="Ids from saved_plots in open_dataset's answer, in page order. Empty "
+                                                      "means all.")] = [],
         title: Annotated[str, Field(description="The report's heading. Empty gives \"Saved Plots Report\".")] = "",
         replace: Annotated[bool, Field(description="Write over an earlier All-Well report at this path. The person is "
                                                    "asked first. No other file is ever written over.")] = False,
@@ -111,9 +108,9 @@ def add(kit: Kit) -> None:
     ) -> Annotated[CallToolResult, Answer]:
         """Write the open dataset's saved plots to one PDF: a cover, then each plot with its title and settings.
 
-        The plots are those saved in All-Well, as they looked when they were saved. The answer gives each plot's pages,
-        title and caption. If all_drawn is false, tell the person which plots not_drawn names and why; each has a page
-        saying so. The dataset and its saved plots are not changed. Needs an open dataset.
+        The plots look as they did when saved. The answer gives each one's pages, title and caption. If all_drawn is false,
+        tell the person which plots not_drawn names and why; each has a page saying so. The dataset and its saved plots are
+        not changed.
         """
         # Without a question there is nothing the person agreed to lose, so whatever is there by now stays.
         agreed = not (isinstance(approval, AcceptedElicitation) and approval.data is None)
@@ -128,46 +125,44 @@ def add(kit: Kit) -> None:
 
     async def batch_export(
         kinds: Annotated[list[BatchKind], Field(description="Which figures to make.")],
-        destination: Annotated[str | None, Field(description="The absolute path of a folder for the figures: a new one in a folder "
-                                                             "that exists, or an earlier batch's with other kinds or channels. It "
+        destination: Annotated[str | None, Field(description="Absolute path of the figures' folder: a new one in a folder that "
+                                                             "exists, or an earlier batch's with other kinds or channels. It "
                                                              "holds no raw images. Leave out only with saved_plots.")] = None,
-        channels: Annotated[list[str], Field(description="Channels or ratios, as open_dataset lists them; each is a figure of its "
-                                                         "own, and the x axis of the scatter kinds. Empty means the one "
-                                                         "the page is on.")] = [],
+        channels: Annotated[list[str], Field(description="Channels or ratios; each is its own figure, and the x axis of the "
+                                                         "scatter kinds. Empty means the one the page is on.")] = [],
         channel_y: Annotated[str | None, Field(description="The scatter kinds only: the channel on the y axis. Leave "
                                                            "out for the page's.")] = None,
         variable: Annotated[str | None, Field(description="Response Curves only, which needs it: the numeric sample variable on "
                                                           "the x axis.")] = None,
-        groups: Annotated[list[Group], Field(description="The groups, each with its wells. Empty means what the Batch Export page "
-                                                         "has: its saved export groups, else the dataset's groups.")] = [],
-        figures: Annotated[list[FigureGroups], Field(description="Which groups are drawn together, to compare them on one "
-                                                                 "figure. Empty means the page's own, else a figure for each "
-                                                                 "group, and one of them all for Response Curves.")] = [],
-        timepoints_h: Annotated[list[float], Field(description="Timepoints in hours. Empty means all. Not for Line Graphs, "
-                                                               "Nanowells and side views.")] = [],
+        groups: Annotated[list[Group], Field(description="Empty means what the Batch Export page has: its saved export groups, "
+                                                         "else the dataset's.")] = [],
+        figures: Annotated[list[FigureGroups], Field(description="Groups to compare on one figure. Empty means the page's own, "
+                                                                 "else a figure per group, and one of them all for Response "
+                                                                 "Curves.")] = [],
+        timepoints_h: Annotated[list[float], Field(description="In hours. Empty means all. Not for Line Graphs, Nanowells and "
+                                                               "side views.")] = [],
         replicate_unit: Annotated[ReplicateUnit | None, Field(description="What the spread is over. Leave out for what the "
                                                                           "dataset is set to.")] = None,
         settings: Annotated[dict[str, SettingValue], Field(
-            description='Any other setting, for every one of kinds, by the names list_settings gives for "Batch Export: …", for '
-                        'example {"property": "Total Intensity", "fmt": "pdf", "axes_frac_included": false}.')] = {},
+            description='Other settings, for all of kinds, by the names list_settings gives for "Batch Export: …", for example '
+                        '{"property": "Total Intensity", "fmt": "pdf", "axes_frac_included": false}.')] = {},
         cells: Cells = None,
-        rules: Annotated[NanowellRules | None, Field(description="Nanowells only: conditions beyond the Subset of the Nanowells page, "
-                                                                 "and whether to lift that (lift_base_rules).")] = None,
+        rules: Annotated[NanowellRules | None, Field(description="Nanowells only.")] = None,
         deck: Annotated[bool, Field(description="Also a PowerPoint deck of each kind and channel, beside its files.")] = False,
         saved_plots: Annotated[bool, Field(description="Also put every figure in the dataset's Saved Plots, as a picture. "
                                                        "export_report then makes one PDF of them.")] = False,
     ) -> Annotated[CallToolResult, Answer]:
-        """Make many figures of the open dataset in one go, as All-Well's Batch Export does, each with its numbers in a CSV file.
+        """Make many figures of the open dataset, as All-Well's Batch Export does, each with its numbers in a CSV file.
 
         Use it when the person wants files of many figures; draw_plot shows one here. Each kind and channel gets a new folder
-        inside destination, and no file is ever written over. What you leave out is as the person's own Batch Export would
-        have it, saved view included: say what settings_in_force and the saved_ fields name. A channel with no saved ON
-        cutoff is cut where All-Well starts, at 50, which nobody chose: tell them when on_cutoff_is_the_starting_one.
-        Nanowells draws the metrics in its setting nw_metrics and needs nw_cut_<metric>, the value above which a nanowell
-        responds, for each: ask the person for it. At most 120 figures a request, 60 with deck or saved_plots, and it stops
-        itself after two minutes. If all_made is false, tell the person what not_made names and why, and ask again for
-        not_started_for_want_of_time. Tell them too what groups_with_no_value and timepoints_with_no_value name: a figure
-        does not say it. The dataset is changed only by saved_plots. Needs an open dataset."""
+        inside destination, and no file is ever written over. What you leave out is as the person's own Batch Export has
+        it, saved view included: tell them what the saved_ fields name. A channel with no saved ON cutoff is cut where
+        All-Well starts, at 50, which nobody chose: tell them when on_cutoff_is_the_starting_one. Nanowells draws the metrics
+        in its setting nw_metrics and needs nw_cut_<metric>, the value above which a nanowell responds, for each: ask the
+        person for it. At most 120 figures a request, 60 with deck or saved_plots, and it stops itself after two minutes. If
+        all_made is false, tell the person what not_made names and why, and ask again for not_started_for_want_of_time. Tell
+        them too what groups_with_no_value and timepoints_with_no_value name: a figure does not say it. The dataset is
+        changed only by saved_plots."""
         return said(await ask("batch_export", kinds=kinds, destination=destination, channels=channels, channel_y=channel_y,
                               variable=variable, groups=[g.model_dump() for g in groups],
                               figures=[f.model_dump() for f in figures], timepoints_h=timepoints_h,
@@ -182,7 +177,7 @@ def add(kit: Kit) -> None:
         replace: Annotated[list[Group], Field(description="Saved groups, by name, that get these wells instead. Name, "
                                                           "color and place in the list stay.")] = [],
         remove: Annotated[list[str], Field(description="Names of saved groups to take away.")] = [],
-        rename: Annotated[list[RenameGroup], Field(description="Saved groups to give another name.")] = [],
+        rename: Annotated[list[RenameGroup], Field(description="Saved groups to rename.")] = [],
         remove_variables: Annotated[list[str], Field(description="Names of sample variables to take away, with the value "
                                                                  "each well has.")] = [],
         set_variables: Annotated[list[SetVariable], Field(
@@ -196,11 +191,9 @@ def add(kit: Kit) -> None:
             description='What figures call single wells, for example {"B02": "WT, 24 h"}. Only for names the person wants: a well '
                         "that has none is named by its variables. An empty text takes a label away.")] = {},
         plate_map: Annotated[PlateMapProposal | None, Field(
-            description="The \"proposal\" of read_plate_map's answer, unchanged: its sample variables and groups are "
-                        "added.")] = None,
+            description="Adds the sample variables and groups of a read_plate_map proposal.")] = None,
         restore: Annotated[SavedDefinitions | None, Field(
-            description="The \"before\" of an earlier answer, unchanged: puts the groups and variables back as they were. "
-                        "With nothing else.")] = None,
+            description='Puts the groups and variables back as "before" had them. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Change the groups, sample variables and well labels saved with the open dataset. All of a request is saved, or none of it.
 
@@ -222,12 +215,12 @@ def add(kit: Kit) -> None:
     tool(save_groups, CHANGES_SAVED)
 
     async def save_cell_rules(
-        cells: Annotated[CellRules | None, Field(description="Cutoffs, floors, gate use, fields and quality filters to save.")] = None,
+        cells: Annotated[CellRules | None, Field(description="The rules to save.")] = None,
         add_gates: Annotated[list[Gate], Field(description="Gates to draw. Name one in cells to use it.")] = [],
         change_gates: Annotated[list[GateChange], Field(description="Saved gates that get other edges or another name.")] = [],
         remove_gates: Annotated[list[str], Field(description="Names of gates to take away.")] = [],
         restore: Annotated[SavedCellRules | None, Field(
-            description="The \"before\" of an earlier answer, unchanged: puts everything back. With nothing else.")] = None,
+            description='Puts everything back as "before" had it. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Change the gates, cutoffs and quality filters saved with the open dataset. All of a request is saved, or none of it.
 
@@ -243,10 +236,10 @@ def add(kit: Kit) -> None:
 
     async def save_ratios(
         add: Annotated[list[Ratio], Field(description="Ratios to make.")] = [],
-        change: Annotated[list[RatioChange], Field(description="Ratios an agent made that get another definition or name.")] = [],
-        remove: Annotated[list[str], Field(description="Names of ratios an agent made, to take away.")] = [],
+        change: Annotated[list[RatioChange], Field(description="Ratios to give another definition or name.")] = [],
+        remove: Annotated[list[str], Field(description="Names of ratios to take away.")] = [],
         restore: Annotated[SavedRatios | None, Field(
-            description="The \"before\" of an earlier answer, unchanged: puts the ratios back. With nothing else.")] = None,
+            description='Puts the ratios back as "before" had them. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Make, change or remove ratios of two channels, as All-Well's Ratios page does. All of a request is saved, or none of it.
 
@@ -273,7 +266,7 @@ def add(kit: Kit) -> None:
         return _about(Elicit(counts_question(planned), CountsApproval), planned["plan_id"])
 
     async def save_spot_counts(
-        channel: Annotated[str, Field(description="An smFISH channel of the dataset.")],
+        channel: Annotated[str, Field(description="An smFISH channel.")],
         threshold: Annotated[float, Field(description="What counts as a spot, as smfish_image takes it. The person agrees to the number.")],
         *, approval,
     ) -> Annotated[CallToolResult, Answer]:
@@ -303,7 +296,7 @@ def add(kit: Kit) -> None:
         replace_the_persons: Annotated[bool, Field(
             description="Replace or clear an anchor a person set. Only when the person asked for just that.")] = False,
         restore: Annotated[SavedAnchor | None, Field(
-            description="The \"before\" of an earlier answer, unchanged: puts that anchor back. With nothing else.")] = None,
+            description='Puts back the anchor "before" had. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Mark a nanowell array's central square at one timepoint, for the next run to count addresses from.
 
@@ -311,7 +304,7 @@ def add(kit: Kit) -> None:
         clearly visible, leave the timepoint as it is and tell the person which one. An anchor changes no image and no result
         until plan_run with rerun_for_anchors is started. "choice" says how far your choice is from what the run took for the
         square, and whether the well's other timepoints agree. A disagreement with the run alone is what an anchor is for;
-        tell the person of any other. "before" puts things back by restore.
+        tell the person of any other.
         """
         return said(await ask("set_nanowell_anchor", well=well, timepoint_h=timepoint_h, name=name, x_um=x_um, y_um=y_um, clear=clear,
                               replace_the_persons=replace_the_persons, restore=restore.model_dump() if restore else None))
@@ -324,7 +317,7 @@ def add(kit: Kit) -> None:
         reopen: Annotated[list[str], Field(description="Decided findings to make open again. A field left out counts again.")] = [],
         reason: Annotated[str, Field(description="Why, in the person's words. Needed for leave_out.")] = "",
         restore: Annotated[SavedTriage | None, Field(
-            description="The \"before\" of an earlier answer, unchanged: puts every decision back. With nothing else.")] = None,
+            description='Puts every decision back as "before" had it. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Record the person's decisions on the QC Triage page of the open dataset. All of a request is saved, or none of it.
 
@@ -345,7 +338,7 @@ def add(kit: Kit) -> None:
             description="What to set, by the names list_settings gives for this kind. What a tool has an argument for goes here too, "
                         'by the name "set_by_a_field" gives: metric, channel, axis.')] = {},
         restore: Annotated[SavedNanowellSettings | None, Field(
-            description='The "before" of an earlier answer, unchanged: puts the page back. With nothing else.')] = None,
+            description='Puts the page back as "before" had it. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
         """Change how the Nanowells page opens for the open dataset. Only when the person asked to keep settings there.
 

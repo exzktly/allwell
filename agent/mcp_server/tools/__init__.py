@@ -19,7 +19,10 @@ The tools not named here are still in ``server.py``.
 * a tool's docstring is its description and its arguments' ``Field`` descriptions are what a model reads;
 * every name an annotation uses is imported at the module's top level, because the SDK reads annotations there
   (``from __future__ import annotations`` makes each one a string);
-* what changes at run time is read as ``kit.WINDOWS`` through the module (see ``kit``'s docstring), never imported
-  by name;
+* what changes at run time is read through the module and never imported by name (see ``kit``'s docstring). Inside
+  ``add`` the name ``kit`` is the :class:`~agent.mcp_server.tools.kit.Kit`, so a tool module that needs ``WINDOWS`` or a
+  wait imports the module under another name, ``from agent.mcp_server.tools import kit as kit_module``;
+* ``kit.job`` is set after the module that registers ``job_status`` has run, so a tool reads it when it is called and
+  ``add`` does not take it with the others;
 * a tool module imports ``kit``, ``schemas``, ``questions`` and ``agent.protocol``, and never ``server``.
 """

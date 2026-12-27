@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -541,6 +542,12 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dataset", metavar="FOLDER", help="with --check: also open this dataset as Claude would")
     parser.add_argument("--remove", action="store_true", help="take All-Well out of Claude's settings again")
     return parser.parse_args(argv)
+
+
+def unchecked_command(folders: list[str]) -> str:
+    """The line a person types to connect without the certificate check, for the terminal All-Well's own Python is in."""
+    line = ["python", str(REPO / "scripts" / "connect_claude.py"), "--allow", *(folders or ["your data folder"]), "--skip-certificate-check"]
+    return subprocess.list2cmdline(line) if os.name == "nt" else shlex.join(line)
 
 
 def main(argv: list[str] | None = None) -> int:

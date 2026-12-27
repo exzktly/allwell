@@ -13993,6 +13993,7 @@ anything in it.
 
 - **Connection to Claude Desktop.** *Connect* does what `scripts/connect_claude.py` does and says each step below the buttons. It asks you to quit
   Claude Desktop first if it is open. *Check* starts the connection as Claude does, shows what Claude Desktop logged, and changes nothing.
+  The ⓘ beside *Connect* says what to do when the download stops with a certificate error, with the command to copy.
   *Disconnect* takes All-Well out of Claude Desktop's settings. The installed app is connected with its extension instead, and a connection made that
   way, or for Claude Code, is not shown here. The other parts of the window hold for those too.
 - **Folders it may use.** Claude can read everything in them. A change counts once Claude Desktop has been quit and opened again.

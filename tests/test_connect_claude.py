@@ -476,3 +476,13 @@ def test_two_settings_files_that_allow_different_folders_are_a_problem(desk, tmp
     _write(other, json.dumps(held))
     found = C.standing()
     assert found.folders == (str(tmp_path / "plates"),) and any(f"{other} allows other folders than {desk}" in p for p in found.problems)
+
+
+def test_the_command_without_the_certificate_check_is_one_the_script_takes(tmp_path):
+    import shlex
+
+    python, script, *given = shlex.split(C.unchecked_command([str(tmp_path / "my plates"), "/b"]))
+    assert python == "python" and Path(script).is_file()
+    args = C.arguments(given)
+    assert args.allow == [str(tmp_path / "my plates"), "/b"] and args.skip_certificate_check
+    assert "your data folder" in C.unchecked_command([])

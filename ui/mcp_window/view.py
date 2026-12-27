@@ -9,9 +9,11 @@ from ui.mcp_window import controls as c
 from ui.mcp_window.state import McpState
 from ui import dialog_chrome, text_roles, theme
 from ui.controls.binding import Binder
-from ui.controls.build import render_action_row, render_actions, render_form
+from ui.controls.build import _ActionAdapter, render_action_row, render_actions, render_form
 from widgets.card import Card
 from widgets.form_grid import FormGrid
+from widgets.icon_button import IconButton
+from widgets.overflow_row import OverflowRow
 from widgets.page_scroll_area import PageScrollArea
 
 HELP = "Let an AI assistant work with All-Well on this computer, and decide what it may use and do."
@@ -53,7 +55,16 @@ class McpWindow(QDialog):
         outer.addWidget(text_roles.help_text(HELP, body))
 
         self.status = self._words(outer, c.CONNECTION)
-        self._actions(c.CONNECT, c.CHECK, c.DISCONNECT, first="mcp_disconnect")
+        connect, check, disconnect = render_actions([c.CONNECT, c.CHECK, c.DISCONNECT], self.binder)
+        about = IconButton("info", tooltip=c.CERTIFICATE.tooltip)
+        about.setProperty("specId", c.CERTIFICATE.id)
+        self.binder.attach(c.CERTIFICATE, about, _ActionAdapter(about))
+        row = OverflowRow(self._card)
+        row.add(connect)
+        row.add(about, with_item=connect)
+        row.add(check)
+        row.add(disconnect, overflow_first=True)
+        self._card.body().addWidget(row)
         self.log = QPlainTextEdit(self._card)
         self.log.setObjectName("McpLog")
         self.log.setAccessibleName("What connecting and checking said")

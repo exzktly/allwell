@@ -1,81 +1,398 @@
 # The MCP server's structure: remediation tracker
 
-This is a tracker in the sense of CLAUDE.md §6.1. It covers the structure of All-Well's MCP server
-(`agent/mcp_server/`) and of the `agent/` package around it, not its behaviour: every row except MS10 and MS11 must
-leave what an agent's client receives byte for byte unchanged. `AGENT_SERVER_TRACKER.md` is the tracker of the
-features themselves; its one row still open (AG20, the end-to-end workflow test) touches no file these rows move, but a
-row that starts while AG20 is still `doing` reads `git log origin/main -- agent/` first.
+This is a tracker in the sense of CLAUDE.md §6.1, and it is also the specification each worker builds from. It covers
+the structure of All-Well's MCP server (`agent/mcp_server/`) and of the `agent/` package around it. Every row except the
+MS10 family and MS11 is a refactor: what an agent's client receives must stay byte for byte the same, and section 5
+says how that is checked. `AGENT_SERVER_TRACKER.md` is the tracker of the agent features themselves; its one row still
+open (AG20, the end-to-end workflow test) touches no file these rows move, but every worker reads
+`git log origin/main -- agent/ tests/test_agent_mcp_server.py` before starting, in case it has moved.
 
 The pull request that closes the last row deletes this file and says so in its body. Counts are derived from the rows;
 no total is typed anywhere. Line numbers are as measured on 2026-12-27 at `9d71a26` and will drift: find the named
-function first.
+function or class first, and treat the numbers as a guide to where it was.
 
 ## Scope
 
-- Smallest: about 5 h. Rows MS1, MS2, MS3, MS5 and MS6: line budgets on the two large modules, the argument models
-  and the question texts out of `server.py`, the package's docstring and ARCHITECTURE's tree made complete, and the
-  one Qt window out of `agent/`. What an agent sees does not change.
-- Full: about 18 to 25 h. Every row: also `server.py`'s tools split into modules (MS4), the layering between `agent/`
-  and the panes decided and guarded (MS7, MS8), and the tool surface an agent's client loads made smaller and held
-  there by a ratchet, then checked with the agent evaluation (MS9, MS10, MS11).
-- Choice: not yet made — the user's.
+- Smallest: about 5 h. Rows MS1, MS2, MS3, MS5, MS6 and MS9: line budgets on the two large modules, the argument
+  models and the question texts out of `server.py`, the package's docstring and ARCHITECTURE's tree made complete, the
+  one Qt window out of `agent/`, and the script that measures what a client receives. What an agent sees does not change.
+- Full: about 25 h of worker time, 10 to 14 h of wall time with three or four Sonnet workers. Every row: also
+  `server.py`'s tools split into modules (MS4a to MS4e), the layering between `agent/` and the panes written down and
+  guarded (MS7, MS8), and the tool surface made smaller without removing a tool and held there by a ratchet (MS10a to
+  MS10f), then checked with the agent evaluation (MS11).
+- Choice: Full, by the user on 2026-12-27, with ruling R1 = (a) and ruling R2 = (a). Ruling R3 (API credit for MS11) is
+  not yet made; MS11 waits for it and nothing else does.
 
-Estimate: 5 h for the smallest version, 18 to 25 h for the full one. Most of the spread is MS8 and MS10, whose size
-depends on rulings R1 and R2.
+Estimate: about 25 h of worker time; 10 to 14 h of wall time if each row converges in one or two review rounds
+(§6.2). Each extra round on a row of the critical path adds about 1 h.
 
-Critical path: MS1 -> MS2 -> MS4 -> MS10 -> MS11.
+Critical path: MS9 -> MS2 -> MS4a -> MS4b -> MS10b -> MS10f -> MS11.
 
-MS1 -> MS3 -> MS4 -> MS10 -> MS11 is as long. MS9 (a measurement and a ruling) can run beside MS2 to MS4, so the
-ruling is in before MS10 starts.
+MS1 -> MS2 -> MS4a -> MS4b -> MS10b -> MS10f -> MS11 is as long, and so is the same chain through MS3 or through any
+of MS4c, MS4d and MS4e. Section 3 gives the order the workers take the rows in.
 
 ## 1. Rows
 
 States: `open`, `doing`, `done` (with the evidence named), `declined` (with the reason). A row moves in the same
-commit as its code.
+commit as its code. Section 4 specifies each row under the same id; a worker reads its row's section before anything
+else. **Owns** is the set of files a row may edit; a row that finds it must edit another file stops and asks the
+coordinator, because another worker may own it.
 
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
-| MS1 | Line budgets for `agent/mcp_server/server.py` (3,991 lines) and `agent/protocol.py` (1,967) in `tests/test_monolith_budgets.py`, at their current size | – | open | Neither file has a budget, while every other module of that size does. Lands first so that MS2 to MS4 lower it rather than race it |
-| MS2 | The ~40 pydantic argument models (`server.py` lines 114–690: `Group`, `CellRules`, `RunSettings`, `ConversionSettings`, the approvals, `Answer`…) into `agent/mcp_server/schemas.py` | MS1 | open | Oracle: the `tools/list` JSON and `INSTRUCTIONS` dumped before and after are byte-identical. `tests/test_agent_mcp_server.py` imports these names from `server`; it imports them from `schemas` afterwards, with no re-export left behind |
-| MS3 | The approval and question texts (`server.py` lines 807–1505: `_Line`, `approval_question`, `run_question`, `change_question`, `recipe_question`, `watch_question`, `_JobsTold`, `_QuestionsAsked`…) into `agent/mcp_server/questions.py`, with no `mcp` import | MS1 | open | The texts are then tested in the app's own environment, in the fast lane, and not only in CI's `agent` job. Oracle: every question built from the plans `tests/test_agent_mcp_server.py` uses is identical before and after. `why_not_approved` and `must_be_approved` take an `ElicitationResult`, so they stay with the server |
-| MS4 | `build_tools` (one closure of ~900 lines, `server.py` 1651–2567) and the nine `_add_*` helpers that each take four to six closures (`ask`, `said`, `within`, `picture`, …) replaced by one object holding those as methods, and the tools grouped into modules (reading, plots, saving, jobs, hosts, images, recipes and watches) | MS2, MS3 | open | Oracle as in MS2, over all 90 tools. `build_tools(None, None)` in the tests keeps working or is replaced in the same commit. Then MS1's budget for `server.py` drops to what is left. Every tool module needs its own budget line or falls under one shared rule |
-| MS5 | `agent/mcp_server/__init__.py`'s module table names 5 of the package's 10 modules (`approval_windows`, `installed`, `installing`, `picture_view` and `plain_question` are missing), and ARCHITECTURE's `agent/` tree leaves out several modules (`briefings`, `connecting`, `from_the_app`, `lab_notes`, `preferences`, `settings`, `job_window`…). Make both complete, and add a test that every module of `agent/mcp_server/` is in the table | MS4 | open | After MS4, so the table is written once, for the final set of modules |
-| MS6 | `agent/job_window.py`, the only Qt module in `agent/` (PySide6, `ui`, `widgets`), moved to `ui/job_window.py` | – | open | Its importers are two panes (`analyze/run_window.py`, `datasets/job_window.py`) and the entry point `allwell_agent.py`, so `ui/` is where CLAUDE.md §3's rule 1 puts it. It imports `analyze.run_window` and `datasets.job_window` in turn, a cycle the move does not remove: that is MS8's |
-| MS7 | Map the dependencies between `agent/` and the panes, and put ruling R1 to the user | – | open | Measured 2026-12-27: `agent/` imports `analyze`, `datasets` and `review` from `job_process`, `steps`, `watches`, `recipe_runs`, `samples`, `app_jobs`, `check/sections` and `job_window` (mostly inside functions), while the panes import `agent.protocol` (35 sites), `agent.open_windows` (12), `agent.settings` (11), `agent.job_process` (17), `agent.plans`, `agent.jobs` and others. Shared code that imports a pane goes against CLAUDE.md §3's rule 3, and no guard covers `agent/` today |
-| MS8 | Carry out ruling R1, and add the guard to `tests/test_architecture_contracts.py` | MS6, MS7 | open | With option (a) of R1: 1 to 2 h. With option (b): 3 to 5 h |
-| MS9 | Measure the tool surface with a real tokenizer, and put ruling R2 to the user | – | open | Measured 2026-12-27 by building the tools in an environment with `mcp==2.4.0`: 90 tools (60 read-only); 258,973 characters of `tools/list`, about 65,000 tokens at four characters a token (not yet measured with a tokenizer); of those, 48,598 characters of tool descriptions, 78,130 of argument descriptions, and 106,499 of `$defs` of which 32,889 are unique — `CellRules` is repeated in 9 tools (1,968 characters each), `RunSettings` in 4 (5,013), `ConversionSettings` in 4 (4,667). `INSTRUCTIONS` is 4,091 characters more. The largest tools are `plan_watch` (12,587), `batch_export` (10,486), `plan_run` (8,746) |
-| MS10 | Make the tool surface smaller as R2 decides, with a ratchet on its size in `tests/test_agent_mcp_server.py` | MS4, MS9 | open | After MS4, so the change is made in the split modules. The ratchet needs `mcp`, so it runs in CI's `agent` job, not the fast lane |
-| MS11 | Re-run `scripts/agent_evaluation.py` and `scripts/agent_workflow_trial.py` after MS10, and compare with their last recorded results | MS10 | open | Costs the user's API credit: the evaluation cost 2.66 USD when it last ran (AGENT_SERVER_TRACKER AG9). Ruling R3. An evaluation that does worse than before stops MS10 from merging |
+| MS1 | Line budgets for `agent/mcp_server/server.py` and `agent/protocol.py` | – | open | Owns `tests/test_monolith_budgets.py`. Neither file has a budget; every other module of their size does |
+| MS9 | `scripts/agent_mcp_surface.py`: dump, compare and measure everything an agent's client receives | – | open | Owns that script and a new section at the end of `tests/test_agent_mcp_server.py`. It is the oracle of every refactor row and the measure of MS10 |
+| MS2 | The pydantic argument models and the argument type aliases move to `agent/mcp_server/schemas.py` | MS1, MS9 | open | Owns `server.py`'s lines 114–806 (cut only), the new `schemas.py`, the imports in `tests/test_agent_mcp_server.py`, and `tests/test_agent_server_config.py`'s import rule |
+| MS3 | The approval and question texts move to `agent/mcp_server/questions.py`, which imports no `mcp` | MS1, MS9 | open | Owns `server.py`'s lines 807–1505 (cut only), the new `questions.py`, and the imports in `tests/test_agent_mcp_server.py` |
+| MS4a | One object replaces the closures `build_tools` hands around; the reading tools move to `tools/reading.py` | MS2, MS3 | open | Owns `server.py`'s `build_tools`, the helpers at lines 1507–1650, the new `agent/mcp_server/tools/` package (its `__init__.py`, `kit.py`, `reading.py`), and the scan of `tests/test_agent_server_config.py` |
+| MS4b | The plot, statistics, nanowell and tracking tools move to `tools/plots.py` | MS4a | open | Owns the new `tools/plots.py` and the matching tools in `server.py` |
+| MS4c | The image and cell tools move to `tools/images.py` | MS4a | open | Owns the new `tools/images.py`, the matching tools in `server.py`, `_add_any_image` and `_add_what_needs_a_look` |
+| MS4d | The tools that plan and start work move to `tools/work.py` | MS4a | open | Owns the new `tools/work.py`, `_add_what_starts_work`, `_add_sample_data`, `_add_the_queue_recipes_and_watches`, `_add_host_storage`, `_add_kept_nodes`, `_add_connection_tests` |
+| MS4e | The tools that change what is saved move to `tools/saved.py` | MS4a | open | Owns the new `tools/saved.py` and `_add_plate_map_and_what_is_saved` |
+| MS5 | Every module named: the package docstring, ARCHITECTURE's `agent/` tree, and a test that holds the docstring to the files | MS4b, MS4c, MS4d, MS4e, MS6 | open | Owns `agent/mcp_server/__init__.py`, ARCHITECTURE's tree under `agent/` (lines ~1829–1856 of ARCHITECTURE.md), the budget lines in `tests/test_monolith_budgets.py`, and a new test in `tests/test_agent_server_config.py` |
+| MS6 | `agent/job_window.py`, the one Qt module in `agent/`, moves to `ui/job_window.py` | – | open | Owns `agent/job_window.py`, the new `ui/job_window.py`, `allwell_agent.py`'s `main`, the importers and the tests that name the file |
+| MS7 | Map the imports between `agent/` and the panes, and put ruling R1 to the user | – | done | The map is section 4's MS8 roster, measured 2026-12-27 at `9d71a26`; ruling R1 = (a), given by the user on 2026-12-27. A decision row: its evidence is the ruling recorded here, and MS8 holds it |
+| MS8 | ARCHITECTURE §3 says what `agent/` is; a guard allows exactly the current imports of a pane from `agent/`, each with its reason | MS6, MS7 | open | Owns a new test in `tests/test_architecture_contracts.py`, a case in `tests/test_guards_bite.py`, and the paragraph on `agent/` in ARCHITECTURE §3 |
+| MS10a | The shared argument models and the server's instructions read shorter, with nothing a model needs lost | MS2, MS9 | open | Owns `schemas.py` and `INSTRUCTIONS` in `server.py`. Measured 2026-12-27: `CellRules` is copied into 9 tools at 1,968 characters each, `RunSettings` into 4 at 5,013, `ConversionSettings` into 4 at 4,667 |
+| MS10b | The reading and plot tools' descriptions read shorter | MS4a, MS4b, MS9 | open | Owns `tools/reading.py` and `tools/plots.py` |
+| MS10c | The image tools' descriptions read shorter | MS4c, MS9 | open | Owns `tools/images.py` |
+| MS10d | The work tools' descriptions read shorter | MS4d, MS9 | open | Owns `tools/work.py`. Holds the three largest tools: `plan_watch` (12,587 characters), `plan_run` (8,746), `start_run` (8,316) |
+| MS10e | The saving tools' descriptions read shorter | MS4e, MS9 | open | Owns `tools/saved.py`. Holds `batch_export` (10,486) and `save_groups` (6,660) |
+| MS10f | A ratchet on the size of the tool surface, at what MS10a to MS10e leave | MS10a, MS10b, MS10c, MS10d, MS10e | open | Owns the ratchet test in `tests/test_agent_mcp_server.py` and ARCHITECTURE §6c's paragraph on it |
+| MS11 | The agent evaluation and the workflow trial run again, compared with their last results | MS10f | open | Waits for ruling R3: it spends the user's API credit (the evaluation cost 2.66 USD when it last ran, AGENT_SERVER_TRACKER AG9). Run by the coordinator, not a worker |
 
-## 2. Rulings the user makes before the build starts
+## 2. Rulings
 
-- **R1. What `agent/` is, in the layering.** (a) It is the seam between the worker and the panes, and imports them on
-  purpose: write that into ARCHITECTURE §3, and add a guard that allows exactly the current imports of a pane from
-  `agent/`, each with its reason, so that no new one arrives unnoticed. (b) Split it: a bottom half the panes may
-  import (`protocol`, `plans`, `jobs`, `settings`, `links`, `unfinished`, `open_windows`), which imports no pane, and a
-  top half (`job_process`, `steps`, `watches`, `recipe_runs`, `app_jobs`, `samples`, `check/`) that dispatches to the
-  panes and that no pane imports. Recommended: (a), unless the user wants the split for its own sake; (b) moves many
-  files for no change a person can see. Choice: not yet made.
-- **R2. How the tool surface gets smaller.** Any of: (a) shorten the argument descriptions and repeated `$defs`, with
-  no tool removed; (b) merge related tools, for example the five `plan_*` dataset changes into one tool with a `kind`
-  argument; (c) move the longer guidance out of the descriptions into resources or prompts that the model reads when
-  it needs them; (d) none of these: leave the surface as it is and only measure it. Each of (a) to (c) changes what
-  the model reads, which is why MS11 exists. Recommended: (a) first, then (b) for the `plan_*` family if MS11 shows
-  no loss. Choice: not yet made.
-- **R3. Whether MS11 may spend API credit**, and how much. Choice: not yet made.
+- **R1. What `agent/` is, in the layering.** Choice: **(a)**, by the user on 2026-12-27. `agent/` is the seam between
+  the headless worker and the panes, and imports them on purpose; ARCHITECTURE §3 says so, and a guard allows exactly
+  the imports of a pane from `agent/` that exist today, each with its reason, so that no new one arrives unnoticed
+  (MS8). The rejected option (b) split `agent/` into a half the panes import and a half that imports the panes.
+- **R2. How the tool surface gets smaller.** Choice: **(a)**, by the user on 2026-12-27: shorten the descriptions of
+  the tools, of their arguments and of the shared models, with no tool removed, merged or renamed, and no argument
+  removed or renamed. The rejected options were merging related tools, moving guidance into resources, and leaving the
+  surface as it is.
+- **R3. Whether MS11 may spend API credit, and how much.** Choice: not yet made. Ask the user once MS10f is merged,
+  with the cost of the last runs.
 
-## 3. How the rows are built and checked
+## 3. Order, workers and branches
 
-- **The refactoring rows (MS2 to MS4) are checked against an oracle, not by the suite staying green.** Before the
-  first move, dump the `tools/list` JSON (names, descriptions, input schemas, annotations, `_meta`), `INSTRUCTIONS`,
-  and every approval question built from the tests' plans; after each move the dump is byte-identical. The suite
-  staying green is necessary and not enough: a description that loses a sentence passes every test.
-- **`tests/test_agent_mcp_server.py` needs `mcp`, so it skips in the app's own test environment.** Run it in an
-  environment built from `requirements-agent.txt`:
-  `python3.11 -m venv <env> && <env>/bin/pip install -r requirements-agent.txt`, then
-  `<env>/bin/python -m pytest --noconftest -p no:cacheprovider tests/test_agent_mcp_server.py` (ARCHITECTURE §6c).
-  `tests/test_agent_mcp_real_worker.py` is in the slow lane: `scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""`.
-- **Every row also runs** the guard family as a set, `ruff check .`, and its fast-lane selection
-  (`scripts/test.sh` with no file arguments).
-- **Docs.** MS2 to MS6 and MS8 update ARCHITECTURE's `agent/` tree and §6c in the same commit. MS10 updates
-  README_WellViewer.md only if a tool an agent uses changes its name or arguments.
+The coordinator keeps the integration branch, `claude/trusting-knuth-1m8ax7` (no pull request is open on it, so
+pushing to it bills nothing). Each worker is a Sonnet subagent in its own worktree under `.claude/worktrees/`, on a
+branch `claude/ms<row>-<word>` made from the integration branch's head when the row starts. The coordinator merges a
+finished, reviewed row into the integration branch, runs that row's checks there again (section 5), and starts the
+rows it unblocks in the same turn (§6.1 item 8).
+
+| Wave | Rows, one worker each | Starts when | Why these together |
+|---|---|---|---|
+| 1 | MS1 and MS9 (one worker, MS1 first: it takes minutes), MS6 | now | No shared files |
+| 2 | MS2, MS3, MS8 | MS1, MS9 and MS6 are merged | MS2 and MS3 cut different line ranges of `server.py` and both edit the import block of `tests/test_agent_mcp_server.py`; the coordinator merges MS2 first and resolves that block by hand. MS8 touches neither |
+| 3 | MS4a, MS10a | MS2 and MS3 are merged | MS10a owns `schemas.py` and `INSTRUCTIONS`, which MS4a does not touch |
+| 4 | MS4b, MS4c, MS4d, MS4e | MS4a is merged | Each moves a different set of tools out of `server.py` into a module of its own. The one shared line is the registration list in `server.py`; the coordinator resolves it when merging |
+| 5 | MS10b, MS10c, MS10d, MS10e, MS5 | each row's MS4 row is merged; MS5 when all four are | Each owns one tool module; MS5 owns only docs, docstrings and budgets |
+| 6 | MS10f, then MS11 | MS10a to MS10e are merged; MS11 also needs ruling R3 | |
+
+Run at most four workers at once (§2's test gate takes four slots). Waves overlap: start a row as soon as what it
+depends on is merged, without waiting for the rest of its wave. During the work, CLAUDE.md §6 applies as written: the
+ten-minute backup loop, a hand-off branch for each open row (`wip/<row>-handoff`), an hourly check-in, and the
+usage-limit restart.
+
+Once every row but MS11 is done, the coordinator runs the whole fast lane (`ALLWELL_FULL_LANE=1 scripts/test.sh`), CI's
+agent job's two commands (section 5) and `tests/test_agent_mcp_real_worker.py` on the integration branch, then opens
+the pull request, labelled neither `minor` nor `major`.
+
+## 4. Specification of each row
+
+### MS1 — line budgets
+
+Add `MCP_SERVER_BUDGET` for `agent/mcp_server/server.py` (3,991 lines at `9d71a26`) and `AGENT_PROTOCOL_BUDGET` for
+`agent/protocol.py` (1,967), each with a test in the shape of the file's other budget tests (`test_remote_fetch_line_budget`
+is a good model: a constant with a comment saying what the module owns, a test that counts lines and names in its
+message what to extract). Set each to the file's line count on the branch the row starts from. The comment above
+`MCP_SERVER_BUDGET` says the MS2 to MS4 rows are expected to lower it, and that MS5 does.
+
+### MS9 — the surface script
+
+`scripts/agent_mcp_surface.py`, run as `PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py <command>`.
+Its name starts with `scripts/agent_` so that CI's agent job runs on a change to it (the job's gate in `ci.yml` matches
+that prefix). It must not need a worker: `build_tools(None, None)` works today, and `tests/test_agent_mcp_server.py`
+calls it that way.
+
+- `dump <out.json>` writes one canonical JSON file (sorted keys, two-space indent, UTF-8, a newline at the end) holding:
+  for every tool, its `name`, `title`, `description`, `parameters` (the input schema), `output_schema` if it has one,
+  `annotations` and `meta`; `INSTRUCTIONS`; the install server's tools and `INSTALL_INSTRUCTIONS`
+  (`build_install_server(None, "", (), None)`); and the server's resources and prompts as `build_server` registers them,
+  given `Hello(app_version="0", methods=tuple(METHODS))`. Read how `build_server` filters by `hello.methods` and
+  include every tool. Two dumps of the same tree must be byte-identical: check by running it twice.
+- `compare <a.json> <b.json>` prints each tool (and each other top-level key) that differs, with a unified diff of
+  that entry, and exits 1 when anything differs, 0 when nothing does.
+- `size [--json]` prints: the number of tools and of read-only tools; the characters of the whole `tools/list` (each
+  tool as `{"name", "description", "inputSchema"}` serialised with `json.dumps` and default separators, summed); of
+  tool descriptions; of argument descriptions (every `description` inside the input schemas); of `$defs`, in total and
+  counting each model once; of `INSTRUCTIONS`; and the ten largest tools. On 2026-12-27 at `9d71a26` that printed 90
+  tools, 60 read-only, 258,973 characters of `tools/list`, 48,598 of tool descriptions, 78,130 of argument
+  descriptions, 106,499 of `$defs` (32,889 counting each model once) and 4,091 of `INSTRUCTIONS`. The worker states
+  in its report what its version prints at the row's base, and explains any difference from these figures.
+
+Tests, at the end of `tests/test_agent_mcp_server.py` (which needs `mcp`, so it runs in CI's agent job): `dump` twice
+gives identical bytes; `compare` exits 0 on two dumps of the same tree and 1 with the tool's name in its output when
+one description is changed by a character; `size --json` gives the counts above computed from a dump, not from a
+second code path. Add the script's usage to ARCHITECTURE §6c, beside the paragraph that says how to run
+`tests/test_agent_mcp_server.py`.
+
+### MS2 — argument models to `schemas.py`
+
+Cut, without changing a character of any definition: every pydantic model from `Group` (line ~114) to `TryAnswer`
+(~682), with `rules()` (~171) and `SettingValue`; and the argument type aliases from `Folder` (~689) to `ForAnchors`
+(~763), with `MULTIVARIATE_VIEWS` and `SPATIAL_VIEWS`. The `ToolAnnotations` constants (`STARTS_WRITING` to
+`READ_ONLY`, ~794–804) stay in `server.py`; MS4a moves them. `server.py` imports what it uses from `schemas`, by name.
+
+- `tests/test_agent_mcp_server.py` imports these names from `server` today (line ~37 and `server.<Name>` throughout:
+  `PlateMapProposal`, `RenameGroup`, `PlateMapVariable`, `PlateMapValue`, `SavedDefinitions`, `ArrayPlace`,
+  `SavedNanowellSettings`, `SettingValue`, `RunSettings`, `ConversionSettings`, `CellAddress`, and others). Change them
+  to import from `schemas`. Leave no re-export of them in `server.py` for the tests' sake.
+- `tests/test_agent_server_config.py::test_the_server_imports_only_what_its_environment_has` lets only `server.py`
+  import `mcp` and `pydantic`. Allow `pydantic` in `schemas.py` too, and nothing else new.
+- `agent/mcp_server/__init__.py`'s docstring says "Only `server` imports `mcp`"; it stays true (`schemas.py` imports
+  `pydantic`, not `mcp`). If anything in the cut needs `mcp` (check `Answer` and the `Annotated[CallToolResult, …]`
+  uses), say so in the report instead of moving it.
+- Oracle: section 5, the surface dump. Also hold each moved definition to the original by its AST: for every class and
+  assignment moved, `ast.dump` of the node at the base equals `ast.dump` of the node in `schemas.py`.
+
+### MS3 — question texts to `questions.py`
+
+Cut, without changing a character of any definition, the functions and classes from `explain` (~807) to `watch_question`
+(~1398), together with `_JobsTold` and `_QuestionsAsked` (~1421–1505), into `agent/mcp_server/questions.py`, which must
+import no `mcp` and no `pydantic`. What needs `mcp` stays in `server.py`: at least `can_ask` and `_about` (they take a
+`Context` or `Elicit`), `by_window_too`, and `why_not_approved` (an `ElicitationResult`). Read each function's
+signature and body and decide; list in the report what stayed and why.
+
+- `tests/test_agent_mcp_server.py` uses `server.run_lines`, `sample_question`, `recipe_question`, `counts_question`,
+  `approval_question`, `watch_question`, `storage_question`, `step_question`, `replace_question`, `node_question`,
+  `install_question`, `changed_question`, `_runs`, `_quoting`, `_ON_THE_FORM`, `_QuestionsAsked`, `change_question` and
+  `run_question`. Import the moved ones from `questions`.
+- Because `questions.py` needs no `mcp`, the tests of those texts can now run in the app's own environment, in the fast
+  lane. Move the tests that touch only `questions` (no `Client`, no `ToolError`, no `build_tools`) to a new
+  `tests/test_agent_mcp_questions.py` that imports nothing from `mcp`, and check it collects and passes under
+  `scripts/test.sh tests/test_agent_mcp_questions.py`. A test that needs `mcp` stays where it is.
+- Oracle: section 5, the surface dump, and the AST comparison of every moved definition as in MS2.
+
+### MS4a — one object instead of closures; the reading tools
+
+Today `build_tools(worker, allowed)` (~1651–2567) defines `ask`, `within`, `within_the_allowed`, `picture` and the
+`tool` decorator as closures, registers some 37 tools inline, and hands the closures to nine `_add_*` functions, each of
+which takes four to six of them. Replace that with:
+
+- `agent/mcp_server/tools/kit.py`: a class (call it `Kit`) built from `worker` and `allowed`, holding `tools`, the
+  `_Loads` instance, and the methods `ask`, `within`, `within_the_allowed`, `picture` and `tool` with today's behaviour
+  exactly, including the strict-arguments subclass (`Strict`, `additionalProperties: False`). Move with it the
+  `ToolAnnotations` constants (`STARTS_WRITING` to `READ_ONLY`), `said`, `with_its_pictures`, `_kind_of`, `SENT`,
+  `MOST_SENT`, `_is_within`, `_Opening`, `_Loads`, `_hold_to`, `must_be_able_to_ask` and `must_be_approved`.
+- `tools/reading.py`: a function `add(kit)` registering these tools from `build_tools`'s body, unchanged:
+  `open_dataset`, `describe_dataset`, `plate_briefing`, `explain_value`, `show_pictures`, `lab_notes`, `save_lab_note`,
+  `validate_dataset`, `run_errors`, `inspect_input`.
+- `build_tools` stays in `server.py`, with the same signature and the same return value, and becomes: make a `Kit`, call
+  `reading.add(kit)`, then the remaining tools as they are today (still inline, or still `_add_*(kit.tool, kit.ask, …)`),
+  return `kit.tools`. The order tools are registered in must not change: it is the order of `tools/list`.
+- Every tool module imports `mcp` and `pydantic`. Change `tests/test_agent_server_config.py`'s scan to read
+  `agent/mcp_server/` recursively (it uses `SERVER.glob("*.py")` today, which would not see `tools/`: a blind guard,
+  CLAUDE.md §7.5 #3), allow `mcp` and `pydantic` in `server.py`, `schemas.py` and `tools/*.py`, and check by adding a
+  stray `import numpy` to `tools/reading.py` that the guard then fails, before removing it.
+- Add one budget test in `tests/test_monolith_budgets.py`: every module under `agent/mcp_server/tools/` stays under
+  800 lines.
+- Write in `tools/__init__.py`'s docstring which module holds which tools, and how a tool module is written (a function
+  `add(kit)`, tools registered with `@kit.tool` or `kit.tool(fn, ANNOTATION)`), so that MS4b to MS4e follow one pattern.
+- Oracle: section 5, the surface dump, byte-identical.
+
+### MS4b to MS4e — the other tools into modules
+
+Each row moves its tools out of `server.py` into its module, following the pattern MS4a wrote in `tools/__init__.py`,
+and changes nothing else about them. Where a tool comes from an `_add_*` function, that function is deleted and its
+tools become the module's `add(kit)`. `build_tools` calls each module's `add` in the position its tools held before,
+so that the order of `tools/list` does not change. Oracle: section 5, byte-identical.
+
+- **MS4b, `tools/plots.py`** (from `build_tools`'s body): `draw_plot`, `draw_multivariate`, `draw_spatial`,
+  `list_settings`, `compare_groups`, `suggest_cutoff`, `draw_nanowells`, `draw_tracks`, `list_tracks`, `test_nanowells`,
+  `nanowell_view`, `nanowell_test_design`.
+- **MS4c, `tools/images.py`**: from `build_tools`'s body `field_image`, `smfish_image`, `volume_image`, `image_grid`,
+  `image_movie`, `cell_images`, `read_cells`, `cell_lists`, `save_cell_list`, `try_segmentation`, `nanowell_image`,
+  `track_images`; all of `_add_any_image` (`list_files`, `edit_image`, `save_image`) and of `_add_what_needs_a_look`
+  (`qc_triage`, `run_record`, `nanowell_fiducials`, `nanowell_problems`, `nanowell_anchor_view`).
+- **MS4d, `tools/work.py`**: all of `_add_what_starts_work`, `_add_sample_data`, `_add_the_queue_recipes_and_watches`,
+  `_add_host_storage`, `_add_kept_nodes` and `_add_connection_tests`. This is about 750 lines; if it passes 800, split
+  it in two (`tools/work.py` and `tools/recipes.py`, the latter with the queue, recipes and watches) and say so.
+- **MS4e, `tools/saved.py`**: all of `_add_plate_map_and_what_is_saved`.
+
+Before starting, check with `grep -n "async def \|def " agent/mcp_server/server.py` that the tools named here are the
+ones in that place on the row's base; MS4a may have moved lines. A tool that is in neither list goes to the module whose
+tools it is most like, and the report names it.
+
+### MS5 — every module named
+
+- `agent/mcp_server/__init__.py`'s table lists every module and subpackage of `agent/mcp_server/` with one line each.
+  Today it lists `__main__`, `supervisor`, `paths`, `manual` and `server`, and leaves out `approval_windows`,
+  `installed`, `installing`, `picture_view` and `plain_question`; after MS2 to MS4 it must also name `schemas`,
+  `questions` and `tools`.
+- A test in `tests/test_agent_server_config.py` reads that docstring and the files in `agent/mcp_server/` and fails,
+  naming the file, when a module is missing from the table or the table names one that does not exist. Prove it by
+  deleting one line of the table and watching it fail with that module's name.
+- ARCHITECTURE's tree under `agent/` (around line 1829) names every module of `agent/` and of `agent/mcp_server/`.
+  Measured 2026-12-27, it leaves out at least `briefings`, `connecting`, `from_the_app`, `lab_notes`, `preferences`,
+  `settings` and `job_window`; compare it with `ls agent agent/mcp_server agent/mcp_server/tools` on the row's base.
+  Describe what each module is, as the tree's other lines do; do not write when anything arrived.
+- Lower `MCP_SERVER_BUDGET` in `tests/test_monolith_budgets.py` to `server.py`'s line count after MS4e, with a line of
+  the comment saying what moved out.
+
+### MS6 — the Qt window out of `agent/`
+
+`agent/job_window.py` holds the class `JobWindow` (imported by `analyze/run_window.py` and `datasets/job_window.py`)
+and the functions `_window_of` and `show`, which import `analyze.run_window`, `datasets.job_window` and
+`ui.approval_window` and are called only by `allwell_agent.py::main` (`--show-run`).
+
+- Move `JobWindow`, with the module-level names it uses, to `ui/job_window.py`. Two panes use it, so `ui/` is where
+  CLAUDE.md §3's rule 1 puts it.
+- Move `_window_of` and `show` into `allwell_agent.py`, the entry point that calls them, so that `ui/` does not import
+  a pane. Keep their imports inside the functions, as they are.
+- Update the importers (`analyze/run_window.py`, `datasets/job_window.py`), every docstring and comment that names
+  `agent/job_window.py` (`grep -rn "job_window" --include=*.py .` and in `_Docs/`), the two roster entries in
+  `tests/test_a_module_lives_at_its_widest_use.py` (lines ~78–81), and `tests/test_agent_run_window.py`. Check
+  `_Docs/_Installation/` and the PyInstaller spec for a hidden import of `agent.job_window`, and update any you find.
+- Run `scripts/rename_sweep_check.sh agent/job_window.py ui/job_window.py agent` (CLAUDE.md §7.5 #6).
+- Tests: `tests/test_agent_run_window.py`, `tests/test_a_module_lives_at_its_widest_use.py`,
+  `tests/test_architecture_contracts.py`, and the row's fast-lane selection. The window is UI, so also run
+  `scripts/test.sh --ui`.
+
+### MS8 — `agent/`'s place in the layering, guarded
+
+- ARCHITECTURE §3: one paragraph saying that `agent/` is the seam between the headless worker and the panes; that
+  most of it imports no pane and is what the panes import (`protocol`, `plans`, `jobs`, `settings`, `links`,
+  `unfinished`, `open_windows`); that the modules which start or check work import the pane code that does it, each
+  listed in the guard with its reason; that `agent/mcp_server/` imports nothing of All-Well's but `agent.protocol`
+  (held by `tests/test_agent_server_config.py`); and that `agent/` holds no Qt.
+- A test in `tests/test_architecture_contracts.py`, say `test_agent_imports_a_pane_only_where_declared`. It reads every
+  module under `agent/` through `tests._repo_scan.parse_source`, collects every import (at module level and inside
+  functions) whose first name is `analyze`, `datasets`, `review`, `ui`, `widgets` or `PySide6`, and compares the set of
+  `(file, imported module)` pairs with a roster `{(file, module): reason}`. It fails naming each pair not in the roster,
+  and each roster entry that no longer matches an import (a liveness check, CLAUDE.md §7.5 #10). `core/` is app
+  infrastructure, not a pane, and is not checked.
+- The roster, as measured on 2026-12-27 at `9d71a26` and with `agent/job_window.py` gone (MS6). Write a reason for each
+  entry; the reasons below are the coordinator's reading and the worker checks each against the code:
+  - `agent/app_jobs.py` → `analyze.agent_run_settings` (turns an agent's request into the run settings Analyze uses)
+  - `agent/check/sections.py` → `review.data.dataset_layout`, `review.features.registry` (the check reads a dataset as
+    Review lays it out)
+  - `agent/job_process.py` → `analyze.agent_connection`, `analyze.agent_node`, `analyze.agent_run`,
+    `analyze.agent_storage`, `datasets.agent_change`, `datasets.agent_conversion`, `datasets.agent_sample` (a job
+    process runs the pane code that does the job's kind of work)
+  - `agent/recipe_runs.py` → `datasets.agent_change`
+  - `agent/samples.py` → `datasets.agent_sample`
+  - `agent/settings.py` → `ui.controls`, `ui.controls.spec` (the control specs, which import no Qt, are the one
+    description of every setting an agent may set)
+  - `agent/steps.py` → `analyze.agent_run`, `datasets.agent_change`, `datasets.agent_conversion`
+  - `agent/watches.py` → `analyze.agent_run`, `datasets.core.agent_conversion`, `datasets.watch_folder.watch_folder_compute`
+
+  Re-measure on the row's base before writing the roster, and report any difference.
+- A case in `tests/test_guards_bite.py`: a synthetic `agent/` module importing `review.something` inside a function
+  must make the guard fire; a clean one must not.
+- Prove it on HEAD (the guard is new, so `scripts/prove_guard.sh` against the base cannot, CLAUDE.md §7.5 #1): add an
+  undeclared `from analyze import tab` inside a function in `agent/plans.py` and watch the test fail naming it; delete
+  one roster entry's import and watch the liveness check fail naming the entry.
+
+### MS10a to MS10e — a shorter tool surface (ruling R2 = (a))
+
+What may change: the text of descriptions, of tools, of arguments, of the fields of the shared models, and of
+`INSTRUCTIONS`. What may not: any tool's name, any argument's or field's name, type, default or allowed values, any
+annotation, the order of tools, or what any tool does. A model must still be able to call every tool correctly from what
+is left. The rules for cutting:
+
+1. Say a thing once. A fact in `INSTRUCTIONS` is not repeated in a tool's description, and a fact in a shared model's
+   field is not repeated in each tool that takes the model; a tool's description may point at the other ("see
+   open_dataset").
+2. A shared model is copied whole into every tool that uses it (`$defs`), so its field descriptions cost their length
+   times the number of tools: `CellRules` 9 times, `Group` 11, `Gate` 9, `NanowellCondition` 5, `NanowellRules` 5,
+   `RunSettings` 4, `ConversionSettings` 4. Keep each such field to one short sentence, and put what needs more in the
+   one tool that most needs it.
+3. Keep, always: units (hours, micrometres, pixels), what a value left out means, what a refusal means and what to do
+   about it, safety and approval rules (what writes, what asks the person first), the "null is not zero" rule, and
+   anything `tests/test_agent_mcp_server.py` or `scripts/agent_evaluation.py`'s questions check for. Before cutting a
+   sentence, `grep` the tests and the evaluation's questions (`scripts/agent_questions.py`) for its words.
+4. Do not shorten by making a description vaguer or more abbreviated. CLAUDE.md §0's compression rule is for chat; a
+   tool description is read by a model that has no other context, and is written in full sentences.
+5. Each row lists, in its report, every sentence it removed or merged, grouped by tool, and the `size` figures before
+   and after. The reviewer reads that list against rule 3.
+
+Target: the five rows together take `tools/list` from 258,973 characters to under 180,000 (about 30% less). A row that
+cannot reach its share without breaking rule 3 says so and stops there; a smaller surface that loses a needed fact is
+worse than a larger one. Each row's oracle is `compare` against its base: only descriptions in its own files may differ.
+
+- **MS10a**: the models and aliases in `schemas.py`, and `INSTRUCTIONS`. Largest share, because of rule 2.
+- **MS10b**: `tools/reading.py` and `tools/plots.py`.
+- **MS10c**: `tools/images.py`.
+- **MS10d**: `tools/work.py` (and `tools/recipes.py` if MS4d split it).
+- **MS10e**: `tools/saved.py`.
+
+### MS10f — the ratchet
+
+A test in `tests/test_agent_mcp_server.py` that computes `size`'s `tools/list` characters through the MS9 script's own
+function and fails when it exceeds `TOOL_SURFACE_BUDGET`, set to the figure after MS10a to MS10e are merged. The
+comment above the constant says why the figure matters (every character is sent to the model at the start of every
+session), that it only moves down, and that a new tool pays for its own description by shortening others or by
+lowering nothing and raising the budget only with the user's agreement. Prove it by adding a sentence to one tool and
+watching it fail with the figure. ARCHITECTURE §6c gets one paragraph on the budget.
+
+### MS11 — the evaluation again (waits for ruling R3)
+
+The coordinator runs `scripts/agent_evaluation.py` and `scripts/agent_workflow_trial.py` against the integration
+branch and compares with their last recorded results (AGENT_SERVER_TRACKER.md AG9 and AG20). A question answered worse
+than before is traced to the sentence MS10 removed and that sentence is put back before the pull request opens. The
+row's evidence is the two runs' results and their cost.
+
+## 5. How every row is checked, and how every worker reports
+
+**The agent environment.** `tests/test_agent_mcp_server.py` and the MS9 script need `mcp`, which the suite's
+environment does not have. The coordinator makes one environment at the start and every worker uses it, read-only:
+
+```
+python3.11 -m venv ~/.allwell-agent-venv && ~/.allwell-agent-venv/bin/pip install -r requirements-agent.txt pytest
+```
+
+CI's agent job runs, and so does every worker before reporting, from its own worktree:
+
+```
+~/.allwell-agent-venv/bin/python -m pytest --noconftest -p no:cacheprovider -q tests/test_agent_mcp_server.py tests/test_agent_mcpb.py
+```
+
+**The oracle of a refactor row (MS2 to MS6, MS4a to MS4e).** Before the first edit, at the row's base:
+`PYTHONPATH=. ~/.allwell-agent-venv/bin/python scripts/agent_mcp_surface.py dump /tmp/<row>-before.json`; after the last
+commit, the same to `/tmp/<row>-after.json`; then `compare` must exit 0. Paste the `compare` line into the report. The
+suite staying green is not enough: a description that lost a sentence passes every test. When the coordinator merges a
+refactor row, it runs `compare` between the integration branch before and after the merge, and expects 0.
+
+**Every row, before reporting** (CLAUDE.md §6.2 item 1 and §6.3 item 7):
+
+- Work, run and read only inside your own worktree.
+- The guard family as a set (CLAUDE.md §2 lists it), `ruff check .`, and the row's fast-lane selection:
+  `scripts/test.sh` with no file arguments.
+- The agent environment's command above.
+- `python scripts/diff_mutants.py` on the committed row, with its last line pasted into the report; each `SURVIVED`
+  line has a test or a sentence saying why losing that statement changes nothing. For a pure move, say that the oracle
+  covers it.
+- A guard or test the row adds is seen failing on a deliberate break, and the failure message is read (CLAUDE.md §7.4
+  #4).
+- Docs in the same commit series: ARCHITECTURE for what moved (except the `agent/` tree, which is MS5's), and this
+  tracker's row moved to `done` with its evidence.
+- Commit on the row's branch and push it; report the commit.
+
+**A worker's brief** is this, with the row filled in:
+
+```
+You are implementing row <row> of _Docs/Markdowns/MCP_SERVER_STRUCTURE_TRACKER.md, in the worktree <path>, on branch
+<branch>, made from <integration head>. Read CLAUDE.md, then the tracker's sections 1, 4 (<row>) and 5, then the
+code the row names. The row owns: <Owns>. If you must edit another file, stop and say which and why.
+Do: section 4's <row>. Check: section 5, all of it. Report: the commit; the compare line (or the size figures for an
+MS10 row); the diff_mutants line; the tests run and their results; every user-visible or model-visible string you
+changed; anything in section 4 you found not to be true of the tree, with what you measured.
+Work, run and read only inside your own worktree. Do not open a pull request.
+```
+
+**A first review** follows CLAUDE.md §6.2 item 2's brief, with "It claims" taken from the row's section 4. For an MS10
+row the reviewer also reads every removed sentence against rule 3 of the MS10 section. A row rejected twice gets its
+next fix round from Opus (§6.2 item 3).

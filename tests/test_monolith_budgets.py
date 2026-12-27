@@ -348,6 +348,14 @@ def _line_count(rel: str) -> int:
     return len((REPO_ROOT / rel).read_text().splitlines())
 
 
+# The MCP server's one module of tools: every tool an agent sees, the argument models, the question texts and the two
+# servers (the full one and the install one). The MS2 to MS4 rows of the structure tracker move the models, the question
+# texts and the tools into modules of their own and are expected to lower this budget; MS5 lowers it to what is left.
+MCP_SERVER_BUDGET = 3991
+# The agent protocol: the request dataclasses and vocabulary the worker and the MCP server agree on.
+AGENT_PROTOCOL_BUDGET = 1967
+
+
 def test_process_microscopy_line_budget():
     n = _line_count("process_microscopy.py")
     assert n <= PROCESS_MICROSCOPY_BUDGET, (
@@ -469,4 +477,22 @@ def test_analyze_tab_form_line_budget():
         f"{ANALYZE_TAB_FORM_BUDGET} budget. Each form section is already its own "
         "_build_* method; extract a cohesive group of them into a sibling module "
         "rather than appending. The ratchet only moves down."
+    )
+
+
+def test_mcp_server_line_budget():
+    n = _line_count("agent/mcp_server/server.py")
+    assert n <= MCP_SERVER_BUDGET, (
+        f"agent/mcp_server/server.py is {n} lines, over the {MCP_SERVER_BUDGET} budget. "
+        "Extract a cohesive module (argument models, question texts, or a group of tools) "
+        "into agent/mcp_server/ rather than appending; the ratchet only moves down."
+    )
+
+
+def test_agent_protocol_line_budget():
+    n = _line_count("agent/protocol.py")
+    assert n <= AGENT_PROTOCOL_BUDGET, (
+        f"agent/protocol.py is {n} lines, over the {AGENT_PROTOCOL_BUDGET} budget. "
+        "Extract one family of request dataclasses (nanowells, conversion, runs) into a "
+        "sibling module under agent/ rather than appending; the ratchet only moves down."
     )

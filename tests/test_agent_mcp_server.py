@@ -34,6 +34,7 @@ from mcp.types import ElicitationCapability, ElicitResult, UrlElicitationCapabil
 from agent import protocol  # noqa: E402
 from agent.mcp_server import server  # noqa: E402
 from agent.mcp_server.paths import Allowed  # noqa: E402
+from agent.mcp_server.questions import _ON_THE_FORM, _quoting, run_lines  # noqa: E402
 from agent.mcp_server.server import (  # noqa: E402
     Approval, CellAddress, CellChannel, CellRange, ChangeApproval, ChangedCellList, ConversionSettings, GridChannel, INSTRUCTIONS, NanowellCondition, NanowellRules, ReplaceReport,
     RunApproval, RunSettings, _QuestionsAsked, approval_question, build_server, build_tools, change_question,
@@ -896,11 +897,6 @@ def _line(text: str, start: str) -> str:
     return found
 
 
-def test_wells_are_written_as_runs_of_one_row_and_nothing_else_is():
-    assert server._runs(["B04", "A03", "A02", "A01", "C05", "AA06", "D01", "D02", "in/A01.zip"]) == [
-        "A01 to A03", "B04", "C05", "D01", "D02", "AA06", "in/A01.zip"]
-
-
 @pytest.mark.parametrize("wells", [PLATE_384, SCATTERED, list(reversed(PLATE_384))])
 def test_a_long_form_still_names_every_well_of_a_384_well_plate(wells):
     folder = "/data/" + "a folder with a long name/" * 20
@@ -926,26 +922,26 @@ def test_a_changed_plan_of_a_384_well_plate_fits_and_names_what_is_lost_now():
     now = _plan_of_a_run(would_do={"replaces_wells": SCATTERED, "runs_wells": SCATTERED}, found={"wells": PLATE_384},
                          warnings=[LONG_NOTE])
     asked_before = _QuestionsAsked()
-    asked_before.question(server.run_lines, "plan", before, answering=False)
-    text = asked_before.question(server.run_lines, "plan", now, answering=True)
+    asked_before.question(run_lines, "plan", before, answering=False)
+    text = asked_before.question(run_lines, "plan", now, answering=True)
     assert len(text) <= 4000 and text.startswith("You were asked about this a moment ago.")
     replaced = f"RESULTS THAT WILL BE REPLACED ({len(SCATTERED)}): "
     assert _wells_named(_line(text, replaced)) == SCATTERED and _wells_named(_line(text, f"NEW: {replaced}")[5:]) == SCATTERED
     assert "NO LONGER SO: RESULTS" not in text, "what was said before goes first, the longest first"
     assert "too long: 2 line(s) on what is no longer so. The agent" in _line(text, "NOT ON THIS FORM")
-    assert asked_before.question(server.run_lines, "plan", now, answering=True) == text, "the same plan must give the same words"
+    assert asked_before.question(run_lines, "plan", now, answering=True) == text, "the same plan must give the same words"
 
 
 def test_an_answer_to_a_question_of_another_server_is_asked_as_new():
     """One that was started again since holds nothing of what was asked."""
-    assert _QuestionsAsked().question(server.run_lines, "plan", _plan_of_a_run(), answering=True) == run_question(_plan_of_a_run())
+    assert _QuestionsAsked().question(run_lines, "plan", _plan_of_a_run(), answering=True) == run_question(_plan_of_a_run())
 
 
 def test_a_changed_form_lets_go_of_what_it_says_twice_before_a_note():
     notes = [f"{n}. {LONG_NOTE}" for n in range(7)]
     asked_before = _QuestionsAsked()
-    asked_before.question(server.run_lines, "plan", _plan_of_a_run(), answering=False)
-    text = asked_before.question(server.run_lines, "plan", _plan_of_a_run(run_on={"kind": "this computer"}, warnings=notes), answering=True)
+    asked_before.question(run_lines, "plan", _plan_of_a_run(), answering=False)
+    text = asked_before.question(run_lines, "plan", _plan_of_a_run(run_on={"kind": "this computer"}, warnings=notes), answering=True)
     lines = text.splitlines()
     assert len(text) <= 4000 and {f"Note: {note.strip()}" for note in notes} <= set(lines) and "Runs on: this computer." in lines
     assert "NEW: Runs on: this computer." in lines, "the longest go first"
@@ -1055,7 +1051,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
              "steps": [{"does": "Analyse", "on": ODD + "/made", "settings": [f"model: {ODD}/m", "flatfield: /flat, field/one", "channels: GFP, DAPI"],
                         "writes": ODD + "/made/out", "runs_on": {"kind": "ssh", "name": "bench", "host": "h"}}]}
     sample = _sample(ODD + "/new", kept_in=ODD)
-    before = server.run_lines(runs["run"])
+    before = run_lines(runs["run"])
     stops = {**recipe, "steps": [recipe["steps"][0], {"job_id": "subset-2", "method": "plan_subset", "plan": {
         "not_asked_yet": True, "in_place": True, "dataset": ODD, "asks": "It is to DELETE raw images from a dataset for good, without a copy.",
         "told": ["Wells kept (1): A01"], "warnings": []}}]}
@@ -1072,7 +1068,7 @@ def _every_form() -> dict[str, tuple[dict, str]]:
             "node": (_asked_node(), server.node_question(_asked_node())),
             "storage": (odd_storage, server.storage_question(odd_storage)),
             "counts": (counts, server.counts_question(counts)),
-            "changed": (runs["run here"], server.changed_question(before, server.run_lines(runs["run here"])))}
+            "changed": (runs["run here"], server.changed_question(before, run_lines(runs["run here"])))}
 
 
 def test_every_form_reads_as_statements_when_its_lines_run_together():
@@ -1098,7 +1094,7 @@ def test_every_form_reads_as_statements_when_its_lines_run_together():
         "a setting of a step is a folder too")
     # A folder whose name begins with another's is not the other.
     two = {"source": {"path": "/data/plate"}, "destination": {"path": "/data/plate 2, new"}}
-    assert server._quoting(["To: /data/plate 2, new"], two) == ['To: "/data/plate 2, new"']
+    assert _quoting(["To: /data/plate 2, new"], two) == ['To: "/data/plate 2, new"']
 
 
 def test_the_form_for_an_install_reads_as_statements_too(tmp_path, monkeypatch):
@@ -1262,7 +1258,7 @@ def _force(name="analyze_x", **what) -> dict:
     (_force(**{"from": "the dataset"}), "Wells left out: A01 (All-Well's default: not set), from the dataset"),
     (_force(label="Odd:\nResults that will be replaced: none"), "Odd:?Results that will be replaced: none: A01 (All-Well's default: not set)"),
     (_force(**{"from": "the sample"}), None),
-    *((_force(name), None) for name in sorted(server._ON_THE_FORM)),
+    *((_force(name), None) for name in sorted(_ON_THE_FORM)),
 ])
 def test_each_setting_that_is_not_the_default_is_a_line_the_person_reads(one, line):
     without = run_question(_plan_of_a_run(settings_in_force=[])).splitlines()

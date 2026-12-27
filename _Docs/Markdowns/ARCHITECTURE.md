@@ -28584,6 +28584,14 @@ others asks for approval: a change of groups, rules, ratios or of the page's set
   dataclasses. The SDK drops an argument it does not know and calls the tool with the default, so `Kit.tool`
   (`tools/kit.py`) puts `extra="forbid"` on each tool's argument model. One argument is the server's own and
   never reaches the worker: `job_status`'s `wait_s` (`SERVERS_OWN` in the test).
+- **The size of what a client is sent.** Every tool's name, description and argument schema reaches the model at the
+  start of every session, and a client offered many long tools chooses among them less reliably.
+  `scripts/agent_mcp_surface.py size` measures it (all of `tools/list`, the tool and argument descriptions, the shared
+  models copied into each tool's schema, the instructions), and
+  `tests/test_agent_mcp_server.py::test_the_tool_surface_stays_within_its_budget` holds `tools/list` under
+  `TOOL_SURFACE_BUDGET`, which only moves down: a new tool or a longer description pays for itself by shortening others,
+  and the budget is raised only with the person's agreement. Most of the figure is the shared models of `schemas.py`,
+  which every tool taking one carries whole in its own schema.
 - **The person's own names.** `agent.describe` lists the size classes under `size_classes` and, under `nanowells`, every metric with its key
   and the page's label (`nanowell.metric_names`); `_agent_data.metric_named` takes either, and a refusal lists both.
 - **Loading a dataset (`tools/kit.py`'s `_Opening`).** `open_dataset` waits `OPEN_WAIT_S` (45 s) and then answers `loading`, while the load goes on in

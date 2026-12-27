@@ -197,9 +197,8 @@ AGENT_PANE_IMPORTS = {
         "a recipe's step in place is planned, checked again and started by the change it is",
     ("agent/samples.py", "datasets.agent_sample"):
         "which sample a folder is, and its run options, are defined with what makes the samples",
-    ("agent/settings.py", "ui.controls"):
+    ("agent/settings.py", "ui.controls.spec"):
         "the control specs, which import no Qt, are the one description of every setting an agent may set",
-    ("agent/settings.py", "ui.controls.spec"): "the type of a control spec, from the same Qt-free description",
     ("agent/steps.py", "analyze.agent_run"): "each step of a recipe or watch is planned and started by its own kind: a run",
     ("agent/steps.py", "datasets.agent_change"):
         "each step of a recipe or watch is planned and started by its own kind: a dataset change",
@@ -212,6 +211,19 @@ AGENT_PANE_IMPORTS = {
     ("agent/watches.py", "datasets.watch_folder.watch_folder_compute"):
         "an agent's watch decides that a folder has settled by the Watch Folder tool's own rule",
 }
+
+
+def _imported_from(node):
+    """The modules *node* imports. ``from X import name`` names ``X.name`` where that is a module or a package of the
+    tree, so that a package on a roster does not let in its submodules."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    out = []
+    for alias in node.names:
+        path = REPO_ROOT.joinpath(*node.module.split("."), alias.name)
+        is_module = path.with_suffix(".py").is_file() or path.is_dir()
+        out.append(f"{node.module}.{alias.name}" if is_module else node.module)
+    return out
 
 
 def test_agent_imports_a_pane_only_where_declared():
@@ -227,8 +239,7 @@ def test_agent_imports_a_pane_only_where_declared():
         for node, top in _all_imports(_parse(path)):
             if top not in checked:
                 continue
-            modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module]
-            for module in modules:
+            for module in _imported_from(node):
                 if module.split(".")[0] in checked:
                     found.setdefault((name, module), node.lineno)
     problems = [f"{name}:{line} imports {module}, which is not in AGENT_PANE_IMPORTS"

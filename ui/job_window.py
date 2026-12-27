@@ -158,4 +158,3 @@ class JobWindow(QWidget):
             if (folder / run_windows.WINDOW).exists() and self._folder.name in (jobs.read(folder / "job.json") or {}).get("after", ()):
                 self.close()
                 return
-

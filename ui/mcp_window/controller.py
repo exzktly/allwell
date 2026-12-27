@@ -14,8 +14,8 @@ from datetime import datetime
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
+from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget
 
 from agent import connecting, from_the_app, preferences
 from agent.protocol import Refused
@@ -29,6 +29,10 @@ PACKAGED = ("This is the packaged All-Well. Connect it with its extension: in Cl
             "file. The folders are chosen there.")
 QUIT_CLAUDE = ("Claude Desktop seems to be open. It would write over the change, so quit it from its icon near the clock (in the menu bar on a "
                "Mac): closing its window is not enough.\n\nIf only Claude Code is open, go on.")
+CERTIFICATE = ("“Invalid peer certificate” or “CERTIFICATE_VERIFY_FAILED” means that your network puts a certificate of its own in the way, as many "
+               "workplaces do. Ask your IT department for that certificate.\n\nOr connect once without the check, only on a network you trust: the "
+               "download then does not make sure who is at the other end. Quit Claude Desktop, and run this in the terminal you start All-Well from. "
+               "It skips the check for that one run. After it, this window shows the connection.")
 OPEN_AGAIN = "Now open Claude Desktop. If it was open, quit it completely first."
 
 
@@ -46,7 +50,7 @@ class McpController(QObject):
         super().__init__(parent)
         self.state = McpState(cannot_connect=PACKAGED if getattr(sys, "frozen", False) else "")
         self.window = McpWindow(self.state, {
-            "connect": self.connect_claude, "check": self.check, "disconnect": self.disconnect_claude,
+            "connect": self.connect_claude, "certificate": self.about_the_certificate, "check": self.check, "disconnect": self.disconnect_claude,
             "add_folder": self.add_folder, "remove_folder": self.remove_folder,
             "show_job": self.show_job, "stop_job": self.stop_job,
             "save_note": self.save_note, "new_note": self.new_note, "delete_note": self.delete_note}, self._written, parent)
@@ -163,6 +167,23 @@ class McpController(QObject):
         args = connecting.arguments(["--app-python", the_apps_python(), "--allow", *self.state.folders])
         self.window.clear_log()
         self._change_claude("Connecting", lambda tell: connecting.connect(args, tell, wait=lambda _tell: None), f"connected. {OPEN_AGAIN}")
+
+    def about_the_certificate(self) -> None:
+        """How to connect where the network's own certificate stops the download. It is told and not offered as a button: a person decides it, for
+        one run, in a terminal."""
+        command = connecting.unchecked_command(self.state.folders)
+        box = QMessageBox(self.window)
+        box.setIcon(QMessageBox.Information)
+        box.setWindowTitle("If the download stops with a certificate error")
+        box.setTextFormat(Qt.PlainText)
+        box.setText("Your network's own certificate may be in the way.")
+        box.setInformativeText(f"{CERTIFICATE}\n\n{command}")
+        box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        copy = box.addButton("Copy command", QMessageBox.ActionRole)
+        box.setDefaultButton(box.addButton(QMessageBox.Close))
+        box.exec()
+        if box.clickedButton() is copy:
+            QApplication.clipboard().setText(command)
 
     def disconnect_claude(self) -> None:
         self.window.clear_log()

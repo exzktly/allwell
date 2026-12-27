@@ -94,6 +94,10 @@ CONNECT = ControlSpec(
     button=k.DEFAULT, disabled=_connect_reason, on_press=lambda s: s.press("connect"),
     tooltip="Add this All-Well to Claude Desktop's settings, after trying that it starts. The first time, it downloads a small Python "
             "environment for the connection.")
+CERTIFICATE = ControlSpec(
+    id="mcp_certificate", kind=k.ACTION, label="If the download stops with a certificate error", place=k.card(CONNECTION), button=k.QUIET,
+    tooltip="If the download stops with a certificate error", on_press=lambda s: s.press("certificate"),
+    label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption")
 CHECK = ControlSpec(
     id="mcp_check", kind=k.ACTION, label="Check", place=k.card(CONNECTION), button=k.DEFAULT, disabled=_busy,
     on_press=lambda s: s.press("check"),
@@ -153,5 +157,5 @@ CLOSE = ControlSpec(id="mcp_close", kind=k.ACTION, label="Close", place=Placemen
                     on_press=lambda s: s.press("close"))
 
 SPECS: tuple[ControlSpec, ...] = (
-    CONNECT, CHECK, DISCONNECT, ADD_FOLDER, REMOVE_FOLDER, MAY, RUN_ON, KEEP_NODE, SHOW_JOB, STOP_JOB, NOTE_TOPIC, NOTE_TEXT, SAVE_NOTE,
+    CONNECT, CERTIFICATE, CHECK, DISCONNECT, ADD_FOLDER, REMOVE_FOLDER, MAY, RUN_ON, KEEP_NODE, SHOW_JOB, STOP_JOB, NOTE_TOPIC, NOTE_TEXT, SAVE_NOTE,
     NEW_NOTE, DELETE_NOTE, CLOSE)

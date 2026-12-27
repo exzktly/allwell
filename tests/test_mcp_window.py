@@ -454,3 +454,26 @@ def test_a_list_grows_with_its_rows_up_to_a_few_and_then_scrolls(opened):
         heights.append(w.jobs.height())
     assert heights[0] == heights[1] < heights[2] < heights[3] == heights[4]
     assert w.jobs.item(3).toolTip() == "job 3"
+
+
+@pytest.mark.parametrize("copies", [True, False])
+def test_the_note_about_certificates_is_beside_connect_and_its_command_can_be_copied(home, opened, monkeypatch, copies):
+    from PySide6.QtWidgets import QApplication
+
+    c = opened()
+    add(monkeypatch, c, home / "plates")
+    connect, about, check = (c.window.binder.widget(f"mcp_{name}") for name in ("connect", "certificate", "check"))
+    left = [w.mapTo(c.window, w.rect().topLeft()).x() for w in (connect, about, check)]
+    assert left == sorted(left) and about.isVisibleTo(c.window) and "certificate" in about.accessibleName()
+    shown = []
+
+    def shows(box):
+        shown.append(box.informativeText())
+        next(b for b in box.buttons() if (b.text() == "Copy command") is copies).click()
+    monkeypatch.setattr(QMessageBox, "exec", shows)
+    QApplication.clipboard().setText("before")
+    press(c, "mcp_certificate")
+    (text,) = shown
+    command = connecting.unchecked_command([str(home / "plates")])
+    assert "only on a network you trust" in text and "IT department" in text and text.endswith("\n\n" + command)
+    assert QApplication.clipboard().text() == (command if copies else "before")

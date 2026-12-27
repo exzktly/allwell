@@ -8623,6 +8623,23 @@ def test_agent_pane_guard_clears_a_clean_module_and_a_declared_import(tmp_path, 
     assert _agent_imports(tmp_path, monkeypatch, "def go():\n    import review.something\n", declared) is None
 
 
+def test_agent_pane_guard_does_not_let_a_listed_package_bring_in_its_submodules(tmp_path, monkeypatch):
+    _write(tmp_path, "ui/controls/__init__.py", "")
+    _write(tmp_path, "ui/controls/spec.py", "")
+    _write(tmp_path, "ui/controls/build.py", "")
+    listed = {("agent/synthetic.py", "ui.controls"): "why", ("agent/synthetic.py", "ui.controls.spec"): "why"}
+    body = "from ui.controls import spec, ControlSpec\nfrom ui.controls import build\n"
+    exc = _agent_imports(tmp_path, monkeypatch, body, listed)
+    assert exc is not None and "agent/synthetic.py:2 imports ui.controls.build, which is not in" in str(exc), str(exc)
+    assert str(exc).count("which is not in") == 1, str(exc)
+
+
+def test_agent_pane_guard_reports_only_the_pane_of_a_mixed_import(tmp_path, monkeypatch):
+    exc = _agent_imports(tmp_path, monkeypatch, "import os, analyze.tab\n", {})
+    assert exc is not None and "agent/synthetic.py:1 imports analyze.tab, which is not in" in str(exc), str(exc)
+    assert "imports os" not in str(exc), str(exc)
+
+
 def test_agent_pane_guard_names_a_roster_entry_with_no_import(tmp_path, monkeypatch):
     stale = {("agent/synthetic.py", "review.gone"): "why"}
     exc = _agent_imports(tmp_path, monkeypatch, "x = 1\n", stale)

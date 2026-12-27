@@ -186,7 +186,7 @@ calls it that way.
   tool descriptions; of argument descriptions (every `description` inside the input schemas); of `$defs`, in total and
   counting each model once; of `INSTRUCTIONS`; and the ten largest tools. On 2026-12-27 at `9d71a26` that printed 90
   tools, 60 read-only, 258,973 characters of `tools/list`, 48,598 of tool descriptions, 78,130 of argument
-  descriptions, 106,499 of `$defs` (32,889 counting each model once) and 4,091 of `INSTRUCTIONS`. The worker states
+  descriptions, 106,387 of `$defs` (32,889 counting each model once) and 4,091 of `INSTRUCTIONS`. The worker states
   in its report what its version prints at the row's base, and explains any difference from these figures.
 
 Tests, at the end of `tests/test_agent_mcp_server.py` (which needs `mcp`, so it runs in CI's agent job): `dump` twice

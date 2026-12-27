@@ -80,7 +80,7 @@ def manifest(version: str = __version__) -> dict:
 def contents() -> dict[str, bytes]:
     """Every file of the bundle by its path inside."""
     server = [REPO / "agent" / "__init__.py", REPO / "agent" / "protocol.py",
-              *(REPO / "agent" / "mcp_server").glob("*.py")]
+              *(REPO / "agent" / "mcp_server").rglob("*.py")]
     files = {path.relative_to(REPO).as_posix(): path for path in (*server, REPO / MANUAL)}
     files |= {name: REPO / "agent" / "mcpb" / name for name in ("start.py", "pyproject.toml", "uv.lock")}
     out = {name: path.read_bytes().replace(b"\r\n", b"\n") for name, path in files.items()}

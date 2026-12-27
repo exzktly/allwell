@@ -343,6 +343,9 @@ ANALYZE_TAB_BUDGET = 568
 # 408 -> 406: the follow_form call and its import went with the last mirrors.
 ANALYZE_TAB_FORM_BUDGET = 406
 
+#: Every module of the MCP server's ``tools/`` stays under this many lines.
+AGENT_TOOL_MODULE_BUDGET = 800
+
 
 def _line_count(rel: str) -> int:
     return len((REPO_ROOT / rel).read_text().splitlines())
@@ -351,7 +354,7 @@ def _line_count(rel: str) -> int:
 # The MCP server's one module of tools: every tool an agent sees, the argument models, the question texts and the two
 # servers (the full one and the install one). The MS2 to MS4 rows of the structure tracker move the models, the question
 # texts and the tools into modules of their own and are expected to lower this budget; MS5 lowers it to what is left.
-MCP_SERVER_BUDGET = 3991
+MCP_SERVER_BUDGET = 2723
 # The agent protocol: the request dataclasses and vocabulary the worker and the MCP server agree on.
 AGENT_PROTOCOL_BUDGET = 1967
 
@@ -496,3 +499,15 @@ def test_agent_protocol_line_budget():
         "Extract one family of request dataclasses (nanowells, conversion, runs) into a "
         "sibling module under agent/ rather than appending; the ratchet only moves down."
     )
+
+
+def test_agent_server_tool_modules_stay_small():
+    modules = sorted((REPO_ROOT / "agent" / "mcp_server" / "tools").glob("*.py"))
+    assert REPO_ROOT / "agent" / "mcp_server" / "tools" / "reading.py" in modules
+    over = {path.name: n for path in modules
+            if (n := _line_count(f"agent/mcp_server/tools/{path.name}")) >= AGENT_TOOL_MODULE_BUDGET}
+    assert not over, (
+        f"agent/mcp_server/tools/ modules of {AGENT_TOOL_MODULE_BUDGET} lines or more: {over}. Each holds the tools "
+        "about one subject; split that subject's tools into a second module rather than appending."
+    )
+

@@ -17,7 +17,15 @@ and hands it to each module here.
 |             | ``save_ratios``, ``save_spot_counts``, ``set_nanowell_anchor``, ``save_triage``,                         |
 |             | ``save_nanowell_settings``, ``save_plot``, ``remove_saved_plot``                                         |
 
-The tools not named here are still in ``server.py``.
+| ``work``    | ``list_conversion_settings``, ``plan_conversion``, ``start_conversion``, ``plan_concatenate``,           |
+|             | ``plan_subset``, ``plan_merge_plates``, ``plan_repair``, ``plan_undo_addition``, ``start_dataset_change``, |
+|             | ``list_run_targets``, ``list_run_settings``, ``plan_run``, ``start_run``, ``job_status``, ``stop_job``,  |
+|             | ``suspend_job``, ``plan_resume``, ``test_connection``, ``list_host_storage``, ``delete_host_storage``,   |
+|             | ``node_status``, ``request_node``, ``release_node``, ``list_samples``, ``plan_sample``, ``start_sample`` |
+| ``recipes`` | ``list_jobs``, ``move_job``, ``list_recipes``, ``read_recipe``, ``save_recipe``, ``plan_recipe``,         |
+|             | ``start_recipe``, ``continue_recipe``, ``plan_watch``, ``start_watch``                                    |
+
+Every tool is in one of these modules; ``server.py`` builds the Kit, calls each ``add`` and serves the result.
 
 **How a tool module is written.** It has one function, ``add(kit: Kit)``, which registers its tools:
 
@@ -33,6 +41,8 @@ The tools not named here are still in ``server.py``.
   ``add`` the name ``kit`` is the :class:`~agent.mcp_server.tools.kit.Kit`, so a tool module that needs ``WINDOWS`` or a
   wait imports the module under another name, ``from agent.mcp_server.tools import kit as kit_module``;
 * ``kit.job`` is set after the module that registers ``job_status`` has run, so a tool reads it when it is called and
-  ``add`` does not take it with the others;
-* a tool module imports ``kit``, ``schemas``, ``questions`` and ``agent.protocol``, and never ``server``.
+  ``add`` does not take it with the others (``recipes`` asks for it through a function of its own, so that it can be
+  added before ``work``);
+* a tool module imports ``kit``, ``schemas``, ``questions``, ``agent.mcp_server.paths`` and ``agent.protocol``, and
+  never ``server``.
 """

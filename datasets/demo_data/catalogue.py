@@ -18,9 +18,10 @@ objects per field a run of it found at the first timepoint, measured on the real
 (``tests/test_demo_public.py``):
 
 * **synthetic**: the answers are exact and are the renderer's own (``demo.json``).
-* **CHO**: a whole-volume classical run with a 10 um nucleus diameter (the form's default; ruling S11) finds 12 and
+* **CHO**: a whole-volume classical run with a 10 um nucleus diameter (the form's default; ruling S11) finds 11 and
   9 objects at t000 against the challenge's 10 and 4 nuclei, and all 10 and 4 are matched by the run's own 3-D labels
-  against the challenge's silver truth (intersection over union above 0.5); the extra objects are a few edge pieces.
+  against the challenge's silver truth (intersection over union above 0.5); the extra objects are edge pieces. Over the
+  first ten timepoints of both fields no nucleus of the silver truth is cut in two and 131 of its 137 are matched.
   A 20 um diameter matched 8 of sequence 01's 10.  No setting of the form drops edge objects from a volume run (the
   run records ``qc_touches_border``).  Tracking is on, with the challenge's 9.5 minute time step.
 * **BBBC050**: classical segmentation of the whole volume with the ``spacing`` seed rule (one nucleus per distance
@@ -170,7 +171,7 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         attribution=CHO_ATTRIBUTION,
         archive="cho",
         preset=CHO_PRESET,
-        expected_objects=(("f0", 12), ("f1", 9)),
+        expected_objects=(("f0", 11), ("f1", 9)),
         holds=SampleHolds({"A01": 2}, ("nuc",), tuple(f"t{t:03d}" for t in range(10)), z_planes=5, pixel_size_um=0.202,
                           z_step_um=1.0, dataset_bytes=10_000_000, working_bytes=20_000_000),
     ),

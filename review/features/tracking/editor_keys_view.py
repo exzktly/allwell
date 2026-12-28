@@ -21,13 +21,64 @@ the band, the frame bar and the jumps in reading order. It is set again whenever
 
 from __future__ import annotations
 
+import logging
+import os
+
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QApplication, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit, QWidget,
 )
 
+_log = logging.getLogger(__name__)
+
+#: Set to ``1`` to write one log line per key pressed in the editor's window (``key_debug_line``), for a person whose keys do
+#: nothing on their machine (a remote-desktop session, say). Read when the editor is built, so set it before starting the app.
+KEY_DEBUG_ENV = "ALLWELL_DEBUG_KEYS"
+
+
+def key_debug_enabled() -> bool:
+    """Whether :data:`KEY_DEBUG_ENV` asks for the key log."""
+    return os.environ.get(KEY_DEBUG_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def key_debug_line(widget, event, tool) -> str:
+    """One key press as the log records it: the widget it reached, what Qt read (code, text, modifiers, the native key) and
+    the armed tool before the editor answers it."""
+    mods = int(event.modifiers().value) if hasattr(event.modifiers(), "value") else int(event.modifiers())
+    return (f"editor key: to={type(widget).__name__} key=0x{event.key():x} text={event.text()!r} letter={letter_of(event)!r} "
+            f"modifiers=0x{mods:x} held={held_words(modifiers_of(event)) or 'none'} vk=0x{event.nativeVirtualKey():x} "
+            f"scan=0x{event.nativeScanCode():x} repeat={event.isAutoRepeat()} tool={tool}")
+
+
 #: The arrow keys that step the frame, and the step each makes.
 STEPS = {Qt.Key_Left: -1, Qt.Key_Right: 1}
+
+#: Modifier flags that say nothing about what the person held: the keypad flag, and the layout-group flag a keyboard layout or
+#: a remote-desktop session can set on a bare letter. A letter key carrying only these is still the bare letter.
+IGNORED_MODIFIERS = Qt.KeypadModifier | Qt.GroupSwitchModifier
+
+#: Words for the modifiers a person can hold, in the order a notice names them.
+MODIFIER_WORDS = ((Qt.ControlModifier, "Ctrl"), (Qt.AltModifier, "Alt"), (Qt.MetaModifier, "Meta"), (Qt.ShiftModifier, "Shift"))
+
+
+def modifiers_of(event) -> Qt.KeyboardModifier:
+    """The modifiers held for *event*, without :data:`IGNORED_MODIFIERS`."""
+    return event.modifiers() & ~IGNORED_MODIFIERS
+
+
+def letter_of(event) -> str:
+    """The letter key of *event* (``"M"``), or ``""``. Read from the key code, else from the text the key typed: a remote
+    session can deliver a key whose code Qt cannot name (``Key_unknown``) while its text is the letter."""
+    key = event.key()
+    if Qt.Key_A <= key <= Qt.Key_Z:
+        return chr(key)
+    text = event.text()
+    return text.upper() if len(text) == 1 and text.isascii() and text.isalpha() else ""
+
+
+def held_words(mods) -> str:
+    """The modifiers in *mods* as a person reads them: ``"Ctrl"``, ``"Ctrl+Alt"``."""
+    return "+".join(word for flag, word in MODIFIER_WORDS if mods & flag)
 
 
 def takes_text(widget: QWidget) -> bool:
@@ -39,7 +90,7 @@ def takes_text(widget: QWidget) -> bool:
 
 def answer(editor, event) -> bool:
     """Answer the key *event* as the editor's canvas and window would: ``True`` when one of the editor's keys took it."""
-    key, mods = event.key(), event.modifiers()
+    key, mods = event.key(), modifiers_of(event)
     canvas = editor.canvas()
     if not mods and key in (canvas.PEEK, canvas.COLOUR, canvas.LAYOUT):
         if not event.isAutoRepeat():
@@ -65,6 +116,9 @@ class EditorKeys(QObject):
         super().__init__(editor)
         self._editor = editor
         self._ordering = False
+        self._debug = key_debug_enabled()
+        if self._debug:
+            _log.info("editor key log on (%s=1): one line per key pressed in the Correct tracks window", KEY_DEBUG_ENV)
         QApplication.instance().installEventFilter(self)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt naming
@@ -72,6 +126,8 @@ class EditorKeys(QObject):
         if kind not in (QEvent.KeyPress, QEvent.KeyRelease) or not isinstance(watched, QWidget):
             return False
         editor = self._editor
+        if self._debug and kind == QEvent.KeyPress and watched.window() is editor:
+            _log.info(key_debug_line(watched, event, editor.tools().tool))
         if watched is editor or watched is editor.canvas() or watched.window() is not editor or takes_text(watched):
             return False
         if kind == QEvent.KeyRelease:

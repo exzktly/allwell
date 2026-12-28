@@ -85,6 +85,7 @@ from review.features.tracking.editor_frame_bar_view import FrameBar
 from review.features.tracking.editor_header_view import EditorHeader
 from review.features.tracking.editor_inspector_view import attach_inspector
 from review.features.tracking.editor_legend_view import EditorLegend
+from review.features.tracking import editor_keys_view
 from review.features.tracking.editor_keys_view import EditorKeys
 from review.features.tracking.editor_lineage_view import LineageBand
 from review.features.tracking import editor_header_compute as hc
@@ -305,7 +306,7 @@ class _Canvas(QGraphicsView):
         super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
-        if not event.modifiers() and event.key() in (PEEK_KEY, COLOUR_KEY, LAYOUT_KEY):
+        if not editor_keys_view.modifiers_of(event) and event.key() in (PEEK_KEY, COLOUR_KEY, LAYOUT_KEY):
             if not event.isAutoRepeat():
                 if event.key() == PEEK_KEY:
                     self.peek.emit(True)

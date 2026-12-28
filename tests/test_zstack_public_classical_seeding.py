@@ -66,7 +66,9 @@ def test_the_max_projection_gives_the_truths_nuclei_within_one(stacks, seq):
 #: applies, which seeds a nucleus cut by the border at the band's inner edge) the counts were 11 and 12: the markers in that band were
 #: extra objects at the border, and 12 on sequence 02 was the worst of the cases. Dropping instead every marker that touches the band
 #: gave 7 and 7 and matched 7 of sequence 01's 10, because the spacing rule does not leave a border-cut nucleus unlabelled.
-PROJECTION_OBJECTS_DEFAULT_SEEDS = {"01": 10, "02": 8}
+#: Sequence 02 was 8 while equal distance peaks were seeded apart whatever the dip between them (``_join_equal_tops``): two of its four
+#: nuclei were each cut in two. The 5 are its 4 nuclei and one piece cut by the image edge.
+PROJECTION_OBJECTS_DEFAULT_SEEDS = {"01": 10, "02": 5}
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
@@ -149,8 +151,9 @@ def test_without_the_pixel_size_it_is_the_old_over_segmentation(stacks, seq):
     assert _count(segment_classical(raw.max(0), seeds="spacing")) == {"01": 91, "02": 36}[seq]
     # Without a pixel size the default rule is the spacing rule, because a depth in micrometres cannot be scaled ...
     assert np.array_equal(segment_classical(raw.max(0)), segment_classical(raw.max(0), seeds="spacing"))
-    # ... and asking for the depth of the dip anyway uses a depth of one pixel, which texture exceeds: 145 and 46 objects.
-    assert _count(segment_classical(raw.max(0), seeds="h_maxima")) == {"01": 145, "02": 46}[seq]
+    # ... and asking for the depth of the dip anyway uses a depth of one pixel, which texture exceeds: 40 and 18 objects (145 and 46
+    # while equal distance peaks were seeded apart whatever the dip, ``_join_equal_tops``).
+    assert _count(segment_classical(raw.max(0), seeds="h_maxima")) == {"01": 40, "02": 18}[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))

@@ -59,11 +59,13 @@ PIXEL = ("--pixel_size_um", "0.202")
 #: Truth nuclei matched (IoU above 0.5) in the first timepoint's labels, by sequence, measured with the classical segmenter on its
 #: default Li foreground and h-maxima seeds at 0.202 um (the Otsu-era figures were 5 and 4 for the linked run). The linker joins the
 #: planes' objects into whole nuclei: a run whose planes were labelled apart (ids offset per plane) matches almost none of them.
-MATCHED_LINKED = {"01": 9, "02": 4}
-#: The same count plane by plane (the run's plane z against the truth's plane z) for t000, measured. The cited 3-D run keeps the
+#: Sequence 01 matched 9 while a plane's equal distance peaks were seeded apart whatever the dip (``_join_equal_tops``).
+MATCHED_LINKED = {"01": 10, "02": 4}
+#: The same count plane by plane (the run's plane z against the truth's plane z) for t000, measured. The per-plane runs read 7 and 1 on
+#: sequence 01's planes 3 and 4 and 3 on sequence 02's plane 2 while a plane's equal distance peaks were seeded apart (``_join_equal_tops``). The cited 3-D run keeps the
 #: deepest plane (5 of the truth's 7 nuclei there on sequence 01, 2 of 4 on 02), so a volume that lost any plane, the last included, fails.
-MATCHED_PER_PLANE = {"classical linked": {"01": [10, 10, 9, 7, 1], "02": [4, 4, 3, 3, 0]},
-                     "classical 3d, no Z step (falls back)": {"01": [10, 10, 9, 7, 1], "02": [4, 4, 3, 3, 0]},
+MATCHED_PER_PLANE = {"classical linked": {"01": [10, 10, 9, 8, 3], "02": [4, 4, 4, 3, 0]},
+                     "classical 3d, no Z step (falls back)": {"01": [10, 10, 9, 8, 3], "02": [4, 4, 4, 3, 0]},
                      "classical 3d, Z step 1.0 um (cited)": {"01": [10, 10, 9, 7, 5], "02": [4, 4, 4, 4, 2]}}
 NO_STEP_FALLBACK = [{"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"}]
 

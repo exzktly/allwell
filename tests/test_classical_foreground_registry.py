@@ -404,9 +404,32 @@ def test_the_seed_registry_holds_the_two_rules_and_the_default_is_h_maxima():
 
 @pytest.mark.parametrize("pixel", [0.65, 0.325])
 def test_two_touching_nuclei_are_two_objects_under_the_default_and_one_under_the_spacing_rule(pixel):
+    # The run is told the nuclei's size (5 um, a little under their 6 um, as the form asks for the smallest nuclei to be told
+    # apart). Blurred by 1 um and thresholded, the pair's waist is shallow: at the 10 um default (h = 1 um) it is one object, and
+    # was two only while both peaks being exactly equal kept two seeds whatever the dip (``_join_equal_tops``).
     img = _touching_pair(pixel)
-    assert _count(segment_classical(img, pixel, "li", "spacing")) == 1, "the 8 um spacing merges a pair closer than that"
-    assert _count(segment_classical(img, pixel, "li")) == 2 == _count(segment_classical(img, pixel, "li", "h_maxima")), "the default"
+    assert _count(segment_classical(img, pixel, "li", "spacing", 5.0)) == 1, "the 8 um spacing merges a pair closer than that"
+    assert _count(segment_classical(img, pixel, "li", None, 5.0)) == 2 == _count(segment_classical(img, pixel, "li", "h_maxima", 5.0)), \
+        "the default"
+    assert _count(segment_classical(img, pixel, "li", None, 10.0)) == 1, "a depth for 10 um nuclei is too deep for this waist"
+
+
+def _pinched_nucleus(centres_px: float) -> np.ndarray:
+    """One nucleus in a 0.325 um plane: the union of two discs of 20 px (6.5 um) radius whose centres are *centres_px* apart, 110
+    over a background of 10, mirror symmetric so the distance map's two peaks are exactly equal."""
+    yy, xx = np.indices((120, 160))
+    img = np.full(yy.shape, 10.0, np.float32)
+    for cx in (80 - centres_px / 2, 80 + centres_px / 2):
+        img[(yy - 60) ** 2 + (xx - cx) ** 2 <= 400] = 110
+    return img
+
+
+def test_a_plane_nucleus_with_a_pinch_shallower_than_h_is_one_object_and_a_deep_waist_is_two():
+    # Measured on the smoothed, thresholded mask: centres 24 px apart give two peaks of exactly 22.0 px over a waist of 20.0, a dip of
+    # 2 px under h = 1 um / 0.325 = 3.08 px, so one nucleus; ``h_maxima`` keeps both equal peaks whatever the dip, and they seeded two
+    # cells cut by a straight line until ``_join_equal_tops``. Centres 30 px apart: a waist of 18.0, a dip of 4 px, deeper than h, is two.
+    assert _count(segment_classical(_pinched_nucleus(24), 0.325, "li")) == 1
+    assert _count(segment_classical(_pinched_nucleus(30), 0.325, "li")) == 2
 
 
 def test_a_nucleus_cut_by_the_end_plane_is_one_object_under_both_rules():
@@ -525,11 +548,13 @@ def _split_over_three_fields(diameter_um: float, nucleus_um: float, centres: flo
 
 def test_the_depth_of_the_dip_scales_with_the_nucleus_diameter_the_run_is_told():
     """D1: ``h = 0.2 x D / 2``. 5 um nuclei touching at their edges (18 pairs in three fields): the 10 um default (h = 1 um) separates
-    6, a run told its nuclei are 5 um across (h = 0.5 um) separates 16 (11 of 18 at 0.9 diameters, 6 at the default). Pairs of 12 um are separated by both: the setting does not
-    disturb a nucleus the default suits. A depth that ignored D would give the default's 6 for D = 5."""
-    assert _split_over_three_fields(5, 10.0) == 6
+    none, a run told its nuclei are 5 um across (h = 0.5 um) separates 16 (8 of 18 at 0.9 diameters, none at the default). Pairs of
+    12 um are separated by both: the setting does not disturb a nucleus the default suits. A depth that ignored D would give the
+    default's 0 for D = 5. (The default once separated 6 at one diameter and 6 at 0.9, every one of them a pair whose two peaks were
+    exactly equal, which kept two seeds whatever the dip; ``_join_equal_tops``.)"""
+    assert _split_over_three_fields(5, 10.0) == 0
     assert _split_over_three_fields(5, 5.0) == 16
-    assert _split_over_three_fields(5, 5.0, 0.9) == 11 and _split_over_three_fields(5, 10.0, 0.9) == 6
+    assert _split_over_three_fields(5, 5.0, 0.9) == 8 and _split_over_three_fields(5, 10.0, 0.9) == 0
     assert _split_over_three_fields(12, 10.0) == 18 == _split_over_three_fields(12, 5.0)
 
 

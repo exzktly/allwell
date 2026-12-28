@@ -84,16 +84,18 @@ DEFAULT_NUCLEUS_UM = 10.0
 #: nucleus's radius (half :data:`DEFAULT_NUCLEUS_UM` or the run's ``--expected_nucleus_um``): a maximum of the distance map is a
 #: seed when the map falls at least ``h = SEED_H_FRACTION x (D / 2)`` (:func:`seed_h_um`) on every path to a higher one. The distance
 #: map is a radius, so the rule reads: two touching nuclei are two when the waist between them is at least a fifth of the nucleus
-#: diameter narrower than the nuclei. Measured on synthetic touching pairs and dense fields, and on the public CHO stacks (P22 edge
-#: measurement) at D = 10 um (h = 1.0 um): it splits 18, 17 and 5 of 18 touching pairs whose centres are 1.0, 0.9 and 0.8
-#: diameters apart (the 8 um spacing rule: 0 or 1 of 18), finds 498 of 498 nuclei in a dense field (the spacing rule about 250),
-#: 132 to 139 of 144 on sparse ones, and leaves the CHO and faded stacks as they were. It costs about 0.3 s per 1024 x 1024 plane,
-#: and specks in a blank field split further than under the spacing rule. A fixed 1 um is too deep for a small nucleus: on six
-#: touching pairs of 5 um nuclei in each of three 512 x 512 fields of 0.325 um pixels (blurred by a pixel, contrast 80 over noise of
-#: 5) it separates 6 of 18 pairs whose centres are one diameter apart and 6 of 18 at 0.9 diameters, where D = 5 um (h = 0.5 um)
-#: separates 16 of 18 and 11 of 18; pairs of 12 and 24 um split alike (18 of 18 at one diameter) at either depth.
-#: On a whole volume, tops of equal height joined by a dip no deeper than h are one seed (:func:`_join_equal_tops`), which
-#: ``h_maxima`` alone would keep apart whatever the dip; the 2-D figures above were measured on planes, which keep them apart.
+#: diameter narrower than the nuclei. Tops of exactly equal height are one seed when the dip between them is no deeper than h
+#: (:func:`_join_equal_tops`), which ``h_maxima`` alone would keep apart whatever the dip. Measured with that join, on the touching
+#: pairs of ``tests/test_classical_foreground_registry.py`` (six pairs in each of three 512 x 512 fields of 0.325 um pixels, blurred
+#: by a pixel, contrast 80 over noise of 5) at D = 10 um (h = 1.0 um): pairs of 10 um nuclei split 18, 18 and 15 of 18 whose
+#: centres are 1.0, 0.9 and 0.8 diameters apart (18, 18 and 17 before the join), pairs of 12 um 18 of 18. A 1 um depth is too deep
+#: for a small nucleus: 5 um pairs split 0 of 18 at D = 10 um and 16 of 18 at D = 5 um (h = 0.5 um; 8 of 18 at 0.9 diameters), so
+#: the run is told the size of its smallest nuclei. On the public CHO stacks (first ten timepoints of both sequences, against the
+#: silver truth's 137 nuclei) no nucleus is cut in two, in 3-D (11 before the join) or on the maximum projection (6 before), and
+#: 131 and 129 of them are matched (125 and 128 before). Shallower depths were measured and refused: 0.12 of the radius cut 6 CHO
+#: nuclei in 3-D, 0.08 cut 12. Earlier measurements without the join (P22: 498 of 498 nuclei in a dense field, 132 to 139 of 144 on
+#: sparse ones) were not repeated. It costs about 0.3 s per 1024 x 1024 plane, and specks in a blank field split further than under
+#: the spacing rule.
 SEED_H_FRACTION = 0.2
 
 
@@ -513,20 +515,25 @@ def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Clas
     structure = np.ones((3,) * distance.ndim)
     if distance.ndim == 3:
         distance = distance.astype(np.float32)      # the reconstruction's working arrays are this dtype: half the memory of float64
-        tops = _with_lone_objects(h_maxima(distance, h) & mask, distance, mask, structure)
-        return _join_equal_tops(ndi.label(tops, structure=structure, output=np.int32)[0], distance, h, structure)
+        return _dome_markers(h_maxima(distance, h), distance, mask, h, structure)
     markers = np.zeros(distance.shape, dtype=np.int32)
     band = seeding.seed_spacing_px
     inner = (slice(band, -band), slice(band, -band))
     if 2 * band < min(distance.shape):
-        markers[inner] = ndi.label(_with_lone_objects(h_maxima(distance[inner], h) & mask[inner], distance[inner], mask[inner], structure),
-                                   structure=structure, output=np.int32)[0]
+        markers[inner] = _dome_markers(h_maxima(distance[inner], h), distance[inner], mask[inner], h, structure)
     return markers
 
 
+def _dome_markers(h_tops: np.ndarray, distance: np.ndarray, mask: np.ndarray, h: float, structure: np.ndarray) -> np.ndarray:
+    """The markers of *h_tops* (``h_maxima`` of *distance* at depth *h*) inside *mask*, one per dome (:func:`_join_equal_tops`),
+    with a marker for every piece of the mask that has none (:func:`_with_lone_objects`)."""
+    tops = _with_lone_objects(h_tops & mask, distance, mask, structure)
+    return _join_equal_tops(ndi.label(tops, structure=structure, output=np.int32)[0], distance, h, structure)
+
+
 def _join_equal_tops(tops: np.ndarray, distance: np.ndarray, h: float, structure: np.ndarray) -> np.ndarray:
-    """*tops*, the labelled ``h_maxima`` patches of a whole volume's *distance*, renumbered so that the tops of one dome share one
-    marker. Only a volume is renumbered; a plane keeps one marker per patch (see the last paragraph).
+    """*tops*, the labelled ``h_maxima`` patches of a plane's or a volume's *distance*, renumbered so that the tops of one dome share one
+    marker.
 
     ``skimage.morphology.h_maxima`` answers the pixels whose residue over the reconstruction of ``distance - h`` is at least *h*. A
     top that has a higher neighbour is kept only when the dip between them is at least *h* deep, which is the rule. But two
@@ -543,12 +550,9 @@ def _join_equal_tops(tops: np.ndarray, distance: np.ndarray, h: float, structure
     ``h_maxima``'s answer, so touching nuclei whose tops differ split exactly as before. The voxels seeded are those ``h_maxima``
     gave (with :func:`_with_lone_objects`); only their numbering changes.
 
-    The plane path is left as it was, on purpose. A plane's distance is a pixel distance whose values are square roots of whole
-    numbers, so equal heights are common there too, and the 2-D measurements in :data:`SEED_H_FRACTION` were taken with them
-    split: the tangent 6 um pair of ``tests/test_classical_foreground_registry.py``, blurred and thresholded, peaks at 5.83 px
-    on both sides over a waist of 5.0 px, a dip of 0.83 px against h = 1.54 px, and it is two objects only because its two peaks
-    are equal. Joining equal tops on a plane would trade those splits for fewer cuts through single nuclei, which needs the
-    depth re-measured first, and is not decided here."""
+    A plane has the same defect: its distance is a pixel distance whose values are square roots of whole numbers, so equal peaks
+    are common, and on the maximum projection of the same CHO stacks 6 nuclei were cut in two over dips of 0.2 to 0.6 px against
+    h = 4.95 px. The 2-D touching-pair measurements in :data:`SEED_H_FRACTION` were re-taken with the join."""
     n = int(tops.max())
     if n < 2:
         return tops

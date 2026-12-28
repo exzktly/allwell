@@ -662,6 +662,15 @@ def test_a_change_of_wording_runs_the_tests_that_can_read_it(lane, monkeypatch, 
     assert _selected(lane, monkeypatch, tmp_path, old, new) == chosen
 
 
+def test_wording_that_every_test_receives_runs_every_test_that_can_read_it(lane, monkeypatch, tmp_path):
+    """An autouse fixture that builds the page leads to every test, ``test_elsewhere`` included, which holds the text."""
+    monkeypatch.setitem(WORDED, "tests/conftest.py",
+                        "import pytest\nfrom pkg.page import page\n\n\n@pytest.fixture(autouse=True)\n"
+                        "def _built():\n    page(None)\n")
+    assert _selected(lane, monkeypatch, tmp_path, '"Start it"', '"Start the run"') == NEAR | {
+        "tests/test_far_text.py", "tests/test_elsewhere.py"}
+
+
 @pytest.mark.parametrize("reader", [
     'def f(k):\n    return k.text() == "Go"\n',
     'def f(k):\n    return k.text().startswith("Go")\n',

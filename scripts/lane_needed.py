@@ -1331,6 +1331,43 @@ def _docs_readers(root: Path) -> list[str]:
     return change_scope.docs_lane(root, parsed=lambda rel: _parsed(root, rel))
 
 
+class _Wording:
+    """The files of a change in which only displayed wording differs, and the tests that reaches."""
+
+    def __init__(self, gate: str, base: str, root: Path):
+        self.gate, self.base, self.root = gate, base, root
+        self.changes: dict[str, set[str] | None] = {}
+        self.readers: dict[str, str] = {}
+        self.longer = False
+
+    def takes(self, path: str, names: set[str] | None) -> bool:
+        """Whether *path*, whose changed definitions are *names*, is such a file: it is then kept here."""
+        if path.startswith("tests/"):
+            return False
+        shown = wording_change(_source_at(self.base, path, self.root), _read(self.root, path))
+        if not shown or _text_is_read(path, shown[0], shown[1], _python_files(self.root), self.root):
+            return False
+        self.changes[path] = names
+        self.readers.update(wording_readers(self.gate, path, shown[0], shown[1], self.root))
+        self.longer = self.longer or shown[2]
+        return True
+
+    def reaches(self, tree: Tree, named: dict[str, dict[str, bool]]) -> dict[str, str]:
+        """Of the tests these files reach, those that can read a text, and the layout tests when one got longer. A file
+        reached through what every test receives (a conftest hook) reaches them all."""
+        layout = {f"tests/{name}" for name in _lanes.UI_LANE_FILES} if self.longer else set()
+        out: dict[str, str] = {}
+        found = reach_all(self.gate, self.changes, tree, named) if self.changes else {}
+        if ALL in found:
+            found = dict.fromkeys(roster_files(self.gate), found[ALL])
+        for test, (path, why) in found.items():
+            if test in self.readers:
+                out[test] = f"{path}: only its wording changed; {self.readers[test]}"
+            elif test in layout:
+                out[test] = f"{path}: a longer text; {why}"
+        return out
+
+
 def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
     """The roster files of *gate* this change can reach, each with why; ``{ALL: why}`` when the whole lane must run
     (a harness file, the pytest configuration, the lane's own triggers, a conftest hook or autouse fixture, a diff
@@ -1348,9 +1385,7 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
                 return {ALL: why}
     out: dict[str, str] = {}
     python: dict[str, set[str] | None] = {}
-    worded: dict[str, set[str] | None] = {}             # files in which only displayed wording changed
-    readers: dict[str, str] = {}
-    longer = False
+    wording = _Wording(gate, base, root)
     if gate == FAST:
         GATES[FAST] = ((_fast_roster(root),), GATES[FAST][1])
         out.update(always_run(roster_files(gate), root))
@@ -1387,25 +1422,15 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
                 if path == VERSION_FILE and names is not None:
                     # The number itself reaches no test; a gated test that read it would read whatever it is.
                     names -= {"__version__"}
-                shown = None if path.startswith("tests/") else wording_change(_source_at(base, path, root), _read(root, path))
-                if shown and not _text_is_read(path, shown[0], shown[1], _python_files(root), root):
-                    worded[path] = names
-                    readers.update(wording_readers(gate, path, shown[0], shown[1], root))
-                    longer = longer or shown[2]
+                if wording.takes(path, names):
                     continue
                 python[path] = names
         if ALL in out:
             return {ALL: out[ALL]}
-    if (python or worded) and len(out) < len(rosters):
+    if (python or wording.changes) and len(out) < len(rosters):
         tree = Tree(root, _relevant_files(gate, _python_files(root), root))
-        layout = {f"tests/{name}" for name in _lanes.UI_LANE_FILES} if longer else set()
-        for test, (path, why) in (reach_all(gate, worded, tree, named) if worded else {}).items():
-            if test == ALL:
-                return {ALL: f"{path}: {why}"}
-            if test in readers:
-                out.setdefault(test, f"{path}: only its wording changed; {readers[test]}")
-            elif test in layout:
-                out.setdefault(test, f"{path}: a longer text; {why}")
+        for test, why in wording.reaches(tree, named).items():
+            out.setdefault(test, why)
         for test, (path, why) in reach_all(gate, python, tree, named).items():
             if test == ALL:
                 return {ALL: f"{path}: {why}"}

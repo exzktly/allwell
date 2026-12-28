@@ -706,6 +706,8 @@ def test_what_counts_as_wording(lane):
     assert change('k.setText(f"A {n}")', 'k.setText(f"B {n}")') == (["A "], ["B "], False)
     assert change('k.setText(f"A {n}")', 'k.setText(f"A {k}")') is None
     assert change('k(label=f"A {n}")', 'k(label=f"A {k}")') is None
+    assert change('k(label=f"A {n}")', 'k(label=f"B {n}")') == (["A "], ["B "], False)
+    assert change('k(label="A", key="x")', 'k(label="B", key="y")') is None
     assert change('raise ValueError("A")', 'raise KeyError("B")') is None
     assert change('raise ValueError(k(label="A"))', 'raise ValueError(k(label="B"))') == (["A"], ["B"], False)
     assert change('k.setText("A")', 'k.setText(n)') is None

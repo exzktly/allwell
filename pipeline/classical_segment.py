@@ -92,6 +92,8 @@ DEFAULT_NUCLEUS_UM = 10.0
 #: touching pairs of 5 um nuclei in each of three 512 x 512 fields of 0.325 um pixels (blurred by a pixel, contrast 80 over noise of
 #: 5) it separates 6 of 18 pairs whose centres are one diameter apart and 6 of 18 at 0.9 diameters, where D = 5 um (h = 0.5 um)
 #: separates 16 of 18 and 11 of 18; pairs of 12 and 24 um split alike (18 of 18 at one diameter) at either depth.
+#: On a whole volume, tops of equal height joined by a dip no deeper than h are one seed (:func:`_join_equal_tops`), which
+#: ``h_maxima`` alone would keep apart whatever the dip; the 2-D figures above were measured on planes, which keep them apart.
 SEED_H_FRACTION = 0.2
 
 
@@ -511,7 +513,8 @@ def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Clas
     structure = np.ones((3,) * distance.ndim)
     if distance.ndim == 3:
         distance = distance.astype(np.float32)      # the reconstruction's working arrays are this dtype: half the memory of float64
-        return ndi.label(_with_lone_objects(h_maxima(distance, h) & mask, distance, mask, structure), structure=structure, output=np.int32)[0]
+        tops = _with_lone_objects(h_maxima(distance, h) & mask, distance, mask, structure)
+        return _join_equal_tops(ndi.label(tops, structure=structure, output=np.int32)[0], distance, h, structure)
     markers = np.zeros(distance.shape, dtype=np.int32)
     band = seeding.seed_spacing_px
     inner = (slice(band, -band), slice(band, -band))
@@ -519,6 +522,66 @@ def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Clas
         markers[inner] = ndi.label(_with_lone_objects(h_maxima(distance[inner], h) & mask[inner], distance[inner], mask[inner], structure),
                                    structure=structure, output=np.int32)[0]
     return markers
+
+
+def _join_equal_tops(tops: np.ndarray, distance: np.ndarray, h: float, structure: np.ndarray) -> np.ndarray:
+    """*tops*, the labelled ``h_maxima`` patches of a whole volume's *distance*, renumbered so that the tops of one dome share one
+    marker. Only a volume is renumbered; a plane keeps one marker per patch (see the last paragraph).
+
+    ``skimage.morphology.h_maxima`` answers the pixels whose residue over the reconstruction of ``distance - h`` is at least *h*. A
+    top that has a higher neighbour is kept only when the dip between them is at least *h* deep, which is the rule. But two
+    separate patches of the **same** height each have a residue of exactly *h* whatever lies between them, so both are kept even
+    when the dip between them is a hair. Labelling the patches one by one then seeds one cell per patch and the watershed cuts the
+    nucleus with a straight line. Equal heights are the ordinary case wherever the distance is flat at its top, and on a whole
+    volume it is flat by construction: a nucleus cut by the stack's first or last plane has a distance capped by its depth in Z
+    (exactly 3.0 um for a nucleus on planes 0-2 at 1 um steps), so a patchy deepest plane breaks the cap into islands of equal
+    height. Measured on the public CHO stacks with the sample's preset (``expected_nucleus_um`` 10, h = 1 um), that split 11 of
+    the truth's 137 nuclei over the first ten timepoints of both sequences; raising *h* to 2 um still left 7 split.
+
+    So patches of equal height (to float rounding) are joined into one marker when they are connected through voxels whose
+    distance is at least that height less *h*, which is the dip being no deeper than *h*. Patches of different heights keep
+    ``h_maxima``'s answer, so touching nuclei whose tops differ split exactly as before. The voxels seeded are those ``h_maxima``
+    gave (with :func:`_with_lone_objects`); only their numbering changes.
+
+    The plane path is left as it was, on purpose. A plane's distance is a pixel distance whose values are square roots of whole
+    numbers, so equal heights are common there too, and the 2-D measurements in :data:`SEED_H_FRACTION` were taken with them
+    split: the tangent 6 um pair of ``tests/test_classical_foreground_registry.py``, blurred and thresholded, peaks at 5.83 px
+    on both sides over a waist of 5.0 px, a dip of 0.83 px against h = 1.54 px, and it is two objects only because its two peaks
+    are equal. Joining equal tops on a plane would trade those splits for fewer cuts through single nuclei, which needs the
+    depth re-measured first, and is not decided here."""
+    n = int(tops.max())
+    if n < 2:
+        return tops
+    ids = np.arange(1, n + 1)
+    heights = np.asarray(ndi.maximum(distance, tops, ids), dtype=np.float64)
+    parent = np.arange(n + 1)
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return int(i)
+
+    done = np.zeros(n, dtype=bool)
+    for i in range(n):
+        if done[i]:
+            continue
+        same = np.isclose(heights, heights[i], rtol=1e-5, atol=1e-6) & ~done
+        done |= same
+        if same.sum() < 2:
+            continue
+        level = heights[same].min() - h - 1e-5 * max(1.0, abs(float(heights[i])))      # "at least", to float rounding
+        regions = ndi.label(distance >= level, structure=structure, output=np.int32)[0]
+        first_of_region: dict[int, int] = {}
+        for k in ids[same]:
+            region = int(regions[tuple(np.argwhere(tops == k)[0])])
+            if region in first_of_region:
+                parent[root(int(k))] = root(first_of_region[region])
+            else:
+                first_of_region[region] = int(k)
+    roots = np.array([root(i) for i in range(n + 1)])
+    _, dense = np.unique(roots, return_inverse=True)        # 0 stays 0 (it is its own root and the smallest)
+    return dense.astype(np.int32)[tops]
 
 
 def _with_lone_objects(tops: np.ndarray, distance: np.ndarray, mask: np.ndarray, structure: np.ndarray) -> np.ndarray:

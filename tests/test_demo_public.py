@@ -4,7 +4,7 @@ The archive is prepared as the app prepares it, the catalogue's preset is handed
 the one Run would start (``tests/_demo_argv.py``), and the real pipeline runs it.  Only the tracking flags are taken
 off: tracking needs a Trackastra interpreter this lane does not have, and it links the objects without changing them.
 
-Measured: CHO, first timepoint, 12 and 9 objects (the challenge's truth: 10 and 4; four of sequence 02's nine do not
+Measured: CHO, first timepoint, 11 and 9 objects (the challenge's truth: 10 and 4; four of sequence 02's nine do not
 touch the image edge), and all 10 and 4 of the truth's nuclei matched at IoU > 0.5.
 
 Measured: BBBC050's four test embryos against their instance labels (IoU above 0.5), summed: t001 8 of 8 nuclei

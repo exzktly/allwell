@@ -351,10 +351,13 @@ def test_a_plane_with_no_signal_between_two_cylinders_is_not_labelled():
 
 def test_a_dim_objects_halo_on_a_plane_another_object_occupies_is_kept():
     # The limit of the plane gate: it judges a whole plane. A dim object (300) on plane 2 only makes the plane pass the raw threshold,
-    # and the bright cylinders' blur on that plane is labelled as before. Measured today; a rule per object and plane would zero these.
+    # and the bright cylinders' blur on that plane is labelled (109 voxels). Measured today; a rule per object and plane would zero it.
+    # That halo bridges the two cylinders with a waist far shallower than h (1 um), so by the depth-of-dip rule the column is one
+    # object. It was once three labels only because the two cylinders are identical, so their tops were of equal height and each
+    # kept as a seed whatever the dip (``_join_equal_tops``); a lower cylinder one pixel wider was one object then too.
     labels = segment_classical_3d(_two_cylinders(dim=300), VolumeScale(1.0, 0.5, 0.5))
     counts = {i: _per_plane(labels, i) for i in sorted(_ids(labels))}
-    assert counts == {1: [145, 137, 109, 0, 0], 2: [0, 0, 77, 0, 0], 3: [0, 0, 0, 137, 145]}
+    assert counts == {1: [145, 137, 109, 137, 145], 2: [0, 0, 77, 0, 0]}
 
 
 def _discs(depth, planes_values, background, noise, seed=0):
@@ -391,3 +394,47 @@ def test_a_nucleus_that_fades_with_depth_keeps_its_dim_planes():
     lab = segment_classical_3d(vol, VolumeScale(1.0, 0.2, 0.2))
     assert all(int((lab[z] > 0).sum()) > 5000 for z in range(6)), [int((lab[z] > 0).sum()) for z in range(6)]
     assert len(np.unique(lab[lab > 0])) == 4
+
+
+
+#: The capped nucleus's planes, brightest at the top: a nucleus fading with depth, as the CHO stacks' nuclei do (73 on plane 0
+#: and 24 on plane 4 in sequence 01).
+_FADING = (100.0, 50.0, 20.0)
+
+
+def _capped_nucleus(hole: bool) -> np.ndarray:
+    """One convex nucleus, an ellipse 16 um by 10 um (pixels 0.5 um) on planes 0 to 2 of five (planes 1 um apart), fading with
+    depth (:data:`_FADING`), as a nucleus at the top of a shallow stack is: its distance is capped by its depth, so its top is the
+    flat 3.0 um of every column that holds all three planes. With *hole*, a band of nine columns across its middle is missing
+    from plane 2 (a dim deep plane is patchy), which breaks that flat top into two islands of the same height."""
+    zz, yy, xx = np.indices((5, 40, 60)).astype(float)
+    inside = ((yy[0] - 20) / 10.0) ** 2 + ((xx[0] - 30) / 16.0) ** 2 <= 1.0       # semi-axes 5 um and 8 um at 0.5 um pixels
+    volume = np.zeros(zz.shape, np.float32)
+    for plane, level in enumerate(_FADING):
+        volume[plane][inside] = level
+    if hole:
+        volume[2, :, 26:35] = 0.0
+    return volume
+
+
+def _top_islands(volume: np.ndarray, scale) -> int:
+    """How many separate patches ``h_maxima`` answers at h = 1 um on the distance of the mask the 3-D segmenter cuts."""
+    from scipy import ndimage as ndi
+    from skimage.morphology import h_maxima
+
+    sigma = tuple(classical_segment._px(um).sigma for um in (scale.z_um, scale.y_um, scale.x_um))
+    smoothed = ndi.gaussian_filter(volume, sigma, mode="nearest")
+    mask = classical_segment._foreground(smoothed, classical_segment.DEFAULT_FOREGROUND, scale)
+    mask &= classical_segment._planes_with_signal(volume, smoothed, mask, sigma)[:, None, None]
+    distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um)).astype(np.float32)
+    return ndi.label(h_maxima(distance, 1.0).astype(bool) & mask, structure=np.ones((3, 3, 3)))[1]
+
+
+@pytest.mark.parametrize("hole", [False, True])
+def test_a_flat_topped_nucleus_whose_top_is_two_equal_islands_is_one_cell(hole):
+    # ``h_maxima`` answers both islands, each standing h above the reconstruction; numbering them one by one seeded two cells and
+    # the watershed cut a convex nucleus in two with a straight line (11 of 137 nuclei on the public CHO stacks with the sample's
+    # preset). One dome is one marker however many patches its top has.
+    volume, scale = _capped_nucleus(hole), VolumeScale(1.0, 0.5, 0.5)
+    assert _top_islands(volume, scale) == (2 if hole else 1), "the fixture is the case: with the hole the top is two islands"
+    assert _ids(segment_classical_3d(volume, scale, seeds="h_maxima", nucleus_um=10.0)) == {1}

@@ -56,6 +56,7 @@ from review.features.tracking.z_note_compute import PROJECTION_EDIT
 from review.features.tracking import editor_items_view as items
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
+from review.features.tracking.editor_keys_view import held_words, letter_of, modifiers_of
 from review.features.tracking.editor_nav_view import Navigator
 from review.persistence.mask_edits import mint_label
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
@@ -74,6 +75,12 @@ PREVIEW_ALPHA = 110
 
 _Z_PREVIEW, _Z_PICK, _Z_SKETCH = 20.0, 21.0, 22.0
 _MODIFIER_KEYS = (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr, Qt.Key_CapsLock)
+
+#: Each tool's key letter, the other way round.
+_TOOL_OF_LETTER = {letter: tool for tool, letter in tc.SHORTCUTS.items()}
+
+#: Ctrl + a letter that means an edit everywhere, which a tool's letter under Ctrl must not report on.
+_STANDARD_EDITS = (QKeySequence.Copy, QKeySequence.Cut, QKeySequence.Paste, QKeySequence.Save, QKeySequence.SelectAll)
 
 
 @dataclass(frozen=True)
@@ -401,7 +408,7 @@ class EditorTools:
 
     def key(self, event) -> bool:
         """A key: ``True`` when it was this module's (a tool's key, a drawing key, undo, redo)."""
-        key, mods = event.key(), event.modifiers()
+        key, mods = event.key(), modifiers_of(event)
         if self._pending is not None and key not in _MODIFIER_KEYS:
             if key in (Qt.Key_Return, Qt.Key_Enter):
                 self._confirm_pending()
@@ -415,6 +422,7 @@ class EditorTools:
             if key == Qt.Key_Z or event.matches(QKeySequence.Undo):
                 self.undo()
                 return True
+            self._say_held(event, mods)
             return False
         if key == Qt.Key_Escape:
             # Esc is always this module's, so it never reaches QDialog, whose own Esc closes the window (row U53): it cancels
@@ -451,11 +459,24 @@ class EditorTools:
             return True
         if self.nav.key(event):
             return True
-        for tool, letter in tc.SHORTCUTS.items():
-            if not mods and key == getattr(Qt, f"Key_{letter}"):
-                self.select(tool if self.tool != tool else None)
-                return True
+        tool = _TOOL_OF_LETTER.get(letter_of(event))
+        if tool is not None and not mods:
+            self.select(tool if self.tool != tool else None)
+            return True
+        self._say_held(event, mods)
         return False
+
+    def _say_held(self, event, mods) -> None:
+        """A tool's letter pressed with Ctrl, Alt or Meta held arms nothing; say so, naming what Qt read as held, so a key
+        stuck down (a remote-desktop session can hold one the person let go) is not a silent dead key. Ctrl's standard
+        edits (copy, cut, paste, save, select all) are left to say nothing."""
+        tool = _TOOL_OF_LETTER.get(letter_of(event))
+        if tool is None or not mods & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier) or event.isAutoRepeat():
+            return
+        if any(event.matches(k) for k in _STANDARD_EDITS):
+            return
+        self._report(f"{tc.SHORTCUTS[tool]} was read with {held_words(mods)} held, so {tool} was not armed: its key is the "
+                     f"bare letter. If you are not holding {held_words(mods)}, press and release it once.")
 
     # ── in-progress state ───────────────────────────────────────────────────────────────────────────────────
 

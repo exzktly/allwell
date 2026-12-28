@@ -69,7 +69,7 @@ def refuse_a_change(method: str) -> None:
         why = "The person has set All-Well's MCP window to Look only, so nothing can be started, saved or changed."
     except Unreadable as exc:
         why = f"All-Well cannot tell whether the person allows changes: {exc}. Until they choose again, nothing can be changed."
-    raise Refused(f"{why} Only they can change that, in All-Well: the MCP button at the top right of its window, What it may do. Say so, and go on with what can be "
+    raise Refused(f"{why} Only they can change that, in All-Well: the MCP button (a terminal icon) at the top right of its window, What it may do. Say so, and go on with what can be "
                   "read; do not look for another way.")
 
 

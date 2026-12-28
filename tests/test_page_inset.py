@@ -111,3 +111,18 @@ def test_the_nanowell_status_line_is_inset_at_the_desk_and_not_in_the_phone_stri
     finally:
         phone_layout.set_on(False)
         line.deleteLater()
+
+
+def test_a_centred_line_sets_no_margin_but_the_same_line_left_aligned_does(qapp, window):
+    """An empty state's message is centred across the page: its box starts where the page's padding puts it (16 px),
+    and its text wherever centring does. Wrong implementation: skipping every label, which this keeps judging."""
+    from PySide6.QtCore import Qt
+
+    win, page = window
+    label = QLabel("This dataset has no tracks", page)
+    label.setAlignment(Qt.AlignCenter)
+    _place(qapp, page, label, 16)
+    assert page_inset(win) == []
+    label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    qapp.processEvents()
+    assert page_inset(win), "a left-aligned line 16 px in is a margin, and the wrong one"

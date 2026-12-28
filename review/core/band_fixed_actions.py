@@ -13,8 +13,9 @@ display and style buttons out of the row (they are what the Appearance tab is fo
 page's Share at the group's end (a disabled one for a page with nothing to share), and keeps the group last.
 
 **While the inspector is open at a desk, the group sits in a cap across the inspector's top**, stretched to its
-width, level with the band (``inspector_service``, which lends it with ``ControlBand.lendActions`` and returns it when
-the inspector closes, when the page changes and when phone layout comes on); the page's row gets its width back. In
+width (``inspector_service``, which lends it with ``ControlBand.lendActions`` and returns it when the inspector closes,
+when the page changes and when phone layout comes on), and the rest of the band is the inspector's Data tab
+(``desk_data_band``), hidden on its page meanwhile. In
 phone layout the Controls sheet has its own tab row and the group is not shown (``control_band_form.TAB_ROLES``).
 """
 
@@ -29,7 +30,7 @@ from ui import buttons
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QToolButton, QWidget
 
-from review.core import inspector_service
+from review.core import desk_data_band, inspector_service
 from widgets.control_band import ControlBand, ControlBandSlot, band_of
 from widgets.control_band_form import ROLE_PROPERTY
 from widgets.page_tabs import PageTabs
@@ -191,7 +192,7 @@ def _available(ctx, key: str) -> bool:
     if key == "appearance":
         return appearance_tab.available(ctx)
     if key == "data":
-        return inspector_panels.has_data_page(ctx)
+        return inspector_panels.has_data_page(ctx) or inspector_service.has_data_band(ctx)
     return inspector_service.inspector(ctx).tabWidget(key) is not None
 
 
@@ -230,11 +231,20 @@ def page_actions(ctx) -> ControlBand | None:
     inspector's cap while it is open at a desk; ``None`` on a page with no band."""
     window = ctx.window
     bands = [b for b in list(_finished)
-             if shiboken6.isValid(b) and window.isAncestorOf(b) and b.isVisibleTo(window)]
+             if shiboken6.isValid(b) and window.isAncestorOf(b) and _on_screen(b, window)]
     if len(bands) > 1 and ctx.runtime.split.active:
         from review.core import split_view
         bands = [b for b in bands if split_view._resolve_focused_pane(ctx, b) == ctx.runtime.split.focused]
     return bands[0] if bands else None
+
+
+def _on_screen(band: QWidget, window: QWidget) -> bool:
+    """Whether *band*'s page is on screen: the band is shown, or it is hidden only because the inspector holds it as
+    its Data tab (``desk_data_band``) and its page is shown."""
+    if band.isVisibleTo(window):
+        return True
+    page = band.parentWidget()
+    return desk_data_band.is_held(band) and page is not None and page.isVisibleTo(window)
 
 
 inspector_service.set_page_actions(page_actions, is_group)

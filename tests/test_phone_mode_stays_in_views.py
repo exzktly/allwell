@@ -130,6 +130,12 @@ MODE_READ_ROSTER: dict[tuple[str, str], str] = {
         "the window's one inspector is lent a page's widgets, and a layout switch rescales "
         "every widget: it listens so that everything lent goes home, and the desk column "
         "leaves the splitter, before that pass runs.",
+    ("review/core/inspector_service.py", "sync"):
+        "a window's inspector starts wanted at the desk, so the first page change builds it there to open it; in "
+        "phone layout the shell builds it (set_phone_host) and a page change before that has nothing to open.",
+    ("review/core/inspector_service.py", "retry"):
+        "the same decision as sync: a band shown at the desk builds the window's inspector, wanted from the start, "
+        "so it opens on the page; in phone layout the Controls sheet opens it and retry has nothing to do.",
     ("review/core/inspector_service.py", "_on_phone"):
         "the one place that picks the inspector's host — the desk column or the phone's "
         "Controls sheet — so that no feature that opens a page has to read the mode.",

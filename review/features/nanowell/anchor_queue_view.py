@@ -18,16 +18,19 @@ from ui import buttons
 
 
 #: The keys for Back, Skip and Stop. A walk is fifty clicks on the canvas, and reaching for a button between each is
-#: most of its time. They live on the Queue group with a window context, so they act only while that group is
-#: shown: during a walk, on the view its timepoint is shown on. Arrow keys still reach a text field that has focus (Qt lets an editor
-#: claim them first).
+#: most of its time. They live on the page the band is built in (its plot area), with a window context, and are
+#: enabled only while the Queue group is shown (:func:`refresh_queue_controls`): during a walk, on the view its
+#: timepoint is shown on. Not on the group itself: a key acts only while its widget is on screen, and the group is
+#: not while the band is the inspector's Data tab with the walk's guide over it, or the phone's Controls sheet is
+#: closed. Arrow keys still reach a text field that has focus (Qt lets an editor claim them first).
 KEYS = {"back": Qt.Key_Left, "skip": Qt.Key_Right, "stop": Qt.Key_Escape}
 _KEY_NAMES = {"back": "←", "skip": "→", "stop": "Esc"}
 
 
-def _shortcut(group, name: str, on_key) -> QShortcut:
-    shortcut = QShortcut(QKeySequence(KEYS[name]), group)
+def _shortcut(host, name: str, on_key) -> QShortcut:
+    shortcut = QShortcut(QKeySequence(KEYS[name]), host)
     shortcut.setContext(Qt.WindowShortcut)
+    shortcut.setEnabled(False)                      # until a walk shows its group (``refresh_queue_controls``)
     shortcut.activated.connect(on_key)
     return shortcut
 
@@ -48,9 +51,10 @@ def build_queue_controls(ctx, band) -> SimpleNamespace:
     group = band.add_scope("Queue", position, back, skip, per_well, stop)
     group.setVisible(False)
     # Back's key follows Back's button: nothing before the first item.
-    keys = {"back": _shortcut(group, "back", lambda: back.isEnabled() and aq.step(ctx, -1)),
-            "skip": _shortcut(group, "skip", lambda: aq.step(ctx, +1)),
-            "stop": _shortcut(group, "stop", lambda: aq.stop(ctx))}
+    host = band.parentWidget() or group
+    keys = {"back": _shortcut(host, "back", lambda: back.isEnabled() and aq.step(ctx, -1)),
+            "skip": _shortcut(host, "skip", lambda: aq.step(ctx, +1)),
+            "stop": _shortcut(host, "stop", lambda: aq.stop(ctx))}
     ctx.widgets.register("_nw_queue_keys", keys)
     return SimpleNamespace(group=group, position=position, back=back, skip=skip, stop=stop, per_well=per_well,
                            keys=keys)
@@ -59,7 +63,10 @@ def build_queue_controls(ctx, band) -> SimpleNamespace:
 def refresh_queue_controls(ctx, on_walk_view: bool, c: SimpleNamespace) -> None:
     """The walk's group: shown while a walk runs, on the view its timepoint is shown on, saying where it is."""
     queue = aq.active_queue(ctx)
-    c.group.setVisible(on_walk_view and queue is not None)
+    walking = on_walk_view and queue is not None
+    c.group.setVisible(walking)
+    for shortcut in c.keys.values():
+        shortcut.setEnabled(walking)
     if queue is not None:
         c.position.setText(queue.position_text())
         c.back.setEnabled(queue.index > 0)

@@ -54,25 +54,40 @@ _ON_DISPLAY = {
 _DISTRIBUTION_BAND = ("_nw_metric_cb", "_nw_channel_cb", "_nw_tp_cb", "_nw_axis_seg")
 
 
+def _control_band(page):
+    """The page's ``ControlBand``, in its row or held as the inspector's Data tab (``review.core.desk_data_band``),
+    where its controls sit in the form's page rather than under the band."""
+    from widgets.control_band import ControlBand
+
+    metric = page.widgets.get("_nw_metric_cb")
+    for band in page.window.findChildren(ControlBand):
+        if any(item is metric or item.isAncestorOf(metric) for item in band.scopeItems()):
+            return band
+    raise AssertionError("no band holds the Metric")
+
+
 def _band_of(page):
-    """The band's scope zone: where its controls flow. (Its Display button's panel hangs under the band too, so the
-    band itself is an ancestor of every control on the page.)"""
-    widget = page.widgets.get("_nw_metric_cb")
-    while widget is not None and type(widget).__name__ != "ControlBand":
-        widget = widget.parentWidget()
-    return widget.scope_host
+    """Where the band's controls are: its scope zone in the row, or the form's page while the band is the Data tab.
+    (Its Display button's panel hangs under the band too, so the band itself is an ancestor of every control on
+    the page.)"""
+    band = _control_band(page)
+    return band.form().host if band.form() is not None else band.scope_host
 
 
 def _open_display(page, qtbot):
     """Open the Appearance tab, whose page holds the Display page at its top, as a person does: the band's group."""
     from review.core.band_fixed_actions import group_of
-    band = _band_of(page).parentWidget()
-    qtbot.mouseClick(group_of(band).segment("appearance"), Qt.LeftButton)
+    qtbot.mouseClick(group_of(_control_band(page)).segment("appearance"), Qt.LeftButton)
     return svc.inspector(page)
 
 
 def _open_data(page):
+    """Open the Data page as a person does: the Data tab, which is the band, then its *Settings* row."""
     assert svc.open_tab(page, "data")
+    data = page.widgets.get("_nw_data_panel")
+    if not svc.is_showing(page, data):
+        page.widgets.get("_nw_data_btn").click()
+    assert svc.is_showing(page, data)
     return svc.inspector(page)
 
 
@@ -99,15 +114,20 @@ def test_a_view_offers_its_controls_on_its_data_and_display_pages_and_none_on_th
             assert section.isVisibleTo(holder) == shown, (view, key, section.title)
 
 
-def test_the_data_page_is_the_inspectors_data_tab_with_no_row_on_the_desk_band(page, qtbot):  # noqa: F811
-    """At the desk the Data page is the Data tab's first page and the band keeps no button for it: the page's
-    *Settings* row exists for phone layout only, where the sheet's Data tab is the band itself."""
+def test_the_data_tab_is_the_band_and_its_settings_row_opens_the_data_page(page, qtbot):  # noqa: F811
+    """At the desk, as in phone layout, the inspector's Data tab is the band itself, laid out as a form, and the Data
+    page is one row of it away: *Settings*. In the band's own row (the inspector closed) the row is not offered."""
     _loaded(qtbot, page)
     nwc.set_view(page, "distribution")
-    data = page.widgets.get("_nw_data_panel")
-    _open_data(page)
-    assert svc.shows_root(page, "data", data)
-    assert not page.widgets.get("_nw_data_btn").isVisibleTo(_band_of(page))
+    data, settings = page.widgets.get("_nw_data_panel"), page.widgets.get("_nw_data_btn")
+    assert svc.open_tab(page, "data")
+    inspector = svc.inspector(page)
+    assert inspector.tabWidget("data") is _band_of(page) and _band_of(page).isAncestorOf(page.widgets.get("_nw_metric_cb"))
+    assert settings.isVisibleTo(inspector)
+    qtbot.mouseClick(settings, Qt.LeftButton)
+    assert svc.is_showing(page, data)
+    svc.close(page)
+    assert not settings.isVisibleTo(_band_of(page))
 
 
 def test_the_distribution_band_holds_metric_channel_timepoint_and_along_x(page, qtbot):  # noqa: F811

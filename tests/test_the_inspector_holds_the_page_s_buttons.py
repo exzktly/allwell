@@ -102,12 +102,19 @@ def test_a_page_change_gives_the_last_page_s_buttons_back_before_the_tabs_are_fi
 
 
 def test_the_cap_follows_the_band_as_it_wraps(page, qtbot):  # noqa: F811
-    """The cap across the inspector's top is as tall as the band. It was sized once, as the inspector opened, so a
-    band that wrapped to a second row as the page narrowed stood taller than its cap (#1385 review row C3)."""
+    """The cap across the inspector's top is as tall as the band while the band stays in its row. It was sized once,
+    as the inspector opened, so a band that wrapped to a second row as the page narrowed stood taller than its cap
+    (#1385 review row C3). A band stays in its row when it has no control of its own to be the Data tab with, so its
+    controls are hidden here, as another leaf's are on a shared band."""
     _loaded(qtbot, page)
     band, group = _group(page)
+    svc.close(page)
+    hidden = [w for w in band.scopeItems() if not w.isHidden()]
+    for w in hidden:
+        w.hide()
     group.segment("appearance").click()
     insp = svc.inspector(page)
+    assert svc.is_open(page) and not band.isHidden(), "a band with nothing to show was made the Data tab"
     for _ in range(3):
         QApplication.processEvents()                       # the opening's own re-level, a turn of the loop later
     assert insp._actions_row.minimumHeight() == band.height()
@@ -116,3 +123,20 @@ def test_the_cap_follows_the_band_as_it_wraps(page, qtbot):  # noqa: F811
     assert insp._actions_row.minimumHeight() == band.height(), "the cap kept the band's height from when it opened"
     group.segment("appearance").click()                    # closed: the band's buttons go home, the cap is not held
     assert svc.host(page).relevel is None
+
+
+def test_the_cap_is_one_row_while_the_band_is_the_data_tab(page, qtbot):  # noqa: F811
+    """With the band held as the Data tab and hidden on its page there is no row to stand level with; the band's last
+    height (two or three rows wrapped at the page's width) left that much empty cap above the Data tab."""
+    from ui import theme
+
+    _loaded(qtbot, page)
+    band, group = _group(page)
+    svc.close(page)
+    band.setFixedHeight(band.height() + 36)                # wrapped to a second row before it left
+    group.segment("data").click()
+    for _ in range(3):
+        QApplication.processEvents()
+    insp = svc.inspector(page)
+    assert band.isHidden()
+    assert insp._actions_row.minimumHeight() == ControlBand.ROW_H + 2 * theme.Spacing.sm

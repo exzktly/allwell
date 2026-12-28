@@ -301,6 +301,10 @@ class SegmentedControl(QWidget):
         self._fit()
         self.updateGeometry()
 
+    def isCollapsible(self) -> bool:  # noqa: N802 — Qt naming
+        """Whether :meth:`setCollapsible` is on."""
+        return bool(getattr(self, "_collapsible", False))
+
     def isCollapsed(self) -> bool:  # noqa: N802 — Qt naming
         combo = getattr(self, "_collapsed", None)
         return combo is not None and not combo.isHidden()

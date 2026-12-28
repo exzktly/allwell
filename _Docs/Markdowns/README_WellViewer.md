@@ -5061,9 +5061,10 @@ offered yet.
   *Fold change* that read a choice and open its options), each with its name
   above it, and on the
   right the same group on every page: **Data | Appearance | Detail | Share**.
-- **Inspector** — the column that opens at the right of the page when you press
-  **Data**, **Appearance** or **Detail**, or one of the band's `›` buttons. Everything that
-  changes what the page shows is in it, on one of its tabs; see
+- **Inspector** — the column at the right of the page, open on its **Data** tab
+  when the app starts; **Data**, **Appearance** or **Detail** reopens it once
+  closed. Everything that changes what the page shows is in it, on one of its
+  tabs, the page's controls row included while it is open; see
   [The inspector](#the-inspector) below.
 - **Status bar** — a live status dot on the left, keyboard-shortcut chips on
   the right.
@@ -5290,8 +5291,9 @@ press one to open the Inspector on it, another to switch, and the lit one to clo
 the Inspector. A tab the page has nothing for is greyed out rather than missing, so
 the group always has the same shape; **Share ▾** is a menu and never lights. While
 the Inspector is open beside the page, the group moves to the top of the
-Inspector, as wide as it and level with the row, and the row gets its width;
-closing the Inspector puts it back at the end of the row.
+Inspector, as wide as it, and the rest of the row moves into the Inspector's
+Data tab; closing the Inspector puts the row back above the content, the group at
+its end.
 Nothing is centred; which view you are looking at is the tab bar's job. When the
 pane is too narrow the left side wraps onto a second line rather than squeezing
 its controls, so nothing ever becomes unreachable.
@@ -5299,10 +5301,12 @@ its controls, so nothing ever becomes unreachable.
 #### The inspector
 
 Anything that changes what a page shows opens in one place: the **inspector**,
-a column at the right of the page. It stays open while you work — the plot is
-beside it, not under it — and from page to page: on a page with nothing for it,
-it closes, and it opens again on the next page that has, including a page you
-are opening for the first time. Close it to keep it closed. You can drag its left
+a column at the right of the page. It is open when the app starts, on its
+**Data** tab, and stays open while you work — the plot is beside it, not under it —
+and from page to page, on whichever tab you were on: on a page with nothing for
+it, it closes, and it opens again on the next page that has, including a page you
+are opening for the first time. Close it to keep it closed; open it again with any
+part of the **Data | Appearance | Detail** button. You can drag its left
 edge to make it wider or narrower; the width is remembered. Its tabs are the same on every page:
 
 - **Appearance** — how the computed values are shown and how the figure looks,
@@ -5317,9 +5321,11 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
 - **Data** — what is plotted, and the choices that change its numbers: which
   wells and cells are counted (subsets, gates, exclusions), how replicates are
   pooled and summarised (**Statistics**: the error band's SEM / SD and whether
-  its spread is per well or per FOV), and which image is read. In the desktop
-  layout this is the controls band itself, above the plot, and its `›` rows
-  open here; in phone layout the band is a list in the panel.
+  its spread is per well or per FOV), and which image is read. It is the page's
+  controls row, read down as a list: while the inspector is open the row above
+  the plot moves into the Data tab (and the plot takes its height), and closing
+  the inspector puts the controls back above the plot. On Nanowells its first row,
+  **Settings ›**, opens the page's settings that change the numbers.
 
 A band button that ends in **›** reads its current choice under the setting's
 name — *Fold change* over `vs DMSO ›`, *Color & split* over `Dose · none ›` —

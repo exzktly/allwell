@@ -200,12 +200,19 @@ class SectionedPage:
 
 
 def is_offered(ctx, widget: QWidget) -> bool:
-    """Whether *widget* is offered on the page now: on screen, or on the Data or Display page with its group shown.
+    """Whether *widget* is offered on the page now: on screen, on the Data or Display page with its group shown, or
+    on the band while the band is laid out as a form (the inspector's Data tab at the desk, the Controls sheet on a
+    phone) with its row shown.
 
-    A control on either page is not on screen until the inspector shows it, so "is it shown" means "does its view
-    show its group": what a test of which controls a view offers has to ask."""
+    A control on either page, or on the band as a form, is not on screen until the inspector shows it, so "is it
+    shown" means "does its view show its group": what a test of which controls a view offers has to ask."""
     for key in ("_nw_data_panel", "_nw_display_panel"):
         panel = ctx.widgets.get_or_none(key)
         if panel is not None and panel.isAncestorOf(widget):
             return widget.isVisibleTo(panel)
+    form = widget.parentWidget()
+    while form is not None and form.objectName() != "ControlBandForm":
+        form = form.parentWidget()
+    if form is not None:
+        return widget.isVisibleTo(form)
     return widget.isVisibleTo(ctx.window)

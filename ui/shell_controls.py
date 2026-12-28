@@ -79,7 +79,8 @@ def specs() -> dict[str, ControlSpec]:
             extra=dict(_OWNS)),
         "mcp": ControlSpec(
             id="shell_mcp", kind=k.ACTION, label="MCP", place=title, button=k.QUIET,
-            tooltip="Connect Claude to All-Well, and decide what it may use and do", on_press=lambda s: s.run("mcp"),
+            tooltip="MCP: connect Claude to All-Well, and decide what it may use and do", on_press=lambda s: s.run("mcp"),
+            label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
             extra=dict(_OWNS)),
         "section": ControlSpec(
             id="shell_section", kind=k.CHOICE, label="Section", place=rail, bind="shell.section",

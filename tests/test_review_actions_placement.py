@@ -80,7 +80,7 @@ def _shell(qapp, mode: str = "review", split=None):
     shell = types.SimpleNamespace(
         _review_actions=box,
         _remote_node_btn=IconButton("server"),
-        _mcp_btn=IconButton("terminal-square", text="MCP"),
+        _mcp_btn=IconButton("terminal-square"),
         _help_btn=IconButton("info"),
         _review=review,
     )

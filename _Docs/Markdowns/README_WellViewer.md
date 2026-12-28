@@ -13718,7 +13718,7 @@ standard way of giving an assistant such as Claude a tool on your computer.
 - What Claude reads leaves your computer: the numbers, names, plots and pictures in an answer are sent to Claude, like
   anything else in the conversation. The image files and tables themselves are not.
 
-**From All-Well itself.** If you start All-Well with `python allwell.py`, press **MCP** at the top right of its window, add your folders and press
+**From All-Well itself.** If you start All-Well with `python allwell.py`, press the **MCP** button, the terminal icon at the top right of its window, add your folders and press
 *Connect*: see [The MCP window](#the-mcp-window). The rest of this section is for the installed app, for Claude Code and for the terminal.
 
 **In Claude Desktop** (macOS and Windows)
@@ -13994,7 +13994,7 @@ were. It can save a figure to Saved Plots, and remove only those it saved itself
 
 ### The MCP window
 
-**MCP**, at the top right of All-Well's window (in phone layout: ⋯ ▸ *MCP…*), opens a window about Claude and nothing else. Claude cannot change
+The **MCP** button, the terminal icon at the top right of All-Well's window (in phone layout: ⋯ ▸ *MCP…*), opens a window about Claude and nothing else. Claude cannot change
 anything in it.
 
 - **Connection to Claude Desktop.** *Connect* does what `scripts/connect_claude.py` does and says each step below the buttons. It asks you to quit

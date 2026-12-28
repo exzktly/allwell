@@ -696,6 +696,9 @@ def test_what_counts_as_wording(lane):
     assert change('raise ValueError("A")', 'raise ValueError("Bc")') == (["A"], ["Bc"], False)
     assert change('k.setText(f"A {n}")', 'k.setText(f"B {n}")') == (["A "], ["B "], False)
     assert change('k.setText(f"A {n}")', 'k.setText(f"A {k}")') is None
+    assert change('k(label=f"A {n}")', 'k(label=f"A {k}")') is None
+    assert change('raise ValueError("A")', 'raise KeyError("B")') is None
+    assert change('raise ValueError(k(label="A"))', 'raise ValueError(k(label="B"))') == (["A"], ["B"], False)
     assert change('k.setText("A")', 'k.setText(n)') is None
     assert change('dict(label="A")', 'dict(label="B")') is None
     assert change('k(key="A")', 'k(key="B")') is None
@@ -715,6 +718,19 @@ def test_a_test_reads_a_text_by_a_word_only_where_it_looks_for_the_word(lane, mo
     _tree(lane, monkeypatch, tmp_path, {"tests/test_lane.py": f"def test_a():\n    {body}\n"})
     found = lane.wording_readers("g", "pkg/button.py", ["Start the run"], ["Go"], tmp_path)
     assert bool(found) is read, found
+
+
+@pytest.mark.parametrize("source, found", [
+    ("import pkg.button\n", "imports pkg/button.py"),
+    ("from ..pkg import button\n", "imports pkg/button.py"),
+    ("NAME = 'pkg.button'\n", "imports pkg/button.py"),
+    ("NAME = 'pkg'\n", ""),
+    ("def broken(:\n", "cannot be read"),
+])
+def test_how_a_test_file_leads_to_the_file_that_shows_the_text(lane, monkeypatch, tmp_path, source, found):
+    _tree(lane, monkeypatch, tmp_path, {"pkg/__init__.py": "", "pkg/button.py": "", "tests/test_lane.py": source})
+    reached = lane.wording_readers("g", "pkg/button.py", ["Start the run"], ["Go"], tmp_path)
+    assert reached.get("tests/test_lane.py", "").startswith(found) and bool(reached) is bool(found), reached
 
 
 def test_a_test_that_matches_the_text_as_a_pattern_reads_it(lane):

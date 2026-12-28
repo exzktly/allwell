@@ -37,6 +37,14 @@ a new, deleted or unparseable file, or a change to a module-level statement
 that defines nothing (a conditional block, a call). An importer that uses such
 a module only for the side effects of importing it becomes undecidable too.
 
+**A change of displayed wording is narrower still.** When all that differs in an application file is text a control
+shows (``setText``, ``tooltip=``, ``label=``: :data:`_SHOWN_CALLS`, :data:`_SHOWN_KEYWORDS`) or an error says, following it through every
+importer finds hundreds of tests that never read it. Of the tests it reaches, only those that can read
+the text are kept (:func:`wording_readers`): those that
+import the file, themselves or through a test helper, those that hold a string the change makes match or stop matching,
+and, when a text got longer, the layout tests the change reaches. Text the application also compares, looks up or lists
+is no mere wording (:func:`_text_is_read`), and is followed like any other change.
+
 **Paths are for what is not Python.** ``GATES``' patterns name the inputs a
 gate's tests read without importing them — the remote requirements files the
 bootstrap tests parse — and the harness that runs the lanes: ``scripts/test.sh``,
@@ -72,6 +80,7 @@ import os
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -888,6 +897,217 @@ def _conftest_reaches(names: set[str] | None, tree: Tree, rosters: set[str]) -> 
     return "", asked
 
 
+# ── a change of displayed wording ────────────────────────────────────────────
+#: Methods and functions whose first argument is only shown, and keywords whose value is.
+_SHOWN_CALLS = {"setText", "setToolTip", "setStatusTip", "setWhatsThis", "setPlaceholderText", "setWindowTitle",
+                "setAccessibleName", "setInformativeText", "help_text", "QLabel"}
+_SHOWN_KEYWORDS = {"text", "tooltip", "label", "label_hidden", "placeholder", "help", "title"}
+#: The ones among them that take no room on a page, so that a longer text cannot push anything out of place.
+_NO_ROOM = {"setToolTip", "setStatusTip", "setWhatsThis", "setAccessibleName", "tooltip", "label_hidden"}
+#: Calls that store what they are given, so that a keyword of theirs is a key and its value data.
+_STORES = {"dict", "update", "replace"}
+#: Calls that look something up by the text they are given.
+_LOOKUPS = {"get", "pop", "setdefault", "index", "count", "startswith", "endswith", "findText", "getattr", "partition",
+            "split", "removeprefix", "removesuffix"}
+
+
+def _called(node: ast.Call) -> str:
+    return node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+
+
+def _text_parts(node: ast.AST) -> tuple[str, list[ast.AST]] | None:
+    """A literal text as (its words, the expressions it formats), or ``None`` for anything else."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value, []
+    if isinstance(node, ast.JoinedStr):
+        words = "".join(v.value for v in node.values if isinstance(v, ast.Constant))
+        return words, [v for v in node.values if not isinstance(v, ast.Constant)]
+    return None
+
+
+class _HideWording(ast.NodeTransformer):
+    """Takes the shown texts out of a tree, keeping what they format, and collects them in ``texts``, those that take
+    room on a page in ``on_the_page`` too."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+        self.on_the_page: list[str] = []
+
+    def _take(self, text: str, by: str) -> None:
+        self.texts.append(text)
+        if by not in _NO_ROOM:
+            self.on_the_page.append(text)
+
+    def visit_Raise(self, node: ast.Raise) -> ast.AST:  # noqa: N802 — ast naming
+        self.generic_visit(node)
+        call = node.exc
+        if isinstance(call, ast.Call) and call.args and (found := _text_parts(call.args[0])):
+            self._take(found[0], "setToolTip")          # an error's words are in no layout
+            call.args[0] = ast.Tuple(elts=found[1], ctx=ast.Load())
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:  # noqa: N802 — ast naming
+        self.generic_visit(node)
+        name = _called(node)
+        if name in _SHOWN_CALLS and node.args and (found := _text_parts(node.args[0])):
+            self._take(found[0], name)
+            node.args[0] = ast.Tuple(elts=found[1], ctx=ast.Load())
+        kept = []
+        for keyword in node.keywords:
+            found = _text_parts(keyword.value) if keyword.arg in _SHOWN_KEYWORDS and name not in _STORES else None
+            if found:
+                self._take(found[0], keyword.arg)
+                if not found[1]:
+                    continue            # one that is new, or gone, is a change of wording too
+                keyword.value = ast.Tuple(elts=found[1], ctx=ast.Load())
+            kept.append(keyword)
+        node.keywords = kept
+        return node
+
+
+def _differing(old: list[str], new: list[str]) -> tuple[list[str], list[str]]:
+    """What only *old* holds and what only *new* does, counting repeats."""
+    gone, came = list(old), []
+    for text in new:
+        if text in gone:
+            gone.remove(text)
+        else:
+            came.append(text)
+    return gone, came
+
+
+def wording_change(old: str | None, new: str | None) -> tuple[list[str], list[str], bool] | None:
+    """The shown texts that are gone, those that are new, and whether one that takes room on a page got longer, when
+    nothing else differs between the two sources; ``None`` when something else does, or when no text does."""
+    if old is None or new is None:
+        return None
+    found = []
+    for source in (old, new):
+        try:
+            tree = _strip(ast.parse(source))
+        except (SyntaxError, ValueError):
+            return None
+        hide = _HideWording()
+        found.append((ast.dump(hide.visit(tree)), hide.texts, hide.on_the_page))
+    (before, old_texts, old_page), (after, new_texts, new_page) = found
+    if before != after:
+        return None
+    gone, came = _differing(old_texts, new_texts)
+    less, more = _differing(old_page, new_page)
+    return (gone, came, max(map(len, more), default=0) > max(map(len, less), default=0)) if gone or came else None
+
+
+def _text_is_read(shower: str, gone: list[str], came: list[str], paths: list[str], root: Path) -> bool:
+    """Whether the application compares, looks up or lists one of the texts, which is then more than shown. A part of a
+    text (``"failed" in line``) counts in *shower*, the file that shows it, and elsewhere when it is a phrase: a single
+    word is in too many texts to say that this one is meant."""
+    for path in paths:
+        parsed = None if path.startswith("tests/") else _parsed(root, path)
+        if parsed is None:
+            continue
+        for node in ast.walk(parsed[1]):
+            if isinstance(node, ast.Compare):
+                read = [node.left, *node.comparators]
+            elif isinstance(node, ast.Dict):
+                read = node.keys
+            elif isinstance(node, ast.Subscript):
+                read = [node.slice]
+            elif isinstance(node, ast.MatchValue):
+                read = [node.value]
+            elif isinstance(node, ast.Call) and _called(node) in _LOOKUPS:
+                read = node.args
+            elif isinstance(node, (ast.Set, ast.List, ast.Tuple)):
+                read = node.elts
+            else:
+                continue
+            for item in read:
+                if isinstance(item, ast.Constant) and isinstance(item.value, str) and (
+                        item.value in gone or item.value in came
+                        or isinstance(node, (ast.Compare, ast.Call)) and (path == shower or " " in item.value.strip())
+                        and _tells_apart(item.value, gone, came)):
+                    return True
+    return False
+
+
+def _tells_apart(constant: str, gone: list[str], came: list[str]) -> bool:
+    """Whether a test holding *constant* could answer otherwise for the new texts than for the old: as a part of one,
+    or as a pattern."""
+    if len(constant) < 3:
+        return False
+    if any(constant in t for t in gone) != any(constant in t for t in came):
+        return True
+    if not re.search(r"[.*+?\\\[|(]", constant):
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pattern = re.compile(constant)
+    except (re.error, OverflowError, RecursionError):
+        return False
+    return any(pattern.search(t) for t in gone) != any(pattern.search(t) for t in came)
+
+
+#: What :func:`_test_reads` found, per root and file: a run asks once for each file whose wording changed.
+_TEST_READS: dict[tuple[str, str], tuple[frozenset[str], frozenset[str]] | None] = {}
+
+
+def _test_reads(root: Path, rel: str) -> tuple[frozenset[str], frozenset[str]] | None:
+    """The strings the test file *rel* holds, and the dotted names it imports or spells in a string."""
+    key = (str(root), rel)
+    if key not in _TEST_READS:
+        parsed = _parsed(root, rel)
+        if parsed is None:
+            _TEST_READS[key] = None
+        else:
+            strings, names, package = set(), set(), list(Path(rel).parent.parts)
+            for node in ast.walk(parsed[1]):
+                if isinstance(node, ast.Constant):
+                    if isinstance(node.value, str):
+                        strings.add(node.value)
+                elif isinstance(node, ast.Import):
+                    names.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    head = package[:len(package) - node.level + 1] if node.level else []
+                    module = ".".join([*head, *([node.module] if node.module else [])])
+                    names.update([module, *(f"{module}.{alias.name}" for alias in node.names)])
+            names.update(t for t in strings if "." in t and _DOTTED.fullmatch(t))
+            _TEST_READS[key] = frozenset(strings), frozenset(names)
+    return _TEST_READS[key]
+
+
+_DOTTED = re.compile(r"\w+(\.\w+)+")
+
+
+def wording_readers(gate: str, path: str, gone: list[str], came: list[str], root: Path = REPO) -> dict[str, str]:
+    """The roster files of *gate* that import *path*, themselves or through a test helper, or hold a string that tells
+    its old texts from its new, each with why."""
+    rosters = roster_files(gate)
+    helpers = {p.relative_to(root).as_posix() for p in (root / "tests").rglob("*.py")} - {CONFTEST}
+    out: dict[str, str] = {}
+    takes: dict[str, set[str]] = {}         # dotted module -> the test files that name it
+    for rel in sorted(helpers | rosters):
+        read = _test_reads(root, rel)
+        if read is None:
+            if rel in rosters:
+                out[rel] = "cannot be read, so cannot be narrowed"
+            continue
+        for name in read[1]:
+            for dotted in _prefixes(name):
+                takes.setdefault(dotted, set()).add(rel)
+        if rel in rosters and any(_tells_apart(text, gone, came) for text in read[0]):
+            out[rel] = f"names a text that {path} shows"
+    near, todo = set(), [path]
+    while todo:
+        dotted = _dotted(todo.pop())
+        found = takes.get(dotted, set()) | takes.get(dotted.removeprefix("tests."), set()) if dotted.startswith("tests.") \
+            else takes.get(dotted, set())
+        todo += found - near
+        near |= found
+    for rel in near & rosters:
+        out.setdefault(rel, f"imports {path}, whose wording changed")
+    return out
+
+
 # ── what changed in tests/_lanes.py and pyproject.toml ───────────────────────
 LANES_FILE = "tests/_lanes.py"
 PYPROJECT = "pyproject.toml"
@@ -1112,6 +1332,9 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
                 return {ALL: why}
     out: dict[str, str] = {}
     python: dict[str, set[str] | None] = {}
+    worded: dict[str, set[str] | None] = {}             # files in which only displayed wording changed
+    readers: dict[str, str] = {}
+    longer = False
     if gate == FAST:
         GATES[FAST] = ((_fast_roster(root),), GATES[FAST][1])
         out.update(always_run(roster_files(gate), root))
@@ -1148,11 +1371,25 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
                 if path == VERSION_FILE and names is not None:
                     # The number itself reaches no test; a gated test that read it would read whatever it is.
                     names -= {"__version__"}
+                shown = None if path.startswith("tests/") else wording_change(_source_at(base, path, root), _read(root, path))
+                if shown and not _text_is_read(path, shown[0], shown[1], _python_files(root), root):
+                    worded[path] = names
+                    readers.update(wording_readers(gate, path, shown[0], shown[1], root))
+                    longer = longer or shown[2]
+                    continue
                 python[path] = names
         if ALL in out:
             return {ALL: out[ALL]}
-    if python and len(out) < len(rosters):
+    if (python or worded) and len(out) < len(rosters):
         tree = Tree(root, _relevant_files(gate, _python_files(root), root))
+        layout = {f"tests/{name}" for name in _lanes.UI_LANE_FILES} if longer else set()
+        for test, (path, why) in (reach_all(gate, worded, tree, named) if worded else {}).items():
+            if test == ALL:
+                return {ALL: f"{path}: {why}"}
+            if test in readers:
+                out.setdefault(test, f"{path}: only its wording changed; {readers[test]}")
+            elif test in layout:
+                out.setdefault(test, f"{path}: a longer text; {why}")
         for test, (path, why) in reach_all(gate, python, tree, named).items():
             if test == ALL:
                 return {ALL: f"{path}: {why}"}

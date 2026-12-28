@@ -170,6 +170,9 @@ the container**:
   Replayed over 61 merges that is about 41% less test time, after ~40 s of
   selecting; a harness change, the pytest configuration or an autouse conftest
   fixture runs the whole lane, and so does anything it cannot decide.
+  When only displayed wording changed in a file (a label, a tooltip, an error's
+  text), just the reached tests that import that file or hold the text run, and
+  the UI tests if a visible text got longer.
   `scripts/test.sh` says on stderr which it ran; `ALLWELL_FULL_LANE=1` runs the
   whole lane, and naming files or choosing another lane is never narrowed. CI
   runs the whole lane on a push to `main` and under a `full-ci` label, which

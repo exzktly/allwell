@@ -32432,7 +32432,15 @@ you're in before you type the command.
     document changed, the docs lane joins them. A file that leaves a gated
     roster joins the selection. A harness path, the pytest configuration or a
     conftest hook or autouse fixture runs the whole lane, and these are checked
-    before anything is parsed. Replayed over 61 merges, the files that run on
+    before anything is parsed. **A change of displayed wording** is narrower,
+    in every lane: when all that differs in an application file is text a
+    control shows or an error says (`lane_needed.wording_change`), only those of
+    the reached tests run that import the file, themselves or through a test
+    helper, or that hold a string telling the old text from the new
+    (`wording_readers`), plus the reached UI tests when a text with a place on
+    the page got longer. Text the application also compares, looks up or lists
+    (`_text_is_read`) is followed like any other change, and so is a file in
+    which anything else differs. Replayed over 61 merges, the files that run on
     every change are about a third of the lane's test time, and selection leaves
     about 41% of it out on average after about 40 s of selecting; eight of the
     61 ran whole. An unanswerable question runs everything.

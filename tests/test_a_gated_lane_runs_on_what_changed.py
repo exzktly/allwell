@@ -610,6 +610,147 @@ def test_the_scripts_that_choose_the_lanes_start_none_of_them(tmp_path, script):
         assert "not needed" in done.stdout
 
 
+# ── a change of displayed wording ────────────────────────────────────────────
+
+WORDED = {
+    "pkg/__init__.py": "",
+    "pkg/button.py": """
+        def build(k):
+            k.setText("Go")
+            k.setToolTip("Start it")
+            return k
+        """,
+    "pkg/page.py": "from pkg.button import build\n\n\ndef page(k):\n    return build(k)\n",
+    "tests/_builds.py": "from pkg.button import build\n\n\ndef built(k):\n    return build(k)\n",
+    "tests/test_direct.py": "from pkg.button import build\n\n\ndef test_a():\n    build(None)\n",
+    "tests/test_helped.py": "from _builds import built\n\n\ndef test_a():\n    built(None)\n",
+    "tests/test_far.py": "from pkg.page import page\n\n\ndef test_a():\n    page(None)\n",
+    "tests/test_far_text.py": "from pkg.page import page\n\n\ndef test_a():\n    assert page(None) == 'Start it'\n",
+    "tests/test_far_layout.py": "from pkg.page import page\n\n\ndef test_a():\n    page(None)\n",
+    "tests/test_elsewhere.py": "def test_a():\n    assert 'Start it'\n",
+}
+EVERY_USER = {"tests/test_direct.py", "tests/test_helped.py", "tests/test_far.py", "tests/test_far_text.py",
+              "tests/test_far_layout.py"}
+NEAR = {"tests/test_direct.py", "tests/test_helped.py"}
+
+
+def _selected(lane, monkeypatch, tmp_path, old: str, new: str, extra: str = "") -> set[str]:
+    """What ``select`` chooses when *old* becomes *new* in ``pkg/button.py``, *extra* being one more module."""
+    files = {**WORDED, "pkg/other.py": extra}
+    _tree(lane, monkeypatch, tmp_path, files, roster=[Path(f).name for f in files if f.startswith("tests/test_")])
+    monkeypatch.setattr(lane._lanes, "UI_LANE_FILES", {"test_far_layout.py": "layout"})
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    path = tmp_path / "pkg/button.py"
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    return set(lane.select("g", "main", tmp_path))
+
+
+@pytest.mark.parametrize("old, new, chosen", [
+    pytest.param('"Go"', '"No"', NEAR, id="a label, no longer than it was"),
+    pytest.param('"Go"', '"Go and do it now"', NEAR | {"tests/test_far_layout.py"}, id="a longer label"),
+    pytest.param('"Start it"', '"Start the run, then wait"', NEAR | {"tests/test_far_text.py"},
+                 id="a longer tooltip a far test reads"),
+    pytest.param('k.setText("Go")', 'k.setText("No"); k.hide()', EVERY_USER, id="a label and something else"),
+    pytest.param('k.setText("Go")', 'k.setKey("Go")', EVERY_USER, id="a call that does not show its text"),
+])
+def test_a_change_of_wording_runs_the_tests_that_can_read_it(lane, monkeypatch, tmp_path, old, new, chosen):
+    """``test_elsewhere`` holds the text but nothing leads to it from the file that shows it."""
+    assert _selected(lane, monkeypatch, tmp_path, old, new) == chosen
+
+
+def test_wording_that_every_test_receives_runs_every_test_that_can_read_it(lane, monkeypatch, tmp_path):
+    """An autouse fixture that builds the page leads to every test, ``test_elsewhere`` included, which holds the text."""
+    monkeypatch.setitem(WORDED, "tests/conftest.py",
+                        "import pytest\nfrom pkg.page import page\n\n\n@pytest.fixture(autouse=True)\n"
+                        "def _built():\n    page(None)\n")
+    assert _selected(lane, monkeypatch, tmp_path, '"Start it"', '"Start the run"') == NEAR | {
+        "tests/test_far_text.py", "tests/test_elsewhere.py"}
+
+
+@pytest.mark.parametrize("reader", [
+    'def f(k):\n    return k.text() == "Go"\n',
+    'def f(k):\n    return k.text().startswith("Go")\n',
+    'KINDS = {"Go": 1}\n',
+    'def f(d):\n    return d["Go"]\n',
+    'ORDER = ["Stop", "Go"]\n',
+    'def f(x):\n    match x:\n        case "Go":\n            return 1\n',
+])
+def test_text_the_application_reads_back_is_followed_like_any_change(lane, monkeypatch, tmp_path, reader):
+    assert _selected(lane, monkeypatch, tmp_path, '"Go"', '"No"', extra=reader) == EVERY_USER
+
+
+@pytest.mark.parametrize("reader, elsewhere, read", [
+    ('def f(t):\n    return "Start" in t\n', False, True),
+    ('def f(t):\n    return "Start" in t\n', True, False),
+    ('def f(t):\n    return "Start the" in t\n', True, True),
+])
+def test_a_part_of_a_text_counts_where_the_text_is_shown_or_as_a_phrase(lane, tmp_path, reader, elsewhere, read):
+    (tmp_path / "reads.py").write_text(reader, encoding="utf-8")
+    shower = "shows.py" if elsewhere else "reads.py"
+    assert lane._text_is_read(shower, ["Start the run"], ["Go"], ["reads.py"], tmp_path) is read
+
+
+def test_what_counts_as_wording(lane):
+    """The texts gone, those new, and whether one with a place on the page got longer; ``None`` for anything else."""
+    def change(old, new):
+        return lane.wording_change(f"def f(k, n):\n    {old}\n", f"def f(k, n):\n    {new}\n")
+
+    assert change('k(label="A")', 'k(label="Bc")') == (["A"], ["Bc"], True)
+    assert change('k(label="A", tooltip="B")', 'k(tooltip="B")') == (["A"], [], False)
+    assert change('k(tooltip="A")', 'k(tooltip="Bc")') == (["A"], ["Bc"], False)
+    assert change('raise ValueError("A")', 'raise ValueError("Bc")') == (["A"], ["Bc"], False)
+    assert change('k.setText(f"A {n}")', 'k.setText(f"B {n}")') == (["A "], ["B "], False)
+    assert change('k.setText(f"A {n}")', 'k.setText(f"A {k}")') is None
+    assert change('k(label=f"A {n}")', 'k(label=f"A {k}")') is None
+    assert change('k(label=f"A {n}")', 'k(label=f"B {n}")') == (["A "], ["B "], False)
+    assert change('k(label="A", key="x")', 'k(label="B", key="y")') is None
+    assert change('raise ValueError("A")', 'raise KeyError("B")') is None
+    assert change('raise ValueError(k(label="A"))', 'raise ValueError(k(label="B"))') == (["A"], ["B"], False)
+    assert change('k.setText("A")', 'k.setText(n)') is None
+    assert change('dict(label="A")', 'dict(label="B")') is None
+    assert change('k(key="A")', 'k(key="B")') is None
+    assert change('return "A"', 'return "B"') is None
+    assert change('k(label="A")', 'k(label="A")') is None
+
+
+@pytest.mark.parametrize("body, read", [
+    ("assert 'Start' in tip()", True),
+    ("assert re.search('Start', tip())", True),
+    ("with pytest.raises(ValueError, match='Start'):\n        tip()", True),
+    ("assert tip() == 'Start the run'", True),
+    ("assert look('Start the') == tip()", True),
+    ("look(key='Start')", False),
+])
+def test_a_test_reads_a_text_by_a_word_only_where_it_looks_for_the_word(lane, monkeypatch, tmp_path, body, read):
+    _tree(lane, monkeypatch, tmp_path, {"tests/test_lane.py": f"def test_a():\n    {body}\n"})
+    found = lane.wording_readers("g", "pkg/button.py", ["Start the run"], ["Go"], tmp_path)
+    assert bool(found) is read, found
+
+
+@pytest.mark.parametrize("source, found", [
+    ("import pkg.button\n", "imports pkg/button.py"),
+    ("from ..pkg import button\n", "imports pkg/button.py"),
+    ("NAME = 'pkg.button'\n", "imports pkg/button.py"),
+    ("NAME = 'pkg'\n", ""),
+    ("def broken(:\n", "cannot be read"),
+])
+def test_how_a_test_file_leads_to_the_file_that_shows_the_text(lane, monkeypatch, tmp_path, source, found):
+    _tree(lane, monkeypatch, tmp_path, {"pkg/__init__.py": "", "pkg/button.py": "", "tests/test_lane.py": source})
+    reached = lane.wording_readers("g", "pkg/button.py", ["Start the run"], ["Go"], tmp_path)
+    assert reached.get("tests/test_lane.py", "").startswith(found) and bool(reached) is bool(found), reached
+
+
+def test_a_test_that_matches_the_text_as_a_pattern_reads_it(lane):
+    assert lane._tells_apart(r"^Start .* run$", ["Start the run"], ["Begin the run"])
+    assert not lane._tells_apart(r"^Start .* run$", ["Start the run"], ["Start a run"])
+    assert lane._tells_apart("Start", ["Start it"], ["Go"])
+    assert not lane._tells_apart("it", ["Start it"], ["Go"]), "two letters are in too many texts to say anything"
+
+
 # ── selection through the real commands ──────────────────────────────────────
 
 _SCRATCH_LANES = """

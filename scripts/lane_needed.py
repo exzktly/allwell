@@ -1048,19 +1048,27 @@ def _tells_apart(constant: str, gone: list[str], came: list[str]) -> bool:
 
 
 #: What :func:`_test_reads` found, per root and file: a run asks once for each file whose wording changed.
-_TEST_READS: dict[tuple[str, str], tuple[frozenset[str], frozenset[str]] | None] = {}
+_TEST_READS: dict[tuple[str, str], tuple[frozenset[str], frozenset[str], frozenset[str]] | None] = {}
 
 
-def _test_reads(root: Path, rel: str) -> tuple[frozenset[str], frozenset[str]] | None:
-    """The strings the test file *rel* holds, and the dotted names it imports or spells in a string."""
+def _test_reads(root: Path, rel: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]] | None:
+    """The strings the test file *rel* holds; those of them it may look for inside a text; and the dotted names it
+    imports or spells in a string. It looks for a phrase, and for a single word only where it asks whether that word is
+    ``in`` something or passes it to a call as a pattern (:data:`_PATTERNS`): "name" and "icon" are strings of most test
+    files, as keys and arguments."""
     key = (str(root), rel)
     if key not in _TEST_READS:
         parsed = _parsed(root, rel)
         if parsed is None:
             _TEST_READS[key] = None
         else:
-            strings, names, package = set(), set(), list(Path(rel).parent.parts)
+            strings, parts, names, package = set(), set(), set(), list(Path(rel).parent.parts)
             for node in ast.walk(parsed[1]):
+                if isinstance(node, ast.Compare) and any(isinstance(op, (ast.In, ast.NotIn)) for op in node.ops):
+                    parts.update(_strings_in(node))
+                elif isinstance(node, ast.Call) and (_called(node) in _PATTERNS
+                                                     or any(k.arg == "match" for k in node.keywords)):
+                    parts.update(_strings_in(node))
                 if isinstance(node, ast.Constant):
                     if isinstance(node.value, str):
                         strings.add(node.value)
@@ -1071,11 +1079,18 @@ def _test_reads(root: Path, rel: str) -> tuple[frozenset[str], frozenset[str]] |
                     module = ".".join([*head, *([node.module] if node.module else [])])
                     names.update([module, *(f"{module}.{alias.name}" for alias in node.names)])
             names.update(t for t in strings if "." in t and _DOTTED.fullmatch(t))
-            _TEST_READS[key] = frozenset(strings), frozenset(names)
+            parts.update(t for t in strings if " " in t.strip())
+            _TEST_READS[key] = frozenset(strings), frozenset(parts), frozenset(names)
     return _TEST_READS[key]
 
 
 _DOTTED = re.compile(r"\w+(\.\w+)+")
+#: Calls that look for the text they are given inside another.
+_PATTERNS = {"search", "match", "fullmatch", "findall", "compile", "count", "startswith", "endswith", "index", "find"}
+
+
+def _strings_in(node: ast.AST) -> set[str]:
+    return {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
 
 
 def wording_readers(gate: str, path: str, gone: list[str], came: list[str], root: Path = REPO) -> dict[str, str]:
@@ -1084,6 +1099,7 @@ def wording_readers(gate: str, path: str, gone: list[str], came: list[str], root
     rosters = roster_files(gate)
     helpers = {p.relative_to(root).as_posix() for p in (root / "tests").rglob("*.py")} - {CONFTEST}
     out: dict[str, str] = {}
+    shown = {*gone, *came}
     takes: dict[str, set[str]] = {}         # dotted module -> the test files that name it
     for rel in sorted(helpers | rosters):
         read = _test_reads(root, rel)
@@ -1091,10 +1107,10 @@ def wording_readers(gate: str, path: str, gone: list[str], came: list[str], root
             if rel in rosters:
                 out[rel] = "cannot be read, so cannot be narrowed"
             continue
-        for name in read[1]:
+        for name in read[2]:
             for dotted in _prefixes(name):
                 takes.setdefault(dotted, set()).add(rel)
-        if rel in rosters and any(_tells_apart(text, gone, came) for text in read[0]):
+        if rel in rosters and (read[0] & shown or any(_tells_apart(text, gone, came) for text in read[1])):
             out[rel] = f"names a text that {path} shows"
     near, todo = set(), [path]
     while todo:

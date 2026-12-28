@@ -703,6 +703,20 @@ def test_what_counts_as_wording(lane):
     assert change('k(label="A")', 'k(label="A")') is None
 
 
+@pytest.mark.parametrize("body, read", [
+    ("assert 'Start' in tip()", True),
+    ("assert re.search('Start', tip())", True),
+    ("with pytest.raises(ValueError, match='Start'):\n        tip()", True),
+    ("assert tip() == 'Start the run'", True),
+    ("assert look('Start the') == tip()", True),
+    ("look(key='Start')", False),
+])
+def test_a_test_reads_a_text_by_a_word_only_where_it_looks_for_the_word(lane, monkeypatch, tmp_path, body, read):
+    _tree(lane, monkeypatch, tmp_path, {"tests/test_lane.py": f"def test_a():\n    {body}\n"})
+    found = lane.wording_readers("g", "pkg/button.py", ["Start the run"], ["Go"], tmp_path)
+    assert bool(found) is read, found
+
+
 def test_a_test_that_matches_the_text_as_a_pattern_reads_it(lane):
     assert lane._tells_apart(r"^Start .* run$", ["Start the run"], ["Begin the run"])
     assert not lane._tells_apart(r"^Start .* run$", ["Start the run"], ["Start a run"])

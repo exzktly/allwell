@@ -16,6 +16,7 @@ from analyze.domain.job_edit import _opts_as_pinfo_keys
 from datasets.demo_data import catalogue
 from datasets.demo_data.check_compute import write_answer_key
 from tests.fixtures.zstack_plate import render_plate
+from tests.test_demo_presets import _stacks
 from tests.test_demo_handoff import _STAND_IN, _Notebook, _fake_fetch, _form_keys
 from util import public_data
 
@@ -61,7 +62,11 @@ def rig(qtbot, monkeypatch, tmp_path):
 def _prepare(datasets, sample_id) -> str:
     """Leave *sample_id* prepared on disk, as a finished download does: a dataset and its answer key."""
     folder = datasets._controllers["demo_data"].samples_root() / sample_id
-    render_plate(folder, z_step_um=1.0)          # the CHO settings' Z step: the record states it too
+    holds = catalogue.entry(sample_id).holds
+    if holds is not None and holds.z_planes == 1:   # a 2-D sample's frames are single planes, and its settings say so
+        _stacks(folder, holds.channels, ("f0", "f1"), depth=1)
+    else:
+        render_plate(folder, z_step_um=1.0)          # the CHO settings' Z step: the record states it too
     write_answer_key(folder, sample=sample_id, expected=None)
     return str(folder)
 

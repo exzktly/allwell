@@ -10,6 +10,7 @@ import zipfile
 
 import numpy as np
 import pytest
+import tifffile
 
 from datasets.demo_data import demo_data_compute, synthetic_compute
 from datasets.demo_data.catalogue import CATALOGUE, entry
@@ -73,16 +74,20 @@ def _stacks(dataset, channels, fields, depth=5, wells=("A01",)):
             for channel in channels:
                 for field in fields:
                     buffer = __import__("io").BytesIO()
-                    write_stack(buffer, np.zeros((depth, 16, 16), np.uint16), z_step_um=None)
+                    if depth == 1:     # a single plane, as a 2-D sample's frames are
+                        tifffile.imwrite(buffer, np.zeros((16, 16), np.uint16))
+                    else:
+                        write_stack(buffer, np.zeros((depth, 16, 16), np.uint16), z_step_um=None)
                     archive.writestr(f"E_{channel}_{well}_{field}_t000.tif", buffer.getvalue())
 
 
 def _dataset(sample_id, root):
     if sample_id == "synthetic":
         synthetic_compute.render_synthetic_plate(root)
-    elif sample_id == "cho":
-        _stacks(root, ("nuc",), ("f0", "f1"))
-        demo_data_compute.stamp_scale(root, demo_data_compute.CHO_UM_PER_PX, demo_data_compute.CHO_UM_PER_PLANE)
+    elif sample_id in demo_data_compute.CTC_SEQUENCES:
+        seq = demo_data_compute.CTC_SEQUENCES[sample_id]
+        _stacks(root, ("nuc",), ("f0", "f1"), depth=5 if seq.um_per_plane else 1)
+        demo_data_compute.stamp_scale(root, seq.um_per_px, seq.um_per_plane)
     else:
         _stacks(root, ("nuc",), ("f0",), wells=("A01", "A02", "A03", "A04"), depth=51)
         demo_data_compute.stamp_scale(root, demo_data_compute.BBBC050_UM_PER_PX, demo_data_compute.BBBC050_UM_PER_PLANE)
@@ -173,6 +178,22 @@ def test_the_cho_preset_is_refused_without_trackastra(qtbot, monkeypatch, tmp_pa
     monkeypatch.setattr(form, "_local_tracking_python", lambda: "")
     monkeypatch.setattr(form._runner, "start", lambda *a, **k: pytest.fail("started"))
     assert form.start_run(form._collect_run_spec())
+
+
+@pytest.mark.parametrize(("sample_id", "interval", "classical"), [
+    ("hela", 30.0, {"classical_foreground": "li", "classical_seeds": None, "expected_nucleus_um": 9.0}),
+    ("gowt1", 5.0, {"classical_foreground": "li_otsu_switch", "classical_seeds": "spacing", "expected_nucleus_um": 10.0})])
+def test_a_2d_challenge_run_tracks_single_planes_with_its_time_step(qtbot, monkeypatch, tmp_path, sample_id, interval,
+                                                                    classical):
+    """HeLa and GOWT1: no Z handling (the frames are single planes), the 2-D model, the challenge's time step, and the
+    segmentation measured against the challenge's truth (``tests/test_demo_public.py``)."""
+    _tracking()
+    form = handed_off_form(qtbot, monkeypatch, _dataset(sample_id, tmp_path / sample_id), entry(sample_id).preset,
+                           before=_dirty)
+    got = _parsed(app_argv(form, monkeypatch))
+    assert got["z_handling"] is None
+    assert {key: got[key] for key in classical} == classical
+    assert (got["track"], got["track_model"], got["track_interval_min"]) == ("greedy", "general_2d", interval)
 
 
 def test_the_embryo_run_is_a_whole_volume_seeded_by_spacing_and_not_tracked(qtbot, monkeypatch, tmp_path):

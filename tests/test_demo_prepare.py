@@ -1,8 +1,9 @@
-"""CHO and the BBBC050 mouse embryos become datasets (``datasets/demo_data/demo_data_compute.py``): small fake
-archives, the real converter.
+"""The Cell Tracking Challenge samples (CHO, HeLa, GOWT1) and the BBBC050 mouse embryos become datasets
+(``datasets/demo_data/demo_data_compute.py``): small fake archives, the real converter.
 
-The fake CHO holds 12 timepoints of each sequence, so "the first ten" differs from "all", with a distinct pixel value
-per sequence, timepoint and plane, so a swapped field, timepoint or plane order shows.  The fake BBBC050 holds the four
+A fake challenge archive holds 94 timepoints of each sequence, two more than the 92 the challenge publishes, so "every
+timepoint the sample has" differs from "every file in the folder", with a distinct pixel value per sequence, timepoint
+and plane, so a swapped field, timepoint or plane order shows.  The fake BBBC050 holds the four
 test embryos at the source's eleven frame numbers, each embryo with its own image size, beside a fifth test embryo and
 a train embryo that must stay out, and a distinct value per embryo, frame and plane.
 """
@@ -30,7 +31,9 @@ from util import acquisition_record as ar
 from util.public_archives import ARCHIVES
 from tests._public_data import scratch_dir
 
-FRAMES, DEPTH, ROWS, COLS = 12, 5, 12, 16
+FRAMES, DEPTH, ROWS, COLS = 94, 5, 12, 16
+#: The timepoints each challenge sample converts.
+KEPT = 92
 
 #: The hosts' own words, as the tracker's D0 findings record them (fetched 2026-12-22).
 CHO_TERMS_TEXT = (
@@ -61,7 +64,24 @@ BBBC050_ATTRIBUTION_TEXT = (
     'Broad Bioimage Benchmark Collection [Ljosa et al., Nature Methods, 2012]." '
     "Licence: Creative Commons Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/)."
 )
+CTC_CITE = ("Cite https://doi.org/10.1038/s41592-023-01879-y (and optionally https://doi.org/10.1038/nmeth.4473) and "
+            "acknowledge the Cell Tracking Challenge. ")
+HELA_ATTRIBUTION_TEXT = CTC_CITE + "Data provider: Mitocheck Consortium (https://doi.org/10.1038/nature08869)."
+GOWT1_ATTRIBUTION_TEXT = CTC_CITE + ("Data provider: Dr. E. Bártová. Institute of Biophysics, Academy of Sciences of the "
+                                     "Czech Republic, Brno, Czech Republic (https://doi.org/10.1371/journal.pone.0027310).")
+CTC_LINKS = ["https://celltrackingchallenge.net/datasets/", "https://doi.org/10.1038/s41592-023-01879-y",
+             "https://doi.org/10.1038/nmeth.4473"]
 SOURCE_BLOCKS = {
+    "hela": {
+        "archive_sha256": ARCHIVES["hela"].sha256,
+        "url": "https://data.celltrackingchallenge.net/training-datasets/Fluo-N2DL-HeLa.zip",
+        "terms": CHO_TERMS_TEXT, "attribution": HELA_ATTRIBUTION_TEXT,
+        "links": [*CTC_LINKS, "https://doi.org/10.1038/nature08869"]},
+    "gowt1": {
+        "archive_sha256": ARCHIVES["gowt1"].sha256,
+        "url": "https://data.celltrackingchallenge.net/training-datasets/Fluo-N2DH-GOWT1.zip",
+        "terms": CHO_TERMS_TEXT, "attribution": GOWT1_ATTRIBUTION_TEXT,
+        "links": [*CTC_LINKS, "https://doi.org/10.1371/journal.pone.0027310"]},
     "cho": {
         "archive_sha256": ARCHIVES["cho"].sha256,
         "url": "https://data.celltrackingchallenge.net/training-datasets/Fluo-N3DH-CHO.zip",
@@ -77,20 +97,34 @@ SOURCE_BLOCKS = {
 }
 
 def _value(seq: int, t: int, k: int) -> int:
-    return 1000 * seq + 20 * t + k
+    return 10_000 * seq + 10 * t + k
 
 
-def _cho_zip(folder: Path, *, frames: int = FRAMES, depth: int = DEPTH) -> Path:
-    path = folder / "Fluo-N3DH-CHO.zip"
+def _ctc_zip(folder: Path, sample: str = "cho", *, frames: int = FRAMES, depth: int = DEPTH) -> Path:
+    """A fake of the challenge sample *sample*'s archive: *depth* planes a frame (a 2-D frame when it is 1)."""
+    source = dd.CTC_SEQUENCES[sample].folder
+    path = folder / ARCHIVES[sample].filename
     with zipfile.ZipFile(path, "w") as zf:
         for seq in (1, 2):
             for t in range(frames):
-                stack = np.stack([np.full((ROWS, COLS), _value(seq, t, k), np.uint16) for k in range(depth)])
+                planes = [np.full((ROWS, COLS), _value(seq, t, k), np.uint16) for k in range(depth)]
                 buffer = io.BytesIO()
-                tifffile.imwrite(buffer, stack, photometric="minisblack")
-                zf.writestr(f"Fluo-N3DH-CHO/0{seq}/t{t:03d}.tif", buffer.getvalue())
-        zf.writestr("Fluo-N3DH-CHO/01_GT/man_track.txt", "not an image")
+                tifffile.imwrite(buffer, np.stack(planes) if depth > 1 else planes[0], photometric="minisblack")
+                zf.writestr(f"{source}/0{seq}/t{t:03d}.tif", buffer.getvalue())
+        zf.writestr(f"{source}/01_GT/TRA/man_track.txt", "not an image")
     return path
+
+
+def _cho_zip(folder: Path, *, frames: int = FRAMES, depth: int = DEPTH) -> Path:
+    return _ctc_zip(folder, "cho", frames=frames, depth=depth)
+
+
+def _hela_zip(folder: Path) -> Path:
+    return _ctc_zip(folder, "hela", depth=1)
+
+
+def _gowt1_zip(folder: Path) -> Path:
+    return _ctc_zip(folder, "gowt1", depth=1)
 
 
 #: The test set's frame numbers, spelled out: every 50th frame of a 10-minute series.
@@ -130,15 +164,36 @@ def _leftovers(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.iterdir() if p.name.startswith(".sample-source-"))
 
 
-def test_cho_becomes_two_fields_of_ten_timepoints_with_the_source_planes(work):
+def test_cho_becomes_two_fields_of_every_timepoint_with_the_source_planes(work):
     dest = dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     with zipfile.ZipFile(dest / "in" / "A01.zip") as zf:
         names = sorted(zf.namelist())
-    assert names == sorted(f"ctc_nuc_A01_{f}_t{t:03d}.tif" for f in ("f0", "f1") for t in range(10))
+    assert names == sorted(f"ctc_nuc_A01_{f}_t{t:03d}.tif" for f in ("f0", "f1") for t in range(KEPT))
     for seq, field in ((1, "f0"), (2, "f1")):
-        for t in (0, 9):
+        for t in (0, 9, 10, KEPT - 1):
             pages = _pages(dest / "in" / "A01.zip", f"ctc_nuc_A01_{field}_t{t:03d}.tif")
             assert [int(p[0, 0]) for p in pages] == [_value(seq, t, k) for k in range(DEPTH)]
+    assert _leftovers(work) == []
+
+
+@pytest.mark.parametrize(("sample", "experiment", "um_per_px"), [("hela", "hela", 0.645), ("gowt1", "gowt1", 0.240)])
+def test_a_2d_challenge_sample_becomes_two_fields_of_every_frame_with_its_pixel_size(work, sample, experiment, um_per_px):
+    build, prepare = SAMPLES[sample]
+    dest = prepare(build(work), work / sample, il_apply.convert_to_new_destination)
+    with zipfile.ZipFile(dest / "in" / "A01.zip") as zf:
+        assert sorted(zf.namelist()) == sorted(f"{experiment}_nuc_A01_{f}_t{t:03d}.tif"
+                                               for f in ("f0", "f1") for t in range(KEPT))
+    for seq, field in ((1, "f0"), (2, "f1")):
+        for t in (0, 10, KEPT - 1):
+            pages = _pages(dest / "in" / "A01.zip", f"{experiment}_nuc_A01_{field}_t{t:03d}.tif")
+            assert pages.shape == (1, ROWS, COLS) and int(pages[0, 0, 0]) == _value(seq, t, 0)
+    record = ar.read_record(dest)
+    assert ar.validate_against_archives(dest, record).issues == ()
+    assert record["source_files"] == [ARCHIVES[sample].filename]
+    assert len(record["tiles"]) == 2 * KEPT and {t["source_file"] for t in record["tiles"]} == {ARCHIVES[sample].filename}
+    assert ar.recorded_pixel_size_um(record) == um_per_px
+    meta = record["timepoints"][f"t{KEPT - 1:03d}"]
+    assert (meta["z_planes"], meta["z_import"], meta["z_step_um"]) == (1, None, None)
     assert _leftovers(work) == []
 
 
@@ -205,7 +260,10 @@ def test_stamp_scale_refuses_a_folder_with_no_images(work):
 
 
 #: sample id -> (the fake archive, the prepare step)
-SAMPLES = {"cho": (_cho_zip, dd.prepare_cho), "bbbc050": (_bbbc_zip, dd.prepare_bbbc050)}
+SAMPLES = {"cho": (_cho_zip, dd.prepare_cho),
+           "hela": (_hela_zip, lambda *a, **k: dd.prepare_ctc("hela", *a, **k)),
+           "gowt1": (_gowt1_zip, lambda *a, **k: dd.prepare_ctc("gowt1", *a, **k)),
+           "bbbc050": (_bbbc_zip, dd.prepare_bbbc050)}
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
@@ -376,11 +434,24 @@ def test_an_archive_short_of_a_timepoint_is_refused_before_converting(work):
 
 
 def test_the_catalogue_names_each_sample_once_with_its_terms():
-    assert [s.id for s in CATALOGUE] == ["synthetic", "cho", "bbbc050"]
-    synthetic, cho, mouse = CATALOGUE
+    assert [s.id for s in CATALOGUE] == ["synthetic", "cho", "hela", "gowt1", "bbbc050"]
+    synthetic, cho, hela, gowt1, mouse = CATALOGUE
     assert (synthetic.archive, synthetic.terms) == (None, "")
-    assert (cho.archive, mouse.archive) == ("cho", "bbbc050")
+    assert (cho.archive, hela.archive, gowt1.archive, mouse.archive) == ("cho", "hela", "gowt1", "bbbc050")
     assert cho.size_text == "108.6 MB · Cell Tracking Challenge"
+    assert hela.size_text == "199.3 MB · Cell Tracking Challenge"
+    assert gowt1.size_text == "59.3 MB · Cell Tracking Challenge"
+    for ctc_sample, attribution, paper in ((hela, HELA_ATTRIBUTION_TEXT, "https://doi.org/10.1038/nature08869"),
+                                           (gowt1, GOWT1_ATTRIBUTION_TEXT, "https://doi.org/10.1371/journal.pone.0027310")):
+        assert (ctc_sample.terms, ctc_sample.attribution) == (CHO_TERMS_TEXT, attribution)
+        assert (ctc_sample.source_name, ctc_sample.source_url) == ("Cell Tracking Challenge",
+                                                                   "https://celltrackingchallenge.net/2d-datasets/")
+        assert [url for _label, url in ctc_sample.links] == [*CTC_LINKS, paper]
+    assert (hela.title, gowt1.title) == ("HeLa nuclei (2-D, 46 hours)", "Mouse stem cell nuclei (2-D, moving)")
+    assert {k: hela.preset["execution_options"][k] for k in ("track", "track_model", "track_interval_min")} == {
+        "track": "greedy", "track_model": "general_2d", "track_interval_min": "30"}
+    assert {k: gowt1.preset["execution_options"][k] for k in ("track", "track_model", "track_interval_min")} == {
+        "track": "greedy", "track_model": "general_2d", "track_interval_min": "5"}
     assert mouse.size_text == "134.1 MB · Broad Bioimage Benchmark Collection"
     assert (cho.terms, cho.attribution) == (CHO_TERMS_TEXT, CHO_ATTRIBUTION_TEXT) and CHO_TERMS is cho.terms
     assert (mouse.terms, mouse.attribution) == (BBBC050_TERMS_TEXT, BBBC050_ATTRIBUTION_TEXT)
@@ -394,7 +465,8 @@ def test_the_catalogue_names_each_sample_once_with_its_terms():
                            ("Licence", "https://creativecommons.org/licenses/by/3.0/"),
                            ("Paper", "https://doi.org/10.1038/s41540-020-00152-8"))
     assert mouse.preset["execution_options"]["track"] == ""
-    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 11), ("f1", 9)), (("f0", 2),)]
+    assert [s.expected_objects for s in CATALOGUE] == [(), (("f0", 11), ("f1", 9)), (("f0", 35), ("f1", 123)),
+                                                       (("f0", 18), ("f1", 22)), (("f0", 2),)]
     assert entry("cho") is cho
     with pytest.raises(KeyError):
         entry("tubhiswt")
@@ -403,7 +475,7 @@ def test_the_catalogue_names_each_sample_once_with_its_terms():
 def test_every_tile_names_the_archive_it_came_from(work):
     dest = dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     tiles = ar.read_record(dest)["tiles"]
-    assert len(tiles) == 20 and {tile["source_file"] for tile in tiles} == {"Fluo-N3DH-CHO.zip"}
+    assert len(tiles) == 2 * KEPT and {tile["source_file"] for tile in tiles} == {"Fluo-N3DH-CHO.zip"}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
@@ -472,7 +544,7 @@ def test_a_running_prepare_names_itself_and_a_sweep_beside_it_keeps_its_files(wo
         return il_apply.convert_to_new_destination(source, dest_root, **kwargs)
 
     dd.prepare_cho(_cho_zip(work), work / "cho", converter)
-    assert (seen["owner"], seen["swept"], len(seen["kept"])) == (str(os.getpid()), [], 20)
+    assert (seen["owner"], seen["swept"], len(seen["kept"])) == (str(os.getpid()), [], 2 * KEPT)
     assert _leftovers(work) == []
 
 

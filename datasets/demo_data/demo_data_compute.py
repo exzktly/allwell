@@ -1,17 +1,17 @@
 """Turn a downloaded, verified public archive (``util/public_data.py``) into an All-Well dataset folder.  Qt-free.
 
 The converters are passed in by the caller, because a Datasets tool imports no other tool (ARCHITECTURE §6b): Zip
-Loose Folder's ``convert_to_new_destination`` for CHO and the mouse embryos.  Only CHO's first :data:`TIMEPOINTS`
-timepoints are converted; the mouse embryos' eleven are all converted.
+Loose Folder's ``convert_to_new_destination`` for every downloaded sample.  Every timepoint each archive holds is
+converted: the 92 of each Cell Tracking Challenge sequence (CHO, HeLa, GOWT1) and the mouse embryos' eleven.
 
 A destination that already holds anything is refused.  A failure or a cancel removes what the call wrote, so a
 half-converted dataset never stands as a sample.  The extracted source files are removed either way; they sit in a
 ``.sample-source-*`` folder beside *dest* that names its owning process (``core.process``), and a later prepare into
 the same parent removes any such folder whose owner is no longer running (a prepare that was killed).
 
-Neither sample's TIFFs hand Zip Loose a scale (CHO's carry the pixel size only in a TIFF tag, BBBC050's carry none),
-so :func:`stamp_scale` writes it, with the Z step, into ``in/acquisition.json``.  The figures are each dataset page's
-own (:data:`CHO_UM_PER_PX`, :data:`CHO_UM_PER_PLANE`, :data:`BBBC050_UM_PER_PX`, :data:`BBBC050_UM_PER_PLANE`).
+No sample's TIFFs hand Zip Loose a scale (CHO's carry the pixel size only in a TIFF tag, the others carry none), so
+:func:`stamp_scale` writes it, with the Z step of a stack, into ``in/acquisition.json``.  The figures are each dataset
+page's own (:data:`CTC_SEQUENCES`, :data:`BBBC050_UM_PER_PX`, :data:`BBBC050_UM_PER_PLANE`).
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ import tempfile
 import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from core.process import OWNER_FILE, owner_alive, write_owner
@@ -35,11 +36,30 @@ from util.safe_delete import safe_rmtree
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
 from util.well_token import canonical_well_label, well_archives
 
-TIMEPOINTS = 10
+#: The frames of each Cell Tracking Challenge training sequence (``t000`` ... ``t091``), all converted.
+CTC_TIMEPOINTS = 92
+#: Each challenge sample's two training sequences become the two fields of well A01.
+CTC_FIELDS = (("01", "f0"), ("02", "f1"))
 
-CHO_UM_PER_PX, CHO_UM_PER_PLANE = 0.202, 1.0
-#: The two CHO sequences become the two fields of well A01.
-CHO_FIELDS = (("01", "f0"), ("02", "f1"))
+
+@dataclass(frozen=True)
+class CtcSequence:
+    """Where a Cell Tracking Challenge sample's frames are in its archive, what they are named in the dataset, and their
+    scale as the challenge's dataset page states it (``um_per_plane`` is ``None`` for a 2-D sample)."""
+
+    folder: str
+    experiment: str
+    um_per_px: float
+    um_per_plane: float | None
+
+
+#: https://celltrackingchallenge.net/3d-datasets/ (CHO) and https://celltrackingchallenge.net/2d-datasets/ (HeLa: 0.645
+#: um pixels, 30-minute steps; GOWT1: 0.240 um pixels, 5-minute steps), read 2026-12-29.
+CTC_SEQUENCES: dict[str, CtcSequence] = {
+    "cho": CtcSequence("Fluo-N3DH-CHO", "ctc", 0.202, 1.0),
+    "hela": CtcSequence("Fluo-N2DL-HeLa", "hela", 0.645, None),
+    "gowt1": CtcSequence("Fluo-N2DH-GOWT1", "gowt1", 0.240, None),
+}
 
 #: The test set's figures; the train set's Z step is 1.75 um, which is why only the test set is converted.
 BBBC050_UM_PER_PX, BBBC050_UM_PER_PLANE = 0.8, 2.0
@@ -62,20 +82,28 @@ class PrepareError(Exception):
     """The archive does not hold what the sample needs."""
 
 
-def prepare_cho(archive: str | Path, dest: str | Path, convert_loose: Callable, *,
+def prepare_ctc(sample_id: str, archive: str | Path, dest: str | Path, convert_loose: Callable, *,
                 log: Callable[[str], None] | None = None,
                 cancelled: Callable[[], bool] | None = None) -> Path:
-    """The first ten timepoints of both CHO sequences as the two fields of well A01 in *dest*, with their scale."""
-    dest, asked = Path(dest), cancelled or (lambda: False)
-    members = {f"Fluo-N3DH-CHO/{seq}/t{t:03d}.tif": f"ctc_nuc_A01_{field}_t{t:03d}.tif"
-               for seq, field in CHO_FIELDS for t in range(TIMEPOINTS)}
+    """Every timepoint of both training sequences of the Cell Tracking Challenge sample *sample_id* (a key of
+    :data:`CTC_SEQUENCES`) as the two fields of well A01 in *dest*, with their scale."""
+    seq, dest, asked = CTC_SEQUENCES[sample_id], Path(dest), cancelled or (lambda: False)
+    members = {f"{seq.folder}/{number}/t{t:03d}.tif": f"{seq.experiment}_nuc_A01_{field}_t{t:03d}.tif"
+               for number, field in CTC_FIELDS for t in range(CTC_TIMEPOINTS)}
     with _new_dataset(dest, asked) as source:
         _extract(Path(archive), members, source, asked)
         convert_loose(source, dest, filename_schema=DEFAULT_SCHEMA, filename_sep=DEFAULT_SEP,
                       log=log, is_cancelled=asked)
-        stamp_scale(dest, CHO_UM_PER_PX, CHO_UM_PER_PLANE, source_name=ARCHIVES["cho"].filename)
-        _finish(dest, "cho", asked)
+        stamp_scale(dest, seq.um_per_px, seq.um_per_plane, source_name=ARCHIVES[sample_id].filename)
+        _finish(dest, sample_id, asked)
     return dest
+
+
+def prepare_cho(archive: str | Path, dest: str | Path, convert_loose: Callable, *,
+                log: Callable[[str], None] | None = None,
+                cancelled: Callable[[], bool] | None = None) -> Path:
+    """All 92 timepoints of both CHO sequences as the two fields of well A01 in *dest*, with their scale."""
+    return prepare_ctc("cho", archive, dest, convert_loose, log=log, cancelled=cancelled)
 
 
 def prepare_bbbc050(archive: str | Path, dest: str | Path, convert_loose: Callable, *,
@@ -97,8 +125,9 @@ def prepare_bbbc050(archive: str | Path, dest: str | Path, convert_loose: Callab
     return dest
 
 
-def stamp_scale(dest: str | Path, um_per_px: float, um_per_plane: float, *, source_name: str | None = None) -> None:
+def stamp_scale(dest: str | Path, um_per_px: float, um_per_plane: float | None, *, source_name: str | None = None) -> None:
     """Write the XY pixel size and, for stacks, the spacing of the source's planes into *dest*'s acquisition record.
+    *um_per_plane* is not read for a dataset of single planes, and may be ``None`` there.
 
     A dataset with no record gets one made from its well archives (their fields, timepoints, sizes and depths).
     """

@@ -58,4 +58,18 @@ ARCHIVES: dict[str, PublicArchive] = {
         size=2_103_460,
         sha256="1f19b308730dccf217c4d4dcf5745ad0fcde4eeb9f9c9306b2c8abd1fe73e5d1",
     ),
+    "hela": PublicArchive(
+        name="hela",
+        url="https://data.celltrackingchallenge.net/training-datasets/Fluo-N2DL-HeLa.zip",
+        filename="Fluo-N2DL-HeLa.zip",
+        size=199_337_935,
+        sha256="35dd99d58e071aba0b03880128d920bd1c063783cc280f9531fbdc5be614c82e",
+    ),
+    "gowt1": PublicArchive(
+        name="gowt1",
+        url="https://data.celltrackingchallenge.net/training-datasets/Fluo-N2DH-GOWT1.zip",
+        filename="Fluo-N2DH-GOWT1.zip",
+        size=59_331_035,
+        sha256="1a7bd9a7d1d10c4122c7782427b437246fb69cc3322a975485c04e206f64fc2c",
+    ),
 }

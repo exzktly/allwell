@@ -169,7 +169,7 @@ class _Fetch:
 
 
 class _Prepare:
-    """Stands in for ``prepare_cho`` / ``prepare_bbbc050``: records its call and writes a whole (tiny) sample."""
+    """Stands in for one sample's ``prepare_ctc`` / ``prepare_bbbc050``: records its call and writes a whole (tiny) sample."""
 
     def __init__(self) -> None:
         self.calls = []
@@ -179,6 +179,12 @@ class _Prepare:
         (dest / "in").mkdir(parents=True)
         write_answer_key(dest, sample=dest.name, expected=None)
         return dest
+
+
+def for_every_ctc_sample(fake):
+    """*fake*, a stand-in for one sample's prepare step, as ``prepare_ctc``: it is called for every Cell Tracking Challenge
+    sample, with the sample's id first."""
+    return lambda _sample_id, *args, **kwargs: fake(*args, **kwargs)
 
 
 def _unavailable(reason) -> public_data.PublicDataUnavailable:
@@ -204,7 +210,7 @@ def page(qtbot, monkeypatch, tmp_path):
         fetch = fetch or _Fetch()
         prepare = _Prepare()
         monkeypatch.setattr(public_data, "fetch", fetch)
-        monkeypatch.setattr(demo_data_compute, "prepare_cho", prepare)
+        monkeypatch.setattr(demo_data_compute, "prepare_ctc", for_every_ctc_sample(prepare))
         monkeypatch.setattr(demo_data_compute, "prepare_bbbc050", prepare)
         if presets:
             monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
@@ -379,14 +385,14 @@ def test_a_preparation_that_refuses_is_a_failure_and_try_again_runs_it_again(qtb
     def refuse(*_a, **_k):
         raise demo_data_compute.PrepareError("Fluo-N3DH-CHO.zip does not hold Fluo-N3DH-CHO/01/t000.tif")
 
-    monkeypatch.setattr(demo_data_compute, "prepare_cho", refuse)
+    monkeypatch.setattr(demo_data_compute, "prepare_ctc", for_every_ctc_sample(refuse))
     card = ctrl.page.cards["cho"]
     card.main.click()
     _finish(qtbot, ctrl)
     assert (card.chip.text(), card.reason.text()) == (
         "Failed", "Fluo-N3DH-CHO.zip does not hold Fluo-N3DH-CHO/01/t000.tif")
     assert handed == []
-    monkeypatch.setattr(demo_data_compute, "prepare_cho", _Prepare())
+    monkeypatch.setattr(demo_data_compute, "prepare_ctc", for_every_ctc_sample(_Prepare()))
     card.main.click()
     _finish(qtbot, ctrl)
     assert card.chip.text() == "Ready" and card.reason.text() == "" and len(handed) == 1
@@ -563,7 +569,7 @@ def test_a_half_made_sample_folder_is_cleared_and_made_again(qtbot, page):
 def test_a_sample_left_half_converted_by_closing_the_app_is_prepared_on_the_next_start(qtbot, page, monkeypatch):
     ctrl, fetch, _prepare, _handed = page()
     converting = _Converting()
-    monkeypatch.setattr(demo_data_compute, "prepare_cho", converting)
+    monkeypatch.setattr(demo_data_compute, "prepare_ctc", for_every_ctc_sample(converting))
     ctrl.page.cards["cho"].main.click()
     assert converting.started.wait(10)
     qtbot.wait(100)
@@ -653,7 +659,7 @@ def test_work_that_starts_closes_an_open_delete_confirmation(qtbot, page):
 def test_the_progress_line_follows_the_stage_from_download_to_conversion(qtbot, page, monkeypatch):
     ctrl, *_ = page()
     converting = _Converting()
-    monkeypatch.setattr(demo_data_compute, "prepare_cho", converting)
+    monkeypatch.setattr(demo_data_compute, "prepare_ctc", for_every_ctc_sample(converting))
     card = ctrl.page.cards["cho"]
     card.main.click()
     assert converting.started.wait(10)

@@ -40,6 +40,9 @@ CTC_PAPER = "https://doi.org/10.1038/s41592-023-01879-y"
 CTC_EARLIER_PAPER = "https://doi.org/10.1038/nmeth.4473"
 CTC_DATASETS_PAGE = "https://celltrackingchallenge.net/datasets/"
 CTC_3D_PAGE = "https://celltrackingchallenge.net/3d-datasets/"
+CTC_2D_PAGE = "https://celltrackingchallenge.net/2d-datasets/"
+HELA_PAPER = "https://doi.org/10.1038/nature08869"
+GOWT1_PAPER = "https://doi.org/10.1371/journal.pone.0027310"
 BBBC050_PAGE = "https://bbbc.broadinstitute.org/BBBC050"
 BBBC050_PAPER = "https://doi.org/10.1038/s41540-020-00152-8"
 CC_BY_3 = "https://creativecommons.org/licenses/by/3.0/"
@@ -59,6 +62,15 @@ CHO_TERMS = (
 CHO_ATTRIBUTION = (
     f"Cite {CTC_PAPER} (and optionally {CTC_EARLIER_PAPER}) and acknowledge the Cell Tracking Challenge. "
     "Data provider: Dr. J. Essers. Dept. of Cell Biology, Erasmus Medical Center, Rotterdam, The Netherlands."
+)
+HELA_ATTRIBUTION = (
+    f"Cite {CTC_PAPER} (and optionally {CTC_EARLIER_PAPER}) and acknowledge the Cell Tracking Challenge. "
+    f"Data provider: Mitocheck Consortium ({HELA_PAPER})."
+)
+GOWT1_ATTRIBUTION = (
+    f"Cite {CTC_PAPER} (and optionally {CTC_EARLIER_PAPER}) and acknowledge the Cell Tracking Challenge. "
+    "Data provider: Dr. E. Bártová. Institute of Biophysics, Academy of Sciences of the Czech Republic, Brno, Czech "
+    f"Republic ({GOWT1_PAPER})."
 )
 BBBC050_TERMS = (
     "The licence of the Broad Bioimage Benchmark Collection's image set BBBC050, quoted:\n"
@@ -85,7 +97,8 @@ class SampleHolds:
     timepoints: tuple[str, ...]
     z_planes: int
     pixel_size_um: float
-    z_step_um: float
+    #: ``None`` for a sample of single planes.
+    z_step_um: float | None
     #: The dataset's size, and the most disk its making takes at a time, the dataset included and the download not. Both are
     #: rounded up.
     dataset_bytes: int
@@ -139,6 +152,14 @@ SYNTHETIC_PRESET = _preset(nuclear_token="DAPI", fluor_tokens=["GFP"], no_tophat
 #: The Z step (1.0 um) and pixel size (0.202 um) come from the record ``prepare_cho`` stamps, so neither is typed.
 CHO_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
                      expected_nucleus_um=10.0, track="greedy", track_model="ctc", track_interval_min="9.5")
+#: The two 2-D samples (HeLa, GOWT1) state no Z handling: the form sends none for an input of single planes, and a preset
+#: states each setting as the form collects it.
+#: The pixel size (0.645 um) comes from the record ``prepare_ctc`` stamps; the challenge's frames are 30 minutes apart.
+HELA_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling=None, classical_foreground="li", expected_nucleus_um=9.0,
+                      track="greedy", track_model="general_2d", track_interval_min="30")
+#: The pixel size (0.240 um) comes from the record ``prepare_ctc`` stamps; the challenge's frames are 5 minutes apart.
+GOWT1_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling=None, classical_seeds="spacing",
+                       track="greedy", track_model="general_2d", track_interval_min="5")
 #: The pixel size (0.8 um) and Z step (2.0 um) come from the record ``prepare_bbbc050`` stamps.
 BBBC050_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
                          classical_seeds="spacing")
@@ -172,8 +193,45 @@ CATALOGUE: tuple[SampleEntry, ...] = (
         archive="cho",
         preset=CHO_PRESET,
         expected_objects=(("f0", 11), ("f1", 9)),
-        holds=SampleHolds({"A01": 2}, ("nuc",), tuple(f"t{t:03d}" for t in range(10)), z_planes=5, pixel_size_um=0.202,
-                          z_step_um=1.0, dataset_bytes=10_000_000, working_bytes=20_000_000),
+        holds=SampleHolds({"A01": 2}, ("nuc",), tuple(f"t{t:03d}" for t in range(92)), z_planes=5, pixel_size_um=0.202,
+                          z_step_um=1.0, dataset_bytes=97_000_000, working_bytes=200_000_000),
+    ),
+    SampleEntry(
+        id="hela",
+        title="HeLa nuclei (2-D, 46 hours)",
+        exercises="HeLa cells with fluorescent nuclei, 92 frames 30 minutes apart in two fields: from about 40 and 125 "
+                  "nuclei to about 140 and 360, with some 300 divisions. Exercises counting crowded nuclei and tracking "
+                  "through divisions over two days.",
+        size_text=_download_size("hela", "Cell Tracking Challenge"),
+        source_name="Cell Tracking Challenge",
+        source_url=CTC_2D_PAGE,
+        terms=CHO_TERMS,
+        links=(("Terms", CTC_DATASETS_PAGE), ("Paper", CTC_PAPER), ("Earlier paper", CTC_EARLIER_PAPER),
+               ("Data paper", HELA_PAPER)),
+        attribution=HELA_ATTRIBUTION,
+        archive="hela",
+        preset=HELA_PRESET,
+        expected_objects=(("f0", 35), ("f1", 123)),
+        holds=SampleHolds({"A01": 2}, ("nuc",), tuple(f"t{t:03d}" for t in range(92)), z_planes=1, pixel_size_um=0.645,
+                          z_step_um=None, dataset_bytes=180_000_000, working_bytes=400_000_000),
+    ),
+    SampleEntry(
+        id="gowt1",
+        title="Mouse stem cell nuclei (2-D, moving)",
+        exercises="Mouse embryonic stem cells with fluorescent nuclei, 92 frames 5 minutes apart in two fields of 20 to "
+                  "30 nuclei that wander across the field. Exercises tracking cells that move far between frames.",
+        size_text=_download_size("gowt1", "Cell Tracking Challenge"),
+        source_name="Cell Tracking Challenge",
+        source_url=CTC_2D_PAGE,
+        terms=CHO_TERMS,
+        links=(("Terms", CTC_DATASETS_PAGE), ("Paper", CTC_PAPER), ("Earlier paper", CTC_EARLIER_PAPER),
+               ("Data paper", GOWT1_PAPER)),
+        attribution=GOWT1_ATTRIBUTION,
+        archive="gowt1",
+        preset=GOWT1_PRESET,
+        expected_objects=(("f0", 18), ("f1", 22)),
+        holds=SampleHolds({"A01": 2}, ("nuc",), tuple(f"t{t:03d}" for t in range(92)), z_planes=1, pixel_size_um=0.240,
+                          z_step_um=None, dataset_bytes=50_000_000, working_bytes=110_000_000),
     ),
     SampleEntry(
         id="bbbc050",

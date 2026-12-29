@@ -304,7 +304,7 @@ def test_every_sample_of_the_catalogue_is_what_it_promises(app, host, tmp_path, 
 @pytest.mark.parametrize("sample_id", [s.id for s in catalogue.CATALOGUE])
 def test_the_samples_own_settings_are_those_the_page_puts_on_the_form(app, host, tmp_path, qtbot, monkeypatch, sample_id):
     """The page's own hand-off fills a real Analyze form; the agent's run has what that form then collects."""
-    if sample_id == "cho":
+    if catalogue.entry(sample_id).preset["execution_options"]["track"]:
         pytest.importorskip("analyze.tracking_section")     # its settings track cells
     dest = tmp_path / "data" / sample_id
     planned = A.plan(P.PlanSample(sample_id, str(dest)))
@@ -322,8 +322,10 @@ def test_the_samples_own_settings_are_those_the_page_puts_on_the_form(app, host,
     promised = agent_run_settings.settle(P.RunSettings(sample_settings=True), agent_run._promised(makes), str(dest))
     assert promised.opts == collected
     origins = agent_run_settings.by_origin(settled, data, remote=False)
-    assert set(origins["from_the_sample"]) >= {"segmentation_method", "nuclear_token", "fluor_tokens", "z_handling", "background",
-                                               "auto_threshold", "run_check"}
+    wanted = catalogue.entry(sample_id).preset["execution_options"]
+    # A 2-D sample's settings name no Z handling (the form sends none for single planes), so none is the sample's.
+    assert set(origins["from_the_sample"]) >= {"segmentation_method", "nuclear_token", "fluor_tokens", "background",
+                                               "auto_threshold", "run_check"} | ({"z_handling"} if wanted["z_handling"] else set())
     assert set(origins["from_the_sample"]) <= set(catalogue.entry(sample_id).preset["execution_options"]) | {"auto_threshold", "run_check"}
 
 
@@ -387,13 +389,15 @@ def test_the_list_says_what_the_page_says_and_where_each_is(app, host, tmp_path)
         assert (got["title"], got["shows"], got["size"], got["terms"] or "", got["credit"] or "") == (
             sample.title, sample.exercises, sample.size_text, sample.terms, sample.attribution)
         assert got["on_this_computer"] == [] and got["links"] == [url for _label, url in sample.links]
-    assert (listed["cho"]["they_track_cells"], listed["bbbc050"]["they_track_cells"]) == (True, False)
+    assert {name: got["they_track_cells"] for name, got in listed.items()} == {
+        "synthetic": False, "cho": True, "hela": True, "gowt1": True, "bbbc050": False}
     assert listed["synthetic"]["download"] is None and listed["bbbc050"]["download"]["host"] == host.address
     # The page's own, whole and not, and an answer key that names something else.
     write_answer_key(_dir(app / "samples" / "cho"), sample="cho", expected=None)
     _dir(app / "samples" / "bbbc050" / "in")
     (_dir(app / "samples" / "synthetic") / "demo.json").write_text("[]")
-    assert [s["on_this_computer"] for s in A.listing()["samples"]] == [[], [str(app / "samples" / "cho")], []]
+    assert [s["on_this_computer"] for s in A.listing()["samples"]] == [
+        [str(app / "samples" / "cho")] if s.id == "cho" else [] for s in catalogue.CATALOGUE]
     (app / "samples" / "synthetic" / "demo.json").write_text('{"sample": "of a later version"}')
     assert _listed(A.listing())["synthetic"]["on_this_computer"] == []
 
@@ -411,7 +415,7 @@ def test_what_a_sample_is_not_made_in(app, host, tmp_path, monkeypatch):
 
     with pytest.raises(P.Refused) as said:
         A.plan(P.PlanSample("tubhiswt", str(tmp_path / "new")))
-    assert said.value.available == ["synthetic", "cho", "bbbc050"]
+    assert said.value.available == ["synthetic", "cho", "hela", "gowt1", "bbbc050"]
     assert "not an absolute path" in refused("here")
     for inside in (app / "samples", app / "samples" / "synthetic", app / "samples" / "a" / "b"):
         assert "the Sample Data page keeps its own samples in" in refused(inside)

@@ -85,13 +85,17 @@ def preparers(loose: Callable | None) -> dict[str, Prepare | None]:
     """Each sample's prepare step, ``(archive, dest, *, log, cancelled)``, or ``None`` when its converter is missing from
     this build. *loose* is Zip Loose Folder's converter, passed in because a tool imports no other tool."""
 
-    def cho(archive, dest, *, log, cancelled):
-        return demo_data_compute.prepare_cho(archive, dest, loose, log=log, cancelled=cancelled)
+    def ctc(sample_id: str) -> Prepare:
+        def prepare(archive, dest, *, log, cancelled):
+            return demo_data_compute.prepare_ctc(sample_id, archive, dest, loose, log=log, cancelled=cancelled)
+        return prepare
 
     def bbbc050(archive, dest, *, log, cancelled):
         return demo_data_compute.prepare_bbbc050(archive, dest, loose, log=log, cancelled=cancelled)
 
-    return {"cho": cho if loose is not None else None, "bbbc050": bbbc050 if loose is not None else None,
+    made: dict[str, Prepare] = {**{sample_id: ctc(sample_id) for sample_id in demo_data_compute.CTC_SEQUENCES},
+                                "bbbc050": bbbc050}
+    return {**{sample_id: prepare if loose is not None else None for sample_id, prepare in made.items()},
             synthetic_compute.SAMPLE_ID: _make_synthetic}
 
 

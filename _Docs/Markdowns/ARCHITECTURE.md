@@ -23992,7 +23992,7 @@ and 0.898 of the TRA markers (by the challenge's more-than-half rule) and 1,151
 of the 1,386 hand-drawn masks at IoU above 0.5, where the default threshold
 misses dim nuclei; GOWT1's `spacing` seeds find 0.761 and 0.809 and 177 of 265,
 with a fifth of the extra objects the default `h_maxima` seeds give. With
-Trackastra 0.5.3 the linker reproduces 0.83 and 0.84 of HeLa's truth links and
+Trackastra as `requirements-remote-tracking.txt` pins it, the linker reproduces 0.83 and 0.84 of HeLa's truth links and
 0.76 and 0.80 of GOWT1's, and 99.8% of its links between matched nuclei are
 right; on HeLa it starts about twice as many daughter tracks as the truth's 306
 divisions give. BBBC050's is a whole

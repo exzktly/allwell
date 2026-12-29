@@ -3181,8 +3181,16 @@ allwell.main()
     ├── app_fonts.register_qt_fonts() → theme_v2.Typography.family/_mono
     │       ← register bundled Inter / JetBrains Mono (static instances),
     │         falling back to app.font().family() if unavailable
+    ├── review.register_pane_sheets()  ← every page's sheet module imported, so its
+    │       rules are in the sheet from its first application. A pane sheet registered
+    │       once the application has a sheet re-applies the whole sheet, and each
+    │       application re-polishes every live widget: registered after the build,
+    │       three of them re-polished ~3,200 widgets each, 11 s of a 13 s launch.
+    │       `tests/test_launch_restyles_no_built_widget.py` launches a fresh process
+    │       and holds the sheet to one application, made with no widget alive.
     ├── app.setStyleSheet(theme.qss())                        ← global QSS
     ├── AllWellApp().__init__
+    │       ├── register_pane_sheets()  (a no-op after main; for windows built elsewhere)
     │       ├── _build_ui()
     │       │    ├── title bar (logo + version pill, then at its right end
     │       │    │            Split View's toggle, the Review action cluster,

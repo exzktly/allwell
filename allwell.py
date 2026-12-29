@@ -310,6 +310,15 @@ class AllWellApp(QMainWindow):
         self._review: QWidget | None = None
         self._analyze: QWidget | None = None
 
+        # Every page's rules join the application sheet before a single widget
+        # is built. A pane sheet registered after the build re-applies the whole
+        # sheet (``ui.component_qss.register_pane_sheet``), and each application
+        # re-polishes every widget alive: three late registrations cost about
+        # 11 of a 13-second launch. ``main`` has normally registered them
+        # already, before its first ``setStyleSheet``; then this is a no-op.
+        from review import register_pane_sheets
+        register_pane_sheets()
+
         self._build_ui()
         self._install_shortcuts()
         self._apply_stylesheet()
@@ -335,9 +344,8 @@ class AllWellApp(QMainWindow):
         # active theme's tokens are already applied by ``main`` (via
         # ``theme.select_theme_from_env``) before this runs, so ``qss()`` here
         # reflects the selected theme (ALLWELL_THEME); default is grey.
-        # Every page's own rules join the sheet first: one that joins later re-applies the whole sheet (review D1).
-        from review import register_pane_sheets
-        register_pane_sheets()
+        # Every page's own rules already joined the sheet in ``__init__``, before
+        # the build: one that joins later re-applies the whole sheet (review D1).
         theme_v2.apply_app_stylesheet(QApplication.instance(), theme_v2.qss())
 
     def _build_ui(self) -> None:
@@ -2551,6 +2559,10 @@ def main() -> None:
     _active_theme = apply_startup_palette(args.theme)
     _boot_diag.boot(f"theme applied: {_active_theme}")
     _start_phone = _phone_layout_at_startup(app)
+    # Every page's rules join the sheet before its first application, so no
+    # later registration re-applies it (``AllWellApp.__init__`` says why).
+    from review import register_pane_sheets
+    register_pane_sheets()
     app.setStyleSheet(theme_v2.qss())
     _boot_diag.boot("building main window (AllWellApp) …")
     win = AllWellApp(data_path=args.data_dir, start_in_phone_layout=_start_phone)

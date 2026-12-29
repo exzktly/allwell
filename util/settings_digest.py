@@ -224,6 +224,8 @@ NOT_KEYED_ON: dict[str, str] = {
                              "again to change its linking",
     "track_no_drift":        "how cells are linked changes no measurement; keying on it would segment a plate "
                              "again to change its linking",
+    "track_no_division_filter": "how cells are linked changes no measurement; keying on it would segment a plate "
+                                "again to change its linking",
     "track_interval_min":    "a label for durations; changes no measurement",
     "track_python":          "the host's own interpreter path",
     # Execution and machine. The digest must be identical for the same plate

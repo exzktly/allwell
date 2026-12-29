@@ -308,6 +308,7 @@ def _as_the_sample(said: RunSettings, data: Dataset, folder: str, remote: str | 
     state.auto_threshold, state.run_check = not wanted["no_auto_threshold"], not wanted["no_run_check"]
     state.track_on, state.track_mode = bool(wanted["track"]), wanted["track"] or state.track_mode
     state.track_drift = not wanted["track_no_drift"]
+    state.track_division_filter = not wanted.get("track_no_division_filter", False)
     state.z_record, state.z_stacks = data.record, data.z_planes
     filling.wells()
     form = WindowlessForm(state, waiting=data.waiting)

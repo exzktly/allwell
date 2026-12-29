@@ -19,8 +19,9 @@ from pipeline.tracking_launch import (
 from review.domain.viewer_state import read_pipeline_info
 from tests._pipeline_plate import _plate, run_main, stubbed_segmenter  # noqa: F401 — a fixture, used by name
 
-ILP = tracking_block(mode="ilp", model="ctc", drift_correction=False, frame_interval_min=None)
-GREEDY = tracking_block(mode="greedy", model="general_2d", drift_correction=True, frame_interval_min=30.0)
+ILP = tracking_block(mode="ilp", model="ctc", drift_correction=False, frame_interval_min=None, division_filter=False)
+GREEDY = tracking_block(mode="greedy", model="general_2d", drift_correction=True, frame_interval_min=30.0,
+                        division_filter=True)
 
 
 def _write(out: Path, tmp_path: Path, **kw) -> dict:
@@ -45,7 +46,7 @@ def _seed(out: Path, block: dict, *, record: bool) -> None:
 def test_a_tracking_run_writes_the_block(tmp_path):
     info = _write(tmp_path / "out", tmp_path, tracking=ILP)
     assert info["tracking"] == {"format_version": 1, "mode": "ilp", "model": "ctc", "drift_correction": False,
-                                "frame_interval_min": None}
+                                "division_filter": False, "frame_interval_min": None}
 
 
 def test_a_run_without_tracking_writes_none(tmp_path):
@@ -83,7 +84,8 @@ def test_review_reads_the_block(tmp_path):
 
 
 def test_the_block_is_built_from_the_run_s_options():
-    options = {"mode": "greedy", "model": "general_2d", "drift": True, "interval_min": 30.0, "python": "/p",
+    options = {"mode": "greedy", "model": "general_2d", "drift": True, "division_filter": True, "interval_min": 30.0,
+               "python": "/p",
                "nuclear_token": "DAPI", "schema": "s", "sep": "_"}
     assert tracking_block_from_options(options) == GREEDY
     assert tracking_block_from_options(None) is None
@@ -138,7 +140,7 @@ def test_main_writes_the_block_before_any_well_is_processed(tmp_path, monkeypatc
         return real(*args, **kw)
 
     monkeypatch.setattr(pm, "process_well_zip_task", _spy)
-    run_main(monkeypatch, plate, extra=("--track", "ilp", "--track_model", "ctc", "--track_no_drift",
+    run_main(monkeypatch, plate, extra=("--track", "ilp", "--track_model", "ctc", "--track_no_drift", "--track_no_division_filter",
                                         "--track_python", ""))
     assert seen == [ILP], "the block was not on disk when the first well started"
     assert json.loads((plate / "out" / "pipeline_info.json").read_text())["tracking"] == ILP

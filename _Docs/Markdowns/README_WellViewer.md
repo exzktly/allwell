@@ -2597,8 +2597,14 @@ before it starts with a message that says so.
 (never splits a track) or *Optimised (ILP)* (solves the whole well at once, which is slower); **Model** chooses *General 2D* or
 *Cell Tracking Challenge*, the pretrained model that scores how likely two cells in neighbouring timepoints are the same cell;
 **Correct stage drift** estimates the shift of the whole field between timepoints from the masks and removes it before linking;
+**Drop doubtful divisions** (on by default) undoes a division when one daughter is lost again within three frames, without
+dividing and before the movie ends, or when one daughter is less than half the size of the other: such a "daughter" is usually a
+fragment of a nucleus, an object found for a frame or two, or a neighbour, and the link the tracker was surer of continues the
+parent's track while the other cell starts a track of its own. On the HeLa sample it takes the tracker's 601 divisions down to
+355, against 303 in the challenge's own tracks, and loses 18 of the 246 real divisions the tracker found; a cell that takes
+over a neighbour the segmentation missed is still counted as a division. Untick it to keep every division the tracker makes;
 **Frame interval (min)** is the minutes between timepoints, used only when neither the acquisition record's clock nor the
-hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
+hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The five boxes under **Track cells** are greyed until it is ticked.
 Wells already analysed are not tracked by a later run; to track them, choose **Redo it** under **If a well already has
 output**, or name them under **Force these wells**. The run log says how many wells it leaves alone have no tracks (for a
 remote run, before anything is uploaded):
@@ -8879,9 +8885,9 @@ host with the well, and a well whose tracking files did not all arrive is not co
   them) are written as the axes' scales, or, if the GEFF library installed in the tracking environment has no axis
   scales, in the store's extra metadata as `allwell_um_per_px` and `allwell_um_per_plane_index`. A 2-D run's archive
   has the axes `t, y, x`. A scale the record does not state is not written at all.
-- `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
-  interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
-  not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
+- `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, whether doubtful
+  divisions were dropped, the frame interval), each field's status (tracked, skipped or failed, with the reason), its drift,
+  how many cells were linked and not, how many divisions were undone, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
 - `<WELL>_edits.json` — your corrections to the links (below). A tracking run never writes or deletes it; the Datasets tools may
   (see *The Datasets tools and tracks*).
 - `<WELL>_mask_corrections.json` — your corrections to the cell outlines: cells you drew, redrew, erased or merged in the editor,

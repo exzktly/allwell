@@ -460,6 +460,9 @@ REUSE_CONTRACTS = {
             "the linker's own code between the weights and the links. A record that could not read it matches nothing"),
         "drift_correction": (
             "with it on the masks are shifted before linking, so the same masks give other links with it off"),
+        "division_filter": (
+            "with it on the edges of doubtful divisions are dropped after linking (pipeline/track_divisions.py), so "
+            "the same links come out as other tracks with it off"),
         "tile_max_cells": (
             "the density above which a field is linked in overlapping tiles. A different threshold tiles, or does "
             "not tile, the same field, and the stitched links can differ"),
@@ -564,7 +567,7 @@ DECISION_SITES = {
     "services/remote_reuse.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/remote_batch_resume.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/run_journal.py::stored_remote_addresses": "run_journal.stored_remote_address",
-    # The tracking step leaves a field's tracks alone when they are what this run would make again; the eight keys
+    # The tracking step leaves a field's tracks alone when they are what this run would make again; the nine keys
     # of the primitive are exercised below, and the two checks `track_well` adds beside it by driving `track_well`.
     "pipeline/tracking.py::track_well": "track_tables.field_is_current",
 }
@@ -1885,13 +1888,13 @@ def test_a_remote_reuse_decision_declines_when_one_key_changes(tmp_path, monkeyp
 # ── a well's tracks ─────────────────────────────────────────────────────────
 #
 # `field_is_current` is the step's decision to leave a field's tracks alone; its one caller is
-# `pipeline/tracking.py::track_well`. The first group drives the primitive directly: each of the eight keys alone,
+# `pipeline/tracking.py::track_well`. The first group drives the primitive directly: each of the nine keys alone,
 # against a record that is current. The last two tests drive `track_well` itself, for the two further checks it makes
 # before it takes a field's stored rows (the record's format and the field's gaps).
 
 _TRACK_KEY = "track_tables.field_is_current"
 _TRACK_BASE = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc123",
-                   trackastra_version="0.5.3", drift_correction=True, tile_max_cells=400,
+                   trackastra_version="0.5.3", drift_correction=True, tile_max_cells=400, division_filter=True,
                    z={"handling": "max", "plane_index": None, "range_index": None, "step_every": 1,
                       "phase_plane": False})
 
@@ -1900,7 +1903,7 @@ def _track_record(**overrides):
     record = {
         "fields": {"001": {"status": "tracked", "labels_digest": _TRACK_BASE["labels_digest"]}},
         "provenance": {k: _TRACK_BASE[k] for k in ("mode", "model", "weights_hash", "trackastra_version",
-                                                   "drift_correction", "z")},
+                                                   "drift_correction", "division_filter", "z")},
         "parameters": {"tile_max_cells": _TRACK_BASE["tile_max_cells"]},
     }
     return {**record, **overrides}
@@ -1919,6 +1922,7 @@ def _track_case(key):
         "weights_hash": "def456",
         "trackastra_version": "0.5.4",
         "drift_correction": False,
+        "division_filter": False,
         "tile_max_cells": 300,
         "z": {**_TRACK_BASE["z"], "handling": "best_focus"},
     }
@@ -1975,8 +1979,8 @@ def test_the_tracking_roster_names_every_key_the_decision_takes():
         f"needs its written reason beside it.")
 
 
-# ``track_well`` adds two checks of its own beside the primitive's eight keys, and neither can be a parameter of
-# ``field_is_current`` (the roster above holds its signature to its eight reasons): the record's format, and the
+# ``track_well`` adds two checks of its own beside the primitive's nine keys, and neither can be a parameter of
+# ``field_is_current`` (the roster above holds its signature to its nine reasons): the record's format, and the
 # field's gaps recomputed against the well's current timepoints. Each is driven through ``track_well`` itself, on a
 # well whose tracks are otherwise current, and must make the step link the field again.
 

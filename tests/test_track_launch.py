@@ -89,7 +89,7 @@ def make_stub(tmp_path: Path, **config) -> Path:
 
 
 def options(python, **overrides) -> dict:
-    base = {"mode": "greedy", "model": "general_2d", "drift": True, "interval_min": None, "python": str(python),
+    base = {"mode": "greedy", "model": "general_2d", "drift": True, "division_filter": True, "interval_min": None, "python": str(python),
             "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_"}
     return {**base, **overrides}
 
@@ -121,14 +121,15 @@ def test_the_step_is_started_with_exactly_the_documented_argument_list(tmp_path,
     monkeypatch.setattr(parallel, "gpu_in_use", lambda *a, **k: False)     # a run whose segmentation is not on a GPU
     report = tmp_path / "report.json"
     stub = make_stub(tmp_path, report=str(report))
-    assert launch(tmp_path, stub, drift=False, interval_min=30.0, mode="ilp", model="ctc") == "tracked"
+    assert launch(tmp_path, stub, drift=False, division_filter=False, interval_min=30.0, mode="ilp",
+                  model="ctc") == "tracked"
     assert json.loads(report.read_text())["argv"] == [
         "-m", "pipeline.tracking",
         "--in_zip", str(tmp_path / "in" / "A1.zip"), "--out_zip", str(tmp_path / "out" / "A1_out.zip"),
         "--tracks_dir", str(tmp_path / "out" / "tracks"), "--well", "A1",
         "--filename_schema", "experiment:channel:well:fov:timepoint", "--filename_sep", "_",
         "--nuclear_token", "DAPI", "--mode", "ilp", "--model", "ctc",
-        "--no_drift", "--interval_min", "30.0"]
+        "--no_drift", "--no_division_filter", "--interval_min", "30.0"]
 
 
 def test_the_run_s_z_request_and_phase_channel_reach_the_step_s_argv(tmp_path):
@@ -310,12 +311,13 @@ def test_without_track_there_are_no_options():
 
 def test_the_options_are_the_documented_dict():
     assert _options("--track", "greedy_nodiv", "--track_model", "ctc", "--track_no_drift",
-                    "--track_interval_min", "30", "--track_python", "/h/python") == {
-        "mode": "greedy_nodiv", "model": "ctc", "drift": False, "interval_min": 30.0, "python": "/h/python",
+                    "--track_no_division_filter", "--track_interval_min", "30", "--track_python", "/h/python") == {
+        "mode": "greedy_nodiv", "model": "ctc", "drift": False, "division_filter": False, "interval_min": 30.0, "python": "/h/python",
         "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
         "z": _NO_Z, "phase_token": "", "z_step_um": None, "pixel_size_um": None}
     assert _options("--track", "ilp") == {
-        "mode": "ilp", "model": "general_2d", "drift": True, "interval_min": None, "python": "",
+        "mode": "ilp", "model": "general_2d", "drift": True, "division_filter": True, "interval_min": None,
+        "python": "",
         "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
         "z": _NO_Z, "phase_token": "", "z_step_um": None, "pixel_size_um": None}
 

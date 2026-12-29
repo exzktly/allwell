@@ -760,6 +760,9 @@ def build_parser() -> argparse.ArgumentParser:
                           help="With --track: the Trackastra model whose weights link the cells.")
     tracking.add_argument("--track_no_drift", action="store_true",
                           help="With --track: do not correct each field's stage drift before linking.")
+    tracking.add_argument("--track_no_division_filter", action="store_true",
+                          help="With --track: keep every division the linker makes, including a daughter that is "
+                               "lost within three frames or one less than half its sister's size.")
     tracking.add_argument("--track_interval_min", type=float, default=None,
                           help="With --track: minutes between frames, recorded so speeds and durations can be "
                                "given in real time. Default: taken from the data when it names one.")
@@ -884,6 +887,7 @@ def tracking_options_from_args(args, error) -> dict | None:
     if interval is not None and not (math.isfinite(interval) and interval > 0):
         error("--track_interval_min must be a number of minutes greater than zero.")
     return {"mode": str(args.track), "model": str(args.track_model), "drift": not args.track_no_drift,
+            "division_filter": not args.track_no_division_filter,
             "interval_min": None if interval is None else float(interval), "python": str(args.track_python or ""),
             "nuclear_token": str(args.nuclear_token), "schema": str(args.filename_schema),
             "sep": str(args.filename_sep),

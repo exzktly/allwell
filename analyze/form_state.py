@@ -128,12 +128,13 @@ class AnalyzeFormState:
     #: out. Decided when the section is built, once the method picker lists what the build offers.
     nanowell_available: bool = True
     nanowell: dict[str, Any] = field(default_factory=dict)
-    #: Tracking (``analyze.tracking_section``): the box, the linking mode, the model, drift correction and the frame
-    #: interval in minutes as typed. They stay in every build and are unused where the section is absent.
+    #: Tracking (``analyze.tracking_section``): the box, the linking mode, the model, drift correction, the
+    #: doubtful-division cleanup and the frame interval in minutes as typed. They stay in every build and are unused where the section is absent.
     track_on: bool = False
     track_mode: str = "greedy"
     track_model: str = "general_2d"
     track_drift: bool = True
+    track_division_filter: bool = True
     track_interval_min: str = ""
     #: What this computer can do about tracking (``analyze.tracking_local``). Both describe the computer and are not
     #: settings: no spec, preset or restore carries them. ``track_local`` is one of ``unset``, ``checking``, ``ready``,

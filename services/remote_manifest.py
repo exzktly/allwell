@@ -201,6 +201,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
     # it as `python -m pipeline.tracking` on the host.
     "pipeline/tracking.py",
+    # The cleanup of doubtful divisions the step applies to the linker's edges before they become tracks.
+    "pipeline/track_divisions.py",
     # Starts that step for each finished well, from the pipeline itself: process_microscopy imports it.
     "pipeline/tracking_launch.py",
     # The check of a Python chosen for tracking, run there as `python -m pipeline.tracking_check`.

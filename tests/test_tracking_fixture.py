@@ -227,7 +227,7 @@ def test_the_wells_means_at_index_zero(tracked_dataset):
 def test_the_record_says_what_made_the_tracks(tracked_dataset):
     _, _, record = _tracks(tracked_dataset, "A01")
     assert record["provenance"] == {
-        "mode": "greedy", "model": "fixture", "drift_correction": True, "weights_hash": "0" * 20,
+        "mode": "greedy", "model": "fixture", "drift_correction": True, "division_filter": True, "weights_hash": "0" * 20,
         "trackastra_version": "0", "frame_interval_min": 30, "nuclear_token": "DAPI",
         "z": {"handling": None, "plane_index": None, "range_index": None, "step_every": 1, "phase_plane": False},
     }

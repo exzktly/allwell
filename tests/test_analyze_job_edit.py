@@ -130,6 +130,7 @@ _OPTS = {
     "track": "",
     "track_model": "ctc",
     "track_no_drift": True,
+    "track_no_division_filter": True,
     "track_interval_min": "20",
     # The Z stack card, with every row it shows away from the form's default. ``z_plane_index`` is blank because the
     # plane belongs to *One plane*, which hides Planes and Use every nth plane; tests/test_zstack_card.py round-trips a

@@ -16,8 +16,10 @@ from datasets.merge_plates.merge_plates_compute import build_plate_merge_plan
 from pipeline.tracking_launch import tracking_block
 from tests.fixtures.tracked_dataset import build_tracked_dataset
 
-GREEDY = tracking_block(mode="greedy", model="general_2d", drift_correction=True, frame_interval_min=None)
-ILP = tracking_block(mode="ilp", model="ctc", drift_correction=False, frame_interval_min=5.0)
+GREEDY = tracking_block(mode="greedy", model="general_2d", drift_correction=True, frame_interval_min=None,
+                        division_filter=True)
+ILP = tracking_block(mode="ilp", model="ctc", drift_correction=False, frame_interval_min=5.0,
+                     division_filter=False)
 
 
 def _plate(tmp_path, name, wells, block):

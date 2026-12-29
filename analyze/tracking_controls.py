@@ -1,7 +1,7 @@
 """The Analyze form's *Track cells* controls, as control specs on the typed state.
 
-The section's boxes are specs over five plain fields of ``AnalyzeFormState`` (``track_on``, ``track_mode``,
-``track_model``, ``track_drift`` and ``track_interval_min``, which stay in every build and are simply unused where the
+The section's boxes are specs over six plain fields of ``AnalyzeFormState`` (``track_on``, ``track_mode``,
+``track_model``, ``track_drift``, ``track_division_filter`` and ``track_interval_min``, which stay in every build and are simply unused where the
 Tracking feature is absent). They are rendered into the rows ``analyze.tracking_section`` builds, and the form's binder
 keeps each on its state in both directions, so a run reads the state and a restore that sets a box from code reaches
 the state through the same change signal a click does.
@@ -10,7 +10,7 @@ Tracking runs on a remote host, or on this computer once it has been set up ther
 control of the section is greyed, with its reason, while the form is in nanowell mode or is local and this computer
 cannot track (``track_local`` of the form's state), except the check itself once it is ticked: a ticked box always stays
 enabled so that it can be unticked (a job restored with tracking on, or a switch of *Run on* after ticking it, must never
-leave a run blocked by a box that cannot be cleared). The four controls under the check are also greyed while it is
+leave a run blocked by a box that cannot be cleared). The five controls under the check are also greyed while it is
 unticked. The module ships with the Tracking feature (``profiles/full.toml``); the form reaches it only through
 ``analyze.tracking_hook``.
 """
@@ -82,6 +82,11 @@ MODEL = row_choice(
 DRIFT = row_check(
     "analyze_track_drift", "Correct stage drift", "analyze.track_drift", _TRACK, disabled=_off,
     tooltip="Estimate the shift of the whole field between timepoints and remove it before linking.")
+DIVISIONS = row_check(
+    "analyze_track_division_filter", "Drop doubtful divisions", "analyze.track_division_filter", _TRACK,
+    disabled=_off,
+    tooltip="Undo a division when a daughter is lost again within three frames, or is less than half the size of its "
+            "sister: such a daughter is usually a fragment or a neighbour, not a new cell.")
 #: A ceiling, not a fixed width: the field takes the room its placeholder needs at the theme's font and yields on a phone.
 INTERVAL = replace(row_text(
     "analyze_track_interval", "Frame interval (min)", "analyze.track_interval_min", _TRACK,
@@ -97,7 +102,7 @@ LOCAL_SETUP = ControlSpec(
     visible=lambda store: bool(local_row(store.form).button), tooltip=BUTTON_TIP,
     on_press=lambda store: store.press("set_up_local_tracking"))
 
-SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL, LOCAL_SETUP)
+SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, DIVISIONS, INTERVAL, LOCAL_SETUP)
 
 
 def option_values(state) -> dict:
@@ -105,4 +110,5 @@ def option_values(state) -> dict:
     form is in nanowell mode."""
     on = state.track_on and not state.nanowell_on
     return {"track": state.track_mode if on else "", "track_model": state.track_model,
-            "track_no_drift": not state.track_drift, "track_interval_min": state.track_interval_min.strip()}
+            "track_no_drift": not state.track_drift, "track_no_division_filter": not state.track_division_filter,
+            "track_interval_min": state.track_interval_min.strip()}

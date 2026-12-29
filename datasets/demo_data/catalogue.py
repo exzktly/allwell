@@ -140,7 +140,8 @@ def _preset(**changes) -> dict:
         "no_auto_threshold": False, "no_run_check": False, "qc_remove_debris": False,
         "z_handling": "max", "z_plane_index": None, "z_range_index": None, "z_step_every": None,
         "z_step_um": None, "pixel_size_um": None,
-        "track": "", "track_model": "general_2d", "track_no_drift": False, "track_interval_min": "",
+        "track": "", "track_model": "general_2d", "track_no_drift": False, "track_no_division_filter": False,
+        "track_interval_min": "",
     }
     options.update(changes)
     return {"execution_options": options}

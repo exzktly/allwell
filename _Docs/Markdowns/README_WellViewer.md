@@ -11195,7 +11195,9 @@ any images of your own. Each sample is one card:
 | Sample | What it exercises | Size and source |
 |---|---|---|
 | **Synthetic test plate** | Four wells of drawn nuclei whose positions are known, so the run can be checked. Needs no internet. | About 3 MB, made on this computer |
-| **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. The first ten timepoints of both sequences become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
+| **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. All 92 timepoints of both sequences, 9.5 minutes apart, become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
+| **HeLa nuclei (2-D, 46 hours)** | HeLa cells with fluorescent nuclei, 92 frames 30 minutes apart in two fields (well A01, fields f0 and f1): from about 40 and 125 nuclei to about 140 and 360, with some 300 divisions. Counting crowded nuclei and tracking through divisions over two days. The suggested settings find about nine in ten of the nuclei the challenge marks; the ones missed are the dimmest. Tracked. | 199.3 MB, downloaded from the Cell Tracking Challenge |
+| **Mouse stem cell nuclei (2-D, moving)** | Mouse embryonic stem cells with fluorescent nuclei, 92 frames 5 minutes apart in two fields of 20 to 30 nuclei that wander across the field (up to about 40 µm). Tracking cells that move far between frames. The suggested settings find about four in five of the marked nuclei; the faintest are missed. Tracked. | 59.3 MB, downloaded from the Cell Tracking Challenge |
 | **Mouse embryo nuclei (3-D, over time)** | Four mouse embryos in Z stacks, one per well (A01–A04), at eleven timepoints 500 minutes apart: Z stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early timepoints and about two thirds by the last, with extra objects. Not tracked. | 134.1 MB, downloaded from the Broad Bioimage Benchmark Collection |
 
 Each card says what state the sample is in (**Not downloaded**, **Not made yet**, **Downloaded**, **Downloading**,

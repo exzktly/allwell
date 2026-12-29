@@ -2069,7 +2069,8 @@ allwell/
 │   │                              in-place mode
 │   ├── validate/               ← Validate & Repair an existing dataset
 │   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
-│   │                              plate, the CHO and BBBC050 conversions, and the check of a
+│   │                              plate, the Cell Tracking Challenge (CHO, HeLa, GOWT1) and
+│   │                              BBBC050 conversions, and the check of a
 │   │                              run against a sample's answer key, make_compute.py, which
 │   │                              downloads and makes one (all Qt-free), and the page,
 │   │                              its controller and its download worker (§6b)
@@ -23968,8 +23969,8 @@ folder that does not exist on this computer, such as a remote worker's staging
 path, is not taken as another dataset. Only `passed` is a pass; `partial` is
 decided before any verdict, and the settings and source before a failure.
 
-`catalogue.CATALOGUE` is the one list of samples (`synthetic`, `cho`,
-`bbbc050`): title, what it exercises, size, source, the terms text and links
+`catalogue.CATALOGUE` is the one list of samples (`synthetic`, `cho`, `hela`,
+`gowt1`, `bbbc050`): title, what it exercises, size, source, the terms text and links
 shown beside the download (no acceptance tick), the credit, the
 `util/public_archives.py` record, `preset` and `expected_objects`. The app
 downloads from the original host only.
@@ -23977,37 +23978,58 @@ downloads from the original host only.
 A preset is `{"execution_options": {...}}` in argparse keys, the shape the
 Datasets-to-Analyze hand-off restores onto the form, and states every setting
 that changes the answer, so earlier values on the form do not reach the run. All
-three use the classical segmenter. The synthetic one measures the maximum
+of them use the classical segmenter. The synthetic one measures the maximum
 projection with no background, flat-field or top-hat correction. CHO's is a
 whole volume in 3-D with a 10 um nucleus diameter, tracked (`greedy`, the `ctc`
 model, a 9.5 minute step); the Z step and pixel size come from the stamped
-record. It is refused on a computer that cannot track. BBBC050's is a whole
+record. It is refused on a computer that cannot track. HeLa's and GOWT1's are
+2-D (single planes, so they state no Z handling: the form sends none for such an
+input, and the agent's sample-settings run refuses a suggestion the form would
+not put in force), tracked with the `general_2d` model at the challenge's time
+step (30 and 5 minutes), and measured against the challenge's truth over all 92
+frames of both sequences: HeLa's `li` threshold with a 9 um nucleus finds 0.864
+and 0.898 of the TRA markers (by the challenge's more-than-half rule) and 1,151
+of the 1,386 hand-drawn masks at IoU above 0.5, where the default threshold
+misses dim nuclei; GOWT1's `spacing` seeds find 0.761 and 0.809 and 177 of 265,
+with a fifth of the extra objects the default `h_maxima` seeds give. With
+Trackastra 0.5.3 the linker reproduces 0.83 and 0.84 of HeLa's truth links and
+0.76 and 0.80 of GOWT1's, and 99.8% of its links between matched nuclei are
+right; on HeLa it starts about twice as many daughter tracks as the truth's 306
+divisions give. BBBC050's is a whole
 volume in 3-D seeded by the `spacing` rule (one nucleus per distance maximum
 within 8 um), not tracked: its frames are 500 minutes apart. Against the test
 set's instance labels at IoU above 0.5, summed over the four embryos, it finds
 8 of 8 nuclei at t001, 26 of 26 at t301 and 86 of 134 at t501 (8, 32 and 169
 objects); the default `h_maxima` rule finds 431 objects at t501.
-`expected_objects` records the objects per field at the first timepoint (CHO 12
+`expected_objects` records the objects per field at the first timepoint (HeLa
+35 and 123 against the truth's 43 and 125, GOWT1 18 and 22 against 23 and 25, CHO 11
 and 9, where the challenge annotates 10 and 4 nuclei, all of them matched at IoU
 above 0.5, and the extras are pieces at the image edge; BBBC050 2 in each well's
 `f0`).
 `tests/test_demo_presets.py` drives each preset through the form and reads the
 argv back with the pipeline's parser; `tests/test_demo_public.py` (public-data
 lane) runs CHO and BBBC050 on the real archives, the second against its ground
-truth. Both take the argv from `tests/_demo_argv.py`.
+truth, and `tests/test_demo_public_2d.py` runs HeLa and GOWT1 against the
+challenge's markers and masks, held to floors under the figures above (a file of
+its own, so its runs go to another worker than CHO's). Both take the argv from `tests/_demo_argv.py`.
 
 `demo_data_compute` turns a verified archive into a dataset folder. The
 converters are passed in, so the package imports no other tool:
-`prepare_cho(archive, dest, convert_loose)` extracts the first ten timepoints of
-both sequences as fields `f0` and `f1` of well `A01`
-(`ctc_nuc_A01_f0_t000.tif`, ...), converts with Zip Loose Folder's
-`convert_to_new_destination`, and calls `stamp_scale(dest, 0.202, 1.0)`.
+`prepare_ctc(sample_id, archive, dest, convert_loose)` extracts all 92
+timepoints of both training sequences of a Cell Tracking Challenge sample as
+fields `f0` and `f1` of well `A01`, converts with Zip Loose Folder's
+`convert_to_new_destination`, and stamps the challenge page's scale. Where each
+sample's frames are, their experiment token and their scale are
+`CTC_SEQUENCES`: CHO `Fluo-N3DH-CHO`, `ctc_nuc_A01_f0_t000.tif`, 0.202 um and a
+1.0 um Z step; HeLa `Fluo-N2DL-HeLa`, `hela_…`, 0.645 um; GOWT1
+`Fluo-N2DH-GOWT1`, `gowt1_…`, 0.240 um, the last two single planes with no Z
+step. `prepare_cho` is `prepare_ctc("cho", …)`.
 `prepare_bbbc050(archive, dest, convert_loose)` extracts the four test embryos
 (`Images/test/Images/Emb{1..4}_t{001,051..501}.tif`) as wells `A01` to `A04`,
 field `f0` (`bbbc_nuc_A01_f0_t001.tif`, ..., keeping the source's frame
 numbers), converts the same way, and calls `stamp_scale(dest, 0.8, 2.0)`; the
 train set, whose Z step is 1.75 um, is left in the archive.
-Both refuse a destination that holds anything, take `log` and `cancelled`, write
+Each refuses a destination that holds anything, take `log` and `cancelled`, write
 `demo.json` last (`expected: null`, plus a `source` block with the archive hash,
 terms and credit), remove the extracted files either way, and remove what they
 wrote into the destination on a failure or a cancel (`PrepareCancelled`; a
@@ -24027,8 +24049,9 @@ most disk its making takes) is written down as `SampleEntry.holds`, so that an
 agent can plan a run on it before it is there. `tests/test_agent_samples.py` and,
 on the real archives, `tests/test_demo_public.py` compare it with what is made.
 The record has no field for an interval between timepoints (only an absolute
-`started_at`), so CHO's stated 9.5 min time step and BBBC050's 500 min are not
-written.
+`started_at`), so CHO's stated 9.5 min time step, HeLa's 30, GOWT1's 5 and
+BBBC050's 500 are not written; the tracked presets carry theirs as
+`track_interval_min`.
 
 **The Sample Data page** (`datasets/demo_data/controller.py`, `view.py`,
 `worker.py`, `card_compute.py`) is the first rail page, under *Get started*. It
@@ -33714,7 +33737,10 @@ download link of each.
   LZW-compressed planes each) and `tubhiswt` is `tubhiswt-4D.zip` (108,469,270 bytes: 86 OME-TIFF files, two
   channels, 43 timepoints, ten planes). `bbbc050` is BBBC050's `Images.zip` (134,087,127 bytes, saved as
   `BBBC050-Images.zip`: mouse-embryo Z stacks) and `bbbc050-gt` its `GroundTruth.zip` (2,103,460 bytes, saved as
-  `BBBC050-GroundTruth.zip`, read only by tests). It is the only place a URL, size or hash is written
+  `BBBC050-GroundTruth.zip`, read only by tests). `hela` is `Fluo-N2DL-HeLa.zip` (199,337,935 bytes: two
+  sequences of 92 single-plane 700 x 1100 frames, 16-bit, with the challenge's tracks and masks) and `gowt1`
+  `Fluo-N2DH-GOWT1.zip` (59,331,035 bytes: two sequences of 92 single-plane 1024 x 1024 frames, 8-bit, the same
+  truth). It is the only place a URL, size or hash is written
   (`tests/test_public_archives_are_written_once.py`).
 - **The fetcher** is `util/public_data.py`, standard library only, so CI can run it before the test stack is
   installed. `fetch(name, *, dest_dir=None, progress=None, cancelled=None, opener=None, timeout=60)` returns the
@@ -33759,7 +33785,7 @@ download link of each.
 - **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
   runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
-  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 353 MB once
+  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 612 MB once
   per change to the records, and a pull request that reaches no public-data test starts no download. Filling in a
   record's `licence`, `attribution` or `terms_url` changes that file too, so it costs one such download.
 - **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,

@@ -5,7 +5,7 @@ into a cache directory outside the tree. The URLs, sizes and hashes are ``util/p
 downloading is ``util/public_data.py``; this is their command line. The terms of each dataset are its host's own;
 read them before redistributing anything.
 
-    python scripts/fetch_public_data.py [cho|tubhiswt|bbbc050|bbbc050-gt|all] [--check]
+    python scripts/fetch_public_data.py [cho|tubhiswt|bbbc050|bbbc050-gt|hela|gowt1|all] [--check]
 
 Prints one line per dataset (path, size, ``verified`` or the reason) and exits 0 when every dataset named is
 verified, 1 otherwise. ``--check`` downloads nothing: it only reports what the cache holds. The cache is

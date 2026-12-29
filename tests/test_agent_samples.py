@@ -359,13 +359,15 @@ def test_a_setting_a_later_sample_has_and_the_run_would_drop_is_refused_by_name(
 
 
 def test_a_later_samples_choices_reach_the_run(monkeypatch):
-    """The three no sample of today makes, each the other way round from the form's default."""
+    """The four no sample of today makes, each the other way round from the form's default."""
     pytest.importorskip("analyze.tracking_section")
     later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(
-        nuclear_token="nuc", fluor_tokens=["nuc"], no_auto_threshold=True, no_run_check=True, track="greedy", track_no_drift=True))
+        nuclear_token="nuc", fluor_tokens=["nuc"], no_auto_threshold=True, no_run_check=True, track="greedy", track_no_drift=True,
+        track_no_division_filter=True))
     monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
     opts = agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d").opts
-    assert (opts["auto_threshold"], opts["run_check"], opts["track"], opts["track_no_drift"]) == (False, False, "greedy", True)
+    assert (opts["auto_threshold"], opts["run_check"], opts["track"], opts["track_no_drift"], opts["track_no_division_filter"]) == (
+        False, False, "greedy", True, True)
 
 
 def test_a_sample_added_to_the_catalogue_is_there_by_itself(app, tmp_path, monkeypatch):

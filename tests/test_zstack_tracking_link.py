@@ -168,7 +168,7 @@ def test_the_run_info_block_names_the_model_that_links_a_volume():
     from pipeline.tracking_launch import tracking_block_from_options
 
     def block(model, handling):
-        options = {"mode": "greedy", "model": model, "drift": True, "interval_min": None, "z": {"handling": handling}}
+        options = {"mode": "greedy", "model": model, "drift": True, "division_filter": True, "interval_min": None, "z": {"handling": handling}}
         return tracking_block_from_options(options)["model"]
 
     assert [block("general_2d", "volume"), block("ctc", "volume")] == ["ctc", "ctc"]

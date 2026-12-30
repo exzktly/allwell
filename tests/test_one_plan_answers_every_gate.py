@@ -411,3 +411,13 @@ def test_the_plan_command_answers_without_a_key(scripted, plans):
     done = _run(scripted, "scripts/lane_plan.py", "--base", "no-such-ref")
     assert done.returncode == 0 and "fast: whole — could not diff against no-such-ref" in done.stdout, _said(done)
     assert not plans.exists()
+
+
+def test_a_caller_that_passes_no_selector_gets_the_one_beside_the_plan(scripted):
+    """``build(base)`` as another script calls it: nothing has put ``scripts/`` on ``sys.path`` for it."""
+    code = ("import importlib.util as u\n"
+            "spec = u.spec_from_file_location('by_path', 'scripts/lane_plan.py')\n"
+            "plan = u.module_from_spec(spec); spec.loader.exec_module(plan)\n"
+            "print(plan.build('main')['gates']['fast']['files'])\n")
+    done = _run(scripted, "-c", code)
+    assert done.returncode == 0 and "tests/test_a.py" in done.stdout, _said(done)

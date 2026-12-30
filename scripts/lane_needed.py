@@ -87,6 +87,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import os
 import re
 import subprocess
@@ -1518,6 +1519,20 @@ class _Wording:
         return out
 
 
+def _once(kept: dict, key, make):
+    """``kept[key]``, made by *make* the first time it is asked for."""
+    if key not in kept:
+        kept[key] = make()
+    return kept[key]
+
+
+def _graph(gate: str, root: Path, every_gate: bool) -> Tree:
+    """The import graph to answer *gate* with. One that serves *every_gate* holds every file: a gate's own leaves out
+    only test files that nothing it asks about can import."""
+    paths = _python_files(root)
+    return Tree(root, paths if every_gate else _relevant_files(gate, paths, root))
+
+
 def select(gate: str, base: str, root: Path = REPO, shared: dict | None = None) -> dict[str, str]:
     """The roster files of *gate* this change can reach, each with why; ``{ALL: why}`` when the whole lane must run
     (a harness file, the pytest configuration, the lane's own triggers, a conftest hook or autouse fixture, a diff
@@ -1526,13 +1541,7 @@ def select(gate: str, base: str, root: Path = REPO, shared: dict | None = None) 
     *shared* is a dictionary one caller passes to the questions it asks about every gate for the same *base* and
     *root* (``scripts/lane_plan.py``): what does not depend on the gate, the import graph above all, is computed by
     the first question that needs it and kept there."""
-    kept = {} if shared is None else shared
-
-    def once(key, make):
-        if key not in kept:
-            kept[key] = make()
-        return kept[key]
-
+    once = functools.partial(_once, {} if shared is None else shared)
     paths = once("paths", lambda: changed_paths(base, root))
     if paths is None:
         return {ALL: f"could not diff against {base}"}
@@ -1585,20 +1594,16 @@ def select(gate: str, base: str, root: Path = REPO, shared: dict | None = None) 
             if path.endswith(".py") and path not in _HARNESS_DECIDERS:
                 names = once(("names", path),
                              lambda: affected_names(_source_at(base, path, root), _read(root, path)))
-                names = None if names is None else set(names)
                 if path == VERSION_FILE and names is not None:
                     # The number itself reaches no test; a gated test that read it would read whatever it is.
-                    names -= {"__version__"}
+                    names = names - {"__version__"}           # a new set: another gate reads the kept one
                 if wording.takes(path, names):
                     continue
                 python[path] = names
         if ALL in out:
             return {ALL: out[ALL]}
     if (python or wording.changes) and len(out) < len(rosters):
-        # A graph that serves every gate holds every file: each gate's own leaves out only test files that nothing
-        # it asks about can import.
-        tree = once("tree", lambda: Tree(root, _python_files(root) if shared is not None
-                                         else _relevant_files(gate, _python_files(root), root)))
+        tree = once("tree", lambda: _graph(gate, root, shared is not None))
         for test, why in wording.reaches(tree, named).items():
             out.setdefault(test, why)
         for test, (path, why) in reach_all(gate, python, tree, named).items():

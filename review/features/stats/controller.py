@@ -431,7 +431,7 @@ def collect_group_values_by_variable(ctx, grp, target_t, variable_id, *,
     from review.domain.batch_models import BarGroup as _BarGroup
     from review.domain.sample_variables import MIXED, roll_up
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
         return {}
@@ -457,7 +457,7 @@ def collect_group_values_by_variable(ctx, grp, target_t, variable_id, *,
 
 def _variable_label(ctx, variable_id: str) -> str:
     """A variable's own name, for the report — ``""`` when it is gone."""
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     return getattr(variable, "name", "") or ""
 
@@ -667,7 +667,7 @@ def _two_way_rows(ctx, grp, target_t, id_a, id_b, *,
     from review.domain.batch_models import BarGroup as _BarGroup
     from review.domain.sample_variables import MIXED, roll_up
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     var_a = vset.by_id(id_a) if vset is not None else None
     var_b = vset.by_id(id_b) if vset is not None else None
     if var_a is None or var_b is None:
@@ -1451,8 +1451,8 @@ def _variable_choices(ctx) -> list[tuple[str, str]]:
     Tolerates a missing ``selection`` slice for the reason :func:`_stats_groups`
     records.
     """
-    vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
-    return [(v.name, v.id) for v in (getattr(vset, "variables", ()) or ())]
+    vset = ctx.state.selection.variables
+    return [(v.name, v.id) for v in (vset.variables or ())]
 
 
 def stats_on_test_change(ctx) -> None:

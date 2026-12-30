@@ -32505,16 +32505,29 @@ you're in before you type the command.
     (`{gate: {files, whole, why}}` beside the key). `lane_needed.py`'s command
     line reads a plan with a matching key and otherwise computes and stores one,
     so the first question of a change pays for all of them and the later ones
-    take well under a second. The key is the repository path, the base commit,
-    the head commit, the tree as it is on disk with uncommitted and untracked
-    files (written through a copy of the index, so the index is not touched), a
-    hash of the selector's own sources (`lane_needed.py`, `lane_plan.py`,
-    `change_scope.py`, `tests/_lanes.py`) and the Python version. A plan is
-    renamed into place, and is not stored when a gate could not be decided, when
-    git could not say what changed, or when the tree changed while it was being
-    computed; a file that does not read as the plan for its key is computed
-    again. `ALLWELL_LANE_PLAN=0` computes the one gate asked for and reads and
-    writes nothing. `lane_needed.select` reads nothing from the temp directory.
+    take well under a second. Measured, one gate asked once costs about 108 s
+    of CPU where computing that gate alone costs 45 to 50 s, and all six cost
+    the same 108 s where asking them one at a time costs about 320 s.
+    The key is the repository path, the base commit, the head commit, the tree
+    as it is on disk with uncommitted and untracked files (written through a
+    copy of the index into a throwaway object directory, so that neither the
+    index nor the repository's objects are touched), git's listing of the
+    tracked and untracked files with which of them are there, the
+    `tests/test_*.py` names, ignored ones included, a hash of the selector's
+    own sources (`lane_needed.py`, `lane_plan.py`, `change_scope.py`,
+    `tests/_lanes.py`) and the Python version. The key does not see the content
+    of a file marked assume-unchanged or skip-worktree, of an ignored file, or
+    of a symlink's target outside the tree. A plan is renamed into place, and
+    is not stored when a gate could not be decided, when git could not say what
+    changed or list the files, when the key differs after computing, or when a
+    listed file was written while it was computed, an edit that was undone
+    again included; a file that does not read as the plan for its key is
+    computed again. A git listing that fails is never read as an empty one: it
+    raises, and the gate asked for runs whole. A save keeps the newest 50 plans
+    and any younger than an hour. Where the plan directory cannot be written,
+    and under `ALLWELL_LANE_PLAN=0`, only the gate asked for is computed, and
+    under the variable nothing is read or written. `lane_needed.select` reads
+    nothing from the temp directory.
     `python scripts/lane_plan.py [--base REF] [--json]` prints the whole plan.
 
   How often each lane runs follows from what it tests, not from the rule, and

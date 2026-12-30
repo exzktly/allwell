@@ -263,7 +263,7 @@ MEMBER = {lane: sorted(_lanes.GATES[lane][0][0])[0] for lane in GATED}
 def repo(tmp_path):
     root = tmp_path / "repo"
     for rel in ("scripts/lane_needed.py", "scripts/lane_plan.py", "scripts/change_scope.py", "tests/_lanes.py",
-                "scripts/merge_scope.py", ".gitignore", CI):
+                "scripts/merge_scope.py", "util/__init__.py", "util/bounded_run.py", "util/aw_safe.py", ".gitignore", CI):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, root / rel)
     for lane in GATED:

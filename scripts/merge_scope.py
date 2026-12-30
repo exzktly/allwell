@@ -46,8 +46,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "scripts"))
+sys.path[:0] = [str(REPO), str(REPO / "scripts")]
 from change_scope import VERSION_FILE, VERSION_ONLY, classify, only_version_assignment  # noqa: E402
+from util.bounded_run import run_bounded  # noqa: E402
 
 #: The workflow whose push runs are what an earlier commit of ``main`` was tested by.
 WORKFLOW = "ci.yml"
@@ -124,8 +125,8 @@ def previous_run_succeeded(root: Path, start: str, fetch: Callable[[str], dict])
 def api_runs(repo: str, commit: str) -> dict:
     """GitHub's list of *commit*'s push runs of :data:`WORKFLOW` on ``main``, through ``gh`` (``GH_TOKEN``)."""
     url = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?head_sha={commit}&event=push&branch=main&per_page=100"
-    return json.loads(subprocess.run(["gh", "api", url], capture_output=True, text=True, encoding="utf-8",
-                                     check=True, timeout=60).stdout)
+    return json.loads(run_bounded(["gh", "api", url], capture_output=True, text=True, encoding="utf-8",
+                                  check=True, timeout=60).stdout)
 
 
 def main(argv: list[str]) -> int:

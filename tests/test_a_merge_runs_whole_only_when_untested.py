@@ -210,7 +210,8 @@ def test_the_command_line_answers_by_its_status(history, tmp_path, moved, status
 def _cli(history: Path, tmp_path: Path, *args: str, runs: str = "") -> subprocess.CompletedProcess:
     for name in ("merge_scope.py", "change_scope.py", "lane_needed.py"):
         _write(history, f"scripts/{name}", (ROOT / "scripts" / name).read_text(encoding="utf-8"))
-    _write(history, "tests/_lanes.py", (ROOT / "tests" / "_lanes.py").read_text(encoding="utf-8"))
+    for rel in ("tests/_lanes.py", "util/__init__.py", "util/bounded_run.py", "util/aw_safe.py"):
+        _write(history, rel, (ROOT / rel).read_text(encoding="utf-8"))
     _write(tmp_path, "gh-bin/gh", GH)
     (tmp_path / "gh-bin" / "gh").chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path / 'gh-bin'}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "token",

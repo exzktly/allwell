@@ -2755,6 +2755,12 @@ def test_a_model_that_differs_is_reported_with_every_tool_that_uses_it():
     assert "$defs M is used by: a, b\n" in _failure(script.differences(old, new), old, new)
 
 
+def test_variants_that_as_many_tools_use_are_named_by_their_text_and_not_by_tool_order():
+    made = _surface_script().snapshot(_surface_of(a={"type": "string"}, b={"type": "integer"}))
+    assert [d["model"]["type"] for d in made["$defs"]] == ["integer", "string"]
+    assert [t["parameters"]["$defs"] for t in made["tools"]] == [["M (2)"], ["M"]]
+
+
 def test_examples_do_not_reach_the_snapshot():
     script = _surface_script()
     bare = {"type": "object", "properties": {"examples": {"type": "string", "default": {"examples": 1}}}}

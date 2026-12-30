@@ -147,14 +147,16 @@ def test_the_worker_reads_the_choice_from_the_folder_the_app_writes_it_in(tmp_pa
 
 def test_a_progress_window_opened_from_the_app_reads_the_agents_folder(tmp_path, packaged, monkeypatch):
     from agent import run_windows
+    from agent.mcp_server.detach import detached_kwargs
 
-    started = []
+    started, launched = [], {}
 
     class Popen:
         pid = 1
 
-        def __init__(self, command, env, **_kwargs) -> None:
+        def __init__(self, command, env, **kwargs) -> None:
             started.append((command, env))
+            launched.update(kwargs)
     monkeypatch.setattr(run_windows.subprocess, "Popen", Popen)
     monkeypatch.setattr(run_windows, "SCREEN", True)
     monkeypatch.setattr(run_windows, "_opened", [])
@@ -162,6 +164,7 @@ def test_a_progress_window_opened_from_the_app_reads_the_agents_folder(tmp_path,
     assert from_the_app.show(from_the_app.every_job()[0]) == run_windows.OPENED
     (command, env), = started
     assert str(folder) in command and env["ALLWELL_STATE_DIR"] == str(packaged)
+    assert detached_kwargs().items() <= launched.items()
 
 
 def test_a_stand_in_folder_that_is_not_there_yet_is_made(tmp_path):

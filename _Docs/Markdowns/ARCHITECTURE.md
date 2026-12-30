@@ -709,13 +709,26 @@ focuses the pane a pressed control sits in before its page is shown.
 keeps, per page, the widget last given to `show_detail` and its `fill`
 (`InspectorHost.picks`, the widget held weakly), and `_fill_roots` lends it back
 to **Detail** when that page is served again, on the desk and in the Controls
-sheet alike. `clear_detail` forgets the entry of the page on screen, and so does
-`page_mode_changed` (the pick belongs to the mode left). `forget_detail(ctx,
-widget)` forgets a widget on every page and empties the tab if it shows it: it is
-what an owner calls when a pick is dropped while its page may be off screen (the
-tracking focus cleared, no nanowell selected, the Scatter viewer closed, the
-track viewer popped out into its own window). `dataset_loaded` forgets every
-entry.
+sheet alike; `band_fixed_actions._available` counts a remembered pick, so the
+Detail segment is enabled while the inspector is closed. A widget belongs to one
+page, the last it was given for, since one widget shows one thing (the Cell
+Inspector's card is one for the window). `clear_detail` forgets the entry of the
+page on screen, and so does `page_mode_changed` (the pick belongs to the mode
+left); `forget_page(ctx, leaf)` forgets a named page's. `forget_detail(ctx,
+widget)` forgets a widget and empties the tab if it shows it: it is what an owner
+calls when a pick is dropped while its page may be off screen (the tracking focus
+cleared, no nanowell selected, the Scatter viewer closed, the track viewer popped
+out into its own window). `file_detail(ctx, leaf, widget)` records a pick without
+showing it: the track viewer's pop-out closed while Tracking is off screen.
+`dataset_loaded` forgets every entry and empties the tab.
+
+What a page gets back must be what it marks, so each owner catches up with
+changes made while its page was off screen. Tracking, when shown
+(`tr_on_activate`), drops a focus whose well was deselected and brings the viewer
+to a focus or frame moved without it (`_catch_up_viewer`, also run when a
+collection lands). The Scatter viewer is forgotten when the app's focused cell
+moves while its page is off screen (the plot's ring moves with it), and its page's
+pick when the mode is set from elsewhere (a restored saved view).
 
 A page's panels of live options are pages of the inspector
 (`review/core/inspector_panels.make_popover_button`, which returns the
@@ -21680,7 +21693,7 @@ field only when it is not the one on show and pins the cell, doing nothing when 
 focus it keeps the field on show while its well is selected, else opens `_roundtrip_controller.pick_target`. **The view drives the page's focus:** a
 cell chosen with no tool armed (a click in the middle frame, a click on a cell of a neighbouring pane, which goes to it, or a branch of the lineage band)
 emits `TrackEditor.cellChosen`, and `cells_view._chosen` calls `controller.follow_cell`, which focuses the track holding that cell through `set_focus`;
-a cell no track holds is said on the status line (`cells_view.NO_TRACK`). `set_focus` is a pick, so it calls `show_viewer(picked=True)`, which opens the inspector on the viewer also for the track already focused; a redraw or a landed collection calls it without, and reveals only a track the viewer did not hold. On Cells `show_viewer` puts the track viewer in the Detail tab with
+a cell no track holds is said on the status line (`cells_view.NO_TRACK`). `set_focus` calls `show_viewer(picked=True)` for a pick, which opens the inspector on the viewer also for the track already focused; a redraw, a landed collection and a focus that followed the app's (`on_app_focus`) do not, and reveal only a track the viewer did not hold. On Cells `show_viewer` puts the track viewer in the Detail tab with
 `reveal=False`, anchored on the Cells host, so a click does not take the inspector from the page's controls. **Editing** is the header's **Edit**
 switch (`editor_header_view.EDIT_BUTTON_NAME`, `TrackEditor.set_editing`): off, the tool row, Undo, Redo, the save chip and the auto-advance switch
 are hidden, `EditorTools.select` arms nothing, `EditorTools.key` answers only Esc and the jumps, the notice says `VIEW_HINT` / `VIEW_PINNED_HINT`

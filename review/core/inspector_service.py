@@ -31,8 +31,9 @@ pane first (:func:`serve_widget`), so the inspector never shows one pane's
 options under the other pane's name.
 
 **A pick stays with its page.** A page change empties the tabs, so the host remembers, per page, the widget last given to
-:func:`show_detail` (held weakly) and lends it back when that page is served again. :func:`clear_detail` forgets the entry
-of the page on screen, :func:`forget_detail` a widget on every page, and opening another dataset forgets them all.
+:func:`show_detail` (held weakly) and lends it back when that page is served again. A widget belongs to one page, the last
+it was given for. :func:`clear_detail` forgets the entry of the page on screen, :func:`forget_page` a named page's,
+:func:`forget_detail` a widget's, and opening another dataset forgets them all and empties the tab.
 
 The window's host object is registered in Review's widget registry under
 :data:`KEY`, the way the phone's rail drawer is, so nothing here is an
@@ -151,7 +152,10 @@ class InspectorHost(QObject):
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
 
     def _forget_picks(self, *_args) -> None:
+        """Another dataset: nothing picked in the last one is kept, on show or not."""
         self.picks.clear()
+        self.inspector.setTabWidget("detail", None)
+        _notify(self._ctx)
 
     def _on_layout(self, _on: bool) -> None:
         """The layout switched: everything lent goes home before the rescale
@@ -270,12 +274,47 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
                 insp.setTabWidget(key, widget, fill=fill, large=large)
 
 
-def _lend_pick(h: InspectorHost, leaf: str) -> None:
-    """Put what was picked on page *leaf* back on the Detail tab, if its widget still exists."""
+def _picked(h: InspectorHost, leaf: str) -> tuple[QWidget | None, bool]:
+    """``(widget, fill)`` remembered for page *leaf*; no widget when there is none or it no longer exists."""
     ref, filled = h.picks.get(leaf, (None, False))
     widget = ref() if ref is not None else None
-    if widget is not None and shiboken6.isValid(widget):
+    return (widget if widget is not None and shiboken6.isValid(widget) else None), filled
+
+
+def _lend_pick(h: InspectorHost, leaf: str) -> None:
+    """Put what was picked on page *leaf* back on the Detail tab, if its widget still exists."""
+    widget, filled = _picked(h, leaf)
+    if widget is not None:
         h.inspector.setTabWidget("detail", widget, fill=filled)
+
+
+def _drop_picks_of(h: InspectorHost, widget: QWidget) -> None:
+    for leaf in [leaf for leaf, (ref, _fill) in h.picks.items() if ref() is widget]:
+        del h.picks[leaf]
+
+
+def _record_pick(h: InspectorHost, leaf: str, widget: QWidget, fill: bool) -> None:
+    """*widget* is page *leaf*'s pick, and no other page's: one widget shows one thing (the Cell Inspector's card is one
+    for the window, so a page that had it would get back another page's cell)."""
+    _drop_picks_of(h, widget)
+    h.picks[leaf] = (weakref.ref(widget), fill)
+
+
+def remembered_pick(ctx, leaf: str) -> QWidget | None:
+    """The widget page *leaf* gets back on its Detail tab, or ``None``."""
+    return _picked(host(ctx), leaf)[0] if ctx.widgets.has(KEY) else None
+
+
+def file_detail(ctx, leaf: str, widget: QWidget) -> None:
+    """Make *widget* page *leaf*'s pick without showing it: for an owner whose page is off screen, which may not take the
+    Detail tab of the page that is."""
+    _record_pick(host(ctx), leaf, widget, False)
+
+
+def forget_page(ctx, leaf: str) -> None:
+    """Page *leaf* keeps no pick: what it held is out of date (:func:`clear_detail` is about the page on screen)."""
+    if ctx.widgets.has(KEY):
+        host(ctx).picks.pop(leaf, None)
 
 
 def fill(ctx) -> None:
@@ -639,7 +678,7 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     _fill_roots(ctx, h)
     insp = h.inspector
     insp.setTabWidget("detail", widget, fill=fill)
-    h.picks[h.leaf] = (weakref.ref(widget), fill)
+    _record_pick(h, h.leaf, widget, fill)
     _notify(ctx)                          # the Detail tab has something now
     if not reveal:
         return insp.tabWidget("detail") is widget
@@ -670,8 +709,7 @@ def forget_detail(ctx, widget: QWidget) -> None:
     if not ctx.widgets.has(KEY):
         return
     h = host(ctx)
-    for leaf in [leaf for leaf, (ref, _fill) in h.picks.items() if ref() is widget]:
-        del h.picks[leaf]
+    _drop_picks_of(h, widget)
     if h.inspector.tabWidget("detail") is widget:
         clear_detail(ctx)
 

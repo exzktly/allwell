@@ -157,24 +157,145 @@ def test_the_focused_track_is_on_detail_again_after_another_page_until_the_focus
     assert insp.tabWidget("detail") is None
 
 
-def test_a_popped_out_viewer_is_not_taken_back_by_a_page_that_had_it(qtbot, tmp_path, clean_memo, monkeypatch):
+def _paged(qtbot, tmp_path, monkeypatch, *wells, **kwargs):
+    """A built page with a stand-in for the window's pages: ``visit(name)`` changes page as a tab change does (the
+    inspector's ``sync``, then Tracking's activation), and Tracking is on screen only while it is the page."""
     from review.core import inspector_service as svc
     from review.features.tracking import controller
 
-    ctx, st = _show(qtbot, tmp_path, "A01")
-    leaf = {"name": "Bar Plots"}
+    ctx, st = _show(qtbot, tmp_path, *wells, **kwargs)
+    leaf = {"name": "Tracking"}
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
-    controller.set_focus(ctx, "A01", 6)                         # Bar Plots holds it, as after a pop-out closed there
+    ctx.widgets.register("_tr_page_visible", lambda: leaf["name"] == "Tracking")
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+        if name == "Tracking":
+            controller.tr_on_activate(ctx)
+
+    return ctx, st, visit
+
+
+def _cell(st, well, track, position):
+    """The app's address of the cell of *track* at *position* in its frames."""
+    from review.core.focus_state import FocusedCell
+
+    cells = st.data[well].cells
+    row = cells[cells["track_id"] == track].sort_values("index").iloc[position]
+    return FocusedCell(well=well, fov=str(row["fov"]), tp=str(row["timepoint"]), nucleus_id=int(row["nucleus_id"]))
+
+
+def test_a_popped_out_viewer_closed_on_another_page_leaves_that_page_its_pick(qtbot, tmp_path, clean_memo, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
     viewer = ctx.widgets.get("_tr_viewer")
-    leaf["name"] = "Tracking"
-    svc.sync(ctx)
     qtbot.waitUntil(lambda: bool(viewer._frames), timeout=10000)
     viewer.pop_out()
-    leaf["name"] = "Bar Plots"
-    svc.sync(ctx)
-    assert svc.inspector(ctx).tabWidget("detail") is None
-    assert viewer.popped_out() and viewer.window() is viewer._popout
+    visit("Scatter Plot")
+    cell = QLabel("a scatter cell", ctx.window)
+    insp = svc.inspector(ctx)
+    svc.show_detail(ctx, cell, "Cell")
     viewer._popout.close()
+    assert insp.tabWidget("detail") is cell and not viewer.popped_out()
+    assert svc.remembered_pick(ctx, "Tracking") is viewer               # filed, before the page is even shown
+    visit("Tracking")
+    assert insp.tabWidget("detail") is viewer
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is cell
+
+
+@pytest.mark.parametrize("track, position", [(1, 0), (6, 2), (1, 4)],
+                         ids=["another track", "another frame", "another track, same frame"])
+def test_a_focus_moved_while_the_page_was_off_screen_is_what_detail_shows_on_return(
+        qtbot, tmp_path, clean_memo, monkeypatch, track, position):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    before = (viewer.focused_track(), viewer.current_timepoint())
+    visit("Segmentation")
+    controller.on_app_focus(ctx, _cell(st, "A01", track, position))
+    assert st.focus == ("A01", track) and (st.focus, st.frame) != before
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is viewer
+    assert (viewer.focused_track(), viewer.current_timepoint()) == (st.focus, st.frame)
+
+
+def test_a_focus_that_followed_the_app_s_is_not_a_pick(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, _visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    svc.close(ctx)
+    controller.on_app_focus(ctx, _cell(st, "A01", 6, 2))
+    assert st.frame == _cell(st, "A01", 6, 2).tp and not svc.is_open(ctx)
+    controller.on_app_focus(ctx, _cell(st, "A01", 1, 0))                # another track: revealed, as before
+    assert st.focus == ("A01", 1) and svc.is_open(ctx)
+
+
+def test_a_well_deselected_while_the_page_was_off_screen_clears_its_focus(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01", "B01"))
+    controller.set_focus(ctx, "A01", 6)
+    visit("Bar Plots")
+    ctx.state.selection.selected_wells = {"B01"}                        # the page is off screen: nothing tells it
+    visit("Tracking")
+    assert st.focus is None and svc.inspector(ctx).tabWidget("detail") is None
+
+
+def test_a_page_whose_pick_went_elsewhere_gets_its_viewer_back(qtbot, tmp_path, clean_memo, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    card = QLabel("the cell inspector", ctx.window)                     # it took Tracking's Detail, then moved away
+    svc.show_detail(ctx, card, "Cell")
+    visit("Segmentation")
+    svc.show_detail(ctx, card, "Cell")
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is ctx.widgets.get("_tr_viewer")
+
+
+def test_what_replaced_the_viewer_on_tracking_is_still_there_on_return(qtbot, tmp_path, clean_memo, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    card = QLabel("the cell inspector", ctx.window)                     # Inspect cell, from the viewer
+    svc.show_detail(ctx, card, "Cell")
+    visit("Bar Plots")
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is card
+
+
+def test_a_track_focused_before_its_well_was_collected_is_revealed_when_it_lands(qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01", "B01")
+    st.focus, st.frame = ("B01", 6), None
+    assert not svc.is_open(ctx)
+    ctx.state.selection.selected_wells = {"B01"}
+    controller.tr_on_selection_changed(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert svc.is_open(ctx) and svc.inspector(ctx).tabWidget("detail") is ctx.widgets.get("_tr_viewer")
 
 
 def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot, tmp_path, clean_memo):

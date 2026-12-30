@@ -559,9 +559,8 @@ def _landed(ctx) -> None:
     _refocus(ctx)
     tr_redraw(ctx)
     st = _state(ctx)
-    viewer = _viewer(ctx)
-    if st is not None and st.focus is not None and (viewer is None or viewer.focused_track() != st.focus):
-        show_viewer(ctx)          # a focus set before its well was collected (a Show track from another page)
+    if st is not None:
+        _catch_up_viewer(ctx, st)  # a focus set before its well was collected (a Show track from another page)
 
 
 def tr_recompute(ctx, *, activating: bool = False) -> None:
@@ -620,11 +619,26 @@ def tr_on_activate(ctx) -> None:
     st = _state(ctx)
     if st is None or not _page_built(ctx):
         return
+    wells = set(collect.page_wells(ctx))
+    if st.focus is not None and st.data and st.focus[0] in st.data and st.focus[0] not in wells:
+        _drop_focus(ctx)                          # its well was deselected while the page was off screen
     _call(ctx, "_tr_refresh_controls")
-    if st.data is None or set(st.data) != set(collect.page_wells(ctx)):
+    if st.data is None or set(st.data) != wells:
         tr_recompute(ctx, activating=True)
     else:
         tr_redraw(ctx)
+    _catch_up_viewer(ctx, st)
+
+
+def _catch_up_viewer(ctx, st) -> None:
+    """Show the viewer on the focus when it was moved without it (the page off screen, a well not yet collected), or when
+    the page on screen has nothing to get back. Not a pick: the inspector is revealed only for another track."""
+    from review.core import inspector_service
+
+    viewer = _viewer(ctx)
+    if (viewer is None or viewer.focused_track() != st.focus or viewer.current_timepoint() != st.frame
+            or inspector_service.remembered_pick(ctx, inspector_service.current_leaf(ctx)) is None):
+        show_viewer(ctx)
 
 
 def tr_on_dataset_loaded(ctx) -> None:
@@ -751,14 +765,15 @@ def _drop_focus(ctx) -> None:
     inspector_service.forget_detail(ctx, viewer)
 
 
-def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
+def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None, picked: bool = True) -> None:
     """Focus the track *track_id* of *well*: ``state.focus`` and ``state.frame`` (the given timepoint, else the track's
     first), then a redraw of the open view, which draws the track last.
 
     The focused track's cell at that frame becomes the app-wide focused cell (``review.core.cell_focus``), so the
     Segmentation page and every other surface that rings a focused cell follow it (:func:`_write_app_focus`). The track
     viewer is shown on the track at that timepoint and the inspector is revealed on it, also for the track already
-    focused (a call here is a pick), but never on Cells, where the field shows the cell already.
+    focused when the call is the user picking it (*picked*; false for a focus that followed the app's), but never on
+    Cells, where the field shows the cell already.
     Selecting the Table's row belongs to row J8.
     """
     st = _state(ctx)
@@ -769,7 +784,7 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
-    show_viewer(ctx, picked=True)
+    show_viewer(ctx, picked=picked)
     _write_app_focus(ctx)
 
 
@@ -815,7 +830,7 @@ def on_app_focus(ctx, cell) -> None:
     if st.focus == (cell.well, track) and st.frame == timepoint:
         return
     if _page_built(ctx) and _page_visible(ctx):
-        set_focus(ctx, cell.well, track, timepoint=timepoint)
+        set_focus(ctx, cell.well, track, timepoint=timepoint, picked=False)
         return
     st.focus, st.frame, st.restored, st.lineage = (cell.well, track), timepoint, False, None
 

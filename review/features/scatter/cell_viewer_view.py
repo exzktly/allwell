@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.weak_slot import connect_for_window_life, weak_ctx_slot
 from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
 from review.data.data_loading import get_rows
 from ui import theme
@@ -453,6 +454,22 @@ class ScatterCellViewer(QWidget):
         self._display_current_image()
 
 
+def _forget_overtaken_pick(ctx, cell) -> None:
+    """The app's focused cell moved while the Scatter Plot was off screen. The plot rings the focused cell, so the cell
+    in the viewer is no longer the one the page marks: the page gets no pick back."""
+    from review.core import inspector_service
+    from review.core.cell_focus import same_frame
+
+    viewer = ctx.runtime.scatter.cell_viewer
+    address = viewer.address
+    if address is None or inspector_service.current_leaf(ctx) == "Scatter Plot":
+        return
+    if cell is not None and cell.nucleus_id == address.nucleus_id and same_frame(cell, address.well, address.fov,
+                                                                                 address.tp):
+        return
+    inspector_service.forget_detail(ctx, viewer)
+
+
 def open_scatter_cell_viewer(ctx, well_label: str, filename: str, nuclear_id: str,
                              row_idx: int) -> None:
     """Show the picked cell on the inspector's Detail tab.
@@ -472,6 +489,8 @@ def open_scatter_cell_viewer(ctx, well_label: str, filename: str, nuclear_id: st
         viewer = ScatterCellViewer(ctx.window, ctx)
         viewer.hide()
         ctx.runtime.scatter.cell_viewer = viewer
+        connect_for_window_life(ctx, ctx.bus.focused_cell_changed, weak_ctx_slot(
+            ctx, lambda live, focus, *_a: _forget_overtaken_pick(live, getattr(focus, "cell", None))))
     viewer.show_cell(well_label, row_idx, nuclear_id)
     inspector_service.show_detail(ctx, viewer, viewer._title_label.text(),
                                   anchor=ctx.widgets.get_or_none("_scatter_canvas"))

@@ -224,7 +224,7 @@ def test_in_split_view_a_control_pressed_in_the_other_pane_makes_that_pane_the_o
 def test_a_redraw_of_a_page_off_screen_leaves_the_detail_tab_to_the_page_on_screen(desk):
     """A worker finishing for a page the user has left redraws that page's detail with ``reveal=False``; it took
     over the Detail tab of the page on screen (#1385 review row A3). Its anchor is hidden, so the tab stays."""
-    ctx, _win, _split, _rail, _page, labels, _leaf = desk
+    ctx, _win, _split, _rail, _page, labels, leaf = desk
     assert svc.show_detail(ctx, labels["c"], "Cell 14")
     elsewhere = QLabel("a page off screen")              # never shown: the page the user left
     assert not svc.show_detail(ctx, labels["a"], "Nanowell", anchor=elsewhere, reveal=False)
@@ -232,6 +232,10 @@ def test_a_redraw_of_a_page_off_screen_leaves_the_detail_tab_to_the_page_on_scre
     assert svc.show_detail(ctx, labels["a"], "Nanowell", anchor=labels["b"], reveal=False), \
         "a redraw of the page on screen is still shown"
     assert svc.inspector(ctx).tabWidget("detail") is labels["a"]
+    assert not svc.show_detail(ctx, labels["b"], "Nanowell", anchor=elsewhere, reveal=False)
+    _visit(ctx, leaf, "Line Graphs", "Bar Plots")
+    assert svc.inspector(ctx).tabWidget("detail") is labels["a"], "a refused redraw was recorded as the pick"
+
 
 
 # ── a pick stays with its page ───────────────────────────────────────────────
@@ -299,8 +303,6 @@ def test_a_pick_forgotten_from_another_page_is_not_given_back(desk):
 def test_forgetting_the_widget_on_show_empties_the_tab_and_every_page(desk):
     ctx, _win, _split, _rail, page, labels, leaf = desk
     svc.show_detail(ctx, labels["a"], "Cell")
-    _visit(ctx, leaf, "Line Graphs")
-    svc.show_detail(ctx, labels["a"], "Cell")               # one widget, picked on two pages
     svc.forget_detail(ctx, labels["a"])
     assert not svc.is_open(ctx) and _order(page) == ["a", "b", "c"]
     _visit(ctx, leaf, "Bar Plots")
@@ -388,3 +390,63 @@ def test_on_a_phone_the_sheet_opened_on_a_page_again_holds_its_pick(desk, monkey
     _visit(ctx, leaf, "Bar Plots")
     svc.fill(ctx)                                           # what the shell does as the sheet opens
     assert svc.inspector(ctx).tabWidget("detail") is labels["a"]
+
+
+def test_one_widget_is_one_page_s_pick_the_last_it_was_given_for(desk):
+    """The Cell Inspector's card is one widget for the window: opened on Scatter for one cell and on Segmentation for
+    another, Scatter must not get it back showing the other page's cell."""
+    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    card = labels["a"]
+    svc.show_detail(ctx, card, "Cell 1")
+    _visit(ctx, leaf, "Line Graphs")
+    svc.show_detail(ctx, card, "Cell 2")
+    _visit(ctx, leaf, "Bar Plots")
+    assert svc.inspector(ctx).tabWidget("detail") is None and svc.remembered_pick(ctx, "Bar Plots") is None
+    assert svc.remembered_pick(ctx, "Line Graphs") is card
+
+
+def test_the_detail_button_is_enabled_for_a_pick_left_while_the_inspector_is_closed(desk):
+    from review.core import band_fixed_actions as bfa
+
+    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    svc.show_detail(ctx, labels["a"], "Cell")
+    svc.close(ctx)
+    _visit(ctx, leaf, "Line Graphs")
+    assert not bfa._available(ctx, "detail")
+    _visit(ctx, leaf, "Bar Plots")
+    assert svc.inspector(ctx).tabWidget("detail") is None and bfa._available(ctx, "detail")
+    assert svc.open_tab(ctx, "detail") and svc.inspector(ctx).currentWidget() is labels["a"]
+
+
+def test_another_dataset_empties_the_detail_tab_on_show(desk):
+    ctx, _win, _split, _rail, page, labels, _leaf = desk
+    svc.show_detail(ctx, labels["c"], "Cell")
+    told = []
+    svc.add_listener(told.append)
+    try:
+        ctx.bus.dataset_loaded.emit(None)
+    finally:
+        svc._listeners.remove(told.append)
+    assert svc.inspector(ctx).tabWidget("detail") is None and told == [ctx]
+    assert _order(page) == ["a", "b", "c"]
+
+
+def test_a_filed_pick_is_shown_on_its_own_page_only(desk):
+    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    svc.show_detail(ctx, labels["a"], "Cell")
+    svc.file_detail(ctx, "Line Graphs", labels["b"])
+    insp = svc.inspector(ctx)
+    assert insp.tabWidget("detail") is labels["a"]
+    _visit(ctx, leaf, "Line Graphs")
+    assert insp.tabWidget("detail") is labels["b"]
+
+
+def test_forgetting_a_page_by_name_leaves_the_others(desk):
+    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    svc.forget_page(ctx, "Bar Plots")                       # before there is an inspector: nothing to do
+    assert not ctx.widgets.has(svc.KEY) and svc.remembered_pick(ctx, "Bar Plots") is None
+    svc.show_detail(ctx, labels["a"], "Cell")
+    _visit(ctx, leaf, "Line Graphs")
+    svc.show_detail(ctx, labels["b"], "Cell")
+    svc.forget_page(ctx, "Bar Plots")
+    assert svc.remembered_pick(ctx, "Bar Plots") is None and svc.remembered_pick(ctx, "Line Graphs") is labels["b"]

@@ -193,7 +193,9 @@ def _available(ctx, key: str) -> bool:
         return appearance_tab.available(ctx)
     if key == "data":
         return inspector_panels.has_data_page(ctx) or inspector_service.has_data_band(ctx)
-    return inspector_service.inspector(ctx).tabWidget(key) is not None
+    # Detail: what is on the tab, or the pick that opening the inspector puts back there (it was closed meanwhile).
+    return (inspector_service.inspector(ctx).tabWidget(key) is not None
+            or inspector_service.remembered_pick(ctx, inspector_service.current_leaf(ctx)) is not None)
 
 
 def refresh(ctx) -> None:

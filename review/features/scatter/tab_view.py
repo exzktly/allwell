@@ -93,6 +93,7 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
     def _set_mode(mode: str) -> None:
         mode = _MODE_AGG if mode == _MODE_AGG else _MODE_CELLS
         pages.setCurrentByName(mode)
+        previous = ctx.state.scatter.mode or _MODE_CELLS
         ctx.state.scatter.mode = mode
         # Mirror the band's View toggle. The mode is also set from outside the
         # toggle — restoring a saved view calls this directly — and a toggle
@@ -111,6 +112,8 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
         from review.core import inspector_service
         if inspector_service.current_leaf(ctx) == "Scatter Plot":
             inspector_service.page_mode_changed(ctx)
+        elif mode != previous:                    # off screen (a saved view restored): its pick was the other mode's
+            inspector_service.forget_page(ctx, "Scatter Plot")
         try:
             update_scatter_menus(ctx)
         except Exception:

@@ -184,14 +184,67 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
     first._close_dock()
     assert insp.tabWidget("detail") is None and not svc.is_open(ctx)
 
+    leaf = {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+
+    visit("Scatter Plot")
     _open(qtbot, ctx, "A01", 2)
-    leaf = {"name": "Line Graphs"}                          # the viewer closed while its page is off screen
-    monkeypatch.setattr(svc, "current_leaf", lambda _ctx, _was=svc.current_leaf(ctx): leaf["name"] or _was)
-    svc.sync(ctx)
+    visit("Line Graphs")                                    # the viewer closed while its page is off screen
     first._close_dock()
-    leaf["name"] = ""
-    svc.sync(ctx)
+    visit("Scatter Plot")
     assert insp.tabWidget("detail") is None
+
+
+def test_a_focus_moved_while_scatter_is_off_screen_drops_the_cell_it_no_longer_rings(qtbot, plate_ctx, monkeypatch):
+    from dataclasses import replace
+
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+
+    leaf = {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    viewer = _open(qtbot, plate_ctx, "A01", 2)
+    a = viewer.address
+    held = FocusedCell(well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id)
+    leaf["name"] = "Line Graphs"
+    set_focused_cell(plate_ctx, None)
+    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is None
+    for moved in (replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02")):
+        leaf["name"] = "Scatter Plot"
+        _open(qtbot, plate_ctx, "A01", 2)
+        leaf["name"] = "Line Graphs"
+        set_focused_cell(plate_ctx, moved)
+        assert svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
+    leaf["name"] = "Scatter Plot"
+    _open(qtbot, plate_ctx, "A01", 2)
+    set_focused_cell(plate_ctx, replace(held, nucleus_id=a.nucleus_id + 1))     # moved with the page on screen
+    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is viewer
+    leaf["name"] = "Line Graphs"
+    set_focused_cell(plate_ctx, held)                                           # back on the cell the viewer shows
+    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is viewer
+
+
+def test_the_mode_set_while_scatter_is_off_screen_drops_the_other_mode_s_pick(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from tests._minimal_shell import build_page
+    from tests._page_datasets import image_plate
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Scatter Plot", image_plate(tmp_path / "plate") / "out")
+    leaf = {"name": "Line Graphs"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    pick = QLabel("a cell", ctx.window)
+    svc.file_detail(ctx, "Scatter Plot", pick)
+    ctx.runtime.scatter.set_mode("cells")                   # the mode it is in: the pick stands
+    assert svc.remembered_pick(ctx, "Scatter Plot") is pick
+    ctx.runtime.scatter.set_mode("aggregate")
+    assert svc.remembered_pick(ctx, "Scatter Plot") is None
 
 
 def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot, plate_ctx, monkeypatch):

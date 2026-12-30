@@ -167,9 +167,15 @@ jobs:
               # scripts/test.sh narrows the fast lane by scope itself: a docs-only change runs the docs lane.
               if lane == "fast" and os.environ["SCOPE"] != "code":
                   word = "true" if os.environ["SCOPE"] == "docs-only" else "false"
+                  words[lane] = word
+                  account.append(f"fast: a {os.environ['SCOPE']} change, "
+                                 + ("the docs lane" if word == "true" else "no tests"))
+                  continue
               words[lane] = word
-              account.append(f"{lane}: {word}, {len(files)} test files" + (f", whole: {whole}" if whole else ""))
-              account += [f"   {name}  [{why[name]}]" for name in files[:15]]
+              # On one line each: a line of the log that starts with :: would be a command to the runner.
+              account.append(f"{lane}: {word}, {len(files)} test files"
+                             + (f", whole: {' '.join(whole.split())}" if whole else ""))
+              account += [f"   {name}  [{' '.join(why[name].split())}]" for name in files[:15]]
               if len(files) > 15:
                   account.append(f"   … and {len(files) - 15} more")
           directory = os.path.join(os.environ["RUNNER_TEMP"], "lane-files")

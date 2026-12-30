@@ -32501,8 +32501,8 @@ you're in before you type the command.
   - **CI asks once.** The `plan` job of `ci.yml` installs nothing, runs
     `scripts/change_scope.py` and `scripts/lane_plan.py`, and publishes the
     change's scope and one word per lane: `false` (nothing reached), `true` or
-    `whole`, the last for every lane on a push to `main` and on a pull request
-    labelled `full-ci` (read from the event and from the API, so that re-running
+    `whole`, the last for every lane on an untested push to `main` (next item), on
+    a `workflow_dispatch` and on a pull request labelled `full-ci` (read from the event and from the API, so that re-running
     all jobs after adding the label is enough). Each lane's job `needs` it. A gated job is skipped by
     its `if:` only when the plan job succeeded and said `false`, so it starts no
     runner; the fast lane is a matrix, which a job-level `if:` would report once
@@ -32517,6 +32517,24 @@ you're in before you type the command.
     docs-only change takes no list in the fast lane: `scripts/test.sh` runs the
     docs lane itself. `tests/test_ci_asks_the_plan_once.py` holds the shape and
     runs the workflow's scripts.
+  - **A push to `main` selects only when it is tested.** `scripts/merge_scope.py`
+    calls a push tested when it holds one merge of two parents, the merged branch
+    already held the tip of `main`, the merge changed nothing in it, and the run
+    before it succeeded: the first commit on `main`'s first-parent line that is
+    more than a version bump has a completed `ci.yml` push run that concluded
+    `success`, which the plan job asks GitHub for (`actions: read`). The lanes
+    then select against `HEAD^1`, which the plan job publishes as `base`. The last
+    condition is what lets a narrowed run stand: it tests its own merge's diff
+    only, so each success rests on the one before it, back to a whole run, and a
+    run that failed, was cut off at a job's time cap, never started or is still
+    going makes the next push run whole. Any question git or the API cannot answer
+    does too. Every push and every dispatch has a concurrency group of its own, so
+    that a later merge cancels no earlier one's run; a pull request's runs still
+    replace one another. A merged pull request's `full-ci` label does not carry
+    over to its push. What a tested push leaves unrun is what selection cannot
+    follow, and `gh workflow run`'s dispatch of `ci.yml` on `main` is the whole
+    run to ask for that. `tests/test_a_merge_runs_whole_only_when_untested.py`
+    holds it on scratch histories.
   - **One plan answers every gate.** `scripts/lane_plan.py` computes every
     gate's answer, the fast lane's included, with the changed paths and the
     import graph built once, and stores it as one JSON file under
@@ -32572,7 +32590,7 @@ you're in before you type the command.
   that builds a path at run time — is why CI's `nanowell` job (the end-to-end
   lane), `features` job and `remote` job (one lane and one gate each, side by side: in one job the two whole
   lanes and their setup outgrew the 15-minute cap) ask
-  their gates on a pull request and run every lane whole on a push to `main`;
+  their gates on a pull request and a tested push and run whole on every other;
   every run is gated on its JUnit report (`scripts/junit_gate.py`).
   `scripts/preflight.sh` asks the same question before running each lane.
   `tests/test_a_gated_lane_runs_on_what_changed.py` holds each part on
@@ -32657,8 +32675,8 @@ you're in before you type the command.
   `scripts/preflight.sh` prints the scope first, then skips lint and tests or
   runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` job and the two fast-lane jobs ask the script on a pull
   request (`fetch-depth: 0`, for the diff) and skip their steps, so the job still
-  reports green; a push to `main`, or a pull request labelled `full-ci`, always lints and runs
-  the whole lane with `ALLWELL_FULL_LANE=1`. That push is where a test that reaches a document two
+  reports green; a push to `main` always lints, and an untested one, a dispatch or a pull request labelled `full-ci`
+  runs the whole lane with `ALLWELL_FULL_LANE=1`. That whole run is where a test that reaches a document two
   imports away, which the docs lane cannot see, gets caught, the same backstop
   the gated lanes rely on. `tests/test_change_scope.py` pins each scope and
   drives the real `scripts/test.sh` in a scratch repository: nothing runs for a
@@ -33936,7 +33954,7 @@ download link of each.
   `extract(zip_path, members, dest)` extracts only the named members, never the archive. Only the files in
   `PUBLIC_DATA_FILES` call `require` (`tests/test_zstack_public_fetch.py` holds that).
 - **CI** runs one job, `public-data`, written like the remote job: it takes its word from the `plan` job and
-  runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
+  runs only what the change reaches, and it runs whole on an untested push to `main`, on a dispatch and under the `full-ci` label. Before the
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
   the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 612 MB once
   per change to the records, and a pull request that reaches no public-data test starts no download. Filling in a

@@ -288,7 +288,7 @@ def _change(root: Path, rel: str, text: str) -> None:
 def _gh(tmp_path: Path, answer: str) -> None:
     """A ``gh`` that runs *answer* for the labels of pull request 7 of ``o/r`` with a token, and fails otherwise."""
     _write(tmp_path, "stub/gh", '#!/bin/sh\necho "$@" >> ' + str(tmp_path / "gh-asked") + "\n"
-           '[ "$1 $2" = "api repos/o/r/pulls/7" ] && [ "$GH_TOKEN" = t ] || exit 9\n' + answer + "\n")
+           '[ "$*" = "api repos/o/r/pulls/7 --jq .labels[].name" ] && [ "$GH_TOKEN" = t ] || exit 9\n' + answer + "\n")
     (tmp_path / "stub" / "gh").chmod(0o755)
 
 
@@ -435,6 +435,29 @@ def test_the_log_says_why_each_lane_runs_or_does_not_and_the_output_holds_words_
     assert "remote: true, 17 test files" in log and "gl: false, 0 test files" in log
     at = log.index("remote: true, 17 test files")
     assert log[at + 1:at + 17] == [f"   {name}  [reason {name}]" for name in files[:15]] + ["   … and 2 more"]
+
+
+@pytest.mark.parametrize("scope, says", [("docs-only", "the docs lane"), ("version-only", "no tests")])
+def test_the_log_says_what_the_fast_lane_runs_and_not_the_selection_it_ignores(repo, tmp_path, scope, says):
+    _write(repo, "scripts/change_scope.py", f"print({scope!r})\n")
+    _stored_plan(repo, fast={"files": ["tests/test_x.py"], "whole": None, "why": {"tests/test_x.py": "reached"}})
+    done, _, _ = _plan(repo, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert f"fast: a {scope} change, {says}" in done.stderr.splitlines()
+    assert "test_x.py" not in done.stderr
+
+
+def test_a_reason_of_several_lines_is_logged_on_one(repo, tmp_path):
+    """A line of the log that starts with ``::`` is a command to the runner."""
+    said = "could not decide (X: a\n::set-output name=gl::false\n)"
+    _stored_plan(repo, gl={"files": [], "whole": said, "why": {}},
+                 remote={"files": ["tests/test_x.py"], "whole": None, "why": {"tests/test_x.py": "b\n::warning::c"}})
+    done, _, _ = _plan(repo, tmp_path)
+    assert done.returncode == 0, done.stderr
+    log = done.stderr.splitlines()
+    assert "gl: whole, 0 test files, whole: could not decide (X: a ::set-output name=gl::false )" in log
+    assert "   tests/test_x.py  [b ::warning::c]" in log
+    assert not [line for line in log if line.lstrip().startswith("::")]
 
 
 @pytest.mark.parametrize("broken", [

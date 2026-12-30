@@ -54,6 +54,7 @@ ALLWELL_AGENT_PYTHON=<agent env>/bin/python scripts/test.sh tests/test_agent_wor
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
+python scripts/lane_plan.py                    # the same for every gate at once, from one stored plan
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
@@ -164,16 +165,21 @@ the container**:
   module with no row still runs every lane whole. `lane_needed.py` and
   `change_scope.py` start no lane: no lane runs them. `ALLWELL_FULL_LANE=1`
   runs a lane whole, and so does naming its files; CI runs every lane whole on
-  each push to `main` and on a pull request labelled `full-ci` (re-run all
-  jobs after adding the label), which catches what the script cannot follow
+  a pull request labelled `full-ci` (re-run all jobs after adding the label), on
+  a `workflow_dispatch` of `ci.yml`, and on a push to `main` unless
+  `scripts/merge_scope.py` finds that the merged branch held the tip of `main`
+  and the push run before it succeeded, when it selects on the merge's own diff.
+  A whole run catches what the script cannot follow
   (a module named by a computed string, a data file read at run time, one test
   disturbed by another it shared a worker with). `scripts/preflight.sh` and CI
-  ask the same question. CI asks it once, in the `plan` job
-  (`scripts/lane_plan.py`): a gated job nothing reaches is skipped, and a plan
+  ask the same question. One plan (`scripts/lane_plan.py`) answers every gate and
+  is stored for the tree it was computed on, so only the first question about a
+  change is slow; `ALLWELL_LANE_PLAN=0` computes without it. CI asks once, in the
+  `plan` job: a gated job nothing reaches is skipped, and a plan
   job that fails or says nothing runs every lane whole. **If you skip preflight, run the lanes yourself before
   pushing** — `scripts/test.sh --remote` selects on its own. Replayed over 61
   merges, selection cut the gated lanes' worker time per merge from 5,518 s to
-  2,328 s. Building the import graph takes up to ~20 s when a change reaches far.
+  2,328 s.
   A new nanowell or remote test joins its roster. Naming files (`scripts/test.sh tests/test_nanowell_run.py`) runs
   them whichever lane they belong to.
 - **Scoped by the change.** `scripts/change_scope.py` classifies the branch
@@ -197,7 +203,7 @@ the container**:
   the UI tests if a visible text got longer.
   `scripts/test.sh` says on stderr which it ran; `ALLWELL_FULL_LANE=1` runs the
   whole lane, and naming files or choosing another lane is never narrowed. CI
-  runs the whole lane on a push to `main` and under a `full-ci` label, which
+  runs the whole lane wherever it runs every lane whole (above), which
   catches what selection cannot follow.
 - **UI tests** (~620 tests, inside the fast lane): GUI layout and appearance —
   widget geometry, fit, colours, theme, dashboards, phone layout, and the bare
@@ -421,7 +427,7 @@ instead of the exit code — a 139 after a green run is expected, a missing repo
 is a real failure.
 
 **Local runs are the gate; CI is the receipt.** A CI run costs real money, and
-`ci.yml` fires `on: pull_request` (plus pushes to `main`). Read that literally,
+`ci.yml` fires `on: pull_request` (plus pushes to `main` and a dispatch by hand). Read that literally,
 because it decides the whole cadence:
 
 - Pushing to a session branch with **no PR open yet** starts nothing. It is free.

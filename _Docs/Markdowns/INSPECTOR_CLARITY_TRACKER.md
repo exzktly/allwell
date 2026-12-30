@@ -49,8 +49,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | open | |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
-| T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | building | |
-| T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | open | |
+| T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
+| T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | building | |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | open | |
 | T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | building | |
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | open | |
@@ -113,9 +113,10 @@ names a row's branch once it is there. Until then the row's work is only in the 
 
 | Row | Worktree and local branch | Hand-off |
 |---|---|---|
-| T1 | `.claude/worktrees/t1`, `inspector-t1` | none yet |
-| T7 | `.claude/worktrees/t7`, `inspector-t7` | none yet |
-| T10 | `.claude/worktrees/t10`, `inspector-t10` | none yet |
+| T1 | `.claude/worktrees/t1`, `inspector-t1` | `wip/inspector-t1-handoff` |
+| T7 | `.claude/worktrees/t7`, `inspector-t7` | `wip/inspector-t7-handoff` |
+| T8 | `.claude/worktrees/t8`, `inspector-t8` | `wip/inspector-t8-handoff` |
+| T10 | `.claude/worktrees/t10`, `inspector-t10` | `wip/inspector-t10-handoff` |
 
 ## Handing out a row
 
@@ -124,8 +125,7 @@ Give a worker this, with the row's id filled in:
 > In the All-Well repository read `CLAUDE.md` sections 1, 2, 4, 5 and 6.2, then in
 > `_Docs/Markdowns/INSPECTOR_CLARITY_TRACKER.md` read *Rulings the briefs rest on*, *Worker rules* and the brief of row **T_n_**. Build that row, and nothing
 > else, in the worktree you were given. Commit on its local branch. Do not push, open a pull request, comment on GitHub, start subagents or edit
-> the tracker. If the selection comes to more than 5,000 tests, run instead the files covering your change, those importing the modules you
-> changed, and the guard family of CLAUDE.md §2, and say so. Report as the rules say.
+> the tracker. Report as the rules say.
 
 ## Worker rules
 
@@ -145,11 +145,13 @@ controls. Detail holds the one thing the user clicked: a cell, a track or a nano
 
 1. A test for each behaviour in *Done when*. Drive the real control or the real service call, and assert the exact text or
    value, not that "something changed". See each test fail with your fix undone.
-2. `python scripts/diff_mutants.py` on the committed row. Paste its last line. Each `SURVIVED` line gets a test, or one
-   sentence saying why losing that statement changes nothing.
-3. `ruff check .`, then `scripts/test.sh` with no file arguments. It selects what your change reaches and includes the
-   whole-tree guards. Never run `pytest` directly, never pass `-m slow`, and leave `ALLWELL_TEST_WORKERS` unset. A
-   run that was cut short is finished with `ALLWELL_RESUME=1 scripts/test.sh`.
+2. Break each statement you added or changed by hand, one at a time, against the test files that cover it, and name the test that fails.
+   Restore each. A break that no test notices gets a test, or one sentence saying why losing that statement changes nothing. Do not run
+   `scripts/diff_mutants.py`: these files are reached by over a thousand test files, and one run did not finish in 40 minutes.
+3. `ruff check .`, then, through `scripts/test.sh` with named files: the files covering your change, those importing the modules you changed or
+   holding wording you replaced, `tests/test_profile_build.py`, and the guard family of CLAUDE.md §2. Start them as two runs of independent files. Never run
+   `pytest` directly, never pass `-m slow`, and leave `ALLWELL_TEST_WORKERS` unset. The whole selection is over a thousand files on this branch: the
+   coordinator runs the whole lane once, in T21.
 4. The documents, in the same commit. `_Docs/Markdowns/README_WellViewer.md` for what the user sees, and
    `_Docs/Markdowns/ARCHITECTURE.md` for structure. Rewrite the sentence that is now wrong; never write "new", "now" or a version.
    Find them by searching both files for the old wording **and** for the concept.

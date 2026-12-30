@@ -79,7 +79,7 @@ def refusal(channel_key: str, well_a: str, well_b: str, *, steps: int, weight: f
 
 def fitted_range(ctx, channel_key: str, well_a: str, well_b: str, timepoint) -> tuple[float, float] | None:
     """``(min, max)`` of the channel's values over both wells as Min and Max hold them, or ``None`` when neither has one."""
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     extents = [e for e in (_well_value_extent(ctx, well, channel_key, ratios, timepoint)
                            for well in (well_a, well_b)) if e is not None]
     if not extents:
@@ -104,7 +104,7 @@ def scan(ctx, channel_key: str, well_a: str, well_b: str, *, lo: float, hi: floa
     ``ValueError`` says why the data has none, and :class:`InputsNotReady` that a control could not be read. *report* is
     the progress popup's, asked between the read and the scan whether it was cancelled (``None`` is then the answer).
     """
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     if report is not None:
         report.stage(f"Reading {well_a} and {well_b}…")
     try:

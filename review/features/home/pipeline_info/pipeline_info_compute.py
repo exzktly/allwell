@@ -15,8 +15,8 @@ QUALITY = "Background and quality control"
 def raw_pipeline_info(ctx) -> dict:
     """Best-effort read of the full pipeline_info.json from the loaded folder,
     falling back to the curated dict the loader already parsed."""
-    ds = getattr(ctx.state, "dataset", None)
-    data_dir = getattr(ds, "data_dir", None) if ds is not None else None
+    ds = ctx.state.dataset
+    data_dir = ds.data_dir if ds is not None else None
     if data_dir is not None:
         for cand in (Path(data_dir) / "pipeline_info.json",
                      Path(data_dir).parent / "pipeline_info.json"):
@@ -27,13 +27,13 @@ def raw_pipeline_info(ctx) -> dict:
                         return data
             except (OSError, json.JSONDecodeError):
                 pass
-    return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
+    return dict(ds.pipeline_info or {}) if ds is not None else {}
 
 
 def grid_blocks(ctx):
     """Each timepoint block of the run's nanowell grid records (``nanowells/<well>_grid.json``), one file at a time so a
     reader that stops at the first match reads one file. Nothing when the folder or a file is absent or unreadable."""
-    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return
     from review.domain.viewer_state import resolve_pipeline_info_path
@@ -73,7 +73,7 @@ def digest(ctx, pipeline_info: dict) -> list[tuple[str, list[tuple[str, object]]
     qc = dict(pipeline_info.get("qc_options", {}) or {})
     z_block = pipeline_info.get("z")
     handling = z_block.get("handling") if isinstance(z_block, dict) else None
-    dataset = getattr(ctx.state, "dataset", None)
+    dataset = ctx.state.dataset
     execution = pipeline_info.get("execution_options")
     out = [
         # The Z rows join Acquisition (they are rows of that section, not a section of their own).
@@ -83,7 +83,7 @@ def digest(ctx, pipeline_info: dict) -> list[tuple[str, list[tuple[str, object]]
             ("Separator", pipeline_info.get("separator")),
             *pipeline_info_z_rows(
                 z_block, acquisition_record(ctx), grid_blocks(ctx) if handling else None,
-                wells=dict(getattr(dataset, "well_paths", None) or {}),
+                wells=dict(dataset.well_paths or {}),
                 execution=execution if isinstance(execution, dict) else None,
                 engine=pipeline_info.get("segmentation_method"))], True),
         ("Channels", [

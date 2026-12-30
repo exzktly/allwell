@@ -208,18 +208,18 @@ class Stat:
 
 
 def _record(ctx) -> dict:
-    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     block = info.get("run_check")
     return block if isinstance(block, dict) else {}
 
 
 def acquisition_record(ctx) -> dict | None:
     """The acquisition record read when the dataset was opened (no file is read here; the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
-    return getattr(getattr(ctx.state, "dataset", None), "acquisition_record", None)
+    return ctx.state.dataset.acquisition_record
 
 
 def _sidecar(ctx) -> dict:
-    return getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}
+    return ctx.state.dataset.pipeline_info or {}
 
 
 def record_state(ctx) -> str:
@@ -257,8 +257,8 @@ def has_dataset(ctx) -> bool:
     which tests the wells (``core/ui_helpers.refresh_empty_state_pages``), so a
     page testing something else could contradict the placeholder covering it.
     """
-    dataset = getattr(ctx.state, "dataset", None)
-    return bool(getattr(dataset, "well_paths", None))
+    dataset = ctx.state.dataset
+    return bool(dataset.well_paths)
 
 
 def record_reason(ctx) -> str:
@@ -284,8 +284,8 @@ def identity(ctx) -> dict:
     the same statement, so the masthead names which one it is showing rather
     than letting a scan from last week read as a run from last week.
     """
-    ds = getattr(ctx.state, "dataset", None)
-    data_dir = getattr(ds, "data_dir", None) if ds is not None else None
+    ds = ctx.state.dataset
+    data_dir = ds.data_dir if ds is not None else None
     info, block = _sidecar(ctx), _record(ctx)
     schema = str(info.get("schema") or "")
     return {
@@ -344,7 +344,7 @@ def plate_cells(ctx) -> dict:
     block = _record(ctx)
     wells = block.get("wells") if isinstance(block.get("wells"), dict) else {}
     if not wells:
-        labels = getattr(getattr(ctx.state, "dataset", None), "well_paths", None) or {}
+        labels = ctx.state.dataset.well_paths or {}
         return dict.fromkeys(labels, CELL_UNCHECKED)
 
     cells: dict[str, str] = {}
@@ -379,7 +379,7 @@ def plate_cells(ctx) -> dict:
     # before the well was added, or one covering a subset of a merged dataset,
     # both produce that. ``unchecked`` is the state for it: not fine, not
     # broken, nothing known.
-    for label in (getattr(getattr(ctx.state, "dataset", None), "well_paths", None) or {}):
+    for label in (ctx.state.dataset.well_paths or {}):
         cells.setdefault(label, CELL_UNCHECKED)
     return cells
 
@@ -454,14 +454,14 @@ def stat_tiles(ctx) -> list:
         complete = int(totals.get("complete") or 0)
         tiles.append(Stat("wells", "Wells", complete, f"of {n_wells} complete"))
     else:
-        n_paths = len(getattr(getattr(ctx.state, "dataset", None), "well_paths", None) or {})
+        n_paths = len(ctx.state.dataset.well_paths or {})
         tiles.append(Stat("wells", "Wells", Missing(reason),
                           f"{n_paths} loaded" if n_paths else ""))
 
     # The dataset's canonical list (``DatasetState.rebuild_timepoints``: every well's timepoints and the sidecar's),
     # which the rail's "N timepoints" and every tab read. The sidecar alone left a dataset whose tables carry their
     # timepoints reading "not recorded" here beside a rail counting two.
-    hours = list(getattr(getattr(ctx.state, "dataset", None), "all_timepoints_cache", None) or ())
+    hours = list(ctx.state.dataset.all_timepoints_cache or ())
     tps = [hours_label(h) for h in hours] or list(info.get("available_timepoints") or [])
     tiles.append(Stat(
         "timepoints", "Timepoints", len(tps) if tps else Missing("none recorded"),
@@ -681,9 +681,9 @@ def run_parameters(ctx) -> list:
     rows.extend(_correction_parameter_rows(flatfield, qc, execution,
                                            which="flatfield"))
 
-    dataset = getattr(ctx.state, "dataset", None)
+    dataset = ctx.state.dataset
     measured_on = _measured_on_row(info, execution, acquisition_record(ctx),
-                                   dict(getattr(dataset, "well_paths", None) or {}))
+                                   dict(dataset.well_paths or {}))
     if measured_on is not None:
         rows.append(measured_on)
 
@@ -848,12 +848,12 @@ def your_work(ctx) -> list:
     "None yet" and never as an em-dash. That distinction is the whole reason
     :class:`Missing` is a separate type.
     """
-    selection = getattr(ctx.state, "selection", None)
-    dataset = getattr(ctx.state, "dataset", None)
-    sets = list(getattr(selection, "selections", None) or [])
-    groups = list(getattr(selection, "plot_groups", None) or [])
-    labels = dict(getattr(dataset, "well_labels", None) or {})
-    loaded_wells = dict(getattr(dataset, "well_paths", None) or {})
+    selection = ctx.state.selection
+    dataset = ctx.state.dataset
+    sets = list(selection.selections or [])
+    groups = list(selection.plot_groups or [])
+    labels = dict(dataset.well_labels or {})
+    loaded_wells = dict(dataset.well_paths or {})
     # Counted over the *loaded* wells, which is also what the denominator below
     # measures. The label map is hydrated additively and is never pruned to the
     # plate, so a dataset re-run over fewer wells still carries labels for the
@@ -861,12 +861,12 @@ def your_work(ctx) -> list:
     # denominator and print something like "12 of 6".
     labelled = sum(1 for well, value in labels.items()
                    if well in loaded_wells and str(value or "").strip())
-    notes = str(getattr(selection, "notes_text", "") or "")
+    notes = str(selection.notes_text or "")
     # The variable set is a typed object on the selection slice, not a mapping,
     # so its emptiness is asked of the definitions rather than of the object:
     # a ``VariableSet`` holding no variables is still truthy.
-    vset = getattr(selection, "variables", None)
-    variables = list(getattr(vset, "variables", None) or ())
+    vset = selection.variables
+    variables = list(vset.variables or ())
 
     info = _sidecar(ctx)
     smfish = info.get("smfish_thresholds") or {}
@@ -877,8 +877,7 @@ def your_work(ctx) -> list:
     # "None yet" however many ratios the user had defined. Reading the doc
     # directly would fix the count and break this page's other promise: Home
     # reports a record and opens no files.
-    ratios = list(getattr(getattr(ctx.state, "channel", None),
-                          "ratio_metrics", None) or [])
+    ratios = list(ctx.state.channel.ratio_metrics or [])
 
     return [
         {"key": "replicates", "label": "Replicates", "count": len(sets),
@@ -1009,8 +1008,7 @@ def wells_named_on_figures(ctx) -> int:
         well_display_label_and_source,
     )
 
-    loaded = dict(getattr(getattr(ctx.state, "dataset", None),
-                          "well_paths", None) or {})
+    loaded = dict(ctx.state.dataset.well_paths or {})
     return sum(1 for well in loaded
                if well_display_label_and_source(ctx, well)[1] != LABEL_FROM_TOKEN)
 
@@ -1036,7 +1034,7 @@ def z_rescale_notice(ctx) -> dict | None:
         with swallow("reading the saved gates for the Z setting stamp"):
             block = read_gating_params(Path(dataset.data_dir))
     gates = isinstance(block, dict) and setting_differs(block.get(Z_SETTING_STAMP_KEY), z)
-    cut_was = getattr(getattr(ctx.state, "qc", None), "focus_cut_reset_from", None)
+    cut_was = ctx.state.qc.focus_cut_reset_from
     if not (gates or cut_was) or not isinstance(z, dict):
         return None
     now = setting_words(z_setting(block=z))
@@ -1061,7 +1059,7 @@ def z_mixed_wells(ctx) -> tuple[str, ...]:
 
     dataset = ctx.state.dataset
     z = (dataset.pipeline_info or {}).get("z")
-    return mixed_wells(z if isinstance(z, dict) else None, dict(getattr(dataset, "well_paths", None) or {}))
+    return mixed_wells(z if isinstance(z, dict) else None, dict(dataset.well_paths or {}))
 
 
 def z_mixed_notice(ctx) -> dict | None:

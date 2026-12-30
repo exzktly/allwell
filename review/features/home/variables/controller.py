@@ -41,7 +41,7 @@ def _widget(ctx, name):
 
 
 def _vset(ctx) -> sv.VariableSet:
-    return getattr(ctx.state.selection, "variables", None) or sv.VariableSet()
+    return ctx.state.selection.variables or sv.VariableSet()
 
 
 def _commit(ctx, vset: sv.VariableSet, *, note: str = "") -> None:
@@ -108,7 +108,7 @@ def dataset_wells(ctx) -> list[str]:
     meant for, invisibly, because there is nothing on screen where the absent
     well would be.
     """
-    return sorted(getattr(ctx.state.dataset, "well_paths", {}) or {})
+    return sorted(ctx.state.dataset.well_paths or {})
 
 
 def _value_colours(ctx, variable) -> dict:
@@ -127,7 +127,7 @@ def _value_colours(ctx, variable) -> dict:
     """
     vid = getattr(variable, "id", "")
     return vseries.colors_for(
-        getattr(ctx.state.selection, "variables", None), vid)
+        ctx.state.selection.variables, vid)
 
 
 # ── redraw ──────────────────────────────────────────────────────────────────
@@ -274,7 +274,7 @@ def _paint_undo(ctx) -> None:
     button = _widget(ctx, "_var_undo")
     if button is None:
         return
-    available = getattr(ctx.state.selection, "variables_undo", None) is not None
+    available = ctx.state.selection.variables_undo is not None
     button.setEnabled(available)
     button.setToolTip(
         "Put the variables back the way they were before the last change."
@@ -447,7 +447,7 @@ def undo(ctx) -> None:
     need a second button and a second thing for the user to reason about, and
     the pressing case here is "put it back", not "put it back and forth".
     """
-    previous = getattr(ctx.state.selection, "variables_undo", None)
+    previous = ctx.state.selection.variables_undo
     if previous is None:
         return
     ctx.state.selection.variables = previous
@@ -1000,7 +1000,7 @@ def _paint_groups(ctx, variable) -> None:
     title = _widget(ctx, "_var_groups_title")
     if listing is None:
         return
-    selections = list(getattr(ctx.state.selection, "selections", None) or [])
+    selections = list(ctx.state.selection.selections or [])
     known = set(dataset_wells(ctx))
     rows = []
     vset = _vset(ctx)

@@ -261,7 +261,7 @@ def _draw_size_classes(ctx, ax) -> None:
     range is checked against the cells. Nothing is drawn until the rule is complete. A class open at one end is
     shaded to the edge of the axis."""
     # The parameters in force, read from state: an unseeded state has no rule to draw.
-    params = getattr(getattr(ctx.state, "qc", None), "params", None)
+    params = ctx.state.qc.params
     rule = getattr(params, "size_classes", None)
     if rule is None or not rule.active() or rule.unit_text != "px":
         return          # the curve's axis is footprint pixels; a rule in volume units has no place on it

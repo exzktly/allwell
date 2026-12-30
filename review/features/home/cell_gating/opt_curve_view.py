@@ -61,7 +61,7 @@ def _cell_gating_show_opt_curve_popup(
     clicks just repaint the existing axes, so the user can iterate on
     wells / timepoints / range and watch the curve update.
     """
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     values_a = _valid_values_for_channel(
         get_rows(ctx, well_a), channel_key, ratios, timepoint,
     )

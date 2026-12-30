@@ -325,7 +325,7 @@ def gating_input_columns(ctx, label: str | None = None) -> set[str] | None:
     from review.data.narrow_rows import value_inputs
     from review.domain.observation import is_nanowell_cell_column
 
-    config = getattr(getattr(ctx.state, "cell_gating", None), "applied_gating", None)
+    config = ctx.state.cell_gating.applied_gating
     if not config:
         return set()
     ratios = config.get("ratios")
@@ -376,7 +376,7 @@ def apply_gating_to_cache(ctx, label: str | None = None) -> None:
         # there would cost a full gating pass per keystroke to rewrite the same
         # values. Only a frame read from disk lacks the columns.
         return
-    config = getattr(getattr(ctx.state, "cell_gating", None), "applied_gating", None)
+    config = ctx.state.cell_gating.applied_gating
     if not config:
         return
     # Cache-only: a projector writes onto the frame being loaded, which

@@ -1205,7 +1205,7 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
     # thread starts, not only once the panel has been built: it is how the
     # panel's jobs wait for this pass, and how ``progress_jobs.frames_busy``
     # tells the Image Table's hover lookup not to copy a frame mid-rewrite.
-    if getattr(getattr(ctx, "runtime", None), "jobs", None) is not None:
+    if ctx.runtime.jobs is not None:
         _hold_jobs_for_outside_passes(ctx)
     worker.start()
     return worker
@@ -1706,8 +1706,8 @@ def _cell_gating_build_channel_controls(ctx) -> None:
     rt = ctx.runtime.cell_gating
     # ``getattr`` rather than attribute access: either host is absent until the
     # tab has been built, and a caller may drive this with only one of them.
-    _build_threshold_grid(ctx, getattr(rt, "inner", None), kind="include")
-    _build_threshold_grid(ctx, getattr(rt, "thresh_inner", None), kind="on")
+    _build_threshold_grid(ctx, rt.inner, kind="include")
+    _build_threshold_grid(ctx, rt.thresh_inner, kind="on")
 
 
 def _build_threshold_grid(ctx, host, *, kind: str) -> None:
@@ -2052,7 +2052,7 @@ def _cell_gating_on_progress(ctx, current: int, total: int) -> None:
     # only thing moving for as long as the pass takes. While the load that started
     # the pass is still running, its own status line (``core/load_progress.py``)
     # owns the bar and the text; the pass speaks once that has finished.
-    if getattr(ctx.state.dataset, "read_listener", None) is not None:
+    if ctx.state.dataset.read_listener is not None:
         return
     if bar.maximum() != total:
         bar.setRange(0, total)
@@ -2141,7 +2141,7 @@ def _cell_gating_on_finished(ctx) -> None:
     # — the plot simply redraws the old numbers.
     invalidate_stats_cache(ctx)
     cell_gating_refresh_included_count(ctx)
-    if getattr(ctx.state.dataset, "read_listener", None) is None:   # not mid-load
+    if ctx.state.dataset.read_listener is None:   # not mid-load
         ctx.notify.set_status("Cell gating applied.")
     _post_notice_owed_after_pass(ctx)
     # A pass the load started holds every plot (``core/plot_hold.py``): lifting

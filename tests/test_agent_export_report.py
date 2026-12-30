@@ -16,6 +16,7 @@ pytest.importorskip("PySide6")
 
 from agent import protocol as P  # noqa: E402
 from review.core.app_runtime import AppRuntime  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.agent.export_report import export_report  # noqa: E402
 from review.features.registry import build_feature_registry  # noqa: E402
 from tests._pdf_pages import read_pdf  # noqa: E402
@@ -37,7 +38,7 @@ def plate(tmp_path):
              for n, title in ((1, "First"), (2, "Second"), (3, "Empty one"))]
     (root / "out" / "persistence.json").write_text(json.dumps({"schema_version": 1, "saved_plots": plots}))
     ctx = SimpleNamespace(runtime=AppRuntime(SimpleNamespace()), features=build_feature_registry(),
-                          state=SimpleNamespace(dataset=SimpleNamespace(data_dir=root / "out", persistence_doc=None)))
+                          state=SimpleNamespace(dataset=DatasetState(data_dir=root / "out")))
     return ctx, root
 
 

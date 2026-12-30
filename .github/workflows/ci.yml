@@ -56,12 +56,12 @@ jobs:
   # Only `false` from a plan job that succeeded skips anything. A failed or cancelled plan job, a missing output and
   # any other word run the lane whole, so a broken selector costs time and never coverage.
   #
-  # The file lists are not job outputs. The largest is the fast lane's (1,388 files for a theme change; its whole
-  # roster of 1,900 names is 74 KB): inside a job output's 1 MB limit, but more than half of the 128 KiB Linux allows
-  # one environment variable, which is how an output reaches a shell safely, and growing. So the outputs carry one
-  # word each, and the plan file that scripts/lane_plan.py
-  # wrote is handed to the lane jobs as an artifact: scripts/test.sh asks scripts/lane_needed.py as it does anywhere,
-  # which finds the stored plan. A job that cannot restore it, or whose plan was made for other commits, selects again.
+  # The file lists are not job outputs: the fast lane's largest (1,388 files for a theme change; its whole roster of
+  # 1,900 names is 74 KB) is inside a job output's 1 MB limit, but more than half of the 128 KiB Linux allows one
+  # environment variable, which is how an output reaches a shell safely, and growing. So the outputs carry one word
+  # each, and the plan job writes each narrowed lane's list to a file, one test file a line, which the lane jobs take
+  # as an artifact and hand to pytest (tests/_lane_files.py). A lane job never asks the selector: a job whose list
+  # did not arrive runs its lane whole.
   plan:
     name: which lanes run
     runs-on: ubuntu-latest
@@ -105,20 +105,25 @@ jobs:
           import json, os, sys
           with open(sys.argv[1], encoding="utf-8") as stored:
               gates = json.load(stored)["gates"]
+          lists = os.path.join(os.environ["RUNNER_TEMP"], "lane-files")
+          os.makedirs(lists, exist_ok=True)
           for lane, entry in gates.items():
               word = "whole" if entry["whole"] is not None else "true" if entry["files"] else "false"
+              if word == "true":
+                  with open(os.path.join(lists, f"{lane}.txt"), "w", encoding="utf-8") as out:
+                      out.writelines(f"{name}\n" for name in entry["files"])
               # scripts/test.sh narrows the fast lane by scope itself: a docs-only change runs the docs lane.
               if lane == "fast" and os.environ["SCOPE"] != "code":
                   word = "true" if os.environ["SCOPE"] == "docs-only" else "false"
               print(f"{lane}={word}")
           PY
           fi
-      - name: Keep the plan for the lane jobs
+      - name: Keep the file lists for the lane jobs
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
           if-no-files-found: ignore
           overwrite: true
 
@@ -198,24 +203,27 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.fast }}
+          SCOPE: ${{ needs.plan.outputs.scope }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "false" ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           elif [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "narrow=true" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            # A docs-only change takes no list: scripts/test.sh runs the docs lane, asking no selector.
+            if [[ "$SCOPE" != "docs-only" ]]; then echo "narrow=true" >> "$GITHUB_OUTPUT"; fi
             echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
-      - name: Restore the plan
+      - name: Fetch the lane's file list
         if: steps.much.outputs.narrow == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       # PySide6 needs system GL/EGL libraries even under the offscreen QPA.
       - name: Install Qt system libraries
         if: steps.much.outputs.run == 'true'
@@ -235,11 +243,23 @@ jobs:
         if: steps.much.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.much.outputs.narrow }}
           ALLWELL_SHARD: ${{ matrix.shard }}/2
         # Gated on the JUnit report, not the exit code: see scripts/junit_gate.py
         # (a PySide6 teardown SIGSEGV after a green run is tolerated).
         run: |
-          scripts/test.sh --no-ui --junitxml=.pytest-report.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/fast.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the fast file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --no-ui --junitxml=.pytest-report.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-report.xml
 
   nanowell:
@@ -288,13 +308,13 @@ jobs:
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
-      - name: Restore the plan
+      - name: Fetch the lane's file list
         if: steps.gate.outputs.narrow == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
@@ -308,8 +328,20 @@ jobs:
       - name: Run nanowell lane
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.gate.outputs.narrow }}
         run: |
-          scripts/test.sh --nanowell --junitxml=.pytest-report.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/nanowell-e2e.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the nanowell-e2e file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --nanowell --junitxml=.pytest-report.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-report.xml
 
   features:
@@ -346,13 +378,13 @@ jobs:
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
-      - name: Restore the plan
+      - name: Fetch the lane's file list
         if: steps.nanowell.outputs.narrow == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
@@ -366,8 +398,20 @@ jobs:
       - name: Run nanowell feature lane
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.nanowell.outputs.narrow }}
         run: |
-          scripts/test.sh --nanowell-features --junitxml=.pytest-nanowell.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/nanowell-features.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the nanowell-features file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --nanowell-features --junitxml=.pytest-nanowell.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-nanowell.xml
 
   remote:
@@ -399,13 +443,13 @@ jobs:
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
-      - name: Restore the plan
+      - name: Fetch the lane's file list
         if: steps.remote.outputs.narrow == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
@@ -419,8 +463,20 @@ jobs:
       - name: Run remote lane
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.remote.outputs.narrow }}
         run: |
-          scripts/test.sh --remote --junitxml=.pytest-remote.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/remote.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the remote file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --remote --junitxml=.pytest-remote.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-remote.xml
 
   public-data:
@@ -456,13 +512,13 @@ jobs:
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
-      - name: Restore the plan
+      - name: Fetch the lane's file list
         if: steps.publicdata.outputs.narrow == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Restore the public datasets
         uses: actions/cache@v4
         with:
@@ -481,9 +537,21 @@ jobs:
       - name: Run public-data lane
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.publicdata.outputs.narrow }}
           ALLWELL_PUBLIC_DATA_REQUIRED: "1"
         run: |
-          scripts/test.sh --public-data --junitxml=.pytest-report.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/public-data.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the public-data file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --public-data --junitxml=.pytest-report.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-report.xml
 
   agent:
@@ -574,13 +642,13 @@ jobs:
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
-      - name: Restore the plan
+      - name: Fetch the lane's file list
         if: steps.gl.outputs.narrow == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: lane-plan
-          path: /tmp/allwell-lane-plans
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries and Xvfb
         run: |
           # Xvfb, the xcb platform plugin's libraries and Mesa's software GL driver (llvmpipe) come through the same
@@ -594,7 +662,19 @@ jobs:
       - name: Run GL lane
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.gl.outputs.narrow }}
           ALLWELL_GL_REQUIRED: "1"
         run: |
-          scripts/test.sh --gl --junitxml=.pytest-gl.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/gl.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the gl file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --gl --junitxml=.pytest-gl.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-gl.xml

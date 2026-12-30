@@ -2,17 +2,18 @@
 
 ``.github/workflows/ci.yml``'s ``plan`` job computes every lane's answer (``scripts/lane_plan.py``) and publishes one
 word a lane: ``false`` (nothing reached), ``true`` (the files the change reaches) or ``whole``. Each lane's job reads
-its own word. Only ``false`` from a plan job that succeeded skips anything.
+its own word. Only ``false`` from a plan job that succeeded skips anything. For ``true`` the plan job also writes the
+lane's file list, which the lane's job hands to pytest; no lane job asks the selector, and one whose list did not
+arrive runs its lane whole.
 
 The workflow is read as text, since PyYAML is not installed where the fast lane runs on GitHub. The ``run:`` scripts
 are then executed as GitHub runs them (``bash -e``), in a scratch repository, with the values GitHub would put in their
-``env:``. What cannot be tested here is GitHub itself: that a job with a false ``if:`` is skipped, and that the plan
-file arrives in the lane's job as an artifact.
+``env:``. What cannot be tested here is GitHub itself: that a job with a false ``if:`` is skipped, and that the file
+lists arrive in the lane's job as an artifact.
 """
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 import re
 import shutil
@@ -91,9 +92,10 @@ def test_every_lane_has_an_output_the_plan_job_sets_and_its_job_reads():
                                JOBS["plan"], re.M))
     assert declared == {name: name for name in ("scope", *LANES)}
     for lane in LANES:
+        scope = {"SCOPE": "${{ needs.plan.outputs.scope }}"} if lane == "fast" else {}
         assert _env_block(_how(lane)) == {
             "PLAN_RESULT": "${{ needs.plan.result }}", "PLAN": f"${{{{ needs.plan.outputs.{lane} }}}}",
-            "BASE_REF": "${{ github.base_ref }}"}, lane
+            "BASE_REF": "${{ github.base_ref }}", **scope}, lane
 
 
 def test_every_job_that_runs_a_lane_needs_the_plan():
@@ -144,22 +146,33 @@ def test_the_job_names_branch_protection_requires_are_unchanged():
         "agent": "pytest (agent server)", "gl": "pytest (GL)"}
 
 
-def test_the_plan_file_is_uploaded_from_and_restored_to_where_the_selector_reads_it(monkeypatch):
-    monkeypatch.delenv("TMPDIR", raising=False)
-    stored = str(_load("lane_plan")._path({"any": "key"}).parent)
-    upload = _step("plan", "Keep the plan for the lane jobs")
-    assert "actions/upload-artifact@v4" in upload and f"path: {stored}\n" in upload + "\n"
-    assert "name: lane-plan\n" in upload and "continue-on-error: true" in upload
+def _run_step(lane: str) -> str:
+    flag = f"scripts/test.sh {_lanes.LANE_FLAGS[lane]} "
+    found = [step for step in _steps(JOB_OF[lane]) if flag in step]
+    assert len(found) == 1, (lane, len(found))
+    return found[0]
+
+
+def test_the_file_lists_are_uploaded_and_fetched_from_one_place():
+    upload = _step("plan", "Keep the file lists for the lane jobs")
+    assert "actions/upload-artifact@v4" in upload and "path: ${{ runner.temp }}/lane-files\n" in upload + "\n"
+    assert "name: lane-files\n" in upload and "continue-on-error: true" in upload and "overwrite: true" in upload
     for lane in LANES:
-        restore = _step(JOB_OF[lane], "Restore the plan")
-        assert "actions/download-artifact@v4" in restore and f"path: {stored}" in restore.splitlines()[-1], lane
-        assert "name: lane-plan\n" in restore and "continue-on-error: true" in restore, lane
+        fetch = _step(JOB_OF[lane], "Fetch the lane's file list")
+        assert "actions/download-artifact@v4" in fetch and "path: ${{ runner.temp }}/lane-files" in fetch, lane
+        assert "name: lane-files\n" in fetch and "continue-on-error: true" in fetch, lane
         step_id = re.search(r"^        id: (\w+)$", _how(lane), re.M).group(1)
-        assert f"if: steps.{step_id}.outputs.narrow == 'true'\n" in restore, lane
+        assert f"if: steps.{step_id}.outputs.narrow == 'true'\n" in fetch, lane
+        assert f"NARROW: ${{{{ steps.{step_id}.outputs.narrow }}}}\n" in _run_step(lane), lane
+        assert f'list="$RUNNER_TEMP/lane-files/{lane}.txt"' in _run_step(lane), lane
         steps = _steps(JOB_OF[lane])
-        order = [steps.index(_how(lane)), steps.index(restore)]
-        order.append(next(i for i, step in enumerate(steps) if f"scripts/test.sh {_lanes.LANE_FLAGS[lane]}" in step))
+        order = [steps.index(_how(lane)), steps.index(fetch), steps.index(_run_step(lane))]
         assert order == sorted(order), lane
+
+
+def test_no_lane_job_keeps_or_asks_the_selector():
+    for lane in LANES:
+        assert "lane_needed" not in JOBS[JOB_OF[lane]] and "lane_plan" not in JOBS[JOB_OF[lane]], lane
 
 
 def test_the_fast_lane_installs_and_runs_only_when_its_step_says_run():
@@ -170,7 +183,7 @@ def test_the_fast_lane_installs_and_runs_only_when_its_step_says_run():
 def test_a_gated_job_that_started_runs_its_lane_without_a_further_condition():
     for lane in GATED:
         conditions = [step for step in _steps(JOB_OF[lane]) if re.search(r"^        if:", step, re.M)]
-        assert [step.splitlines()[0] for step in conditions] == ["      - name: Restore the plan"], lane
+        assert [step.splitlines()[0] for step in conditions] == ["      - name: Fetch the lane's file list"], lane
 
 
 # ── the scripts, run ─────────────────────────────────────────────────────────
@@ -240,12 +253,18 @@ def _plan(root: Path, tmp_path: Path, event: str = "pull_request", full_ci: str 
     return _bash(root, tmp_path, _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF="main")
 
 
+def _lists(tmp_path: Path) -> dict[str, list[str]]:
+    return {path.stem: path.read_text(encoding="utf-8").split()
+            for path in (tmp_path / "runner" / "lane-files").glob("*.txt")}
+
+
 def test_the_plan_step_names_the_lanes_the_change_reaches(repo, tmp_path):
     _change(repo, "remote_app.py", "def f():\n    return 2\n")
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     assert output == {"scope": "code", "fast": "false", "nanowell-e2e": "false", "nanowell-features": "false",
                       "remote": "true", "public-data": "false", "gl": "false"}
+    assert _lists(tmp_path) == {"remote": [f"tests/{MEMBER['remote']}"]}
 
 
 def test_the_plan_step_says_false_for_every_lane_nothing_reaches(repo, tmp_path):
@@ -253,6 +272,7 @@ def test_the_plan_step_says_false_for_every_lane_nothing_reaches(repo, tmp_path)
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     assert output == {"scope": "code", **dict.fromkeys(LANES, "false")}
+    assert _lists(tmp_path) == {}
 
 
 def test_the_plan_step_says_whole_for_a_harness_change(repo, tmp_path):
@@ -279,8 +299,10 @@ def test_a_push_or_the_full_ci_label_is_whole_without_asking(repo, tmp_path, eve
     assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
 
 
-@pytest.mark.parametrize("planner", ["raise SystemExit(1)\n", "print('not a plan')\n", "pass\n"],
-                         ids=["crashes", "prints-no-json", "prints-nothing"])
+@pytest.mark.parametrize("planner", [
+    "raise SystemExit(1)\n", "print('not a plan')\n", "pass\n",
+    "import subprocess\nraise subprocess.CalledProcessError(128, ['git', 'ls-files'])\n",
+], ids=["crashes", "prints-no-json", "prints-nothing", "git-cannot-list-files"])
 def test_a_broken_selector_fails_the_plan_job_and_publishes_no_lane(repo, tmp_path, planner):
     """A failed job is what every lane's job runs whole for."""
     (repo / "scripts" / "lane_plan.py").write_text(planner, encoding="utf-8")
@@ -319,43 +341,95 @@ def test_a_gated_lane_is_narrowed_only_by_a_successful_plan_that_says_true(tmp_p
     assert (output, env) == (_NARROW if narrowed else _WHOLE_LANE)
 
 
-@pytest.mark.parametrize("result, word, output_, env_", [
-    ("success", "true", {"run": "true", "narrow": "true"}, {"ALLWELL_SCOPE_BASE": "origin/main"}),
-    ("success", "false", {"run": "false"}, {}),
-    ("success", "whole", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
-    ("success", "", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
-    ("failure", "false", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
-    ("failure", "true", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
-], ids=["selected", "nothing-reached", "whole", "output-empty", "plan-failed-saying-false", "plan-failed"])
-def test_how_much_of_the_fast_lane(tmp_path, result, word, output_, env_):
+@pytest.mark.parametrize("result, word, scope, output_, env_", [
+    ("success", "true", "code", {"run": "true", "narrow": "true"}, {"ALLWELL_SCOPE_BASE": "origin/main"}),
+    ("success", "true", "docs-only", {"run": "true"}, {"ALLWELL_SCOPE_BASE": "origin/main"}),
+    ("success", "false", "code", {"run": "false"}, {}),
+    ("success", "whole", "code", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
+    ("success", "", "code", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
+    ("failure", "false", "code", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
+    ("failure", "true", "code", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
+], ids=["selected", "docs-only", "nothing-reached", "whole", "output-empty", "plan-failed-saying-false", "plan-failed"])
+def test_how_much_of_the_fast_lane(tmp_path, result, word, scope, output_, env_):
     done, output, env = _bash(tmp_path, tmp_path, _run_block(_how("fast")), PLAN_RESULT=result, PLAN=word,
-                              BASE_REF="main")
+                              SCOPE=scope, BASE_REF="main")
     assert done.returncode == 0, done.stdout + done.stderr
     assert (output, env) == (output_, env_)
 
 
-def test_a_lanes_job_reads_the_stored_plan_and_does_not_select_again(repo, tmp_path):
-    """The plan job's directory is carried to another, as the artifact is, and its answer for the remote lane is
-    replaced there by a name no selection could give. The selector, asked as ``scripts/test.sh`` asks it in the
-    lane's job, gives that name back: it read the file."""
+# ── the step that runs a lane ────────────────────────────────────────────────
+
+
+def _stub_test_sh(root: Path) -> None:
+    """A ``scripts/test.sh`` that only says what it was given, and a gate that passes."""
+    _write(root, "scripts/test.sh", '#!/bin/sh\necho "full=${ALLWELL_FULL_LANE:-} args=$*"\n')
+    (root / "scripts" / "test.sh").chmod(0o755)
+    _write(root, "scripts/junit_gate.py", "")
+
+
+def _run_lane_step(root: Path, lane: str, narrow: str):
+    script = _run_block(_run_step(lane))
+    return _bash(root, root, script, NARROW=narrow)[0]
+
+
+@pytest.mark.parametrize("lane", LANES)
+def test_a_lane_hands_pytest_its_list_and_keeps_the_selector_out(tmp_path, lane):
+    _stub_test_sh(tmp_path)
+    listed = tmp_path / "runner" / "lane-files" / f"{lane}.txt"
+    _write(tmp_path, f"runner/lane-files/{lane}.txt", "tests/test_x.py\n")
+    done = _run_lane_step(tmp_path, lane, "true")
+    assert done.returncode == 0, done.stdout + done.stderr
+    (said,) = [line for line in done.stdout.splitlines() if line.startswith("full=")]
+    assert said.startswith(f"full=1 args={_lanes.LANE_FLAGS[lane]} --junitxml="), said
+    assert said.endswith(f" -p tests._lane_files --lane-files={listed}"), said
+    assert "::warning::" not in done.stdout
+
+
+@pytest.mark.parametrize("present", [None, ""], ids=["no-list", "an-empty-list"])
+@pytest.mark.parametrize("lane", LANES)
+def test_a_lane_whose_list_did_not_arrive_runs_whole(tmp_path, lane, present):
+    _stub_test_sh(tmp_path)
+    if present is not None:
+        _write(tmp_path, f"runner/lane-files/{lane}.txt", present)
+    done = _run_lane_step(tmp_path, lane, "true")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "::warning::" in done.stdout
+    (said,) = [line for line in done.stdout.splitlines() if line.startswith("full=")]
+    assert said.startswith("full=1 ") and "--lane-files" not in said, said
+
+
+@pytest.mark.parametrize("lane", LANES)
+def test_a_lane_that_is_not_narrowed_is_left_as_its_first_step_set_it(tmp_path, lane):
+    """Whole (``ALLWELL_FULL_LANE`` from the earlier step) or, for a docs-only change, narrowed by the script itself:
+    either way this step adds nothing."""
+    _stub_test_sh(tmp_path)
+    done = _run_lane_step(tmp_path, lane, "")
+    (said,) = [line for line in done.stdout.splitlines() if line.startswith("full=")]
+    assert said.startswith("full= ") and "--lane-files" not in said, done.stdout + done.stderr
+
+
+def test_the_real_test_script_runs_the_handed_list_and_asks_no_selector(repo, tmp_path):
+    """The plan job's own list for the remote lane, through ``scripts/test.sh`` and pytest. The script also hands
+    pytest the lane's whole roster; the list given last is the one that counts, so a second roster file, which fails,
+    must not run. The selector is replaced by one that fails the run if anything asks it."""
     _change(repo, "remote_app.py", "def f():\n    return 2\n")
     done, output, _ = _plan(repo, tmp_path)
-    assert done.returncode == 0, done.stdout + done.stderr
-    carried = tmp_path / "lane-job" / "allwell-lane-plans"
-    shutil.copytree(tmp_path / "runner" / "allwell-lane-plans", carried)
-    (stored,) = carried.glob("*.json")
-    plan = json.loads(stored.read_text(encoding="utf-8"))
-    assert plan["gates"]["remote"]["files"] == [f"tests/{MEMBER['remote']}"]
-    plan["gates"]["remote"].update(files=["tests/test_only_in_the_file.py"],
-                                   why={"tests/test_only_in_the_file.py": "stored"})
-    stored.write_text(json.dumps(plan), encoding="utf-8")
-    done, _, env = _bash(repo, tmp_path, _run_block(_how("remote")), PLAN_RESULT="success", PLAN=output["remote"],
-                         BASE_REF="main")
-    asked = subprocess.run(
-        [sys.executable, "scripts/lane_needed.py", "remote", "--files"], cwd=repo, capture_output=True, text=True,
-        env={**{k: v for k, v in os.environ.items() if not k.startswith("ALLWELL_")}, **env,
-             "TMPDIR": str(tmp_path / "lane-job")})
-    assert asked.stdout.split() == ["tests/test_only_in_the_file.py"], asked.stdout + asked.stderr
-    script = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
-    assert 'python scripts/lane_needed.py "$GATE" --files' in script
-    assert "python scripts/lane_needed.py fast --files" in script
+    assert done.returncode == 0 and output["remote"] == "true", done.stdout + done.stderr
+    for rel in ("scripts/test.sh", "scripts/junit_gate.py", "tests/_lane_files.py"):
+        shutil.copy2(ROOT / rel, repo / rel)
+    _write(repo, "tests/__init__.py", "")
+    _write(repo, "tests/conftest.py", "import pytest\n\n\ndef pytest_collection_modifyitems(items):\n"
+                                      "    for item in items:\n        item.add_marker('remote_lane')\n")
+    other = sorted(_lanes.GATES["remote"][0][0])[1]
+    _write(repo, f"tests/{other}", "def test_not_selected():\n    assert False, 'ran'\n")
+    selector = (repo / "scripts" / "lane_needed.py").read_text(encoding="utf-8")
+    trap = f"def select(*_a, **_k):\n    open({str(tmp_path / 'asked')!r}, 'w').close()\n    raise SystemExit(9)\n\n\n"
+    main = 'if __name__ == "__main__":'
+    before, found, after = selector.rpartition(main)
+    assert found and "raise SystemExit" in after
+    _write(repo, "scripts/lane_needed.py", before + trap + found + after)
+    held = {k: os.environ[k] for k in ("ALLWELL_TEST_GATE_HELD",) if k in os.environ}
+    ran = _bash(repo, tmp_path, _run_block(_run_step("remote")), NARROW="true", ALLWELL_TEST_WORKERS="0", **held)[0]
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert "1 passed" in ran.stdout, ran.stdout + ran.stderr
+    assert not (tmp_path / "asked").exists()

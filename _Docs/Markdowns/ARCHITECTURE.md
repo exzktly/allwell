@@ -32489,13 +32489,15 @@ you're in before you type the command.
     runner; the fast lane is a matrix, which a job-level `if:` would report once
     under its unexpanded name, so its two jobs start and skip their steps. A
     failed plan job, a missing output and any other word run the lane whole
-    (`ALLWELL_FULL_LANE`). The file lists are not job outputs: the plan file
-    goes to the lane jobs as the `lane-plan` artifact, restored into
-    `/tmp/allwell-lane-plans/`, where `scripts/test.sh`'s own question to
-    `lane_needed.py` finds it (`ALLWELL_SCOPE_BASE` carries the base). A job
-    that cannot restore it, or whose checkout does not match the plan's key,
-    selects for itself. `tests/test_ci_asks_the_plan_once.py` holds the shape
-    and runs the workflow's scripts.
+    (`ALLWELL_FULL_LANE`). The file lists are not job outputs: the plan job
+    writes each narrowed lane's list to a file, the files go to the lane jobs as
+    the `lane-files` artifact, and a lane's job hands its own to pytest
+    (`-p tests._lane_files --lane-files=…`) with `ALLWELL_FULL_LANE=1`, so that
+    `scripts/test.sh` asks no selector there; nothing has to match between the
+    jobs' checkouts. A job whose list did not arrive runs its lane whole. A
+    docs-only change takes no list in the fast lane: `scripts/test.sh` runs the
+    docs lane itself. `tests/test_ci_asks_the_plan_once.py` holds the shape and
+    runs the workflow's scripts.
   - **One plan answers every gate.** `scripts/lane_plan.py` computes every
     gate's answer, the fast lane's included, with the changed paths and the
     import graph built once, and stores it as one JSON file under

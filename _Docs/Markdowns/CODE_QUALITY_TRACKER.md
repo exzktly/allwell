@@ -381,6 +381,15 @@ Kinds of defect that reviewers of this tracker's rows have rejected work for. Ea
    run that failed a few tests with `ALLWELL_RESUME=1`. `scripts/diff_mutants.py` over a whole row's diff does not
    finish: give it the paths of one commit, or break each new branch by hand and name the test that failed.
 
+6. **The same defect one branch over** (A4, first review, at `44f60cf`). The row recorded a correction that was
+   requested and not applied, at the sites the row named; a neighbouring branch of the same function (a channel
+   whose step is disabled in the combined mode) drops the same request and was left silent. After fixing a site,
+   read every other `return` of the function that hands back the input unchanged.
+7. **Fixtures with one of everything** (A4). Totals over one well, state over one thread and one shape of field let
+   four mutations survive. Use two wells with different counts, two threads that overlap, and the mismatched shape.
+8. **A stored record that gains a meaning needs its schema bumped** (A4), or a file written before the change reads
+   as "nothing to report".
+
 ## Row briefs
 
 Each brief says where the code is, what is wrong with it, what to change, and how to know the row is finished. Line

@@ -121,6 +121,12 @@ class Toast(QWidget):
         self._fade.start()
         self._dismiss_timer.start(self._msec)
 
+    def hold_opaque(self) -> None:
+        """Skip the fade-in and show at full opacity at once — for a toast raised just before the UI thread blocks, when
+        no animation frame will run."""
+        self._fade.stop()
+        self.setWindowOpacity(1.0)
+
     @classmethod
     def show_message(cls, parent: QWidget | None, text: str, *,
                      kind: str = "success", msec: int = 4000,

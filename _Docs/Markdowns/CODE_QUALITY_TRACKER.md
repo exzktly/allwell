@@ -215,7 +215,7 @@ merged: it is absent from the integration branch.
 | C5 | `state.py` files that hold logic |  | open |  |
 | C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | open |  |
 | C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | open |  |
-| C8 | `allwell.py` reaches into the panes' private attributes |  | open |  |
+| C8 | `allwell.py` reaches into the panes' private attributes |  | deferred | Partly done on claude/quality-c-shell: toast (`Toast.hold_opaque`), figure export (`card.toolbar.save`), the popup-widener flag and `sync_mode_bar` use public names; `tests/test_export_active_figure.py`. Deferred: the rest reads private members of `ReviewApp` and `AnalyzeTab`, and the hand-off method and the dataset-loaded signal belong in `review/runtime_app.py` and `analyze/tab.py`, outside this batch's files. `_nb` has test users. |
 | C9 | The Analyze mixins share state through undeclared attributes | B1a | open |  |
 | C10 | `PipelineRunner` resets its per-run state field by field |  | open |  |
 | C11 | Progress events and cancellation are decided by strings |  | open |  |

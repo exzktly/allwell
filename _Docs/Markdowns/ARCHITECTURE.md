@@ -3709,7 +3709,7 @@ the Datasets sidebar at `rail_w`, and Analyze's form column at
 `Metrics.form_column_w` (430) — the design language gives Analyze no rail, its
 form a column of cards with a label column beside the fields (`form_chrome._row`,
 which declares a label-above phone form through `widgets.form_registry`).
-`AllWellApp._sync_mode_bar` keeps the bar at `rail_w` in every mode, re-running
+`AllWellApp.sync_mode_bar` keeps the bar at `rail_w` in every mode, re-running
 on every mode switch and panel resize, so the control a switch is made with
 never moves under the pointer; it floors at the bar's own natural width, so
 three segments that need more elide nothing.

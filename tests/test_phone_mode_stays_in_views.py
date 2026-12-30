@@ -105,7 +105,7 @@ MODE_READ_ROSTER: dict[tuple[str, str], str] = {
     ("allwell.py", "AllWellApp._build_rail_drawer._closed_inside"):
         "what a close from inside the drawer means for the sidebar flag; the window owns "
         "both the drawer and the flag.",
-    ("allwell.py", "AllWellApp._sync_mode_bar"):
+    ("allwell.py", "AllWellApp.sync_mode_bar"):
         "the mode bar is the window's own widget and is laid out differently in phone "
         "layout (always shown, at its own width).",
     ("allwell.py", "AllWellApp._confirm_close_in_phone_layout"):

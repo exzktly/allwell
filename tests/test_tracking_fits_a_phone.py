@@ -261,9 +261,22 @@ def test_the_row_that_chooses_a_lineage_stays_on_the_page_and_fits_it(held, show
                if not row.rect().contains(w.mapTo(row, w.rect().topLeft()))
                or not row.rect().contains(w.mapTo(row, w.rect().bottomRight()))]
         assert not out, f"held {held}: outside the row: {out}"
-        findings = [f for check in (lc.clipped_text, lc.clipped_fields, lc.cut_off_controls, lc.small_touch_targets)
+        findings = [f for check in (lc.clipped_text, lc.clipped_fields, lc.cut_off_controls, lc.small_touch_targets,
+                                    lc.spec_labels_clipped)
                     for f in check(row)]
         assert not findings, f"held {held}:\n" + _say(findings)
+
+
+def test_the_page_is_held_to_the_least_height_of_the_view_on_show_and_not_of_the_tallest(qtbot, qapp, tmp_path, phone_layout_on):
+    """Held sideways, the Lineage view's row and the hidden Cells view's least height together were taller than the phone."""
+    with _phone(qtbot, qapp, tmp_path, "sideways") as phone:
+        least = {}
+        for view in ("cells", "lineage"):
+            _show_view(phone, view)
+            pump(qapp, 20, 100)
+            stack = phone.ctx.widgets.get("_tr_card_scroll").parentWidget()
+            least[view] = stack.minimumSizeHint().height()
+        assert least["cells"] >= 200 > least["lineage"], least
 
 
 # ── the viewer, in the Detail tab ───────────────────────────────────────────────────────────────────────────

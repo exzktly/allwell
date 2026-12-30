@@ -12,7 +12,7 @@ own them; this module builds the places they go.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QTabBar, QVBoxLayout, QWidget
 
 from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
@@ -28,6 +28,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.notice import ATTENTION, Notice
+from widgets.page_stack import LeastOfCurrentPageStack
 
 _FIG_W, _FIG_H = 8.0, renderer.BASE_HEIGHT_IN
 
@@ -166,7 +167,9 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     card_scroll.setWidget(card)
     install_canvas_wheel_scroll(card.canvas, card_scroll)
 
-    stack = QStackedWidget(main)
+    # The least height is the shown page's: the Cells view's 300 px held the Lineage view, which has a row over its figure,
+    # taller than a phone held sideways.
+    stack = LeastOfCurrentPageStack(main)
     cells_host = cells_view.build_host(ctx, main)
     stack.addWidget(card_scroll)
     stack.addWidget(table)

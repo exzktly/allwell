@@ -210,11 +210,14 @@ SPECS: tuple[ControlSpec, ...] = (
     # ── the Lineage view's row over the figure: what is drawn ──
     ControlSpec(id="lineage_show", kind=k.SEGMENTED, label="Show", place=k.band(LINEAGE_ROW), bind="lineage_show",
                 options=(Option("one", "One lineage"), Option("field", "All in field")), visible=_lineage,
-                tooltip=SHOW_TIP, registry="_tr_lineage_show_seg"),
+                tooltip=SHOW_TIP, registry="_tr_lineage_show_seg",
+                label_hidden="its two choices name what is drawn"),
     ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(LINEAGE_ROW), bind="lineage",
-                options=_lineage_options, visible=_one_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
+                options=_lineage_options, visible=_one_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb",
+                label_hidden="each entry begins with the word Lineage"),
     ControlSpec(id="lineage_field", kind=k.CHOICE, label="Field", place=k.band(LINEAGE_ROW), bind="lineage_field",
-                options=_field_options, visible=_all_in_field, tooltip=FIELD_TIP, registry="_tr_lineage_field_cb"),
+                options=_field_options, visible=_all_in_field, tooltip=FIELD_TIP, registry="_tr_lineage_field_cb",
+                label_hidden="each entry names its well and field"),
     ControlSpec(id="lineage_dividing", kind=k.CHECKBOX, label="Only lineages that divide", place=k.band(LINEAGE_ROW),
                 bind="lineage_dividing", visible=_all_in_field, tooltip=DIVIDING_TIP, registry="_tr_lineage_dividing_cb"),
     # ── the band: Channel and Property (the Traces view's two controls, shown in the Lineage view too), the Traces

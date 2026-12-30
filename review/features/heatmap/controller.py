@@ -307,7 +307,7 @@ def _expand_repset_wells(ctx, wells: Iterable[str]) -> list[str]:
     for w in src:
         chosen: list[str] | None = None
         for rs in rep_sets:
-            members = list(getattr(rs, "wells", []) or [])
+            members = list(rs.wells or [])
             if w in members:
                 chosen = members
                 break
@@ -333,9 +333,9 @@ def _repset_name_for_wells(ctx, wells: Iterable[str]) -> str | None:
     src = list(wells)
     for w in src:
         for rs in rep_sets:
-            members = list(getattr(rs, "wells", []) or [])
+            members = list(rs.wells or [])
             if w in members:
-                return str(getattr(rs, "name", "") or "")
+                return str(rs.name or "")
     return None
 
 

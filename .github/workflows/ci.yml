@@ -36,7 +36,7 @@ name: CI
 # what the change can reach: a version-only change (just the __version__ line)
 # lints and tests nothing, a docs-only one skips lint and runs the docs lane,
 # and anything else is linted and tested as selected. The plan job asks the same
-# on a tested merge; the ruff job always lints a push to main.
+# on a tested merge; the ruff job always lints a push to main and a dispatch.
 #
 # Pull requests do not bump version.py: version-bump.yml does that on main after
 # each merge, so there is no version check here.
@@ -50,9 +50,9 @@ on:
   workflow_dispatch:
 
 # Cancel superseded runs of a pull request to save CI minutes. A push to main and a dispatch each get a group of
-# their own: a push run tests its own merge's diff and no other, so a later push that cancelled it (or replaced it
-# while it waited, which a shared group does even with cancel-in-progress off) would leave that merge untested, and
-# a dispatched whole run must not be lost to a merge.
+# their own: a later push that cancelled a push run (or replaced it while it waited, which a shared group does even
+# with cancel-in-progress off) would leave that merge without its run, and a dispatched whole run must not be lost
+# to a merge.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -73,12 +73,17 @@ jobs:
   # did not arrive runs its lane whole.
   #
   # `base` is the commit the answers were selected against, for the lane jobs' ALLWELL_SCOPE_BASE: the base branch on
-  # a pull request, HEAD^1 on a push whose merge was tested (scripts/merge_scope.py), and empty when nothing was
-  # selected, which is when every word says whole.
+  # a pull request, HEAD^1 on a push that scripts/merge_scope.py calls tested, and empty when nothing was selected,
+  # which is when every word says whole. Tested needs the merge to have changed nothing in a branch that held main's
+  # tip, and the push run before it to have succeeded, which this job asks the API (actions: read). A merged pull
+  # request's full-ci label does not carry over to its push.
   plan:
     name: which lanes run
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       base: ${{ steps.plan.outputs.base }}
@@ -102,14 +107,20 @@ jobs:
           FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # What to select against; empty runs every lane whole. A push is tested only when merge_scope.py both
           # exits 0 and says so: one that fails, or prints anything else, is not.
           base=""
-          if [[ "$EVENT" == "pull_request" && "$FULL_CI" != "true" ]]; then
+          why="a $EVENT event"
+          if [[ "$EVENT" == "pull_request" && "$FULL_CI" == "true" ]]; then
+            why="the full-ci label"
+          elif [[ "$EVENT" == "pull_request" ]]; then
             base="origin/$BASE_REF"
           elif [[ "$EVENT" == "push" ]]; then
-            said=$(python scripts/merge_scope.py --before "$BEFORE") && status=0 || status=$?
+            why="an untested push"
+            said=$(python scripts/merge_scope.py --before "$BEFORE" --repo "$REPO") && status=0 || status=$?
             echo "$said"
             if [[ "$status" == "0" && "$said" == "merge scope: tested — "* ]]; then base=$(git rev-parse "HEAD^1"); fi
           fi
@@ -118,7 +129,7 @@ jobs:
             for lane in fast nanowell-e2e nanowell-features remote public-data gl; do
               echo "$lane=whole" >> "$GITHUB_OUTPUT"
             done
-            echo "a $EVENT event or a full-ci label: every lane whole"
+            echo "$why: every lane whole"
           else
             echo "base=$base" >> "$GITHUB_OUTPUT"
             # A classifier that fails, or answers anything but a scope, counts the change as code.
@@ -179,9 +190,12 @@ jobs:
       # no Python to lint beyond the __version__ line. A push to main always lints.
       - name: Does this change hold code?
         id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            echo "scope=code" >> "$GITHUB_OUTPUT"; echo "push to ${{ github.ref_name }}: always lint"
+          if [[ "$EVENT" != "pull_request" ]]; then
+            echo "scope=code" >> "$GITHUB_OUTPUT"; echo "a $EVENT event on $REF_NAME: always lint"
           else
             # A classifier that fails, or answers anything but a scope, lints everything.
             scope=$(python scripts/change_scope.py --base "origin/${{ github.base_ref }}") || scope=code

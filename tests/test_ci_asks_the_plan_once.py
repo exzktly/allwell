@@ -249,7 +249,7 @@ def _bash(root: Path, tmp_path: Path, script: str, **env: str) -> tuple[subproce
 
 def _plan(root: Path, tmp_path: Path, event: str = "pull_request", full_ci: str = "false"):
     step = _step("plan", "Which lanes can this change reach?")
-    assert set(_env_block(step)) == {"EVENT", "FULL_CI", "BASE_REF", "BEFORE"}
+    assert set(_env_block(step)) == {"EVENT", "FULL_CI", "BASE_REF", "BEFORE", "REPO", "GH_TOKEN"}
     return _bash(root, tmp_path, _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF="main", BEFORE="")
 
 

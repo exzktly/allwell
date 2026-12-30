@@ -26,6 +26,8 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from review.features.tracking import _viewer_phone
 from review.features.tracking import controller as trc
+from review.features.tracking._roundtrip_controller import pick_target
+from review.features.tracking.editor_view import WINDOW_KEY, TrackEditor
 
 #: The registry key of the slot the Cells view's body is built into, one page of the page's stack.
 HOST_KEY = "_tr_cells_host"
@@ -33,6 +35,8 @@ HOST_KEY = "_tr_cells_host"
 SYNC_KEY = "_tr_cells_sync"
 #: The registry key of the callable the controller calls when the page leaves the Cells view.
 LEAVE_KEY = "_tr_cells_leave"
+#: The registry key of :func:`open_for_editing`, which ``editor_view.open_editor`` calls (this module imports that one).
+OPEN_KEY = "_tr_cells_open"
 #: The status line's sentence for a cell that no track holds.
 NO_TRACK = "Cell {label} at {timepoint} is in no track, so there is no track to follow."
 
@@ -46,13 +50,12 @@ def build_host(ctx, parent: QWidget) -> QWidget:
     ctx.widgets.register(HOST_KEY, host)
     ctx.widgets.register(SYNC_KEY, lambda: sync(ctx))
     ctx.widgets.register(LEAVE_KEY, lambda: leave(ctx))
+    ctx.widgets.register(OPEN_KEY, lambda well, fov, timepoint=None: open_for_editing(ctx, well, fov, timepoint))
     return host
 
 
 def editor(ctx):
     """The Cells view's body when it has been built and still exists, else ``None``."""
-    from review.features.tracking.editor_view import WINDOW_KEY
-
     body = ctx.widgets.get_or_none(WINDOW_KEY)
     return body if body is not None and shiboken6.isValid(body) else None
 
@@ -60,8 +63,6 @@ def editor(ctx):
 def ensure_editor(ctx):
     """The Cells view's body, built into the page's slot the first time it is asked for. ``None`` when the page has no slot
     (it was never built, or it has been deleted)."""
-    from review.features.tracking.editor_view import WINDOW_KEY, TrackEditor
-
     body = editor(ctx)
     if body is not None:
         return body
@@ -97,8 +98,6 @@ def _chosen(ctx, timepoint: str, label: int) -> None:
 def sync(ctx) -> None:
     """Point the view at the page's focus (the focused track's cell at the page's frame), else at the first tracked field of
     the selected wells; the page's channel is the picture's. Called whenever the Cells view is drawn."""
-    from review.features.tracking._roundtrip_controller import pick_target
-
     st = ctx.state.feature_slice("tracking")
     if st is None or st.view != "cells":
         return

@@ -1502,14 +1502,15 @@ def open_editor(ctx, well: str, fov: str, timepoint: str | None = None) -> Track
 
     One Cells view serves the application: a second call points it at another field. In phone layout editing is refused and
     the status line gives the reason (:data:`_viewer_phone.EDITING_NEEDS_DESK`); the layout is read there and nowhere here.
+    The view is reached through ``cells_view.open_for_editing``, registered by the page (``_tr_cells_open``), because
+    ``cells_view`` builds this module's editor and so imports it. ``None`` when the page was never built.
     """
-    from review.features.tracking import cells_view
-
     reason = _viewer_phone.editing_reason()
     if reason is not None:
         ctx.notify.set_status(reason)
         return None
-    return cells_view.open_for_editing(ctx, well, fov, timepoint)
+    opener = ctx.widgets.get_or_none("_tr_cells_open")
+    return opener(well, fov, timepoint) if opener is not None else None
 
 
 def add_entry(ctx, viewer) -> QWidget:

@@ -59,7 +59,7 @@ def snapshot_bar(ctx) -> dict:
                 "value_id": str(_bar.rel_value_id),
                 "within": [str(v) for v in (_bar.rel_within or [])],
             }
-    plot = getattr(ctx.state, "plot", None)
+    plot = ctx.state.plot
     if plot is not None:
         if hasattr(plot, "bar_group_mode"):
             out["group_mode"] = str(plot.bar_group_mode)
@@ -85,7 +85,7 @@ def snapshot_bar(ctx) -> dict:
         # falls back to the canonical order when the saved list doesn't
         # cover the current dataset's keys, so an empty / stale list is
         # benign.
-        order = getattr(plot, "bar_order", None)
+        order = plot.bar_order
         if isinstance(order, list) and order:
             out["bar_order"] = [str(k) for k in order]
     return out
@@ -161,7 +161,7 @@ def apply_bar(ctx, state: dict) -> None:
                 _bar.violin_smooth = pcm.clamp_smooth(state["violin_smooth"])
             except (TypeError, ValueError):
                 swallowed()
-    plot = getattr(ctx.state, "plot", None)
+    plot = ctx.state.plot
     if plot is not None:
         if "group_mode" in state and str(state["group_mode"]) in ("well", "timepoint"):
             plot.bar_group_mode = str(state["group_mode"])

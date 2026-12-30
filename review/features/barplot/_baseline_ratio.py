@@ -70,7 +70,7 @@ def relative_suffix(ctx) -> str:
     slice_ = _slice(ctx)
     if slice_ is None or not getattr(slice_, "rel_applied", False):
         return ""
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     name, label, _within = _rule_text(vset, slice_)
     if not name:
         return ""
@@ -87,7 +87,7 @@ def apply_relative_to(ctx, collector, items: list) -> list:
     slice_.rel_applied = False
     if not slice_.relative_to_on():
         return items
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     name, label, within_names = _rule_text(vset, slice_)
     if not name or vset.by_id(slice_.rel_variable_id).value_by_id(slice_.rel_value_id) is None:
         slice_.rel_notice = ("Then relative to: not applied — its variable or "

@@ -394,8 +394,8 @@ its forms.
   other, sharing the x axis, with a two-row legend. Divisions and Motility stack their panels in one column and
   the card scrolls; Lineage keeps its shape and scrolls sideways only inside the card's own pan, never the page.
   The caption wraps to the figure's width.
-- **Controls sheet** (`14`). The shell lists the band's actions first, under *Actions* (**Correct tracks…**),
-  then the view's controls as a form, one a row, read downward with no sideways scroll (CLAUDE.md §7.10 #4).
+- **Controls sheet** (`14`). The shell lists the view's controls first, as a form, one a row, read downward with no
+  sideways scroll (CLAUDE.md §7.10 #4), then the band's actions under *Actions* (**Correct tracks…**).
 - **Viewer** (`15`). The Detail tab of the same sheet. Order changes for a thumb: heading, **frame, then
   scrubber**, then the filmstrip as **one horizontally scrolling row** of 56 px thumbnails (a contact sheet
   would push everything else off the sheet), then relatives, the facts line, the Channel and Source combos, actions and

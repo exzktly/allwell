@@ -32,8 +32,10 @@ Data tab holds and nothing else:
   Every row has a hairline under it (``ControlSheetRow`` in the application
   sheet), as the design's sheet divides its rows.
 * **Actions** — what is left of the action zone: commands and toggles a page
-  keeps in its band. A grid of equal-width buttons, enabled ones first, above
-  the rows because it is a line or two whatever the page.
+  keeps in its band. A grid of equal-width buttons, enabled ones first, under
+  an *Actions* heading below the rows: the rows are the page's settings, which
+  is what the tab is opened for, and a command above them outweighs them.
+  A section with nothing shown takes no room.
 
 An action that is the **root of an inspector tab** (``bandPanel`` is
 ``"root"``: the Display button) is not in the form at all: in the inspector
@@ -65,10 +67,9 @@ from PySide6.QtWidgets import (
     QStylePainter, QToolButton, QVBoxLayout, QWidget,
 )
 
-#: The sections, in the order they are laid out. The button grid comes first:
-#: it is a row or two whatever the page, while Data runs as long as the page
-#: has controls — a dozen rows on Nanowells.
-SECTIONS = ("Actions", "Data")
+#: The sections, in the order they are laid out: the page's settings, then its
+#: commands.
+SECTIONS = ("Data", "Actions")
 #: Property a builder sets on an action to say what it is: ``"appearance"``,
 #: ``"style"`` and ``"share"`` are what a page gives its band's tab group,
 #: ``"tabs"`` the group itself, ``"panel"`` a button that opens an inspector

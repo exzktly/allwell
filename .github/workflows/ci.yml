@@ -62,10 +62,17 @@ jobs:
   # each, and the plan job writes each narrowed lane's list to a file, one test file a line, which the lane jobs take
   # as an artifact and hand to pytest (tests/_lane_files.py). A lane job never asks the selector: a job whose list
   # did not arrive runs its lane whole.
+  #
+  # If checks are ever made required, "which lanes run" must be one of them: a run cancelled during this job leaves the
+  # lane jobs skipped, which GitHub counts as passing.
   plan:
     name: which lanes run
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # pull-requests: read is for the step's read of the pull request's labels.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       fast: ${{ steps.plan.outputs.fast }}
@@ -87,7 +94,18 @@ jobs:
           EVENT: ${{ github.event_name }}
           FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
         run: |
+          # A re-run carries the event as it was, so a label added since is only in the API.
+          if [[ "$EVENT" == "pull_request" && "$FULL_CI" != "true" ]]; then
+            if labels=$(gh api "repos/$REPOSITORY/pulls/$NUMBER" --jq '.labels[].name'); then
+              if grep -qx full-ci <<< "$labels"; then FULL_CI=true; fi
+            else
+              echo "::warning::the labels could not be read: going by the ones the event carried"
+            fi
+          fi
           if [[ "$EVENT" != "pull_request" || "$FULL_CI" == "true" ]]; then
             echo "scope=code" >> "$GITHUB_OUTPUT"
             for lane in fast nanowell-e2e nanowell-features remote public-data gl; do
@@ -105,17 +123,29 @@ jobs:
           import json, os, sys
           with open(sys.argv[1], encoding="utf-8") as stored:
               gates = json.load(stored)["gates"]
-          lists = os.path.join(os.environ["RUNNER_TEMP"], "lane-files")
-          os.makedirs(lists, exist_ok=True)
+          # Every word, list and line of the account is built before any is written: a malformed entry publishes nothing.
+          words, lists, account = {}, {}, []
           for lane, entry in gates.items():
-              word = "whole" if entry["whole"] is not None else "true" if entry["files"] else "false"
+              whole, files, why = entry["whole"], entry["files"], entry["why"]
+              word = "whole" if whole is not None else "true" if files else "false"
               if word == "true":
-                  with open(os.path.join(lists, f"{lane}.txt"), "w", encoding="utf-8") as out:
-                      out.writelines(f"{name}\n" for name in entry["files"])
+                  lists[lane] = "".join(f"{name}\n" for name in files)
               # scripts/test.sh narrows the fast lane by scope itself: a docs-only change runs the docs lane.
               if lane == "fast" and os.environ["SCOPE"] != "code":
                   word = "true" if os.environ["SCOPE"] == "docs-only" else "false"
-              print(f"{lane}={word}")
+              words[lane] = word
+              account.append(f"{lane}: {word}, {len(files)} test files" + (f", whole: {whole}" if whole else ""))
+              account += [f"   {name}  [{why[name]}]" for name in files[:15]]
+              if len(files) > 15:
+                  account.append(f"   … and {len(files) - 15} more")
+          directory = os.path.join(os.environ["RUNNER_TEMP"], "lane-files")
+          os.makedirs(directory, exist_ok=True)
+          for lane, text in lists.items():
+              with open(os.path.join(directory, f"{lane}.txt"), "w", encoding="utf-8") as out:
+                  out.write(text)
+          # stderr is the job's log; stdout is GITHUB_OUTPUT and holds the words only.
+          print("\n".join(account), file=sys.stderr)
+          sys.stdout.write("".join(f"{lane}={word}\n" for lane, word in words.items()))
           PY
           fi
       - name: Keep the file lists for the lane jobs

@@ -87,6 +87,59 @@ def test_the_plan_job_installs_nothing():
     assert "fetch-depth: 0" in JOBS["plan"] and 'python-version: "3.11"' in JOBS["plan"]
 
 
+def test_the_plan_step_is_given_these_values_and_no_others():
+    assert _env_block(_step("plan", "Which lanes can this change reach?")) == {
+        "EVENT": "${{ github.event_name }}",
+        "FULL_CI": "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}",
+        "BASE_REF": "${{ github.base_ref }}",
+        "GH_TOKEN": "${{ github.token }}",
+        "REPOSITORY": "${{ github.repository }}",
+        "NUMBER": "${{ github.event.number }}"}
+
+
+def test_the_plan_step_takes_nothing_from_github_inside_its_script():
+    assert "${{" not in _run_block(_step("plan", "Which lanes can this change reach?"))
+
+
+def test_the_plan_job_may_read_the_pull_request_and_always_runs():
+    assert "\n    permissions:\n      contents: read\n      pull-requests: read\n" in JOBS["plan"]
+    assert not re.search(r"^    if:", JOBS["plan"], re.M)
+    for name in ("Which lanes can this change reach?", "Keep the file lists for the lane jobs"):
+        assert not re.search(r"^        if:", _step("plan", name), re.M), name
+
+
+def _test_steps() -> dict[str, list[str]]:
+    """Every step of every job that runs tests, by job."""
+    return {job: found for job in JOBS
+            if (found := [s for s in _steps(job) if "scripts/test.sh " in s or "-m pytest" in s]) and job != "plan"}
+
+
+def test_no_job_or_test_step_may_fail_and_still_pass():
+    assert set(_test_steps()) == {*JOB_OF.values(), "agent"}
+    for job, body in JOBS.items():
+        assert not re.search(r"^    continue-on-error:", body, re.M), job
+    for job, steps in _test_steps().items():
+        for step in steps:
+            assert "continue-on-error" not in step, (job, step.splitlines()[0])
+
+
+@pytest.mark.parametrize("job", [*JOB_OF.values(), "agent"])
+def test_every_job_gates_its_run_on_its_own_report(job):
+    gated = [step for step in _test_steps()[job] if "--junitxml=" in step]
+    assert len(gated) == 1, job
+    (report,) = re.findall(r"--junitxml=(\S+)", gated[0])
+    assert re.search(rf"^          python scripts/junit_gate\.py {re.escape(report)}$", gated[0], re.M), job
+
+
+@pytest.mark.parametrize("job, name", [
+    (JOB_OF["gl"], "ALLWELL_GL_REQUIRED"), (JOB_OF["public-data"], "ALLWELL_PUBLIC_DATA_REQUIRED"),
+    ("agent", "ALLWELL_AGENT_REQUIRED"),
+])
+def test_a_job_that_must_not_skip_its_tests_says_so_where_it_runs_them(job, name):
+    (step,) = [step for step in _test_steps()[job] if "--junitxml=" in step]
+    assert _env_block(step)[name] == '"1"'
+
+
 def test_every_lane_has_an_output_the_plan_job_sets_and_its_job_reads():
     declared = dict(re.findall(r"^      ([a-z0-9-]+): \$\{\{ steps\.plan\.outputs\.([a-z0-9-]+) \}\}$",
                                JOBS["plan"], re.M))
@@ -231,15 +284,24 @@ def _change(root: Path, rel: str, text: str) -> None:
     _git(root, "commit", "-q", "-m", "change")
 
 
+def _gh(tmp_path: Path, answer: str) -> None:
+    """A ``gh`` that runs *answer* for the labels of pull request 7 of ``o/r`` with a token, and fails otherwise."""
+    _write(tmp_path, "stub/gh", '#!/bin/sh\necho "$@" >> ' + str(tmp_path / "gh-asked") + "\n"
+           '[ "$1 $2" = "api repos/o/r/pulls/7" ] && [ "$GH_TOKEN" = t ] || exit 9\n' + answer + "\n")
+    (tmp_path / "stub" / "gh").chmod(0o755)
+
+
 def _bash(root: Path, tmp_path: Path, script: str, **env: str) -> tuple[subprocess.CompletedProcess, dict, dict]:
     """*script* run as GitHub runs a step; with it, what it wrote to ``GITHUB_OUTPUT`` and ``GITHUB_ENV``."""
     for name in ("output", "env"):
         (tmp_path / name).write_text("", encoding="utf-8")
     (tmp_path / "runner").mkdir(exist_ok=True)
-    base = {k: v for k, v in os.environ.items() if not k.startswith(("ALLWELL_", "GITHUB_"))}
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("ALLWELL_", "GITHUB_", "GH_"))}
+    if not (tmp_path / "stub" / "gh").exists():
+        _gh(tmp_path, "true")                   # never the real gh: it would ask GitHub
     done = subprocess.run(
         ["bash", "-e", "-c", script], cwd=root, capture_output=True, text=True, timeout=120,
-        env={**base, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{base['PATH']}",
+        env={**base, "PATH": os.pathsep.join([str(tmp_path / "stub"), str(Path(sys.executable).parent), base["PATH"]]),
              "GITHUB_OUTPUT": str(tmp_path / "output"), "GITHUB_ENV": str(tmp_path / "env"),
              "RUNNER_TEMP": str(tmp_path / "runner"), "TMPDIR": str(tmp_path / "runner"), **env})
     read = {name: dict(line.split("=", 1) for line in (tmp_path / name).read_text().splitlines())
@@ -247,10 +309,12 @@ def _bash(root: Path, tmp_path: Path, script: str, **env: str) -> tuple[subproce
     return done, read["output"], read["env"]
 
 
-def _plan(root: Path, tmp_path: Path, event: str = "pull_request", full_ci: str = "false"):
+def _plan(root: Path, tmp_path: Path, event: str = "pull_request", full_ci: str = "false", base: str = "main",
+          script: str = ""):
+    """The plan step run with the values GitHub would give it; *script* goes before it."""
     step = _step("plan", "Which lanes can this change reach?")
-    assert set(_env_block(step)) == {"EVENT", "FULL_CI", "BASE_REF"}
-    return _bash(root, tmp_path, _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF="main")
+    return _bash(root, tmp_path, script + _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF=base,
+                 GH_TOKEN="t", REPOSITORY="o/r", NUMBER="7")
 
 
 def _lists(tmp_path: Path) -> dict[str, list[str]]:
@@ -284,9 +348,7 @@ def test_the_plan_step_says_whole_for_a_harness_change(repo, tmp_path):
 
 
 def test_a_base_that_cannot_be_compared_is_whole(repo, tmp_path):
-    step = _step("plan", "Which lanes can this change reach?")
-    done, output, _ = _bash(repo, tmp_path, _run_block(step), EVENT="pull_request", FULL_CI="false",
-                            BASE_REF="no-such-branch")
+    done, output, _ = _plan(repo, tmp_path, base="no-such-branch")
     assert done.returncode == 0, done.stdout + done.stderr
     assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
 
@@ -300,8 +362,7 @@ def test_a_git_listing_that_fails_in_the_plan_job_runs_every_lane_whole(repo, tm
     _write(tmp_path, "bin/git", '#!/bin/sh\nfor a in "$@"; do [ "$a" = ls-files ] && exit 128; done\n'
                                 f'exec {shutil.which("git")} "$@"\n')
     shim.chmod(0o755)
-    script = f'export PATH="{shim.parent}:$PATH"\n' + _run_block(_step("plan", "Which lanes can this change reach?"))
-    done, output, _ = _bash(repo, tmp_path, script, EVENT="pull_request", FULL_CI="false", BASE_REF="main")
+    done, output, _ = _plan(repo, tmp_path, script=f'export PATH="{shim.parent}:$PATH"\n')
     assert done.returncode == 0, done.stdout + done.stderr
     assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
     assert _lists(tmp_path) == {}
@@ -313,6 +374,79 @@ def test_a_push_or_the_full_ci_label_is_whole_without_asking(repo, tmp_path, eve
     done, output, _ = _plan(repo, tmp_path, event, full_ci)
     assert done.returncode == 0, done.stdout + done.stderr
     assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
+
+
+_HAS_LABEL = "echo minor; echo full-ci"
+
+
+@pytest.mark.parametrize("payload, answer, whole, warned", [
+    ("false", _HAS_LABEL, True, False), ("true", "echo minor", True, False), ("false", "echo minor", False, False),
+    ("false", "true", False, False), ("false", "echo full-ci-later; echo not-full-ci", False, False),
+    ("false", "exit 1", False, True), ("true", "exit 1", True, False), ("false", "echo full-ci; exit 1", False, True),
+], ids=["only-the-api", "only-the-event", "neither", "no-labels", "names-that-contain-it", "gh-fails",
+        "gh-fails-and-the-event-has-it", "gh-answers-and-fails"])
+def test_the_full_ci_label_is_read_from_the_event_and_from_the_api(repo, tmp_path, payload, answer, whole, warned):
+    _change(repo, "unread.py", "X = 2\n")
+    _gh(tmp_path, answer)
+    done, output, _ = _plan(repo, tmp_path, full_ci=payload)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output == {"scope": "code", **dict.fromkeys(LANES, "whole" if whole else "false")}
+    assert ("::warning::the labels could not be read" in done.stdout) is warned, done.stdout
+
+
+def test_a_push_asks_nothing_about_labels(repo, tmp_path):
+    done, _, _ = _plan(repo, tmp_path, event="push")
+    assert done.returncode == 0 and not (tmp_path / "gh-asked").exists(), done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("classifier", [
+    "raise SystemExit(1)\n", "print('docs-only')\nraise SystemExit(1)\n", "print('everything')\n", "pass\n",
+], ids=["crashes", "answers-and-crashes", "an-unknown-word", "says-nothing"])
+def test_a_classifier_that_cannot_say_counts_the_change_as_code(repo, tmp_path, classifier):
+    _change(repo, "remote_app.py", "def f():\n    return 2\n")
+    _write(repo, "scripts/change_scope.py", classifier)
+    _git(repo, "commit", "-q", "-am", "classifier")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+    done, output, _ = _plan(repo, tmp_path, base="main")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output["scope"] == "code", output
+
+
+def _stored_plan(repo: Path, **gates: dict) -> None:
+    """A ``scripts/lane_plan.py`` that prints *gates* as the plan."""
+    _write(repo, "scripts/lane_plan.py", f"import json\nprint(json.dumps({{'gates': {gates!r}}}))\n")
+
+
+def test_the_log_says_why_each_lane_runs_or_does_not_and_the_output_holds_words_only(repo, tmp_path):
+    files = [f"tests/test_{i:02d}.py" for i in range(17)]
+    _stored_plan(repo, **{
+        "fast": {"files": [], "whole": "a harness file changed", "why": {}},
+        "remote": {"files": files, "whole": None, "why": {name: f"reason {name}" for name in files}},
+        "gl": {"files": [], "whole": None, "why": {}}})
+    done, output, _ = _plan(repo, tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output == {"scope": "code", "fast": "whole", "remote": "true", "gl": "false"}
+    written = (tmp_path / "output").read_text(encoding="utf-8").splitlines()
+    assert all(re.fullmatch(r"[a-z0-9-]+=[a-z-]+", line) for line in written), written
+    log = done.stderr.splitlines()
+    assert "fast: whole, 0 test files, whole: a harness file changed" in log
+    assert "remote: true, 17 test files" in log and "gl: false, 0 test files" in log
+    at = log.index("remote: true, 17 test files")
+    assert log[at + 1:at + 17] == [f"   {name}  [reason {name}]" for name in files[:15]] + ["   … and 2 more"]
+
+
+@pytest.mark.parametrize("broken", [
+    {"files": ["tests/test_x.py"], "whole": None},          # no reasons
+    {"files": ["tests/test_x.py"], "whole": None, "why": {}},
+    {"whole": None, "why": {}},
+], ids=["no-why", "a-file-with-no-reason", "no-files"])
+def test_one_malformed_gate_publishes_no_lane(repo, tmp_path, broken):
+    good = {"files": ["tests/test_y.py"], "whole": None, "why": {"tests/test_y.py": "changed"}}
+    _stored_plan(repo, fast=good, remote=broken, gl=good)
+    done, output, _ = _plan(repo, tmp_path)
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert output == {"scope": "code"}, output
+    assert _lists(tmp_path) == {}
 
 
 @pytest.mark.parametrize("planner", [

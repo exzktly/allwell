@@ -159,8 +159,8 @@ the container**:
   module with no row still runs every lane whole. `lane_needed.py` and
   `change_scope.py` start no lane: no lane runs them. `ALLWELL_FULL_LANE=1`
   runs a lane whole, and so does naming its files; CI runs every lane whole on
-  each push to `main` and on a pull request labelled `full-ci` (re-run the
-  workflow after adding the label), which catches what the script cannot follow
+  each push to `main` and on a pull request labelled `full-ci` (re-run all
+  jobs after adding the label), which catches what the script cannot follow
   (a module named by a computed string, a data file read at run time, one test
   disturbed by another it shared a worker with). `scripts/preflight.sh` and CI
   ask the same question. CI asks it once, in the `plan` job

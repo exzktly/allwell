@@ -37,8 +37,8 @@ A row moves in the same commit as its code. Section 4 specifies each row under t
 | L1 | One plan answers every gate, and later questions at the same commits read it instead of computing it again | `scripts/lane_plan.py` (new), `scripts/lane_needed.py::main` and `select`, `scripts/test.sh`, `scripts/preflight.sh`, `tests/test_one_plan_answers_every_gate.py` (new) | L0 | doing | Branch `claude/lane-l1`, hand-off `wip/lane-l1-handoff` |
 | L2 | CI asks the plan once, in one job, and a lane nothing reaches starts no runner | `.github/workflows/ci.yml`, `tests/test_ci_asks_the_plan_once.py` (new), `tests/test_a_ci_job_reaches_its_own_lane.py` | L1 | open | |
 | L3 | A push to `main` runs every lane whole only when the merged pull request was not up to date with `main` | `scripts/merge_scope.py` (new), the plan job in `.github/workflows/ci.yml`, `tests/test_a_merge_runs_whole_only_when_untested.py` (new) | L2 | open | |
-| L4a | Measure what the fast lane's always-run files cost and which of them read only part of the tree | none (a measurement, reported in this row) | L0 | doing | Branch `claude/lane-l4a`, hand-off `wip/lane-l4a-handoff` |
-| L4b | A whole-tree guard that declares the roots it reads runs only when a file under them changed | `tests/_repo_scan.py`, `scripts/lane_needed.py::always_run`, `tests/test_a_guard_runs_when_its_roots_change.py` (new) | L4a | open | |
+| L4a | Measure what the fast lane's always-run files cost and which of them read only part of the tree | none (a measurement, reported in this row) | L0 | done | 2026-12-30, at `0ba478a`, one serial run on a shared container: 288 always-run files (262 "reads the whole source tree", 18 a computed import, 8 a walk of the repository), 5,308 tests, 1,168 s of wall time, of which 10.6 s is the shared parse. The rule L4b first described, literal `roots=`, could narrow 5 files (37 s). 127 of the 262 import only `REPO_ROOT` or a parser from `tests/_repo_scan`; 60 of those also walk nothing, start no process and import nothing by a computed name, and cost 112 s |
+| L4b | A test that only borrows the parser or the root path from `tests/_repo_scan` is selected like any other | `scripts/lane_needed.py::_reads_whole_tree` and `always_run`, `tests/test_a_borrowed_parser_is_no_whole_tree_guard.py` (new) | L4a | doing | Branch `claude/lane-l4b`, hand-off `wip/lane-l4b-handoff` |
 | L5 | The conftest's use of the remote layer's thread owners by class name is declared, and a change to one runs the remote lane whole | `tests/_lanes.py`, `tests/_autouse_seams.py`, `scripts/lane_needed.py::_seam_runs_whole`, `tests/test_autouse_seams_are_declared.py`, `tests/test_guards_bite.py` | L0 | doing | Branch `claude/lane-l5`, hand-off `wip/lane-l5-handoff` |
 | L6 | Integration: the rows merged on one branch, the documents reconciled, every lane run whole once, one pull request | `CLAUDE.md` §2, `_Docs/Markdowns/ARCHITECTURE.md` §10, this file (deleted) | L3, L4b, L5 | open | |
 
@@ -258,30 +258,45 @@ expensive; and, for each file, which of the roots in `tests/_repo_scan.py::PACKA
 them read less than every root, L4b is `declined` with those numbers, here and in a comment at `always_run`. Otherwise
 L4b is built, and this row lists the files it would narrow.
 
-### L4b. A guard runs when its roots change
+### L4b. A borrowed parser is no whole-tree guard
 
-Built only if L4a says so. A guard that reads part of the tree declares the part, and `always_run` leaves it out when
-no changed path lies under what it declared.
+`_reads_whole_tree` answers yes for any import from `tests/_repo_scan`. That module is also where a test gets
+`REPO_ROOT` and `parse_source`, which read nothing by themselves, so a layout test that parses one named file runs on
+every change to anything. L4a measured what narrowing by declared roots would save (5 files, 37 s) and what this would
+(at most 60 files, 112 s), so this is what is built.
 
-- The declaration is made where the guard already asks for files: `tests/_repo_scan.python_sources(roots=...)` and
-  its siblings record nothing new; `always_run` reads the roots from the call's literal arguments in the guard's
-  syntax tree. A call with no roots, computed roots, or a second way of reaching files in the same test file (a glob,
-  `os.walk`, a computed import) keeps the file always-run.
-- A guard that reads `tests/` runs whenever any test file changed, which is most branches. Do not special-case it.
-- A changed path outside every root (a script, a workflow, a document) reaches a guard only if that guard's roots
-  include it. Root-level modules are a root (`root_modules`).
+**Reproduce.** Call `always_run` on the fast roster and count the files whose only names from `_repo_scan` are
+`REPO_ROOT`, `parse_source` and `parse_source_transient`; quote the count and three of them.
 
-**Tests** (`tests/test_a_guard_runs_when_its_roots_change.py`): a guard over `review/` only is left out for a change
-under `analyze/` and kept for one under `review/`; each way of being un-narrowable keeps the file; a guard with two
-calls takes the union; and a case in `tests/test_guards_bite.py` for a guard that declares `review/` and also globs
-the repository.
+**Build.** A file leaves the always-run set only when all of these hold; anything else, or anything unclear, keeps it:
 
-**Proof that nothing went quiet.** For every guard file this row narrows, plant the violation it exists to catch
-under one of its declared roots on a scratch branch and show `python scripts/lane_needed.py fast` still selects it.
-List the files and the result in the row. A guard this cannot be shown for stays always-run.
+- every name it takes from `_repo_scan` is one of a short declared set (`REPO_ROOT`, the two parsers, and any other
+  that reads no file it was not handed, each checked by reading it), under any alias, and it does not import the module
+  itself or `*`;
+- it lists or walks no directory, whatever the receiver: `glob`, `rglob`, `iterdir`, `listdir`, `scandir`, `os.walk`,
+  `Path.walk`. `_ROOTISH` looks for the root's name inside the call, so `REVIEW = REPO_ROOT / "review"` followed by
+  `REVIEW.rglob(...)` escapes it; today such a file is kept only by the import. `ast.walk` is no walk of a directory;
+- it starts no process and imports nothing by a computed name;
+- it opens no path it computes: a path built from a loop variable, a parameter or a call's result keeps the file. A
+  path written as literals under `REPO_ROOT` is found by `namers`, which selects the file when that path changes. Check
+  that `namers` really finds each spelling these files use (`REPO_ROOT / "review" / "x.py"` as well as one string);
+  a spelling it misses keeps the file always-run;
+- it imports no test helper that does any of the above. `tests/` helpers that walk the tree on a caller's behalf
+  (`tests/_layout_checks.py` and others) make the caller a whole-tree reader.
 
-**Mutations to make by hand.** Treat computed roots as no roots; ignore a second reader in the same file; compare a
-root as a string prefix so that `review_extra/` matches `review/`. Each must turn a test red.
+The reason `always_run` gives for the files that stay does not change.
+
+**Tests** (`tests/test_a_borrowed_parser_is_no_whole_tree_guard.py`): each condition above, alone, on a synthetic file,
+keeps it always-run; a file that meets all of them is left out and is still selected when the one file it names, or an
+application module it imports, changes; an aliased reader (`from tests._repo_scan import python_sources as src`) keeps
+the file.
+
+**Proof that nothing went quiet.** For every real file this leaves out, list the repository files it opens at run time
+(an audit hook on `open`; the measurement's own record is in the coordinator's scratch directory), and show that a
+change to each one selects it. A file for which this cannot be shown stays always-run. Report the list, how many
+files left the set, and their seconds from L4a's record.
+
+**Mutations to make by hand.** Drop each condition in turn. Each must turn a test red.
 
 ### L5. The thread owners are declared
 

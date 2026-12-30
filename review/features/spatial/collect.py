@@ -180,7 +180,7 @@ def collect_spatial_frame(
 
     metric_vals: np.ndarray | None = None
     if metric_col:
-        ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+        ratios = ctx.state.channel.ratio_index or {}
         try:
             metric_vals = np.asarray(
                 resolve_value_series(df, metric_col, ratios).to_numpy(),
@@ -251,7 +251,7 @@ def available_metric_columns(ctx) -> list[str]:
 
     out: list[str] = []
 
-    channels = list(getattr(ctx.state.channel, "fluor_channels", None) or [])
+    channels = list(ctx.state.channel.fluor_channels or [])
     if not channels:
         inferred: set = set()
         for name in present:
@@ -273,7 +273,7 @@ def available_metric_columns(ctx) -> list[str]:
         if is_shape_column(name) and not is_class_ratio_column(name) and name not in out:
             out.append(name)
 
-    ratio_index = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratio_index = ctx.state.channel.ratio_index or {}
     for name in ratio_index:
         if name not in out:
             out.append(name)
@@ -344,7 +344,7 @@ def collect_summary_matrix(
     # budget is walked without holding it whole. A missing or empty well is
     # dropped, as before.
     tps = sorted({float(t) for t in timepoints if np.isfinite(t)})
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     units: set = set()
     no_z_wells: list[str] = []
     valid_wells: list[str] = []

@@ -612,3 +612,20 @@ def test_a_scan_landing_with_neither_gate_set_still_shows_the_report(tab, plate)
     _deliver_scan(tab, plate)
     assert not tab._preflight_banner.isHidden()
     assert "field group(s) already covered" in _text(tab), _text(tab)
+
+
+@pytest.mark.parametrize("uncorrected", [{"flatfield": ["GFP"]}, None], ids=["shortfall", "clean run"])
+def test_the_strip_quotes_an_uncorrected_frame_and_only_then(tab, plate, uncorrected):
+    from pipeline.field_quality_record import block_of
+
+    field = {"fov": "F001", "timepoint": "T01", **({"uncorrected": uncorrected} if uncorrected else {})}
+    info_path = plate / "out" / "pipeline_info.json"
+    info = json.loads(info_path.read_text())
+    info["field_quality"] = block_of({"A01": {"well": "A01", "fields": [field], "measured": 1, "measured_of": 1}})
+    info_path.write_text(json.dumps(info))
+    _point_at(tab, plate)
+
+    shown = _text(tab) + _sidebar_text(tab)
+    sentence = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
+    assert "Field quality" in shown, shown
+    assert (sentence in shown) == bool(uncorrected), shown

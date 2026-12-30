@@ -7,7 +7,7 @@ was no edge to read down; some controls carried their label inside their text
 label beside it, others had none; a hint floated between controls; data
 choices, display options and commands were interleaved. ``ControlBand.setForm``
 lays the same widgets out as one column: Data rows of label + control, then
-Display and Actions as grids of equal-width buttons (``widgets/control_band_form.py``).
+Actions as a grid of equal-width buttons (``widgets/control_band_form.py``).
 
 The band here is built the way the Bar Plots page builds its own — the same
 kinds of control, added through the same calls — so a form that handles only
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from widgets.control_band import ControlBand
-from widgets.control_band_form import SECTIONS, section_of_action, split_labelled_text
+from widgets.control_band_form import section_of_action, split_labelled_text
 from widgets.icon_button import IconButton
 from widgets.labeled_combo import LabeledComboBox
 
@@ -169,9 +169,14 @@ def test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in
     band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
     _settle()
     form = band.form()
-    assert SECTIONS == ("Actions", "Data")
-    y = {n: form.section_box(n).y() for n in SECTIONS}
-    assert y["Actions"] < y["Data"], y
+    # Settings first, commands after: the Actions grid starts below the last row on screen.
+    def top(widget):
+        return widget.mapTo(band, widget.rect().topLeft()).y()
+
+    last = max(top(r) + r.height() for r, _i in form.rows("Data") if r.isVisible())
+    assert all(top(b) >= last for b in form.buttons("Actions")), (last, [top(b) for b in form.buttons("Actions")])
+    heading = form._sections["Actions"]["title"]
+    assert heading.isVisible() and heading.text() == "ACTIONS" and top(heading) >= last
     assert form.buttons("Actions") == [w["reset"], w["save"], w["props"]]
     assert form.parked() == [w["display"]]
     assert not w["display"].isVisible(), "the Display tab's button is shown beside the tab"
@@ -232,6 +237,33 @@ def test_the_page_still_owns_visibility(qtbot):
         b.hide()
     _settle()
     assert not form.section_box("Actions").isVisible()
+
+
+def test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading(qtbot):
+    """With the rows first, a page with no row must not keep the empty section's room above its commands, and a
+    page whose commands are all hidden must not be left with an *Actions* heading over nothing.
+
+    Wrong implementations: the empty Data section shown (its spacing pushes the heading down), or the Actions section
+    shown whatever its buttons do."""
+    band = ControlBand()
+    qtbot.addWidget(band)
+    run = QPushButton("Run")
+    band.add_action(run)
+    band.resize(400, 600)
+    band.show()
+    qtbot.waitExposed(band)
+    band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
+    _settle()
+    form = band.form()
+    box = form.section_box("Actions")
+    assert not form.section_box("Data").isVisible()
+    assert box.isVisible() and box.y() == 0, box.y()
+    run.hide()
+    _settle()
+    assert not box.isVisible() and not form._sections["Actions"]["title"].isVisible()
+    run.show()
+    _settle()
+    assert box.isVisible() and box.y() == 0, box.y()
 
 
 def test_leaving_the_form_puts_the_row_back_as_it_was(qtbot):

@@ -568,8 +568,8 @@ class ControlBand(QWidget):
 
     def setForm(self, on: bool, *, label_width: int = 0, row_height: int = 0,
                 gap: int = 0, rebuild=None, host: QWidget | None = None) -> None:
-        """Lay the band out as a one-column form, grouped into Data, Display
-        and Actions (:mod:`widgets.control_band_form`) — or put the row back.
+        """Lay the band out as a one-column form, with the Data rows
+        above a grid of Actions (:mod:`widgets.control_band_form`) — or put the row back.
 
         For a narrow host that shows the controls as a list to read down —
         phone layout's Controls sheet. The same widgets move; nothing is

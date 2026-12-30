@@ -1025,8 +1025,10 @@ beside it — no button face, its value at the right in the secondary ink, then 
 it (`render_band`) — is stacked one field to a line, each label set beside its
 field in the label column (`BandForm._seat_group`, `LabelledField.setLabelBeside`)
 and each field let to the column's full width, so a sheet sets every label one
-way; leaving the form puts the labels back above. All of that sits
-under a short **Actions** grid of whatever commands the page keeps in its band.
+way; leaving the form puts the labels back above. Under all of that sits
+a short **Actions** grid of whatever commands the page keeps in its band, so the
+settings the tab is opened for come first (`control_band_form.SECTIONS`; a
+section with nothing shown takes no room, heading included).
 An action that is the root of an inspector tab (`bandPanel` is `"root"`: the
 Display button) is in neither: its panel is the tab beside the form, and a
 button for it would be a second way to the same place, so it is *parked* —

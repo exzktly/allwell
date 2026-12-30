@@ -5332,7 +5332,9 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   its spread is per well or per FOV), and which image is read. It is the page's
   controls row, read down as a list: while the inspector is open the row above
   the plot moves into the Data tab (and the plot takes its height), and closing
-  the inspector puts the controls back above the plot. On Nanowells its first row,
+  the inspector puts the controls back above the plot. The settings come first;
+  a page's commands are buttons below them, under an **Actions** heading. On
+  Nanowells its first row,
   **Settings ›**, opens the page's settings that change the numbers.
 
 A band button that ends in **›** reads its current choice under the setting's

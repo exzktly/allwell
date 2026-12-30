@@ -1480,8 +1480,8 @@ the same position in planes counted from 0, instead when there is no Z step); an
 planes the cell occupies). `qc_touches_border` is 1 when the cell reaches the edge of the image on **any** plane, and
 `qc_touches_z_end` is 1 when it has a voxel on the first or last measured plane, which means the stack cut it and not the
 field; gate on either or both. `qc_region_area` is read on the maximum projection of the nuclear stack and is empty when a
-cell has no region. (On a single-plane run it is `nan` when it could not be computed, and the region-area bound keeps such
-a cell.) `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
+cell has no region. (On a run that is not whole-volume, max, mean and best-focus runs included, it is `nan` when it could
+not be computed, and the region-area bound keeps such a cell.) `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
 
@@ -1871,9 +1871,10 @@ pairing map uses, so a rectangle means one thing wherever you write a set of
 wells.
 
 If a correction you asked for cannot be applied to a channel (the blank holds no frame of it, or was acquired at another
-binning or crop), that channel's images are left as they were. The run log warns once per channel, ends with a
-`NOT CORRECTED:` line naming the channel and the number of field frames, and records the same under `field_quality` →
-`uncorrected` in `pipeline_info.json`.
+binning or crop), that channel's images are left as they were. With both corrections from blank wells they are one
+step, so a channel whose background step is disabled gets neither. The run log warns once per channel and correction
+in each worker process, appends a `NOT CORRECTED:` sentence naming the channel and the number of field frames to the
+`Field quality: …` line, and records the same under `field_quality` → `uncorrected` in `pipeline_info.json`.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
 median) for a cleaner, less noisy estimate. Each blank is read from its own

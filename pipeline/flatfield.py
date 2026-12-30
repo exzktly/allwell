@@ -157,8 +157,9 @@ def apply_requested_flatfield(image: np.ndarray, flatfield: np.ndarray | None, c
     ``basic``, ``gaussian``), so a missing one is a correction that did not
     happen. The run-level guards stop a run that built no model at all; this is
     the per-channel gap they cannot see — a blank that holds the nuclear channel
-    and not this one — and without the warning the frame is written under the
-    usual corrected filename with nothing to tell it from a corrected one.
+    and not this one. The frame is written under the usual corrected filename,
+    so the warning and the field's quality record are what tell it from a
+    corrected one.
     """
     if flatfield is None:
         if correction_shortfall.note(correction_shortfall.FLATFIELD, channel):

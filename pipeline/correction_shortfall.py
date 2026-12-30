@@ -16,7 +16,6 @@ BACKGROUND = "background"
 RECORD_KEY = "uncorrected"
 
 
-
 class _Current(threading.local):
     """The group being recorded on this thread: field groups run on a thread pool when ``fov_threads > 1``."""
 

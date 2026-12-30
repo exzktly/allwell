@@ -48,11 +48,11 @@ log = logging.getLogger("process_microscopy")
 # Per-worker StarDist model + the FOV label for diagnostics. Set by
 # process_microscopy._worker_init / process_image_group via the setters below.
 _STARDIST_MODEL = None
-# Per thread: field groups run on a thread pool when ``fov_threads > 1``, and a shared label would name another thread's FOV.
 class _ThreadFov(threading.local):
     label = ""
 
 
+# Per thread: field groups run on a thread pool when ``fov_threads > 1``, and a shared label would name another thread's FOV.
 _SEG_FOV = _ThreadFov()
 
 # StarDist sees percentile-normalized input anchored to [0, 1]; clamp to this so

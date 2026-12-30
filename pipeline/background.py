@@ -608,8 +608,9 @@ def combined_empty_well_correct(image, bg_field, ff_field, channel: str = "") ->
     escence under uneven excitation): then for ``raw = gain·signal + B`` with
     ``gain ∝ B`` it recovers ``signal``, and the empty well itself maps to ~0.
     A field that is absent or of another shape is skipped, and each skip is
-    warned about: the frame is otherwise written under the usual corrected
-    filename with nothing to tell it from a corrected one.
+    warned about and recorded in the field's quality record: the frame is
+    written under the usual corrected filename, so the record is what tells it
+    from a corrected one.
     """
     img = np.asarray(image, dtype=np.float32)
     named = f" ({channel})" if channel else ""

@@ -1,0 +1,453 @@
+# The inspector's Data and Detail tabs — making them explain themselves
+
+A remediation tracker (CLAUDE.md §6.1). The user asked for a UI/UX expert to look at the inspector's **Data** and **Detail**
+tabs, which "are far from clear and self explanatory". The expert rendered the real app and found eleven problems. The user then
+asked for a tracker that fixes all the findings and recommendations, with rows that can be given to workers who have no other
+context.
+
+Each row below has a **brief** of its own, further down. A brief and the *Worker rules* section are everything a worker needs:
+no brief relies on a conversation or on a screenshot. Line numbers are those of commit `e364168`; find the named symbol
+if the lines have moved.
+
+The counts are derived from the rows: read the State column. They are deliberately not typed here. Update a row in the same
+commit as its work. The pull request that closes the last row deletes this file.
+
+## Scope
+
+- Smallest: rows T1 to T4, the four that are wrong rather than unclear (Detail lost, Detail unexplained, no word on what each tab affects, Detail cut off): about 3 hours.
+- Middle: rows T1 to T14, every finding fixed within today's design: about 6 hours.
+- Full: every row, adding the redesign's parts that do not contradict the first fourteen: about 10 hours.
+- Choice: Full. The user asked on 2026-12-30 for all the findings and recommendations. Where two recommendations exclude each other (keep the tab names, or rename them) the expert's own preference was taken, and the other is declined with its reason (T19).
+
+Estimate: 10 hours of wall time with three workers, from about 40 minutes for each row's build, its own test selection and one review, and one bounce for every second row. It has not been measured on these rows.
+
+Critical path: T1 -> T4 -> T5 -> T6 -> T15 -> T17 -> T18 -> T21
+
+## Rulings the briefs rest on
+
+Settled for these rows. A worker who disagrees reports it and does not build something else.
+
+1. The tab names stay **Data | Appearance | Detail** on every page.
+2. Clicking a thing still switches the inspector to Detail, except on Tracking's Cells view, where it never has.
+3. Detail can be opened while empty, on the pages where a click fills it. On every other page it stays greyed.
+4. The image's channel stays separate from the figure's channel, and is labelled so (T5). T18 adds a way to tie them.
+5. *Correct tracks* stays in the band, below the settings. The viewer keeps its own button, renamed (T8).
+
+One question is still open for the user, and only T20 waits on it.
+
+## Rows
+
+States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for the user), `declined` (with the reason).
+*Files* names what the row edits, so two rows that share a file are never built at the same time; `Depends` already orders them.
+
+| Id | Item | Files | Depends | State | Evidence |
+|---|---|---|---|---|---|
+| T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
+| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | open | |
+| T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | open | |
+| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
+| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | open | |
+| T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
+| T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
+| T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | open | |
+| T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | open | |
+| T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | open | |
+| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | open | |
+| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | open | |
+| T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
+| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py` | T11 | open | |
+| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | open | |
+| T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | open | |
+| T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | open | |
+| T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |
+| T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
+| T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
+| T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | held | The user's to decide; see its brief |
+| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18 | open | |
+
+## Handing out a row
+
+Give a worker this, with the row's id filled in:
+
+> In the All-Well repository read `CLAUDE.md` sections 1, 2, 4, 5 and 6.2, then in
+> `_Docs/Markdowns/INSPECTOR_CLARITY_TRACKER.md` read *Worker rules* and the brief of row **T_n_**. Build that row, and nothing
+> else, on the branch and in the worktree you were given. Report as the rules say.
+
+Rows with no unmet `Depends` can be built side by side: at the start T1, T7, T8, T9, T10 and T14. Each worker gets a
+worktree of its own. The coordinator merges a row, sets its state, and gives the first review with the template of CLAUDE.md §6.2.
+
+## Worker rules
+
+**What this is about.** All-Well is a PySide6 desktop app. Its Review pane has one *inspector*, a column at the right
+of the page (on a phone, the Controls sheet) with the tabs **Data**, **Appearance** and **Detail**. Data holds the page's
+controls. Detail holds the one thing the user clicked: a cell, a track or a nanowell. The code:
+
+- `review/core/inspector_service.py`: the only way features reach the inspector. `show_detail`, `clear_detail`, `sync` (runs on
+  every page change), `_fill_roots` (empties the tabs and fills them for the page on screen), `current_leaf` (the page's name).
+- `widgets/inspector.py`: the widget. It *borrows* widgets (`setTabWidget`) and gives them back. It may know nothing of All-Well.
+- `review/core/band_fixed_actions.py`: the `Data | Appearance | Detail` button group. `refresh` greys tabs and sets tooltips.
+- `review/core/desk_data_band.py` and `widgets/control_band_form.py`: how a page's row of controls becomes the Data tab.
+- `review/features/scatter/cell_viewer_view.py`: `ScatterCellViewer`, the Scatter Plot's Detail.
+- `review/features/tracking/viewer_view.py`: `TrackViewer`, Tracking's Detail.
+
+**Before you report**, all of this:
+
+1. A test for each behaviour in *Done when*. Drive the real control or the real service call, and assert the exact text or
+   value, not that "something changed". See each test fail with your fix undone.
+2. `python scripts/diff_mutants.py` on the committed row. Paste its last line. Each `SURVIVED` line gets a test, or one
+   sentence saying why losing that statement changes nothing.
+3. `ruff check .`, then `scripts/test.sh` with no file arguments. It selects what your change reaches and includes the
+   whole-tree guards. Never run `pytest` directly, never pass `-m slow`, and leave `ALLWELL_TEST_WORKERS` unset. A
+   run that was cut short is finished with `ALLWELL_RESUME=1 scripts/test.sh`.
+4. The documents, in the same commit. `_Docs/Markdowns/README_WellViewer.md` for what the user sees, and
+   `_Docs/Markdowns/ARCHITECTURE.md` for structure. Rewrite the sentence that is now wrong; never write "new", "now" or a version.
+   Find them by searching both files for the old wording **and** for the concept.
+5. A search of `tests/`, `review/`, `agent/` and `_Docs/Markdowns/` for each string you replaced. An existing test that asserts the old
+   wording is updated; one that asserts a behaviour you did not mean to change is a defect in your change.
+
+**Rules that fail the suite if broken:** no `except Exception: pass` (use `core.safe.swallow()`); no hardcoded colour or
+pixel size (`ui.theme`); nothing outside `ui/`, `core/` and `*_phone.py` files asks whether phone layout is on
+(`inspector_service` already does, through `_on_phone(h)`); a feature never imports another feature (use
+`ctx.features.query`); line and complexity budgets only go down, so extract a module rather than raise a number.
+
+**Report:** the commit; what you changed, in three sentences; the mutants line; the tests run, with counts and failures by name;
+every string a user can see that you added or changed, word for word; anything in the brief that turned out to be untrue. Each brief is
+a claim about the tree as it was: if you cannot reproduce the problem it describes, stop and say so rather than build.
+
+## Briefs
+
+### T1 — Detail comes back with its page
+
+**Problem.** On Tracking, click a track: Detail shows it. Go to Bar Plots and return. The figure still marks the track, but
+Detail is greyed. Clicking the same track again enables the tab and does not open it.
+
+**Cause.** `_fill_roots` in `review/core/inspector_service.py` calls `setTabWidget(key, None)` for every tab when the page changes,
+and only the Data and Appearance tabs have a *root finder* to refill them. In `review/features/tracking/controller.py`,
+`show_viewer` passes `reveal=changed and not on_cells`, and `changed` is false for the track the viewer already holds.
+
+**Build.**
+1. `InspectorHost` remembers, per page name, the widget last given to `show_detail` and its `fill`. Hold the widget weakly.
+2. After `_fill_roots` has emptied the tabs for a new page, it lends that page's remembered widget back to Detail, if it is still a
+   valid object (`shiboken6.isValid`). The order in `sync` already returns the user to the tab they were on when it is enabled.
+3. `clear_detail` forgets the entry of the page on screen. Add `forget_detail(ctx, widget)`, which forgets *widget* on every
+   page and clears the tab if it is on show. Call it where a pick is dropped while its page may be hidden: `_drop_focus` in the
+   tracking controller, the nothing-picked branch of `show_detail` in `_detail_tab` (`review/features/nanowell/tab_view.py`,
+   which has two widgets, `detail` and `gate_page`), and `_close_dock` of the Scatter viewer.
+4. Opening another dataset forgets every entry.
+5. `set_focus` in the tracking controller opens Detail when the user picks the track already focused, except on Cells. A
+   *redraw* must still never reopen an inspector the user closed, so give `show_viewer` an argument for "the user picked this" and
+   pass it from `set_focus` only.
+
+**Done when.** (a) Pick, leave, return: Detail is enabled and holds the same widget; if the user was on Detail when leaving a
+page and the next page has none, returning does not raise. (b) Pick, leave, clear the focus from the other page, return: Detail is
+not filled. (c) With Data on show, clicking the focused track again opens Detail; a redraw does not. (d) Close the
+inspector, change a setting: it stays closed. (e) Two pages with a pick each get their own back.
+
+**Tests to extend.** `tests/test_inspector_hosts.py` (its `desk` fixture switches pages with `leaf["name"] = …` and `svc.sync(ctx)`) and
+`tests/test_tracking_focus.py`. Keep `test_a_redraw_of_a_page_off_screen_leaves_the_detail_tab_to_the_page_on_screen` green.
+
+### T2 — An empty Detail tab says how to fill it
+
+**Problem.** With nothing picked, Detail is grey on every page and its tooltip reads "This page has no Detail settings.". That is
+untrue on Tracking, Scatter Plot and Nanowells, where a click fills it, and Detail never holds settings.
+
+**Build.**
+1. `inspector_service.set_detail_hint(leaf, text)`: a page declares what fills its Detail tab. Each feature calls it from the
+   module that builds its page, so a build without the feature declares nothing. Use the page's name as `current_leaf`
+   returns it. The texts:
+   - Tracking: `No track selected. Click a line, branch, cell or table row to see its images.`
+   - Scatter Plot: `No cell selected. Click a point to see its cell.`
+   - Nanowells: `No nanowell selected. Click one on the array to see its cells.`
+2. On a page with a hint and nothing picked, Detail is enabled and shows the hint: a word-wrapped `QLabel` with
+   `textRole` = `help`, made by the service. `clear_detail` puts it back.
+3. The hint is not a pick. Add `picked_detail(ctx)`, which returns the Detail widget or `None` when that is the hint, and use it
+   wherever `tabWidget("detail")` is read to mean "something is picked": `open_inspector` in
+   `review/features/cell_inspector/controller.py` (it would otherwise offer *Back* to the hint), the tracking controller, the track
+   viewer's `pop_out`, the nanowell page. Search for `tabWidget("detail")`.
+4. Clearing the pick while on Detail still moves the user to Data, as it does today. Changing page while on Detail goes to
+   Data unless the new page has a real pick. The hint alone never opens or keeps open an inspector.
+5. In `band_fixed_actions.refresh`, a greyed Detail tab's tooltip is `Nothing on this page opens in Detail.` Appearance and Data
+   keep theirs.
+
+**Done when.** Each of the five points has a test, including: the three real pages declare a hint under the name `current_leaf`
+gives them (build each page; a typo in the name must fail); Bar Plots' Detail is disabled with the new tooltip; on a phone the
+Controls sheet shows the hint and it wraps inside the sheet.
+
+**Documents.** README, *One controls row on every tab* and *The inspector* ("A tab the page has nothing for is greyed out");
+ARCHITECTURE, the paragraph that quotes the old tooltip.
+
+### T3 — Each tab says what it is about
+
+**Problem.** Nothing on the panel says that Data changes the whole figure and Detail concerns the one thing clicked.
+
+**Build.** One line at the top of a tab's first page, above the content and scrolling with it, in the `help` text role:
+
+- Data: `What this page shows, and what changes its numbers.`
+- Detail, when something is picked: `Only what you clicked. Changing the picture here does not change the figure.`
+- Appearance: no line.
+
+Give `widgets/inspector.py` a generic `setTabNote(key, text)`. It must not know the words, and the line is hidden on a pushed page
+(one reached through a row with ›) and counted in `contentHeight`. `inspector_service` sets the words, at the desk only: a phone's
+sheet has no room to spare, so there the notes are empty (`_on_phone(h)`), including after switching layout both ways.
+
+**Check first** that the Detail sentence is true on Scatter Plot, Tracking and Nanowells: change every control in each Detail and
+see whether the main figure redraws differently. The brightness on Scatter Plot is shared with the Image Table, which is not the
+figure beside it. If one of them does change its figure, report it and leave that page's note out.
+
+**Done when.** The exact lines show and hide as described, wrap at the inspector's narrowest width (`MIN_WIDTH`, 280 px)
+without a sideways scroll, and T2's hint is not accompanied by the Detail line.
+
+### T4 — Scatter Plot's Detail fits the inspector
+
+**Problem.** Click a point on Scatter Plot. In the 360 px inspector the content needs about 419 px, so the picture and the "max" box are
+cut off at the right and the **Auto** button cannot be reached: the inspector never scrolls sideways.
+
+**Cause.** `ScatterCellViewer._build_ui` in `review/features/scatter/cell_viewer_view.py`: the brightness row is one `QHBoxLayout`
+holding a label, two fixed-width boxes, a slider and a button, and the image label has a minimum width of 300.
+
+**Build.** The way `TrackViewer._build` (`review/features/tracking/viewer_view.py`) does it: the slider on a line of its own at full
+width; under it a `widgets.flow_layout.FlowLayout` with the pairs "min" + box and "max" + box, and **Auto**, each pair kept on
+one line; boxes with `setMaximumWidth`, not `setFixedWidth`. Channel and Source become two pairs in a flow as well. Give the
+picture a much smaller minimum width and let it scale to the width it gets; it must also shrink again when the inspector
+is narrowed, so its pixmap may not hold the label wide.
+
+**Done when.** At widths of 280, 360 and 640 px every control of the viewer is wholly inside it and the picture is not cut.
+Widen, then narrow, and it still holds. Assert it from geometry (`mapTo` the viewer, `rect().contains`), with an image loaded:
+an empty label hides the defect. Typing, dragging and Auto still work (`tests/test_scatter_cell_popup.py`).
+
+### T5 — The picture's channel is called the image channel
+
+**Problem.** Data's **Channel** is what is measured; Detail's **Channel** is which image is shown. Setting one to GFP leaves the
+other on DAPI, and nothing says they differ. Data writes "DAPI", Detail "dapi".
+
+**Build.** In both viewers (`cell_viewer_view.py`, and `_CHANNEL`, `_SOURCE` and the two `_pair` captions in `viewer_view.py`):
+
+- `Channel` becomes `Image channel`, and `Source` becomes `Image source`.
+- The image channel's tooltip: `Which channel's image is shown here. The figure's own channel is set in the Data tab.`
+- The list shows the channel in capitals and keeps the dataset's spelling as the item's *data*
+  (`addItem(name.upper(), name)`). Read the choice with `currentData()`, set it with `findData`. Every place that reads
+  `currentText()` from these two lists must change: the crops, the brightness window and the image files are looked up by the real
+  spelling. Two channels that differ only in case must both stay selectable.
+
+**Done when.** The list reads `DAPI` and `GFP` while the image, the brightness window and *Open in 3-D view* still get
+`dapi` and `gfp`. Use a channel whose real name is not all capitals, or the test cannot fail. The wider captions still fit
+T4's three widths and a phone (`tests/test_tracking_fits_a_phone.py`).
+
+### T6 — A number says what it numbers
+
+**Problem.** Detail says "Track · A01 · field 001 · #8" while the marker at the window's bottom left says "A01 · 1 · 04h30m · #5" for the same cell:
+the first is a track's number, the second a nucleus's.
+
+**Build.** `#n` is kept for tracks. A cell is written `cell n`.
+
+- `FocusedCell.caption` in `review/core/focus_state.py`: `A01 · 1 · 04h30m · cell 5`. It feeds the marker (`review/core/focus_view.py`)
+  and the note in `review/core/cell_picking.py`.
+- `CellAddress.caption` in `cell_viewer_view.py`: the same form. The heading was `Cell · A01 · F001 · 0h · #2`; make it
+  `Cell 2 · A01 · F001 · 0h` so "cell" is not said twice.
+- The track viewer's heading (`viewer_view.py`, `set_track`): `Track #8 · A01 · field 001`.
+- `review/features/image_browser/review_image/_navigate.py` line 82 and `review/features/cell_inspector/collect.py` line 25: `cell #n` becomes `cell n`.
+
+Check whether anything *parses* a caption before changing it. Figure labels such as `A01 · #6` are tracks and stay.
+
+**Done when.** With a track focused whose number differs from its nucleus's, the heading and the marker read as above.
+Tests known to assert the old text: `tests/test_cell_focus.py`, `test_scatter_cell_popup.py`, `test_pick_cells_on_projections_and_maps.py`,
+`test_tracking_viewer.py`.
+
+### T7 — Settings first, actions after
+
+**Problem.** Tracking's Data tab opens with an ACTIONS heading and a full-width **Correct tracks ▾** above every setting. On Divisions
+it outweighs the page's only setting.
+
+**Build.** In `widgets/control_band_form.py` the sections are `SECTIONS = ("Actions", "Data")`. Put Data first. The module docstring
+argues for the old order ("Data runs as long as the page has controls"); rewrite it. This changes every page and the phone's sheet,
+which is intended.
+
+**Done when.** The Actions grid is below the last visible row on a page with both; a page with only actions has no gap above them; a
+page with no visible action shows no heading; closing the inspector puts every control back in the band in its old order
+(`tests/test_the_desk_data_tab_holds_the_band.py`). `tests/test_control_band_form.py` lines 172 to 175 assert the old order.
+List in your report which pages have actions, from the running code, so the reviewer can look at them.
+
+### T8 — "Correct this track…"
+
+**Problem.** The track viewer's button reads **Edit in All-Well…**, though the user is in All-Well. It opens the field in the track editor.
+
+**Build.** In `review/features/tracking/editor_view.py`: `ENTRY_TEXT = "Correct this track…"` and
+`ENTRY_TIP = "Open this track's field in the Cells view with editing on, at this frame"`. First confirm that this is what pressing it does
+(`open_editor`). The band's menu entry *Correct tracks in All-Well…* is a different one, beside *Correct tracks in Motile Tracker*, and stays.
+
+**Done when.** The button reads so, still opens the same field and frame, and in phone layout is disabled with `Editing needs the desk layout`. The
+old text is gone from the code, the README (two places) and ARCHITECTURE (three places). Comments and docstrings count.
+
+### T9 — Brightness under the picture
+
+**Problem.** In the track viewer the brightness controls are last, below the relatives and the links, and at a window height of 900 px they are
+below the fold, though they change the picture at the top.
+
+**Build.** `DESK_ORDER` in `review/features/tracking/_viewer_phone.py`: move `"brightness"` to directly after `"legend"`. In
+`PHONE_ORDER` leave the frame, legend and scrubber together and move `"brightness"` to directly after `"strip"`.
+
+**Done when.** A test reads the parts' positions in a built viewer at the desk and on a phone, not the tuples. The tab order
+(`_chain_tab_order`) follows what is seen. `tests/test_tracking_fits_a_phone.py` stays green.
+
+### T10 — A row that is off says so
+
+**Problem.** In the Data tab, **Statistics** reads "SEM · per well ›" but **Color & split** and **Fold change** read only "›", so
+the user cannot tell off from broken.
+
+**Build.**
+- `decoration_summary` in `review/core/group_by_controller.py` returns `""` when the plate has no variables: return `No variables`.
+  With variables and nothing chosen it returns `none · none`: return `Off`. Otherwise it stays `Dose · none`.
+- `make_fold_change_panel` in `review/core/fold_change_controls_view.py` passes no `summary` to `make_spec_panel`. Pass one:
+  `Off` with neither a control nor a baseline; `vs <control>`; `vs <baseline>`; `vs <control>, <baseline>` with both; `Per sample`
+  in per-sample mode. Take the names from the option labels the page's own lists show (`control_options`, `baseline_options` in
+  `review/core/fold_change_specs.py`), so the row and the page agree. Shorten a long name with `inspector_panels.short`. The Bar tab has an
+  extra *Then relative to* choice on the same page: leave it out of the summary, and say so in the docstring.
+- The row must update when the setting changes from its page, from another tab (the setting is shared by Bar Plots, Line Graphs and Response
+  Curves) and on opening a saved plot. Look at how `make_row` in `review/core/decoration_specs.py` uses `binder.after_refresh`.
+
+**Done when.** Each value above is asserted on the button built by the real page, for all three tabs, after a change made in a different tab. The row
+in the band above the plot (inspector closed) shows the same value and still fits. Then grep for other `make_spec_panel` calls with no
+`summary` and list them in the report; do not change them.
+
+### T11 — Timepoints looks like the rows around it
+
+**Problem.** In Bar Plots' Data tab every row that opens a page is a flat list row with its value at the right, except **Timepoints**, a boxed
+button reading "1 of 12 ›".
+
+**Cause.** `_label_from_button` in `widgets/control_band_form.py` draws a list row only for a button whose `bandPanel` property is `"row"`. The
+timepoint picker is a `widgets.multi_select.MultiSelectButton` (`review/core/multi_pickers.plain_picker`), a wrapper whose inner button
+lacks it.
+
+**Build.** Have the form draw that inner button as a list row (`widgets.list_row.make_list_row`), with the whole row pressable, and
+undo it when the band returns to its row. A picker that opens a menu rather than a page keeps its box: only one that opens an
+inspector page looks like this. Decide that from a property the picker sets, never from its class name.
+
+**Done when.** Bar Plots, both Scatter Plot modes and Response Curves show Timepoints as a list row; pressing its label or its value opens the page; the
+value follows the ticks; closing the inspector restores the band's button exactly (size policy, frame, text). A phone's sheet too.
+
+### T12 — Three labels that say nothing
+
+**Build.**
+- Spatial, `review/features/spatial/controls.py`: the `viz` control's label `Viz` becomes `Plot type`. The id stays `viz`: saved settings and
+  agents use it. README's Spatial section names it in a list and in a table heading.
+- Nanowells, `review/features/nanowell/tab_view.py`: `make_data_page("Settings", …)` becomes `make_data_page("Subset, baseline & more", …)`.
+  This is the row's text and the opened page's title. Keep the tooltip. If the row cuts the text at the inspector's default width, report it with a shorter proposal.
+- Segmentation, `review/features/image_browser/review_image/renderer.py`: the label `_review_image_well_lbl` reads `A01`; make it `Well A01`. `No well selected`
+  stays. Search for code that reads that label's `text()` to learn the well, and give it the well from the state instead.
+
+**Done when.** Each new text is asserted on the built page. Search all of `tests/` and the README for the old words, including "Settings ›".
+
+### T13 — Tracking's settings under headings
+
+**Problem.** On Motility the settings are *Shortest track*, *Shortest track for displacement* and *Longest lag*. Only a tooltip says that the last two belong to
+the displacement panel. Nothing separates "what is measured" from "which tracks count".
+
+**Build.**
+1. A control's `place` already takes a band group: `k.band("…")`. Let the form show a small heading above the first *visible* control
+   of a group that has a title, and hide the heading when none of the group is visible. The title is declared where the controls are
+   rendered (`render_band` in `ui/controls/build.py`), as an argument naming titles by group. A group with no title gets no
+   heading, so no other page changes. In the band's row above the plot there are no headings. Undo on leaving the form.
+2. In `review/features/tracking/controls.py`:
+   - heading `Measure`: Channel, Property, Color by;
+   - heading `Which tracks`: Tracks, Shortest track, Shortest cycle counted, Start, Fate, Search;
+   - heading `Axis`: Time axis;
+   - heading `Displacement`: Shortest track for displacement and Longest lag, relabelled `Shortest track used` and `Longest time gap`, each with its unit as today
+     (`(h)` or `(frames)`), and the tooltips' word "lag" explained as "time gap (lag)". The agent finds controls by id, so ids do not change.
+   The group `LINEAGE_ROW` in that file is a row on the page and not in the band: leave it alone.
+3. Keep the order in the band's row above the plot as it is today, unless grouping forces a change; if so, say which.
+
+**Done when.** For each of the six views, the headings and controls top to bottom are asserted by reading the built form. The figure's own axis labels
+and captions that say "lag" are left as they are, and the README explains the term once.
+
+### T14 — One cell, two panels, no contradiction
+
+**Problem.** On Tracking's Cells view the pane beside the picture ("Cell 3") and the inspector's Detail ("Track #6") both describe the clicked cell. Under
+**Daughters** the pane lists "3 @ 02h30m", which is the *same* cell in the next frame, not a daughter; Detail lists the real daughters, #8 and #9.
+
+**Cause.** `daughters` in `review/features/tracking/inspector_compute.py` (about line 451) is every cell linked in the next frame
+(`strip_compute.daughters_of`), and `_build_cell` in `editor_inspector_view.py` labels them all "Daughters". "Parent" has the same problem.
+
+**Build.** Label by what the link is. One linked cell in the next frame, on the same track: `Next frame`. Two, a division: `Daughters`. In the other
+direction: `Previous frame` when that cell is on the same track, `Parent` when the track began at a division. With no link, show `Next frame` / `Previous frame`
+with today's "none" text. Compute the words in the Qt-free `inspector_compute.py`. Rename the pane's section "Lineage" to `Links`, and change
+nothing else in the pane: its subtitle already names the track and the frame.
+
+**Done when.** Four cells are asserted: mid-track; the frame before a division; the first frame after a division; an unlinked cell. Editing mode, which
+uses the same pane, still names links correctly after a link is added and removed. If the saved state of folded sections is keyed by title, keep the user's choice for the renamed one.
+
+### T15 — Segmentation's clicked cell opens in Detail
+
+**Problem.** In Image Browser ▸ Segmentation a click rings a nucleus and the status says "highlighted nucleus 1", but Detail stays empty. Only
+whole-volume runs have a cell inspector (`can_inspect` in `review/features/cell_inspector/controller.py`).
+
+**Build.**
+1. Move `ScatterCellViewer` and `CellAddress` to `review/core/cell_viewer_view.py` as `CellViewer`: a module used by two features lives in the pane's core
+   (`tests/test_a_module_lives_at_its_widest_use.py`). `address_from_row`, which reads a clicked Scatter row, stays in the feature. Split `show_cell`
+   so that it takes a `CellAddress`. Run `scripts/rename_sweep_check.sh` for the move.
+2. On an ordinary run, clicking a nucleus in Segmentation outside its Edit mode shows it in Detail through `inspector_service.show_detail`. Clicking
+   empty background, changing field, timepoint or well clears it. On a whole-volume run nothing changes.
+3. *Show in Segmentation* is not offered there, since the user is already on it.
+4. Declare the hint (T2) for Segmentation: `No cell selected. Click a cell to see it here.` On a whole-volume run use the text that matches how its inspector is opened
+   (a right-click: `inspect_on_right_click` in `_navigate.py`).
+5. Reading the cell's images stays off the UI thread, as the class already does it.
+
+**Done when.** A real mouse click on the picture fills Detail with that nucleus, a second click on another replaces it, a slow load that finishes after the second click is
+dropped, Edit mode's clicks do nothing to Detail, and Scatter Plot behaves as before.
+
+### T16 — The track viewer in three parts
+
+**Problem.** The track viewer is one long stack: facts, picture, legend, player, thumbnails, edit button, relatives, links.
+
+**Build.** Keep the heading, facts, channel choice, picture, legend, brightness, player and side views always visible. Put the rest in three foldable
+sections, in this order, each open at first and its state remembered for the session:
+
+- `Frames`: the thumbnails and their note;
+- `Relatives`: the parent and daughter cards and the sentence under them. The section is absent for a track with no relatives and no sentence;
+- `Go to`: *Correct this track…* and the row *Open in Segmentation*, *Open in 3-D view*, *Pop out*.
+
+Use `CollapsibleSection` (`widgets/collapsible_section.py`) rather than writing one. The sections
+are arranged by name through `_viewer_phone.order`, on a phone too.
+
+**Done when.** Folding hides and shows each part; the state survives picking another track; a folded Frames section still lets the player step; with all three open nothing is wider than
+the 280 px minimum; phone tests stay green with touch-sized headers.
+
+### T17 — One brightness row
+
+**Problem.** The cell viewer and the track viewer each build a slider, two boxes, Auto and a sentence, and have already drifted apart (T4 was one result).
+
+**Build.** One widget, `review/core/brightness_row.py`: a sentence, the range slider, "min", "max", **Auto**. Signals for a drag, a commit (typing or letting go) and Auto. It holds
+no rule about *which* window applies: the cell viewer's is shared per channel with the Image Table, the track viewer's is one range for the whole track. Both viewers use it and keep their own
+rule and sentence. Delete the two copies.
+
+**Done when.** The existing brightness tests of both viewers pass unchanged except for widget lookups; invalid typing (text, max below min) restores the range in force in both; searching
+`review/features/tracking/viewer_view.py` and the cell viewer finds no `RangeSlider`. If another viewer builds the same row, name it in the report and leave it.
+
+### T18 — The picture can follow the figure
+
+**Problem.** After T5 the two channels are labelled apart, but someone who wants them the same has to set both.
+
+**Build.** In the track viewer, a switch beside **Image channel**: `Match figure`. Off to begin with. On, the image channel is the page's Channel and follows it, and the list is
+disabled with the tooltip `Follows the Data tab's channel. Turn off Match figure to choose.` When the figure's channel is no image (a shape feature such as area), the picture keeps
+its last channel and the tooltip says `The figure's channel has no image.` Store it as `viewer_match_channel: bool = False` on `TrackingState`, in
+`to_config` / `from_config`, so Saved Plots keep it. Scatter Plot has two channels on its axes, so it gets no switch.
+
+**Done when.** On: changing the page's channel reloads the picture once. Off: it does not. A shape feature, a saved plot reopened, and a dataset without the old channel each have a test.
+`tests/test_tracking_page.py` and `tests/test_tracking_focus.py` hold round-trip tests that name every stored field.
+
+### T20 — Statistics and the inspector
+
+**Held for the user.** Statistics is the one analysis page whose controls stay in a row above the page. It is so on purpose: the page has a form and a report, no figure to style and nothing to click
+(ARCHITECTURE, "Statistics' band has no tab group"). The expert noted that it breaks "same place everywhere".
+
+**Question:** leave Statistics as it is (recommended: an inspector there would hold five lists and two greyed tabs, and take width from the group editor), or move its controls into the Data
+tab? If the user chooses to move them, write this brief before giving the row to anyone.
+
+### T21 — Reconcile and close
+
+For the coordinator, not a worker. Check each finding against the running app and the tree, not against this file:
+
+1. Render each page and look at both tabs with nothing picked and with something picked: Tracking's six views, Bar, Line, Heat Map, Scatter, Spatial, Nanowells, Segmentation, Statistics.
+2. `scripts/test.sh tests/test_every_page_renders.py -m ""`: every page on every screen, about 87 minutes.
+3. The whole fast lane once, `ALLWELL_FULL_LANE=1 scripts/test.sh`.
+4. Read README *The inspector* and ARCHITECTURE's inspector section from top to bottom as one text: nine rows edited them separately.
+5. Delete this file in the pull request that closes the last row, and say so in its description.

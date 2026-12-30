@@ -70,7 +70,7 @@ as its code. Section 4 specifies each row under the same id.
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | doing | Round 1. Branch `claude/agent-ci-gate` from `origin/main`, worktree `.claude/worktrees/h1`, hand-off `wip/h1-handoff` |
-| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. Three out-of-date sentences corrected (QC Triage, 3-D view, Watch folder). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
+| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. The check runs both ways, in any case and with a hyphen or underscore; Nanowells names all ten of its methods. Out-of-date sentences corrected (QC Triage, 3-D view, Watch folder, Nanowells QC, Remote storage, Image Table's Cell page). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
 | G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | done | Round 2. `every_command_spec` finds 173 specs in 50 modules; 144 are in `COMMANDS` and 29 are owed to AC1 (section 5). `test_every_command_button_is_done_by_a_request_or_says_why_none_does`, `test_each_command_entry_says_why_in_words_its_requests_back` and the `command_button` cases of `test_guards_bite.py`; a removed entry, an entry for a button that does not exist, a misspelt request, an empty reason and an empty owed line each failed with an `AssertionError` naming the site; so did putting the `"*"` wildcard back, silencing `unknown_requests`, and a misspelt request in an owed line. Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
 | G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | doing | Round 1, not waiting for H1: the snapshot's path already matches the present gate (`tests/.*agent`). Branch `claude/quirky-sagan-ycl6ec-g4`, worktree `.claude/worktrees/g4`, hand-off `wip/g4-handoff` |
@@ -355,6 +355,8 @@ requests; none is built under this tracker.
 - `review.features.nanowell._subset_controls` `subset_save`: no request saves a subset on the Nanowells page.
 - `review.features.nanowell._subset_controls` `subset_rename`: no request renames a saved subset.
 - `review.features.nanowell._subset_controls` `subset_delete`: no request deletes a saved subset.
+- `review.features.saved_cells.controls` `exclude`: no request picks the set every plot excludes.
+- `review.features.saved_cells.controls` `rename`: no request renames a saved set.
 
 ## 6. Rulings
 

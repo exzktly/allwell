@@ -23,6 +23,12 @@ OWN_INPUTS = frozenset({"Stepper", "SegmentedControl", "ToggleSwitch", "MultiSel
 _NO_VALUE = ("ACTION", "PAGE_ROW")
 
 
+def _names(why: str, method: str) -> bool:
+    """Whether *why* writes *method* as a word of its own, in any case and with ``-`` or ``_`` between its parts."""
+    spelled = "[-_]".join(map(re.escape, method.split("_")))
+    return re.search(rf"(?<!\w){spelled}(?!\w)", why, re.IGNORECASE) is not None
+
+
 def misnamed_requests(entries: dict[str, tuple[tuple[str, ...], str]], methods) -> list[str]:
     """What is wrong between the sentences of a roster and the requests it names beside them. *entries* is
     ``{page or module: (requests, why)}`` and *methods* the names an agent can call."""
@@ -31,8 +37,10 @@ def misnamed_requests(entries: dict[str, tuple[tuple[str, ...], str]], methods) 
         if not why.strip():
             out.append(f"{name}: no sentence")
         out += [f"{name}: {request!r} is no request" for request in requests if request not in methods]
-        out += [f"{name}: the sentence names {word}, which its requests do not"
-                for word in sorted(set(re.findall(r"\w+", why)) & set(methods) - set(requests))]
+        out += [f"{name}: its requests hold {request}, which the sentence does not name"
+                for request in requests if request in methods and not _names(why, request)]
+        out += [f"{name}: the sentence names {method}, which its requests do not"
+                for method in sorted(set(methods) - set(requests)) if _names(why, method)]
     return out
 
 

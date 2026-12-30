@@ -152,7 +152,7 @@ judges them again by the same method.
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
-| A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
+| A9 | The OME importer's default experiment name differs from the other importers' |  | review | Measured: the one application caller (`datasets/ome_import/apply.py`) always passes a name, `params.experiment or strip_ome_suffix(src.name)`, so no plate was mislabelled; only a direct call got `"ome"`. The parameter of `explode_ome_tiff` is now required. `tests/test_ome_explode.py` pins that (`DID NOT RAISE TypeError` before) and that two sources converted with a blank name keep their own. |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
 | B1 | `getattr(obj, "field", default)` on objects whose fields are declared |  | open |  |
 | B2 | `hasattr` checks that are always true | B1 | open |  |

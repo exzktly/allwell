@@ -148,7 +148,7 @@ judges them again by the same method.
 | A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
 | A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
-| A5 | Remote shell scripts interpolate paths without quoting |  | review | Confirmed at every named site (`_log_would_delete`, upload verification, `_remote_file_size`, cache GC `listing_script`) and at more: the `glob_script` callers (CSV, finished-wells, tracking and nanowell listings), the hold log header, a `$VAR` scratch folder and the env name echoed by the conda guard. `tests/test_remote_scripts_quote_paths.py`, 15 of its 16 cases failing before the fix; remote lane 2245 passed, 57 skipped. An `ssh_alias` starting with `-` is refused. |
+| A5 | Remote shell scripts interpolate paths without quoting |  | in progress | Confirmed at every named site (`_log_would_delete`, upload verification, `_remote_file_size`, cache GC `listing_script`) and at more: the `glob_script` callers (CSV, finished-wells, tracking and nanowell listings), the hold log header, a `$VAR` scratch folder and the env name echoed by the conda guard. `tests/test_remote_scripts_quote_paths.py`, 15 of its 16 cases failing before the fix; remote lane 2245 passed, 57 skipped. An `ssh_alias` starting with `-` is refused. |
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |

@@ -8855,3 +8855,37 @@ def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypa
     for test_name in ("test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used",
                       "test_no_row_outlives_the_fixture_it_describes"):
         assert _seam_guard(monkeypatch, "pass", _SEAM_ROSTER, test_name) is None
+
+
+# ── a remote listing is asked with its path quoted ──────────────────────────
+
+UNQUOTED_LISTINGS = {
+    "bare_folder": "def f(fetcher, run, d):\n    fetcher._rsync_glob(f'box:{run.remote_output_dir}/a.zip', d)\n",
+    "through_a_local": ("def f(fetcher, run, d, well):\n    remote = f'box:{run.remote_output_dir}'\n"
+                        "    fetcher._rsync_glob(f'{remote}/{well}_out.zip', d)\n"),
+    "a_parameter_built_into_text": "def f(cache, folder):\n    return glob_script(f'{folder}/*.zip')\n",
+    "a_builder_off_the_roster": "def f(fetcher, run):\n    fetcher._list_remote_glob(make_glob(run))\n",
+    "the_second_argument": "def f(host, run):\n    list_remote_glob(host, f'box:{run.out}/*.csv')\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(UNQUOTED_LISTINGS))
+def test_listing_quote_guard_catches_an_unquoted_path(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_listing.py", UNQUOTED_LISTINGS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
+                    "test_every_remote_listing_path_is_quoted", [bad])
+    assert exc is not None and "bad_listing.py" in str(exc), f"the {shape} listing went uncaught"
+
+
+def test_listing_quote_guard_clears_quoted_paths(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_listing.py",
+                  "def f(host, fetcher, run, d, well):\n"
+                  "    remote = f'{host.ssh_alias}:{_remote_quote(run.remote_output_dir)}'\n"
+                  "    fetcher._rsync_glob(f'{remote}/{well}_out.zip', d)\n"
+                  "    fetcher._rsync_glob(f'{remote}/{run_csv_name(run.csv_prefix, well)}.gz', d)\n"
+                  "    list_remote_glob(host, f'{host.ssh_alias}:{remote_csv_globs(run.out, well)}')\n"
+                  "def g(host, src_glob):\n"
+                  "    alias, path_glob = src_glob.split(':', 1)\n"
+                  "    return glob_script(path_glob), list_remote_glob(host, src_glob)\n")
+    assert _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
+                     "test_every_remote_listing_path_is_quoted", [good]) is None

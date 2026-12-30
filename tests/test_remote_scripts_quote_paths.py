@@ -7,6 +7,7 @@ and the path may appear in its script only in quoted form. Nothing starts ssh: e
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 import types
@@ -18,7 +19,7 @@ from services import (remote_batch_resume, remote_cache_gc, remote_conda, remote
                       remote_fetch_nanowells, remote_fetch_tracks, remote_hold, remote_listing, remote_runner,
                       remote_upload)
 from services.remote_config import _parse_entry
-from services.remote_transport import _remote_quote
+from services.remote_transport import _remote_quote, guard_script
 
 #: A folder name with a space, a command separator and a command substitution.
 BAD = "/srv/lab data;touch pwned$(id)"
@@ -138,6 +139,36 @@ def test_the_nanowell_listings_quote_each_file(tmp_path):
         glob = src.split(":", 1)[1]
         assert glob.startswith("'") and glob.endswith("'"), f"a path is interpolated unquoted: {glob}"
         assert glob == shlex.quote(shlex.split(glob)[0]), f"a path is interpolated unquoted: {glob}"
+
+
+@pytest.mark.parametrize("folder, quoted", [
+    ("~/lab data", "\"$HOME\"'/lab data'"),
+    ("/srv/x;touch pwned$(id)", "'/srv/x;touch pwned$(id)'"),
+])
+def test_a_re_anchored_well_is_listed_in_a_quoted_folder(piped, monkeypatch, tmp_path, folder, quoted):
+    """``release_batch`` pulls a re-anchored well's archive and CSV again before it frees them."""
+    grids = tmp_path / remote_fetch_nanowells.NANOWELL_DIR
+    grids.mkdir()
+    (grids / "A01_grid.json").write_text(
+        json.dumps({"well": "A01", "timepoints": {"0h": {"status": "ok", "origin_method": "plate_rigid"}}}))
+    run = types.SimpleNamespace(nanowell=True, csv_prefix="measurements", local_output_dir=str(tmp_path),
+                                remote_output_dir=folder, nanowell_released=set(), fetched_wells={"A01"})
+    fetcher = types.SimpleNamespace(
+        host=_HOST, run=run, _list_remote_glob=lambda _src: ("box", [], None),
+        _rsync_glob=lambda src, _dest: (len(remote_listing.list_remote_glob(_HOST, src)[1]), 0))
+    monkeypatch.setattr(remote_fetch_nanowells, "_this_runs", lambda _run, _well: True)
+
+    assert remote_fetch_nanowells.release_batch(fetcher, ["A01"], log=lambda _m: None) == []
+
+    def asked_for(path: str) -> str:
+        return guard_script(f"for f in {path}; do\n"
+                            f"  if [ -e \"$f\" ]; then printf '%s\\n' \"$f\"; fi\n"
+                            f"done\n"
+                            f"echo '---allwell-bytes---'\n"
+                            f"ls -ln {path} 2>/dev/null | awk '{{s+=$5}} END {{print s+0}}'\n"
+                            f"exit 0\n")
+
+    assert piped == [asked_for(f"{quoted}/A01_out.zip"), asked_for(f"{quoted}/measurements_A01.csv.gz")]
 
 
 def test_the_hold_log_header_quotes_the_path_it_echoes():

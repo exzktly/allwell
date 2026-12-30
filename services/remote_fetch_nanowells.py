@@ -317,7 +317,7 @@ def release_batch(fetcher, wells, *, log, held=()) -> list[str]:
             log(f"[remote] {well}: its {NANOWELL_DIR}/ tables could not be pulled again, so whether the "
                 f"re-anchoring re-ran it is unknown; keeping it on the remote for verification.\n")
     landed = [w for w in landed if w not in unknown]
-    remote = f"{fetcher.host.ssh_alias}:{run.remote_output_dir}"
+    remote = f"{fetcher.host.ssh_alias}:{_remote_quote(run.remote_output_dir)}"
     rerun = set(reanchored_wells(local / NANOWELL_DIR)) & set(landed)
     released = []
     for well in landed:

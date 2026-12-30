@@ -26,6 +26,10 @@ import pytest
 from review.core.widget_registry import WidgetRegistry
 from review.features.image_browser.playground import controller as C
 from review.features.image_browser.playground.state import PlaygroundState
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.app_runtime import AppRuntime  # noqa: E402
+from review.core.image_view_state import ImageViewState  # noqa: E402
 
 
 class _FakeBar:
@@ -67,8 +71,9 @@ def ctx(monkeypatch):
         window=types.SimpleNamespace(),
         state=types.SimpleNamespace(
             playground=PlaygroundState(),
-            dataset=types.SimpleNamespace(data_dir=None, well_paths={})),
-        runtime=types.SimpleNamespace(playground=types.SimpleNamespace()),
+            image_view=ImageViewState(),
+            dataset=real(DatasetState, data_dir=None, well_paths={})),
+        runtime=AppRuntime(store={}),
         widgets=WidgetRegistry(),
     )
     # A stand-in for the shared status-row QProgressBar: the controller drives it

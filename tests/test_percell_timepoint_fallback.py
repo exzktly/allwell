@@ -27,17 +27,21 @@ import pandas as pd  # noqa: E402
 
 from review.core.cell_gating_state import CellGatingState  # noqa: E402
 from review.features.barplot import renderer  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _VAL = "Nuclear_Mean"
 
 
 def _ctx():
     return types.SimpleNamespace(state=types.SimpleNamespace(
-        channel=types.SimpleNamespace(
+        channel=real(ChannelState,
             ratio_index={}, active_val_col=_VAL,
             active_metric="mean_intensity", active_channel="gfp"),
-        plot=types.SimpleNamespace(show_threshold_line=False, time_scale=1.0),
-        cell_gating=CellGatingState(), dataset=types.SimpleNamespace(pipeline_info={}),
+        plot=real(PlotState, show_threshold_line=False, time_scale=1.0),
+        cell_gating=CellGatingState(), dataset=real(DatasetState, pipeline_info={}),
     ))
 
 

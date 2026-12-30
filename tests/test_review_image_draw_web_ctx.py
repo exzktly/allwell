@@ -26,6 +26,11 @@ from review.features.image_browser.review_image.collect import (
     review_build_threshold_map,
     review_resolve_image_refs,
 )
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.stats_cache_state import StatsCacheState  # noqa: E402
 
 
 def _ctx(
@@ -46,12 +51,12 @@ def _ctx(
 ):
     """Minimal ctx exposing only what the three data leaves read."""
     state = SimpleNamespace(
-        dataset=SimpleNamespace(
+        dataset=real(DatasetState,
             cache={well: df} if df is not None else {},
             well_paths={well: "x.csv"},
             pipeline_info={},
         ),
-        channel=SimpleNamespace(
+        channel=real(ChannelState,
             fluor_channels=list(fluor_channels),
             active_image_channel=active_image_channel,
             active_metric=active_metric,
@@ -60,7 +65,8 @@ def _ctx(
             ratio_index={},
             threshold=-1.0,
         ),
-        cell_gating=SimpleNamespace(
+        stats_cache=StatsCacheState(),
+        cell_gating=real(CellGatingState,
             fluor_gates=dict(fluor_gates or {}),
             thresh_frac_on=dict(thresh_frac_on or {}),
         ),

@@ -31,6 +31,8 @@ from review.features.saved_plots.tab_view import (
     build_saved_plots_tab,
     populate_saved_plots_grid,
 )
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 pytestmark = pytest.mark.qt
 
@@ -59,7 +61,7 @@ def _gallery(qapp, tmp_path: Path):
     it alive — Qt deletes the whole page with it.
     """
     app = SimpleNamespace(_app_state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path, persistence_doc=None)))
+        dataset=real(DatasetState, data_dir=tmp_path, persistence_doc=None)))
     ctx = SimpleNamespace(app=app, state=app._app_state,
                           widgets=WidgetRegistry(app), runtime=AppRuntime(app))
     parent = QWidget()

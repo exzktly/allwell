@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 from review.core.app_runtime import AppRuntime
 from review.features.saved_plots.state import SavedPlot, SavedPlotsStore, get_store
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _app(tmp_path: Path):
@@ -15,7 +17,7 @@ def _app(tmp_path: Path):
     The store now takes ``ctx``: reads ``ctx.state.dataset`` and bridges to the
     app-native persistence doc via ``ctx.app``. The fake wires a matching
     ``_ctx`` (state=app._app_state, runtime=AppRuntime(app))."""
-    dataset = SimpleNamespace(data_dir=tmp_path, persistence_doc=None)
+    dataset = real(DatasetState, data_dir=tmp_path)
     state = SimpleNamespace(dataset=dataset)
     app = SimpleNamespace(_app_state=state)
     app._ctx = SimpleNamespace(app=app, state=state, runtime=AppRuntime(app))

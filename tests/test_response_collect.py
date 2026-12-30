@@ -20,6 +20,11 @@ import pytest
 from review.domain import sample_variables as sv
 from review.features.response import collect as rc
 from review.features.response import response_compute as rcompute
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _dose(*pairs):
@@ -52,11 +57,11 @@ def _ctx(*, wells, variable=None, assignments=None, selections=(), means=None,
     return SimpleNamespace(
         state=SimpleNamespace(
             feature_slice=lambda name: slices.get(name),
-            dataset=SimpleNamespace(well_paths={w: f"/{w}.csv" for w in wells}),
-            selection=SimpleNamespace(selections=list(selections),
+            dataset=real(DatasetState, well_paths={w: f"/{w}.csv" for w in wells}),
+            selection=real(SelectionState, selections=list(selections),
                                       selected_wells=set(selected),
                                       variables=vset),
-            plot=SimpleNamespace(group_by_variable=group_by,
+            plot=real(PlotState, group_by_variable=group_by,
                                  bar_pool_replicates=True,
                                  use_sem=True, line_order_rsets=[],
                                  line_order_wells=[],
@@ -65,7 +70,7 @@ def _ctx(*, wells, variable=None, assignments=None, selections=(), means=None,
                                  fc_control_map={}, fc_control_render="self",
                                  fc_baseline_tp="", fc_op_ctrl="ratio",
                                  fc_op_t0="ratio", fc_order="ctrl_first"),
-            channel=SimpleNamespace(active_val_col="gfp_mean_intensity",
+            channel=real(ChannelState, active_val_col="gfp_mean_intensity",
                                     active_channel="gfp", fluor_channels=()),
         ),
         runtime=SimpleNamespace(barplot=SimpleNamespace(

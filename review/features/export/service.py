@@ -757,7 +757,7 @@ def export_bar_plot_data(ctx) -> None:
         fc_by_key_tp = {}
     # Whether *Then relative to* ran on this export's live pass — read off the
     # bars it produced, the one record that cannot disagree with them.
-    rel_active = any(getattr(it, "rel_outcome", "") for it in fc_by_key_tp.values())
+    rel_active = any(it.rel_outcome for it in fc_by_key_tp.values())
     ch = ctx.state.channel.active_channel
     metric = ctx.state.channel.active_metric
     threshold = on_cutoff_for_column(

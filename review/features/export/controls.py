@@ -436,11 +436,11 @@ class StyleStore:
                 active = list(app._rep_sets_active() or [])
             except Exception:
                 active = []
-            names = [getattr(rs, "name", "") for rs in active if getattr(rs, "name", "")]
+            names = [rs.name for rs in active if rs.name]
             saved = list((plot.bar_order if self.sidebar._is_bar_fig() else plot.line_order_rsets) or [])
             ordered = [n for n in saved if n in names] + [n for n in names if n not in saved]
             display_fn = getattr(app, "_replicate_display_label", None)
-            by_name = {getattr(rs, "name", ""): rs for rs in active}
+            by_name = {rs.name: rs for rs in active}
             rows = []
             for n in ordered:
                 rs = by_name.get(n)

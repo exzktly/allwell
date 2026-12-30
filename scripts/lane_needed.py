@@ -793,7 +793,7 @@ def _relevant_files(gate: str, paths: list[str], root: Path) -> list[str]:
         path = frontier.pop()
         try:
             text = (root / path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (FileNotFoundError, UnicodeDecodeError):     # any other failure raises, as in _parsed
             continue
         for stem in re.findall(r"\btest_\w+", text):
             other = by_stem.get(stem)

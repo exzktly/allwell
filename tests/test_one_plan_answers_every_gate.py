@@ -676,6 +676,7 @@ READERS = {
     "namers": ("tests/test_a.py", lambda lane, repo: lane.namers("g", [], repo)),
     "tree": ("pkg/core.py", lambda lane, repo: lane.Tree(repo, ["pkg/core.py"]).unparsed),
     "parsed": ("pkg/core.py", lambda lane, repo: lane._parsed(repo, "pkg/core.py")),
+    "relevant": ("tests/test_a.py", lambda lane, repo: lane._relevant_files("g", ["tests/test_a.py"], repo)),
 }
 
 
@@ -689,7 +690,8 @@ def test_a_read_that_fails_is_not_a_file_that_says_nothing(lane, repo, monkeypat
 
 @pytest.mark.parametrize("error", [FileNotFoundError(), UnicodeDecodeError("utf-8", b"", 0, 1, "bad")],
                          ids=["gone", "not-utf-8"])
-@pytest.mark.parametrize("reader, nothing", [("namers", {}), ("tree", {"pkg/core.py"}), ("parsed", None)])
+@pytest.mark.parametrize("reader, nothing", [("namers", {}), ("tree", {"pkg/core.py"}), ("parsed", None),
+                                             ("relevant", ["tests/test_a.py"])])
 def test_a_file_that_is_gone_or_not_text_is_left_out(lane, repo, monkeypatch, reader, nothing, error):
     rel, ask = READERS[reader]
     _fails(monkeypatch, rel, error)

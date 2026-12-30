@@ -162,8 +162,10 @@ def docs_lane(root: Path = REPO, parsed=None) -> list[str]:
             try:
                 text = (root / rel).read_text(encoding="utf-8")
                 reads[rel] = mentions(text) and names_a_doc(ast.parse(text), tokens)
-            except (OSError, SyntaxError, UnicodeDecodeError):
+            except (FileNotFoundError, SyntaxError, UnicodeDecodeError):
                 reads[rel] = False
+            except OSError:  # it is there and could not be read: say yes, so its tests run
+                reads[rel] = True
         return reads[rel]
 
     lane = []

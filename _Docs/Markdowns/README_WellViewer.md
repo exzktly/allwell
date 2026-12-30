@@ -5890,10 +5890,16 @@ Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
   by its own value at the earliest available timepoint, so each
   member's first point becomes 1.0. **No baseline** turns this axis off.
 
-The **Fold change** row shows which of the two is in force, on every tab that
-carries it: `Off`; `vs` the control, the baseline or both, named as their lists
-name them and cut short when long (`vs DMSO, 24 h`); or `Per sample`. The Bar
-tab's *Then relative to* is not part of it.
+The **Fold change** row shows what is in force, on every tab that carries it:
+
+- `Off`;
+- `vs` the control, the baseline or both: `vs DMSO`, `vs 24 h`, `vs earliest`, `vs DMSO, earliest`;
+- `Per sample`, followed by the baseline when one is on (`Per sample, 24 h`);
+- `(missing)` after a control that is deleted or has no loaded well: `vs DMSO (missing)`.
+
+A long control name is cut short, more so when a baseline or `(missing)` stands beside it. In the inspector at its
+narrowest, the baseline after a missing control is what runs off the row. The Bar tab's *Then relative to* is not part
+of the row.
 
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value

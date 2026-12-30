@@ -8182,13 +8182,21 @@ through `make_fold_change_panel(extra=…)`; *within each* is a row of check box
 variable takes its first value and ticks the variables the reference bars differ on, choosing a value re-ticks them,
 and ticking keeps the rest, exactly as the hand-built row did.
 
-The row's own value is `fold_change_controls_view.fold_change_summary`: *Off*, *Per sample*, or *vs* the control and
-baseline, named from `control_options` / `baseline_options` so the row and the page cannot name one choice two ways.
-The row is read again after each refresh of its host's binder (which `_sync_widgets_to_state` runs for every registered
-scope, a restored view and a reset included) and on `bus.dataset_loaded`, since a new plate turns the setting off without
-going through the sync. The *Color & split* row's value is `group_by_controller.decoration_summary` (*No variables*,
-*Off*, or the two variables); it is read again with the followed decoration binders (`decoration_specs.refresh_followed`,
-which `view_state.restore` also calls).
+The row's own value is `fold_change_controls_view.fold_change_summary`: *Off*; *vs* the control, the baseline or both;
+or *Per sample* with the baseline. It names what `fold_change.fold_change_suffix_for` names: the control's
+`display_name` (marked *(missing)* when `resolve_control` finds nothing, and not by whether the list offers it, so a
+hidden group reads plainly) and the stored baseline timepoint, or *earliest*. Names are cut to fit the inspector's row
+at its least width. The row is read again:
+
+- after each refresh of its host's binder, which `_sync_widgets_to_state` runs for every registered scope (the page,
+  another tab, a restored view, *Reset view*);
+- on `bus.dataset_loaded`, since a new plate changes what resolves without going through the sync;
+- from `selection_controller.rebuild_all`, which re-reads every panel row (`inspector_panels.refresh_all`), so renaming
+  or deleting the control's group updates it on the page that is open.
+
+The *Color & split* row's value is `group_by_controller.decoration_summary` (*No variables*, *Off*, or the two
+variables); it is read again with the followed decoration binders (`decoration_specs.refresh_followed`, which
+`view_state.restore` and `view_state.reset` also call).
 
 ### The Cell Gating tab
 

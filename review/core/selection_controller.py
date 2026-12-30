@@ -1483,6 +1483,9 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
         note_group_visibility_changed(ctx)
     app._groups_centre_refresh()          # Home: GROUPS panel + map
     app._refresh_sidebar_map()            # line-graph picker: rep colours
+    # The band rows that name a group (*Fold change*'s control): a rename or a delete changes what they read.
+    from review.core import inspector_panels
+    inspector_panels.refresh_all(ctx)
     # Only redraw plots that are actually on screen. An off-screen plot is fully
     # re-rendered from current state by its on_activate hook the moment the user
     # switches to it, so redrawing it here — a synchronous matplotlib cla()+draw

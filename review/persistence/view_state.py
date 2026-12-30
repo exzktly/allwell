@@ -1066,7 +1066,9 @@ def reset(ctx) -> None:
 
     try:
         from review.core.fold_change_controls_view import _sync_widgets_to_state
+        from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
+        decoration_specs.refresh_followed(ctx)      # as in :func:`restore`
     except Exception:
         _logger.debug("reset: fold-change sync failed", exc_info=True)
     # Per-tab combo defaults.

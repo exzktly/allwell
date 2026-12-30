@@ -67,10 +67,12 @@ class FrameBar(QWidget):
         """The step buttons one control wide at the desk's scale, and on a phone at least the touch floor
         (``theme.desk_ceiling``): the Cells view keeps the frame bar on a phone, where a thumb steps the frame."""
         side = theme.desk_ceiling(theme.Metrics.control_h)
+        touch = bool(theme.touch_unit())
         for step in (self.back_button, self.forward_button):
-            # In the button's own sheet: the application sheet's touch rules set a min-width at every polish, which
-            # replaces a width set in code, and a button's own sheet wins over the application's.
-            step.setStyleSheet(f"min-width: {side}px; max-width: {side}px;")
+            # On a phone, in the button's own sheet: the application sheet's touch rule sets a min-width at every polish,
+            # which replaces a width set in code, and a button's own sheet wins. At the desk the application sheet's
+            # editorSquare rule is left to style it alone.
+            step.setStyleSheet(f"min-width: {side}px; max-width: {side}px;" if touch else "")
             step.setFixedWidth(side)
 
     def _aw_rescale(self) -> None:

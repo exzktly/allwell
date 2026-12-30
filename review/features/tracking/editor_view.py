@@ -923,7 +923,7 @@ class TrackEditor(QWidget):
         self._cache, self._frames = {}, {}
         self._read_links(well, fov)
         channels = popup_channels(self.ctx)
-        chosen = getattr(self.ctx.state.feature_slice("tracking"), "channel", "") or ""
+        chosen = self.ctx.state.feature_slice("tracking").channel or ""
         self._channel = chosen if chosen in channels else (channels[0] if channels else "")
         self._header.set_heading(f"{well} · field {self.fov}")
         self._tools.field_changed()

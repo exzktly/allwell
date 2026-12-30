@@ -32520,8 +32520,8 @@ you're in before you type the command.
   - **A push to `main` selects only when it is tested.** `scripts/merge_scope.py`
     calls a push tested when it holds one merge of two parents, the merged branch
     already held the tip of `main`, the merge changed nothing in it, and the run
-    before it succeeded: the first commit on `main`'s first-parent line that is
-    more than a version bump has a completed `ci.yml` push run that concluded
+    before it succeeded: the first commit on `main`'s first-parent line that has a
+    run, or is more than a version bump, has a completed `ci.yml` push run that concluded
     `success`, which the plan job asks GitHub for (`actions: read`). The lanes
     then select against `HEAD^1`, which the plan job publishes as `base`. The last
     condition is what lets a narrowed run stand: it tests its own merge's diff

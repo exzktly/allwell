@@ -261,6 +261,12 @@ def _bump(root: Path, version: str) -> str:
     return _commit(root, "version.py", f'__version__ = "{version}"\n', f"Version {version}")
 
 
+def _down_to(root: Path, commit: str) -> list[str]:
+    """``HEAD`` and its first parents, newest first, ending with *commit*."""
+    line = _out(root, "rev-list", "--first-parent", "HEAD").split()
+    return line[:line.index(commit) + 1]
+
+
 @pytest.fixture()
 def bumped(history):
     """``main``: the first commit, a commit that was pushed and so had a run, and two bump commits on it."""
@@ -276,7 +282,7 @@ def test_the_run_asked_about_is_that_of_the_first_commit_that_is_more_than_a_bum
     history, ran = bumped
     fetch, asked = _api(**{ran: [_run(ran)]})
     assert SCOPE.previous_run_succeeded(history, "HEAD", fetch) == (True, f"the run of {ran} succeeded")
-    assert asked == [ran]
+    assert asked == _down_to(history, ran)
 
 
 @pytest.mark.parametrize("rel, text", [
@@ -296,13 +302,25 @@ def test_a_commit_that_is_more_than_a_bump_is_not_stepped_over(bumped, rel, text
     assert asked == [head]
 
 
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+def test_the_run_of_a_version_set_by_hand_counts(bumped, conclusion):
+    """Its push ran every lane whole, so a red one may not be walked past to an older success, and a green one covers
+    the commits of its push that have no run of their own."""
+    history, ran = bumped
+    _commit(history, "d.py", "D = 1\n")
+    head = _bump(history, "2.0.0")
+    fetch, asked = _api(**{ran: [_run(ran)], head: [_run(head, conclusion, "completed", "push")]})
+    succeeded, reason = SCOPE.previous_run_succeeded(history, "HEAD", fetch)
+    assert (succeeded, head in reason, asked) == (conclusion == "success", True, [head]), reason
+
+
 def test_the_walk_follows_the_first_parent(history):
     before = _merge(history)
     merged = _out(history, "rev-parse", "HEAD")
     _bump(history, "1.0.0")
     fetch, asked = _api(**{merged: [_run(merged)]})
     assert SCOPE.previous_run_succeeded(history, "HEAD", fetch)[0], before
-    assert asked == [merged]
+    assert asked == _down_to(history, merged)
 
 
 def test_the_walk_does_not_go_up_a_merged_branch(bumped, monkeypatch):
@@ -319,7 +337,7 @@ def test_the_walk_does_not_go_up_a_merged_branch(bumped, monkeypatch):
     _merge(history, "side")
     fetch, asked = _api(**{ran: [_run(ran)]})
     assert SCOPE.previous_run_succeeded(history, "HEAD", fetch)[0]
-    assert asked == [ran]
+    assert asked == _down_to(history, ran)
 
 
 @pytest.mark.parametrize("runs, said", [
@@ -366,11 +384,11 @@ def test_a_walk_that_finds_no_commit_is_not_a_success(history, tmp_path):
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
     first = _bump(root, "1.0.0")
-    _bump(root, "1.0.1")
+    second = _bump(root, "1.0.1")
     fetch, asked = _api(**{first: [_run(first)]})
     said = "no earlier commit of main that should have had a run was found"
     assert SCOPE.previous_run_succeeded(root, "HEAD", fetch) == (False, said)
-    assert asked == []
+    assert asked == [second]
 
 
 def test_a_history_git_cannot_read_is_not_a_success(tmp_path):

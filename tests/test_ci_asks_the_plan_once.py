@@ -119,6 +119,7 @@ def test_no_job_or_test_step_may_fail_and_still_pass():
     assert set(_test_steps()) == {*JOB_OF.values(), "agent"}
     for job, body in JOBS.items():
         assert not re.search(r"^    continue-on-error:", body, re.M), job
+    assert "continue-on-error" not in _step("plan", "Which lanes can this change reach?")
     for job, steps in _test_steps().items():
         for step in steps:
             assert "continue-on-error" not in step, (job, step.splitlines()[0])

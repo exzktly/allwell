@@ -10,9 +10,9 @@ A push is **tested** only when all of this holds:
   merge and nothing under it;
 - the merge base of the two parents is ``HEAD^1``: the merged branch already held the tip of ``main``;
 - the merge's tree is the tree of ``HEAD^2``: merging changed nothing;
-- the run before it succeeded: walking ``HEAD^1``'s first-parent line past the commits that change nothing but the
-  ``__version__`` line (the version bump, which starts no run), the first other commit has a ``ci.yml`` push run, and
-  it is completed with the conclusion ``success``.
+- the run before it succeeded: walking ``HEAD^1``'s first-parent line past the commits that have no run and change
+  nothing but the ``__version__`` line (the version bump, whose push starts none), the first other commit has a
+  ``ci.yml`` push run, and it is completed with the conclusion ``success``.
 
 Anything else, and any question git or the API cannot answer, is **not tested**.
 
@@ -98,24 +98,20 @@ def _version_bump(root: Path, parent: str, commit: str) -> bool:
 
 
 def previous_run_succeeded(root: Path, start: str, fetch: Callable[[str], dict]) -> tuple[bool, str]:
-    """``(succeeded, reason)`` for the push run of the first commit, on *start*'s first-parent line, that is more than
-    a version bump. *fetch* takes a commit's hash and returns the API's list of that commit's push runs
+    """``(succeeded, reason)`` for the push run of the first commit, on *start*'s first-parent line, that has one or
+    is more than a version bump: a version set by hand and pushed has a run, and it counts. *fetch* takes a commit's hash and returns the API's list of that commit's push runs
     (:func:`api_runs`). A re-run is the same run in that list, showing its latest attempt."""
     try:
-        commit = None
         for line in _git(root, "log", "--first-parent", "--format=%H %P", start).splitlines():
-            sha, *parents = line.split()
-            if not parents:
-                break                           # the first commit, or the end of a shallow history
-            if not _version_bump(root, parents[0], sha):
-                commit = sha
+            commit, *parents = line.split()
+            if not parents:                     # the first commit, or the end of a shallow history
+                return False, "no earlier commit of main that should have had a run was found"
+            runs = [run for run in fetch(commit)["workflow_runs"]
+                    if run["head_sha"] == commit and run["event"] == "push"]
+            if runs:
                 break
-        if commit is None:
-            return False, "no earlier commit of main that should have had a run was found"
-        runs = [run for run in fetch(commit)["workflow_runs"]
-                if run["head_sha"] == commit and run["event"] == "push"]
-        if not runs:
-            return False, f"{commit} has no {WORKFLOW} push run"
+            if not _version_bump(root, parents[0], commit):
+                return False, f"{commit} has no {WORKFLOW} push run"
         for run in runs:
             if (run["status"], run["conclusion"]) != ("completed", "success"):
                 return False, f"the run of {commit} is {run['status']}, conclusion {run['conclusion']}"

@@ -30,5 +30,6 @@ cat <<EOF
 [resume-check]   3. pull_request_read get_check_runs: act on any failed job, whether or not an event arrived.
 [resume-check]   4. pull_request_read get and read mergeable_state; confirm with: git fetch origin main && git merge-tree --write-tree HEAD origin/main
 [resume-check]   5. While the CI of a PR is still running, make sure a send_later check-in is armed (CLAUDE.md section 6).
+[resume-check]   6. If agents are working in worktrees: scripts/backup_loop.sh --status must say it is running; if not, start it detached (setsid nohup scripts/backup_loop.sh >/dev/null 2>&1 </dev/null &).
 EOF
 exit 0

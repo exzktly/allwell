@@ -33418,6 +33418,26 @@ help while `qtbot` still holds the app).
    `--compare <file>` prints them beside an earlier run's. It parses files and
    imports no application module.
 
+   `scripts/backup_loop.sh` pushes unfinished agent work to GitHub every ten
+   minutes. A pass does nothing while `.claude/worktrees/` holds no worktree.
+   Otherwise it commits each worktree's uncommitted changes on top of that
+   worktree's HEAD, from a temporary copy of the index so the agent's own index,
+   working tree and branch are untouched, and pushes the commit to
+   `wip/<worktree directory>`; for a worktree on `claude/<prefix>-<batch>` it
+   reads the batch's rows from the rounds table of a tracker and rebuilds, per
+   row, `wip/<prefix>-<row>-handoff` as the branch head plus `_handoff/<row>/`
+   (a README, the agent's gzipped transcript, notes), carrying forward the
+   transcripts already on that branch; and it pushes the last two days' test-run
+   records to `wip/test-reports`. A transcript or note holding a token or a
+   personal e-mail address is refused and the refusal logged. One loop runs per
+   container, held by a pid file under `$TMPDIR`: a second copy exits at once,
+   `--status` says whether one is running and exits 1 when none is, and `--once`
+   makes a single pass. `.claude/hooks/session-start.sh` starts it detached in
+   every cloud session, before its installs, which is how the loop returns after
+   a container restart; `.claude/hooks/resume-check.sh` tells a resumed session
+   to check it. `tests/test_the_backup_loop_saves_agent_work.py` drives passes
+   over a repository with a bare remote.
+
    A run also **says what it will cost before it starts**. The record's head line
    carries `workers=N`, and `scripts/run_estimate.py`, called by
    `scripts/test.sh` before pytest, turns the lane's finished runs into

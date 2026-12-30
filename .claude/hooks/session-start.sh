@@ -28,6 +28,17 @@ cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}"
 
 log() { echo "[session-start] $*"; }
 
+# ── Backup loop ──────────────────────────────────────────────────────────────
+# Unfinished agent work is pushed to GitHub every ten minutes by
+# scripts/backup_loop.sh (CLAUDE.md §6). A container restart kills that loop, so
+# every session start brings it back: detached, so it outlives this hook and any
+# background time limit, and first, so a failed install below cannot skip it. It
+# does nothing while no agent worktree exists, and a second copy exits at once.
+if [ -x scripts/backup_loop.sh ]; then
+  setsid nohup scripts/backup_loop.sh >/dev/null 2>&1 </dev/null &
+  log "backup loop started (scripts/backup_loop.sh --status)"
+fi
+
 # ── Qt system libraries ──────────────────────────────────────────────────────
 # Checked via ldconfig so a cached container skips the apt round-trip entirely.
 # The install is the same script CI uses, which fetches through independent

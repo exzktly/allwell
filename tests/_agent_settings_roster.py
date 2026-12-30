@@ -375,6 +375,76 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             ("draw_plot",),
             "opens the phone's sheet for saving or copying the figure; draw_plot returns the figure to the agent."),
     },
+    "review.core.fold_change_specs": {
+        "fc_pairs": (
+            ("draw_plot",),
+            "opens the page with a control for each sample; draw_plot takes them as the fc_control_of settings."),
+    },
+    "review.core.recipe_view": {
+        "cancel": ((), "closes the copy dialog without copying anything."),
+    },
+    "review.core.reset_scopes_view": {
+        "cancel": ((), "closes the reset dialog without discarding anything."),
+    },
+    "review.features.barplot.controls": {
+        "reset_order": (
+            ("draw_plot",),
+            "takes the bars back from a dragged order; draw_plot draws the groups in the order a request gives them."),
+    },
+    "review.features.batch_export.controls": {
+        "add_group": (
+            ("batch_export",),
+            "starts a group in the export's list; batch_export takes the groups themselves."),
+        "clear_all": (("batch_export",), "empties the export's groups; batch_export takes the groups a request names."),
+        "export": (
+            ("batch_export",),
+            "batch_export writes the figures of the groups and the channels a request names."),
+        "sync": (
+            ("batch_export", "describe_dataset"),
+            "replaces the export's groups with the app's replicate sets; describe_dataset lists them and batch_export "
+            "takes them as groups."),
+        "cancel_export": (
+            (),
+            "stops the export the window is running, which is the person's; a request's batch_export answers when it "
+            "is done."),
+        "out_dir_browse": (
+            (),
+            "opens a folder dialog for where the figures go, which a request names as its destination."),
+    },
+    "review.features.export._pref_controls": {
+        "auto_scale": (
+            ("draw_plot",),
+            "clears the typed axis limits; draw_plot draws with the plot's own limits when a request names none."),
+    },
+    "review.features.export.controls": {
+        "reset": (
+            ("draw_plot",),
+            "puts the Appearance panel back to its defaults; draw_plot takes appearance settings for its own figure "
+            "and changes no panel."),
+        "export": (
+            ("batch_export",),
+            "saves the figure to a file in a chosen format; batch_export writes the pages' figures to files, in the "
+            "format its settings give."),
+    },
+    "review.features.heatmap.controls": {
+        "autopopulate": (
+            ("draw_plot",),
+            "fills the grid with the wells selected on the plate; draw_plot takes the grid's size and the wells of "
+            "each of its rows."),
+        "clear": (
+            ("draw_plot",),
+            "empties every square of the grid; draw_plot takes the wells of each row, with - for an empty square."),
+        "own_grid": (
+            ("draw_plot",),
+            "goes back from a restored view's grid to the dataset's own; draw_plot takes the layout by name."),
+        "empty_cell": (
+            ("draw_plot",),
+            "takes the well out of one square; draw_plot takes the wells of each row, with - for an empty square."),
+        "transpose": (
+            ("draw_plot",),
+            "swaps the rows and columns of the grid; draw_plot takes the grid's size and the wells of each row the "
+            "other way round."),
+    },
 }
 
 #: ``{row: {module: {id: what is missing}}}``: a button that does something an agent cannot.
@@ -405,6 +475,17 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
     },
     "ui.local_storage_view": {
         "clear": "no request clears the files All-Well keeps on this computer.",
+    },
+    "review.core.recipe_view": {
+        "copy": (
+            "no request copies another dataset's groups, gates, ratios, export groups and saved plots into this one."),
+    },
+    "review.core.reset_scopes_view": {
+        "reset": "no request discards a dataset's saved analysis by scope.",
+    },
+    "review.features.export.controls": {
+        "profile": "no request applies one of the person's saved appearance presets.",
+        "save_preset": "no request saves the appearance settings as a preset.",
     },
 }}
 

@@ -323,8 +323,25 @@ a restart, or a different assistant, runs it the same way.
 
 ## What reviews have found
 
-Kinds of defect that reviewers of this tracker's rows have rejected work for. Each later brief names them. The list is
-empty until the first review reports.
+Kinds of defect that reviewers of this tracker's rows have rejected work for. Each later brief names them.
+
+1. **A sweep that stops at the sites the row named** (A5, first review, at `8844fdd`). The row listed the unquoted
+   remote paths the audit had found; the builder converted those and one more of the same kind was left, reached
+   through a helper whose caller must quote. Search for what the code does, not for the listed sites, and write the
+   guard over the whole class of site, not a hand-written list of the ones already fixed.
+2. **A check added on one path only** (A5). A refusal was added where a configuration file is read and nowhere it is
+   written, so the dialog could save a value that then made the whole file unreadable. When a row adds a validation,
+   find every writer and every reader of that value and say what each does.
+3. **A test that cannot fail** (A5). A test asserted that nothing was created on this machine while no test in the
+   file ran anything. Name the wrong implementation that would still pass each new test; if one comes to mind, the
+   test is not finished.
+4. **Verification run before the last commit** (A5). The gated lane was run before the final commits and not again.
+   Every figure in a report belongs to a commit; run what the last commit can reach after it.
+5. **Cost of testing** (round 1, measured). A whole fast-lane selection is 20 to 25 minutes and heavy runs go one at
+   a time, so a builder that runs it after every fix spends most of its time queued. Run the touched test files,
+   three at most a call, while building; run `scripts/test.sh` with no arguments once, after the last commit; finish a
+   run that failed a few tests with `ALLWELL_RESUME=1`. `scripts/diff_mutants.py` over a whole row's diff does not
+   finish: give it the paths of one commit, or break each new branch by hand and name the test that failed.
 
 ## Row briefs
 

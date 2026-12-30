@@ -150,7 +150,7 @@ judges them again by the same method.
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
 | A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
-| A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
+| A7 | `_process_groups_in_worker` declares two return values and returns four |  | review | Annotation and docstring now name the four values returned; the one caller (`process_well_zip_task`) unpacks four. No new test (the row needs none). |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |

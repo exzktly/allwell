@@ -1511,7 +1511,7 @@ def _process_groups_in_worker(
     measured_of: int | None = None,
     open_image=None,
     finished: list | None = None,
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], list[str], str, tuple[str, ...]]:
     """
     Process all image groups for one well within a single worker process.
 
@@ -1533,7 +1533,10 @@ def _process_groups_in_worker(
     reason: the staging directory is deleted when the well finishes, and the
     record has to outlive it to be collected into ``pipeline_info.json``.
 
-    Returns (records, failed_names).
+    Returns ``(records, failed, aborted_reason, not_attempted)``: the measured
+    cells of every group that succeeded, the nuclear file names of the groups
+    that raised, why the well stopped attempting groups (``""`` when it did
+    not), and the nuclear file names of the groups it skipped for that reason.
 
     v5.2.0: each FOV that completes successfully is persisted as a small
     JSON checkpoint inside ``output_dir`` (the well's ``tmp_images``).

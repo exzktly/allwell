@@ -200,6 +200,45 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
             answer("Side views show", by=("batch_export",),
                    owed="no request draws the Segmentation page's side views cut through the crosshair; batch_export draws the maximum over the field"),
     },
+    # ── the Home page ──
+    "review.features.home.cell_gating.controller": {
+        ("_build_threshold_grid", "QLineEdit"):
+            answer("a channel's floor or its ON cutoff", offered=("inclusion_floors", "on_cutoffs"), by=("save_cell_rules",)),
+        ("_add_count_cutoff_cell", "QLineEdit"): answer("a channel's spot-count cutoff", offered=("spot_cutoffs", "spot_cutoffs_3d"), by=("save_cell_rules",)),
+    },
+    "review.features.home.cell_gating.saved_cells_view": {
+        ("__init__", "QLineEdit"):
+            answer("the selected set's name", by=("save_cell_list",),
+                   owed="no request renames a saved set of cells; save_cell_list changes which cells are on it"),
+        ("__init__", "QComboBox"): answer("Exclude from analysis", owed="no request picks the saved set whose cells every plot leaves out"),
+    },
+    "review.features.home.cell_gating.tab_view": {
+        ("_gate_source_row", "QRadioButton"):
+            answer("channel cutoffs or scatter gates, for counting or for ON", offered=("gates_to_count", "gates_to_be_on"), by=("save_cell_rules",)),
+        ("_wire_source_radios", "QButtonGroup"): answer("makes those two exclusive", offered=("gates_to_count", "gates_to_be_on"), by=("save_cell_rules",)),
+    },
+    "review.features.home.labels.tab_view": {
+        ("__init__", "_LabelCell"): answer("what figures call a well", offered=("set_labels",), by=("save_groups",)),
+    },
+    "review.features.home.ratios.tab_view": {
+        ("_append_row", "QLineEdit"): answer("a ratio's name", offered=("name",), by=("save_ratios",)),
+        ("_append_row", "DoubleSpinBox"): answer("its epsilon", offered=("epsilon",), by=("save_ratios",)),
+        ("_channel_combo", "QComboBox"): answer(offered=("numerator", "denominator"), by=("save_ratios",)),
+        ("_metric_combo", "QComboBox"): answer(offered=("numerator_metric", "denominator_metric"), by=("save_ratios",)),
+    },
+    "review.features.home.tab_view": {
+        ("_build_notes", "_HomeNotes"): answer("the plate's notes", owed="no request reads or writes the notes of a dataset's Home page"),
+    },
+    "review.features.home.variables.editor_view": {
+        ("_build_value_list", "QLineEdit"): answer("new values of a sample variable", offered=("set_variables",), by=("save_groups",)),
+    },
+    "review.features.home.variables.plate_view": {
+        ("_build_fill_row", "QComboBox"):
+            answer("how a press on the plate spreads values over wells; save_groups takes the wells of each value", by=("save_groups",)),
+        ("_build_fill_row", "SpinBox"):
+            answer("how a press on the plate spreads values over wells; save_groups takes the wells of each value", by=("save_groups",)),
+        ("_build_overlay_row", "QComboBox"): answer("which second variable the plate marks with a glyph, a view"),
+    },
 }
 
 for _package in ("review.features.tracking",):

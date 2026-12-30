@@ -868,8 +868,7 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
     # Threshold marker for non-violin modes. Drawn for whichever cutoff the
     # metric is measured against; shape/morphology has none, and its resolved
     # -1.0 would otherwise draw a line off the left edge of every histogram.
-    _show_thr = bool(getattr(getattr(ctx.state, "plot", None),
-                             "show_threshold_line", False))
+    _show_thr = bool(ctx.state.plot.show_threshold_line)
     if (mode not in PER_GROUP_MODES and _show_thr
             and _has_on_cutoff(ctx)):
         try:
@@ -908,8 +907,7 @@ def _render_faceted_histograms(ctx, groups, mode, bins, log_x, tp_h, *, log_y=Fa
                 channel=ctx.state.channel.active_channel)
         except Exception:
             threshold = float("nan")
-    show_threshold = math.isfinite(threshold) and bool(getattr(
-        getattr(ctx.state, "plot", None), "show_threshold_line", False))
+    show_threshold = math.isfinite(threshold) and bool(ctx.state.plot.show_threshold_line)
 
     last_idx = len(groups) - 1
     for i, ((name, color, vals), ax) in enumerate(zip(groups, axes)):

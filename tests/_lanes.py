@@ -690,9 +690,10 @@ BY_NAME = "found by name"
 #: attribute. A method is its own definition; an instance attribute is also made by ``__init__``. The other lanes
 #: select per file. A module whose rows are all ``BY_NAME`` is otherwise treated as a module with no row: a change
 #: that cannot be narrowed is followed through its importers, and runs a lane whole when it reaches a hook or an
-#: autouse fixture by import. Two changes a row does not see select per file: a change to only the class's header
-#: (a base class, a decorator), and a change to code the method reaches through another object
-#: (``Fetcher.cancel`` calls ``self._placer.cancel()``).
+#: autouse fixture by import. Two changes a method's row does not see: a change to only the class's header (a base
+#: class, a decorator), and a change to code the method reaches through another object (``Fetcher.cancel`` calls
+#: ``self._placer.cancel()``). They select per file, unless they also reach ``__init__``, which an attribute's row
+#: counts (``Placer`` is built there).
 #:
 #: ``tests/test_autouse_seams_are_declared.py`` reads the real conftest and fails on a name its fixtures touch that
 #: is missing here, on a row they no longer touch, and on a ``REPLACED`` row for a name a fixture calls.

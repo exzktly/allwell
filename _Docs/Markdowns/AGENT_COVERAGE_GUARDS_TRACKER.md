@@ -72,7 +72,7 @@ as its code. Section 4 specifies each row under the same id.
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | doing | Round 1. Branch `claude/agent-ci-gate` from `origin/main`, worktree `.claude/worktrees/h1`, hand-off `wip/h1-handoff` |
 | G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. Three out-of-date sentences corrected (QC Triage, 3-D view, Watch folder). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
 | G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | doing | Round 2, started on G1's head `e152022` before G1's review, per CLAUDE.md §6.2 (do not hold a dependent row while workers are idle). Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
-| G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
+| G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | done | 135 sites (27 on the plot pages before, 108 added in 60 modules). `WITHOUT_A_SPEC` is in `tests/_agent_inputs_roster.py`, not `_agent_settings_roster.py`, which G2 was editing at the same time. Mutations on HEAD, each an `AssertionError` naming the site: a new entry deleted, a site listed that does not exist, an adopted id that no spec has, an offered name that no request has, a request taken from an entry whose sentence names it. Bite cases for the scan and for the check of an answer. Branch `claude/quirky-sagan-ycl6ec-g3`, worktree `.claude/worktrees/g3`, hand-off `wip/g3-handoff` |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | doing | Round 1, not waiting for H1: the snapshot's path already matches the present gate (`tests/.*agent`). Branch `claude/quirky-sagan-ycl6ec-g4`, worktree `.claude/worktrees/g4`, hand-off `wip/g4-handoff` |
 | G5 | Reconcile, documents, the whole lanes once, the pull request, this file deleted | G3, G4 | open | |
 
@@ -84,7 +84,7 @@ Do not rebuild any of this. Each row extends one of these.
 |---|---|
 | A new control that holds a value (`ControlSpec`) anywhere in the app | `tests/test_agent_settings_cover_the_app.py::test_every_control_that_holds_a_value_is_offered_exempt_or_owed`. The control must be offered by a page's specs, owed to a tracker row (`OWED`), or listed with a reason in `tests/_agent_settings_roster.py::NO_REQUEST` |
 | A new page in the feature registry | `::test_every_page_of_the_app_has_an_answer`, against the `PAGES` dictionary of that file |
-| An input widget built without a spec on one of the six plot pages, in `review/core/` or in `review/features/export/` | `::test_an_input_a_plot_page_builds_without_a_spec_is_known`, against `WITHOUT_A_SPEC` |
+| An input widget built without a spec, anywhere but `tests/`, `scripts/`, `widgets/` and `ui/controls/` | `::test_every_input_built_without_a_spec_says_what_an_agent_has_of_it`, against `tests/_agent_inputs_roster.py::WITHOUT_A_SPEC` |
 | A new hand-built `QComboBox`, `QLineEdit`, `QCheckBox`, `QRadioButton`, `QSpinBox` or `QDoubleSpinBox` (or a subclass) in `review/`, `analyze/` or `datasets/` | `tests/test_hand_built_inputs_only_move_down.py`, a per-file budget that only moves down. It pushes a new input toward a `ControlSpec`, which the first row of this table then sees |
 | A new setting of the Analyze form | `tests/test_agent_run_every_setting.py` |
 | A new tool or option of the Datasets pane | `tests/test_agent_dataset_tools.py`, held against `datasets/tab.py::_FEATURES` |
@@ -326,7 +326,23 @@ Everything a row classified as *owed to AC1*: something a person can do in the w
 is not plainly the person's alone. One line each, with the module and the id or site. The user decides which become
 requests; none is built under this tracker.
 
-- (none yet)
+From G3 (hand-built inputs):
+
+- `review.features.image_browser.cell_browser.criteria_view` (build_cell_browser_sidebar, _SourceCombo): no request shows the cells inside a drawn scatter gate that the dataset does not count with; a gate it counts with can go in where.
+- `review.features.image_browser.image_table.builder_view` (combo, QComboBox): no request says from which timepoint or rule one channel's nanowell fold change is taken, the page's Fold change relative to.
+- `review.features.image_browser.playground.nanowell_view` (build_nanowell_section, QLineEdit): no request finds the nanowell array in a well archive or a frame and says the run settings it implies, as the Playground's array section does.
+- `review.features.image_browser.review_image._side_views_page` (build, unlabelled): no request draws the Segmentation page's side views cut through the crosshair; batch_export draws the maximum over the field.
+- `review.features.home.cell_gating.saved_cells_view` (__init__, QLineEdit): no request renames a saved set of cells; save_cell_list changes which cells are on it.
+- `review.features.home.cell_gating.saved_cells_view` (__init__, QComboBox): no request picks the saved set whose cells every plot leaves out.
+- `review.features.home.tab_view` (_build_notes, _HomeNotes): no request reads or writes the notes of a dataset's Home page.
+- `review.features.nanowell.window_view` (build_window_strip, QComboBox): no request takes the range's any-timepoint rule; nanowell_view's gallery holds every timepoint to it.
+- `review.features.nanowell.window_view` (build_window_strip, QCheckBox): no request keeps the range to one panel; nanowell_view's gallery covers every panel.
+- `analyze.remote_dialog` (__init__, QLineEdit): no request saves or changes a connection: its alias, SSH target, key, launcher, paths and extra arguments.
+- `analyze.remote_dialog` (__init__, QComboBox): no request sets a connection's compute location or profile.
+- `analyze.remote_dialog` (__init__, SpinBox): no request sets these limits of a connection.
+- `analyze.remote_dialog` (__init__, QCheckBox): no request sets a connection's whole-node or CPU-only choice.
+- `review.features.tracking.editor_toolbar_view` (__init__, setCheckable): no request corrects tracks by hand.
+- `analyze.nanowell_preview` (__init__, QComboBox): no request counts the cells of a nanowell tile before a run, as Test detection does.
 
 ## 6. Rulings
 

@@ -370,6 +370,48 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     "analyze.well_scope": {
         ("_build_run_scope_section", "ValueCombo"): answer(adopted=("analyze_existing_output",)),
     },
+    # ── Datasets, the shared windows and the root ──
+    "datasets.concatenate.view": {
+        ("_build_mode_row", "QRadioButton"): answer("a new dataset or dataset 1 itself", offered=("in_place",), by=("plan_concatenate",)),
+        ("_build_mode_row", "QButtonGroup"): answer("a new dataset or dataset 1 itself", offered=("in_place",), by=("plan_concatenate",)),
+    },
+    "datasets.core.channel_roles_row": {
+        ("_rebuild_channels", "QComboBox"):
+            answer("roles that fill in Analyze's channel fields when the converted dataset is opened; a run names them itself",
+                   offered=("channels", "segmentation_channel", "cytoplasm_channel"), by=("plan_run",)),
+    },
+    "datasets.core.equation_row": {
+        ("build_equation_row", "PathField"): answer(offered=("dataset1", "dataset2", "destination"), by=("plan_concatenate", "plan_merge_plates")),
+    },
+    "datasets.core.log_panel": {
+        ("build_log_header", "QCheckBox"): answer("shows a tool's raw log"),
+        ("build_log_tail", "QPlainTextEdit"): answer("that log, read only"),
+    },
+    "datasets.czi_import.view": {
+        ("_build_ui", "QCheckBox"): answer("every .czi of the folder as one plate", offered=("use_folder",), by=("plan_conversion",)),
+    },
+    "datasets.job_queue.runs_view": {
+        ("_build_ui", "QPlainTextEdit"): answer("a recipe run's log, read only"),
+    },
+    "datasets.subset.view": {
+        ("_fill_checks", "QCheckBox"): answer("which to keep", offered=("timepoints", "fovs", "channels", "z_plane_indices"), by=("plan_subset",)),
+    },
+    "allwell": {
+        ("_build_ui", "setCheckable"): answer("Presentation mode", adopted=("shell_present",)),
+        ("_toggle_log_drawer", "QTextEdit"): answer("the app's log, read only"),
+    },
+    "ui.approval_window": {
+        ("__init__", "QPlainTextEdit"): answer("what an agent asks to do, read only, for the person to answer"),
+    },
+    "ui.buttons": {
+        ("mode_tool", "setCheckable"): answer("a factory for the button held in while a pointer mode is armed, which holds no value"),
+    },
+    "ui.mcp_window.view": {
+        ("__init__", "QPlainTextEdit"): answer("what connecting and checking said, read only"),
+    },
+    "ui.phone_shell": {
+        ("_build_controls", "setCheckable"): answer("the phone layout's menu, Controls and Wells buttons, which open sheets"),
+    },
 }
 
 for _package in ("review.features.tracking",):

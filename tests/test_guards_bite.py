@@ -8878,6 +8878,7 @@ def test_docstring_guard_catches_a_string_below_a_statement(tmp_path, monkeypatc
 def test_docstring_guard_clears_a_docstring_that_comes_first(tmp_path, monkeypatch):
     good = _write(tmp_path, "good_docstring_first.py",
                   'def f(ctx):\n    """Docs."""\n    app = ctx.window\n    return app\n\n\n'
-                  'class C:\n    """Docs."""\n\n    x = 1\n    """About x."""\n')
+                  'class C:\n    """Docs."""\n\n    x = 1\n    """About x."""\n\n\n'
+                  'def g():\n    """Docs."""\n    """A second string."""\n')
     assert _run_scan(monkeypatch, "tests.test_a_docstring_comes_first",
                      "test_no_docstring_sits_below_a_statement", [good]) is None

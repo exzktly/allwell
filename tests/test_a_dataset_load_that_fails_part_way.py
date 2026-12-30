@@ -180,3 +180,10 @@ def test_a_load_that_reads_every_layer_reports_none_missing(shell, tmp_path):
     load_controller.load_directory(ctx, root)
 
     assert said[-1] == f"Loaded 4 well(s) — {root}", said[-3:]
+
+
+def test_the_real_app_reads_every_layer_of_an_ordinary_dataset(viewer_app, mini_dataset):
+    """Through the real constructor: no layer raises there, so the load reports nothing missing."""
+    viewer_app._load_path(mini_dataset)
+
+    assert viewer_app._status_lbl.text().startswith("Loaded 4 well(s)"), viewer_app._status_lbl.text()

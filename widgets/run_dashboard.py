@@ -630,11 +630,12 @@ class RunDashboard(PlateProgress):
                     and not any(self._has(s, well) for s in _COMPUTED_STAGES)):
                 return frac
         tracking = self._tracking_field.get(well)
-        if (tracking is not None and well in self._active and not self._has("track", well)
-                and not any(self._has(s, well) for s in _COMPUTED_STAGES)):
+        if tracking is not None and well in self._active:
             # In the tracking step: fields linked of the well's fields. The line names the field starting, so the
-            # fields before it are the ones done. A well whose step ends with none tracked drops its entry
-            # (``set_well_not_tracked``) and goes back to its full measured dial, and so does one reaching ``track``.
+            # fields before it are the ones done. Every stage ``set_well_stage`` records, ``track`` and ``process``
+            # included, takes the well out of ``_active``, so a well past the step falls through to its full dial, as
+            # does one whose step ended with none tracked (``set_well_not_tracked`` drops the entry). A step never
+            # prints a field line for a well of no fields; the guard only keeps a malformed line from dividing by zero.
             field, fields = tracking
             return max(0.0, min(1.0, (field - 1) / fields)) if fields > 0 else 0.0
         if any(well in self._done.get(stage, ()) for stage in _COMPUTED_STAGES):

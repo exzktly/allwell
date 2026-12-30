@@ -20945,7 +20945,7 @@ turned on by `analyze/run_spec.py` when the run's options carry a `track` mode, 
 `tracked` is never counted as tracked. The step runs inside the well's task, after its fields are measured and before its
 `— done.`, so while a well is in it the well's dial follows the fields linked rather than sitting full on the fields measured:
 `RunDashboard.set_well_tracking` repaints the well, and `_well_fraction` returns `(i - 1) / n` for `tracking field i of n`
-(the line is printed as field `i` starts) while the well is active and has reached neither `track` nor a computed stage. The
+(the line is printed as field `i` starts) while the well is active (every recorded stage, `track` included, takes it out of `_active`). The
 `track` stage, a `well_untracked` event or the well's end puts the dial back to full.
 `tests/test_track_progress.py::test_the_dial_follows_the_fields_linked_while_the_well_is_tracked` holds it.
 

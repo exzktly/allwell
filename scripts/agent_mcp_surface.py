@@ -2,6 +2,7 @@
 """Dump, compare and measure everything an agent's client receives from All-Well's MCP server.
 
     PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py dump <out.json>
+    PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py snapshot <out.json>
     PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py compare <a.json> <b.json> [--descriptions-only]
     PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py size [--json]
 
@@ -14,6 +15,12 @@ before All-Well can run, its name, version, capabilities and protocol version, i
 resource templates, prompts (with their text) and the text of its resources. The manual is read whole, the list and
 every section it names; ``allwell://picture/{name}`` holds only pictures drawn in a session and is listed, not read.
 Two dumps of one tree are the same bytes.
+
+``snapshot`` writes the structure of a dump with no wording in it: no description, title or instructions, no resource
+text and no text of a prompt's messages. A model the tools define under ``$defs`` is written once, in a top-level
+``$defs`` list, and each schema names the ones it defines. ``tests/fixtures/agent_mcp_surface.json`` is such a file,
+and ``tests/test_agent_mcp_server.py`` holds the server to it, so a change of a tool, an argument or a prompt is a
+diff in the pull request that makes it.
 
 ``compare`` prints what differs between two such files and exits 1, or exits 0 when nothing does. Values are held to
 their JSON text, so ``false`` and ``0``, or ``20`` and ``20.0``, differ, and so does a change of order. With
@@ -139,6 +146,44 @@ def without_text(surface: dict) -> dict:
     return {key: strip(value) for key, value in surface.items() if key != "INSTRUCTIONS"}
 
 
+def snapshot(surface: dict) -> dict:
+    """The structure of a dump, as ``tests/fixtures/agent_mcp_surface.json`` commits it: what a client is sent, with no
+    wording.
+
+    A model is written once, since most are repeated by several tools. Should two schemas define different models
+    under one name, the second is listed as ``name (2)``.
+    """
+    out = without_text(surface)
+    for key in ("resource_contents", "install_resource_contents", "INSTALL_INSTRUCTIONS"):
+        del out[key]
+    models: dict = {}
+
+    def named(schema: dict) -> dict:
+        if "$defs" not in schema:
+            return schema
+        names = []
+        for name, model in schema["$defs"].items():
+            key, number = name, 1
+            while key in models and not _same(models[key], model):
+                number += 1
+                key = f"{name} ({number})"
+            models[key] = model
+            names.append(key)
+        return {**schema, "$defs": names}
+
+    def wordless(message: dict) -> dict:
+        return {**message, "content": {k: v for k, v in message["content"].items() if k != "text"}}
+
+    for prefix in ("", "install_"):
+        out[f"{prefix}tools"] = [
+            {key: named(value) if key in ("parameters", "output_schema") else value for key, value in tool.items()}
+            for tool in out[f"{prefix}tools"]]
+        out[f"{prefix}prompts"] = [{**prompt, "messages": [wordless(m) for m in prompt["messages"]]}
+                                   for prompt in out[f"{prefix}prompts"]]
+    out["$defs"] = [{"name": name, "model": models[name]} for name in sorted(models)]
+    return out
+
+
 def _keyed(value) -> dict | None:
     """A list's entries by what tells them apart, or None for what is not such a list, or where two share it."""
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
@@ -236,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("dump", help="write what a client receives to one JSON file").add_argument("out", type=Path)
+    commands.add_parser("snapshot", help="write the structure a client is sent, without wording").add_argument("out", type=Path)
     comparing = commands.add_parser("compare", help="say what differs between two dumps; exit 1 if anything does")
     comparing.add_argument("a", type=Path)
     comparing.add_argument("b", type=Path)
@@ -245,9 +291,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("size", help="count the characters of the tool surface").add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    if args.command == "dump":
+    if args.command in ("dump", "snapshot"):
+        sent = collect()
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_bytes(as_text(collect()).encode("utf-8"))
+        args.out.write_bytes(as_text(snapshot(sent) if args.command == "snapshot" else sent).encode("utf-8"))
         return 0
     if args.command == "size":
         sizes = measure(collect())

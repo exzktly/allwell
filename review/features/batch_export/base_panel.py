@@ -1400,7 +1400,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         directory, one manifest, two different sets of axes and nothing in
         either file saying which it got.
         """
-        axes = getattr(self, "_axes", None)
+        axes = self._axes
         if axes is None or not axes.panels:
             return AxesSpec()
         self._flush_text_fields()
@@ -1665,7 +1665,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         The row is also disabled for the duration, so the two answers cannot
         visibly disagree; this is what makes them actually agree.
         """
-        chosen = getattr(self, "_run_dests", None)
+        chosen = self._run_dests
         return chosen if chosen is not None else self._ticked_destinations()
 
     def _wants_image_files(self) -> bool:
@@ -1795,7 +1795,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                         f"{grp.name}: per-cell CSV not written — this run "
                         f"writes no files")
                     return
-                ctl = getattr(self, "_run_ctl", None)          # a run's cancel point, between the wells of the file
+                ctl = self._run_ctl          # a run's cancel point, between the wells of the file
                 rows = write_cell_rows(self._ctx, scope, out, between=ctl.checkpoint if ctl is not None else None)
         except Exception as exc:
             _logger.exception("Batch export: per-cell CSV for %r", grp.name)
@@ -2444,7 +2444,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         group selection would rewrite ``persistence.json`` in the (possibly
         iCloud-synced) data dir and hammer the OS file-provider sync daemon.
         """
-        if getattr(self, "_suppress_persist", False):
+        if self._suppress_persist:
             return
         be = self._ctx.runtime.batch_export
         doc = be.export_groups_doc
@@ -2596,7 +2596,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             plot_bg=theme.CPub.bg,
             on_saved=on_saved,
         )
-        if (drawn := getattr(self, "_run_figures", None)) is not None:
+        if (drawn := self._run_figures) is not None:
             drawn.append((group.name if group is not None else "", title, fig_path.name if fig_path else ""))
         if self._run_ctl is not None:
             self._run_ctl.figure_drawn()

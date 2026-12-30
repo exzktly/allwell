@@ -187,7 +187,7 @@ class BatchRunMixin:
         read before it (``review.core.stats_cache_state``). A context with no such state (a test's stand-in) has
         nothing to isolate.
         """
-        store = getattr(self._ctx.state, "stats_cache", None)
+        store = self._ctx.state.stats_cache
         if store is None or not thread_scoped.supports(store):
             return nullcontext()
         return thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from tests import _autouse_seams, _lanes
+from tests._repo_scan import parse_source
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -65,7 +66,7 @@ def test_no_row_outlives_the_fixture_it_describes():
 
 def test_every_row_names_something_its_module_defines_and_says_why():
     for module, names in _lanes.AUTOUSE_SEAMS.items():
-        tree = ast.parse((REPO / module).read_text(encoding="utf-8"))
+        tree = parse_source(REPO / module)
         defined = {stmt.name for stmt in tree.body if isinstance(stmt, (ast.FunctionDef, ast.ClassDef))} | {
             target.id for stmt in tree.body if isinstance(stmt, (ast.Assign, ast.AnnAssign))
             for target in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])

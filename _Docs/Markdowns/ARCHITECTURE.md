@@ -21581,7 +21581,9 @@ hidden page draws nothing until it is shown. A cell in no track, a cleared focus
 
 **The track viewer** (`viewer_view.py`, in the inspector's Detail tab) shows a track's own images over time: a scrubber, a
 filmstrip, one square window centred on the cell's centroid, one display range for the whole track (set by a `RangeSlider` over the loaded frames' pixels, `film_compute.track_extent`, or typed), the parent and daughters as
-cards, and gap placeholders. Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
+cards, and gap placeholders. Its parts are laid out in the order of `_viewer_phone.DESK_ORDER` or `PHONE_ORDER` (the brightness
+row under the legend at a desk, under the filmstrip on a phone), and Tab goes through them in that order
+(`TrackViewer._chain_tab_order`). Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
 request counter so that a second click abandons the first load. *Open in Segmentation* goes through the `image_browser.show_cell`
 service and is built only when that service exists; Scatter's cell viewer shows a *Show track* button through
 `tracking.show_track` only when the dataset is tracked and the service exists. The viewer exposes `current_cell()` and

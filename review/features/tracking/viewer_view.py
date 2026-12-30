@@ -1030,9 +1030,21 @@ class TrackViewer(QWidget):
         self._light_relatives()
 
     def _chain_tab_order(self) -> None:
-        """Tab order: the scrubber, the filmstrip, the relatives' cards, then Pop out (and the brightness fields after it).
-        Made again whenever the thumbnails are made again."""
-        chain = [self._slider, *self._thumbs, *(c.button for c in self._cards), self._pop_btn]
+        """Tab order is the order the parts are seen in, which a desk and a phone each have their own of
+        (:func:`_viewer_phone.order`); inside a part it is the order its controls were built in. Two parts name their
+        controls: the filmstrip is its thumbnails (never the scroll area around them), and the actions end with their ⋯,
+        which is built first. Made again whenever the thumbnails are made again."""
+        built, w = [], self.nextInFocusChain()
+        while w is not self:
+            if w.focusPolicy() & Qt.TabFocus:
+                built.append(w)
+            w = w.nextInFocusChain()
+        named = {"strip": self._thumbs,
+                 "actions": [b for b in (self._open_btn, self._open_3d_btn, self._pop_btn, self._actions.more) if b]}
+        chain = []
+        for name in _viewer_phone.order(self._phone):
+            part = self._sections[name]
+            chain += named[name] if name in named else [c for c in built if part.isAncestorOf(c)]
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
 

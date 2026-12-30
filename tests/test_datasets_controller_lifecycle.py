@@ -43,6 +43,7 @@ from PySide6.QtCore import QObject, Signal  # noqa: E402
 from datasets.core.tool_controller import (  # noqa: E402
     DatasetToolController, DestinationToolController,
 )
+from datasets.core.cancellation import CancelledText
 
 #: Tools that copy a dataset into a destination the user names, with the marker
 #: their own `apply.execute_plan` writes.
@@ -268,8 +269,9 @@ class _Recorder:
 
 
 @pytest.mark.parametrize("kind", ["subset", "merge_plates", "import_loose", "concatenate"])
-@pytest.mark.parametrize("message, verdict", [("Cancelled by the user.", "set_cancelled"),
-                                              ("Disk full.", "set_failed")])
+@pytest.mark.parametrize("message, verdict", [(CancelledText("Cancelled by the user."), "set_cancelled"),
+                                              ("Disk full.", "set_failed"),
+                                              ("Cancelled by the user.", "set_failed")])
 def test_a_failed_run_is_logged_and_shown_and_remembered(qapp, kind, message, verdict):
     cls = _controllers()[kind]
     inst = cls.__new__(cls)

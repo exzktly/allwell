@@ -9,6 +9,7 @@ import pytest
 tifffile = pytest.importorskip("tifffile")
 
 from PySide6.QtWidgets import QScrollArea, QWidget  # noqa: E402
+from datasets.core.cancellation import CancelledText
 
 
 def _write_packed(path, *, n_frames, channel_names):
@@ -441,7 +442,7 @@ def test_a_failed_conversion_stops_the_indeterminate_progress_bar(qapp, tmp_path
 def test_a_cancelled_conversion_reads_as_cancelled_not_failed(qapp, tmp_path):
 
     ctrl = _page_with_source(tmp_path)
-    ctrl._on_failed("Cancelled — partial output was left in the destination.")
+    ctrl._on_failed(CancelledText("Cancelled — partial output was left in the destination."))
 
     text = ctrl.page._outcome_label.text()
     assert ctrl.page._outcome_label.property("textTone") == "attention"

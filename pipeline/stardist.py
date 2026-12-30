@@ -32,9 +32,10 @@ import time
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy import ndimage as ndi
-from skimage.filters import threshold_otsu
-from skimage.segmentation import watershed
+
+# scipy and scikit-image are imported where they are used, not here: this module is imported when the app
+# launches, and their ~90 compiled extensions are each a DLL load that Windows scans on every launch
+# (tests/test_launch_loads_no_analysis_library.py).
 
 from pipeline.background import _isotropic_disk_tophat
 
@@ -514,6 +515,8 @@ def _plant_markers(labels: np.ndarray, keep: np.ndarray,
 
     Two labels whose rounded centroids land on one voxel leave one marker and one id unused, NumPy's indexed assignment
     keeping the last write."""
+    from scipy import ndimage as ndi
+
     markers = np.zeros(labels.shape, dtype=np.int32)
     if keep.size == 0:
         return markers, 0
@@ -610,6 +613,8 @@ def cytoplasm_mask(cytoplasm_tophat: np.ndarray, fov: str) -> np.ndarray:
     ``IndexError`` rather than ``ValueError``, so the handler could not see that
     one either.
     """
+    from skimage.filters import threshold_otsu
+
     if cytoplasm_tophat.size == 0:
         thresh = 0.0
         log.warning(
@@ -664,6 +669,9 @@ def _segment_stardist_seeded_watershed_cell(
     frame; ``seed_nuclei`` (:func:`seed_nucleus_labels`) are the nuclei they
     grew from, under the same ids, for what has to be measured at the nucleus.
     """
+    from scipy import ndimage as ndi
+    from skimage.segmentation import watershed
+
     fov = _SEG_FOV_LABEL or "?"
     stardist_labels = _segment_stardist_nuclei(nir_corr)
     nuclear_points, n_markers, n_small = nucleus_seed_markers(
@@ -770,6 +778,9 @@ def segment_seeded_volume(
     ``z_um``, ``y_um`` and ``x_um`` as the sampling, so a plane step is the length it is) grows the markers inside the mask.
     Cytoplasm outlines are never linked by overlap, which is where touching cells merge between planes.
     """
+    from scipy import ndimage as ndi
+    from skimage.segmentation import watershed
+
     fov = _SEG_FOV_LABEL or "?"
     nuclei = _nuclei_by_plane(nir_stack)
     nuclear_points, n_markers, n_small = nucleus_seed_markers(nuclei, min_nucleus_area_px)
@@ -800,6 +811,9 @@ def segment_seeded_linked(
     cannot merge between planes; what it lacks against the 3-D watershed is one threshold over the stack and a distance that
     crosses planes. A nucleus is kept by its largest single-plane area, as in the 3-D function. Returns the same five arrays.
     """
+    from scipy import ndimage as ndi
+    from skimage.segmentation import watershed
+
     fov = _SEG_FOV_LABEL or "?"
     nuclei = _nuclei_by_plane(nir_stack)
     keep, n_total = _kept_nuclei(nuclei, min_nucleus_area_px)

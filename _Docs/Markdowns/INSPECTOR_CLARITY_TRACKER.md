@@ -52,8 +52,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | done | Commits `2fb836b` and `43fa854`: `tests/test_tracking_editor.py::test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_frame_on_show`; and, at a frame where the track has a gap, which used to open the field's first frame, `tests/test_tracking_viewer.py::test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show` |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | building | |
-| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | review | |
-| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | open | |
+| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | building | |
+| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | building | |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
 | T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py` | T11 | open | |
 | T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | building | |
@@ -90,7 +90,7 @@ that waits on one unfinished row may start from that row's branch head, and merg
 | Shared | Rule |
 |---|---|
 | The checkout | Each row has its own worktree, `.claude/worktrees/<row>`, on the local branch `inspector-<row>`, cut from the integration branch. A worker works, runs and reads only there |
-| Memory and CPU | Every test run goes through `scripts/test.sh`, which queues runs container-wide. `ALLWELL_TEST_WORKERS` stays unset and `ALLWELL_TEST_GATE=0` is never used |
+| Memory and CPU | Every test run goes through `scripts/test.sh`, which queues runs container-wide. `ALLWELL_TEST_WORKERS` is 2 for a run of more than three files, unset otherwise, and `ALLWELL_TEST_GATE=0` is never used |
 | Temporary files | Nobody deletes under `/tmp` what they did not make, and nobody stops a process they did not start |
 | README and ARCHITECTURE | Most rows edit them. A row changes only the sentences it makes untrue; the coordinator resolves conflicts by hand when merging, never by taking one side of the file |
 | This tracker | Only the coordinator edits it |
@@ -118,6 +118,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T8 | `.claude/worktrees/t8`, `inspector-t8` | `wip/inspector-t8-handoff` |
 | T9 | `.claude/worktrees/t9`, `inspector-t9` | `wip/inspector-t9-handoff` |
 | T10 | `.claude/worktrees/t10`, `inspector-t10` | `wip/inspector-t10-handoff` |
+| T11 | `.claude/worktrees/t11`, `inspector-t11` | `wip/inspector-t11-handoff` |
 | T14 | `.claude/worktrees/t14`, `inspector-t14` | `wip/inspector-t14-handoff` |
 
 ## Handing out a row
@@ -152,8 +153,10 @@ controls. Detail holds the one thing the user clicked: a cell, a track or a nano
    `scripts/diff_mutants.py`: these files are reached by over a thousand test files, and one run did not finish in 40 minutes.
 3. `ruff check .`, then, through `scripts/test.sh` with named files: the files covering your change, those importing the modules you changed or
    holding wording you replaced, `tests/test_profile_build.py`, and the guard family of CLAUDE.md §2. Start them as two runs of independent files. Never run
-   `pytest` directly, never pass `-m slow`, and leave `ALLWELL_TEST_WORKERS` unset. The whole selection is over a thousand files on this branch: the
+   `pytest` directly, never pass `-m slow`, and set `ALLWELL_TEST_WORKERS=2` for a run of more than three
+   files: unset, such a run waits for all four slots at once, and one waited 27 minutes behind smaller runs without starting. The whole selection is over a thousand files on this branch: the
    coordinator runs the whole lane once, in T21.
+   Keep scratch files in a subfolder named for the row (`<scratch>/t5`): the scratch folder is shared, and one reviewer overwrote another's script.
 4. The documents, in the same commit. `_Docs/Markdowns/README_WellViewer.md` for what the user sees, and
    `_Docs/Markdowns/ARCHITECTURE.md` for structure. Rewrite the sentence that is now wrong; never write "new", "now" or a version.
    Find them by searching both files for the old wording **and** for the concept.
@@ -354,7 +357,8 @@ the user cannot tell off from broken.
   With variables and nothing chosen it returns `none · none`: return `Off`. Otherwise it stays `Dose · none`.
 - `make_fold_change_panel` in `review/core/fold_change_controls_view.py` passes no `summary` to `make_spec_panel`. Pass one:
   `Off` with neither a control nor a baseline; `vs <control>`; `vs <baseline>`; `vs <control>, <baseline>` with both; `Per sample`
-  in per-sample mode. Take the names from the option labels the page's own lists show (`control_options`, `baseline_options` in
+  in per-sample mode, or `Per sample, <baseline>` when a baseline is on too. The earliest baseline reads `earliest`; a control that
+  resolves to nothing reads `vs <control> (missing)`; with two parts the control is cut to 8 characters, so the baseline always shows. Take the names from the option labels the page's own lists show (`control_options`, `baseline_options` in
   `review/core/fold_change_specs.py`), so the row and the page agree. Shorten a long name with `inspector_panels.short`. The Bar tab has an
   extra *Then relative to* choice on the same page: leave it out of the summary, and say so in the docstring.
 - The row must update when the setting changes from its page, from another tab (the setting is shared by Bar Plots, Line Graphs and Response

@@ -33406,6 +33406,18 @@ help while `qtbot` still holds the app).
    the full-app files are not run. `tests/test_diff_mutants.py` drives it over a
    fixture repository.
 
+   `scripts/audit_scorecard.py` counts, over the application source only (the
+   root entry points and the application packages, never `tests/` or `scripts/`),
+   the habits a code-quality audit looks for: three-argument `getattr` calls,
+   `hasattr` calls, broad `except` handlers, imports inside functions, functions
+   at or above the complexity threshold, functions with more than ten parameters
+   or a hundred lines, files over 2,000 lines, definitions referenced nowhere or
+   only by tests, comment lines that narrate history or name a tracker row, and
+   how far `renderer.py` and `state.py` files stray from their suffix's contract.
+   Lower is better for every metric. `--json` prints the numbers as JSON and
+   `--compare <file>` prints them beside an earlier run's. It parses files and
+   imports no application module.
+
    A run also **says what it will cost before it starts**. The record's head line
    carries `workers=N`, and `scripts/run_estimate.py`, called by
    `scripts/test.sh` before pytest, turns the lane's finished runs into

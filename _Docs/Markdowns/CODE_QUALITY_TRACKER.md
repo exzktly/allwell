@@ -1,0 +1,950 @@
+# Code quality tracker — the findings of the codebase-wide audit at `52a4b1a`
+
+This tracker turns the findings of a codebase-wide audit into rows a worker can carry out with no other context. The
+audit read the application code (the entry points at the repository root and the packages `agent`, `analyze`, `core`,
+`datasets`, `domain`, `pipeline`, `review`, `services`, `startup`, `ui`, `util` and `widgets`: 1,519 files and about
+483,000 lines at commit `52a4b1a`) against a list of good coding practices, a list of mistakes that code written by an
+AI assistant tends to make, and the rules that `_Docs/Markdowns/ARCHITECTURE.md` and `CLAUDE.md` state. It did not
+read `tests/` or `scripts/` beyond measuring them, and it ran no test.
+
+The audit found that the layering rules hold in the code, and that the implementation carries a consistent set of
+habits that make it long, defensive and hard to read, a few of which can put a wrong number in the output without
+saying so. The rows below are those findings. They are grouped by what kind of change they are, because that decides
+how risky a row is and how it is verified:
+
+- **A rows** fix a defect that can produce a wrong result or a crash. Each is small and stands alone.
+- **B rows** remove defensive code that hides mistakes instead of preventing them.
+- **C rows** change structure: a module in the wrong place, a function that does too much, a contract the code does
+  not keep.
+- **D rows** remove code that nothing uses.
+- **H rows** remove comments that tell the history of the code instead of explaining the code.
+- **Z1** measures the result.
+
+The counts of rows in each state are derived from the State column and are deliberately not typed here.
+
+## Scope
+
+- Smallest: the A rows, the D rows and the H rows (the defects, the unused code and the history comments), about 8 h
+  of wall time with three workers.
+- Full: every row, about 60 h of wall time with three workers, most of it in B1 to B4, C1, C3, C9, C16 and C18, which
+  each touch hundreds of call sites or a function of several hundred lines.
+- Choice: not yet recorded. The user asked for a tracker "to address all of your findings"; the choice between the two
+  sizes above was put to the user when this tracker was written, and this line is replaced with the answer.
+
+Estimate: about 8 h of wall time for the smallest version and about 60 h for the full one, with three workers and one
+reviewer. The figures assume one build round and one fix round per row (CLAUDE.md §6.2), and that each worker runs its
+own fast-lane selection, never the whole lane (CLAUDE.md §6.4 #3).
+
+Critical path: B1 -> C9 -> C16 -> C22 -> Z1
+
+## Rulings that bind the rows
+
+These are decisions of the user. A worker follows them and does not reopen them.
+
+1. **History comments (binds H1 to H4, and every other row that touches a comment).** Remove a comment or a docstring
+   passage that tells the history of the code: what the code used to do, which incident or bug report led to it, which
+   version, pull request, tracker row or audit item introduced it. Keep a passage, rewritten in the present tense, when
+   it tells the reader how to avoid a bug: a constraint the code must keep, an order that must not change, an input
+   that breaks the obvious implementation. The test for each passage is: *would a person changing this code make a
+   mistake without it?* If yes, keep the constraint and drop the story. If no, delete it. For example, "the worker's
+   first act used to clear this flag, which lost a Stop pressed before the thread was scheduled" becomes "Cleared here,
+   on the caller's thread: a Stop pressed before the worker thread is scheduled must survive".
+2. **Recommended defaults, used unless the user says otherwise.** Where a row below says "Ruling:", the recommended
+   reading is the one written there. A worker builds the recommended reading and lists the ruling in its report, so the
+   reviewer can check that the user has seen it.
+
+## Rules for every worker
+
+Read this section before starting any row. It replaces any need to read `CLAUDE.md` in full; where a row needs more,
+the row says which section.
+
+1. **Work only inside your own git worktree**, on a branch named `claude/quality-<row id in lower case>` based on the
+   integration branch your brief names. Never run, read or edit in another checkout.
+2. **Reproduce the finding before changing anything.** Each row describes the code as it stood at `52a4b1a`, and line
+   numbers will have moved. Open the code, confirm the finding is still true, and if it is only partly true, fix the
+   true part and write in your report what you measured. If it is not true at all, change nothing and report that.
+3. **Do not change behaviour unless the row says so.** B, C, D and H rows are behaviour-preserving. If a change would
+   alter a number, a file's contents, a label or a log line a user reads, stop and report it as a question.
+4. **Never edit the test harness**: `tests/conftest.py`, `tests/_lanes.py`, `scripts/test.sh`, `scripts/preflight.sh`,
+   `pyproject.toml`, `tests/requirements-dev.txt`, anything under `.github/`. A change there makes every later row run
+   the whole test suite. If a row seems to need one, report it instead.
+5. **Run tests only through `scripts/test.sh`**, never `python -m pytest` and never a bare `pytest`. To run named
+   files: `scripts/test.sh tests/test_a.py tests/test_b.py`. To run what your change can reach:
+   `scripts/test.sh` with no arguments. Never pass `-m slow`, and never interrupt a run you started.
+6. **A fix has a test that fails without it.** For an A row, write the test first, watch it fail with an
+   `AssertionError` that says what the defect is, then fix the code. For the other rows, the existing tests must stay
+   green, and where you delete a branch or a function you must show that nothing reached it: `grep -rnw <name>` over
+   the whole repository, `tests/` included.
+7. **A test asserts the value, not a property of it**, and its input must be one where the right and the wrong
+   implementation give different answers. Before keeping a test, name the wrong implementation that would still pass
+   it; if one comes to mind, the test is not finished.
+8. **Tests that build a fake `ctx` or host with `types.SimpleNamespace` are part of the problem B rows fix.** When a
+   test breaks because the code no longer tolerates a missing attribute, give the test the real state object (for
+   example `review.core.dataset_state.DatasetState()`), never put the tolerance back.
+9. **Before you report**, run, in this order: `ruff check .`; the guard family as one command,
+   `scripts/test.sh tests/test_optional_returns_declared.py tests/test_no_unbound_names.py tests/test_no_silent_except.py
+   tests/test_safe_helpers_used_right.py tests/test_architecture_contracts.py tests/test_layering.py
+   tests/test_guardrails.py tests/test_complexity_ratchet.py tests/test_monolith_budgets.py
+   tests/test_stale_app_attrs.py tests/test_doc_version_sync.py tests/test_ctx_app_burndown.py`; then `scripts/test.sh`
+   with no arguments; then `python scripts/diff_mutants.py` and paste its last line. For each `SURVIVED` line, add a
+   test or write one sentence saying why losing that statement changes nothing.
+10. **Budgets only move down.** `tests/test_monolith_budgets.py`, `tests/test_complexity_ratchet.py` and
+    `tests/test_guardrails.py` hold line counts and complexity allowlists. When your change shrinks a file or takes a
+    function under the threshold, lower the number or remove the allowlist entry in the same commit. Never raise one.
+11. **Documentation moves with the code.** If you move, rename or remove a module, or change a contract, edit the
+    section of `_Docs/Markdowns/ARCHITECTURE.md` that describes it so that it states what is true now. Write no
+    version number and no note of when something changed. After a move, run
+    `scripts/rename_sweep_check.sh <old path> <new path>`.
+12. **Commit and push to your branch; open no pull request.** One commit per coherent change, with a message in full
+    sentences. Update this tracker's row (State and Evidence) in the same commit as the fix. Leave `version.py` alone.
+13. **Report** in this form: the row id; what you measured when you reproduced the finding; what you changed, with
+    `file:line`; the test that pins it and the failure message it gave before the fix; the output of
+    `python scripts/audit_scorecard.py` for the metric the row names; the last line of `diff_mutants.py`; every
+    user-visible string you added or changed; anything you did not do, and why.
+
+A row's State is one of `open`, `in progress`, `review`, `done`, `ruling` (waiting for the user), `deferred` (with the
+reason) or `declined` (with the reason, also written at the site in the code). A row goes to `done` only when a
+reviewer other than its builder has accepted it.
+
+## Baseline scorecard
+
+Produced by `python scripts/audit_scorecard.py` at `52a4b1a`. Every metric counts application code only, and lower is
+better for each. Z1 runs the same command and adds a column. The JSON form (`--json`) of this table is in the Z1 brief
+so that `--compare` can read it.
+
+| Metric | Baseline | Rows that move it |
+|---|---|---|
+| `broad_except_handlers` | 961 | B3, B4 |
+| `comment_and_docstring_percent` | 21.2 | H1, H2, H3 |
+| `definitions_referenced_nowhere` | 75 | D1 |
+| `definitions_referenced_only_by_tests` | 189 | D2 |
+| `files_over_2000_lines` | 19 | C3, C22 |
+| `function_local_imports` | 4509 | C4, C16 |
+| `functions_at_complexity_40` | 15 | C3 |
+| `functions_over_100_lines` | 235 | C3 |
+| `functions_over_10_parameters` | 133 | C1, C2 |
+| `functions_over_complexity_40` | 9 | C3 |
+| `getattr_with_default` | 3041 | B1, C8, C9 |
+| `hasattr_calls` | 259 | B2, C7, C8 |
+| `history_phrase_lines` | 1171 | H1, H3 |
+| `identical_function_bodies` | 12 | C12, C13, C15 |
+| `renderer_ctx_references` | 637 | C4 |
+| `state_py_function_lines` | 1139 | C5 |
+| `tracker_tag_lines` | 610 | H2 |
+| `transitional_bridge_lines` | 61 | C14 |
+| `type_ignores` | 73 | C11 |
+| `was_pass_tags` | 135 | B3 |
+| `widget_lookups_by_string` | 554 | C18 |
+
+The audit also gave each of seven dimensions a judgment from 1 (poor) to 5 (good), from reading the code:
+architecture 3.5, implementation 3, readability 2, conciseness 2, reusability 3, modularity 3, over-engineering 3. Z1
+judges them again by the same method.
+
+## Rows
+
+| Id | Item | Depends | State | Evidence |
+|---|---|---|---|---|
+| A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | open |  |
+| A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
+| A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
+| A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
+| A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
+| A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
+| A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
+| A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
+| A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
+| A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
+| B1 | `getattr(obj, "field", default)` on objects whose fields are declared |  | open |  |
+| B2 | `hasattr` checks that are always true | B1 | open |  |
+| B3 | Handlers tagged `# was: pass` were never decided | A2 | open |  |
+| B4 | `try`/`except` around code that cannot raise | B3 | open |  |
+| C1 | The pipeline passes about forty settings as loose keyword arguments | A1 | open |  |
+| C2 | `_compose_view` takes 44 parameters |  | open |  |
+| C3 | Twenty-four functions sit at or above the complexity threshold | C1, C2 | open |  |
+| C4 | `renderer.py` files that read `ctx` and Qt; the barplot import cycle |  | open |  |
+| C5 | `state.py` files that hold logic |  | open |  |
+| C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | open |  |
+| C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | open |  |
+| C8 | `allwell.py` reaches into the panes' private attributes | B1 | open |  |
+| C9 | The Analyze mixins share state through undeclared attributes | B1 | open |  |
+| C10 | `PipelineRunner` resets its per-run state field by field |  | open |  |
+| C11 | Progress events and cancellation are decided by strings |  | open |  |
+| C12 | The three importers repeat one orchestration | A9 | open |  |
+| C13 | The Datasets tool controllers and import views repeat one another |  | open |  |
+| C14 | `app = ctx.window  # transitional bridge` lines | A10 | open |  |
+| C15 | `util/aw_safe.py` and `core/safe.py` are two copies; `util` imports `pipeline` |  | open |  |
+| C16 | Function-local imports that avoid no cycle | C4, C9, C17 | open |  |
+| C17 | `review/persistence` and `review/domain` import upward; a widget in `review/data` |  | open |  |
+| C18 | Widgets and callbacks are looked up by string | B1 | open |  |
+| C19 | Agent tool parameters are declared three times |  | open |  |
+| C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | open |  |
+| C21 | `AggPoint` is read by position, with `0.0` for a missing field |  | open |  |
+| C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
+| D1 | Definitions that nothing references |  | open |  |
+| D2 | Definitions that only tests reference | D1 | open |  |
+| H1 | History narration in application comments and docstrings |  | open |  |
+| H2 | References to tracker rows, audit items and `CLAUDE.md` sections in code | H1 | open |  |
+| H3 | History phrasing in `ARCHITECTURE.md` |  | open |  |
+| H4 | `CLAUDE.md` states figures the repository no longer has |  | open |  |
+| Z1 | Measure again and report before and after | A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, B2, B4, C3, C5, C6, C7, C8, C10, C11, C12, C13, C14, C15, C16, C18, C19, C20, C21, C22, D2, H2, H3, H4 | open |  |
+
+## Row briefs
+
+Each brief says where the code is, what is wrong with it, what to change, and how to know the row is finished. Line
+numbers are those of `52a4b1a`; find the code by the names given, not by the numbers.
+
+### A1 — `**locals()` forwarding into the volume path
+
+**Where.** `process_microscopy.py`, function `process_image_group`: near its top it returns
+`process_volume_group(VolumeSteps(...), **locals())`. `pipeline/zstack_volume.py`, function `process_volume_group`:
+about forty keyword-only parameters, ending in `**_not_used`.
+
+**What is wrong.** The two functions agree only because their parameter names happen to match. If either side renames
+a parameter, the value falls into `**_not_used`, the volume run silently uses that parameter's default, and nothing
+fails. Some defaults already differ between the two signatures.
+
+**Change.** Replace `**locals()` with an explicit keyword argument for every parameter `process_volume_group` reads,
+and remove `**_not_used` from its signature, so that a mismatch is a `TypeError`. Do not introduce a settings object
+here; that is C1.
+
+**Test.** A test that inspects both signatures (`inspect.signature`) and asserts that every keyword-only parameter of
+`process_volume_group` without a default is a parameter of `process_image_group`, and that `process_volume_group`
+accepts no `**kwargs`. Confirm it fails before the change. Then run the files that cover the volume path:
+`grep -ln process_volume_group tests/*.py`.
+
+**Done when** no `**locals()` and no `**_not_used` remain in either file, and a parameter renamed on one side makes a
+test fail.
+
+### A2 — one `try` around six curation loads
+
+**Where.** `review/core/load_controller.py`, function `_load_directory_held`: the block that calls
+`app._persistence.load("cell_overrides")`, `apply_curation_to_cache`, `load("cell_sets")`,
+`apply_saved_cells_gate_to_cache`, `load("field_exclusions")`, `apply_field_exclusions_to_cache` and
+`load("triage_decisions")` inside one `try`, ending `except Exception: swallowed()  # was: pass (silent except)`. The
+two blocks after it (quality-control parameters, crop) have the same shape.
+
+**What is wrong.** `swallowed()` logs at DEBUG. If the first load raises, the other curation layers are never applied,
+and every plot then draws numbers that ignore the user's exclusions, with nothing on screen.
+
+**Change.** Give each load-and-apply pair its own guard, so that one failing layer does not skip the others, and make a
+failure visible: log it at WARNING with the layer's name (`swallow("loading cell overrides", level=logging.WARNING)`
+is the helper; read `core/safe.py` for its signature) and add the layer's name to the message the load already shows
+on the status line when settings could not be restored. Find how `review/persistence/view_state.py::restore` reports
+its `failed` list and report through the same path.
+
+**Ruling.** Recommended: a status-line message naming the layers that failed to load, in the same wording family as
+the existing "could not restore" message. List the exact string in your report.
+
+**Test.** Through the real load path with a persistence layer whose first `load` raises: assert the later layers were
+still applied and the message names the failed layer. Use an input where an exclusion changes a number, so that
+"applied" and "not applied" differ.
+
+**Done when** each layer fails alone and says so.
+
+### A3 — `qc_region_area` written as zero when not computed
+
+**Where.** `pipeline/region_areas.py::compute_region_areas` returns `0.0` for every label when the image is unusable or
+its shape differs from the labels' (its docstring says "Returns all-zero (no gating)"). `process_microscopy.py` then
+writes `rec["qc_region_area"] = float(region_by_id.get(int(nid), 0.0))`. Eight lines below, the focus column writes
+`None` for the same situation.
+
+**What is wrong.** Zero is a measurement. A region area of zero in the results file cannot be told from a real value,
+and the Review side already treats "could not compute" as `NaN` for this column
+(`review/features/tracking/_inspector_reads.py`).
+
+**Ruling.** Recommended: write `NaN` when the area could not be computed, and make sure every reader of the column
+(`grep -rn qc_region_area review pipeline`) treats `NaN` as "passes the maximum-region-area gate", exactly as zero did,
+so that no cell is newly excluded. This changes the contents of a results file for the unusable-image case only.
+
+**Change.** Return `NaN` in the two early returns, write `NaN` for a missing label, update the docstring, and check
+each reader. `review/domain/qc_params.py` and `review/data/focus_gate.py` are the gate's side.
+
+**Test.** `compute_region_areas` with a shape mismatch returns `NaN` for each label; a gate test with a `NaN` row and
+a finite maximum keeps the row. Confirm both fail before the change.
+
+**Done when** no path writes `0.0` for an area that was not computed, and the gate's behaviour for such rows is
+unchanged.
+
+### A4 — a missing flat-field leaves no trace
+
+**Where.** `pipeline/flatfield.py`, the function whose docstring ends "…saved under the usual corrected filename with
+nothing to tell it from a corrected one", which logs a warning and returns the image unchanged when `flatfield is
+None`. The same shape is in `pipeline/background.py` where an empty-well background field of the wrong shape leaves the
+frame "UNCHANGED".
+
+**What is wrong.** The run asked for a correction, did not apply it, and the output looks corrected. The warning names
+no channel and repeats for every frame.
+
+**Ruling.** Recommended: record the shortfall in the run's own record. Find how the run reports partial results
+(`pipeline/completeness.py`, the quality record written by `_process_groups_in_worker`, and `write_pipeline_info` in
+`process_microscopy.py`) and add, per channel, that the flat-field (or the background field) was requested and not
+applied, with the count of frames. Log the warning once per channel, naming the channel.
+
+**Change.** Thread the channel token to the warning, deduplicate it per channel per process, and write the record.
+Read `pipeline_info.json`'s readers (`review/domain/viewer_state.py::read_pipeline_info`) to be sure a new key is
+ignored by old readers.
+
+**Test.** A run of the correction step with a flat-field requested and none built: the record names the channel and
+the frame count, and the warning appears once. A run with the field present records nothing.
+
+**Done when** a results folder says which channels were not corrected.
+
+### A5 — unquoted remote paths
+
+**Where.** `services/remote_runner.py` (the script with `[ ! -e {remote_path} ]`, `du -sb {remote_path}`,
+`find {remote_path}`), `services/remote_upload.py` (`ls -1 {remote_path}/*.zip`), `services/remote_fetch.py`
+(`stat -c %s -- {remote_path}`), `services/remote_cache_gc.py` (`cd {staging_dir}/datasets`). The helper that quotes
+correctly is `_remote_quote` in `services/remote_transport.py`; sixty-odd other sites use it. Also
+`services/remote_config.py`, where `self.ssh_alias` is appended to the ssh argument list.
+
+**What is wrong.** A staging path that contains a space breaks these scripts, and one that contains shell
+metacharacters runs them on the remote host. The path comes from the user's own configuration file.
+
+**Change.** Quote each interpolated path with `_remote_quote`, keeping a glob outside the quotes
+(`{quoted}/*.zip`). Search the whole of `services/` for other f-strings that build a shell script and interpolate a
+path: `grep -nE "f\".*\{(remote|staging|dest|src)[a-z_]*\}" services/*.py`, and check each. Reject an `ssh_alias` that
+starts with `-` where the configuration is validated.
+
+**Test.** For each script builder, call it with a path containing a space and a `;`, and assert the path appears in
+the script only in its quoted form. Use the `offline_transport` fixture; no test may start `ssh` or `rsync`.
+
+**Done when** no script in `services/` interpolates a path unquoted, and a guard test over the script builders fails
+when one does.
+
+### A6 — a diagnostic global shared by threads
+
+**Where.** `pipeline/stardist.py`: the module global `_SEG_FOV_LABEL`, set by `set_fov_label` and read where the
+`seg-input` diagnostic line is written. `process_microscopy.py::_process_groups_in_worker` runs field groups in a
+`ThreadPoolExecutor` when `fov_threads > 1`.
+
+**What is wrong.** With more than one thread, the label one thread set is overwritten by another before it is read, so
+the line that exists to name the field behind a native crash can name the wrong field.
+
+**Change.** Hold the label in a `threading.local()` (or pass it as an argument to the functions that read it, if that
+is a small change). Keep `set_fov_label`'s signature.
+
+**Test.** Two threads each set a different label, wait on a barrier, and read it back: each reads its own. Confirm it
+fails before the change.
+
+**Done when** the label is per thread.
+
+### A7 — a wrong return annotation
+
+**Where.** `process_microscopy.py::_process_groups_in_worker`: annotated `-> tuple[list[dict], list[str]]`, documented
+"Returns (records, failed_names)", returns four values.
+
+**Change.** Correct the annotation and the docstring to the four values returned, naming each. Check the one caller
+unpacks four.
+
+**Done when** the annotation, the docstring and the `return` agree. No new test is needed; say so in the report.
+
+### A8 — `LoadProgress` entered by hand
+
+**Where.** `review/core/load_controller.py::_load_directory_held`: `progress = LoadProgress(ctx, n).__enter__()`, and
+`progress.__exit__(None, None, None)` about 220 lines below, with calls between them that can raise.
+
+**What is wrong.** An exception between the two leaves the progress display and the plot hold open.
+
+**Change.** Use `with LoadProgress(ctx, n) as progress:` around the span, or `try`/`finally` if re-indenting 220 lines
+would exceed the function's complexity allowance. Prefer extracting the span into a helper that takes `progress`, which
+also helps C3.
+
+**Test.** Make one of the unguarded loads raise and assert the progress scope was closed (read `LoadProgress` in
+`review/core/load_progress.py` for what closing does, and assert that).
+
+**Done when** no path leaves the scope open.
+
+### A9 — the OME importer's default experiment name
+
+**Where.** `pipeline/ome_explode.py::explode_ome_tiff` has the parameter default `experiment="ome"`. Comments in
+`pipeline/czi_explode.py` and `pipeline/nd2_explode.py` say a constant default makes plates indistinguishable.
+
+**Change.** Reproduce first: read how the other two importers derive the experiment name when none is given and what
+their comments say goes wrong with a constant. If the OME importer has the defect, derive the name the same way; if a
+caller always passes one, say so and make the parameter required instead.
+
+**Test.** Two different source files imported with no experiment name produce different experiment names.
+
+**Done when** the three importers agree, or the row is `declined` with the reason measured.
+
+### A10 — docstrings that are no longer docstrings
+
+**Where.** Functions in `review/` whose first statement is `app = ctx.window  # transitional bridge (A3)` followed by
+a string that was the docstring, for example `review/core/selection_controller.py::refresh_sidebar_map_now`. About
+twenty functions.
+
+**Change.** Find them with a short script: every function whose body's second statement is a bare string constant and
+whose first is not. Move the string above the statement so that it is the docstring again. Change nothing else.
+
+**Done when** the script finds none. Add that script as a test in `tests/test_guards_bite.py`'s style only if a guard
+for it does not already exist; otherwise say which guard should have caught it.
+
+### B1 — `getattr` with a default on objects whose fields are declared
+
+**Where.** 3,041 three-argument `getattr` calls in application code. The ones this row removes read a field that the
+object's class declares, for example `getattr(ctx.state.dataset, "pipeline_info", None) or {}` when
+`review/core/dataset_state.py` declares `pipeline_info: dict = field(default_factory=dict)`; or
+`getattr(getattr(ctx, "state", None), "plot", None)` when `ctx.state.plot` always exists; or
+`getattr(args, "allow_low_disk", False)` for a flag `pipeline/cli_args.py` declares.
+
+**What is wrong.** A misspelt field name returns the default instead of failing, and the reader cannot tell which
+attributes are optional. The defaults exist so that tests can pass a partial `SimpleNamespace` in place of the real
+object.
+
+**Change, one package per commit**, in this order: `pipeline` and `process_microscopy.py` (the `args` namespace);
+`services`; `analyze` (only the calls on objects other than `self`; C9 does `self`); `review/core`, `review/data`,
+`review/domain`, `review/persistence`; `review/features`, one feature package per commit. For each call:
+
+1. Find the class of the object. If the field is declared on it (a dataclass field, an attribute assigned in
+   `__init__`, an `argparse` flag), replace the call with plain attribute access, keeping any `or {}` only if the
+   declared type allows `None`.
+2. If the field is not declared but is always set before it is read, declare it on the class with its default and then
+   use plain access.
+3. Leave the call alone, and add nothing, when the object is a third-party one whose attributes vary by version
+   (`nd2`, `czifile`, matplotlib artists carrying `_aw_*` marks), or when the attribute is truly optional by design.
+4. Fix each test that breaks by giving it the real state object (rule 8 above).
+
+Use this to list candidates: `grep -rnE "getattr\((ctx|st|state|args|self\._[a-z_]+)[a-z_.]*, *\"" --include=*.py
+<package>`.
+
+**Done when** `getattr_with_default` in the scorecard is under 900, and every remaining call in the packages above is
+on a third-party object or carries a comment saying why the attribute may be absent.
+
+### B2 — `hasattr` checks that are always true
+
+**Where.** 259 `hasattr` calls. Examples: `hasattr(review, "currentMode")` five times in `allwell.py` on a `ReviewApp`
+the same file constructs; three in `review/core/load_controller.py` on methods `ReviewApp` always defines, one beside a
+comment that says the check is always true.
+
+**Change.** For each call, find whether the attribute can be absent. If not, remove the check and the dead branch.
+Keep the lazily built tab bodies' checks (`hasattr(app, "_heatmap_canvas")` and the like): a tab body that has not
+been built yet is a real absence, and `CLAUDE.md` §5 asks for that guard.
+
+**Done when** every remaining `hasattr` guards a lazily built widget, a third-party object or an optional protocol
+method, and `hasattr_calls` is under 130.
+
+### B3 — handlers tagged `# was: pass`
+
+**Where.** 135 `except Exception: swallowed()  # was: pass (silent except)` handlers
+(`grep -rn "# was: pass" --include=*.py .`).
+
+**What is wrong.** A rule against silent handlers was met by adding a DEBUG log line to each, without deciding what
+each failure means. Many guard several statements.
+
+**Change.** Decide each one, and record the decision in the code:
+
+- The guarded code cannot raise: remove the `try`.
+- It can raise one known exception (a deleted Qt object raises `RuntimeError`; a missing file raises `OSError`):
+  narrow the `except` to it and pass `swallowed` a note saying what is tolerated.
+- The failure loses something the user asked for (a setting not restored, a file not written): log at WARNING with a
+  note, and if a status line or a returned list of failures exists on that path, report through it.
+- The `try` guards several independent steps: split it, as in A2.
+
+Remove the `# was: pass` tag from every one.
+
+**Done when** `was_pass_tags` is 0 and every `swallowed()` call in the files touched has a note.
+
+### B4 — `try`/`except` around code that cannot raise
+
+**Where.** Starting points: `review/persistence/view_state.py::restore`, which wraps plain attribute assignments such
+as `ctx.state.plot.use_sem = bool(...)` in `try`/`except` about twenty times; `widgets/mpl_toolbar.py`
+(`try: self._nav.hide()`, `try: super().closeEvent(event)`); `widgets/saved_selections_list.py` (three blocks around
+setters on a plate it has just built); `widgets/plot_card.py` (a `try` whose `except` assigns the value already
+assigned); `review/core/channel_state_controller.py` (`currentText()`, `sender()`).
+
+**Change.** Remove the `try` where the body cannot raise. In `restore`, replace the repeated
+`if key in state: try: assign except: failed.append(label)` with one table of `(key, coercion, label)` and a loop that
+catches only `(TypeError, ValueError)` from the coercion; keep the returned list of failed settings and its order.
+This also takes `restore` far under the complexity threshold: remove its allowlist entry (rule 10).
+
+**Test.** `restore` already has tests; add one where a value of the wrong type for one key is reported in the failed
+list and the other keys are still applied.
+
+**Done when** `broad_except_handlers` is under 700.
+
+### C1 — one settings object for a pipeline run
+
+**Where.** `process_microscopy.py`: `process_image_group` (42 parameters), `_correct_image_group` (22),
+`process_well_zips` (20), `main`, which builds a `shared_kwargs` dict and adds keys beginning with an underscore
+(`_nanowell`, `_track`, `_stardist_params`, `_fov_threads`) that `_process_groups_in_worker` pops and filters with
+`k.startswith("_")`. `pipeline/zstack_volume.py::process_volume_group` (41). `pipeline/output_images.py::
+write_processed_images` (24).
+
+**Change.** Introduce a frozen dataclass in a new Qt-free module `pipeline/run_settings.py` that holds the settings
+these functions pass along unchanged, built once in `main` from the parsed arguments. Pass it instead of the loose
+keywords. The worker-only values become named fields, not underscore-prefixed dict keys. The dataclass must be
+picklable, because it crosses a process boundary. Add `pipeline/run_settings.py` to the remote upload manifest
+(`services/remote_manifest.py`; `tests/test_remote_manifest.py` fails until it is there). Do this in three commits:
+introduce and use it in `main` and the worker; then `process_image_group` and the volume path; then the output
+writers.
+
+**Test.** The existing pipeline tests are the oracle. Before starting, run a small pipeline through the test that
+covers `main` end to end and save its output files; after each commit the files must be byte-identical.
+
+**Done when** no function in these files takes more than ten parameters for settings it only forwards, no
+`shared_kwargs` key begins with an underscore, and `functions_over_10_parameters` has fallen by at least fifteen.
+
+### C2 — `_compose_view`'s 44 parameters
+
+**Where.** `review/features/nanowell/controller.py`: `_compose_view` (44 parameters, dispatches on a `view` string),
+`_compose_statistics` (23); `review/features/nanowell/_rare_controller.py::compose` (22);
+`review/features/nanowell/distribution_compute.py::distribution_model` (19).
+
+**Change.** Group the parameters into frozen dataclasses by what they describe (the data, the display options, the
+statistics options), built once by the caller from the feature's state. Replace the `view` string's `if` chain with a
+dictionary from view name to a function taking those objects.
+
+**Done when** none of the four takes more than eight parameters and `_compose_view` is under complexity 20.
+
+### C3 — functions at or above complexity 40
+
+**Where.** Run this from the repository root to list them at the current commit, since C1, C2, B4 and A8 will have
+removed some:
+
+```bash
+python - <<'EOF'
+import ast, sys
+sys.path.insert(0, "scripts")
+import audit_scorecard as a
+for path in a.sources():
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and a.complexity(node) >= 40:
+            print(a.complexity(node), path.relative_to(a.REPO_ROOT), node.lineno, node.name)
+EOF
+```
+
+At `52a4b1a` there are 24: nine above 40
+(`review/persistence/view_state.py::restore` 78, `review/features/heatmap/controller.py::_draw_heatmap` 73,
+`review/features/image_browser/cell_browser/collect.py::collect_cells` 59, `review/core/centre_view.py::build_centre`
+54, `review/core/channel_state_controller.py::update_channel_selector` 50,
+`review/core/load_controller.py::_load_directory_held` 48,
+`review/features/image_browser/image_table/view_state_io.py::apply_image_table` 47,
+`review/features/batch_export/bar_panel.py::_run_batch` 42, `review/features/barplot/collect.py::
+collect_bar_items_for_group` 41) and fifteen at exactly 40.
+
+**What is wrong.** The project's ratchet fails a function above 40. Fifteen functions stop exactly there, which means
+they were trimmed until the check passed and not split along a seam.
+
+**Change, one function per commit.** Read the function, name the two to five separate jobs it does, and extract each
+as a function with a name that says what it does and a signature that takes what it needs. A helper named `_part2` or
+`_rest` is not a decomposition. Extract pure computation away from widget building. Keep behaviour identical; the
+function's existing tests are the oracle, and where it has none through the real entry point, write one first.
+
+**Done when** `functions_over_complexity_40` is 0, `functions_at_complexity_40` is 0, no function is above 30 among
+those touched, and each allowlist entry in `tests/test_complexity_ratchet.py` for a function taken under the threshold
+is removed.
+
+### C4 — renderers that are not pure, and the barplot cycle
+
+**Where.** `ARCHITECTURE.md` §3 says `renderer.py` is pure matplotlib. `review/features/barplot/renderer.py` refers to
+`ctx` 232 times, imports `review.features.barplot.controller` at module top, and calls
+`refresh_bar_layout_btn_state(ctx)`, which repaints Qt controls; `controller.py` imports the renderer back inside five
+functions. `review/features/image_browser/review_image/renderer.py` (309 `ctx` references) and
+`review/features/image_browser/playground/renderer.py` import `PySide6`. `allwell.py` imports `redraw_bars` directly.
+
+**Change.** For barplot: split `redraw_bars` into an orchestration function that lives in `controller.py` (reads
+`ctx`, collects, calls the renderer, refreshes controls) and drawing functions in `renderer.py` that take the data and
+the axes and never see `ctx`. The controller then imports the renderer at module top and the renderer imports no
+controller. For the two image renderers: move the Qt parts (`QImage`, `QPixmap`, status-label text) into the
+feature's view or controller module, or, if the module is in truth a Qt painter, rename it to the suffix that says so
+and update `ARCHITECTURE.md` §3's table. Replace `allwell.py`'s direct call with the fan-out
+`review.core.plot_orchestrator.redraw_every_scope`.
+
+**Done when** no `renderer.py` under `review/features/` imports `PySide6` or a controller, `renderer_ctx_references`
+is under 100, and `tests/test_architecture_contracts.py` holds a check that fails when a renderer imports Qt.
+
+### C5 — `state.py` files that hold logic
+
+**Where.** `ARCHITECTURE.md` §3 says `state.py` is "dataclass only". `review/features/saved_plots/state.py` holds
+`SavedPlotsStore` (twenty methods, including file deletion); `review/features/nanowell/state.py` (651 lines) holds
+configuration validation (`apply_config`, complexity 40) beside a dataclass of 135 fields;
+`review/features/image_browser/image_table/state.py` holds converters between specifications and state;
+`review/features/stats/state.py` holds 148 lines of functions.
+
+**Change.** Move the logic to a sibling module named for what it does (`store.py`, `config.py`, `spec_io.py`) and
+leave the dataclass. Property accessors and `__post_init__` normalisation may stay. Update importers.
+
+**Done when** `state_py_function_lines` is under 300 and the naming test
+(`tests/test_architecture_contracts.py::test_feature_module_naming`) still passes.
+
+### C6 — `widgets/run_dashboard.py`
+
+**Where.** `widgets/run_dashboard.py` (912 lines). Only `analyze/log_pane.py` and `analyze/run_window.py` import it.
+It encodes the run's lifecycle (upload, download, remote and local phases, nanowell re-anchoring, tracking) in a
+`QWidget`, over about twelve parallel per-well dictionaries, with `set_well_reanchor(what: str)` dispatching on eight
+strings.
+
+**What is wrong.** `widgets/` is documented as holding no knowledge of the application, and the rule "narrowest scope
+that holds all its users" puts a module with one pane's users in that pane.
+
+**Change.** Move the per-well state and the functions that derive a well's fraction and colour from it into a Qt-free
+module `analyze/domain/run_wells.py`, as one dataclass per well in place of the parallel dictionaries, and with an
+`Enum` for the re-anchor states. Move the widget to `analyze/run_dashboard.py`. If `datasets/` dashboards share a
+generic part (look at `datasets/concatenate/dashboard.py` and `datasets/import_loose/dashboard.py`, whose `set_wells`
+are identical), leave that generic part in `widgets/` and make all three use it.
+
+**Done when** `widgets/` holds no run lifecycle, the state machine is testable without Qt, and
+`tests/test_a_module_lives_at_its_widest_use.py` passes with no new exemption.
+
+### C7 — `ui/phone_shell.py` recognises widgets
+
+**Where.** `ARCHITECTURE.md` and `CLAUDE.md` §3 say the phone shell "recognises no widget by class name, object name
+or duck type" and reads `widgets.form_registry` declarations instead. `ui/phone_shell.py` has
+`isinstance(w, ControlBand)`, `hasattr(band, "form")`, `hasattr(band, "setForm")`, `setCompact`, `setTouchMode`,
+`setRailBeside`, reads the private `nav._rows` and `band._scope`, and walks a class's MRO for `mouseMoveEvent`. The
+closure `_form_host` is defined twice with the same body.
+
+**Change.** Express each of these through `widgets.form_registry`: the widget declares its kind where it is built, and
+the shell dispatches on the declaration. Give `ControlBand` and the navigation widget public methods for what the
+shell reads from their private attributes. Define `_form_host` once.
+
+**Done when** `tests/test_phone_mode_stays_in_views.py` also fails on an `isinstance` or `hasattr` against a widget
+class in `ui/phone_shell.py`, and passes.
+
+### C8 — `allwell.py` and the panes' private attributes
+
+**Where.** `allwell.py`: 43 `getattr(self._review|self._analyze, "_private", None)` calls and eight direct reads;
+`_open_dataset_in_analyze` sets `_input_edit`, `_existing_output_cb`, `_force_wells_edit`, `_only_wells_edit`,
+`_skip_wells_edit`, `_auto_detect_cb` and calls `_refresh_output`, each guarded against `None`;
+`_wrap_review_load_path` replaces `review._load_path` at run time; `_update_dataset_chip` and `self._nb` are described
+as back-compatibility aliases.
+
+**Change.** Give `AnalyzeTab` one public method that receives a dataset hand-off (the folder and the well lists) and
+fills its own form; give `ReviewApp` a public signal or callback for "a dataset was loaded" in place of the patched
+method; call public methods from the shell. Remove the two aliases after `grep -rnw` shows no user.
+
+**Done when** `allwell.py` reads no attribute beginning with an underscore on another object, and the hand-off has a
+test through `AllWellApp`'s real method that asserts what reached the Analyze form.
+
+### C9 — the Analyze mixins' shared state
+
+**Where.** `analyze/tab.py::AnalyzeTab` (ten mixins) and `analyze/form.py::AnalyzeTabFormMixin` (fourteen bases). The
+mixins assign 448 distinct `self._x` attributes between them and read about fifty in files that never assign them,
+through `getattr(self, "_x", default)` (43 in `analyze/progress.py` alone). `analyze/run_window.py` is a second host,
+which fakes `self._runner` with a `SimpleNamespace` and re-declares five counters.
+
+**Change.** Declare the state the mixins share as typed objects owned by the host: a dataclass for run progress (the
+counters and timestamps `progress.py`, `tab.py` and `run_window.py` all set), one for the form's cross-mixin state.
+Each host constructs them in `__init__`; the mixins read `self._run_progress.well_done`, never
+`getattr(self, "_well_done", 0)`. Give `run_window.py` a real, minimal runner-state object instead of the
+`SimpleNamespace`. Do it one state object per commit.
+
+**Done when** `analyze/` has no `getattr(self, …)` on an attribute a host always provides, and each mixin's docstring
+lists the state objects it needs instead of a prose list of attribute names.
+
+### C10 — `PipelineRunner`'s per-run state
+
+**Where.** `services/pipeline_runner.py::PipelineRunner`: `__init__` declares about forty attributes, and `start()`
+clears about twenty-five of them one by one. Comments there record two past bugs where a field was not cleared.
+
+**Change.** Move the per-run fields into one dataclass, and have `start()` replace the instance with a fresh one on
+the caller's thread, before the worker thread is created (that order is a real constraint: a Stop pressed before the
+worker is scheduled must not be lost; keep a comment saying so). Leave configuration that outlives a run on the
+runner. Replace `self.log_q._on_error = …` with a public way to register the callback.
+
+**Done when** a field added to the per-run dataclass needs no reset line, and a test shows a second run starts with
+every per-run field at its default.
+
+### C11 — strings that decide control flow
+
+**Where.** `analyze/progress.py::_apply_progress_event`: a chain of 22 `elif kind == "…"` branches over
+`(kind, payload)` tuples produced by `services/pipeline_runner.py::ProgressTracker.parse`, with positional unpacking
+and 14 `# type: ignore[misc]`. `message.startswith("Cancelled")` decides cancelled-versus-failed at eight sites in
+`datasets/`. `widgets/plot_card.py` detects a failed copy with `status.startswith("Copy failed")`.
+
+**Change.** Define the progress events as frozen dataclasses in `services/` (one per kind), have `parse` return them,
+and dispatch in `progress.py` through a dictionary from event class to handler method. Carry cancellation as a value
+(an `Enum` outcome or a dedicated exception class), not as a message prefix. Return a boolean from the copy.
+
+**Done when** `type_ignores` has fallen by at least fourteen, no `startswith("Cancelled")` remains, and
+`_apply_progress_event`'s nesting depth is under five.
+
+### C12 — the three importers
+
+**Where.** `pipeline/czi_explode.py::explode_czi` (353 lines, 24 parameters), `pipeline/nd2_explode.py::explode_nd2`
+(263, 22), `pipeline/ome_explode.py::explode_ome_tiff` (327, 23). They repeat the inner helpers `_log`, `_abort` and
+`_bump`, the resume block, the loop over wells, the pool-and-summary tail and the `WellMap` dataclass.
+`_colliding_channels` is identical in `pipeline/czi_read.py` and `pipeline/nd2_read.py`.
+`pipeline/explode_common.py` already holds shared leaf helpers.
+
+**Change.** Move the repeated skeleton into `pipeline/explode_common.py` as functions that take the format-specific
+parts as arguments (a reader, a function yielding planes for a well). Move `_colliding_channels` there. Keep each
+format's own reading logic where it is.
+
+**Test.** Before starting, convert each format's test input with the current code and keep the output; afterwards the
+output must be byte-identical.
+
+**Done when** each `explode_*` function is under 150 lines and complexity 25, and `identical_function_bodies` has
+fallen.
+
+### C13 — the Datasets controllers and import views
+
+**Where.** `_on_failed` is identical in `datasets/import_loose/controller.py`, `merge_plates/controller.py`,
+`subset/controller.py` and `concatenate/controller.py`; `_on_queue_requested` in six controllers differs by one
+string; the six lines that wire a worker's signals repeat per tool; `try: self.jobFinished.emit(...) except
+Exception: swallowed()` repeats twelve times. `datasets/czi_import/view.py` and `datasets/nd2_import/view.py` have
+`set_running`, `set_progress`, `_on_scan_failed` and the opening of `_begin_scan` as near copies.
+`datasets/core/tool_controller.py` is the shared base for controllers; `PackedConverterPage`
+(`datasets/core/packed_page.py`) for those two views.
+
+**Change.** Move what is the same into the two bases, with the differing value as a class attribute or an argument.
+`shutdown` and `_on_succeeded` differ for real reasons (read `tool_controller.py`'s docstring); leave them.
+
+**Done when** the controllers hold only what differs between tools.
+
+### C14 — transitional bridge lines
+
+**Where.** 61 lines `app = ctx.window  # transitional bridge (A3)` in `review/`, and eight double assignments of the
+form `win._x = ctx.widgets.register("_x", …)`.
+
+**Change.** In each function, replace each use of `app.<something>` with the `ctx` accessor that already exists for
+it (`ctx.state.<domain>`, `ctx.widgets`, `ctx.runtime`; read `review/core/viewer_context.py` or the module that
+defines `ViewerContext`), then delete the bridge line. Where no accessor exists, add the state to the typed object it
+belongs on; do not add a new `app._x`. `tests/test_ctx_app_burndown.py` and `tests/test_guardrails.py` hold the
+budgets; lower them.
+
+**Done when** `transitional_bridge_lines` is 0.
+
+### C15 — two copies of the swallow helpers; `util` importing `pipeline`
+
+**Where.** `util/aw_safe.py` and `core/safe.py` each define `swallow`, `swallowed` and `_caller_location`. The stated
+reason for two copies is that the pipeline may not import the GUI side, but `core/` already imports `util/`.
+`util/settings_digest.py` imports `pipeline.classical_segment` inside three functions, although `util/` is the
+bottom layer.
+
+**Change.** Make `core/safe.py` re-export from `util/aw_safe.py`, keeping the logger name each side uses if tests or
+log readers depend on it (check `grep -rn "review.swallowed" .`). For `settings_digest.py`, move the seed-method names
+it needs to a module in `util/` that `pipeline/classical_segment.py` imports, so the arrow points down; check the
+remote upload manifest still lists every module the pipeline imports.
+
+**Done when** there is one implementation of the helpers and no module in `util/` imports `pipeline`.
+
+### C16 — function-local imports
+
+**Where.** 4,509 imports inside functions. In the area one reviewer measured (`review/` outside `features/`), 25 of 883
+avoid a real import cycle; about 85 defer a heavy third-party import (TensorFlow, Torch, Cellpose, StarDist), which is
+right; the rest are habit, including `import math` inside a function of a module that imports `math` at the top.
+
+**Change, one package per commit.** Hoist an import to module top when doing so creates no cycle and it is not a
+deliberately deferred heavy import. Check each package after hoisting by importing every module of it in a fresh
+interpreter (`python -c "import <module>"` for each), then run its tests. Keep local: imports of TensorFlow, Torch,
+Cellpose, StarDist, `nd2`, `czifile` and matplotlib backends; the feature registry's lazy imports
+(`review/features/registry.py`); an import a test replaces through `monkeypatch` at its source module (move the patch
+target instead when that is a small change). For each remaining real cycle, leave the import and add a one-line
+comment naming the cycle.
+
+**Done when** `function_local_imports` is under 1,500 and every remaining first-party local import has a comment
+saying why.
+
+### C17 — upward imports inside `review/`
+
+**Where.** `review/persistence/` imports `review.core` 27 times, including controllers and views
+(`cell_gating.py` imports `channel_state_controller`; `sample_definitions.py` imports `ui_helpers` and
+`QMessageBox`), and `review.features` three times. `review/domain/stats_compute.py` imports
+`review.core.channel_state_controller` at module top. 83 functions in `review/domain/` take `ctx`.
+`review/data/crop_tool.py` is a Qt widget module in the data layer.
+
+**Change.** A persistence module reads and writes a block; it should receive the values to write and return the
+values it read, and the controller that calls it should apply them. Move each call into a controller or a view from
+the persistence module to its caller. Move the pure function `stats_compute` needs out of the controller into
+`review/domain/`. Move `crop_tool.py` to the feature or `review/core/` module that uses it. Leave the 83 `ctx`-taking
+domain functions for a later tracker, and say so in the row's Evidence.
+
+**Done when** `review/persistence/` imports no controller, view or feature, `review/domain/` imports nothing from
+`review/core/`, and `tests/test_layering.py` holds both.
+
+### C18 — widgets and callbacks looked up by string
+
+**Where.** 554 `ctx.widgets.get_or_none("…")` calls; `review/features/nanowell/controller.py::_call(ctx, name)` invokes
+view callbacks registered under string names (46 call sites). A misspelt name returns `None` and the code skips the
+work.
+
+**Change.** Start with the nanowell callbacks: replace the string-keyed callbacks with a small typed object the view
+builds and hands to the controller (a dataclass of callables), so a missing callback is an `AttributeError` at the
+call. Then, per feature, replace `get_or_none("name")` followed by an `if w is not None` guard with a typed handle
+held on the feature's runtime object (`ctx.runtime.<feature>.<widget>`), keeping `get_or_none` only where the widget
+belongs to a lazily built tab that may not exist yet.
+
+**Done when** `widget_lookups_by_string` is under 250 and `_call` is gone.
+
+### C19 — agent tool parameters
+
+**Where.** For `field_image`, `smfish_image` and `volume_image` (and likely others), the parameters and their defaults
+are written in the `agent/protocol.py` dataclass, again in the tool signature in `agent/mcp_server/tools/images.py`,
+and again where the tool forwards them. `allwell_agent.py` has about 45 functions that only import lazily and forward,
+although its `METHODS_HERE` table accepts string targets. The keyword arguments that detach a subprocess are repeated
+in five `agent/` modules.
+
+**Change.** Take each default from the protocol dataclass (a module constant both sides read is enough). Replace the
+forwarding functions with string targets in `METHODS_HERE` where the table supports it. Move the detach arguments to
+one helper. Check `tests/test_agent_mcp_server.py` and `scripts/agent_mcp_surface.py` for the published surface, which
+must not change.
+
+**Done when** a default is written once and the tool surface is byte-identical.
+
+### C20 — optional-matplotlib guards and demo blocks
+
+**Where.** `widgets/plot_card.py` and `widgets/mpl_toolbar.py` define classes inside `if _HAVE_MPL:` although the
+application requires matplotlib. 25 files in `widgets/` end in an `if __name__ == "__main__":` demonstration block
+(1,684 lines in total), with a `sys.path` change in `widgets/_support.py`.
+
+**Ruling.** Recommended: remove the `_HAVE_MPL` guards. Keep a demonstration block only if `ARCHITECTURE.md` §7
+documents running widgets standalone as a supported way to work; if it does, leave them and mark this half
+`declined` with that reason; if it does not, remove them.
+
+**Done when** no `_HAVE_MPL` remains and the demo blocks are removed or declined with the reason.
+
+### C21 — `AggPoint` read by position
+
+**Where.** `review/data/data_loading.py` declares `AggPoint` as a tuple of nine fields. `review/domain/fold_change.py`
+reads `pt[4]` and `pt[9]` behind `len(pt) >= 5` and `len(pt) >= 10` and uses `0.0` when the field is absent; there are
+44 reads by index and 12 length checks. In `fold_change.py`, the five parameters `threshold, val_col, use_sem,
+per_fov_spread, fluor_gates` appear together in 17 signatures.
+
+**Change.** Make `AggPoint` a `typing.NamedTuple` with every field named, including the tenth, with `None` (not `0.0`)
+as the default of a field that may be absent; replace index reads with names and remove the length checks. Where a
+missing value was read as `0.0`, decide from the caller whether zero is a count (keep it) or an unknown (propagate
+`None` or `NaN`), and write the decision beside it. Group the five parameters into one frozen dataclass.
+
+**Test.** The fold-change tests are the oracle. Add one where a point lacks its spread and assert the result is
+undefined, not zero. Use inputs that are not the test author's own happy path: a `numpy.float32` spread, one
+replicate, an empty control.
+
+**Done when** no `pt[<number>]` read remains in `review/`.
+
+### C22 — `BatchExportPanel`
+
+**Where.** `review/features/batch_export/base_panel.py::BatchExportPanel`: 2,892 lines and 133 methods covering widget
+building, saved-group persistence, run orchestration and the assembly of CSV rows. The base class is also the line
+graph's implementation and names its subclasses' attributes (`_CHANNEL_COMBO_ATTRS`). `_run_batch` contains a closure
+of about 160 lines.
+
+**Change.** Extract, in this order and one per commit: the Qt-free assembly of rows into a `*_compute.py` module; the
+saved-group persistence into its own module; the run orchestration (`review/features/batch_export/_run.py` exists
+already; move the closure there as a function). Then separate the line-graph specifics into a subclass so the base
+names no subclass attribute.
+
+**Done when** the class is under 1,200 lines, `tests/test_monolith_budgets.py` holds the new figure, and
+`files_over_2000_lines` has fallen.
+
+### D1 — definitions nothing references
+
+**Where.** 75 functions, methods and classes whose name appears nowhere else in the repository, tests included. List
+them at the current commit with a short script over `scripts/audit_scorecard.py`'s `Scan` (its `defined` and `used`
+sets), or by `grep -rnw` per name. At `52a4b1a` they include fourteen methods of `review/runtime_app.py`
+(`_sel_toggle_hidden`, `_view_state_reset`, `_plate_commit_deferred`, …), three functions of
+`review/domain/fold_change.py` (`baseline_frac_from_points`, `control_pts_for_line`, `member_frac_stats_series`),
+`review/domain/plate_layout.py::wells_in_fill_order`, `services/slurm_ids.py::job_of`, four of `pipeline/`
+(`czi_read.has_plane`, `czi_read._find_all`, `threshold_optimize._normal_cdf`, `nanowell_identity.read_montages`) and
+about sixteen accessors in `widgets/`.
+
+**Change.** For each name, confirm with `grep -rnw <name> .` that the only hit is its definition. Do not delete: a Qt
+virtual method override (`mimeTypes`, `startDrag`, `hitButton`, `expandingDirections`,
+`createMimeDataFromSelection`, `contextMenuEvent`, `dragLeaveEvent` and any other name Qt calls); a method reached by
+a string (`getattr(obj, name)`, a signal connection by name, an entry in a registry table); anything listed in a
+module's `__all__` that documentation names as public. Delete the rest, and any helper that then becomes unused.
+Lower `RUNTIME_APP_LINE_BUDGET` in `tests/test_guardrails.py` to the new line count.
+
+**Done when** `definitions_referenced_nowhere` counts only Qt overrides and string-reached names, each of which the
+row's Evidence lists.
+
+### D2 — definitions only tests reference
+
+**Where.** 189 names that application code never uses but tests do. Two kinds: observation accessors on views (about
+sixty in `review/features/tracking/*_view.py`, such as `id_texts` and `outline_ink_at`, and about twenty-five in
+`widgets/`), and functions that only their own tests call (`pipeline/io.py::write_csvs_per_well`,
+`pipeline/stardist.py::set_tile_px`, five in `review/domain/fold_change.py`, `datasets/demo_data/demo_data_compute.py::
+prepare_cho`, and others).
+
+**Ruling.** Recommended: keep an accessor on a view when a test uses it to assert what the view shows (that is how a
+test asserts at the boundary); delete a function whose only callers are tests of that same function, together with
+those tests; and for an alias kept for compatibility (`pipeline/flatfield.py::_normalize_flatfield` and the like),
+point the test at the real name and delete the alias.
+
+**Change.** Classify each name, apply the ruling, and write the kept accessors' count in the Evidence.
+
+**Done when** every remaining name is a view accessor used by a test that asserts on what it returns.
+
+### H1 — history narration in comments and docstrings
+
+**Where.** About 1,170 lines in application code match the scorecard's history pattern (`previously`, `used to`, `no
+longer`, `formerly`, `originally`, `an earlier version`, `was changed to`, `the reported bug`, `for the record`,
+`# was:`); `grep -rnE` with that pattern lists them. The pattern is a way to find passages, not the definition of one:
+read the whole comment or docstring around each hit, and look in the same files for passages that narrate an incident
+without those words ("The seventh way the brackets go missing…").
+
+**Change.** Apply ruling 1 above to every passage, one package per commit. Also shorten a docstring that is more than
+three times as long as its function's body to what a caller needs: what it does, its arguments where not obvious, what
+it returns, and any constraint kept under ruling 1. Remove a comment that describes code no longer under it (for
+example the comment in `review/core/centre_view.py` about a button that no longer exists, the orphaned comments in
+`process_microscopy.py` about a moved constant and a removed alias, and the comment in
+`review/features/registry.py::_features` that an inserted block split in two). Change no code in this row.
+
+**Test.** `scripts/test.sh` with no arguments: some tests read docstrings and comments, and must still pass. If a test
+asserts that a comment contains particular words, read what the test is for before changing either.
+
+**Done when** `history_phrase_lines` is under 150, each remaining hit states a present-tense constraint, and
+`comment_and_docstring_percent` has fallen.
+
+### H2 — tracker, audit and rule references in code
+
+**Where.** About 610 lines in application code name a tracker row ("tracker X35a-R1", "design tracker P24"), an audit
+item ("audit E21"), a numbered incident, a phase of a past migration ("Phase 15"), or a section of `CLAUDE.md`. The
+trackers they name are deleted when their work finishes, so the reference points at nothing.
+
+**Change.** Remove the reference and keep, in the present tense, whatever the sentence says about the code. Where the
+reference was the whole comment, delete the comment. Do the same for the migration notes in module docstrings (for
+example `review/features/scatter/state.py`, `util/well_token.py`) and for the bookkeeping comments beside the budgets
+in `tests/test_guardrails.py` (the long trailing comment on `APP_FIRST_FUNC_SLACK`).
+
+**Done when** `tracker_tag_lines` is under 30 and each remaining hit is a false positive of the pattern, listed in the
+Evidence.
+
+### H3 — history phrasing in `ARCHITECTURE.md`
+
+**Where.** `_Docs/Markdowns/ARCHITECTURE.md` says of itself that it is "never a changelog", and has 223 lines matching
+`previously`, `used to`, `no longer`, `was changed`, `formerly` or `originally`.
+
+**Change.** Rewrite each passage to state what is true now, under ruling 1: keep a constraint, drop the story. Do not
+add or remove a section, and do not change a version reference (`tests/test_doc_version_sync.py` holds those).
+
+**Done when** fewer than twenty such lines remain and each describes present behaviour (for example "the pipeline no
+longer running" as a state, not as history).
+
+### H4 — figures in `CLAUDE.md` the repository no longer has
+
+**Where.** `CLAUDE.md` §3 says `tests/` holds "~490 test files"; there are 2,283. §5 says `_Docs/Markdowns/` holds
+"three permanent documents"; it holds sixteen files, thirteen of them trackers, eleven of which
+`tests/test_trackers_state_their_cost.py` lists as predating its rule. §4's contract table says `widgets/` "carry no
+app coupling" and gives a guard that checks imports only.
+
+**Change.** Correct the test-file figure. For the trackers: list which of the thirteen have every row closed (read
+each one's State column) and report them to the coordinator for deletion; delete none yourself. After C6, reword the
+`widgets/` row to say what the guard checks.
+
+**Done when** the figures match the repository and the list of closed trackers is in the Evidence.
+
+### Z1 — measure again
+
+**Change.** On the integration branch with every other row `done`, `declined` or `deferred`: run
+`python scripts/audit_scorecard.py --compare <baseline.json>`, where the baseline file holds the JSON below. Add a
+"Result" column to the scorecard table above. Then judge the seven dimensions again by the audit's method: for each
+area (`pipeline` with `util` and `domain`; `services`, `analyze`, `datasets`; `review/features`; the rest of
+`review`; `widgets`, `ui`, `core`, `startup`, `agent` and the entry points) read at least eight of the largest files
+and three ordinary ones, and score architecture, implementation, readability, conciseness, reusability, modularity and
+over-engineering from 1 to 5 with one sentence each. Report both tables to the user, before and after, with every
+metric that did not reach its row's target named. The whole fast lane (`ALLWELL_FULL_LANE=1 scripts/test.sh`) runs once
+here, before the pull request.
+
+```json
+{"broad_except_handlers": 961, "comment_and_docstring_percent": 21.2, "definitions_referenced_nowhere": 75,
+ "definitions_referenced_only_by_tests": 189, "files_over_2000_lines": 19, "function_local_imports": 4509,
+ "functions_at_complexity_40": 15, "functions_over_100_lines": 235, "functions_over_10_parameters": 133,
+ "functions_over_complexity_40": 9, "getattr_with_default": 3041, "hasattr_calls": 259,
+ "history_phrase_lines": 1171, "identical_function_bodies": 12, "renderer_ctx_references": 637,
+ "state_py_function_lines": 1139, "tracker_tag_lines": 610, "transitional_bridge_lines": 61, "type_ignores": 73,
+ "was_pass_tags": 135, "widget_lookups_by_string": 554}
+```
+
+**Done when** the user has both tables. The pull request that closes the last row deletes this tracker and says so in
+its body; `scripts/audit_scorecard.py` stays.

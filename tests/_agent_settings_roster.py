@@ -405,8 +405,7 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             "takes them as groups."),
         "cancel_export": (
             (),
-            "stops the export the window is running, which is the person's; a request's batch_export answers when it "
-            "is done."),
+            "stops the export the window is running, which is the person's; a request's export answers when it is done."),
         "out_dir_browse": (
             (),
             "opens a folder dialog for where the figures go, which a request names as its destination."),
@@ -444,6 +443,53 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             ("draw_plot",),
             "swaps the rows and columns of the grid; draw_plot takes the grid's size and the wells of each row the "
             "other way round."),
+    },
+    "review.features.home.cell_gating.controls": {
+        "jump_cdf": ((), "scrolls the page down to its distributions."),
+        "optimize": (
+            ("suggest_cutoff",),
+            "opens the optimizer window; suggest_cutoff answers with the cutoff it would suggest."),
+    },
+    "review.features.home.cell_gating.optimizer_view": {
+        "optimize": (
+            ("suggest_cutoff",),
+            "scans the cutoffs for the two wells named; suggest_cutoff does the same scan."),
+    },
+    "review.features.home.controls": {
+        "*": (
+            ("open_dataset",),
+            "Reload, the one command of HOME_ACTIONS, reads the open dataset again, which open_dataset does."),
+        "validate": (("validate_dataset",), "opens the Validate page on this dataset; validate_dataset checks it."),
+    },
+    "review.features.home.groups.controller": {
+        "create": (("save_groups",), "makes the group of the wells picked; save_groups adds a group with its wells."),
+        "cancel": ((), "closes the new-group dialog without making a group."),
+    },
+    "review.features.home.groups.controls": {
+        "apply": (
+            ("save_groups",),
+            "makes replicate groups by the quick rule; save_groups takes the groups themselves."),
+    },
+    "review.features.home.ratios.controls": {
+        "add": (("save_ratios",), "save_ratios adds a ratio."),
+        "remove": (("save_ratios",), "save_ratios removes ratios by name."),
+    },
+    "review.features.home.triage.controls": {
+        "open": (("field_image",), "shows the field in the Segmentation page; field_image returns its picture."),
+        "exclude": (("save_triage",), "save_triage leaves findings' fields out, with a reason."),
+        "accept": (("save_triage",), "save_triage accepts findings."),
+        "reopen": (("save_triage",), "save_triage reopens findings."),
+        "rerun": (
+            ("plan_run", "start_run"),
+            "opens Analyze set to re-segment the wells picked; plan_run takes wells and replace, and start_run does "
+            "it."),
+        "anchor": (
+            ("nanowell_anchor_view", "set_nanowell_anchor"),
+            "nanowell_anchor_view shows the well's timepoint and set_nanowell_anchor says where its central square "
+            "is."),
+    },
+    "review.features.home.variables.controls": {
+        "var_add": (("save_groups",), "save_groups makes a sample variable."),
     },
 }
 
@@ -486,6 +532,14 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
     "review.features.export.controls": {
         "profile": "no request applies one of the person's saved appearance presets.",
         "save_preset": "no request saves the appearance settings as a preset.",
+    },
+    "review.features.home.cell_gating.controls": {
+        "auto_threshold": "no request computes every channel's ON cutoff by Otsu on an analysed dataset and keeps it.",
+    },
+    "review.features.home.variables.controls": {
+        "value_up": "no request sets the order of a sample variable's values.",
+        "value_down": "no request sets the order of a sample variable's values.",
+        "value_remove": "no request drops a value from a sample variable; save_groups can only take it off its wells.",
     },
 }}
 

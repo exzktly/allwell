@@ -8862,11 +8862,14 @@ def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypa
     ((("image_grid",), "offered by image_grid and image_movie"), "Image Table: the sentence names image_movie"),
     (((), "offered by image_grid, which draws it"), "Image Table: the sentence names image_grid"),
     (((), "  "), "Image Table: no sentence"),
+    ((("read_cells", "shutdown"), "read_cells gives rows"), "Image Table: its requests hold shutdown"),
+    (((), "offered by image-grid"), "Image Table: the sentence names image_grid"),
+    (((), "offered by Image_Grid"), "Image Table: the sentence names image_grid"),
 ])
 def test_roster_request_guard_catches_a_name_that_parts_from_its_sentence(entry, named):
     from tests import _agent_settings_scan as scan
 
-    wrong = scan.misnamed_requests({"Image Table": entry}, {"image_grid", "image_movie"})
+    wrong = scan.misnamed_requests({"Image Table": entry}, {"image_grid", "image_movie", "read_cells", "shutdown"})
     assert len(wrong) == 1 and wrong[0].startswith(named), wrong
 
 
@@ -8874,5 +8877,5 @@ def test_roster_request_guard_clears_requests_that_back_their_sentence():
     from tests import _agent_settings_scan as scan
 
     # A name inside a longer word, such as a test file's, is no naming of the request.
-    assert scan.misnamed_requests({"a": (("image_grid",), "image_grid; test_agent_image_movie holds it"), "b": ((), "a table")},
+    assert scan.misnamed_requests({"a": (("image_grid",), "Image-grid; test_agent_image_movie holds it"), "b": ((), "a table")},
                                   {"image_grid", "image_movie"}) == []

@@ -15,29 +15,33 @@ from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_
 OWED: dict[str, dict[str, str]] = {}
 
 #: ``{module: (why, ids, requests)}`` of the controls that are no setting of a request. ``requests`` are the methods of
-#: ``agent.protocol.METHODS`` that ``why`` relies on, ``()`` for none: every method ``why`` names is among them.
+#: ``agent.protocol.METHODS`` that ``why`` relies on, ``()`` for none: every method ``why`` names is among them, and ``why`` names each.
 NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "analyze.bg_map_controls": (
-        "what a click in the window that pairs blanks with wells does; the run setting bg_map_pair takes the pairs themselves.",
+        "what a click in the window that pairs blanks with wells does; plan_run takes the pairs themselves, as the "
+        "run setting bg_map_pair.",
         "bg_map_mode",
-        ()),
+        ("plan_run",)),
     "review.features.nanowell._section_controls": (
         "the Identity view, which shows how the run told one nanowell from the next. No request draws it.",
         "identity_colour identity_mode",
         ()),
     "review.features.nanowell._subset_controls": (
-        "a part of the Subset editor: a request's rules give conditions, how they combine and saved subsets by name.",
+        "a part of the Subset editor: the rules of draw_nanowells, test_nanowells, nanowell_view and "
+        "nanowell_image give conditions, how they combine and saved subsets by name.",
         "subset_match subset_name subset_saved",
-        ()),
+        ("draw_nanowells", "test_nanowells", "nanowell_view", "nanowell_image")),
     "review.features.nanowell.qc_view": (
-        "the walk through timepoints that wait for an anchor, which a person sets by clicking on the image.",
+        "which class of problem the QC view walks through: nanowell_problems takes the classes as a field, "
+        "anchor_waiting among them, and set_nanowell_anchor sets the anchor a person sets by clicking on the image.",
         "nw_qc_problem",
-        ()),
+        ("nanowell_problems", "set_nanowell_anchor")),
     "analyze.dialog_controls": (
-        "how long run files are kept on a computer, which is not part of a run. "
-        "And whether a connection keeps a node, which is the person's to set there; a run says it for itself with keep_node.",
+        "how long run files are kept on a computer: list_host_storage says when each folder expires and "
+        "delete_host_storage removes folders, but the number of days is the person's to set. And whether a connection keeps "
+        "a node, which is theirs to set there; plan_run takes keep_node for one run.",
         "remote_form_keep_node storage_expire_days storage_host_days",
-        ()),
+        ("list_host_storage", "delete_host_storage", "plan_run")),
     "analyze.tracking_env_controls": (
         "where a program is on this computer.",
         "loctrack_path",
@@ -116,9 +120,10 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "boundaries cb_lut_* cb_tint_* image page_size spot_counts tile_mode",
         ("cell_images",)),
     "review.features.image_browser.image_table._cell_controls": (
-        "sizes one image that is picked on the screen.",
+        "changes what one cell of the Image Table shows, for the odd cell out; image_grid lays a grid out by "
+        "rows and columns and has no field for a single cell.",
         "cell_* cell_col cell_row",
-        ()),
+        ("image_grid",)),
     "review.features.preview._frame_scope_controls": (
         "which images are shown.",
         "*_*",
@@ -133,9 +138,9 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "exclude highlight rename",
         ("save_cell_list",)),
     "review.features.smfish.controls": (
-        "smfish_image takes them as arguments.",
+        "smfish_image takes them as arguments, and save_spot_counts the threshold to apply to every well.",
         "channel fov lut_max lut_min overlays threshold timepoint",
-        ("smfish_image",)),
+        ("smfish_image", "save_spot_counts")),
     "review.features.tracking._film_side_view": (
         "how the tracking film is shown.",
         "film_side_mode film_side_views",

@@ -970,7 +970,7 @@ def _quantify_image_group(
         }
         add_intensity_columns(rec, i, fluor_stats)
         rec.update(shape_by_id.get(int(nid), {}))
-        rec["qc_region_area"] = float(region_by_id.get(int(nid), 0.0))
+        rec["qc_region_area"] = float(region_by_id.get(int(nid), float("nan")))
         rec[BORDER_COLUMN] = int(int(nid) in border_ids)
         # Absent rather than 0.0 where the outline could not be measured: a
         # cell nobody could measure and a cell measured and found soft are

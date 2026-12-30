@@ -1480,7 +1480,8 @@ the same position in planes counted from 0, instead when there is no Z step); an
 planes the cell occupies). `qc_touches_border` is 1 when the cell reaches the edge of the image on **any** plane, and
 `qc_touches_z_end` is 1 when it has a voxel on the first or last measured plane, which means the stack cut it and not the
 field; gate on either or both. `qc_region_area` is read on the maximum projection of the nuclear stack and is empty when a
-cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
+cell has no region. (On a single-plane run it is `nan` when it could not be computed, and the region-area bound keeps such
+a cell.) `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
 

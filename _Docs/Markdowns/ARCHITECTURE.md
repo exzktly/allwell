@@ -2196,7 +2196,7 @@ allwell/
 │   ├── zstack_quantify.py      ← per-cell intensity statistics over a label image of any dimension,
 │   │                              and `quantify_volume`
 │   ├── zstack_cells.py         ← per-cell 3-D geometry: footprints, voxel-mean centroids, Z extent, centre plane
-│   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected
+│   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected; an area not computed is `NaN` (volume: empty), never `0.0`
 │   ├── classical_segment.py    ← `segment_classical` (a registered foreground method + watershed on one plane) and
 │   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres);
 │   │                              `classical_seeding` converts the seed spacing and smoothing, set in micrometres,

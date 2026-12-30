@@ -146,7 +146,7 @@ judges them again by the same method.
 |---|---|---|---|---|
 | A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | review | `process_image_group` names every argument and `**_not_used` is gone. `tests/test_volume_path_is_passed_every_argument.py` failed before the fix with `AssertionError: ['_not_used'] == []`; it asserts each value arrives as itself. The patched binding is listed in `BINDING_SEAMS`. |
 | A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
-| A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
+| A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | review | Built as ruled: `compute_region_areas` and the record writer give `NaN`, and `compute_qc_pass` already passes a `NaN` row, so no gate code changed. `tests/test_uncomputed_region_area_is_not_zero.py` failed before the fix with `AssertionError: an area that was not computed reads as {1: 0.0, 2: 0.0}`; its gate test passed before and after (it pins the unchanged behaviour). |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
 | A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | review | `pipeline/stardist.py`: the label is held in a `threading.local` and read through `fov_label()`. `tests/test_seg_fov_label_is_per_thread.py` failed before the fix with `AssertionError: {'A01_f1': 'B02_f7'} != {'A01_f1': 'A01_f1'}`. |

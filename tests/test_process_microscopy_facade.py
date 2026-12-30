@@ -45,6 +45,8 @@ SIDE_EFFECT_IMPORTS = {
 #: Imported names the orchestrator calls, patched on it by tests that steer
 #: that call.
 BINDING_SEAMS = {
+    "compute_region_areas": "tests/test_uncomputed_region_area_is_not_zero.py stands in a result that misses a cell, "
+                            "which the quantifier must write as NaN",
     "process_volume_group": "tests/test_volume_path_is_passed_every_argument.py captures what process_image_group "
                             "hands the volume path",
     "ProcessPoolExecutor": "tests/test_well_worker_pool.py runs the pool in-process",

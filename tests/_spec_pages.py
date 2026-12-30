@@ -101,18 +101,20 @@ def _tracking_page(qtbot, tmp_path):
 def _tracking_views(ctx):
     """One view per entry of ``state.VIEWS`` (the Traces view offers the controls, the others none yet), and the Traces
     view again over a dataset with no shape features: the walk writes each Channel's last entry, and for a shape
-    feature the Property is greyed, so it is only offered where the last entry is a real channel."""
+    feature the Property is greyed, so it is only offered where the last entry is a real channel. The Lineage view is
+    shown in both its modes, each of which offers a list the other hides."""
     from review.features.tracking.state import VIEWS
 
     st = ctx.state.feature_slice("tracking")
     shapes = list(ctx.state.channel.shape_features)
 
-    def show(view, with_shapes=True):
-        st.view, st.channel, st.metric = view, "", ""
+    def show(view, with_shapes=True, lineages="one"):
+        st.view, st.channel, st.metric, st.lineage_show = view, "", "", lineages
         ctx.state.channel.shape_features = list(shapes) if with_shapes else []
         ctx.widgets.get("_tr_refresh_controls")()
     return [(view, (lambda v=view: show(v))) for view in VIEWS] + [
-        ("traces, no shape features", lambda: show("traces", with_shapes=False))]
+        ("traces, no shape features", lambda: show("traces", with_shapes=False)),
+        ("lineage, all in field", lambda: show("lineage", lineages="field"))]
 
 
 def _tracking_quiet(monkeypatch):

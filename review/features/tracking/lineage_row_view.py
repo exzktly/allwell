@@ -18,10 +18,11 @@ from review.features.tracking import controls
 from review.features.tracking._lineage_reads import current_entry
 from ui import buttons, theme
 from ui.controls.build import build_control
+from ui.metrics import chars_width
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
 
-#: The characters a list asks room for, and the least width it can be squeezed to (it then shortens its entry).
-_LIST_CHARS, _LIST_MIN_W = 32, 110
+#: The characters a list asks room for, and the fewest it can be squeezed to (it then shortens its entry).
+_LIST_CHARS, _LIST_MIN_CHARS = 32, 12
 
 
 class LineageRow(QWidget):
@@ -29,7 +30,6 @@ class LineageRow(QWidget):
 
     def __init__(self, ctx, binder, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("TrackingLineageRow")
         self._ctx, self._binder = ctx, binder
         lay = FlowLayout(self, h_spacing=theme.Spacing.lg, v_spacing=theme.Spacing.sm)
         lay.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.sm, theme.Metrics.page_inset, theme.Spacing.sm)
@@ -47,7 +47,7 @@ class LineageRow(QWidget):
         for box in self._lists.values():
             box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(_LIST_CHARS)
-            box.setMinimumWidth(_LIST_MIN_W)
+            box.setMinimumWidth(chars_width(box, _LIST_MIN_CHARS))
             box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.previous = buttons.icon_button("chevron-left", "Previous lineage", self, on_click=lambda: self._step(-1))
         self.following = buttons.icon_button("chevron-right", "Next lineage", self, on_click=lambda: self._step(1))

@@ -173,10 +173,136 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
 #: ``{module: {id: (requests, why)}}`` of the command buttons (and page rows), which hold no value. ``requests`` are the
 #: methods of ``agent.protocol.METHODS`` that do what the button does, ``()`` where none does and none should, and ``why``
 #: says how, or why not. The id ``"*"`` stands for every button of its module, where all of them share that one reason.
-COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {}
+COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
+    "analyze.advanced_controls": {
+        "analyze_scratch_browse": (
+            (),
+            "opens a folder dialog for the scratch folder, which a run takes as a path among its settings."),
+    },
+    "analyze.bg_map_controls": {
+        "bg_map_pair": (
+            ("plan_run",),
+            "opens the window that pairs blanks with wells; plan_run takes the pairs themselves as the run setting "
+            "bg_map_pair."),
+        "bg_map_undo": (
+            (),
+            "takes back the last click in the pairing window; a request states the pairs whole, so there is nothing "
+            "to take back."),
+        "bg_map_clear": ((), "empties the pairing window; a request that names no pairs has none."),
+        "bg_map_close": ((), "closes the pairing window."),
+    },
+    "analyze.form_controls": {
+        "analyze_add_channel": (
+            ("plan_run",),
+            "adds a channel row to the form; plan_run names the channels to measure in its settings."),
+        "analyze_copy_from_run": (
+            ("run_record",),
+            "fills the form from a run's pipeline_info.json; run_record reads that run, and its values are put into "
+            "the settings of the next plan."),
+        "analyze_input_browse": (
+            (),
+            "opens a folder dialog for the input folder; a request names the folder by its path."),
+        "analyze_manage_remotes": (
+            ("list_run_targets",),
+            "opens the Manage Remotes window, whose own buttons are listed with analyze.dialog_controls; "
+            "list_run_targets names the saved connections."),
+        "analyze_queue": (
+            ("start_run",),
+            "puts the run behind the others in the person's queue; a run of start_run waits its turn when another is "
+            "going."),
+        "analyze_run": (
+            ("plan_run", "start_run"),
+            "runs the analysis: plan_run says what it would do and start_run does it."),
+        "analyze_stop": (
+            ("stop_job",),
+            "ends the run that is going; stop_job ends one the agent started, and the person's own run is theirs to "
+            "end."),
+        "analyze_suspend": (
+            ("suspend_job",),
+            "suspends the run that is going; suspend_job does it for one the agent started."),
+    },
+    "analyze.nanowell_controls": {
+        "analyze_nanowell_registration_browse": (
+            (),
+            "opens a folder dialog for the registration folder, which a run takes as a path among its settings."),
+    },
+    "analyze.tracking_env_controls": {
+        "loctrack_browse": ((), "opens a file dialog for a Python program on this computer."),
+        "loctrack_copy": ((), "puts the install commands on the person's clipboard."),
+        "loctrack_close": ((), "closes the tracking setup window, or cancels the download it is showing."),
+    },
+    "analyze.dialog_controls": {
+        "scheduler_close": (
+            ("stop_job",),
+            "closes the Test scheduler window, ending its test; stop_job ends a test the agent began."),
+        "granted_refresh": (("node_status",), "reads the node's log again; node_status reads it each time."),
+        "granted_copy": ((), "puts the node's log on the person's clipboard."),
+        "granted_close": ((), "closes the Granted node log window."),
+        "storage_delete": (
+            ("delete_host_storage",),
+            "delete_host_storage removes the folders named, the person approving first."),
+        "storage_refresh": (("list_host_storage",), "list_host_storage reads the host's folders each time."),
+        "storage_sweep": (
+            ("list_host_storage", "delete_host_storage"),
+            "removes what has expired now; list_host_storage says when each folder expires and delete_host_storage "
+            "removes those named."),
+        "storage_keep": ((), "exempts a folder from every clean-up, which is the person's to decide for their host."),
+        "storage_expire": (
+            (),
+            "sets when a folder is removed without anyone asking, which is the person's to decide for their host."),
+        "storage_clear": ((), "drops a folder's own expiry, which is the person's to set."),
+        "storage_save": ((), "saves the host's automatic clean-up rule, which is the person's to set."),
+        "storage_close": ((), "closes the Remote storage window."),
+        "bootstrap_cancel": ((), "stops the bootstrap that this window is running; no request starts one."),
+        "bootstrap_close": ((), "closes the Bootstrap log window."),
+        "remote_form_cancel": ((), "closes the server form without saving."),
+        "remote_form_test_ssh": (
+            ("test_connection",),
+            "tries the SSH sign-in; test_connection does it for a saved connection."),
+        "remote_form_test_scheduler": (
+            ("test_connection",),
+            "sends a short job through the scheduler; test_connection does it for a saved connection."),
+        "remote_form_setup_key": ((), "opens the SSH key wizard, where the person types the password of the server."),
+        "manage_test": (("test_connection",), "tests the selected connection; test_connection does it."),
+        "manage_storage": (
+            ("list_host_storage",),
+            "opens the Remote storage window of the selected host; list_host_storage reads what it shows."),
+        "manage_close": ((), "closes the Manage Remotes window."),
+        "keywizard_generate": (
+            (),
+            "makes a key that lets this computer sign in to the server, a grant of access the person makes and then "
+            "completes with their password."),
+        "keywizard_copy": ((), "puts the command the person types on their clipboard."),
+        "keywizard_verify": (
+            ("test_connection",),
+            "checks that the key signs in; test_connection tries the sign-in of a saved connection."),
+        "keywizard_use": ((), "puts the new key's path into the server form the person is filling."),
+        "keywizard_close": ((), "closes the SSH key wizard."),
+    },
+}
 
 #: ``{row: {module: {id: what is missing}}}``: a button that does something an agent cannot.
-OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {}}
+OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
+    "analyze.nanowell_controls": {
+        "analyze_nanowell_preview": (
+            "no request counts the cells of a nanowell tile before a run, as Test detection does."),
+    },
+    "analyze.tracking_controls": {
+        "analyze_track_local_setup": (
+            "no request sets up tracking on this computer, which the window downloads and tests."),
+    },
+    "analyze.tracking_env_controls": {
+        "loctrack_test": "no request downloads and tests the tracking environment on this computer.",
+    },
+    "analyze.dialog_controls": {
+        "manage_add": "no request saves a new connection to a server.",
+        "manage_edit": "no request changes a saved connection.",
+        "manage_delete": "no request removes a saved connection.",
+        "manage_bootstrap": "no request installs All-Well on a saved connection's server.",
+        "remote_form_ok": "no request saves the connection the form holds.",
+        "remote_form_fetch": "no request reads the compute profiles of a server's JupyterHub configuration.",
+    },
+}}
 
 for _package in ("analyze.tracking_controls", "analyze.tracking_env_controls", "review.features.cell_inspector",
                  "review.features.tracking", "review.features.view_3d"):

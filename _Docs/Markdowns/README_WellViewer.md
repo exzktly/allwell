@@ -9211,8 +9211,9 @@ than the one it was opened on.
 **On a phone layout.** Correcting tracks is for the desk only. In a phone layout **Correct … in All-Well…**, **Correct … in Motile
 Tracker**, **Edit in All-Well…** and the Cells tab's **Edit** switch are greyed out with the reason *Editing needs the desk layout*,
 which is also written in the Tracking page's status line, and they come back when the window is made wide again. The **Cells** tab
-stays, for looking: it shows the frame on show alone, without the side frames, the lineages or the Cell details panel, and a click on
-a cell still follows its track. Entering phone layout with Edit on turns it off.
+stays, for looking: it shows the frame on show alone, with the frame bar under it, and without the side frames, the lineages, the
+Cell details panel or the notice (the status line says what a click does); a tap on a cell still follows its track. Entering phone
+layout with Edit on turns it off.
 
 **Other pages follow.** The corrections are applied wherever the cells are read, not only on the Tracking page. Plots, gating, the
 plate views and the Auto-threshold button count the cells as they now stand, and every plot says so (*Edited cells are stated on

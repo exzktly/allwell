@@ -21653,7 +21653,11 @@ Edit on, the canvas focused. Two entries reach it: *Correct … in All-Well…* 
 *Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Edit in All-Well…* button.
 **On a phone** the view stays for looking (`cells_view._apply_layout`, following `_viewer_phone.follow`): `TrackEditor.set_edit_blocked` disables
 the switch with `_viewer_phone.EDITING_NEEDS_DESK` and holds editing off, and `EditorBody.set_middle_only` hides the neighbouring panes, the lineage
-band and the inspector column, so the middle frame takes the strip. `tests/test_tracking_cells_view.py` drives all of this through the page's real
+band and the inspector column, so the middle frame takes the strip, bare (`MiddleFrame.set_bare`: no notice and no caption, so a
+sideways phone keeps the picture's height), with the header's frame chip hidden and a least side of half `Metrics.editor_min_frame`.
+The frame bar's step buttons are the touch floor wide there (`FrameBar._fit_steps`, `theme.desk_ceiling`, held in the buttons'
+own sheet on a phone because the application sheet's touch rule replaces a code-set width at each polish, and re-fitted by
+`_aw_rescale`). `tests/test_tracking_cells_view.py` drives all of this through the page's real
 view bar. It is built on a
 `QGraphicsView` rather than on the viewer's painting, because the viewer paints a fixed window around one cell into a `QLabel`,
 outlines only that cell and has no coordinate system, while the editor shows the whole field, zooms (the wheel, about the pointer),

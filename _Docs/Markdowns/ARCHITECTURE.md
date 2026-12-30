@@ -5552,11 +5552,13 @@ pages' controls read it again. Nothing is saved: a cutoff given here is that fig
 | adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
 | adds a control to the Analyze form | at once: `plan_run` takes it in `settings.other` | `test_agent_run_every_setting.py`, until it has a value to be compared with the form under |
 | adds a control to a converter's page | when it is a field of `ConversionSettings` | `test_agent_dataset_tools.py` |
-| adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it |
+| adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it and the requests that reason names |
 | builds an input on a plot's page by hand, with no spec | when it is made a spec, or described in `_settings_extra.py` | the same file, until it is one of them or its reason is in `WITHOUT_A_SPEC` |
-| adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
+| adds a page to the feature registry | when a row offers it | the same file, until `PAGES` names the requests that give its settings, or says why none does |
 | adds a Plotting leaf | when `PlotKind`, `KINDS` and `READERS` have the plot, and `_settings_pages.page_for` its sources | the same file (its leaves are the registry's) |
 | adds a statistical test to a page | when the request that runs that page's tests offers it; one that is a choice of a spec on an offered page is there at once | nothing by itself |
+
+`PAGES` and `NO_REQUEST` give the requests they rely on as data beside each sentence, and the same test holds each to `agent.protocol.METHODS` and each method a sentence names to its entry.
 
 **That an answer is the page's** is held by `tests/test_agent_is_the_page_app.py` (slow lane): every plot, every test of the Statistics
 page and every view and test of the Nanowells page that a request offers, each taken from the app's own rosters, is asked for with nothing

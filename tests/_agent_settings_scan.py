@@ -8,6 +8,7 @@ read the shared parse of ``tests/_repo_scan``.
 from __future__ import annotations
 
 import ast
+import re
 
 from tests._repo_scan import REPO_ROOT, parse_source, python_sources
 
@@ -20,6 +21,19 @@ OWN_INPUTS = frozenset({"Stepper", "SegmentedControl", "ToggleSwitch", "MultiSel
                         "SearchableCombo", "ColorButton"})
 #: Kinds that hold no value.
 _NO_VALUE = ("ACTION", "PAGE_ROW")
+
+
+def misnamed_requests(entries: dict[str, tuple[tuple[str, ...], str]], methods) -> list[str]:
+    """What is wrong between the sentences of a roster and the requests it names beside them. *entries* is
+    ``{page or module: (requests, why)}`` and *methods* the names an agent can call."""
+    out = []
+    for name, (requests, why) in entries.items():
+        if not why.strip():
+            out.append(f"{name}: no sentence")
+        out += [f"{name}: {request!r} is no request" for request in requests if request not in methods]
+        out += [f"{name}: the sentence names {word}, which its requests do not"
+                for word in sorted(set(re.findall(r"\w+", why)) & set(methods) - set(requests))]
+    return out
 
 
 def module_name(path) -> str:

@@ -8855,3 +8855,24 @@ def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypa
     for test_name in ("test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used",
                       "test_no_row_outlives_the_fixture_it_describes"):
         assert _seam_guard(monkeypatch, "pass", _SEAM_ROSTER, test_name) is None
+
+
+@pytest.mark.parametrize("entry, named", [
+    ((("image_grd",), "offered by the images"), "Image Table: 'image_grd' is no request"),
+    ((("image_grid",), "offered by image_grid and image_movie"), "Image Table: the sentence names image_movie"),
+    (((), "offered by image_grid"), "Image Table: the sentence names image_grid"),
+    (((), "  "), "Image Table: no sentence"),
+])
+def test_roster_request_guard_catches_a_name_that_parts_from_its_sentence(entry, named):
+    from tests import _agent_settings_scan as scan
+
+    wrong = scan.misnamed_requests({"Image Table": entry}, {"image_grid", "image_movie"})
+    assert len(wrong) == 1 and wrong[0].startswith(named), wrong
+
+
+def test_roster_request_guard_clears_requests_that_back_their_sentence():
+    from tests import _agent_settings_scan as scan
+
+    # A name inside a longer word, such as a test file's, is no naming of the request.
+    assert scan.misnamed_requests({"a": (("image_grid",), "image_grid; test_agent_image_movie holds it"), "b": ((), "a table")},
+                                  {"image_grid", "image_movie"}) == []

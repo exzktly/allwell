@@ -39,6 +39,7 @@ NAMED = {
     "root-chain": BORROW + "def test_x():\n    assert parse_source(REPO_ROOT / 'app' / 'mod.py')\n",
     "one-string": BORROW + "def test_x():\n    assert (REPO_ROOT / 'app/mod.py').read_text()\n",
     "root-file": BORROW + "def test_x():\n    assert open(REPO_ROOT / 'conf.py')\n",
+    "only-named-in-a-string": "SOURCE = 'from tests._repo_scan import python_sources'\ndef test_x():\n    assert SOURCE\n",
     "relative": "from _repo_scan import parse_source\ndef test_x():\n    assert parse_source('app/mod.py')\n",
     "relative-path": "from pathlib import Path\nfrom tests._repo_scan import parse_source\n"
                      "def test_x():\n    assert parse_source(Path('app/mod.py'))\n",

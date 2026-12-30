@@ -324,7 +324,8 @@ Everything a row classified as *owed to AC1*: something a person can do in the w
 is not plainly the person's alone. One line each, with the module and the id or site. The user decides which become
 requests; none is built under this tracker.
 
-- (none yet)
+- `review.features.saved_cells.controls` `exclude`: no request picks the set every plot excludes.
+- `review.features.saved_cells.controls` `rename`: no request renames a saved set.
 
 ## 6. Rulings
 

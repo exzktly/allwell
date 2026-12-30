@@ -12,7 +12,12 @@ from __future__ import annotations
 from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
 
 #: ``{row: {module: ids}}``.
-OWED: dict[str, dict[str, str]] = {}
+OWED: dict[str, dict[str, str]] = {
+    "AC1": {
+        # exclude: no request picks the set every plot excludes. rename: no request renames a saved set.
+        "review.features.saved_cells.controls": "exclude rename",
+    },
+}
 
 #: ``{module: (why, ids, requests)}`` of the controls that are no setting of a request. ``requests`` are the methods of
 #: ``agent.protocol.METHODS`` that ``why`` relies on, ``()`` for none: every method ``why`` names is among them, and ``why`` names each.
@@ -134,9 +139,9 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "binary color_* layers lut outline side_follow stage",
         ("field_image", "image_grid")),
     "review.features.saved_cells.controls": (
-        "what a person does with a list: save_cell_list changes only which cells are on it.",
-        "exclude highlight rename",
-        ("save_cell_list",)),
+        "marks a list's cells on the person's scatter plot, and changes no number.",
+        "highlight",
+        ()),
     "review.features.smfish.controls": (
         "smfish_image takes them as arguments, and save_spot_counts the threshold to apply to every well.",
         "channel fov lut_max lut_min overlays threshold timepoint",

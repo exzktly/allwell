@@ -22,7 +22,8 @@ pull requests, §6.2's done-checklist, §7.5 to §7.8 on proving a guard), and `
   rosters name the requests they rely on as data that a test checks.
 - Full: about 10 to 14 h for every row: also a roster of every command button (G2), every hand-built input outside the
   plot pages (G3), and a committed snapshot of what a client is sent (G4).
-- Choice: Full. The user asked for a tracker "with enough context for a sonnet agent to implement all".
+- Choice: Full. The user asked for a tracker "with enough context for a sonnet agent to implement all", and on
+  2026-12-30 accepted the defaults of section 6 and asked for the work to start with parallel workers.
 
 Estimate: 10 to 14 h of wall time. G2 and G3 are most of it, because each is a classification of over a hundred sites
 that has to be read site by site. Each row runs the branch's own fast-lane selection once (`scripts/test.sh` with no
@@ -34,6 +35,31 @@ H1 -> G4 -> G5 is one step shorter. G1, G2 and G3 edit the same two files (`test
 and `tests/_agent_settings_roster.py`), so they run one after another and parallel workers would not shorten the path.
 H1 and G4 can be done beside them by a second worker.
 
+## How the work is run
+
+Settled on 2026-12-30, from CLAUDE.md §6 to §6.4. A new session taking this over keeps the same arrangement.
+
+- **Rounds.** Round 1: H1, G1 and G4, one worker each, at once (they share no file: H1 is on its own branch from
+  `origin/main`, G1 edits the two roster files, G4 the surface script, its fixture and `tests/test_agent_mcp_server.py`).
+  Round 2: G2, started as soon as G1 is merged into `claude/quirky-sagan-ycl6ec`. Round 3: G3 on G2's merged head.
+  G5 last, by the coordinating session. A round is started in the same turn as the previous one is merged, and no
+  worker is left idle while a verification run goes on (§6.1 #8).
+- **Branches.** Each row has its own branch and worktree under `.claude/worktrees/<row>`. The worker commits and pushes
+  only its row's branch, and edits only its own row's line of this table. The coordinating session merges G rows into
+  `claude/quirky-sagan-ycl6ec`; H1 goes to `main` through its own pull request. No pull request for the G rows opens
+  before G5 (§6: open it last; §6.3 #1).
+- **Workers.** Sonnet builds each row. The coordinating session reviews each with a fresh agent briefed by §6.2 #2's
+  template; a row that bounces twice gets its next fix round from Opus (§6.2 #3). Every brief carries §6.2 #1's
+  done-checklist and the line "work, run and read only inside your own worktree".
+- **Tests.** Each worker runs its own selection (`scripts/test.sh` with no file arguments) and the guard family, never
+  the whole lane; the container-wide gate of `scripts/test.sh` queues them. The whole fast lane runs once, in G5.
+- **Backups.** While a worker is running, a loop pushes every ten minutes: worktree snapshots to `wip/<dir>`, agent
+  transcripts and briefs to `wip/agent-coverage-transcripts`, a hand-off branch per open row (`wip/<row>-handoff`, the
+  row branch plus `_handoff/<row>/`), and test records to `wip/test-reports`. Hand-off branches are deleted once the
+  row's work is on `main`, after their transcripts are copied to a long-lived branch.
+- **Check-ins.** One an hour while anything is in flight (`python scripts/fleet_status.py`), and a restart armed five
+  and a half hours ahead for a usage limit.
+
 ## 1. Rows
 
 States: `open`, `doing`, `done` (with the evidence named), `declined` (with the reason). A row moves in the same commit
@@ -41,11 +67,11 @@ as its code. Section 4 specifies each row under the same id.
 
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
-| H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | open | |
-| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | open | |
-| G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | open | |
-| G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | |
-| G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | open | |
+| H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | doing | Round 1. Branch `claude/agent-ci-gate` from `origin/main`, worktree `.claude/worktrees/h1`, hand-off `wip/h1-handoff` |
+| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | doing | Round 1. Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
+| G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | open | Round 2, on G1's merged head. Hand-off `wip/g2-handoff` once started |
+| G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
+| G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | doing | Round 1, not waiting for H1: the snapshot's path already matches the present gate (`tests/.*agent`). Branch `claude/quirky-sagan-ycl6ec-g4`, worktree `.claude/worktrees/g4`, hand-off `wip/g4-handoff` |
 | G5 | Reconcile, documents, the whole lanes once, the pull request, this file deleted | G3, G4 | open | |
 
 ## 2. What is already guarded
@@ -305,7 +331,7 @@ requests; none is built under this tracker.
 Settled with the user, or defaults this tracker sets where the user was not asked. A default is marked as one; if it
 turns out wrong for a case, stop and report instead of choosing differently in silence.
 
-1. All five gaps are closed (the user: "implement all").
+1. All five gaps are closed (the user: "implement all"). The defaults below were accepted by the user on 2026-12-30.
 2. Default: no row adds a request. What is missing is listed in section 5.
 3. Default: H1 is a pull request of its own and the rest are one pull request.
 4. Default: the snapshot of G4 leaves out all wording, so a description can be edited without touching it.

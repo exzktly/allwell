@@ -33,10 +33,14 @@ pytest.importorskip("PySide6")
 #: that give an agent its settings, or ``()`` where none does, and ``why`` says how, or why none is needed.
 PAGES: dict[str, tuple[tuple[str, ...], str]] = {
     **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"),
-                    (("draw_plot",), "offered")),
-    "Nanowells": (("draw_nanowells", "test_nanowells", "nanowell_view", "save_nanowell_settings", "nanowell_image"),
-                  "draw_nanowells, test_nanowells and nanowell_view take its settings and save_nanowell_settings keeps them; "
-                  "nanowell_image takes what it offers as arguments"),
+                    (("draw_plot",), "offered by draw_plot")),
+    "Nanowells": (("draw_nanowells", "test_nanowells", "nanowell_view", "nanowell_image", "save_nanowell_settings",
+                   "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "nanowell_fiducials",
+                   "nanowell_test_design"),
+                  "draw_nanowells, test_nanowells and nanowell_view take its settings, save_nanowell_settings keeps them and "
+                  "nanowell_image takes its arguments; nanowell_problems, nanowell_anchor_view and set_nanowell_anchor work "
+                  "its QC view and anchors, nanowell_fiducials says where the run found each square, and nanowell_test_design "
+                  "what its Rare responders test could detect"),
     "Statistics": (("compare_groups", "list_settings"), "compare_groups takes its settings, and list_settings lists them"),
     "Cell Gating": (("save_cell_rules", "suggest_cutoff", "list_settings"),
                     "cells of a request, save_cell_rules for good, suggest_cutoff for its optimizer; "
@@ -56,7 +60,8 @@ PAGES: dict[str, tuple[tuple[str, ...], str]] = {
     "Spatial": (("draw_spatial",), "draw_spatial draws it, with its settings"),
     "Tracking": (("draw_tracks", "list_tracks", "track_images"),
                  "draw_tracks and list_tracks take its settings; track_images takes its viewer's as arguments"),
-    "smFISH": (("smfish_image",), "smfish_image takes what it offers as arguments"),
+    "smFISH": (("smfish_image", "save_spot_counts"),
+               "smfish_image takes what it offers as arguments, and save_spot_counts applies a global threshold"),
     "Review CSV": (("read_cells",), "a table to read: read_cells gives its rows"),
     "Saved Cells": (("cell_lists", "save_cell_list"), "cell_lists and save_cell_list work on it"),
     "Saved Plots": (("save_plot", "remove_saved_plot"), "save_plot and remove_saved_plot work on it"),
@@ -271,7 +276,7 @@ def test_every_page_of_the_app_has_an_answer():
     registry = build_feature_registry()
     pages = {d.name for d in registry._ordered if d.group or d.parent}
     assert pages == set(PAGES), "a page is new or gone: say in PAGES which row gives an agent its settings, or why none"
-    assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if said[1] == "offered"} == set(KINDS_WITH_SETTINGS)
+    assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if "draw_plot" in said[0]} == set(KINDS_WITH_SETTINGS)
 
 
 def _inputs() -> dict[str, set[tuple[str, str]]]:
@@ -322,4 +327,4 @@ def test_every_plot_has_a_file_that_tries_each_of_its_settings():
 
     kinds = [node.value.value for path in Path(__file__).parent.glob("test_agent_settings_of_*_app.py")
              for node in parse_source(path).body if isinstance(node, ast.Assign) and node.targets[0].id == "KIND"]
-    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if how[1] == "offered")
+    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if "draw_plot" in how[0])

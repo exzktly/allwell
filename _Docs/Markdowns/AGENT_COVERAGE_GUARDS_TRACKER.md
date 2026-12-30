@@ -70,7 +70,7 @@ as its code. Section 4 specifies each row under the same id.
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | doing | Round 1. Branch `claude/agent-ci-gate` from `origin/main`, worktree `.claude/worktrees/h1`, hand-off `wip/h1-handoff` |
-| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. Three out-of-date sentences corrected (QC Triage, 3-D view, Watch folder). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
+| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. The check runs both ways, in any case and with a hyphen or underscore; Nanowells names all ten of its methods. Out-of-date sentences corrected (QC Triage, 3-D view, Watch folder, Nanowells QC, Remote storage, Image Table's Cell page). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
 | G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | doing | Round 2, started on G1's head `e152022` before G1's review, per CLAUDE.md §6.2 (do not hold a dependent row while workers are idle). Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
 | G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | done | 135 sites (27 on the plot pages before, 108 added in 60 modules). `WITHOUT_A_SPEC` is in `tests/_agent_inputs_roster.py`, not `_agent_settings_roster.py`, which G2 was editing at the same time. Mutations on HEAD, each an `AssertionError` naming the site: a new entry deleted, a site listed that does not exist, an adopted id that no spec has, an offered name that no request has, a request taken from an entry whose sentence names it. Bite cases for the scan and for the check of an answer. Branch `claude/quirky-sagan-ycl6ec-g3`, worktree `.claude/worktrees/g3`, hand-off `wip/g3-handoff` |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | doing | Round 1, not waiting for H1: the snapshot's path already matches the present gate (`tests/.*agent`). Branch `claude/quirky-sagan-ycl6ec-g4`, worktree `.claude/worktrees/g4`, hand-off `wip/g4-handoff` |
@@ -325,6 +325,11 @@ change only a description and watch it stay green; restore both. Paste both outc
 Everything a row classified as *owed to AC1*: something a person can do in the window that no request does, and that
 is not plainly the person's alone. One line each, with the module and the id or site. The user decides which become
 requests; none is built under this tracker.
+
+From G1 (rosters):
+
+- `review.features.saved_cells.controls` `exclude`: no request picks the set every plot excludes.
+- `review.features.saved_cells.controls` `rename`: no request renames a saved set.
 
 From G3 (hand-built inputs):
 

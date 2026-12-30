@@ -28,8 +28,7 @@ The counts of rows in each state are derived from the State column and are delib
   of wall time with three workers.
 - Full: every row, about 60 h of wall time with three workers, most of it in B1 to B4, C1, C3, C9, C16 and C18, which
   each touch hundreds of call sites or a function of several hundred lines.
-- Choice: not yet recorded. The user asked for a tracker "to address all of your findings"; the choice between the two
-  sizes above was put to the user when this tracker was written, and this line is replaced with the answer.
+- Choice: Full, every row, chosen by the user on 2026-12-30 when the two sizes above were put side by side.
 
 Estimate: about 8 h of wall time for the smallest version and about 60 h for the full one, with three workers and one
 reviewer. The figures assume one build round and one fix round per row (CLAUDE.md §6.2), and that each worker runs its
@@ -49,9 +48,12 @@ These are decisions of the user. A worker follows them and does not reopen them.
    mistake without it?* If yes, keep the constraint and drop the story. If no, delete it. For example, "the worker's
    first act used to clear this flag, which lost a Stop pressed before the thread was scheduled" becomes "Cleared here,
    on the caller's thread: a Stop pressed before the worker thread is scheduled must survive".
-2. **Recommended defaults, used unless the user says otherwise.** Where a row below says "Ruling:", the recommended
-   reading is the one written there. A worker builds the recommended reading and lists the ruling in its report, so the
-   reviewer can check that the user has seen it.
+2. **The recommended readings are approved.** Where a row below says "Ruling:", the user has approved the
+   recommended reading written there (2026-12-30): A2 reports a failed curation layer on the status line; A3 writes
+   `NaN`, not `0.0`, for a region area that could not be computed, and the gate still passes such rows; A4 records in
+   `pipeline_info.json` the channels whose flat-field or background field was requested and not applied; D2 keeps the
+   view accessors that tests use to assert what a view shows and deletes the other test-only definitions with their
+   tests. A worker still lists every user-visible string it adds or changes in its report.
 
 ## Rules for every worker
 

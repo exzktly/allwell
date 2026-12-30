@@ -669,8 +669,11 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
 #: ``REPLACED``: the fixture puts a stand-in in its place for the test and never runs the original, so nothing the
 #: original does can change what any test is given. ``CALLED``: the fixture calls it, reads it or writes it, so a
 #: change to what it does changes what every test is given.
+#: ``BY_NAME``: the fixture finds an object of the class on a live thread, by the class's name, and reads or calls
+#: the attribute on it (``_RUN_THREAD_OWNERS``). No import leads there, so the row says which lanes run whole.
 REPLACED = "replaced"
 CALLED = "called"
+BY_NAME = "found by name"
 
 #: Every application name the hooks and autouse fixtures of ``tests/conftest.py`` touch, by module, with how and why.
 #: Every test receives those fixtures, so ``scripts/lane_needed.py`` once ran each lane whole for any change that
@@ -682,9 +685,35 @@ CALLED = "called"
 #: importers like a change to any module. A module that is not listed still runs every lane whole when it reaches
 #: such a fixture.
 #:
+#:
+#: A ``BY_NAME`` row is keyed ``Class.attribute`` and is ``(BY_NAME, why, lanes, definitions)``: the lanes (keys of
+#: :data:`LANE_FLAGS`) it runs whole, and the member names of the module whose change counts as a change to the
+#: attribute. A method is its own definition; an instance attribute is also made by ``__init__``. The other lanes
+#: select per file. A module with any row runs every lane whole for a change that cannot be narrowed.
+#:
 #: ``tests/test_autouse_seams_are_declared.py`` reads the real conftest and fails on a name its fixtures touch that
 #: is missing here, on a row they no longer touch, and on a ``REPLACED`` row for a name a fixture calls.
-AUTOUSE_SEAMS: dict[str, dict[str, tuple[str, str]]] = {
+_RUN_THREAD_LANES = ("fast", "nanowell-features", "remote")
+_RUN_THREAD_CALL = ("; tests of the fast, nanowell-features and remote lanes create these objects (nanowell-e2e, "
+                    "public-data and gl hold none)")
+_RUN_THREAD_ATTR = ("; only the remote lane runs whole, because __init__ is affected by a change to most methods, and "
+                    "a rename of the attribute also changes the method that sets it, which is declared for every lane "
+                    "that creates the object")
+AUTOUSE_SEAMS: dict[str, dict[str, tuple]] = {
+    "services/remote_fetch.py": {
+        "Fetcher.cancel": (BY_NAME, "_stop_live_run_threads calls it on a fetcher a test left running"
+                           + _RUN_THREAD_CALL, _RUN_THREAD_LANES, ("cancel",)),
+        "Fetcher._stop": (BY_NAME, "_live_run_threads reads it to tell a leak from a thread on its way out"
+                          + _RUN_THREAD_ATTR, ("remote",), ("_stop", "__init__")),
+        "Fetcher._sidecar_done": (BY_NAME, "_live_run_threads reads it to tell a leak from a thread on its way out"
+                                  + _RUN_THREAD_ATTR, ("remote",), ("_sidecar_done", "__init__")),
+    },
+    "services/remote_heartbeat.py": {
+        "_UploadHeartbeat.stop": (BY_NAME, "_stop_live_run_threads calls it on a heartbeat a test left beating"
+                                  + _RUN_THREAD_CALL, _RUN_THREAD_LANES, ("stop",)),
+        "_UploadHeartbeat._stop": (BY_NAME, "_live_run_threads reads it to tell a leak from a thread on its way out"
+                                   + _RUN_THREAD_ATTR, ("remote",), ("_stop", "__init__")),
+    },
     "core/app_settings.py": {
         "app_settings": (REPLACED, "_settings_go_to_a_scratch_file and its session twin point the settings store at "
                                    "a scratch file by replacing this function; the real one never runs in a test"),

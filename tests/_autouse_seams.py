@@ -15,6 +15,12 @@ name stands for an application module when it is bound by an import of one, or b
 ``CALLED``
     ``module.name`` read, called or assigned, and ``getattr`` / ``hasattr`` / ``setattr(module, "name", ...)``.
 
+``BY_NAME``
+    ``o.name`` inside a lambda of a module-level table keyed by class names (``_RUN_THREAD_OWNERS``): a fixture finds
+    an object of the class on a live thread and reads or calls ``name`` on it. It is filed as ``Class.name`` under
+    the one first-party module that defines ``Class``; with none or several, under the module and name
+    :data:`UNKNOWN`.
+
 ``module is None`` and ``module is not None`` take nothing: they ask whether the module was imported.
 
 A module read from a table (``importlib.import_module(<a variable>)``, as ``_no_modal_dialogs`` does over
@@ -23,8 +29,7 @@ calls what it looked up and ``CALLED`` otherwise.
 
 **What cannot be read is said, not guessed.** A module name handed on whole (``vars(module)``, ``helper(module)``,
 ``getattr(module, <a variable>)``) is reported under the name :data:`UNKNOWN`, which no roster row can match, so the
-guard fails until the fixture is written in a way this can follow. What this has no way to see is an object a
-fixture finds at run time and handles by its type's name, as ``_live_run_threads`` does with a leaked ``Fetcher``.
+guard fails until the fixture is written in a way this can follow.
 """
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ from collections.abc import Callable
 
 REPLACED = "replaced"
 CALLED = "called"
+BY_NAME = "found by name"
 
 #: The name a use is filed under when this cannot tell which name of the module it takes.
 UNKNOWN = "<cannot tell>"
@@ -162,11 +168,45 @@ def _calls(func: ast.AST, names: set[str]) -> bool:
     return False
 
 
-def seams_taken(source: str, resolve: Callable[[str], str | None]) -> dict[str, dict[str, str]]:
+def _owner_attributes(value: ast.AST) -> list[str]:
+    """The attributes the lambdas in one row of a class-name table touch on their owner; :data:`UNKNOWN` for an
+    entry that is not a lambda, or that hands the owner on whole."""
+    out: list[str] = []
+    for entry in value.elts if isinstance(value, (ast.Tuple, ast.List)) else [value]:
+        if not isinstance(entry, ast.Lambda) or not entry.args.args:
+            out.append(UNKNOWN)
+            continue
+        owner = entry.args.args[0].arg
+        read: set[int] = set()
+        for sub in ast.walk(entry.body):
+            if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id == owner:
+                out.append(sub.attr)
+                read.add(id(sub.value))
+        if any(isinstance(sub, ast.Name) and sub.id == owner and id(sub) not in read for sub in ast.walk(entry.body)):
+            out.append(UNKNOWN)
+    return out
+
+
+def _class_tables(nodes: list[ast.stmt]) -> list[tuple[str, str]]:
+    """(class name, attribute) for every row of a table among *nodes*: a dict keyed by strings, with a lambda."""
+    out: list[tuple[str, str]] = []
+    for node in nodes:
+        table = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+        if not (isinstance(table, ast.Dict) and all(isinstance(k, ast.Constant) and isinstance(k.value, str)
+                                                    for k in table.keys)
+                and any(isinstance(sub, ast.Lambda) for sub in ast.walk(table))):
+            continue
+        out.extend((key.value, attr) for key, value in zip(table.keys, table.values)
+                   for attr in _owner_attributes(value))
+    return out
+
+
+def seams_taken(source: str, resolve: Callable[[str], str | None],
+                classes: Callable[[str], list[str]] = lambda _name: []) -> dict[str, dict[str, str]]:
     """Every application name the conftest *source*'s hooks and autouse fixtures touch: the module's file -> name ->
-    :data:`REPLACED` or :data:`CALLED`. *resolve* gives the repository file of a dotted first-party module name, or
-    ``None`` for anything else. A name touched both ways is ``CALLED``; a use that cannot be read is filed under
-    :data:`UNKNOWN`."""
+    :data:`REPLACED`, :data:`CALLED` or :data:`BY_NAME`. *resolve* gives the repository file of a dotted first-party
+    module name, or ``None`` for anything else; *classes* gives the first-party files that define a class of a name.
+    A name touched both ways is ``CALLED``; a use that cannot be read is filed under :data:`UNKNOWN`."""
     tree = ast.parse(source)
     defined = _top_level(tree)
     received = cone(tree)
@@ -230,4 +270,11 @@ def seams_taken(source: str, resolve: Callable[[str], str | None]) -> dict[str, 
             for file, names in rows.items():
                 for name in names or {UNKNOWN}:
                     note(file, name, how)
+    for cls, attr in _class_tables(list(received.values())):
+        files = classes(cls)
+        if len(files) == 1 and attr != UNKNOWN:
+            note(files[0], f"{cls}.{attr}", BY_NAME)
+        else:
+            note(files[0] if len(files) == 1 else UNKNOWN, f"{cls}.{UNKNOWN}" if attr == UNKNOWN else f"{cls}.{attr}",
+                 BY_NAME)
     return out

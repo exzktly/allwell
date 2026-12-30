@@ -826,15 +826,25 @@ def _definitions_naming(tree: Tree, test: str, path: str) -> set[str] | None:
     return _widen(found, info.defined) if found else None
 
 
-def _seam_runs_whole(path: str, names: set[str] | None, seams: dict) -> str | None:
+def _seam_runs_whole(path: str, names: set[str] | None, seams: dict, gate: str) -> str | None:
     """Why a change to *path* affecting *names* runs the lane whole through the conftest's autouse fixtures, or
     ``None``. What those fixtures do with a module is written down (``tests/_lanes.py::AUTOUSE_SEAMS``): the lane
     runs whole when a name they call is affected, and not for the rest of the module. A change that cannot be
     narrowed (*names* is ``None``) runs it whole too, whatever the fixtures do with the module: they import it for
-    every test, and what importing it does may be what changed. A module with no row is not answered here."""
+    every test, and what importing it does may be what changed. A module with no row is not answered here.
+
+    A ``BY_NAME`` row (``Class.attribute``) is for a class the fixtures find on a live thread: it runs whole only the
+    lanes it names, when one of the definitions it lists is affected. *names* holds members by their own name, so
+    another class of the module with a member of that name is counted too, which only costs time."""
     if path not in seams:
         return None
-    called = sorted(name for name, (how, _) in seams[path].items() if how == _CALLED and name in (names or ()))
+    by_name = getattr(_lanes, "BY_NAME", "found by name")
+    found = sorted(name for name, row in seams[path].items()
+                   if row[0] == by_name and gate in row[2] and set(row[3]) & (names or set()))
+    if found:
+        return (f"{path} changes what {', '.join(found[:3])} is made of, which the conftest's autouse fixtures find "
+                "by class name in this lane")
+    called = sorted(name for name, (how, *_) in seams[path].items() if how == _CALLED and name in (names or ()))
     if called:
         return f"{path} changes {', '.join(called[:3])}, which the conftest's autouse fixtures call for every test"
     if names is None:
@@ -911,7 +921,7 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
             for test, why in asked.items():
                 _hit(test, path, why)
             continue
-        whole = _seam_runs_whole(path, names, seams)
+        whole = _seam_runs_whole(path, names, seams, gate)
         if whole:
             _hit(ALL, path, whole)
             return {ALL: out[ALL]}

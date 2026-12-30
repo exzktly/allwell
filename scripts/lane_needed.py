@@ -1393,19 +1393,124 @@ _WHOLE_TREE = re.compile(r"\b_repo_scan\b|\bpython_sources\b|\bparsed_sources\b|
 _WHOLE_TREE_NAMES = {"python_sources", "parsed_sources", "root_modules"}
 
 
-def _reads_whole_tree(tree: ast.Module) -> bool:
-    """Whether *tree* imports ``tests/_repo_scan`` or uses one of its whole-tree readers — in code, not only in a
+def _reads_whole_tree(tree: ast.Module, rel: str, root: Path) -> bool:
+    """Whether the test *rel* reads the source tree in a way nothing can narrow. A use of one of the whole-tree readers
+    always does. So does an import of ``tests/_repo_scan``, unless it takes only the parser or the root path
+    (:data:`_BORROWED`) and :func:`_reads_beyond_its_names` can rule out every other read. In code, not only in a
     string, as a test that builds synthetic sources mentioning them does."""
+    borrows = False
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[-1] == "_repo_scan":
+            if any(a.name not in _BORROWED or a.asname for a in node.names):
+                return True
+            borrows = True
+        elif isinstance(node, (ast.Import, ast.ImportFrom)) and \
+                any(a.name.split(".")[-1] == "_repo_scan" for a in node.names):
+            return True                                     # the module itself: any of it can be reached through it
+        elif isinstance(node, ast.Name) and node.id in _WHOLE_TREE_NAMES:
             return True
-        if isinstance(node, ast.ImportFrom) and any(a.name == "_repo_scan" for a in node.names):
+        elif isinstance(node, ast.Attribute) and node.attr in _WHOLE_TREE_NAMES:
             return True
-        if isinstance(node, ast.Import) and any(a.name.split(".")[-1] == "_repo_scan" for a in node.names):
+    return borrows and _reads_beyond_its_names(tree, rel, root, set())
+
+
+#: What a test may take from ``tests/_repo_scan`` and still be selected like any other: none of them chooses a file.
+_BORROWED = {"REPO_ROOT", "parse_source", "parse_source_transient", "parse_text"}
+#: Names, attributes and imports through which a test can read a file that neither its imports nor its path strings
+#: name: a listing, a process, the location or source of a file or an imported object, and the working directory.
+_DOUBTFUL_NAMES = _WALKS | {
+    "iglob", "walk_packages", "iter_modules", "fwalk",
+    "__file__", "__path__", "__dict__", "__loader__", "__spec__", "co_filename", "modules", "linecache",
+    "getsource", "getsourcelines", "getsourcefile", "getfile", "findsource", "getmodule",
+    "pkgutil", "resources", "runpy", "run_path", "run_module",
+    "subprocess", "multiprocessing", "QProcess", "system", "popen", "Popen", "spawnl", "spawnv", "execv", "execve",
+    "getcwd", "cwd", "chdir", "rootpath", "rootdir",
+    "parent", "parents", "with_name", "with_suffix", "with_stem",
+}
+_IMPORTS_BY_NAME = {"import_module", "__import__", "importorskip"}
+#: A constant an application module may hand a path out under.
+_A_PATH_CONSTANT = re.compile(r"ROOT|REPO|_DIR$|_PATH$|_FILE$")
+
+
+def _names_one_file(node: ast.AST, rel: str, root: Path) -> bool:
+    """Whether *node* spells one file of the repository in strings :func:`namers` reads: ``"a/b.py"``,
+    ``Path("a/b.py")`` or ``REPO_ROOT / "a" / "b.py"``."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Path" \
+            and len(node.args) == 1:
+        node = node.args[0]
+    parts: list[str] = []
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and isinstance(node.right, ast.Constant) \
+            and isinstance(node.right.value, str):
+        parts.append(node.right.value)
+        node = node.left
+    if parts:
+        if not (isinstance(node, ast.Name) and node.id == "REPO_ROOT"):
+            return False
+    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        parts = [node.value]
+    else:
+        return False
+    target = "/".join(reversed(parts))
+    return (target != rel and not target.startswith(("tests/test_", "/"))
+            and _MAY_NAME_A_FILE.search(f'"{target}"') is not None and (root / target).is_file())
+
+
+def _reads_beyond_its_names(tree: ast.Module, rel: str, root: Path, seen: set[str], helper: bool = False) -> bool:
+    """Whether *rel* may read a repository file that neither the import graph nor its path strings lead the selector
+    to. It answers ``True`` for anything it does not recognise: a file wrongly left out goes quiet, one wrongly kept
+    only costs its run time. So every read must be of a file spelled out where it is read, or under ``tmp_path``. The
+    test helpers and scripts it imports are held to the same, and may not use the root at all, since what their
+    importer does with a path of theirs is not followed."""
+    seen.add(rel)
+    rooted: set[ast.AST] = set()                            # what only spells out the name of one rooted file
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and _names_one_file(node, rel, root):
+            rooted.update(ast.walk(node))
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.Name):
+            names = [node.id]
+            if node.id == "REPO_ROOT" and (helper or node not in rooted):
+                return True
+        elif isinstance(node, ast.Attribute):
+            names = [] if ast.unparse(node) == "ast.walk" else [node.attr]
+            if _A_PATH_CONSTANT.search(node.attr):
+                return True
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [part for a in node.names for part in a.name.split(".")]
+            if isinstance(node, ast.ImportFrom) and node.module:
+                names += node.module.split(".")
+                if node.module.split(".")[-1] != "_repo_scan" and \
+                        any(_A_PATH_CONSTANT.search(a.name) or a.name == "*" for a in node.names):
+                    return True
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in rooted:
+            text = node.value
+            if len(text) < 200 and "\n" not in text and not text.startswith("/") and text.rstrip("/") \
+                    and (root / text).is_dir():
+                return True                                 # a folder of the repository: something may list it
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if name in _IMPORTS_BY_NAME and not (node.args and isinstance(node.args[0], ast.Constant)):
+                return True
+            if name == "Path" and not node.args:
+                return True
+            target = func.value if isinstance(func, ast.Attribute) and name in _READS else \
+                (node.args[0] if node.args else node) if name in ("open", "parse_source",
+                                                                  "parse_source_transient") else None
+            if target is not None and not _names_one_file(target, rel, root) and \
+                    not any(isinstance(n, ast.Name) and n.id in ("tmp_path", "tmp_path_factory")
+                            for n in ast.walk(target)):
+                return True
+        if _DOUBTFUL_NAMES.intersection(names):
             return True
-        if isinstance(node, ast.Name) and node.id in _WHOLE_TREE_NAMES:
-            return True
-        if isinstance(node, ast.Attribute) and node.attr in _WHOLE_TREE_NAMES:
+    for module in sorted(_imported_names(tree) | _relative_names(tree, rel)):
+        target = _module_file(module, root)
+        if target is None or target in seen or target == "tests/_repo_scan.py" \
+                or not target.startswith(("tests/", "scripts/")) or target.endswith("__init__.py"):
+            continue
+        parsed = _parsed(root, target)
+        if parsed is None or _reads_beyond_its_names(parsed[1], target, root, seen, helper=True):
             return True
     return False
 
@@ -1415,9 +1520,10 @@ _MAY_WALK = re.compile(r"\b(rglob|glob|walk|iterdir|listdir|scandir|import_modul
 
 def always_run(files: set[str], root: Path = REPO) -> dict[str, str]:
     """The fast-lane files that must run on every change, each with why: a test that reads the whole tree (a guard
-    built on ``tests/_repo_scan``), one that walks the repository itself (a glob or listing rooted at the
-    repository), and one that imports a module by a computed name. No import graph can say what such a test
-    reads, so no change can be shown not to reach it."""
+    built on ``tests/_repo_scan``, though not one that only borrows its parser or root path to read files it names),
+    one that walks the repository itself (a glob or listing rooted at the repository), and one that imports a module
+    by a computed name. No import graph can say what such a test reads, so no change can be shown not to reach
+    it."""
     out: dict[str, str] = {}
     for rel in sorted(files):
         try:
@@ -1433,7 +1539,7 @@ def always_run(files: set[str], root: Path = REPO) -> dict[str, str]:
             out[rel] = "cannot be read, so cannot be narrowed"
             continue
         tree = parsed[1]
-        if whole and _reads_whole_tree(tree):
+        if whole and _reads_whole_tree(tree, rel, root):
             out[rel] = "reads the whole source tree"
             continue
         for node in ast.walk(tree):

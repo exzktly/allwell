@@ -32546,7 +32546,12 @@ you're in before you type the command.
     change because no import graph can say what they read
     (`lane_needed.always_run`): a test that reads the whole source tree (one
     that imports `tests/_repo_scan` or calls its whole-tree readers, in code
-    rather than in a string), one that walks the repository (a glob or listing
+    rather than in a string; one that takes only its parser or `REPO_ROOT` is
+    selected like any other when every file it reads is spelled out where it is
+    read or lies under `tmp_path`, and it names no folder of the repository,
+    starts no process, lists nothing and asks no file or imported object where
+    it is, the helpers it imports included — anything unrecognised keeps it
+    always-run), one that walks the repository (a glob or listing
     rooted at it), and one that imports a module by a computed name; when a
     document changed, the docs lane joins them. A file that leaves a gated
     roster joins the selection. A harness path, the pytest configuration, the

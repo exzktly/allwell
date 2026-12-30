@@ -179,7 +179,8 @@ the container**:
   Anything else is **code**, and the fast lane runs the test files the change
   can reach (`scripts/lane_needed.py fast`, the same rule as the gated lanes)
   plus every file no import graph can narrow, which runs on any change: the
-  whole-tree guards built on `tests/_repo_scan`, tests that walk the repository
+  whole-tree guards built on `tests/_repo_scan` (a test that only borrows its parser or root path, to read files it
+  spells out, is selected like any other), tests that walk the repository
   or import by a computed name, and — when a document changed — the docs lane.
   Replayed over 61 merges that is about 41% less test time, after ~40 s of
   selecting; a harness change, the pytest configuration, a changed autouse

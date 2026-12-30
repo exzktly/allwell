@@ -229,7 +229,7 @@ class CellImageLoader(QObject):
         # Snapshot the shared per-channel LUT + tint (S4) on the GUI thread so
         # the daemon thread doesn't read ctx state concurrently; a copy is cheap
         # and the page reloads whenever the LUT/tint/source could matter.
-        _iv = getattr(self._ctx.state, "image_view", None)
+        _iv = self._ctx.state.image_view
         lut_map = dict(_iv.lut_by_channel) if _iv is not None else {}
         tint_map = dict(_iv.tint_by_channel) if _iv is not None else {}
 

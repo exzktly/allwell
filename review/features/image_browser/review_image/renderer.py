@@ -475,7 +475,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
     # reads the well's rows; the include map above is derived from the same
     # function, so the two cannot disagree about who is out.
     reasons_by_nid = None
-    if getattr(state.review_image, "show_exclusion_layers", False):
+    if state.review_image.show_exclusion_layers:
         reasons_by_nid = review_build_exclusion_reasons(ctx, center, well, fov, tp)
     # Published for the hover readout. An outline can only be one colour, so
     # the picture can name one layer per cell and no more -- and three
@@ -921,7 +921,7 @@ def _draw_without_label_map(ctx, status, well, fov_raw, tp_raw) -> None:
         status.setText(text)
     if overlay is None:
         return
-    rgb = getattr(ctx.runtime.review_image, "base_rgb", None)
+    rgb = ctx.runtime.review_image.base_rgb
     if rgb is None:
         return
     painted = paint_nanowell_overlay(rgb, overlay)
@@ -1141,7 +1141,7 @@ def draw_review_image(
     # a guard rather than pass quietly.
     _paint_exclusion_outlines(
         rgb, boundary, center, exclusion_reasons,
-        on=bool(getattr(state.review_image, "show_exclusion_layers", False)))
+        on=bool(state.review_image.show_exclusion_layers))
     # Last, so the cell being inspected is never hidden under a layer ink --
     # in either mode, which the branched version also had to get right twice.
     if sel_nid is not None:
@@ -1189,7 +1189,7 @@ def draw_review_image(
         text = side_views_page.say(ctx, f"{text}{_scan_shortfall_suffix(ctx)}{_edit_notice_suffix(ctx)}")
         legend = _exclusion_legend_html(
             ctx, exclusion_reasons,
-            on=bool(getattr(state.review_image, "show_exclusion_layers", False)))
+            on=bool(state.review_image.show_exclusion_layers))
         sizes_key = _size_class_legend_html(
             size_classes, include_by_nid,
             on=bool(state.review_image.show_outline) and not binary_mask_mode)

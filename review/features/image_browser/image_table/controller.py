@@ -144,7 +144,7 @@ def image_table_refresh_picker(ctx) -> None:
         plate.clearWellColors()
         plate.setWellColors({tok: color_for_well(tok) for tok in active})
         plate.setSelectedWellIds(active)
-    lbl = getattr(ctx.runtime.image_table, "count_lbl", None)
+    lbl = ctx.runtime.image_table.count_lbl
     if lbl is not None:
         lbl.setText(count_text(len(ctx.state.image_table.active_wells), len(ctx.state.dataset.well_paths)))
 
@@ -162,7 +162,7 @@ def image_table_refresh_empty_state(ctx) -> None:
     So with no dataset it says the same thing the rest of Review says, in the
     same words.
     """
-    empty = getattr(ctx.runtime.image_table, "empty_state", None)
+    empty = ctx.runtime.image_table.empty_state
     if empty is None:
         return
     from review.core.ui_helpers import NO_DATASET_HINT, NO_DATASET_TITLE
@@ -193,7 +193,7 @@ def _rebuild_layout_for_well_change(ctx) -> None:
     Invokes the callback the shelf registers on ``ctx.runtime.image_table`` at
     build time, so the controller needs no ``builder_view`` import (matching the
     row/col_dims_refresh hooks). No-op before the shelf is built."""
-    cb = getattr(ctx.runtime.image_table, "selection_rebuild_cb", None)
+    cb = ctx.runtime.image_table.selection_rebuild_cb
     if callable(cb):
         cb()
 
@@ -277,8 +277,8 @@ def image_table_rebuild_grid(ctx) -> None:
     :func:`image_table_generate` reads; it holds no Qt widgets. The drag-and-drop
     shelf is the authoring surface — the layout math (``build_layout``) fills
     these dicts, and a right-click on a rendered cell overrides one of them."""
-    rows = int(getattr(ctx.state.image_table, "rows", 2) or 2)
-    cols = int(getattr(ctx.state.image_table, "cols", 3) or 3)
+    rows = int(ctx.state.image_table.rows or 2)
+    cols = int(ctx.state.image_table.cols or 3)
     ctx.runtime.image_table.cells = [
         [{"well": "", "chan": "", "tp": "", "fov": ""} for _c in range(cols)]
         for _r in range(rows)
@@ -337,16 +337,16 @@ def image_table_set_zoom(ctx, factor: float, *, relative: bool = False) -> None:
     ``relative=True`` multiplies the current zoom by *factor* (zoom in/out
     buttons); otherwise *factor* is the absolute level (1.0 = 240 px cells).
     """
-    cur = float(getattr(ctx.state.image_table, "zoom", 1.0) or 1.0)
+    cur = float(ctx.state.image_table.zoom or 1.0)
     new = cur * factor if relative else factor
     new = max(_ZOOM_MIN, min(_ZOOM_MAX, new))
     ctx.state.image_table.zoom = new
-    lbl = getattr(ctx.runtime.image_table, "zoom_lbl", None)
+    lbl = ctx.runtime.image_table.zoom_lbl
     if lbl is not None:
         lbl.setText(f"{new * 100:.0f}%")
     # Only re-render if a table has already been generated; otherwise just
     # store the level for the next Generate.
-    if getattr(ctx.state.image_table, "last_render", None):
+    if ctx.state.image_table.last_render:
         image_table_generate(ctx)
 
 
@@ -361,7 +361,7 @@ def image_table_set_spacing(ctx, key: str, value) -> None:
     setattr(ctx.state.image_table, key, max(lo, int(round(float(value)))))
     # Re-render whenever a table has been built (cells assembled) — not only after
     # a first Generate — so the very first Properties tweak takes effect live.
-    if getattr(ctx.runtime.image_table, "cells", None):
+    if ctx.runtime.image_table.cells:
         image_table_generate(ctx)
 
 
@@ -390,7 +390,7 @@ def image_table_set_display(ctx, key: str, value) -> None:
     else:
         return
     # Re-render whenever cells are assembled so the first tweak takes effect live.
-    if getattr(ctx.runtime.image_table, "cells", None):
+    if ctx.runtime.image_table.cells:
         image_table_generate(ctx)
 
 
@@ -410,7 +410,7 @@ def image_table_set_thresh_frac(ctx, value, channel=None) -> None:
     the value.
     """
     set_on_cutoff(ctx, value, channel)
-    if getattr(ctx.state.image_table, "last_render", None):
+    if ctx.state.image_table.last_render:
         image_table_generate(ctx)
 
 
@@ -451,7 +451,7 @@ def _hover_array(ctx, well: str, chan: str, tp: str, fov: str, r: int) -> np.nda
     global _HOVER_ARRAY
     # The dataset generation is part of the key: a reload keeps the same well /
     # channel / tp / fov names for different pixels.
-    key = (getattr(ctx.state.image_table, "generation", 0), well, chan, tp, fov, r, pinned_plane_token(ctx))
+    key = (ctx.state.image_table.generation, well, chan, tp, fov, r, pinned_plane_token(ctx))
     cached_key, cached_arr = _HOVER_ARRAY
     if cached_key == key and cached_arr is not None:
         return cached_arr
@@ -836,7 +836,7 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     """
     from review.core.ui_helpers import clear_layout, make_overlay_thumb
 
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     grid = ctx.runtime.image_table.render_grid
     clear_layout(grid)
     # Reset any spacing left by a prior layout (row/col minimums are sticky on a
@@ -845,13 +845,13 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
         grid.setRowMinimumHeight(_r, 0)
     for _c in range(grid.columnCount()):
         grid.setColumnMinimumWidth(_c, 0)
-    grid.setSpacing(max(0, int(getattr(ctx.state.image_table, "cell_gap", 2))))
+    grid.setSpacing(max(0, int(ctx.state.image_table.cell_gap)))
     if not cells:
         ctx.notify.set_status("Image Table: build a grid first (set rows/cols and click Apply).")
         return
 
     # Once the user has triggered a Generate, hide the EmptyState placeholder.
-    empty = getattr(ctx.runtime.image_table, "empty_state", None)
+    empty = ctx.runtime.image_table.empty_state
     if empty is not None:
         empty.setVisible(False)
     snapshot_drawn_plane(ctx)            # before anything is read: the Plane chip may move later without a Generate
@@ -872,9 +872,9 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     # Cells that produced no picture, and the subset of those whose render raised.
     unrendered = 0
     failed = 0
-    crop_tool = getattr(ctx.runtime.image_table, "crop_tool", None)
+    crop_tool = ctx.runtime.image_table.crop_tool
     # Per-cell thumbnail size, scaled by the zoom factor (240 px = 1.0×).
-    zoom = float(getattr(ctx.state.image_table, "zoom", 1.0) or 1.0)
+    zoom = float(ctx.state.image_table.zoom or 1.0)
     sz = max(80, int(round(240 * zoom)))
 
     # Every pass below this point is wrapped: the grid has already been cleared,

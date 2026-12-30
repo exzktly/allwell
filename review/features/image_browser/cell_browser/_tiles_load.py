@@ -118,7 +118,7 @@ def _flat_divisor(ctx, cache: dict, entry: tuple, plan: tuple) -> np.ndarray | N
     if field is None and estimate:
         from review.domain import side_views as sv
 
-        z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
+        z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
         try:
             field = sv.stack_gaussian_field(entry[0], tuple(entry[1]), z_block)
         except ValueError:

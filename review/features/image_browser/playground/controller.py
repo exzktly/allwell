@@ -77,8 +77,8 @@ def _dataset_pixel_size_um(ctx) -> float | None:
     from review.domain.acquisition_time import read_acquisition_record
 
     dataset = ctx.state.dataset
-    data_dir = getattr(dataset, "data_dir", None)
-    return stated_pixel_size_um((getattr(dataset, "pipeline_info", None) or {}).get("z"),
+    data_dir = dataset.data_dir
+    return stated_pixel_size_um((dataset.pipeline_info or {}).get("z"),
                                 read_acquisition_record(data_dir)[0] if data_dir is not None else None)
 
 
@@ -93,7 +93,7 @@ def settle_default_radius(ctx) -> None:
     st = _st(ctx)
     if st.radius_typed:
         return
-    block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("background_radius")
+    block = (ctx.state.dataset.pipeline_info or {}).get("background_radius")
     used = (block.get("nir") or {}).get("radius_px") if isinstance(block, dict) and block.get("method") == st.background_method else None
     if isinstance(used, int) and not isinstance(used, bool) and used > 0:
         st.radius = used
@@ -831,7 +831,7 @@ def playground_on_change(ctx) -> None:
     # The binary threshold is per-frame: when the frame identity changes, drop
     # any local override so the control falls back to the channel's app-wide
     # ThreshFracOn default, and refresh the displayed value.
-    if getattr(ctx.runtime.playground, "frame_key", None) != frame_key:
+    if ctx.runtime.playground.frame_key != frame_key:
         ctx.runtime.playground.frame_key = frame_key
         st.threshold = None
         refresh_controls(ctx)       # the Threshold shows the new frame's default
@@ -891,7 +891,7 @@ def _corrected_frame(ctx, *, ff_mode: str, bg_method: str, ff, bg, store: bool =
     entry and make the next render recompute (~1.8 s at 1024²) for nothing.
     """
     st = _st(ctx)
-    key = (getattr(ctx.runtime.playground, "raw_id", None), ff_mode, bg_method,
+    key = (ctx.runtime.playground.raw_id, ff_mode, bg_method,
            st.radius, st.fft_small, st.mesh_ratio, st.mesh_sigma, reference_token(st, ff_mode, bg_method))
     if key == st.last_correction_key and st.last_corrected_arr is not None:
         return st.last_corrected_arr
@@ -1175,7 +1175,7 @@ def _seg_key(ctx, *, with_prob_thresh: bool = True) -> tuple:
         ref = _reference_fields_for(ctx, ff_mode=ff_mode, bg_method=bg_method,
                                     chan=(st.channel or "").lower())
         ff_mode, bg_method = ref.ff_mode, ref.bg_method
-    return (getattr(ctx.runtime.playground, "frame_key", None),
+    return (ctx.runtime.playground.frame_key,
             ff_mode, bg_method, st.radius, st.fft_small, st.mesh_ratio,
             st.mesh_sigma, None if loose else st.background_well,
             st.seg_prob_thresh if with_prob_thresh else None,
@@ -1671,7 +1671,7 @@ def playground_pan_press(ctx, event) -> None:
 def playground_pan_move(ctx, event) -> None:
     """Pan the image by the drag delta (view is kept in state, so it persists
     across source/parameter changes)."""
-    drag = getattr(ctx.runtime.playground, "pan_drag", None)
+    drag = ctx.runtime.playground.pan_drag
     if drag is None:
         return
     st = _st(ctx)
@@ -1728,7 +1728,7 @@ def _correction_subject(ctx) -> str:
 
 def _nuclear_token(ctx) -> str:
     """The channel the pipeline measured focus on, lowercased, or ``""``."""
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     return str(info.get("nuclear_token") or "").strip().lower()
 
 
@@ -1782,7 +1782,7 @@ def _focus_caveats(ctx) -> tuple[str, ...]:
     # none, so one frame answers it. ``None`` (nothing cached yet) says
     # nothing rather than guessing, the same three-answer rule the Cell
     # Gating panel follows.
-    cache = getattr(ctx.state.dataset, "cache", None) or {}
+    cache = ctx.state.dataset.cache or {}
     frames = [df for df in cache.values() if df is not None and len(df)]
     if frames and not any(FOCUS_COLUMN in getattr(df, "columns", ())
                           for df in frames):
@@ -1844,7 +1844,7 @@ def playground_focus_now(ctx) -> None:
     from pipeline.field_quality import cell_focus_by_label
 
     values = list(cell_focus_by_label(arr, mask).values())
-    params = getattr(getattr(ctx.state, "qc", None), "params", None)
+    params = ctx.state.qc.params
     # The user's OWN cut, from the gate that will actually apply it, rather
     # than a number this tab keeps of its own. Two copies of a threshold is
     # how the plot comes to mark a line the filter is not using.
@@ -1879,7 +1879,7 @@ def _start_nanowell_search(ctx, job, what: str) -> None:
     """Run *job()* (returning a ``NanowellSuggestion``) off the GUI thread and show the result."""
     from core.worker_bridge import run_off_thread
 
-    if getattr(ctx.runtime.playground, "nanowell_running", False):
+    if ctx.runtime.playground.nanowell_running:
         _set_status(ctx.window, "A nanowell search is already running.")
         return
     _set_nanowell_busy(ctx, True)
@@ -1904,7 +1904,7 @@ def playground_nanowell_archive_dir(ctx) -> tuple[str, str]:
     archive when it has one; ``("", "")`` with no dataset."""
     from review.data.image_discovery import find_plain_well_zips_in_dir
 
-    in_dir = getattr(ctx.state.dataset, "in_dir", None)
+    in_dir = ctx.state.dataset.in_dir
     if not in_dir or not Path(in_dir).is_dir():
         return "", ""
     well = _st(ctx).well
@@ -1920,11 +1920,11 @@ def playground_nanowell_from_archive(ctx, path: str) -> None:
 
     path = Path(path)
     fields = sep = z_spec = None
-    in_dir = getattr(ctx.state.dataset, "in_dir", None)
+    in_dir = ctx.state.dataset.in_dir
     if in_dir and Path(in_dir).resolve() == path.parent.resolve():
         # The loaded dataset's own archive: read its names with the dataset's filename schema, and locate its tiles
         # as its own run did (its Z handling; none when it recorded none).
-        info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+        info = ctx.state.dataset.pipeline_info or {}
         schema = load_schema(info)
         fields, sep = schema.fields, schema.sep
         z_spec = ZSpec.from_block(info.get("z")) or nc.DATASET_READ_PAGE_0

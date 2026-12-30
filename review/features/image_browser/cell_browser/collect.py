@@ -44,8 +44,8 @@ def _scatter_selected_timepoints(ctx) -> list[float] | None:
     guard defensively). Used in gate mode so the gated gallery mirrors the scatter
     cloud's timepoint subset instead of pulling every timepoint.
     """
-    scatter_rt = getattr(ctx.runtime, "scatter", None)
-    sel = getattr(scatter_rt, "tp_selections", None) if scatter_rt is not None else None
+    scatter_rt = ctx.runtime.scatter
+    sel = scatter_rt.tp_selections if scatter_rt is not None else None
     if not sel:
         return None
     out: list[float] = []
@@ -168,8 +168,8 @@ def field_columns(field: str) -> tuple[str, ...] | None:
 def _kept_fields(ctx) -> dict[str, str]:
     """Fields rows are on that the picker's one probed well lacks but another loaded well has (``field -> label``),
     as the last sidebar refresh decided them (``criteria_view.refresh_rows``)."""
-    rt = getattr(ctx.runtime, "cell_browser", None)
-    return dict(getattr(rt, "kept_fields", None) or {}) if rt is not None else {}
+    rt = ctx.runtime.cell_browser
+    return dict(rt.kept_fields or {}) if rt is not None else {}
 
 
 def page_properties(ctx) -> list[tuple[str, str]]:
@@ -237,7 +237,7 @@ def cell_browser_channels(ctx) -> list[str]:
     list), but falls back to detecting channels from a loaded well's columns so
     the chips still appear if that list isn't populated when the tab builds /
     refreshes."""
-    chans = list(getattr(ctx.state.channel, "fluor_channels", None) or [])
+    chans = list(ctx.state.channel.fluor_channels or [])
     if chans:
         return [str(c) for c in chans]
     df = _sample_df(ctx)
@@ -268,7 +268,7 @@ def enumerate_properties(ctx) -> list[tuple[str, str]]:
         for col in detect_shape_features(df):
             out.append((col, property_label(col)))
     # Ratios are virtual columns (no df column); offer every defined ratio.
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     for key, ratio in ratios.items():
         label = getattr(ratio, "name", None) or str(key)
         out.append((key, f"{label} (ratio)"))
@@ -362,8 +362,8 @@ def cell_browser_source_wells(ctx) -> list[str]:
     sel = ctx.state.selection
     # ``getattr`` guards keep this importable for lightweight test stubs that
     # only populate ``selected_wells`` — the real ctx always provides all three.
-    selections = getattr(sel, "selections", None)
-    selected_wells = getattr(sel, "selected_wells", None) or ()
+    selections = sel.selections
+    selected_wells = sel.selected_wells or ()
     if selections or variable_grouping_in_force(ctx):
         # ``plot_replicate_sets`` carries the solo wells too, and under a
         # variable grouping the visible values — the plate's own active set.
@@ -416,16 +416,16 @@ def collect_cells(
     only over ``df_included_mask``-passing cells — so that path additionally
     intersects the gate with QC/crop/cell-gating inclusion.
     """
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     target = (None if timepoints is None
               else np.asarray([float(t) for t in timepoints], dtype=float))
     fov_set = None if fovs is None else {str(f) for f in fovs}
     keys = list(sort_keys or [])
 
     # N9: caption each crop with the active channel's smFISH spot count.
-    st = getattr(ctx.runtime.cell_browser, "state", None)
+    st = ctx.runtime.cell_browser.state
     label_spot = bool(getattr(st, "label_spot_count", False))
-    active_ch = str(getattr(ctx.state.channel, "active_channel", "") or "").strip().lower()
+    active_ch = str(ctx.state.channel.active_channel or "").strip().lower()
     spot_col = f"{active_ch}_smfish_count" if active_ch else ""
 
     # N1: source cells from the active scatter gate(s) instead of the criteria.
@@ -444,7 +444,7 @@ def collect_cells(
     if gate_mode:
         all_gates = list(ctx.state.cell_gating.scatter_gates or [])
         # Only the gate(s) the user picked in the sidebar (None ⇒ all gates).
-        chosen = getattr(ctx.runtime.cell_browser, "gate_choices", None)
+        chosen = ctx.runtime.cell_browser.gate_choices
         if chosen is None:
             gates = all_gates
         else:

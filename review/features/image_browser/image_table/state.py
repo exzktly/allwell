@@ -512,7 +512,7 @@ def spec_to_state_fields(spec: TableSpec) -> dict:
         channel_opts[tok] = cs.to_dict()
     filt = spec.filters or {}
     fixed_vals = dict(spec.fixed or {})
-    if getattr(spec, "plate", False):
+    if spec.plate:
         # Plate mode: force the well_row × well_col axes and hold the channel fixed,
         # so each cell is that well's image at (row, col). With Overlay on and more
         # than one channel, the fixed "channel" is the blend of all of them, as it
@@ -523,8 +523,8 @@ def spec_to_state_fields(spec: TableSpec) -> dict:
         if tokens:
             fixed_vals["channel"] = OVERLAY_CHAN if overlay else tokens[0]
         return {
-            "row_dims": ["well_col"] if getattr(spec, "plate_transposed", False) else ["well_row"],
-            "col_dims": ["well_row"] if getattr(spec, "plate_transposed", False) else ["well_col"],
+            "row_dims": ["well_col"] if spec.plate_transposed else ["well_row"],
+            "col_dims": ["well_row"] if spec.plate_transposed else ["well_col"],
             "active_channels": set(tokens),
             "active_timepoints": set(filt.get("timepoint", set()) or set()),
             "active_fovs": set(filt.get("fov", set()) or set()),
@@ -549,15 +549,15 @@ def spec_to_state_fields(spec: TableSpec) -> dict:
 def spec_from_state(state: ImageTableState) -> TableSpec:
     """Reconstruct the builder tree from the flattened state — inverse of
     ``spec_to_state_fields``, for restore + round-trip tests. Pure — no Qt."""
-    opts = dict(getattr(state, "channel_opts", None) or {})
-    overlay = bool(getattr(state, "composite", False))
-    row_dims = list(getattr(state, "row_dims", None) or [])
-    col_dims = list(getattr(state, "col_dims", None) or [])
+    opts = dict(state.channel_opts or {})
+    overlay = bool(state.composite)
+    row_dims = list(state.row_dims or [])
+    col_dims = list(state.col_dims or [])
     filters = {
-        "timepoint": set(getattr(state, "active_timepoints", None) or set()),
-        "fov": set(getattr(state, "active_fovs", None) or set()),
+        "timepoint": set(state.active_timepoints or set()),
+        "fov": set(state.active_fovs or set()),
     }
-    fixed = dict(getattr(state, "fixed_vals", None) or {})
+    fixed = dict(state.fixed_vals or {})
 
     plate_dims = {(("well_row",), ("well_col",)): False, (("well_col",), ("well_row",)): True}
     if (tuple(row_dims), tuple(col_dims)) in plate_dims:
@@ -585,6 +585,6 @@ def spec_from_state(state: ImageTableState) -> TableSpec:
         rows=axis_from(row_dims),
         cols=axis_from(col_dims),
         fixed=fixed,
-        wrap=int(getattr(state, "group_size", 0) or 0),
+        wrap=int(state.group_size or 0),
         filters=filters,
     )

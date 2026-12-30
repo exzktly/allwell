@@ -56,7 +56,7 @@ def build_lut_slider(ctx, parent, specs, fields, fmt, on_commit) -> RangeSlider:
 
 
 def _forget(ctx, row) -> None:
-    rows = getattr(ctx.runtime.image_table, "lut_sliders", None) or []
+    rows = ctx.runtime.image_table.lut_sliders or []
     if row in rows:
         rows.remove(row)
 
@@ -65,12 +65,12 @@ def sync_lut_slider(ctx, slider: RangeSlider, base: str, specs) -> None:
     """Span the channel's data, and put the handles on the window the table draws:
     the row's own limits, else the pooled Auto window, else the whole extent."""
     st = ctx.state.image_table
-    extent = (getattr(st, "data_range_by_channel", None) or {}).get(base)
+    extent = (st.data_range_by_channel or {}).get(base)
     slider.setExtent(*(extent or (None, None)))
     slider.setToolTip(_TIP if extent else _NO_EXTENT_TIP)
     if not extent:
         return
-    pooled = (getattr(st, "auto_lut_by_channel", None) or {}).get(base) or extent
+    pooled = (st.auto_lut_by_channel or {}).get(base) or extent
     cs0 = specs[0]
     lo = cs0.lut_min if cs0.lut_min is not None else pooled[0]
     hi = cs0.lut_max if cs0.lut_max is not None else pooled[1]
@@ -79,5 +79,5 @@ def sync_lut_slider(ctx, slider: RangeSlider, base: str, specs) -> None:
 
 def sync_all_lut_sliders(ctx) -> None:
     """After a Generate: every live LUT row's slider takes the new extent."""
-    for base, slider, specs in list(getattr(ctx.runtime.image_table, "lut_sliders", None) or []):
+    for base, slider, specs in list(ctx.runtime.image_table.lut_sliders or []):
         sync_lut_slider(ctx, slider, base, specs)

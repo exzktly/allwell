@@ -259,7 +259,7 @@ def _stack_gaussian_key(ctx, chan: str, stack_ref, measured=None) -> tuple | Non
     from review.data.image_discovery import source_stamp
     from review.data.image_repository import ImageRepository
 
-    z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z") or {}
+    z_block = (ctx.state.dataset.pipeline_info or {}).get("z") or {}
     if stack_ref is None or ImageRepository.page_count(stack_ref) <= 1:
         return None
     volume = z_block.get("handling") == "volume"
@@ -275,7 +275,7 @@ def _flatfield_say(ctx, text: str) -> None:
         ctx.notify.set_status(text)
         ri.flatfield_status = text
     elif ri.flatfield_status:
-        label = getattr(getattr(ctx, "window", None), "_status_lbl", None)
+        label = getattr(ctx.window, "_status_lbl", None)
         if label is None or not hasattr(label, "text") or label.text() == ri.flatfield_status:
             ctx.notify.set_status("")
         ri.flatfield_status = ""
@@ -389,7 +389,7 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
         # spans a dataset load decodes old refs against the old block, and then lands on nothing (below).
         dataset = ctx.state.dataset
         snapshot = types.SimpleNamespace(state=types.SimpleNamespace(dataset=types.SimpleNamespace(
-            pipeline_info=dataset.pipeline_info, data_dir=getattr(dataset, "data_dir", None))))
+            pipeline_info=dataset.pipeline_info, data_dir=dataset.data_dir)))
         generation = ri.flatfield_generation
         ri.flatfield_building.add(key)
 
@@ -531,7 +531,7 @@ def _frame_rows(ctx, well: str, fov: str, tp: str, want):
     *want* is the caller's columns for :func:`narrow_rows` (``None``: the whole
     frame); a context without a repository reads through ``get_rows``.
     """
-    store = getattr(getattr(ctx.state, "stats_cache", None), "populations", None)
+    store = ctx.state.stats_cache.populations
     memo_key = None
     if store is not None and want is not None and getattr(ctx.state, "repo", None) is not None:
         # Remembered per frame: an Image Table draws each field once per channel
@@ -540,7 +540,7 @@ def _frame_rows(ctx, well: str, fov: str, tp: str, want):
         # the key carries the two counters such edits move.
         review = ctx.state.feature_slice("review_image") if hasattr(ctx.state, "feature_slice") else None
         memo_key = ("frame_rows", well, fov, tp, frozenset(want),
-                    getattr(ctx.state.dataset, "rows_version", None),
+                    ctx.state.dataset.rows_version,
                     getattr(review, "override_version", None))
         hit = store.get(memo_key)
         if hit is not None:

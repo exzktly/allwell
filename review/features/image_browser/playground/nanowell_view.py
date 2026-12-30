@@ -216,7 +216,7 @@ def _build_popup(ctx) -> QDialog:
 
 def show_nanowell_suggestion(ctx, suggestion) -> QDialog:
     """Open (or refill) the window for *suggestion*. A refusal is shown as its reason, with whatever was found."""
-    popup = getattr(ctx.runtime.playground, "nanowell_popup", None)
+    popup = ctx.runtime.playground.nanowell_popup
     if popup is None or not popup.isVisible():
         popup = _build_popup(ctx)
         ctx.runtime.playground.nanowell_popup = popup

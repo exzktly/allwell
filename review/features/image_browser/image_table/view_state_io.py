@@ -161,7 +161,7 @@ def _relight_sidebar_plate(ctx) -> None:
     short-circuits on ``new == active_wells`` and this cannot provoke a second
     layout rebuild.
     """
-    if getattr(ctx.runtime.image_table, "sidebar_plate", None) is None:
+    if ctx.runtime.image_table.sidebar_plate is None:
         return                            # sidebar not built yet (lazy tab)
     try:
         image_table_refresh_picker(ctx)
@@ -172,16 +172,16 @@ def _relight_sidebar_plate(ctx) -> None:
 def _snapshot_builder(ctx) -> dict:
     """Builder tree state: per-channel render options + Fixed panel pinned values."""
     out: dict = {}
-    copts = dict(getattr(ctx.state.image_table, "channel_opts", None) or {})
+    copts = dict(ctx.state.image_table.channel_opts or {})
     if copts:
         out["channel_opts"] = copts
-    fvals = dict(getattr(ctx.state.image_table, "fixed_vals", None) or {})
+    fvals = dict(ctx.state.image_table.fixed_vals or {})
     if fvals:
         out["fixed_vals"] = fvals
     # The Separate↔Overlay switch. The persisted cells carry the OVERLAY_CHAN
     # sentinel when it's on, so this flag must round-trip for the blend path to
     # re-engage on restore (else the sentinel cells render as "(no image)").
-    if bool(getattr(ctx.state.image_table, "composite", False)):
+    if bool(ctx.state.image_table.composite):
         out["composite"] = True
     return out
 
@@ -193,11 +193,10 @@ def snapshot_image_table(ctx) -> dict:
     if not cells:
         return {}
     out: dict[str, Any] = {
-        "rows": int(getattr(ctx.state.image_table, "rows", len(cells))),
-        "cols": int(getattr(ctx.state.image_table, "cols",
-                             len(cells[0]) if cells else 0)),
-        "group_size": int(getattr(ctx.state.image_table, "group_size", 0)),
-        "group_row_span": int(getattr(ctx.state.image_table, "group_row_span", 0)),
+        "rows": int(ctx.state.image_table.rows),
+        "cols": int(ctx.state.image_table.cols),
+        "group_size": int(ctx.state.image_table.group_size),
+        "group_row_span": int(ctx.state.image_table.group_row_span),
     }
     grid: list[list[dict[str, str]]] = []
     for row in cells:

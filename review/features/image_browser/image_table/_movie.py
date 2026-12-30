@@ -114,7 +114,7 @@ def render_movie(ctx, path, opts: M.MovieOptions, *, ffmpeg: str | None = None,
     (see :func:`movie_compute.timepoint_axis_refusal`), and whatever the encoder
     raised when writing fails — the partial file is removed first.
     """
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     refusal = M.timepoint_axis_refusal(cells)
     if refusal:
         raise ValueError(refusal)
@@ -127,11 +127,11 @@ def render_movie(ctx, path, opts: M.MovieOptions, *, ffmpeg: str | None = None,
         cache = {}
         ctx.state.image_table.image_cache = cache
     reset_scan_misses(ctx)
-    crop_tool = getattr(ctx.runtime.image_table, "crop_tool", None)
-    overlay_on = bool(getattr(ctx.state.image_table, "composite", False))
+    crop_tool = ctx.runtime.image_table.crop_tool
+    overlay_on = bool(ctx.state.image_table.composite)
     overlay_chans = _axis_dim_values(ctx, "channel", collapse_overlay=False) if overlay_on else []
     chrome_plan = resolve_chrome_plan(ctx, frame_cells(cells, tps[0]))
-    gap = max(0, int(getattr(ctx.state.image_table, "cell_gap", 2) or 0))
+    gap = max(0, int(ctx.state.image_table.cell_gap or 0))
 
     writer = M.MovieWriter(path, opts.fmt, opts.clamped_fps, ffmpeg=ffmpeg)
     report = MovieReport()
@@ -196,16 +196,16 @@ def movie_options(ctx) -> M.MovieOptions:
     """The movie settings the Output row holds (``ImageTableState.movie_*``)."""
     st = ctx.state.image_table
     return M.MovieOptions(
-        fmt=str(getattr(st, "movie_fmt", "mp4") or "mp4"),
-        fps=int(getattr(st, "movie_fps", M.DEFAULT_FPS) or M.DEFAULT_FPS),
-        cell_size=str(getattr(st, "movie_cell_size", M.DEFAULT_CELL_SIZE) or M.DEFAULT_CELL_SIZE),
-        show_time=bool(getattr(st, "movie_show_time", True)),
+        fmt=str(st.movie_fmt or "mp4"),
+        fps=int(st.movie_fps or M.DEFAULT_FPS),
+        cell_size=str(st.movie_cell_size or M.DEFAULT_CELL_SIZE),
+        show_time=bool(st.movie_show_time),
     )
 
 
 def movie_refusal(ctx) -> str | None:
     """Why the current layout cannot be exported as a movie, or ``None``."""
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     refusal = M.timepoint_axis_refusal(cells)
     if refusal:
         return refusal

@@ -64,7 +64,7 @@ def _selected_wells(ctx) -> list[str]:
     """Wells the plate draws from — the sidebar plate selection, else every well.
 
     Sorted by ``parse_rc`` so rows/cols come out in plate order (A1, A2, … B1, …)."""
-    sel = sorted(getattr(ctx.state.image_table, "active_wells", set()) or set(),
+    sel = sorted(ctx.state.image_table.active_wells or set(),
                  key=parse_rc)
     return sel if sel else _well_options(ctx)
 
@@ -138,7 +138,7 @@ def compose_plate_well(vals: dict[str, str], rc_index: dict[tuple, str]) -> None
 def _overlay_active(ctx) -> bool:
     """The Separate↔Overlay switch is on (``state.composite``) — the channel axis
     collapses to a single blended entry instead of one value per channel."""
-    return bool(getattr(ctx.state.image_table, "composite", False))
+    return bool(ctx.state.image_table.composite)
 
 
 def _axis_dim_values(ctx, dim: str, *, collapse_overlay: bool = True) -> list[str]:
@@ -157,7 +157,7 @@ def _axis_dim_values(ctx, dim: str, *, collapse_overlay: bool = True) -> list[st
         if collapse_overlay and _overlay_active(ctx):
             return [OVERLAY_CHAN]
         opts = _channel_options(ctx)
-        sel = getattr(ctx.state.image_table, "active_channels", None) or set()
+        sel = ctx.state.image_table.active_channels or set()
         if sel:
             # Respect the builder's drag order. ``channel_opts`` is an ordered dict
             # built by iterating the shelf's ``Axis.channels`` in order
@@ -166,7 +166,7 @@ def _axis_dim_values(ctx, dim: str, *, collapse_overlay: bool = True) -> list[st
             # ``opts`` (canonical pipeline order) by it would silently re-sort the axis.
             # Order by channel_opts, then append any selected-but-unkeyed tokens
             # (old saved states, Advanced grid) in canonical order.
-            copts = getattr(ctx.state.image_table, "channel_opts", None) or {}
+            copts = ctx.state.image_table.channel_opts or {}
             ordered = [c for c in copts if c in sel]
             ordered += [c for c in opts if c in sel and c not in copts]
             return ordered
@@ -176,16 +176,16 @@ def _axis_dim_values(ctx, dim: str, *, collapse_overlay: bool = True) -> list[st
         # silently multiplied.
         return [c for c in opts if not is_variant_token(c)]
     if dim == "well":
-        sel = sorted(getattr(ctx.state.image_table, "active_wells", set()) or set(),
+        sel = sorted(ctx.state.image_table.active_wells or set(),
                      key=parse_rc)
         return sel if sel else _well_options(ctx)
     if dim == "timepoint":
         opts = _timepoint_options(ctx)
-        sel = getattr(ctx.state.image_table, "active_timepoints", None) or set()
+        sel = ctx.state.image_table.active_timepoints or set()
         return [t for t in opts if t in sel] if sel else list(opts)
     if dim == "fov":
         opts = _fov_options(ctx)
-        sel = getattr(ctx.state.image_table, "active_fovs", None) or set()
+        sel = ctx.state.image_table.active_fovs or set()
         return [f for f in opts if f in sel] if sel else list(opts)
     if dim == PLATE_ROW_DIM:
         return _well_row_options(ctx)
@@ -217,7 +217,7 @@ def _fixed_off_axis(ctx, on_axis: set) -> dict[str, str]:
     Prefers the builder's held value (``state.fixed_vals``, set by the shelf's
     Fixed panel via ``image_table_apply_spec``), else the first selected/available
     value. ``well`` is anchored on the sidebar plate's active set."""
-    held = getattr(ctx.state.image_table, "fixed_vals", None) or {}
+    held = ctx.state.image_table.fixed_vals or {}
 
     def _first(seq) -> str:
         return seq[0] if seq else ""
@@ -228,7 +228,7 @@ def _fixed_off_axis(ctx, on_axis: set) -> dict[str, str]:
     plate_on = bool(set(on_axis) & set(PLATE_DIMS))
     fixed = {"well": "", "channel": "", "timepoint": "", "fov": ""}
     if "well" not in on_axis and not plate_on:
-        sel = sorted(getattr(ctx.state.image_table, "active_wells", set()) or set(),
+        sel = sorted(ctx.state.image_table.active_wells or set(),
                      key=parse_rc)
         fixed["well"] = held.get("well") or (sel[0] if sel else _first(_well_options(ctx)))
     if "channel" not in on_axis:
@@ -348,7 +348,7 @@ _DIM_KEY = {"well": "well", "channel": "chan",
 def _snapshot_cells(ctx) -> list[list[dict[str, str]]]:
     """Capture every cell's (well, channel, timepoint, fov) values."""
     snap: list[list[dict[str, str]]] = []
-    for row in (getattr(ctx.runtime.image_table, "cells", None) or []):
+    for row in (ctx.runtime.image_table.cells or []):
         snap.append([
             {dim: (cell.get(key) or "") for dim, key in _DIM_KEY.items()}
             for cell in row

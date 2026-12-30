@@ -24,7 +24,7 @@ def browse(ctx, source: str, *, gate: str | None = None) -> bool | None:
     if not show_image_browser_subtab(ctx, "Cell Browser"):
         return None
     rt = ctx.runtime.cell_browser
-    combo = getattr(rt, "source_cb", None)
+    combo = rt.source_cb
     if combo is None:
         return None
     idx = combo.findData(source)

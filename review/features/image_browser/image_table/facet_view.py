@@ -245,8 +245,8 @@ def _disagreeing_columns(cells, col_dims, col_vals) -> set[int]:
 def plan_facets(ctx, cells) -> FacetPlan | None:
     """Compute the faceted placement, or None when there's nothing to lay out."""
     st = ctx.state.image_table
-    row_dims = [d for d in (getattr(st, "row_dims", None) or []) if d in _DIM_CB]
-    col_dims = [d for d in (getattr(st, "col_dims", None) or []) if d in _DIM_CB]
+    row_dims = [d for d in (st.row_dims or []) if d in _DIM_CB]
+    col_dims = [d for d in (st.col_dims or []) if d in _DIM_CB]
     nrows = len(cells)
     ncols = len(cells[0]) if cells and cells[0] else 0
     if not nrows or not ncols:
@@ -264,10 +264,10 @@ def plan_facets(ctx, cells) -> FacetPlan | None:
     plan.spacer_rows, plan.spacer_cols = spacer_rows, spacer_cols
     plan.first_row, plan.first_col = tl, rl
     plan.bottom_row, plan.bottom_col = next_row, next_col
-    plan.row_gap = max(0, int(getattr(st, "row_group_gap", _GROUP_GAP)))
-    plan.col_gap = max(0, int(getattr(st, "col_group_gap", _GROUP_GAP)))
-    plan.label_pt = max(6, int(getattr(st, "label_font_pt", _LABEL_PT)))
-    plan.group_pt = max(6, int(getattr(st, "group_font_pt", _GROUP_PT)))
+    plan.row_gap = max(0, int(st.row_group_gap))
+    plan.col_gap = max(0, int(st.col_group_gap))
+    plan.label_pt = max(6, int(st.label_font_pt))
+    plan.group_pt = max(6, int(st.group_font_pt))
 
     # Column axis (top): inner value per column, outer group spanning its
     # columns — but only when the strip is true of every row. See

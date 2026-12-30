@@ -51,7 +51,7 @@ def build_cell_browser_sort_section(ctx, parent_layout) -> None:
 
 
 def add_sort_row(ctx, field: str = "", ascending: bool = True) -> None:
-    rows_lay = getattr(ctx.runtime.cell_browser, "sort_host", None)
+    rows_lay = ctx.runtime.cell_browser.sort_host
     if rows_lay is None:
         return
     row = QWidget()

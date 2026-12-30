@@ -156,7 +156,7 @@ def _default_value(ctx, dim: str) -> str:
 
 def builder_spec(ctx):
     """The live builder tree, seeded from the current state on first access."""
-    spec = getattr(_rt(ctx), "builder_spec", None)
+    spec = _rt(ctx).builder_spec
     if spec is None:
         spec = _default_spec(ctx)
         _rt(ctx).builder_spec = spec
@@ -282,7 +282,7 @@ def _remove_channel(spec, axis: str, idx: int) -> None:
 
 def _schedule_apply(ctx) -> None:
     rt = _rt(ctx)
-    t = getattr(rt, "builder_timer", None)
+    t = rt.builder_timer
     if t is None:
         t = QTimer()
         t.setSingleShot(True)
@@ -308,7 +308,7 @@ def builder_flush_pending(ctx) -> None:
     two clicks to catch up. Flushing the pending timer synchronously here makes the
     first Generate reflect the latest edit."""
     rt = _rt(ctx)
-    t = getattr(rt, "builder_timer", None)
+    t = rt.builder_timer
     if t is not None and t.isActive():
         t.stop()
         _apply_now(ctx)
@@ -327,7 +327,7 @@ def schedule_selection_rebuild(ctx) -> None:
     inside that window flushes it via ``builder_flush_pending``). No render — the
     grid draws on Generate, matching a shelf edit. No-op before the shelf has
     authored a spec."""
-    if getattr(_rt(ctx), "builder_spec", None) is None:
+    if _rt(ctx).builder_spec is None:
         return
     _schedule_apply(ctx)
 
@@ -355,10 +355,10 @@ def builder_mark_inclusion_stale(ctx) -> None:
     this schedules no re-apply. No-op when the tab was never built.
     """
     rt = _rt(ctx)
-    if getattr(rt, "cells", None) is None:
+    if rt.cells is None:
         return
     rt.builder_dirty = True
-    if getattr(rt, "rows_zone_body", None) is not None:
+    if rt.rows_zone_body is not None:
         _refresh_shape(ctx, builder_spec(ctx))
 
 
@@ -368,7 +368,7 @@ def builder_notify_rendered(ctx) -> None:
     rt = _rt(ctx)
     rt.builder_dirty = False
     sync_all_lut_sliders(ctx)              # the Generate just measured each channel's data: the sliders span it
-    if getattr(rt, "rows_zone_body", None) is not None:
+    if rt.rows_zone_body is not None:
         _refresh_shape(ctx, builder_spec(ctx))
 
 
@@ -394,7 +394,7 @@ def _wrap_applicable(spec) -> bool:
 
 
 def _refresh_wrap(ctx, spec) -> None:
-    w = getattr(_rt(ctx), "wrap_stepper", None)
+    w = _rt(ctx).wrap_stepper
     if w is None:
         return
     w.setEnabled(_wrap_applicable(spec))
@@ -405,7 +405,7 @@ def _refresh_wrap(ctx, spec) -> None:
 
 
 def _refresh_plate(ctx, spec) -> None:
-    btn = getattr(_rt(ctx), "plate_btn", None)
+    btn = _rt(ctx).plate_btn
     if btn is None:
         return
     with swallow("image table builder: plate sync"):
@@ -441,11 +441,11 @@ def builder_transpose(ctx) -> bool:
     spec = builder_spec(ctx)
     transpose_spec(spec)
     rt = _rt(ctx)
-    t = getattr(rt, "builder_timer", None)
+    t = rt.builder_timer
     if t is not None:
         t.stop()                                         # the swap supersedes any pending shelf edit
     builder_refresh(ctx)
-    shown = bool(getattr(ctx.state.image_table, "last_render", None))
+    shown = bool(ctx.state.image_table.last_render)
     before = _filled_cells(ctx)
     image_table_apply_spec(ctx, spec, render=False)
     lost = before - _filled_cells(ctx)
@@ -466,7 +466,7 @@ def builder_transpose(ctx) -> bool:
 
 def _filled_cells(ctx) -> int:
     """How many cells of the layout name an image (a channel), for the transpose's before-and-after count."""
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     return sum(1 for row in cells for cell in row if cell.get("chan"))
 
 
@@ -816,7 +816,7 @@ def _is_transmitted(ctx, name: str) -> bool:
     if montage_channel(text) == "":
         return True
     channel = montage_channel(text) or text
-    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
+    info = ctx.state.dataset.pipeline_info
     if channel and channel == phase_channel(info):
         return True
     import re
@@ -1040,11 +1040,11 @@ def builder_set_stacked(ctx, stacked: bool) -> None:
     """
     from PySide6.QtWidgets import QBoxLayout
     direction = QBoxLayout.TopToBottom if stacked else QBoxLayout.LeftToRight
-    for lay in (getattr(_rt(ctx), "shelf_header", None),
-                getattr(_rt(ctx), "axes_row_layout", None)):
+    for lay in (_rt(ctx).shelf_header,
+                _rt(ctx).axes_row_layout):
         if lay is not None:
             lay.setDirection(direction)
-    axes = getattr(_rt(ctx), "axes_row_layout", None)
+    axes = _rt(ctx).axes_row_layout
     if axes is not None:
         # Side by side the zones share the width equally (stretch 1 each) and
         # are floored at _Z_MIN_H so an empty one still reads as a target. One
@@ -1062,7 +1062,7 @@ def builder_set_stacked(ctx, stacked: bool) -> None:
     # beneath it, and on one line it is wider than a phone. Wrapped, it measured
     # one height for the shelf and laid out at another, which short-changed the
     # zones; stacked, it is left out instead.
-    shape = getattr(_rt(ctx), "shape_label", None)
+    shape = _rt(ctx).shape_label
     if shape is not None:
         shape.setVisible(not stacked)
 
@@ -1146,7 +1146,7 @@ def builder_refresh(ctx) -> None:
     """Redraw the shelf (trees + Fixed + tray) from the current spec. No-op before
     the shelf is built (the body handles are absent)."""
     rt = _rt(ctx)
-    if getattr(rt, "rows_zone_body", None) is None:
+    if rt.rows_zone_body is None:
         return
     spec = builder_spec(ctx)
     _build_tree(ctx, spec, "rows")
@@ -1160,7 +1160,7 @@ def builder_refresh(ctx) -> None:
 
 
 def _refresh_shape(ctx, spec) -> None:
-    lbl = getattr(_rt(ctx), "shape_label", None)
+    lbl = _rt(ctx).shape_label
     if lbl is None:
         return
 
@@ -1168,7 +1168,7 @@ def _refresh_shape(ctx, spec) -> None:
         chans = spec.rows.channels or spec.cols.channels
         chan = str(chans[0].channel).upper() if chans else "—"
         bits = [f"<b>Plate</b> · rows <b>A–H</b> ↓ · cols <b>1–12</b> → · {chan}"]
-        if getattr(_rt(ctx), "builder_dirty", False):
+        if _rt(ctx).builder_dirty:
             bits.append(
                 f"<span style='color:{theme.Colors.threshold};font-weight:640'>"
                 "edited — press Generate</span>")
@@ -1194,7 +1194,7 @@ def _refresh_shape(ctx, spec) -> None:
         bits.append(f"<b>{c}</b> →")
     if fx:
         bits.append(f"fixed {fx}")
-    if getattr(_rt(ctx), "builder_dirty", False):
+    if _rt(ctx).builder_dirty:
         bits.append(
             f"<span style='color:{theme.Colors.threshold};font-weight:640'>"
             "edited — press Generate</span>")
@@ -1366,7 +1366,7 @@ def _build_fixed(ctx, spec) -> None:
         cl.addWidget(_swatch(_DIM_SWATCH.get(dim, theme.Colors.text_secondary)))
         chip.setToolTip("Which plane of a stack every cell shows: As measured, a projection, or one plane"
                         if pinned_only else "Drag onto Rows or Columns to make it vary, or press it to choose")
-        if dim == "timepoint" and getattr(ctx.state.image_table, "output", "table") == "movie":
+        if dim == "timepoint" and ctx.state.image_table.output == "movie":
             # Movie output plays the timepoints rather than pinning one: the chip
             # says so and opens the same tick list an axis root opens, which is
             # what decides the frames (``_movie.movie_timepoints``).
@@ -1524,7 +1524,7 @@ def _lut_inert_channels(spec) -> list[str]:
 
 
 def _build_lut_box(ctx, spec) -> None:
-    body = getattr(_rt(ctx), "lut_box_body", None)
+    body = _rt(ctx).lut_box_body
     if body is None:
         return
     _clear(body)
@@ -1713,7 +1713,7 @@ def _build_tray(ctx, spec) -> None:
     for name in (n for n in names if not _is_metric_token(n)):
         lay.addWidget(_tray_chip(ctx, name))
     if metrics:
-        open_ = bool(getattr(_rt(ctx), "metric_tray_open", False))
+        open_ = bool(_rt(ctx).metric_tray_open)
         toggle = buttons.tool_button(body)
         toggle.setObjectName("ITBOpt")
         toggle.setText(f"{'▾' if open_ else '▸'} Nanowell metrics ({len(metrics)})")
@@ -1721,7 +1721,7 @@ def _build_tray(ctx, spec) -> None:
         toggle.setToolTip("Each nanowell drawn as a disc in its metric's color — show or hide the metrics")
 
         def _flip(_c=False):
-            _rt(ctx).metric_tray_open = not bool(getattr(_rt(ctx), "metric_tray_open", False))
+            _rt(ctx).metric_tray_open = not bool(_rt(ctx).metric_tray_open)
             _build_tray(ctx, spec)
         toggle.clicked.connect(_flip)
         lay.addWidget(toggle)
@@ -1851,7 +1851,7 @@ def baseline_choices(ctx, token: str) -> list[tuple[str | None, str]]:
     choices: list[tuple[str | None, str]] = [
         (None, f"The Nanowells page's baseline (now {baseline_text(page) if page else 'earliest'})")]
     choices += [(code, f"The {text} timepoint") for code, text in BASELINE_RULES.items()]
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     for label in info.get("available_timepoints") or []:
         if str(label).strip():
             choices.append((baseline_timepoint_code(str(label).strip()), str(label).strip()))
@@ -1873,7 +1873,7 @@ def _set_dim_filter(ctx, dim: str, values) -> None:
     _rt(ctx).builder_dirty = True
     _schedule_apply(ctx)
     _refresh_shape(ctx, builder_spec(ctx))
-    if dim == "timepoint" and getattr(st, "output", "table") == "movie":
+    if dim == "timepoint" and st.output == "movie":
         # The Fixed chip counts the timepoints the movie plays; recount it.
         _build_fixed(ctx, builder_spec(ctx))
 

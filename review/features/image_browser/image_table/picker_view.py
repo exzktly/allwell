@@ -57,7 +57,7 @@ def build_image_table_picker(ctx, parent: QWidget) -> None:
         # Re-run the layout so a Wells axis tracks the plate — otherwise the grid
         # stays frozen at the selection it had when the shelf was last edited. The
         # shelf registers this callback on build (no cross-module import here).
-        cb = getattr(ctx.runtime.image_table, "selection_rebuild_cb", None)
+        cb = ctx.runtime.image_table.selection_rebuild_cb
         if callable(cb):
             cb()
     plate.selectionChanged.connect(_on_plate_changed)

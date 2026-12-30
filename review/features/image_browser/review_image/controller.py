@@ -474,7 +474,7 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
     # active view mode (raw / flat-field / corrected).
     arr = getattr(lbl, "_raw_arr", None)
     if arr is None:
-        arr = getattr(ctx.state.review_image, "last_fluor_arr", None)
+        arr = ctx.state.review_image.last_fluor_arr
     if arr is None or _np is None:
         QToolTip.hideText()
         return
@@ -516,7 +516,7 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
             if nid > 0:
                 # The cell's numbers were measured on the measured image: while a plane or a projection is shown the
                 # pixel value above is the shown pixel's, and these are not.
-                view = getattr(getattr(ctx.state, "image_view", None), "z_view", None)
+                view = ctx.state.image_view.z_view
                 extra = f"  {MEASURED_PREFIX if view is not None and look_only(ctx, view) else ''}cell:{nid}"
                 mfi_by_nid = ctx.state.review_image.mfi_by_nid or {}
                 mfi = mfi_by_nid.get(nid)

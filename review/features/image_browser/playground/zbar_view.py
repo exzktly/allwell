@@ -73,7 +73,7 @@ class PlaygroundZ:
 
 def shared_view(ctx) -> ZView:
     """The Z view the user chose (``ctx.state.image_view``); *As measured* where the state holds none (a bare test ctx)."""
-    image_view = getattr(ctx.state, "image_view", None)
+    image_view = ctx.state.image_view
     return image_view.z_view if image_view is not None else ZView.MEASURED
 
 
@@ -131,7 +131,7 @@ def tuning_line(ctx) -> str:
         return ""
     if z.loose:
         return loose_tuning_text(z.view, z.depth)
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     return tuning_text(z.view, z_block=info.get("z"), field_record=z.record, well=z.well, numbers=z.numbers,
                        source_total=z.total, depth=z.depth)
 

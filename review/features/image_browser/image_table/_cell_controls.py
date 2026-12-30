@@ -46,7 +46,7 @@ class CellSelection:
 
 
 def cells_of(ctx) -> list:
-    return getattr(ctx.runtime.image_table, "cells", None) or []
+    return ctx.runtime.image_table.cells or []
 
 
 class CellStore:

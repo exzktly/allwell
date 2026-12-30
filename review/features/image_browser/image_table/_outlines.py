@@ -23,9 +23,9 @@ def image_table_refresh_outlines(ctx, well: str) -> None:
     from review.core.tab_controller import current_centre_tab
 
     st = ctx.state.image_table
-    if not getattr(st, "last_render", None):
+    if not st.last_render:
         return
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     if well not in {cell.get("well") for row in cells for cell in row}:
         return
     if current_centre_tab(ctx) == "Image Table":
@@ -38,6 +38,6 @@ def image_table_refresh_outlines(ctx, well: str) -> None:
 def image_table_redraw_if_stale(ctx) -> None:
     """The page was activated: draw the grid again if an edit of one of its wells was saved while it was not showing."""
     st = ctx.state.image_table
-    if getattr(st, "outlines_stale", False) and getattr(st, "last_render", None):
+    if st.outlines_stale and st.last_render:
         st.outlines_stale = False
         image_table_generate(ctx)

@@ -65,16 +65,67 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18 | open | |
 
+## Running the rows in parallel
+
+For the coordinator. These are CLAUDE.md §6.1 to §6.4 applied to this tracker.
+
+**How many.** Three workers at once, on Sonnet, as the user asked. When one reports, the next row whose `Depends` are met starts in the same turn. A verification
+run of merged rows does not hold up the next row.
+
+**Order.** The rows of a wave share no code file, so they can be built side by side. A row need not wait for its whole wave, only for its own `Depends`. A row
+that waits on one unfinished row may start from that row's branch head, and merge its later changes in.
+
+| Wave | Rows | Can start when |
+|---|---|---|
+| 1 | T1, T7, T10, then T8, T9, T14 as places free up | at once |
+| 2 | T2, T4, T11 | T1 for T2 and T4; T7 for T11 |
+| 3 | T3, T5, T12, T13 | T2 for T3 and T12; T2 and T4 for T5; T11 for T13 |
+| 4 | T6 | T5 |
+| 5 | T15, T16 | T2 and T6 for T15; T5, T6, T8 and T9 for T16 |
+| 6 | T17, then T18 | T15 and T16 |
+| 7 | T21, the coordinator's | everything else |
+
+**What the workers share, and what keeps it safe.**
+
+| Shared | Rule |
+|---|---|
+| The checkout | Each row has its own worktree, `.claude/worktrees/<row>`, on the local branch `inspector-<row>`, cut from the integration branch. A worker works, runs and reads only there |
+| Memory and CPU | Every test run goes through `scripts/test.sh`, which queues runs container-wide. `ALLWELL_TEST_WORKERS` stays unset and `ALLWELL_TEST_GATE=0` is never used |
+| Temporary files | Nobody deletes under `/tmp` what they did not make, and nobody stops a process they did not start |
+| README and ARCHITECTURE | Most rows edit them. A row changes only the sentences it makes untrue; the coordinator resolves conflicts by hand when merging, never by taking one side of the file |
+| This tracker | Only the coordinator edits it |
+| The integration branch | Only the coordinator merges and pushes, one push for each verified round. No pull request is open while rows are being built |
+
+**A row's path.** `open` → `building` → `review` → `done`.
+
+1. The worker reports as the *Worker rules* say. A row whose selection is the whole lane does not run it; the whole lane runs once, on the integration branch (T21).
+2. A fresh reviewer gives the first review with the template of CLAUDE.md §6.2, reads the diff and what it calls, and lists everything it finds in one pass.
+3. Findings go back to the same worker. A row rejected twice gets its next fix from Opus, by preference the reviewer who found the defects, and then a fresh reviewer.
+4. When two rows are rejected for the same kind of finding, that finding is added to *Worker rules* before the next row starts.
+5. The coordinator merges the row, runs the test files both sides touched, pushes, and sets `done` in the same commit, naming the test that fails without the row.
+
+**Check-ins.** One an hour while anything is running, with `python scripts/fleet_status.py`; a restart armed five and a half hours ahead for a usage limit. If the finish moves by more than
+half of the estimate, tell the user what moved it and offer to cut scope.
+
+**Hand-off.** CLAUDE.md §6 asks for unfinished work to be saved to GitHub every ten minutes: a snapshot of each worktree on `wip/inspector-<row>`, and the row's briefs, reviews and
+transcripts on `wip/inspector-<row>-handoff`. The names carry `inspector` because older `wip/` branches of other work exist. The Hand-off column of the table below
+names a row's branch once it is there. Until then the row's work is only in the session that builds it, and a lost session means building it again.
+
+| Row | Worktree and local branch | Hand-off |
+|---|---|---|
+| T1 | `.claude/worktrees/t1`, `inspector-t1` | none yet |
+| T7 | `.claude/worktrees/t7`, `inspector-t7` | none yet |
+| T10 | `.claude/worktrees/t10`, `inspector-t10` | none yet |
+
 ## Handing out a row
 
 Give a worker this, with the row's id filled in:
 
 > In the All-Well repository read `CLAUDE.md` sections 1, 2, 4, 5 and 6.2, then in
-> `_Docs/Markdowns/INSPECTOR_CLARITY_TRACKER.md` read *Worker rules* and the brief of row **T_n_**. Build that row, and nothing
-> else, on the branch and in the worktree you were given. Report as the rules say.
-
-Rows with no unmet `Depends` can be built side by side: at the start T1, T7, T8, T9, T10 and T14. Each worker gets a
-worktree of its own. The coordinator merges a row, sets its state, and gives the first review with the template of CLAUDE.md §6.2.
+> `_Docs/Markdowns/INSPECTOR_CLARITY_TRACKER.md` read *Rulings the briefs rest on*, *Worker rules* and the brief of row **T_n_**. Build that row, and nothing
+> else, in the worktree you were given. Commit on its local branch. Do not push, open a pull request, comment on GitHub, start subagents or edit
+> the tracker. If the selection comes to more than 5,000 tests, run instead the files covering your change, those importing the modules you
+> changed, and the guard family of CLAUDE.md §2, and say so. Report as the rules say.
 
 ## Worker rules
 

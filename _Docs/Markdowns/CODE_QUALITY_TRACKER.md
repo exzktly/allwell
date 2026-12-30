@@ -149,7 +149,7 @@ judges them again by the same method.
 | A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
 | A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
-| A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
+| A6 | The field name for crash diagnostics is a module global shared by threads |  | review | `pipeline/stardist.py`: the label is held in a `threading.local` and read through `fov_label()`. `tests/test_seg_fov_label_is_per_thread.py` failed before the fix with `AssertionError: {'A01_f1': 'B02_f7'} != {'A01_f1': 'A01_f1'}`. |
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | review | Annotation and docstring now name the four values returned; the one caller (`process_well_zip_task`) unpacks four. No new test (the row needs none). |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |

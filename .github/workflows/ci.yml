@@ -10,9 +10,11 @@ name: CI
 # locally) is the guardrails + pure-logic + per-feature tests — the
 # refactor-safety net. The three gated lanes in tests/_lanes.py (nanowell
 # end-to-end ~320 tests, nanowell features ~1,020, remote / HPC ~800) run in
-# the jobs below, in parallel with it. On a pull request each asks its own gate
-# (scripts/lane_needed.py) and runs only the test files the change can reach, or
-# nothing; a push to main or a full-ci label runs every lane whole. Those numbers are worth keeping honest:
+# the jobs below, in parallel with it. On a pull request the `plan` job asks
+# the selector once for every lane (scripts/lane_plan.py); each lane's job then
+# runs only the test files the change can reach, and a gated job that nothing
+# reaches is skipped without booting a runner. A push to main or a full-ci label
+# runs every lane whole, and so does a plan job that fails or says nothing. Those numbers are worth keeping honest:
 # they read "~1,770 tests, ~60s" for long enough that the lane grew more than
 # fourfold underneath them, and this comment is what a reader consults to decide
 # whether the 15-minute job cap below still has headroom. Re-measure with
@@ -28,7 +30,7 @@ name: CI
 # one worker per runner CPU; the JUnit report is written by the controller from
 # every worker's results, which is what the gate below reads.
 #
-# On a pull request the ruff and fast-lane jobs first ask scripts/change_scope.py
+# On a pull request the ruff and plan jobs ask scripts/change_scope.py
 # what the change can reach: a version-only change (just the __version__ line)
 # lints and tests nothing, a docs-only one skips lint and runs the docs lane,
 # and anything else runs in full. A push to main always runs everything.
@@ -47,6 +49,114 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every lane's question, asked once. Each lane job `needs` this one and reads one word of it:
+  #   false  nothing in the change reaches the lane: the job is skipped (the fast lane, a matrix, skips its steps)
+  #   true   run the test files the change reaches
+  #   whole  run the whole lane
+  # Only `false` from a plan job that succeeded skips anything. A failed or cancelled plan job, a missing output and
+  # any other word run the lane whole, so a broken selector costs time and never coverage.
+  #
+  # The file lists are not job outputs: the fast lane's largest (1,388 files for a theme change; its whole roster of
+  # 1,900 names is 74 KB) is inside a job output's 1 MB limit, but more than half of the 128 KiB Linux allows one
+  # environment variable, which is how an output reaches a shell safely, and growing. So the outputs carry one word
+  # each, and the plan job writes each narrowed lane's list to a file, one test file a line, which the lane jobs take
+  # as an artifact and hand to pytest (tests/_lane_files.py). A lane job never asks the selector: a job whose list
+  # did not arrive runs its lane whole.
+  #
+  # If checks are ever made required, "which lanes run" must be one of them: a run cancelled during this job leaves the
+  # lane jobs skipped, which GitHub counts as passing.
+  plan:
+    name: which lanes run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # pull-requests: read is for the step's read of the pull request's labels.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      fast: ${{ steps.plan.outputs.fast }}
+      nanowell-e2e: ${{ steps.plan.outputs.nanowell-e2e }}
+      nanowell-features: ${{ steps.plan.outputs.nanowell-features }}
+      remote: ${{ steps.plan.outputs.remote }}
+      public-data: ${{ steps.plan.outputs.public-data }}
+      gl: ${{ steps.plan.outputs.gl }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Which lanes can this change reach?
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
+        run: |
+          # A re-run carries the event as it was, so a label added since is only in the API.
+          if [[ "$EVENT" == "pull_request" && "$FULL_CI" != "true" ]]; then
+            if labels=$(gh api "repos/$REPOSITORY/pulls/$NUMBER" --jq '.labels[].name'); then
+              if grep -qx full-ci <<< "$labels"; then FULL_CI=true; fi
+            else
+              echo "::warning::the labels could not be read: going by the ones the event carried"
+            fi
+          fi
+          if [[ "$EVENT" != "pull_request" || "$FULL_CI" == "true" ]]; then
+            echo "scope=code" >> "$GITHUB_OUTPUT"
+            for lane in fast nanowell-e2e nanowell-features remote public-data gl; do
+              echo "$lane=whole" >> "$GITHUB_OUTPUT"
+            done
+            echo "a $EVENT event or a full-ci label: every lane whole"
+          else
+            # A classifier that fails, or answers anything but a scope, counts the change as code.
+            scope=$(python scripts/change_scope.py --base "origin/$BASE_REF") || scope=code
+            case "$scope" in version-only|docs-only|code) ;; *) scope=code ;; esac
+            echo "scope=$scope" >> "$GITHUB_OUTPUT"
+            # Written outside the checkout: a file in it would change the tree the plan is filed under.
+            python scripts/lane_plan.py --base "origin/$BASE_REF" --json > "$RUNNER_TEMP/plan.json"
+            SCOPE="$scope" python - "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
+          with open(sys.argv[1], encoding="utf-8") as stored:
+              gates = json.load(stored)["gates"]
+          # Every word, list and line of the account is built before any is written: a malformed entry publishes nothing.
+          words, lists, account = {}, {}, []
+          for lane, entry in gates.items():
+              whole, files, why = entry["whole"], entry["files"], entry["why"]
+              word = "whole" if whole is not None else "true" if files else "false"
+              if word == "true":
+                  lists[lane] = "".join(f"{name}\n" for name in files)
+              # scripts/test.sh narrows the fast lane by scope itself: a docs-only change runs the docs lane.
+              if lane == "fast" and os.environ["SCOPE"] != "code":
+                  word = "true" if os.environ["SCOPE"] == "docs-only" else "false"
+              words[lane] = word
+              account.append(f"{lane}: {word}, {len(files)} test files" + (f", whole: {whole}" if whole else ""))
+              account += [f"   {name}  [{why[name]}]" for name in files[:15]]
+              if len(files) > 15:
+                  account.append(f"   … and {len(files) - 15} more")
+          directory = os.path.join(os.environ["RUNNER_TEMP"], "lane-files")
+          os.makedirs(directory, exist_ok=True)
+          for lane, text in lists.items():
+              with open(os.path.join(directory, f"{lane}.txt"), "w", encoding="utf-8") as out:
+                  out.write(text)
+          # stderr is the job's log; stdout is GITHUB_OUTPUT and holds the words only.
+          print("\n".join(account), file=sys.stderr)
+          sys.stdout.write("".join(f"{lane}={word}\n" for lane, word in words.items()))
+          PY
+          fi
+      - name: Keep the file lists for the lane jobs
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
+          if-no-files-found: ignore
+          overwrite: true
+
   lint:
     name: ruff
     runs-on: ubuntu-latest
@@ -91,6 +201,9 @@ jobs:
 
   test:
     name: pytest (fast lane, part ${{ matrix.shard }} of 2)
+    needs: plan
+    # Without a status function, a failed plan job would skip this one, and a skipped job reads as green.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # The lane is split across two jobs by test file (tests/_lanes.py shard_of; FAST_LANE_SHARDS there must
     # match the matrix below). Whole, it measured about 13 minutes on a runner, and the 20-minute cap was
@@ -110,48 +223,73 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      # Scoped by scripts/change_scope.py, the classifier scripts/test.sh and scripts/preflight.sh read:
-      # a version-only pull request runs no tests (the job passes without installing anything), a
-      # docs-only one runs the docs lane (scripts/test.sh narrows itself), anything else the whole lane.
+      # The plan job classified the change (scripts/change_scope.py, which scripts/test.sh and scripts/preflight.sh
+      # read too): a version-only pull request runs no tests (the job passes without installing anything), a
+      # docs-only one runs the docs lane (scripts/test.sh narrows itself), anything else what the change reaches.
       # A push to main always runs the whole lane (ALLWELL_FULL_LANE), which is where a test reaching a
       # document two imports away, which the docs lane cannot see, gets caught.
-      - name: What can this change reach?
-        id: scope
+      - name: How much of the lane?
+        id: much
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.fast }}
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
-            echo "scope=code" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "false" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            # A docs-only change takes no list: scripts/test.sh runs the docs lane, asking no selector.
+            if [[ "$SCOPE" != "docs-only" ]]; then echo "narrow=true" >> "$GITHUB_OUTPUT"; fi
+            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
-            echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-            # A classifier that fails, or answers anything but a scope, runs the lane as code.
-            scope=$(python scripts/change_scope.py --base "origin/${{ github.base_ref }}") || scope=code
-            case "$scope" in version-only|docs-only|code) ;; *) scope=code ;; esac
-            echo "scope=$scope" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
+      - name: Fetch the lane's file list
+        if: steps.much.outputs.narrow == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       # PySide6 needs system GL/EGL libraries even under the offscreen QPA.
       - name: Install Qt system libraries
-        if: steps.scope.outputs.scope != 'version-only'
+        if: steps.much.outputs.run == 'true'
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
           # the script fetches through independent mirrors first and verifies
           # every index against Ubuntu's signing key. See its header.
           scripts/install_qt_system_libs.sh
       - name: Install Python dependencies
-        if: steps.scope.outputs.scope != 'version-only'
+        if: steps.much.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-dev.txt
       # --no-ui: the GUI layout / appearance tests (tests/_lanes.py) run in the
       # local fast lane only, not here. The gated rosters run in the jobs below.
       - name: Run fast lane
-        if: steps.scope.outputs.scope != 'version-only'
+        if: steps.much.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.much.outputs.narrow }}
           ALLWELL_SHARD: ${{ matrix.shard }}/2
         # Gated on the JUnit report, not the exit code: see scripts/junit_gate.py
         # (a PySide6 teardown SIGSEGV after a green run is tolerated).
         run: |
-          scripts/test.sh --no-ui --junitxml=.pytest-report.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/fast.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the fast file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --no-ui --junitxml=.pytest-report.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-report.xml
 
   nanowell:
@@ -167,15 +305,16 @@ jobs:
     # backstop for a hang, not a budget: a lane that creeps toward 20 is a lane to
     # split or speed up, not a number to raise again.
     #
-    # Gated, like the job below: on a pull request scripts/lane_needed.py
-    # nanowell-e2e names the end-to-end test files the change can reach (a changed
-    # definition followed through its importers, or a file one runs, such as
-    # process_microscopy.py); scripts/test.sh runs only those, and the job passes
-    # without installing anything when there are none. A push to main, or a pull
-    # request labelled full-ci, runs the whole lane: the merge is where what the
-    # script cannot follow (a module named by a computed string, a data file read
-    # at run time) gets caught.
+    # Gated, like the jobs below: on a pull request the plan names the end-to-end
+    # test files the change can reach (a changed definition followed through its
+    # importers, or a file one runs, such as process_microscopy.py);
+    # scripts/test.sh runs only those, and the job is skipped when there are none.
+    # A push to main, or a pull request labelled full-ci, runs the whole lane: the
+    # merge is where what the selector cannot follow (a module named by a computed
+    # string, a data file read at run time) gets caught.
     name: pytest (nanowell detection, end to end)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.nanowell-e2e != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -185,57 +324,67 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Can this change reach the lane?
+      - name: How much of the lane?
         id: gate
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.nanowell-e2e }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
+            echo "narrow=true" >> "$GITHUB_OUTPUT"
+            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
-            # Exit 0: run what it selects; 3 (lane_needed.SKIP): nothing reached; anything else is a failure
-            # to decide (1 is a crash while the script loads), which runs the whole lane rather than skipping it.
-            status=0
-            python scripts/lane_needed.py nanowell-e2e --base "origin/${{ github.base_ref }}" || status=$?
-            if [[ "$status" == "3" ]]; then
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            elif [[ "$status" == "0" ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-            else
-              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-              echo "::warning::scripts/lane_needed.py nanowell-e2e failed (exit $status): running the whole lane"
-            fi
+            echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
+      - name: Fetch the lane's file list
+        if: steps.gate.outputs.narrow == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries
-        if: steps.gate.outputs.run == 'true'
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
           # the script fetches through independent mirrors first and verifies
           # every index against Ubuntu's signing key. See its header.
           scripts/install_qt_system_libs.sh
       - name: Install Python dependencies
-        if: steps.gate.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-dev.txt
       - name: Run nanowell lane
-        if: steps.gate.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.gate.outputs.narrow }}
         run: |
-          scripts/test.sh --nanowell --junitxml=.pytest-report.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/nanowell-e2e.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the nanowell-e2e file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --nanowell --junitxml=.pytest-report.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-report.xml
 
   features:
     # The nanowell feature tests (tests/_lanes.py: form, page, playground search, Review's nanowell data; ~530 s of
     # work, ~10 min on a runner when it runs whole). Its own job, beside the remote lane rather than before it: run
-    # one after the other in one job, the two whole lanes and their setup outgrew the 15-minute cap, and each job's
-    # gate writes ALLWELL_FULL_LANE / ALLWELL_SCOPE_BASE to the job's environment, which a second gate in the same
-    # job would also have handed to the first lane. Asks its gate on a pull request and runs only the test files the
-    # change reaches; runs whole on a push to main or under a full-ci label. Its cap is 25 minutes: run whole it measured
+    # one after the other in one job, the two whole lanes and their setup outgrew the 15-minute cap, and each job
+    # writes ALLWELL_FULL_LANE / ALLWELL_SCOPE_BASE to the job's environment, which a second lane in the same
+    # job would also have been handed. Runs only the test files the change reaches on a pull request; runs whole on a push to main or under a full-ci label. Its cap is 25 minutes: run whole it measured
     # 9 min 24 s on one runner and passed 80% of the lane in 15 min on another (PR #1386), cancelled at the old
     # 15-minute cap with nothing failing.
     name: pytest (nanowell pages and data)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.nanowell-features != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -245,51 +394,62 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Can this change reach the nanowell feature tests?
+      - name: How much of the lane?
         id: nanowell
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.nanowell-features }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
+            echo "narrow=true" >> "$GITHUB_OUTPUT"
+            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
-            # Exit 0: run what it selects; 3 (lane_needed.SKIP): nothing reached; anything else is a failure
-            # to decide (1 is a crash while the script loads), which runs the whole lane rather than skipping it.
-            status=0
-            python scripts/lane_needed.py nanowell-features --base "origin/${{ github.base_ref }}" || status=$?
-            if [[ "$status" == "3" ]]; then
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            elif [[ "$status" == "0" ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-            else
-              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-              echo "::warning::scripts/lane_needed.py nanowell-features failed (exit $status): running the whole lane"
-            fi
+            echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
+      - name: Fetch the lane's file list
+        if: steps.nanowell.outputs.narrow == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries
-        if: steps.nanowell.outputs.run == 'true'
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
           # the script fetches through independent mirrors first and verifies
           # every index against Ubuntu's signing key. See its header.
           scripts/install_qt_system_libs.sh
       - name: Install Python dependencies
-        if: steps.nanowell.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-dev.txt
       - name: Run nanowell feature lane
-        if: steps.nanowell.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.nanowell.outputs.narrow }}
         run: |
-          scripts/test.sh --nanowell-features --junitxml=.pytest-nanowell.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/nanowell-features.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the nanowell-features file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --nanowell-features --junitxml=.pytest-nanowell.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-nanowell.xml
 
   remote:
     # The remote / HPC tests (ssh, rsync, the remote runner, batches, Slurm, bootstrap, the Remotes dialogs; ~100 s of
-    # work). Its own job for the reasons above, with the same gate on a pull request and whole runs on main.
+    # work). Its own job for the reasons above, gated the same way on a pull request, with whole runs on main.
     name: pytest (remote and HPC)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.remote != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -299,45 +459,54 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Can this change reach the remote tests?
+      - name: How much of the lane?
         id: remote
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.remote }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
+            echo "narrow=true" >> "$GITHUB_OUTPUT"
+            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
-            # Exit 0: run what it selects; 3 (lane_needed.SKIP): nothing reached; anything else is a failure
-            # to decide (1 is a crash while the script loads), which runs the whole lane rather than skipping it.
-            status=0
-            python scripts/lane_needed.py remote --base "origin/${{ github.base_ref }}" || status=$?
-            if [[ "$status" == "3" ]]; then
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            elif [[ "$status" == "0" ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-            else
-              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-              echo "::warning::scripts/lane_needed.py remote failed (exit $status): running the whole lane"
-            fi
+            echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
+      - name: Fetch the lane's file list
+        if: steps.remote.outputs.narrow == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries
-        if: steps.remote.outputs.run == 'true'
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
           # the script fetches through independent mirrors first and verifies
           # every index against Ubuntu's signing key. See its header.
           scripts/install_qt_system_libs.sh
       - name: Install Python dependencies
-        if: steps.remote.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-dev.txt
       - name: Run remote lane
-        if: steps.remote.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.remote.outputs.narrow }}
         run: |
-          scripts/test.sh --remote --junitxml=.pytest-remote.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/remote.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the remote file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --remote --junitxml=.pytest-remote.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-remote.xml
 
   public-data:
@@ -348,6 +517,8 @@ jobs:
     # cap and whole-lane rules are the remote job's. ALLWELL_PUBLIC_DATA_REQUIRED turns a refused download into a
     # failure: a lane that skipped silently here would read as run and not be.
     name: pytest (public data)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.public-data != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -357,29 +528,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Can this change reach the public-data tests?
+      - name: How much of the lane?
         id: publicdata
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.public-data }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
+            echo "narrow=true" >> "$GITHUB_OUTPUT"
+            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
-            # Exit 0: run what it selects; 3 (lane_needed.SKIP): nothing reached; anything else is a failure
-            # to decide (1 is a crash while the script loads), which runs the whole lane rather than skipping it.
-            status=0
-            python scripts/lane_needed.py public-data --base "origin/${{ github.base_ref }}" || status=$?
-            if [[ "$status" == "3" ]]; then
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            elif [[ "$status" == "0" ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-            else
-              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-              echo "::warning::scripts/lane_needed.py public-data failed (exit $status): running the whole lane"
-            fi
+            echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
+      - name: Fetch the lane's file list
+        if: steps.publicdata.outputs.narrow == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Restore the public datasets
-        if: steps.publicdata.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/allwell-zstack-data
@@ -388,21 +558,30 @@ jobs:
           # fetched: each file is checked against its recorded size and SHA-256, so a stale one is fetched again.
           restore-keys: allwell-zstack-data-
       - name: Install Qt system libraries
-        if: steps.publicdata.outputs.run == 'true'
         run: |
           scripts/install_qt_system_libs.sh
       - name: Install Python dependencies
-        if: steps.publicdata.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-dev.txt
       - name: Run public-data lane
-        if: steps.publicdata.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.publicdata.outputs.narrow }}
           ALLWELL_PUBLIC_DATA_REQUIRED: "1"
         run: |
-          scripts/test.sh --public-data --junitxml=.pytest-report.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/public-data.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the public-data file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --public-data --junitxml=.pytest-report.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-report.xml
 
   agent:
@@ -464,10 +643,12 @@ jobs:
   gl:
     # The 3-D view drawn with real OpenGL (tests/_lanes.py GL_FILES): Mesa's software renderer (llvmpipe) on an Xvfb
     # display each test starts for its own child process, because the suite's offscreen platform has no OpenGL
-    # context. It installs Xvfb and the GL test stack (tests/requirements-gl.txt) only when its gate says the change
-    # reaches it. ALLWELL_GL_REQUIRED turns a missing Xvfb, vispy or PyOpenGL into a failure: a lane that skipped
+    # context. It installs Xvfb and the GL test stack (tests/requirements-gl.txt) only when it runs, which is when the
+    # change reaches it. ALLWELL_GL_REQUIRED turns a missing Xvfb, vispy or PyOpenGL into a failure: a lane that skipped
     # silently here would read as run and not be. Its gate, cap and whole-lane rules are the remote job's.
     name: pytest (GL)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.gl != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -477,42 +658,53 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Can this change reach the GL tests?
+      - name: How much of the lane?
         id: gl
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN: ${{ needs.plan.outputs.gl }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
+            echo "narrow=true" >> "$GITHUB_OUTPUT"
+            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
           else
-            status=0
-            python scripts/lane_needed.py gl --base "origin/${{ github.base_ref }}" || status=$?
-            if [[ "$status" == "3" ]]; then
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            elif [[ "$status" == "0" ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
-            else
-              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
-              echo "::warning::scripts/lane_needed.py gl failed (exit $status): running the whole lane"
-            fi
+            echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
           fi
+      - name: Fetch the lane's file list
+        if: steps.gl.outputs.narrow == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: lane-files
+          path: ${{ runner.temp }}/lane-files
       - name: Install Qt system libraries and Xvfb
-        if: steps.gl.outputs.run == 'true'
         run: |
           # Xvfb, the xcb platform plugin's libraries and Mesa's software GL driver (llvmpipe) come through the same
           # mirrors as the Qt libraries: a bare apt-get here read the runner's own sources, which are the ones that go down.
           scripts/install_qt_system_libs.sh xvfb libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libgl1-mesa-dri
       - name: Install Python dependencies
-        if: steps.gl.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-gl.txt
       - name: Run GL lane
-        if: steps.gl.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
+          NARROW: ${{ steps.gl.outputs.narrow }}
           ALLWELL_GL_REQUIRED: "1"
         run: |
-          scripts/test.sh --gl --junitxml=.pytest-gl.xml || true
+          selected=()
+          if [[ "$NARROW" == "true" ]]; then
+            list="$RUNNER_TEMP/lane-files/gl.txt"
+            if [[ -s "$list" ]]; then
+              selected=(-p tests._lane_files "--lane-files=$list")
+            else
+              echo "::warning::the gl file list did not arrive: running the whole lane"
+            fi
+            # Never scripts/test.sh's own selection: its question would compute every lane's answer again.
+            export ALLWELL_FULL_LANE=1
+          fi
+          scripts/test.sh --gl --junitxml=.pytest-gl.xml "${selected[@]+"${selected[@]}"}" || true
           python scripts/junit_gate.py .pytest-gl.xml

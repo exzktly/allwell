@@ -65,7 +65,7 @@ are compared rather than matched: ``tests/_lanes.py`` triggers a gate only when
 that gate's rosters, patterns or entry points differ, ``pyproject.toml``
 only when its ``[tool.pytest]`` table does, and ``.github/workflows/ci.yml`` only
 when the job that runs the gate's lane differs, or what the workflow sets for
-every job (:func:`ci_change_reaches`). This script and
+every job, the plan job included (:func:`ci_change_reaches`). This script and
 ``scripts/change_scope.py`` decide which lanes run but are run by none of them,
 so they trigger no gate; their own tests are in the fast lane.
 
@@ -1342,10 +1342,19 @@ def _lane_job(jobs: dict[str, str], flag: str) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+#: The script whose job every lane's job takes its answer from (``scripts/lane_plan.py``).
+_PLANNER = re.compile(r"scripts/lane_plan\.py(?![\w-])")
+
+
+def _planning_jobs(jobs: dict[str, str]) -> dict[str, str]:
+    """The jobs that compute the plan: what they say decides what every lane's job runs."""
+    return {name: body for name, body in jobs.items() if _PLANNER.search(body)}
+
+
 def ci_change_reaches(gate: str, old_source: str | None, new_source: str | None) -> str:
     """Why changing ``.github/workflows/ci.yml`` runs *gate* whole, or ``""`` when it does not. It does when the job
-    that runs the lane differs, when what the workflow sets for every job does (its triggers, its concurrency), or
-    when that cannot be told: a version that does not read as a workflow, a lane with no flag in
+    that runs the lane differs, when what the workflow sets for every job does (its triggers, its concurrency, and
+    the job that plans every lane, whose answer each lane's job reads), or when that cannot be told: a version that does not read as a workflow, a lane with no flag in
     ``tests/_lanes.py::LANE_FLAGS``, no one job that runs it. Another lane's job, a new job that runs no lane and a
     comment reach nothing here. A cache key edited in the public-data job once ran all six lanes whole."""
     flag = getattr(_lanes, "LANE_FLAGS", {}).get(gate)
@@ -1354,6 +1363,8 @@ def ci_change_reaches(gate: str, old_source: str | None, new_source: str | None)
         return f"lane surface ({CI_FILE} cannot be compared a job at a time for this lane)"
     if old[0] != new[0]:
         return f"lane surface ({CI_FILE} changes what the workflow sets for every job)"
+    if _planning_jobs(old[1]) != _planning_jobs(new[1]):
+        return f"lane surface ({CI_FILE} changes the job that plans every lane)"
     before, after = _lane_job(old[1], flag), _lane_job(new[1], flag)
     if before is None or after is None or before != after:
         return f"lane surface ({CI_FILE}: no one job runs this lane in both versions)"

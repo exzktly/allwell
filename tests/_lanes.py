@@ -1,8 +1,8 @@
 """The test lanes beside the fast lane: which files are in each, and when each runs.
 
 Kept free of every import beyond the standard library so that
-``scripts/lane_needed.py`` — which CI runs before it has installed the test
-stack — and ``tests/conftest.py``, which marks the tests, read one copy.
+``scripts/lane_needed.py`` — which CI runs, through ``scripts/lane_plan.py``,
+before it has installed the test stack — and ``tests/conftest.py``, which marks the tests, read one copy.
 
 Six rosters, each a lane of its own and each marked by the collection hook:
 

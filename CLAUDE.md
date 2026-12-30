@@ -141,8 +141,8 @@ the container**:
   helpers such as `tests/_fake_remote.py` included. The **whole lane** runs when
   the change touches what every test in it receives: a harness file
   (`scripts/test.sh`, `tests/requirements-dev.txt`), the lane's own job in
-  `ci.yml` or what that workflow sets for every job (another lane's job, a job
-  that runs no lane and a comment reach nothing), the lane's own
+  `ci.yml`, what that workflow sets for every job or its `plan` job (another
+  lane's job, a job that runs no lane and a comment reach nothing), the lane's own
   triggers in `tests/_lanes.py`, `pyproject.toml`'s `[tool.pytest]`, a hook or
   autouse fixture changed in `tests/conftest.py`, or a diff it cannot compute.
   **An application module those autouse fixtures use runs the lanes whole only
@@ -164,11 +164,13 @@ the container**:
   module with no row still runs every lane whole. `lane_needed.py` and
   `change_scope.py` start no lane: no lane runs them. `ALLWELL_FULL_LANE=1`
   runs a lane whole, and so does naming its files; CI runs every lane whole on
-  each push to `main` and on a pull request labelled `full-ci` (re-run the
-  workflow after adding the label), which catches what the script cannot follow
+  each push to `main` and on a pull request labelled `full-ci` (re-run all
+  jobs after adding the label), which catches what the script cannot follow
   (a module named by a computed string, a data file read at run time, one test
   disturbed by another it shared a worker with). `scripts/preflight.sh` and CI
-  ask the same question. **If you skip preflight, run the lanes yourself before
+  ask the same question. CI asks it once, in the `plan` job
+  (`scripts/lane_plan.py`): a gated job nothing reaches is skipped, and a plan
+  job that fails or says nothing runs every lane whole. **If you skip preflight, run the lanes yourself before
   pushing** — `scripts/test.sh --remote` selects on its own. Replayed over 61
   merges, selection cut the gated lanes' worker time per merge from 5,518 s to
   2,328 s. Building the import graph takes up to ~20 s when a change reaches far.

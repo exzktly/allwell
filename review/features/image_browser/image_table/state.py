@@ -468,8 +468,8 @@ def transpose_spec(spec: TableSpec) -> bool:
     turns: plate columns (1–12) run down the rows and plate rows (A–H) across, and back again on a second transpose
     (``plate_transposed``). The shelf's axes are left as they are. Always returns ``True``.
     """
-    if getattr(spec, "plate", False):
-        spec.plate_transposed = not getattr(spec, "plate_transposed", False)
+    if spec.plate:
+        spec.plate_transposed = not spec.plate_transposed
         return True
     spec.rows, spec.cols = spec.cols, spec.rows
     return True

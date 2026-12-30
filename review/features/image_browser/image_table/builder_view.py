@@ -390,7 +390,7 @@ def _wrap_applicable(spec) -> bool:
     to the well row/col dims and so has nowhere to band. Nested axes (a root with
     channels under it) band on the column *product*, so they wrap like the flat
     single-dimension case rather than being excluded from it."""
-    return not getattr(spec, "plate", False)
+    return not spec.plate
 
 
 def _refresh_wrap(ctx, spec) -> None:
@@ -410,7 +410,7 @@ def _refresh_plate(ctx, spec) -> None:
         return
     with swallow("image table builder: plate sync"):
         btn.blockSignals(True)
-        btn.setChecked(bool(getattr(spec, "plate", False)))
+        btn.setChecked(bool(spec.plate))
         btn.blockSignals(False)
 
 
@@ -909,7 +909,7 @@ def build_shelf(ctx, parent: QWidget) -> None:
     # row/column dims and so has nothing left to band.
     wrap_lbl = QLabel("Wrap cols", parent)
     wrap_lbl.setObjectName("ITBSub")
-    wrap = Stepper(parent, value=float(getattr(builder_spec(ctx), "wrap", 0) or 0),
+    wrap = Stepper(parent, value=float(builder_spec(ctx).wrap or 0),
                    minimum=0.0, maximum=50.0, single_step=1.0, decimals=0)
     wrap.setFixedWidth(_WRAP_W)
     wrap.setToolTip("Wrap the columns into vertically-stacked bands of this many "
@@ -1097,7 +1097,7 @@ def _on_zone_drop(ctx, zone: str, tok: str) -> None:
     # mutually exclusive with Plate mode, which otherwise overrides BOTH axes with
     # well_row/well_col (spec_to_state_fields) and silently discards this drop. Exit
     # plate mode so the drop takes effect (the button re-syncs via _refresh_plate).
-    if zone in ("rows", "cols") and getattr(spec, "plate", False):
+    if zone in ("rows", "cols") and spec.plate:
         spec.plate = False
     _edit(ctx)
 
@@ -1116,7 +1116,7 @@ def _on_pill_drop(ctx, axis: str, idx: int, tok: str, after: bool) -> None:
         _move_channel(spec, src_axis, int(src_idx), axis, at=at)
     else:
         return
-    if getattr(spec, "plate", False):
+    if spec.plate:
         spec.plate = False      # same manual-layout exit as _on_zone_drop
     _edit(ctx)
 
@@ -1164,7 +1164,7 @@ def _refresh_shape(ctx, spec) -> None:
     if lbl is None:
         return
 
-    if getattr(spec, "plate", False):
+    if spec.plate:
         chans = spec.rows.channels or spec.cols.channels
         chan = str(chans[0].channel).upper() if chans else "—"
         bits = [f"<b>Plate</b> · rows <b>A–H</b> ↓ · cols <b>1–12</b> → · {chan}"]
@@ -1444,7 +1444,7 @@ def _plate_shown_token(spec) -> str | None:
     are on the grid, and in plate mode with Overlay on, where every cell blends
     all of them (``state.plate_overlays``).
     """
-    if not getattr(spec, "plate", False) or plate_overlays(spec):
+    if not spec.plate or plate_overlays(spec):
         return None             # with Overlay on, every well blends all of them
     channels = _axis_channels(spec)
     return channels[0].axis_token() if channels else None

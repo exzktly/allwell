@@ -141,6 +141,65 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     "review.features.scatter.cells_tab_view": {
         ("build_scatter_cells_tab", "QComboBox"): answer("never shown: kept for older readers"),
     },
+    # ── the Image Browser ──
+    "review.features.image_browser.cell_browser.criteria_view": {
+        ("build_cell_browser_sidebar", "_SourceCombo"):
+            answer("which cells: the criteria are where, and a saved set is saved_list", offered=("where", "saved_list"), by=("cell_images",),
+                   owed="no request shows the cells inside a drawn scatter gate that the dataset does not count with; a gate it counts with can go in where"),
+        ("_add_row", "QComboBox"): answer("a criterion's property", offered=("where",), by=("cell_images", "read_cells")),
+        ("_add_row", "QLineEdit"): answer("a criterion's bounds", offered=("where",), by=("cell_images", "read_cells")),
+    },
+    "review.features.image_browser.cell_browser.sort_view": {
+        ("add_sort_row", "QComboBox"): answer(offered=("sort_by",), by=("cell_images",)),
+        ("add_sort_row", "SegmentedControl"): answer("ascending or descending", offered=("highest_first",), by=("cell_images",)),
+    },
+    "review.features.image_browser.cell_browser.tab_view": {
+        ("cell_browser_refresh", "QCheckBox"): answer("which channels the gallery shows", offered=("channels",), by=("cell_images",)),
+        ("_build_lut_page", "ColorButton"): answer(adopted=("cb_tint_*",)),
+    },
+    "review.features.image_browser.image_table._lut_slider": {
+        ("build_lut_slider", "RangeSlider"): answer(offered=("window_low", "window_high"), by=("image_grid",)),
+    },
+    "review.features.image_browser.image_table.builder_view": {
+        ("build_shelf", "Stepper"): answer("Wrap cols", offered=("columns_per_band",), by=("image_grid",)),
+        ("build_shelf", "setCheckable"): answer("Plate A-H x 1-12", offered=("plate",), by=("image_grid",)),
+        ("_build_fixed", "QComboBox"):
+            answer("the one value of a root on neither axis", offered=("wells", "timepoints_h", "fovs", "channels", "plane"), by=("image_grid",)),
+        ("_lut_row", "QComboBox"): answer("a channel's color map", offered=("colors",), by=("image_grid",)),
+        ("_lut_row", "QCheckBox"): answer("per cell", offered=("window_per_cell",), by=("image_grid",)),
+        ("_centre_checkbox", "QCheckBox"): answer(offered=("centre_on_no_change",), by=("image_grid",)),
+        ("_edit_field", "QLineEdit"): answer("a channel's window", offered=("window_low", "window_high"), by=("image_grid",)),
+        ("combo", "QComboBox"):
+            answer("what a channel is drawn as and its color map", offered=("show", "colors"), by=("image_grid",),
+                   owed="no request says from which timepoint or rule one channel's nanowell fold change is taken, the page's Fold change relative to"),
+        ("check", "QCheckBox"):
+            answer("a channel's color cells, boundary outline and log scale", offered=("color_each_cell", "outlines", "log"), by=("image_grid",)),
+    },
+    "review.features.image_browser.image_table.tab_view": {
+        ("build_image_table_tab", "Stepper"):
+            answer("the ON threshold of the channel beside it", offered=("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d"), by=("save_cell_rules",)),
+        ("build_image_table_tab", "QComboBox"):
+            answer("the channel the ON threshold beside it is of", offered=("on_cutoffs", "spot_cutoffs", "spot_cutoffs_3d"), by=("save_cell_rules",)),
+    },
+    "review.features.image_browser.playground._lut_slider": {
+        ("build_lut_slider", "RangeSlider"): answer(offered=("lut_min", "lut_max"), by=("try_segmentation",)),
+    },
+    "review.features.image_browser.playground.nanowell_view": {
+        ("build_nanowell_section", "QLineEdit"):
+            answer("the pixel size of a frame to search",
+                   owed="no request finds the nanowell array in a well archive or a frame and says the run settings it implies, as the Playground's array "
+                   "section does"),
+    },
+    "review.features.image_browser.playground.tab_view": {
+        ("_dock_combo", "QComboBox"): answer("a factory that no page calls, only a test"),
+        ("_fit_dock_combo", "elide_text"): answer("shortens the label of a combo already built, and builds no input"),
+        ("build_playground_tab", "LutSelector"): answer("the colormap", offered=("colormap",), by=("try_segmentation",)),
+    },
+    "review.features.image_browser.review_image._side_views_page": {
+        ("build", "unlabelled"):
+            answer("Side views show", by=("batch_export",),
+                   owed="no request draws the Segmentation page's side views cut through the crosshair; batch_export draws the maximum over the field"),
+    },
 }
 
 for _package in ("review.features.tracking",):

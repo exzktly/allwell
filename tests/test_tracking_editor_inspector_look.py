@@ -27,7 +27,7 @@ from widgets.stepper import control_row_height
 
 pytest.importorskip("tifffile")
 
-CELL_SECTIONS = ["Lineage", "Measurements", view.MORE_TITLE, "Status", "Edits to this cell"]
+CELL_SECTIONS = ["Links", "Measurements", view.MORE_TITLE, "Status", "Edits to this cell"]
 #: The frame summary's sections at frame 5 (``02h30m``): the lost cells' section names the frame before it (row U52).
 SUMMARY_SECTIONS = ["Cells by link state", "Lost after 02h00m", "Problems ahead", "Edits"]
 
@@ -150,7 +150,7 @@ def test_a_section_a_person_folds_stays_folded_when_the_next_cell_is_drawn(rig):
     rig.pick(7, 3)                                                    # another cell: the page is built again
     again = {s.titleText(): s for s in rig.inspector.sections()}
     assert again["Measurements"] is not measurements and not again["Measurements"].isExpanded()
-    assert again["Lineage"].isExpanded()
+    assert again["Links"].isExpanded()
 
 
 # ── links and the foot ──────────────────────────────────────────────────────────────────────────────────────

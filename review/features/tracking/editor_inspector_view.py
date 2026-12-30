@@ -536,9 +536,9 @@ class CellInspector(QWidget):
         # A relative's link names its frame (``5 @ 04h00m``): two of them are wider than the field column of a 280 px column,
         # so each row's label stands above its links, which flow on one line across the card (a field's label may stand
         # above it or beside it, ``ui.text_roles``).
-        grid = self._section(lay, "Lineage")
-        self._stacked(grid, "Parent", self._chips((cell.parent,)) if cell.parent else self._none())
-        self._stacked(grid, "Daughters", self._chips(cell.daughters) if cell.daughters else self._none())
+        grid = self._section(lay, "Links")
+        self._stacked(grid, cell.parent_name, self._chips((cell.parent,)) if cell.parent else self._none())
+        self._stacked(grid, cell.daughters_name, self._chips(cell.daughters) if cell.daughters else self._none())
         ends = tuple(c for c in (cell.track_start, cell.track_end) if c is not None)
         self._stacked(grid, "Track", self._chips(ends) if ends else self._none())
 

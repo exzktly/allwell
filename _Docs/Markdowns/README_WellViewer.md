@@ -9188,7 +9188,8 @@ The view keeps the frame being edited at about 300 pixels or more, so on a small
 
 The **Cell details** panel is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked or pinned, or
 the pointer resting on one while none is pinned (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
-its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
+under **Links**, the cells linked to it and the start and end of its track, as buttons that step to that frame and select the cell. A link is named for what it is: **Previous frame** and **Next frame** are the same track one frame back or on (**Earlier frame** and
+**Later frame** when the link skips frames), and at a division they read **Parent** (on a daughter's first cell) and **Daughters** (on the cell that divides). It also shows its measurements as the
 analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
 measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
 whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit

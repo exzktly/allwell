@@ -60,6 +60,11 @@ AREA, REGION_AREA, BORDER, EDGE_FOCUS = "area_px", "qc_region_area", "qc_touches
 SHAPE_PREFIX = "shape_"
 SOLIDITY_COLUMNS = ("shape_solidity", "solidity")
 
+#: What the cells linked to a cell are called (:func:`relative_names`): another frame of the same track, or a division.
+PREVIOUS_FRAME, NEXT_FRAME, PARENT, DAUGHTERS = "Previous frame", "Next frame", "Parent", "Daughters"
+#: The same track across a gap: the linked cell is not in the neighbouring frame.
+EARLIER_FRAME, LATER_FRAME = "Earlier frame", "Later frame"
+
 Cell = tuple[str, str, int]
 
 
@@ -116,6 +121,8 @@ class CellState:
     reading: bool = False
     same_state: tuple[int, ...] = ()             # every cell of the frame in this cell's link state, in label order
     focused: bool = False                        # the cell is the focus a jump, a chip or a count set (no tool picked it)
+    parent_name: str = PREVIOUS_FRAME            # what the link to ``parent`` is called (:func:`relative_names`)
+    daughters_name: str = NEXT_FRAME             # what the links to ``daughters`` are called
 
     @property
     def next_like_this(self) -> int | None:
@@ -395,6 +402,32 @@ def track_ends(links: pd.DataFrame | None, fov: str, track_id: int | None, timep
     return Chip(f"Starts {first[1]}", first[1], first[2]), Chip(f"Ends {last[1]}", last[1], last[2])
 
 
+def relative_names(links: pd.DataFrame | None, fov: str, timepoints: Sequence[str], timepoint: str,
+                   parent: tuple[str, int] | None, daughters: Sequence[tuple[str, int]]) -> tuple[str, str]:
+    """What the cell's link backwards (to *parent*) and its links forwards (to *daughters*) are called, by what they are.
+
+    A cell linked to from a cell with two or more links forwards is a division (the rule
+    ``pipeline.track_tables.derive_track_columns`` starts new tracks by): :data:`PARENT` backwards, :data:`DAUGHTERS`
+    forwards. A single link stays on the track, so it names a frame: the neighbouring one of *timepoints*, or an earlier or
+    later one when the link reaches across a gap. With no link the neighbouring frame is named."""
+    order = {str(t): i for i, t in enumerate(timepoints)}
+
+    def frames_apart(other: str) -> int:
+        return abs(order.get(str(other), 0) - order.get(str(timepoint), 0))
+
+    before, after = PREVIOUS_FRAME, NEXT_FRAME
+    if parent is not None:
+        if len(strip_compute.daughters_of(links, fov, *parent)) > 1:
+            before = PARENT
+        elif frames_apart(parent[0]) > 1:
+            before = EARLIER_FRAME
+    if len(daughters) > 1:
+        after = DAUGHTERS
+    elif daughters and frames_apart(daughters[0][0]) > 1:
+        after = LATER_FRAME
+    return before, after
+
+
 def _status(label: int, rows: FrameRows | None, track_edited: bool) -> tuple[str, ...]:
     out = []
     if rows is not None and label in rows.created:
@@ -450,6 +483,7 @@ def build_cell(
     parent = strip_compute.parent_of(links, fov, timepoint, label)
     daughters = strip_compute.daughters_of(links, fov, timepoint, label)
     start, end = track_ends(links, fov, track_id, timepoints)
+    parent_name, daughters_name = relative_names(links, fov, timepoints, timepoint, parent, daughters)
     row = None if rows is None else rows.rows.get(label)
     reasons = {} if rows is None else rows.reasons.get(label, {})
     shown, folded = measures_of(row, reasons, focus_label)
@@ -475,6 +509,7 @@ def build_cell(
         status=_status(int(label), rows, edited), excluded_by=excluded_by(row),
         edits=edits_to(entries, fov, timepoint, label), notes=tuple(notes), reading=reading or rows is None,
         same_state=tuple(sorted(n for n, st in (cell_states or {}).items() if st == link_state)), focused=focused,
+        parent_name=parent_name, daughters_name=daughters_name,
     )
 
 
@@ -555,7 +590,7 @@ def section_summaries(state: InspectorState) -> dict[str, str]:
     """``{section title: the line its header shows while it is folded}``, the way the Properties panel's sections preview
     what they hold. The words are worked out here so a test can read them without a widget."""
     if isinstance(state, CellState):
-        out = {"Lineage": "no track" if state.track_id is None else f"track {state.track_id}",
+        out = {"Links": "no track" if state.track_id is None else f"track {state.track_id}",
                "Measurements": _plural(len(state.measures), "value"),
                "Status": ", ".join(state.status) if state.status else "Original",
                "Edits to this cell": _plural(len(state.edits), "edit") if state.edits else "none"}

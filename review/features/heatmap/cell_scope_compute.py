@@ -30,7 +30,7 @@ from review.features.heatmap.controller import _selected_metric, shown_timepoint
 
 def cell_scope(ctx) -> CellScope | None:
     """``None`` when the grid has not been drawn yet, so the caller can say so."""
-    index = getattr(ctx.runtime.heatmap, "cell_well_index", None)
+    index = ctx.runtime.heatmap.cell_well_index
     if not index:
         return None
 

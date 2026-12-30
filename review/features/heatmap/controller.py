@@ -230,7 +230,7 @@ def _selected_metric(ctx) -> str:
 def selected_cmap(ctx) -> str:
     """The colour map the grid draws, ``name`` or ``name_r`` for a reversed one: ``HeatmapState.cmap_name`` (its control
     is ``controls.SPECS['cmap']``), viridis until one is set."""
-    return str(getattr(ctx.state.heatmap, "cmap_name", None) or "viridis")
+    return str(ctx.state.heatmap.cmap_name or "viridis")
 
 
 def shown_timepoint(ctx) -> float | None:
@@ -387,7 +387,7 @@ def _repset_mean_of_means(
     """
     reps = group_replicate_stats(
         ctx, wells, target_t,
-        use_fov=bool(getattr(ctx.state.plot, "use_fov_replicates", False)),
+        use_fov=bool(ctx.state.plot.use_fov_replicates),
         val_col=val_col,
         threshold=threshold,
         fluor_gates=fluor_gates,
@@ -397,7 +397,7 @@ def _repset_mean_of_means(
     _kind, ci_scale, _draw = error_bar_settings(ctx)
     mean, spread = replicate_mean_and_spread(
         reps, _METRIC_FIELD[metric],
-        use_sem=bool(getattr(ctx.state.plot, "use_sem", True)),
+        use_sem=bool(ctx.state.plot.use_sem),
     )
     return mean, spread * ci_scale
 
@@ -526,8 +526,8 @@ def _sample_map_axis_labels(ctx, layout, grid_row_labels,
     blank = ([""] * int(layout.rows), [""] * int(layout.cols))
     if not bool(ctx.state.heatmap.label_from_sample_map):
         return blank
-    vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
-    if vset is None or not getattr(vset, "variables", ()):
+    vset = ctx.state.selection.variables
+    if vset is None or not vset.variables:
         return blank
     from review.domain.sample_variables import labels_for_axis_lines
 
@@ -690,7 +690,7 @@ def _compute_global_range(
         # roughly the number of fields, a per-well count becoming a per-field
         # one — while no field above moves, and the Auto scale kept the
         # previous unit's range and coloured the whole map at its floor.
-        bool(getattr(ctx.state.plot, "use_fov_replicates", False)),
+        bool(ctx.state.plot.use_fov_replicates),
         # The scatter-gate signature. The colour range is computed from gated
         # cell values, so editing or resizing a gate changes every cell in the
         # map without moving any of the fields above it — and the cache is
@@ -1130,7 +1130,7 @@ def _spread_label(ctx, err_kind, nw) -> str:
     which computes no other spread — naming the choice there would label an SEM as an SD or a CI."""
     if nw is not None:
         return "SEM over wells"
-    return spread_kind_label(err_kind, bool(getattr(ctx.state.plot, "use_sem", True)))
+    return spread_kind_label(err_kind, bool(ctx.state.plot.use_sem))
 
 
 def _grid_metric_label(metric: str, nw) -> str:
@@ -1171,7 +1171,7 @@ def _stamp_grid_footer(ctx, fig, nw, muted) -> None:
         write_footer(fig, nw.footer, muted)
     else:
         from review.core.observation_band import stamp_cells_footer
-        layout = getattr(ctx.runtime.heatmap, "layout_active", None)
+        layout = ctx.runtime.heatmap.layout_active
         stamp_cells_footer(ctx, fig, sorted({w for ws in getattr(layout, "cells", {}).values() for w in ws}))
 
 

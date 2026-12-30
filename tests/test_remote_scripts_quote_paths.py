@@ -7,17 +7,20 @@ and the path may appear in its script only in quoted form. Nothing starts ssh: e
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shlex
+import subprocess
 import types
-from pathlib import Path
 
 import pytest
 
 from services import (remote_batch_resume, remote_cache_gc, remote_conda, remote_csv, remote_fetch,
                       remote_fetch_nanowells, remote_fetch_tracks, remote_hold, remote_listing, remote_runner,
                       remote_upload)
+from services.remote_commands import _remote_scratch_export
 from services.remote_config import _parse_entry
 from services.remote_transport import _remote_quote, guard_script
 
@@ -178,23 +181,44 @@ def test_the_hold_log_header_quotes_the_path_it_echoes():
         "the path is echoed inside double quotes, where $(…) runs"
 
 
-def test_a_scratch_variable_with_a_space_stays_one_word():
+@pytest.mark.parametrize("configured, word", [
+    ("/scratch/$USER", '"/scratch/$USER"'),
+    ("/scratch/lab data", '"/scratch/lab data"'),
+    ("~/scratch", '"$HOME/scratch"'),
+    ("$TMPDIR/lab data", '"$TMPDIR/lab data"'),
+])
+def test_the_checkpoint_probe_reads_a_scratch_folder_as_the_pipeline_does(configured, word):
     ssh = _Ssh(stdout="/resolved\n")
     runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
-                                   host=types.SimpleNamespace(remote_scratch_dir="$TMPDIR/lab data"))
+                                   host=types.SimpleNamespace(remote_scratch_dir=configured))
     run = types.SimpleNamespace(remote_output_dir=BAD)
     remote_batch_resume.report_resumable_checkpoints(runner, run, ["A01"], scratch="", log=lambda _m: None)
     _only_quoted(ssh.scripts[0], BAD)
-    assert ssh.scripts[1].startswith('cd "$TMPDIR/lab data" 2>/dev/null'), "$TMPDIR/lab data is split in two"
+    stamp = hashlib.blake2b(b"/resolved", digest_size=6).hexdigest()
+    assert ssh.scripts[1] == (f"cd {word} 2>/dev/null || exit 0\n"
+                              f"for d in _tmp_images_{stamp}_*; do\n"
+                              f"  [ -d \"$d\" ] || continue\n"
+                              f"  echo \"$d $(ls -A \"$d\" | grep -c '^\\.fov_.*\\.done$')\"\n"
+                              f"done\n")
+    assert _remote_scratch_export(configured) == f"export ALLWELL_SCRATCH_DIR={word}; "
 
 
-def test_a_scratch_value_holding_shell_syntax_is_quoted_literally():
+def test_the_checkpoint_probe_quotes_the_output_folder_it_resolved():
+    ssh = _Ssh(stdout="/srv/$HOME;x\n")
+    runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
+                                   host=types.SimpleNamespace(remote_scratch_dir=""))
+    remote_batch_resume.report_resumable_checkpoints(
+        runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch="", log=lambda _m: None)
+    assert ssh.scripts[1].startswith("cd '/srv/$HOME;x' 2>/dev/null"), "a resolved path is literal"
+
+
+def test_a_scratch_value_the_launch_refuses_is_never_sent_by_the_probe():
     ssh = _Ssh(stdout="/resolved\n")
     runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
                                    host=types.SimpleNamespace(remote_scratch_dir="$X;touch pwned"))
     remote_batch_resume.report_resumable_checkpoints(
         runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch="", log=lambda _m: None)
-    assert ssh.scripts[1].startswith("cd '$X;touch pwned' 2>/dev/null")
+    assert len(ssh.scripts) == 1, "only the probe that resolves the output folder"
 
 
 @pytest.mark.parametrize("selector", [("prefix", BAD + "/env"), ("name", "lab data$(id)")])
@@ -213,5 +237,28 @@ def test_an_ssh_alias_that_reads_as_an_option_is_refused():
     assert _parse_entry("box", {"ssh_alias": "user@big-box"}).ssh_alias == "user@big-box"
 
 
-def test_no_path_is_created_on_this_machine():
-    assert not Path("pwned").exists()
+@pytest.mark.parametrize("folder", ["lab data", "plate;touch pwned$(touch stray)"])
+def test_the_listing_scripts_run_in_bash_and_find_the_files(monkeypatch, tmp_path, folder):
+    """The built scripts run by a local bash, with ``~`` as a scratch home: the files are found and nothing is made."""
+    home = tmp_path / "home"
+    out = home / folder
+    (out / "tracks").mkdir(parents=True)
+    for name in ("A01_out.zip", "measurements_A01.csv.gz", "tracks/A01_record.json"):
+        (out / name).write_text("x")
+    before = sorted(tmp_path.rglob("*"))
+
+    def local_bash(script: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", "-s"], input=script.encode("utf-8"), cwd=home, capture_output=True,
+                              env={"HOME": str(home), "PATH": os.environ["PATH"]}, timeout=60)
+
+    monkeypatch.setattr(remote_listing, "run_bounded", lambda _argv, *, input, **_k: local_bash(input.decode("utf-8")))
+    remote_dir = f"~/{folder}"
+
+    assert remote_listing.list_completed_wells(
+        lambda script, **_k: types.SimpleNamespace(returncode=0, stderr="", stdout=local_bash(script).stdout.decode()),
+        remote_dir) == {"A01"}
+    _alias, files, total = remote_listing.list_remote_glob(
+        _HOST, f"box:{remote_csv.remote_csv_globs(remote_dir, 'A01')}")
+    assert files == [f"{out}/measurements_A01.csv.gz"] and total == 1
+    assert remote_fetch_tracks.wells_with_tracks_not_here(_HOST, remote_dir, tmp_path / "here") == ["A01"]
+    assert sorted(tmp_path.rglob("*")) == before, "the folder's name was run by the shell"

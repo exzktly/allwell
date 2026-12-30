@@ -72,6 +72,12 @@ def _remote_scratch_export(value: str) -> str:
     value = (value or "").strip()
     if not value:
         return ""
+    return f"export ALLWELL_SCRATCH_DIR={scratch_word(value)}; "
+
+
+def scratch_word(value: str) -> str:
+    """The non-empty scratch folder *value* as one word of remote shell text, by the rule
+    :func:`_remote_scratch_export` states; the checkpoint probe asks for the same folder with it."""
     bad = [c for c in _SCRATCH_FORBIDDEN if c in value]
     if bad:
         raise ValueError(
@@ -83,7 +89,7 @@ def _remote_scratch_export(value: str) -> str:
         value = "$HOME"
     elif value.startswith("~/"):
         value = "$HOME/" + value[2:]
-    return f'export ALLWELL_SCRATCH_DIR="{value}"; '
+    return f'"{value}"'
 
 
 # Per-batch handshake files inside the run directory. The local side writes

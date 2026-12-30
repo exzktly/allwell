@@ -17,8 +17,9 @@ So a listing here has three answers, never two:
 
 The remote script expands the glob in bash and tests each match with ``[ -e ]`` instead of relying on ``ls``
 failing for an unmatched glob, so it exits 0 on a genuinely empty directory and the exit status carries only the
-transport's verdict. The script is piped to ``bash -s`` as bytes so a ``~`` in the path expands on the remote and
-Windows text mode cannot turn ``\\n`` into ``\\r\\n``.
+transport's verdict. The script is piped to ``bash -s`` as bytes so Windows text mode cannot turn ``\\n`` into
+``\\r\\n``. The paths in it arrive quoted from the caller (:func:`glob_script`), with a leading ``~`` written as
+``"$HOME"``, which the remote shell expands.
 """
 
 from __future__ import annotations

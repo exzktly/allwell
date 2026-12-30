@@ -604,7 +604,7 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     """
     import hashlib
 
-    from services.remote_commands import _SCRATCH_FORBIDDEN
+    from services.remote_commands import scratch_word
 
     if not wells:
         return
@@ -613,14 +613,17 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     resolved = ((probe.stdout or "").strip().splitlines() or [""])[-1] if probe is not None else ""
     if not resolved:
         return
-    base = scratch or runner.host.remote_scratch_dir or resolved
-    unseen = ("" if scratch or runner.host.remote_scratch_dir or not getattr(runner.host, "compute_launcher", "")
+    configured = (scratch or runner.host.remote_scratch_dir or "").strip()
+    base = configured or resolved
+    unseen = ("" if configured or not getattr(runner.host, "compute_launcher", "")
               else " (a Slurm job that used its node's own disk kept its checkpoints there, which cannot be seen "
                    "from here)")
     stamp = hashlib.blake2b(resolved.encode(), digest_size=6).hexdigest()
-    # `$TMPDIR` must expand and a path must not split: double quotes, unless the value holds more than a variable.
-    expands = base.startswith("$") and not any(c in base for c in _SCRATCH_FORBIDDEN)
-    where = f'"{base}"' if expands else _remote_quote(base)
+    # A configured folder reads as the pipeline reads it (``$USER`` expands); the resolved one is a literal path.
+    try:
+        where = scratch_word(configured) if configured else _remote_quote(resolved)
+    except ValueError:
+        return                    # the launch refuses the same value, naming it
     listing = runner._cache._ssh_script(
         f"cd {where} 2>/dev/null || exit 0\n"
         f"for d in _tmp_images_{stamp}_*; do\n"

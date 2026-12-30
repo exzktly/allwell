@@ -254,3 +254,16 @@ def test_bootstrap_dialog_streams_subprocess_stdout(qtbot, tmp_path, monkeypatch
         assert "complete" in dlg._title_lbl.text().lower()
     finally:
         assert real.read_bytes() == real_before, "the test touched the real bootstrap script"
+
+
+def test_form_refuses_an_alias_ssh_would_read_as_an_option(qtbot, isolated_config):
+    sentence = "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    dlg = RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg._name_edit.setText("box")
+    dlg._ssh_alias_edit.setText("box")
+    assert dlg._ok_btn.isEnabled() and dlg.form_error() is None
+    dlg._ssh_alias_edit.setText(" -oX")
+    assert not dlg._ok_btn.isEnabled()
+    assert dlg._state.ok_reason == sentence
+    assert dlg.form_error() == sentence

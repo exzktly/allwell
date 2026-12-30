@@ -33,7 +33,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from services.remote_config import keepalive_options, known_hosts_options, resolve_ssh_binary
+from services.remote_config import alias_refusal, keepalive_options, known_hosts_options, resolve_ssh_binary
 from services.subprocess_text import TEXT_UTF8
 from util.bounded_run import run_bounded
 
@@ -302,6 +302,8 @@ def probe_ssh_connection(
 
     Returns ``(True, "")`` on ``ok`` response, else ``(False, <detail>)``.
     """
+    if refused := alias_refusal(ssh_alias):
+        return False, refused
     cmd = [
         resolve_ssh_binary(),
         *known_hosts_options(),      # the file transfers check too, so a key this accepts is one they accept

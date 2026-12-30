@@ -423,8 +423,10 @@ def _ssh_run(
     handles that one-shot interaction.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    from services.remote_config import keepalive_options, known_hosts_options
+    from services.remote_config import alias_refusal, keepalive_options, known_hosts_options
     from services.remote_transport import guard_script, pack_for_login_shell
+    if refused := alias_refusal(alias):
+        raise ValueError(refused)
     # A script on stdin is grouped, and a command line packed, so neither runs if it arrives cut or re-parsed
     # (``remote_transport.guard_script`` / ``pack_for_login_shell``): Git for Windows' ssh.exe re-parses long command
     # lines, and a remote shell runs whatever prefix of a script reaches it.

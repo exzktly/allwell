@@ -392,3 +392,24 @@ def test_a_write_cut_short_leaves_the_file_whole(tmp_path, monkeypatch, write):
         write(cfg)
     assert cfg.read_bytes() == before
     assert not [p.name for p in tmp_path.iterdir() if p.name != "remotes.toml"]
+
+
+# ── an ssh_alias that ssh would read as an option ──────────────────────────
+
+
+@pytest.mark.parametrize("alias", ["-oX", "  -oProxyCommand=touch pwned"])
+def test_write_remote_refuses_an_option_for_an_alias_and_leaves_the_file_alone(tmp_path, alias):
+    cfg = tmp_path / "remotes.toml"
+    write_remote(_make_host("good"), path=cfg)
+    before = cfg.read_bytes()
+    for name in ("good", "new"):
+        with pytest.raises(ValueError, match="must not start with '-'"):
+            write_remote(_make_host(name, ssh_alias=alias), path=cfg)
+    assert cfg.read_bytes() == before
+
+
+def test_one_refused_alias_in_the_file_does_not_take_the_other_hosts_with_it(tmp_path, caplog):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text('[remote.bad]\nssh_alias = "-oX"\n\n[remote.good]\nssh_alias = "user@big-box"\n', encoding="utf-8")
+    assert {name: host.ssh_alias for name, host in load_remotes(cfg).items()} == {"good": "user@big-box"}
+    assert "'remote.bad' is left out: 'ssh_alias' must not start with '-'" in caplog.text

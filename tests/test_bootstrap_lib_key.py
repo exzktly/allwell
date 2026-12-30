@@ -344,3 +344,11 @@ def test_ssh_run_returns_text_stdout_when_subprocess_yields_bytes(monkeypatch):
     assert isinstance(result.stdout, str)
     assert "has_conda=true" in result.stdout
     assert result.returncode == 0
+
+
+def test_ssh_run_refuses_an_alias_ssh_would_read_as_an_option(monkeypatch):
+    started = []
+    monkeypatch.setattr(bl.subprocess, "run", lambda cmd, **_kwargs: started.append(cmd))
+    with pytest.raises(ValueError, match="must not start with '-'"):
+        bl._ssh_run("-oProxyCommand=touch pwned", ["echo", "ok"])
+    assert started == []

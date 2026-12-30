@@ -480,3 +480,12 @@ def test_probe_ssh_connection_handles_timeout(monkeypatch):
     ok, detail = probe_ssh_connection("bigbox", "~/key", timeout=10)
     assert ok is False
     assert detail
+
+
+def test_probe_ssh_connection_refuses_an_alias_ssh_would_read_as_an_option(monkeypatch):
+    def started(cmd, **_kwargs):
+        raise AssertionError(f"a subprocess was started: {cmd}")
+
+    monkeypatch.setattr("services.ssh_key_setup.run_bounded", started)
+    assert probe_ssh_connection("-oProxyCommand=touch pwned") == (
+        False, "'ssh_alias' must not start with '-' (ssh would read it as an option).")

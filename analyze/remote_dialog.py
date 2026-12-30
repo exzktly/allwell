@@ -41,6 +41,7 @@ from services.remote_config import (
     GRANTED_IDLE_RELEASE_MIN_RANGE,
     GRANTED_TIME_LIMIT_H_RANGE,
     RemoteHost,
+    alias_refusal,
     delete_remote,
     load_remotes,
     write_remote,
@@ -555,7 +556,8 @@ class RemoteFormDialog(QDialog):
     def _refresh_ok_state(self) -> None:
         name = self._state.name.strip()
         ssh_alias = self._state.ssh_alias.strip()
-        ok = bool(name) and bool(ssh_alias) and _ALIAS_RE.match(name) is not None
+        refused = alias_refusal(ssh_alias)
+        ok = bool(name) and bool(ssh_alias) and _ALIAS_RE.match(name) is not None and not refused
         if ok and not self._editing and name in self._existing_names:
             ok = False
         if ok:
@@ -566,6 +568,8 @@ class RemoteFormDialog(QDialog):
             reason = "The alias may hold only letters, digits, dashes and underscores."
         elif not ssh_alias:
             reason = "Give the SSH alias to connect with."
+        elif refused:
+            reason = refused
         else:
             reason = f"A server called “{name}” already exists; pick another alias."
         self._state.ok_reason = "" if ok else reason
@@ -615,6 +619,8 @@ class RemoteFormDialog(QDialog):
         meaning to paste their own therefore ran a multi-hour segmentation on an
         HPC login node, the exact thing this control exists to prevent.
         """
+        if refused := alias_refusal(self._state.ssh_alias):
+            return refused
         if (self._state.compute_loc == "scheduled"
                 and not self._state.compute_launcher.strip()):
             return (

@@ -753,7 +753,9 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
 
     Missing-file is **not** an error: the user may simply have no remotes
     configured. Malformed-file *is* an error and surfaces as a
-    ``ValueError`` so the GUI can show it cleanly.
+    ``ValueError`` so the GUI can show it cleanly. The one exception is an entry
+    whose ``ssh_alias`` is refused (:func:`alias_refusal`): it alone is left out,
+    with a warning, so the other hosts stay usable.
     """
     p = path or default_config_path()
     if not p.is_file():
@@ -774,6 +776,8 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
             raise ValueError(f"{p}: 'remote.{name}' must be a table.")
         try:
             out[name] = _parse_entry(name, entry)
+        except _AliasRefused as exc:
+            logging.getLogger(__name__).warning("%s: 'remote.%s' is left out: %s", p, name, exc)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{p}: 'remote.{name}': {exc}") from exc
     return out
@@ -885,8 +889,12 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
     iff the file content changed.
 
     Raises ``OSError`` if the file can't be written. Callers that can't
-    surface IO failures (the GUI) should catch that explicitly.
+    surface IO failures (the GUI) should catch that explicitly. Raises
+    ``ValueError``, leaving the file as it was, for an ``ssh_alias``
+    :func:`alias_refusal` refuses.
     """
+    if refused := alias_refusal(host.ssh_alias):
+        raise ValueError(refused)
     p = path or default_config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     block = _format_block(host)
@@ -1020,12 +1028,23 @@ def update_bandwidth(name: str, mbps: float, path: Path | None = None) -> None:
         swallowed(f"recording the measured bandwidth in {p}", level=logging.WARNING)
 
 
+def alias_refusal(alias: str) -> str:
+    """Why *alias* cannot be a host's ``ssh_alias``, or ``""``: ssh reads an argument with a leading ``-`` as an option."""
+    if alias.strip().startswith("-"):
+        return "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    return ""
+
+
+class _AliasRefused(ValueError):
+    """An entry ``load_remotes`` leaves out, rather than fail the whole file over."""
+
+
 def _parse_entry(name: str, entry: dict[str, Any]) -> RemoteHost:
     alias = entry.get("ssh_alias")
     if not isinstance(alias, str) or not alias.strip():
         raise ValueError("'ssh_alias' is required and must be a non-empty string.")
-    if alias.strip().startswith("-"):
-        raise ValueError("'ssh_alias' must not start with '-' (ssh would read it as an option).")
+    if refused := alias_refusal(alias):
+        raise _AliasRefused(refused)
 
     extra_args = entry.get("extra_args", [])
     if not isinstance(extra_args, list) or not all(

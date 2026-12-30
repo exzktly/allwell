@@ -143,6 +143,16 @@ def test_one_gate_does_not_take_another_gates_version_line_away(lane, plan, repo
     assert shared[("names", "version.py")] == {"__version__", "NAME"}
 
 
+def test_the_version_number_alone_reaches_no_test(lane, repo):
+    _write(repo, "version.py", '__version__ = "1"\n')
+    _write(repo, "tests/test_a.py", "from version import __version__\n\n\ndef test_a():\n    assert __version__\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a test that reads the version")
+    _git(repo, "branch", "-qf", "main")
+    _write(repo, "version.py", '__version__ = "2"\n')
+    assert lane.select("g", "main", repo) == {}
+
+
 # ── the key ──────────────────────────────────────────────────────────────────
 
 

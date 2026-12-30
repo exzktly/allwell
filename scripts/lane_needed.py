@@ -205,13 +205,14 @@ _MAY_NAME_A_FILE = re.compile(r"""\.(py|txt|toml|json|spec|sh|ps1|md|csv|ini|cfg
 
 
 def _parsed(root: Path, rel: str) -> tuple[str, ast.Module] | None:
-    """*rel*'s text and syntax tree, read and parsed once per run; ``None`` when it cannot be."""
+    """*rel*'s text and syntax tree, read and parsed once per run; ``None`` when it is not there or is not Python. A read
+    that fails otherwise raises: taken for a file that says nothing, it would skip tests."""
     key = (str(root), rel)
     if key not in _PARSED:
         try:
             text = (root / rel).read_text(encoding="utf-8")
             _PARSED[key] = (text, ast.parse(text))
-        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        except (FileNotFoundError, SyntaxError, UnicodeDecodeError, ValueError):
             _PARSED[key] = None
     return _PARSED[key]
 
@@ -232,7 +233,7 @@ def namers(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, dict[s
     for rel in sorted(rosters):
         try:
             text = (root / rel).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (FileNotFoundError, UnicodeDecodeError):
             continue
         if not _MAY_NAME_A_FILE.search(text):
             continue                                        # no string in it can name a file: no need to parse it
@@ -538,7 +539,7 @@ class Tree:
                 self.modules.setdefault(dotted.removeprefix("tests."), p)
             try:
                 self.texts[p] = (root / p).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except (FileNotFoundError, UnicodeDecodeError):     # any other failure raises, as in _parsed
                 self.unparsed.add(p)
 
     def file(self, path: str) -> _File | None:

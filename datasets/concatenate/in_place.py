@@ -70,6 +70,7 @@ from datasets.concatenate.concatenate_compute import (
     refuse_same_folder,
     rewrite_member_name,
 )
+from datasets.core.cancellation import CancelledText
 from datasets.core.track_files import (
     TRACKS_NOT_CARRIED,
     drop_track_files,
@@ -229,7 +230,7 @@ def _source_members(source: Path, *, halt: Callable[[], bool] = _never,
         out = []
         for path in files:
             if halt():
-                raise ConcatError("Cancelled — nothing was appended.")
+                raise ConcatError(CancelledText("Cancelled — nothing was appended."))
             name = path.relative_to(source).as_posix()
             out.append((name, None if is_os_junk_member(name) else _file_content(path)))
         return out
@@ -284,7 +285,7 @@ def plan_wells(plan: MergePlan, *, log: Callable[[str], None] = _null,
     items = []
     for well, source in sorted(second.items()):
         if is_cancelled():
-            raise ConcatError("Cancelled — nothing was appended.")
+            raise ConcatError(CancelledText("Cancelled — nothing was appended."))
         items.append(_plan_one(plan, well, source,
                                first.get(well) or plan.ds1.in_dir / f"{well}.zip", problems,
                                halt=is_cancelled, log=log))
@@ -471,8 +472,8 @@ def append_in_place(
                               f"complete: {run.rollback_error} The journals were kept; opening "
                               "dataset 1 again retries the undo.") from exc
         if stopped:
-            raise ConcatError("Cancelled — dataset 1 was restored exactly as it was; nothing "
-                              "was appended.") from exc
+            raise ConcatError(CancelledText("Cancelled — dataset 1 was restored exactly as it was; nothing "
+                              "was appended.")) from exc
         raise ConcatError(f"Adding in place failed: {exc} Dataset 1 was restored exactly as it "
                           "was; nothing was appended.") from exc
     return _finish(plan, items, emit)

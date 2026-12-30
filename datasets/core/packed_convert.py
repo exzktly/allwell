@@ -27,6 +27,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from datasets.core.cancellation import CancelledText, is_cancelled
 from datasets.core.watched_source import WatchedSourceError, resolve_source
 from datasets.core.tool_controller import DatasetToolController
 from util.aw_safe import swallowed
@@ -107,7 +108,7 @@ class ConverterSpec:
             object.__setattr__(self, "plan_refusals", self.refusals[:1])
 
 
-CANCELLED_MESSAGE = (
+CANCELLED_MESSAGE = CancelledText(
     "Cancelled — the wells already converted were left in the destination; "
     "re-running with the same settings finishes the rest rather than "
     "repeating them."
@@ -132,7 +133,7 @@ class PackedConverterWorker(QThread):
     # a single run-wide bar. Quantised in each tool's ``apply.convert``.
     wellFraction = Signal(str, int, int)
     succeeded = Signal(str, str)   # (destination root, summary line)
-    failed = Signal(str)           # user-facing error message
+    failed = Signal(object)           # user-facing error message
 
     def __init__(self, spec: ConverterSpec, src: str, dest: str, params,
                  parent=None) -> None:
@@ -403,7 +404,7 @@ class PackedConverterController(DatasetToolController):
         # so a log line on its own is a failure the user never sees. Same split
         # every other Datasets tool makes on its dashboard headline.
         self.page.set_outcome(
-            "cancelled" if message.startswith("Cancelled") else "failed", message)
+            "cancelled" if is_cancelled(message) else "failed", message)
         self._last_result = (False, message, "")
 
     def _on_finished(self) -> None:

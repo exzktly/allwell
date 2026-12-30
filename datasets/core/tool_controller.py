@@ -24,6 +24,7 @@ import logging
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
+from datasets.core.cancellation import is_cancelled
 from datasets.core.tool_page import RevealOnRun
 from util.aw_safe import swallowed
 
@@ -39,7 +40,7 @@ class DatasetToolController(QObject):
     """
 
     #: QueueableController hook: ``(ok, message, dest_root — "" for none)``.
-    jobFinished = Signal(bool, str, str)
+    jobFinished = Signal(bool, object, str)
     #: Emitted as a run starts, with that run as a queue spec. The Job Queue
     #: takes in a run started on this page (``QueueBridge._on_run_started``)
     #: so jobs queued after it wait for it; it ignores the runs it started.
@@ -123,7 +124,7 @@ class DatasetToolController(QObject):
     def _on_failed(self, message: str) -> None:
         """The failed run of a tool whose page has a dashboard; a tool that shows it elsewhere overrides this."""
         self.page.append_log(f"✗ {message}")
-        if message.startswith("Cancelled"):
+        if is_cancelled(message):
             self.page.dashboard.set_cancelled(message)
         else:
             self.page.dashboard.set_failed(message)

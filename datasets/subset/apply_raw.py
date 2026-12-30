@@ -31,6 +31,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from datasets.core.cancellation import CancelledText
 from datasets.core.concurrency import pick_workers
 import numpy as np
 
@@ -304,9 +305,9 @@ def _execute(
 
     def one(well: str) -> tuple[str, int, int]:
         if cancelled():
-            raise SubsetError("Cancelled — run the same subset again to finish it."
-                              if plan.in_place else
-                              "Cancelled — the in-progress destination was left in place to resume later.")
+            raise SubsetError(CancelledText("Cancelled — run the same subset again to finish it."
+                                            if plan.in_place else
+                                            "Cancelled — the in-progress destination was left in place to resume later."))
         with lock:
             emit(f"  {well}…")
             report(well, "copying")

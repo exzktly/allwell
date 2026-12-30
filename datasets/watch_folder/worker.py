@@ -15,6 +15,7 @@ import time
 
 from PySide6.QtCore import QThread, Signal
 
+from datasets.core.cancellation import CancelledText
 from util.aw_safe import swallowed
 from datasets.watch_folder.watch_folder_compute import (
     DEFAULT_POLL_SECONDS,
@@ -27,9 +28,6 @@ from datasets.watch_folder.watch_folder_compute import (
 #: The longest the thread sleeps before checking for a Stop again, in ms.
 _SLEEP_SLICE_MS = 100
 
-CANCELLED_PREFIX = "Cancelled"
-
-
 class WatchFolderWorker(QThread):
     """Watches one folder; emits ``succeeded`` once it has settled."""
 
@@ -37,7 +35,7 @@ class WatchFolderWorker(QThread):
     #: The latest :class:`WatchStatus`, once per poll.
     status = Signal(object)
     succeeded = Signal(str, str)     # (folder, summary)
-    failed = Signal(str)
+    failed = Signal(object)
 
     def __init__(self, folder: str, *, quiet_seconds: float, require_change: bool,
                  give_up_seconds: float = 0.0,
@@ -79,7 +77,7 @@ class WatchFolderWorker(QThread):
                     f"{status.sentence()}")
                 return
             self._sleep(poll_interval(self._poll, now - scan_began))
-        self.failed.emit(f"{CANCELLED_PREFIX} — stopped watching {self._folder}.")
+        self.failed.emit(CancelledText(f"Cancelled — stopped watching {self._folder}."))
 
     def _sleep(self, seconds: float) -> None:
         deadline = time.monotonic() + seconds

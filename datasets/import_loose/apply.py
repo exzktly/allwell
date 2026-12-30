@@ -53,6 +53,7 @@ from pathlib import Path
 
 import numpy as np
 
+from datasets.core.cancellation import CancelledText
 from pipeline.zstack import page_count, read_stack, write_stack
 from util.aw_safe import swallow
 from util.schema import parse_schema
@@ -317,7 +318,7 @@ def convert_to_new_destination(
 
     def _write_well(well: str) -> None:
         if cancelled():
-            raise ValueError("Cancelled.")
+            raise ValueError(CancelledText("Cancelled."))
         paths = by_well[well]
         # (member name, its files). A list, not a dict: with no ``z`` slot two files of one name, from two folders
         # of a recursive scan, each become a member, as they always did.

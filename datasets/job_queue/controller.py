@@ -45,6 +45,7 @@ from services.job_queue import (
     load_queue,
     save_queue,
 )
+from datasets.core.cancellation import is_cancelled
 from datasets.job_queue.recipe_actions import RecipeActions
 from datasets.job_queue.review_handoff import NOT_REVIEWABLE, OUTCOME_MESSAGES, reviewable_root
 from datasets.job_queue.session import QueueSession
@@ -715,11 +716,8 @@ class QueueBridge(QObject):
         probe = getattr(runner, "was_cancelled", None)
         if callable(probe):
             return bool(probe())
-        # Every Datasets worker's failed() message is prefixed "Cancelled"
-        # for a requestInterruption()-driven stop (see e.g.
-        # datasets/concatenate/apply.py's cancellation checks) — the same
-        # convention the controllers already use for their own dashboards.
-        return message.startswith("Cancelled")
+        # A Datasets worker marks the message of a requested stop by its type.
+        return is_cancelled(message)
 
     def _save(self) -> None:
         save_queue(self._queue, self._state_dir)

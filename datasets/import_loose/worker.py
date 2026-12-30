@@ -14,6 +14,7 @@ import threading
 from PySide6.QtCore import QThread, Signal
 
 from services.subprocess_kill import signal_subprocess
+from datasets.core.cancellation import CancelledText, failure_message
 from util.aw_safe import swallowed
 from datasets.import_loose.apply import convert_in_place, convert_to_new_destination
 from datasets.import_loose.import_loose_compute import scan_folder, unreadable_images, unreadable_sentence
@@ -45,7 +46,7 @@ class ImportLooseWorker(QThread):
     # well lands. See datasets.core.containers.WellFraction.
     wellFraction = Signal(str, int, int)
     succeeded = Signal(str, str)  # (destination root — "" for in-place, summary)
-    failed = Signal(str)
+    failed = Signal(object)
 
     def __init__(
         self, search_dir: str, dest_root: str, *, filename_schema: str,
@@ -130,16 +131,14 @@ class ImportLooseWorker(QThread):
                 )
                 dest = self._dest_root
         except ValueError as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(failure_message(exc))
         except RuntimeError as exc:
             # request_stop() killing the tracked zipper subprocess surfaces
-            # here as a nonzero-exit RuntimeError, not a clean cancellation —
-            # rewrite it to the "Cancelled" convention every other Datasets
-            # worker's failed() message uses for a Stop-driven exit, so
-            # QueueBridge._was_cancelled recognises it instead of marking the
-            # queued job FAILED (which would refuse a "retry all failed").
+            # here as a nonzero-exit RuntimeError, not a clean cancellation.
+            # It is reported as a stop, so the queue does not mark the job
+            # FAILED, which would refuse a "retry all failed".
             if self._in_place and self.isInterruptionRequested():
-                self.failed.emit("Cancelled — the zipper subprocess was stopped.")
+                self.failed.emit(CancelledText("Cancelled — the zipper subprocess was stopped."))
             else:
                 self.failed.emit(str(exc))
         except Exception as exc:  # pragma: no cover — defensive

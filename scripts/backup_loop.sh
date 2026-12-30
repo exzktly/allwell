@@ -43,7 +43,9 @@ TOKEN='ghp_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|sk-ant-[A-Za-z0-9_-]{20}|
 # A transcript is JSON lines, where a decorator after a line break reads `\n@pytest.fixture`: an address may not
 # start right after a backslash, or every transcript that shows a test would be refused.
 EMAIL='(?<![\\A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z]{2,}'
-NOT_PERSONAL='noreply@|@users\.noreply\.github\.com|@example\.(com|org)|^git@'
+# Not a person's address: a no-reply sender, a git remote, and a host under a name reserved for examples and tests
+# (RFC 2606), which is what a test of the remote layer writes for `user@host`.
+NOT_PERSONAL='noreply@|@users\.noreply\.github\.com|@example\.(com|org|net)$|\.(example|test|invalid|localhost)$|^git@'
 
 say() { echo "$(date -u +%FT%TZ) $*" >>"$LOG"; }
 

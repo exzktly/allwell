@@ -118,10 +118,10 @@ def test_a_transcript_holding_a_personal_address_or_a_token_is_refused_and_said_
     assert names.split() == ["_handoff/Q1/README.md"]
     assert "REFUSED the transcript of abc for Q1" in log
     # What a transcript that shows a test looks like: JSON, so the decorator follows an escaped line break.
-    (transcripts / "abc.output").write_text('{"text": "by noreply@anthropic.com\\n\\n@pytest.fixture\\ndef f(): ..."}\n')
+    (transcripts / "abc.output").write_text('{"text": "by noreply@anthropic.com for lab@big.example\\n\\n@pytest.fixture\\ndef f(): ..."}\n')
     _pass(repo, tmp_path, transcripts)
     names = _git(tmp_path / "origin.git", "ls-tree", "-r", "--name-only", "wip/quality-q1-handoff", "_handoff")
-    assert "_handoff/Q1/transcripts/abc.jsonl.gz" in names.split(), "neither a no-reply address nor a decorator is a personal address"
+    assert "_handoff/Q1/transcripts/abc.jsonl.gz" in names.split(), "a no-reply address, a host under a reserved example name and a decorator are not personal addresses"
 
 
 def test_the_test_records_go_to_a_branch_named_for_the_session_s_own_branch(repo: Path, tmp_path: Path):

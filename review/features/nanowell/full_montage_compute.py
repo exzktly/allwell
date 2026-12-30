@@ -131,7 +131,7 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
         size = {"x": shape[1], "y": shape[0]}
     note = (f" {len(unfound)} tile(s) have no image in {archive.name} and are not drawn: {', '.join(unfound)}."
             if unfound else "")
-    depth = 0 if (getattr(data, "z_block", None) or {}).get("handling") else _tile_depth(archive, tiles[0].member)
+    depth = 0 if (data.z_block or {}).get("handling") else _tile_depth(archive, tiles[0].member)
     return MontageSource(well, timepoint, archive, px, tuple(tiles),
                          (float(size["x"]) * px, float(size["y"]) * px), str(block.get("status") or ""),
                          str(block.get("reason") or "") + note, block.get("origin_method"), channel, depth), ""

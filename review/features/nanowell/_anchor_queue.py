@@ -56,7 +56,7 @@ def _state(ctx):
 def active_queue(ctx) -> aqc.AnchorQueue | None:
     """The queue being walked, or ``None``. A queue built for another dataset is dropped here."""
     st = _state(ctx)
-    queue = getattr(st, "anchor_queue", None) if st is not None else None
+    queue = st.anchor_queue if st is not None else None
     if queue is None:
         return None
     if queue.data_dir != str(ctx.state.dataset.data_dir or ""):
@@ -191,7 +191,7 @@ def _hint(ctx, st, item) -> rc.Hint:
     re-hashing the tables: the matrix this walk was built from already decided the verdict)."""
     from pipeline.nanowell_identity import read_sidecar
 
-    records = getattr(st, "qc_records", None)
+    records = st.qc_records
     block = ((records.grids.get(item.well) or {}).get(item.timepoint)) if records is not None else None
     entry = None
     if item.state in (qc.CONTRADICTED, qc.INCONCLUSIVE):
@@ -213,7 +213,7 @@ def _out_dir(ctx):
 def _open_identity_item(ctx, st, item) -> bool:
     """A partial timepoint: the Identity view's Distance map of it against its reference, coloured by status and
     centred on the nanowells it leaves out (the *Nanowell* box, which the walk fills and clears)."""
-    records = getattr(st, "qc_records", None)
+    records = st.qc_records
     left_out = ((records.excluded.get(item.well) or {}).get(item.timepoint)) if records is not None else ()
     focus = rc.focus_address(left_out)
     st.identity_mode = "distance"

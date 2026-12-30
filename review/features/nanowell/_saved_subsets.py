@@ -31,7 +31,7 @@ def saved_subset_rows(ctx) -> list[dict] | None:
         return None
     gates = ctx.state.cell_gating.scatter_gates or []
     current = ss.bind_gates(st.subset, gates)
-    metrics, data = getattr(st, "metrics", None), getattr(st, "data", None)
+    metrics, data = st.metrics, st.data
     rows = []
     for name, subset in st.saved_subsets.items():
         bound = ss.bind_gates(subset, gates)

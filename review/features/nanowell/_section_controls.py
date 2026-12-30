@@ -420,14 +420,14 @@ MONTAGE_IS_PHASE = "The run montage is the phase image only: choose Image ▸ Fu
 def _image_channel_options(s) -> list[Option]:
     """The phase image, then the run's fluorescence channels."""
     data = s.st.data if s.st is not None else None
-    channels = list(getattr(data, "image_channels", None) or []) if data is not None else []
-    phase = (getattr(data, "phase_token", "") or "") if data is not None else ""
+    channels = list(data.image_channels or []) if data is not None else []
+    phase = (data.phase_token or "") if data is not None else ""
     return [Option("", f"Phase ({phase})" if phase else "Phase")] + [Option(c, c) for c in channels]
 
 
 def _no_channels(s) -> bool:
     data = s.st.data if s.st is not None else None
-    return not (getattr(data, "image_channels", None) if data is not None else None)
+    return not (data.image_channels if data is not None else None)
 
 
 def _image_channel_reason(s) -> str | None:

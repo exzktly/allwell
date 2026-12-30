@@ -340,7 +340,7 @@ def _channel_options(s: NanowellStore) -> list[Option]:
     if data is None:
         return []
     out = [Option(name, name) for name in data.channels]
-    for name, why in (getattr(data, "unmeasured_channels", None) or {}).items():
+    for name, why in (data.unmeasured_channels or {}).items():
         out.append(Option(name, f"{name} (not measured)", False, why))
     return out
 

@@ -520,7 +520,7 @@ def metric_values(ctx, st, key: str, sites, timepoint) -> tuple[dict | None, str
         site = (str(well), int(q), int(r))
         if site in wanted and math.isfinite(v):
             values[site] = float(v)
-    return values, nwc._label(metric, channel, st.data, getattr(getattr(st, "gate", None), "sizes", None)), ""
+    return values, nwc._label(metric, channel, st.data, getattr(st.gate, "sizes", None)), ""
 
 
 def composite_order(ctx, st, sites, timepoint) -> tuple[dict | None, str]:
@@ -570,7 +570,7 @@ def composite_labels(ctx, st, sites, timepoints) -> tuple[dict, str]:
     key = st.composite_label
     if key not in METRICS:
         return {}, ""
-    sizes = getattr(getattr(st, "gate", None), "sizes", None)
+    sizes = getattr(st.gate, "sizes", None)
     split = key == "n" and sizes is not None and sizes.active()
     out, label, why = {}, "", ""
     for tp in timepoints:
@@ -659,7 +659,7 @@ def draw_window_popout(ctx, st, fig) -> None:
     image_channel = nwc.page_image_channel(st)
     metric, channel, _note = nwc.resolve_metric("distribution", st.metric, nwc.page_channel_name(ctx),
                                                 st.data.channels, is_volume(st.data))
-    label = nwc._label(metric, channel, st.data, getattr(getattr(st, "gate", None), "sizes", None))
+    label = nwc._label(metric, channel, st.data, getattr(st.gate, "sizes", None))
     model = wc.WindowRows(result.rank_key, st.window_model.column, timepoints)
     page = _page_crops(st, sites, columns)
     st.popout_hits = render_site_rows(
@@ -839,7 +839,7 @@ def tile_card(st, site, timepoint) -> str:
     rows = ahc.rows_by_address(st.metrics, well, str(timepoint))
     return ahc.hover_text(ahc.row_for(rows, site, None, None), site, timepoint=str(timepoint),
                           channels=list(st.data.channels), rule=st.rim_focus_rule(),
-                          sizes=getattr(getattr(st, "gate", None), "sizes", None))
+                          sizes=getattr(st.gate, "sizes", None))
 
 
 def on_popout_scroll(ctx, event) -> None:

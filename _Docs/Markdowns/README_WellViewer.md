@@ -5897,9 +5897,12 @@ The **Fold change** row shows what is in force, on every tab that carries it:
 - `Per sample`, followed by the baseline when one is on (`Per sample, 24 h`);
 - `(missing)` after a control that is deleted or has no loaded well: `vs DMSO (missing)`.
 
+The baseline is the one the numbers use: when the timepoint a saved view names is not in this dataset, they use each
+member's earliest one, and the row and the page's *Baseline* list say so.
+
 A long control name is cut short, more so when a baseline or `(missing)` stands beside it. In the inspector at its
-narrowest, the baseline after a missing control is what runs off the row. The Bar tab's *Then relative to* is not part
-of the row.
+narrowest, a missing control beside a baseline does not fit and loses its end, and so can a name in wide capitals; at
+the inspector's usual width both are whole. The Bar tab's *Then relative to* is not part of the row.
 
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value

@@ -53,10 +53,11 @@ _OP_T0_COMBO_MIN_W = 110
 _ORDER_COMBO_MIN_W = 130
 _RENDER_COMBO_MIN_W = 170
 
-#: The characters a control's name keeps in the *Fold change* row's value when a baseline stands after it.
-_CONTROL_CHARS_BESIDE_BASELINE = 8
-#: And before *(missing)* beside a baseline: the two do not both fit that row, and the marker must be what stays whole.
-_CONTROL_CHARS_MISSING_BESIDE_BASELINE = 6
+#: The characters a control's name keeps in the *Fold change* row's value when something stands after it: a baseline or
+#: *(missing)*. With either one an ordinary name then shows whole in the inspector at its least width (280 px); a name in
+#: wide capitals can still lose the end of the value there, and so does a missing control beside a baseline, which is
+#: whole at the inspector's own width (360 px).
+_CONTROL_CHARS_BESIDE_MORE = 6
 
 # Disambiguation suffix appended to a well-token combo entry when there is
 # a replicate set with the same name. Without this, picking the entry
@@ -454,35 +455,31 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str, bi
 
 
 def fold_change_summary(ctx, scope: str) -> str:
-    """What *scope*'s *Fold change* row shows as its value, naming what the figure's suffix names
-    (``fold_change.fold_change_suffix_for``): *Off*, or ``vs`` the control, the baseline or both, and in per-sample mode
-    *Per sample* with the baseline when one is on. A control that resolves to nothing reads ``(missing)``. A name is cut
-    shorter beside a baseline or before that marker, so that the value fits the inspector's row. The Bar tab's *Then
-    relative to*, a second stage on the same page, is left out: the row names the two choices every plot page shares."""
+    """What *scope*'s *Fold change* row shows as its value: *Off*, or ``vs`` the control, the baseline or both, and in
+    per-sample mode *Per sample* with the baseline when one is on.
+
+    It states what the numbers are taken against. The baseline is ``fold_change_specs.baseline_value``, which the page's
+    own list shows: a stored timepoint this dataset does not list reads ``earliest``, the point the calculation then
+    falls back to. A control that resolves to nothing reads ``(missing)``. The Bar tab's *Then relative to*, a second
+    stage on the same page, is left out: the row names the two choices every plot page shares."""
     from review.core import fold_change_specs as fcs
     from review.core.inspector_panels import short
-    from review.domain.fold_change import parse_baseline_tp, resolve_control
+    from review.domain.fold_change import resolve_control
 
     plot = ctx.state.plot
-    baseline = ""
-    if plot.fc_vs_t0_on:
-        # The stored timepoint, as the figure names it, whether or not this dataset still lists it.
-        tp = parse_baseline_tp(ctx)
-        baseline = "earliest" if tp is None else timepoint_label(f"{tp:.4g}")
+    chosen = fcs.baseline_value(ctx)
+    baseline = {fcs.BASELINE_OFF: "", fcs.BASELINE_EARLIEST: "earliest"}.get(chosen, timepoint_label(chosen))
     if fcs.per_sample_on(ctx):
         return f"Per sample, {baseline}" if baseline else "Per sample"
     control = ""
     if plot.fc_vs_control_on and plot.fc_control is not None:
-        ref = plot.fc_control
-        if not resolve_control(ctx, ref)[0]:
-            limit = _CONTROL_CHARS_MISSING_BESIDE_BASELINE if baseline else _CONTROL_CHARS_BESIDE_BASELINE
-            control = f"{short(ref.display_name, limit)} (missing)"
-        elif baseline:
-            control = short(ref.display_name, _CONTROL_CHARS_BESIDE_BASELINE)
-        else:
-            control = short(ref.display_name)
-    chosen = ", ".join(part for part in (control, baseline) if part)
-    return f"vs {chosen}" if chosen else "Off"
+        name = plot.fc_control.display_name
+        missing = not resolve_control(ctx, plot.fc_control)[0]
+        control = short(name, _CONTROL_CHARS_BESIDE_MORE) if baseline or missing else short(name)
+        if missing:
+            control += " (missing)"
+    parts = ", ".join(part for part in (control, baseline) if part)
+    return f"vs {parts}" if parts else "Off"
 
 
 def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = "", extra=None):

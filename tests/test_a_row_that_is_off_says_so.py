@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QToolButton, QWidget
 
 from tests import _layout_checks as lc
 from tests._fold_change_page import spec_widget
-from tests._minimal_shell import build_page
+from tests._minimal_shell import build_page, load_dataset
 from tests._summary_text import as_read
 from tests.fixtures.mini_dataset import build_mini_dataset
 from tests.test_nanowell_page_variables import _vset
@@ -100,9 +100,9 @@ def test_each_fold_change_value_reaches_the_rows_of_all_three_tabs(qtbot, tmp_pa
     _pick(ctx, bar, "fc_control", "No control")
     assert _read(rows) == _all("vs 24 h")
     _pick(ctx, line, "fc_control", "Untreated vehicle control")
-    assert _read(rows) == _all("vs Untreat…, 24 h")          # cut shorter beside a baseline
+    assert _read(rows) == _all("vs Untre…, 24 h")          # cut shorter beside a baseline
     _pick(ctx, bar, "fc_baseline", "earliest (each member's first tp)")
-    assert _read(rows) == _all("vs Untreat…, earliest")
+    assert _read(rows) == _all("vs Untre…, earliest")
     _pick(ctx, response, "fc_baseline", "No baseline")
     assert _read(rows) == _all("vs Untreated vehic…")
     _pick(ctx, response, "fc_control", "No control")
@@ -125,14 +125,61 @@ def test_per_sample_mode_names_the_baseline_beside_it(qtbot, tmp_path, monkeypat
     assert _read(rows) == _all("vs earliest")
 
 
-def test_a_stored_timepoint_the_dataset_does_not_list_is_named_as_the_figure_names_it(qtbot, tmp_path):
-    from review.core import fold_change_controls_view as view
-    from review.domain.fold_change import fold_change_suffix_for
+def _bars(ctx):
+    """What the Bar tab draws at 48 h, by member: the numbers the row's words are held to."""
+    from review.features.barplot.collect import collect_bar_items
+
+    return {item.key: item.mean for item in collect_bar_items(ctx, 48.0)[1]}
+
+
+def test_the_row_names_the_baseline_the_numbers_use(qtbot, tmp_path):
+    """A stored timepoint the dataset does not list: the calculation takes each member's earliest point, and the row
+    and the page's own list say *earliest*, not the timepoint nothing was divided by."""
+    from review.core import inspector_panels, inspector_service
+    from review.persistence import view_state
 
     ctx, rows = _three_pages(qtbot, tmp_path)
-    view.set_fold_change_state(ctx, vs_t0_on=True, baseline_tp="6")
-    assert "vs 6 h (ratio)" in fold_change_suffix_for(ctx, "line")
-    assert _read(rows) == _all("vs 6 h")
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    ctx.runtime.barplot.well_display_label = str        # as the app's window installs it
+
+    def restored(tp):
+        view_state.restore(ctx, {"fold_change": {"vs_t0_on": True, "baseline_tp": tp}})
+        inspector_service.pop(ctx)
+        assert inspector_panels.press(rows["Bar Plots"])
+        combo = spec_widget(inspector_service.inspector(ctx).currentWidget(), "fc_baseline")
+        return _bars(ctx), _read(rows), combo.currentText()
+
+    earliest, at_24, unlisted = restored(""), restored("24"), restored("6")
+    assert earliest[0].keys() == {"A01", "A02"} and at_24[0] != earliest[0]
+    assert earliest[1:] == (_all("vs earliest"), "earliest (each member's first tp)")
+    assert at_24[1:] == (_all("vs 24 h"), "24 h")
+    assert ctx.state.plot.fc_baseline_tp == "6"
+    assert unlisted == earliest
+
+
+def test_a_baseline_that_is_no_whole_hour_reads_whole(qtbot, tmp_path):
+    from review.core import fold_change_controls_view as view
+
+    ctx, rows = _three_pages(qtbot, tmp_path)
+    ctx.state.dataset.all_timepoints_cache = [0.0, 24.0, 128.5]
+    view.set_fold_change_state(ctx, vs_t0_on=True, baseline_tp="128.5")
+    assert _read(rows) == _all("vs 128.5 h")
+
+
+def test_the_rows_follow_a_saved_view_and_a_newly_loaded_dataset(qtbot, tmp_path):
+    from review.domain.control_ref import ControlRef
+    from review.persistence import view_state
+
+    ctx, rows = _three_pages(qtbot, tmp_path)
+    view_state.restore(ctx, {"fold_change": {"vs_control_on": True, "control": ControlRef.for_well("A02").to_storage()}})
+    assert _read(rows) == _all("vs A02")
+
+    # Loading another plate turns the setting off without going through the panels' sync.
+    ctx.state.plot.reset_for_new_dataset()
+    load_dataset(ctx, build_mini_dataset(tmp_path / "other"))
+    assert as_read(rows["Bar Plots"]) == as_read(rows["Line Graphs"]) == "Fold change: vs A02 ›"
+    ctx.bus.dataset_loaded.emit(ctx.state.dataset)
+    assert _read(rows) == _all("Off")
 
 
 def test_an_axis_turned_off_or_left_without_a_control_names_none(qtbot, tmp_path):
@@ -161,6 +208,24 @@ def _group_edits(ctx):
     object.__setattr__(ctx, "persistence", SimpleNamespace(schedule_save=lambda _domain: None))
 
 
+def _another_window_s_row(qtbot):
+    """A panel row of a second window, counting on ``reads`` how often its value is read."""
+    from review.core import inspector_panels
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    counted = SimpleNamespace(reads=0, window=window)
+
+    def value():
+        counted.reads += 1
+        return ""
+
+    counted.row = inspector_panels.make_spec_panel(
+        "Fold change", window, lambda _panel, _layout: None, ctx=SimpleNamespace(window=window), tab="data",
+        summary=value)
+    return counted
+
+
 def test_renaming_hiding_and_deleting_the_control_reach_the_rows_without_a_page_change(qtbot, tmp_path):
     from domain.selections_format import make_selection
     from review.core.selection_controller import sel_delete, sel_rename, sel_set_hidden
@@ -175,54 +240,71 @@ def test_renaming_hiding_and_deleting_the_control_reach_the_rows_without_a_page_
     assert _read(rows) == _all("vs Vehicle")
     sel_set_hidden(ctx, group["id"], True)          # off the list of choices, still what the figure divides by
     assert _read(rows) == _all("vs Vehicle")
+    other = _another_window_s_row(qtbot)
     sel_delete(ctx, group["id"])
-    assert _read(rows) == _all("vs Vehicle (missing)")
+    assert other.reads == 1                         # as it was built: a group edit is this window's alone
+    assert _read(rows) == _all("vs Vehic… (missing)")
 
 
-def _narrowest_row(qtbot, tmp_path, monkeypatch, control):
-    """The Bar tab's row, its control *control* and its baseline on *earliest*, in the Data tab of the inspector at
-    its least width: ``(ctx, row, painter, room)``, *room* the pixels the painter has for the value."""
+def _in_the_inspector(qtbot, tmp_path, monkeypatch, width):
+    """``shown(control, wells, baseline)``: what the Bar tab's row reads and whether it is drawn whole, as ``(value,
+    whole)``, the Data tab opened afresh at *width* px with that setting. In the face the app registers at boot, which
+    is narrower than the test machine's. The tab's row, its › included, is inside the inspector each time and as wide as
+    it is with the setting off: a value that widens its own row would fit it by pushing the › off the edge."""
     from domain.selections_format import make_selection
     from review.core import fold_change_controls_view as view, inspector_service
     from review.domain.control_ref import ControlRef
+    from startup.app_fonts import register_qt_fonts
     from widgets import list_row
 
-    monkeypatch.setattr(inspector_service.InspectorHost, "_desk_width", lambda _self: inspector_service.MIN_WIDTH)
+    family, _mono = register_qt_fonts()
+    assert family, "the bundled UI face did not register"
+    monkeypatch.setattr(theme.Typography, "family", family)
+    monkeypatch.setattr(inspector_service.InspectorHost, "_desk_width", lambda _self: width)
     ctx, rows = _three_pages(qtbot, tmp_path)
-    ctx.state.selection.selections = [make_selection(name="Untreated vehicle control", wells=["A02"])]
-    row = rows["Bar Plots"]
     ctx.window.setStyleSheet(theme.qss())
     _add_color_and_split(ctx)               # the Data tab's longest caption, so its column is the app's
-    view.set_fold_change_state(ctx, vs_control_on=True, control=ControlRef.for_replicate_set(control))
-    view.set_fold_change_state(ctx, vs_t0_on=True, baseline_tp="")
-    inspector_service.close(ctx)
-    assert inspector_service.open_tab(ctx, "data")
-    qtbot.wait(100)
+    row = rows["Bar Plots"]
 
-    painter = list_row.painter_of(row)
-    assert painter is not None and inspector_service.inspector(ctx).width() <= inspector_service.MIN_WIDTH
-    room = row.width() - theme.Spacing.xs - row.fontMetrics().horizontalAdvance(list_row.CHEVRON) - theme.Spacing.sm
-    return ctx, row, painter, room
+    def opened():
+        inspector_service.close(ctx)
+        assert inspector_service.open_tab(ctx, "data")
+        qtbot.wait(100)
+        inspector = inspector_service.inspector(ctx)
+        assert 0 <= width - inspector.width() <= 2 and row.font().family() == family      # the dock's own edge
+        assert row.mapTo(inspector, row.rect().topRight()).x() < inspector.width()
+        return row.width()
+
+    off = opened()
+
+    def shown(control, wells, baseline):
+        ctx.state.selection.selections = [make_selection(name=control, wells=wells)] if wells else []
+        view.set_fold_change_state(ctx, vs_control_on=True, control=ControlRef.for_replicate_set(control),
+                                   vs_t0_on=baseline is not None, baseline_tp=baseline or "")
+        assert opened() == off
+        value = list_row.painter_of(row).parts(row)[1]
+        metrics = row.fontMetrics()
+        room = row.width() - theme.Spacing.xs - metrics.horizontalAdvance(list_row.CHEVRON) - theme.Spacing.sm
+        return value, metrics.elidedText(value, Qt.ElideRight, room) == value
+
+    return shown
 
 
-def test_the_longest_two_part_value_fits_the_row_of_the_narrowest_inspector(qtbot, tmp_path, monkeypatch):
-    _ctx, row, painter, room = _narrowest_row(qtbot, tmp_path, monkeypatch, "Untreated vehicle control")
-    assert painter.parts(row) == ("", "vs Untreat…, earliest")        # the caption stands in the form's own column
-    assert row.fontMetrics().horizontalAdvance(painter.parts(row)[1]) <= room
+def test_what_the_row_of_the_narrowest_inspector_shows_whole(qtbot, tmp_path, monkeypatch):
+    from review.core import inspector_service
+
+    shown = _in_the_inspector(qtbot, tmp_path, monkeypatch, inspector_service.MIN_WIDTH)
+    assert shown("Untreated vehicle control", ["A02"], "") == ("vs Untre…, earliest", True)
+    assert shown("DMSO 10 µM", ["A02"], "") == ("vs DMSO…, earliest", True)
+    assert shown("Untreated vehicle control", ["A02"], None) == ("vs Untreated vehic…", True)
+    assert shown("Vehicle control, plate 2", [], None) == ("vs Vehic… (missing)", True)
+    # The one two-part value too long for it, cut rather than let widen the page.
+    assert shown("Vehicle control, plate 2", [], "") == ("vs Vehic… (missing), earliest", False)
 
 
-def test_a_missing_control_s_marker_is_whole_in_the_row_of_the_narrowest_inspector(qtbot, tmp_path, monkeypatch):
-    from review.core import fold_change_controls_view as view
-
-    ctx, row, painter, room = _narrowest_row(qtbot, tmp_path, monkeypatch, "Vehicle control, plate 2")
-    value = painter.parts(row)[1]
-    assert value == "vs Vehic… (missing), earliest"
-    # Both parts do not fit; what the row cuts is the baseline, never the marker.
-    assert "(missing)" in row.fontMetrics().elidedText(value, Qt.ElideRight, room)
-    view.set_fold_change_state(ctx, vs_t0_on=False)
-    value = painter.parts(row)[1]
-    assert value == "vs Vehicle… (missing)"
-    assert row.fontMetrics().horizontalAdvance(value) <= room
+def test_a_missing_control_beside_a_baseline_is_whole_at_the_inspector_s_own_width(qtbot, tmp_path, monkeypatch):
+    shown = _in_the_inspector(qtbot, tmp_path, monkeypatch, theme.Metrics.dock_w)
+    assert shown("Vehicle control, plate 2", [], "") == ("vs Vehic… (missing), earliest", True)
 
 
 def test_reset_view_leaves_no_row_showing_a_setting_it_turned_off(qtbot, tmp_path, monkeypatch):
@@ -328,6 +410,6 @@ def test_the_fold_change_row_on_the_band_shows_its_value_and_fits(qtbot, tmp_pat
 
     row = rows["Bar Plots"]
     assert row.isVisibleTo(ctx.window)
-    assert row.text() == "vs Untreat…, earliest ›"
+    assert row.text() == "vs Untre…, earliest ›"
     assert row.width() >= row.sizeHint().width()
     assert lc.clipped_text(ctx.window) == []

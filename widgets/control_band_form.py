@@ -531,9 +531,13 @@ class BandForm:
             title, _value = summary_of(item)
             if not title:
                 return ""
-            policy = item.sizePolicy()
+            policy, least = item.sizePolicy(), item.minimumWidth()
             make_list_row(item, caption=False, hairline=False)
-            self._undo.append(lambda i=item, p=policy: (undo_list_row(i), i.setSizePolicy(p)))
+            # The row cuts its own value short, so it asks for no width: a button's least width is its text's, and a
+            # long value held the whole form wider than the inspector, with every row's › past its edge.
+            item.setMinimumWidth(1)
+            self._undo.append(lambda i=item, p=policy, w=least: (
+                undo_list_row(i), i.setSizePolicy(p), i.setMinimumWidth(w)))
             return title
         from widgets.summary_button import has_summary, summary_of
 

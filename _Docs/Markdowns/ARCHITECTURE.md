@@ -8183,10 +8183,14 @@ variable takes its first value and ticks the variables the reference bars differ
 and ticking keeps the rest, exactly as the hand-built row did.
 
 The row's own value is `fold_change_controls_view.fold_change_summary`: *Off*; *vs* the control, the baseline or both;
-or *Per sample* with the baseline. It names what `fold_change.fold_change_suffix_for` names: the control's
-`display_name` (marked *(missing)* when `resolve_control` finds nothing, and not by whether the list offers it, so a
-hidden group reads plainly) and the stored baseline timepoint, or *earliest*. Names are cut to fit the inspector's row
-at its least width. The row is read again:
+or *Per sample* with the baseline. It states what the numbers are taken against. The control is its `display_name`,
+marked *(missing)* when `resolve_control` finds nothing, and not by whether the list offers it, so a hidden group reads
+plainly. The baseline is `fold_change_specs.baseline_value`, as the page's own list shows it: a stored timepoint the
+dataset does not list reads *earliest*, the point the calculation falls back to. (The figure's suffix,
+`fold_change_suffix_for`, names the stored timepoint there.) A control's name is cut to six characters beside a baseline
+or *(missing)*, which is what an ordinary name can keep in the inspector at its least width (280 px) with the value
+whole; there the painter cuts the end of a longer value, such as a missing control beside a baseline, which is whole
+at the inspector's own width (360 px). The row is read again:
 
 - after each refresh of its host's binder, which `_sync_widgets_to_state` runs for every registered scope (the page,
   another tab, a restored view, *Reset view*);

@@ -190,7 +190,7 @@ merged: it is absent from the integration branch.
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
-| B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
+| B1c | `getattr` with a default on declared fields: `review/features` |  | in progress |  |
 | B2 | `hasattr` checks that are always true | B1a, B1b, B1c | open |  |
 | B3 | Handlers tagged `# was: pass` were never decided | A2 | open |  |
 | B4 | `try`/`except` around code that cannot raise | B3 | open |  |

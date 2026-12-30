@@ -305,6 +305,23 @@ def test_the_walk_follows_the_first_parent(history):
     assert asked == [merged]
 
 
+def test_the_walk_does_not_go_up_a_merged_branch(bumped, monkeypatch):
+    """A merge that brought in only the version number is stepped over, to its first parent. The branch's own commits
+    are newer, so a walk in date order would reach one first."""
+    history, ran = bumped
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
+    _git(history, "checkout", "-q", "-b", "side")
+    _commit(history, "d.py", "D = 1\n")
+    _git(history, "rm", "-q", "d.py")
+    _git(history, "commit", "-q", "-m", "take it back")
+    _bump(history, "1.1.0")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    _merge(history, "side")
+    fetch, asked = _api(**{ran: [_run(ran)]})
+    assert SCOPE.previous_run_succeeded(history, "HEAD", fetch)[0]
+    assert asked == [ran]
+
+
 @pytest.mark.parametrize("runs, said", [
     ([], "has no ci.yml push run"),
     ([("success", "completed", "pull_request")], "has no ci.yml push run"),

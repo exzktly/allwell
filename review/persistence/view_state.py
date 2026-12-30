@@ -464,7 +464,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     fourteen handlers logged at DEBUG and the function returned ``None``, so a
     caller could not tell a complete restore from one that applied four blocks
     of fourteen. The user asked to see a particular figure, got a different one,
-    and nothing said why. :func:`_report_restore_gaps` is the other half of
+    and nothing said why. :func:`report_restore_gaps` is the other half of
     that: the shortfall is stated on the status line and in the app log, not
     only in a debug breadcrumb.
     """
@@ -768,7 +768,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     target = state.get("active_centre_tab")
     if prefer_home and _has_home(ctx):
         _activate_tab(ctx, "Home")
-        _report_restore_gaps(ctx, failed)
+        report_restore_gaps(ctx, failed)
         return failed
     if isinstance(target, str) and target:
         _activate_tab(ctx, target)
@@ -776,11 +776,11 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     # redraw, and those write their own text to the status line. Reporting
     # first would put this message on screen and then have it overwritten
     # before the user could read it.
-    _report_restore_gaps(ctx, failed)
+    report_restore_gaps(ctx, failed)
     return failed
 
 
-def _report_restore_gaps(ctx, failed: list[str]) -> None:
+def report_restore_gaps(ctx, failed: list[str]) -> None:
     """Say on the status line and in the app log what did not come back.
 
     Silence here is the failure mode the whole change exists to remove, so

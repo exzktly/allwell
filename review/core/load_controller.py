@@ -34,6 +34,7 @@ from review.data.curation import apply_curation_to_cache
 from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
+from review.persistence.view_state import report_restore_gaps
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -717,14 +718,68 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # phase names itself, and counts the wells it reads from disk.
     from review.core.load_progress import LoadProgress
     with LoadProgress(ctx, n) as progress:
-        display, gating_started = _restore_loaded_dataset(ctx, app, d, label, progress)
+        display, gating_started, unread = _restore_loaded_dataset(ctx, app, d, label, progress)
     _say_loaded(ctx, app, n, display, gating_started)
+    # After the load's last status line, which would otherwise replace it.
+    report_restore_gaps(ctx, unread)
 
 
-def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bool]:
+@contextmanager
+def _saved_layer(name: str, unread: list[str]):
+    """Keep one saved layer's failure from costing the others, and record that it did not come back."""
+    try:
+        yield
+    except Exception:
+        unread.append(name)
+        swallowed(f"loading {name}", level=logging.WARNING)
+
+
+def _load_curation_layers(ctx, app) -> list[str]:
+    """Hydrate every saved layer that decides which cells are counted, each on its own.
+
+    Returns the names of the layers that could not be read or applied.
+    """
+    unread: list[str] = []
+    # Per-cell Segmentation-tab overrides (cell_overrides.json), projected onto row['Included'] before any controller
+    # queries cached rows, so all downstream stats honour user curation. Safe no-op when no patch file exists.
+    with _saved_layer("cell overrides", unread):
+        app._persistence.load("cell_overrides")
+        apply_curation_to_cache(ctx)
+    # Saved cells, and the set excluded from analysis, before any row is read.
+    with _saved_layer("saved cells", unread):
+        app._persistence.load("cell_sets")
+        from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
+        apply_saved_cells_gate_to_cache(ctx)
+    # Fields excluded by hand from QC triage are curation too, and are hydrated with it for the same reason: before any
+    # controller reads a row. The projector re-runs on every frame ``get_rows`` loads later.
+    with _saved_layer("field exclusions", unread):
+        app._persistence.load("field_exclusions")
+        apply_field_exclusions_to_cache(ctx)
+    with _saved_layer("triage decisions", unread):
+        app._persistence.load("triage_decisions")
+    # QC-layer thresholds (qc_params.json, else seeded from pipeline_info), with the QC_Pass verdict projected onto any
+    # already-cached rows. Safe no-op when neither file exists.
+    with _saved_layer("QC thresholds", unread):
+        app._persistence.load("qc_params")
+        # recompute_qc_all (not bare apply_qc_to_cache): project QC_Pass AND invalidate the stats/aggregation cache +
+        # bump override_version, so the post-load redraw reflects the just-hydrated thresholds. Bare apply only writes
+        # the column, leaving any cache built earlier in the load sequence stale.
+        ctx.features.call("qc.recompute_all", ctx)
+    # Sync the Cell Gating QC gate row if it has been built.
+    with swallow("refresh the QC gate widgets"):
+        ctx.features.call("qc.refresh_gate_widgets", app)
+    # The crop region and the frames it is scoped to (persistence.json::crop_region), with Crop_Pass projected onto
+    # any already-cached rows. Safe no-op when unset.
+    with _saved_layer("crop region", unread):
+        app._persistence.load("crop_region")
+        ctx.features.call("crop.project_cache", ctx)
+    return unread
+
+
+def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bool, list[str]]:
     """Everything a load does once its wells are open, each phase named on *progress*.
 
-    Returns the dataset's display name and whether a gating pass was started.
+    Returns the dataset's display name, whether a gating pass was started, and the saved layers that did not come back.
     """
     progress.phase("Restoring saved analysis")
     app._rebuild_all_timepoints_cache()
@@ -758,48 +813,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bo
             app._plot_groups_refresh()
         except Exception:
             swallowed()
-    # Hydrate per-cell Segmentation-tab overrides (cell_overrides.json) before
-    # any controller queries cached rows, then project them onto row['Included']
-    # so all downstream stats honor user curation. Both calls are safe no-ops
-    # when no patch file exists.
-    try:
-        app._persistence.load("cell_overrides")
-        apply_curation_to_cache(ctx)
-        # Saved cells, and the set excluded from analysis, before any row is read.
-        app._persistence.load("cell_sets")
-        from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
-        apply_saved_cells_gate_to_cache(ctx)
-        # Fields excluded by hand from QC triage are curation too, and are
-        # hydrated with it for the same reason: before any controller reads a
-        # row. The projector re-runs on every frame ``get_rows`` loads later.
-        app._persistence.load("field_exclusions")
-        apply_field_exclusions_to_cache(ctx)
-        app._persistence.load("triage_decisions")
-    except Exception:
-        swallowed()  # was: pass (silent except)
-    # Hydrate QC-layer thresholds (qc_params.json, else seed from pipeline_info)
-    # and project the QC_Pass verdict onto any already-cached rows. Safe no-op
-    # when neither file exists.
-    try:
-        app._persistence.load("qc_params")
-        # recompute_qc_all (not bare apply_qc_to_cache): project QC_Pass AND
-        # invalidate the stats/aggregation cache + bump override_version, so the
-        # post-load redraw actually reflects the just-hydrated thresholds. Bare
-        # apply only wrote the column, leaving any cache built earlier in the
-        # load sequence stale — the gate loaded into the fields but didn't take.
-        ctx.features.call("qc.recompute_all", ctx)
-        # Sync the Cell Gating QC gate row if it has been built.
-        ctx.features.call("qc.refresh_gate_widgets", app)
-    except Exception:
-        swallowed()  # was: pass (silent except)
-    # Hydrate the crop region and the frames it is scoped to
-    # (persistence.json::crop_region) and project Crop_Pass onto any
-    # already-cached rows. Safe no-op when unset.
-    try:
-        app._persistence.load("crop_region")
-        ctx.features.call("crop.project_cache", ctx)
-    except Exception:
-        swallowed()  # was: pass (silent except)
+    unread = _load_curation_layers(ctx, app)
     # Hydrate user-defined line-plot draw order (line_order.json).
     try:
         app._persistence.load("line_order")
@@ -949,7 +963,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bo
     # Whether the Plotting band offers Observations: Cells | Nanowells depends on the dataset just loaded.
     from review.core.observation_band import refresh_current
     refresh_current(ctx)
-    return display, gating_started
+    return display, gating_started, unread
 
 
 def _hand_plots_to_gating_or_release(ctx, app, gating_started: bool) -> None:

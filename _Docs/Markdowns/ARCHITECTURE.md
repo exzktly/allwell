@@ -679,7 +679,7 @@ not hold a short one up either.
 
 The inspector has two hosts and features never ask which is in use
 (`review/core/inspector_service.py`, the only thing a feature calls: `push`,
-`open_tab` / `toggle_tab`, `show_detail`, `close`). **At the desk** it is a
+`open_tab` / `toggle_tab`, `show_detail` / `clear_detail` / `forget_detail`, `close`). **At the desk** it is a
 column at the right of the splitter Review's pages sit in (`_h_pane`; the rail
 stays pane 0), a `widgets/docked_panel.DockedPanel` whose width the user drags
 and which is remembered (`review/inspector_width` in the settings). It is laid
@@ -704,6 +704,18 @@ the Controls sheet holds (below). In Split View it serves the focused pane —
 `current_centre_tab` already returns that pane's leaf — and because a button
 press does not move Split View's focus, `inspector_service.serve_widget`
 focuses the pane a pressed control sits in before its page is shown.
+
+**A pick stays with its page.** A page change empties every tab, so the host
+keeps, per page, the widget last given to `show_detail` and its `fill`
+(`InspectorHost.picks`, the widget held weakly), and `_fill_roots` lends it back
+to **Detail** when that page is served again, on the desk and in the Controls
+sheet alike. `clear_detail` forgets the entry of the page on screen, and so does
+`page_mode_changed` (the pick belongs to the mode left). `forget_detail(ctx,
+widget)` forgets a widget on every page and empties the tab if it shows it: it is
+what an owner calls when a pick is dropped while its page may be off screen (the
+tracking focus cleared, no nanowell selected, the Scatter viewer closed, the
+track viewer popped out into its own window). `dataset_loaded` forgets every
+entry.
 
 A page's panels of live options are pages of the inspector
 (`review/core/inspector_panels.make_popover_button`, which returns the
@@ -21668,7 +21680,7 @@ field only when it is not the one on show and pins the cell, doing nothing when 
 focus it keeps the field on show while its well is selected, else opens `_roundtrip_controller.pick_target`. **The view drives the page's focus:** a
 cell chosen with no tool armed (a click in the middle frame, a click on a cell of a neighbouring pane, which goes to it, or a branch of the lineage band)
 emits `TrackEditor.cellChosen`, and `cells_view._chosen` calls `controller.follow_cell`, which focuses the track holding that cell through `set_focus`;
-a cell no track holds is said on the status line (`cells_view.NO_TRACK`). On Cells `show_viewer` puts the track viewer in the Detail tab with
+a cell no track holds is said on the status line (`cells_view.NO_TRACK`). `set_focus` is a pick, so it calls `show_viewer(picked=True)`, which opens the inspector on the viewer also for the track already focused; a redraw or a landed collection calls it without, and reveals only a track the viewer did not hold. On Cells `show_viewer` puts the track viewer in the Detail tab with
 `reveal=False`, anchored on the Cells host, so a click does not take the inspector from the page's controls. **Editing** is the header's **Edit**
 switch (`editor_header_view.EDIT_BUTTON_NAME`, `TrackEditor.set_editing`): off, the tool row, Undo, Redo, the save chip and the auto-advance switch
 are hidden, `EditorTools.select` arms nothing, `EditorTools.key` answers only Esc and the jumps, the notice says `VIEW_HINT` / `VIEW_PINNED_HINT`

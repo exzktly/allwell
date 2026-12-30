@@ -5325,7 +5325,9 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   with no display options of its own (Line Graphs, Response Curves) shows its
   figure's style alone.
 - **Detail** — the one thing you last picked: the cell behind a point on the
-  Scatter plot, for instance. Picking another updates it in place.
+  Scatter plot, for instance. Picking another updates it in place. Each page keeps
+  its own: go to another page and back, and **Detail** holds it again, until the
+  pick is cleared or you open another dataset.
 - **Data** — what is plotted, and the choices that change its numbers: which
   wells and cells are counted (subsets, gates, exclusions), how replicates are
   pooled and summarised (**Statistics**: the error band's SEM / SD and whether
@@ -9037,7 +9039,8 @@ inside the page, so each panel is drawn at its full height rather than squeezed.
 
 A click on a track in any figure view, a click on a cell on **Cells**, or a click on a row of the Table, **follows** that
 cell: the track is highlighted in every view and the track viewer opens (on Cells it follows in the inspector's Detail tab
-without taking the inspector from the page's controls). Changing view keeps it; **Clear focus** in the viewer, selecting
+without taking the inspector from the page's controls). Clicking the track you already follow opens the viewer again (on
+Cells it does not), so a closed inspector or the **Data** tab is no obstacle. Changing view keeps it; **Clear focus** in the viewer, selecting
 wells that leave its well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot.
 
 There is **one focused cell** across the app: the cell the Tracking page follows, at the frame on show, is the cell the

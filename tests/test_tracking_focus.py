@@ -87,8 +87,7 @@ def test_clear_focus_forgets_the_track_the_frame_and_the_drawing(qtbot, tmp_path
     assert "track:A01:6" in _gids(ctx)                # the track itself is still drawn, as every other
 
 
-def test_set_focus_shows_the_viewer_and_reveals_the_inspector_only_when_the_focused_track_changes(
-        qtbot, tmp_path, clean_memo):
+def test_picking_the_focused_track_again_opens_detail_and_a_redraw_never_does(qtbot, tmp_path, clean_memo):
     from review.core import inspector_service
     from review.features.tracking import controller
 
@@ -96,12 +95,86 @@ def test_set_focus_shows_the_viewer_and_reveals_the_inspector_only_when_the_focu
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
     viewer = ctx.widgets.get("_tr_viewer")
     assert viewer.focused_track() == ("A01", 6) and viewer.current_timepoint() == "02h30m"
-    assert inspector_service.inspector(ctx).tabWidget("detail") is viewer and inspector_service.is_open(ctx)
+    insp = inspector_service.inspector(ctx)
+    assert insp.tabWidget("detail") is viewer and inspector_service.is_open(ctx)
     inspector_service.close(ctx)
-    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")             # the same track again: a redraw, not a new focus
+    controller.show_viewer(ctx)                                         # a redraw, and a landed collection
+    controller.tr_redraw(ctx)
+    controller._landed(ctx)
     assert not inspector_service.is_open(ctx)
+    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")             # the same track, picked
+    assert inspector_service.is_open(ctx) and insp.currentTab() == "detail"
+    inspector_service.close(ctx)
     controller.set_focus(ctx, "A01", 1)
     assert viewer.focused_track() == ("A01", 1) and inspector_service.is_open(ctx)
+
+
+def test_a_click_on_the_focused_track_with_data_on_show_opens_detail(qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    insp = inspector_service.inspector(ctx)
+    assert inspector_service.open_tab(ctx, "data") and insp.currentTab() == "data"
+    _press(ctx, *_vertex_pixels(ctx, st, ("A01", 6), (3.5, 173)))
+    assert insp.currentTab() == "detail" and insp.currentWidget() is viewer
+
+
+def test_picking_the_focused_track_again_on_cells_opens_nothing(qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_view(ctx, "cells")
+    controller.set_focus(ctx, "A01", 6)
+    inspector_service.close(ctx)
+    controller.set_focus(ctx, "A01", 6)
+    assert not inspector_service.is_open(ctx)
+
+
+def test_the_focused_track_is_on_detail_again_after_another_page_until_the_focus_is_cleared(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    leaf = {"name": "Tracking"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    insp = svc.inspector(ctx)
+    visit("Bar Plots")
+    assert insp.tabWidget("detail") is None
+    visit("Tracking")
+    assert insp.tabWidget("detail") is viewer and insp.isTabEnabled("detail")
+    visit("Bar Plots")
+    controller.clear_focus(ctx)                                 # from the other page
+    visit("Tracking")
+    assert insp.tabWidget("detail") is None
+
+
+def test_a_popped_out_viewer_is_not_taken_back_by_a_page_that_had_it(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    leaf = {"name": "Bar Plots"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    controller.set_focus(ctx, "A01", 6)                         # Bar Plots holds it, as after a pop-out closed there
+    viewer = ctx.widgets.get("_tr_viewer")
+    leaf["name"] = "Tracking"
+    svc.sync(ctx)
+    qtbot.waitUntil(lambda: bool(viewer._frames), timeout=10000)
+    viewer.pop_out()
+    leaf["name"] = "Bar Plots"
+    svc.sync(ctx)
+    assert svc.inspector(ctx).tabWidget("detail") is None
+    assert viewer.popped_out() and viewer.window() is viewer._popout
+    viewer._popout.close()
 
 
 def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot, tmp_path, clean_memo):

@@ -748,8 +748,7 @@ def _drop_focus(ctx) -> None:
     from review.core import inspector_service
 
     viewer.clear()
-    if ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(ctx).tabWidget("detail") is viewer:
-        inspector_service.clear_detail(ctx)
+    inspector_service.forget_detail(ctx, viewer)
 
 
 def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
@@ -758,8 +757,8 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
 
     The focused track's cell at that frame becomes the app-wide focused cell (``review.core.cell_focus``), so the
     Segmentation page and every other surface that rings a focused cell follow it (:func:`_write_app_focus`). The track
-    viewer is shown on the track at that timepoint; the inspector is revealed only when the focused track changed, so a
-    redraw never re-opens an inspector the user closed, and never on Cells, where the field shows the cell already.
+    viewer is shown on the track at that timepoint and the inspector is revealed on it, also for the track already
+    focused (a call here is a pick), but never on Cells, where the field shows the cell already.
     Selecting the Table's row belongs to row J8.
     """
     st = _state(ctx)
@@ -770,7 +769,7 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
-    show_viewer(ctx)
+    show_viewer(ctx, picked=True)
     _write_app_focus(ctx)
 
 
@@ -921,13 +920,14 @@ def export_track_table(ctx) -> None:
 # --- The track viewer and the refresh after an edit ------------------------------------------------------------
 
 
-def show_viewer(ctx) -> None:
+def show_viewer(ctx, *, picked: bool = False) -> None:
     """Show the track viewer on the focused track at ``state.frame``, in the inspector's Detail tab.
 
     The viewer is made on first use and registered as ``_tr_viewer`` (and its empty edit row as
-    ``_tr_viewer_edit_row``). The inspector is revealed only when the focused track changed since the viewer last showed
-    it, the rule of ``review.features.nanowell.tab_view._detail_tab``: a redraw must not re-open an inspector the user
-    closed. A viewer popped out into its own window is not taken back into the tab.
+    ``_tr_viewer_edit_row``). The inspector is revealed when the user *picked* the track, or when the focused track changed
+    since the viewer last showed it: a redraw must not re-open an inspector the user closed
+    (``review.features.nanowell.tab_view._detail_tab``). A viewer popped out into its own window is not taken back into the
+    tab.
     """
     st = _state(ctx)
     if st is None or st.focus is None:
@@ -958,7 +958,7 @@ def show_viewer(ctx) -> None:
     on_cells = st.view == "cells"
     anchor = ctx.widgets.get_or_none("_tr_cells_host" if on_cells else "_tr_card")
     inspector_service.show_detail(ctx, viewer, "Track", anchor=anchor,
-                                  reveal=changed and not on_cells)  # not ``fill``: the viewer has a height of its own
+                                  reveal=(changed or picked) and not on_cells)  # not ``fill``: the viewer has a height of its own
 
 
 def _open_relative(ctx, track_id: int, timepoint: str) -> None:

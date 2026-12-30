@@ -602,11 +602,11 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
         picked = tuple(tuple(site) for site in (st.selected_sites or [])) if on else None
         if picked is None:
             opened_for[0] = None
-            if show_gate(reveal=False):
-                return
-            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (#1385 review row A3).
-            if inspector_service.inspector(ctx).tabWidget("detail") in (detail, gate_page):
-                inspector_service.clear_detail(ctx)
+            # Forgotten by widget, so another page's Detail tab is not cleared (#1385 review row A3), and so this page,
+            # off screen, does not get a dropped pick back.
+            if not show_gate(reveal=False):
+                inspector_service.forget_detail(ctx, gate_page)
+            inspector_service.forget_detail(ctx, detail)
             return
         fresh = picked != opened_for[0]
         opened_for[0] = picked

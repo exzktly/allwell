@@ -17,6 +17,7 @@ makes "one surface, in one place" true. It is a
 Features call the functions below and nothing else: :func:`push` to show a
 sub-option as a page, :func:`open_tab` / :func:`toggle_tab` for the band's
 tab group, :func:`show_detail` for the thing that was picked,
+:func:`clear_detail` / :func:`forget_detail` when it is picked no longer,
 :func:`close`. None of them asks which layout is on.
 
 **The inspector serves one page at a time.** :func:`sync` is called on every
@@ -28,6 +29,10 @@ tab (the page's Display panel, the Style panel). In Split View the page served
 is the focused pane's, and pressing a control in the other pane focuses that
 pane first (:func:`serve_widget`), so the inspector never shows one pane's
 options under the other pane's name.
+
+**A pick stays with its page.** A page change empties the tabs, so the host remembers, per page, the widget last given to
+:func:`show_detail` (held weakly) and lends it back when that page is served again. :func:`clear_detail` forgets the entry
+of the page on screen, :func:`forget_detail` a widget on every page, and opening another dataset forgets them all.
 
 The window's host object is registered in Review's widget registry under
 :data:`KEY`, the way the phone's rail drawer is, so nothing here is an
@@ -138,9 +143,15 @@ class InspectorHost(QObject):
         self.lent_band = None
         #: Re-levels the cap with the lent band whenever the band is resized (``_sync_page_actions``).
         self.relevel = None
+        #: ``{page: (weakref of the widget on its Detail tab, fill)}``: what :func:`show_detail` was last given there.
+        self.picks: dict[str, tuple[weakref.ref, bool]] = {}
+        ctx.bus.dataset_loaded.connect(self._forget_picks)
         self._listener = self._on_layout
         phone_layout.add_listener(self._listener)
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
+
+    def _forget_picks(self, *_args) -> None:
+        self.picks.clear()
 
     def _on_layout(self, _on: bool) -> None:
         """The layout switched: everything lent goes home before the rescale
@@ -243,6 +254,7 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
             if key != "data" or not _on_phone(h):
                 insp.setTabWidget(key, None)
         h.leaf = leaf
+        _lend_pick(h, leaf)
     insp.setTitle(leaf)
     for finder in list(_root_finders):
         try:
@@ -256,6 +268,14 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
             widget, fill, large = (*page, False)[:3] if isinstance(page, tuple) else (page, False, False)
             if widget is not None and insp.tabWidget(key) is None:
                 insp.setTabWidget(key, widget, fill=fill, large=large)
+
+
+def _lend_pick(h: InspectorHost, leaf: str) -> None:
+    """Put what was picked on page *leaf* back on the Detail tab, if its widget still exists."""
+    ref, filled = h.picks.get(leaf, (None, False))
+    widget = ref() if ref is not None else None
+    if widget is not None and shiboken6.isValid(widget):
+        h.inspector.setTabWidget("detail", widget, fill=filled)
 
 
 def fill(ctx) -> None:
@@ -339,6 +359,7 @@ def page_mode_changed(ctx) -> None:
         return
     h = host(ctx)
     insp = h.inspector
+    h.picks.pop(current_leaf(ctx), None)          # the pick was the other mode's
     # Appearance is the figure's own and Detail the thing picked on it, so both are the mode's and are replaced.
     # The Data tab stays where the user is: the mode is chosen on it (Points), from a row the modes share.
     if not _on_phone(h):
@@ -618,6 +639,7 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     _fill_roots(ctx, h)
     insp = h.inspector
     insp.setTabWidget("detail", widget, fill=fill)
+    h.picks[h.leaf] = (weakref.ref(widget), fill)
     _notify(ctx)                          # the Detail tab has something now
     if not reveal:
         return insp.tabWidget("detail") is widget
@@ -630,15 +652,28 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
 
 
 def clear_detail(ctx) -> None:
-    """Nothing is picked any more: the Detail tab empties and is disabled."""
+    """Nothing is picked any more: the Detail tab empties and is disabled, and the page on screen keeps no pick."""
     if not ctx.widgets.has(KEY):
         return
+    host(ctx).picks.pop(current_leaf(ctx), None)
     insp = inspector(ctx)
     was_on = insp.currentTab() == "detail"
     insp.setTabWidget("detail", None)
     if was_on and is_open(ctx) and _first_usable(insp) is None:
         close(ctx)
     _notify(ctx)
+
+
+def forget_detail(ctx, widget: QWidget) -> None:
+    """*widget* holds no pick any more: no page gets it back, and the Detail tab empties if it is showing it. For a pick
+    dropped while its page may be off screen (:func:`clear_detail` is about the page on screen only)."""
+    if not ctx.widgets.has(KEY):
+        return
+    h = host(ctx)
+    for leaf in [leaf for leaf, (ref, _fill) in h.picks.items() if ref() is widget]:
+        del h.picks[leaf]
+    if h.inspector.tabWidget("detail") is widget:
+        clear_detail(ctx)
 
 
 def sync_soon(ctx) -> None:

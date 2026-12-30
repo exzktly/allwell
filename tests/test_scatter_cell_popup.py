@@ -141,7 +141,8 @@ def test_opening_a_cell_focuses_it_and_the_button_shows_it_in_segmentation(qtbot
     assert calls == [("image_browser.show_cell", ("A02", "F001", "0h", "1"))]
 
 
-def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates_it_in_place(qtbot, tmp_path):
+def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates_it_in_place(qtbot, tmp_path,
+                                                                                             monkeypatch):
     """Two cells, so "the first one picked" and "the one just picked" differ:
     the Detail tab must show *that* one — in the same viewer, not a second
     panel — and the plot's column is the docked inspector, not a surface over
@@ -182,6 +183,15 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
 
     first._close_dock()
     assert insp.tabWidget("detail") is None and not svc.is_open(ctx)
+
+    _open(qtbot, ctx, "A01", 2)
+    leaf = {"name": "Line Graphs"}                          # the viewer closed while its page is off screen
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx, _was=svc.current_leaf(ctx): leaf["name"] or _was)
+    svc.sync(ctx)
+    first._close_dock()
+    leaf["name"] = ""
+    svc.sync(ctx)
+    assert insp.tabWidget("detail") is None
 
 
 def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot, plate_ctx, monkeypatch):

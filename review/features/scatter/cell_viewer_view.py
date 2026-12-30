@@ -291,7 +291,7 @@ class ScatterCellViewer(QWidget):
     def _close_dock(self) -> None:
         """Nothing is picked any more: the Detail tab empties."""
         from review.core import inspector_service
-        inspector_service.clear_detail(self.ctx)
+        inspector_service.forget_detail(self.ctx, self)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

@@ -91,6 +91,31 @@ def test_at_a_desk_the_detail_is_the_inspector_s_tab_beside_the_whole_page(qtbot
     assert _window_rect(strip).bottom() <= i.bottom() and strip.height() > 40, "the crop strip is under the fold"
 
 
+@pytest.mark.parametrize("gate", [False, True], ids=["nothing", "window in the subset"])
+def test_a_nanowell_deselected_while_its_page_is_off_screen_is_not_given_back(qtbot, page, monkeypatch, gate):
+    from review.core import inspector_service as svc
+
+    st = _loaded(qtbot, page)
+    _click_dot(qtbot, page, ("A01", 1, 0))
+    detail = page.widgets.get("_nw_detail_pane")
+    insp = svc.inspector(page)
+    real = svc.current_leaf(page)
+    leaf = {"name": real}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    svc.sync(page)
+    assert insp.tabWidget("detail") is detail
+    leaf["name"] = "Bar Plots"
+    svc.sync(page)
+    if gate:
+        page.widgets.register("_nw_gate_refresh", lambda: True)     # the Subset holds a window condition
+    page.widgets.get("_nw_card").hide()                              # the page is off screen
+    st.selected_sites = []
+    page.widgets.get("_nw_show_detail")(False)
+    leaf["name"] = real
+    svc.sync(page)
+    assert insp.tabWidget("detail") is None
+
+
 def test_picking_another_nanowell_updates_the_same_detail_in_place(qtbot, page):
     from review.core import inspector_service as svc
 

@@ -1647,9 +1647,7 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        insp = inspector_service.inspector(self.ctx) if self.ctx.widgets.has(inspector_service.KEY) else None
-        if insp is not None and insp.tabWidget("detail") is self:
-            inspector_service.clear_detail(self.ctx)
+        inspector_service.forget_detail(self.ctx, self)      # no page takes it out of its window
         self._popout = TrackViewerWindow(self.ctx.window, self)
         self._popout.show()
 

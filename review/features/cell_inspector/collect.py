@@ -146,7 +146,7 @@ def _flat_field(ctx, stack: np.ndarray, planes, flat: tuple) -> tuple[np.ndarray
 
     field, estimate, failed = flat
     if field is None and estimate:
-        z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
+        z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
         try:
             field = sv.stack_gaussian_field(stack, tuple(planes), z_block)
         except ValueError:

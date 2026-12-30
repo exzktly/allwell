@@ -785,7 +785,7 @@ def _write_app_focus(ctx) -> None:
     from review.core.focus_state import FocusedCell
 
     cell = focused_cell(ctx)
-    if cell is None or cell[3] is None or getattr(ctx.state, "focus", None) is None:
+    if cell is None or cell[3] is None or ctx.state.focus is None:
         return
     well, fov, timepoint, nucleus = cell
     held = app_cell(ctx)
@@ -837,7 +837,7 @@ def _frame_token(st, well: str, track_id: int, timepoint: str) -> str:
 def follow_app_focus(ctx) -> None:
     """Connect the app's focused-cell signal to :func:`on_app_focus`, once per window: on the first dataset load and when
     the page is built, whichever comes first."""
-    bus = getattr(ctx, "bus", None)
+    bus = ctx.bus
     if bus is None or ctx.widgets.get_or_none(APP_FOCUS_HOOK) is not None:
         return
     from core.weak_slot import connect_for_window_life, weak_ctx_slot

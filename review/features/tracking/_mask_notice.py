@@ -27,7 +27,7 @@ def edit_notice(ctx, wells=None) -> str:
     *wells* ``None`` is every well of the dataset (a figure); a page that shows particular wells passes them, and the
     sentence then counts and names only those (a well it does not show is not its business)."""
     if wells is None:
-        wells = list(getattr(ctx.state.dataset, "well_paths", None) or {})
+        wells = list(ctx.state.dataset.well_paths or {})
     else:
         wells = list(dict.fromkeys(str(w) for w in wells if w))
     removed = reshaped = created = 0

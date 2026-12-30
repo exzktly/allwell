@@ -25,7 +25,7 @@ def snapshot_tracking(ctx) -> dict:
     st = ctx.state.feature_slice("tracking")
     if st is None:
         return {}
-    pending = getattr(getattr(getattr(ctx, "runtime", None), "view_state", None), "pending", None)
+    pending = ctx.runtime.view_state.pending
     if isinstance(pending, dict) and pending.get(_TAB):
         return {}
     return st.to_config()

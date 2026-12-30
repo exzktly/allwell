@@ -239,6 +239,31 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
             answer("how a press on the plate spreads values over wells; save_groups takes the wells of each value", by=("save_groups",)),
         ("_build_overlay_row", "QComboBox"): answer("which second variable the plate marks with a glyph, a view"),
     },
+    # ── the Nanowells page ──
+    "review.features.nanowell._section_controls": {
+        ("build_smoothing_row", "StyledSlider"): answer(adopted=("dist_smooth",)),
+    },
+    "review.features.nanowell.sections_panel": {
+        ("_cap_pop_ups", "QComboBox"): answer("a probe that measures a width and is thrown away, no input"),
+    },
+    "review.features.nanowell.subset_view": {
+        ("__init__", "QComboBox"):
+            answer("a subset condition's test, time, comparison and gate", offered=("conditions", "field", "op", "at", "at_timepoint_h"),
+                   by=("draw_nanowells", "test_nanowells", "nanowell_view")),
+        ("__init__", "DoubleSpinBox"): answer("its bounds", offered=("a", "b"), by=("draw_nanowells", "test_nanowells", "nanowell_view")),
+    },
+    "review.features.nanowell.variables_view": {
+        ("build_variable_controls", "unlabelled"): answer("Group by, which a request states as its own groups", offered=("groups",), by=("draw_nanowells",)),
+    },
+    "review.features.nanowell.window_view": {
+        ("build_popout_chrome", "setCheckable"): answer("shows the pop-out's controls"),
+        ("build_window_strip", "QLineEdit"): answer("the range of the Distribution window", offered=("value_low", "value_high"), by=("nanowell_view",)),
+        ("build_window_strip", "QComboBox"):
+            answer("every or any timepoint", by=("nanowell_view",),
+                   owed="no request takes the range's any-timepoint rule; nanowell_view's gallery holds every timepoint to it"),
+        ("build_window_strip", "QCheckBox"):
+            answer("This panel only", by=("nanowell_view",), owed="no request keeps the range to one panel; nanowell_view's gallery covers every panel"),
+    },
 }
 
 for _package in ("review.features.tracking",):

@@ -8,15 +8,13 @@ a swallowed teardown error is logged under — so they lived as six copies of on
 decision, which is the shape §6b describes the log furniture having before
 ``LogPanelMixin``.
 
-**What is deliberately *not* here.** ``_on_run``, ``_on_queue_requested``,
-``_on_succeeded``, ``_on_failed`` and ``_on_finished`` look like siblings and are
-not. Measured across the seven by hashing each one's normalised body,
-``_on_queue_requested`` has seven distinct bodies and ``_on_finished`` five,
-while ``_on_succeeded``'s signature diverges outright (Validate's takes a
-``DatasetReport``). Pulling them up would mean a base full of flags and
-overrides that says less than the seven plain methods do. The three
-copy-into-a-destination tools do share a run-and-confirm-restart cluster; that
-belongs to those three (see :class:`DestinationToolController`), not to all six.
+**What is shared and what is not.** The queue request, the wiring of the four signals every run worker has, the
+emit of ``jobFinished``, a queued start and the failed-run report are one body each, with the differing value
+(``_queue_kind``) as a class attribute; a tool whose page shows a failure elsewhere, or starts a queued job differently,
+overrides the method. ``_on_run``, ``_on_succeeded`` and ``_on_finished`` look like siblings and are not: measured
+across the tools by hashing each one's normalised body, ``_on_finished`` differs tool to tool (what it re-reads before
+it emits), and ``_on_succeeded``'s signature diverges outright (Validate's takes a ``DatasetReport``). The three
+copy-into-a-destination tools also share a run-and-confirm-restart cluster (:class:`DestinationToolController`).
 """
 
 from __future__ import annotations
@@ -49,6 +47,8 @@ class DatasetToolController(QObject):
 
     #: Named in the DEBUG breadcrumb if the teardown race raises.
     _shutdown_label = "datasets tool"
+    #: The Job Queue's name for this tool's jobs.
+    _queue_kind = ""
 
     def _request_worker_stop(self, worker) -> None:
         """Ask *worker* to stop. Qt's cooperative flag, unless overridden.
@@ -105,6 +105,39 @@ class DatasetToolController(QObject):
             swallowed("collect_spec for runStarted", logger=_logger)
             return
         self.runStarted.emit(spec)
+
+    def _wire_worker(self, worker) -> None:
+        """Connect the four signals every tool's run worker has; a tool connects its progress signals itself."""
+        worker.logLine.connect(self.page.append_log)
+        worker.succeeded.connect(self._on_succeeded)
+        worker.failed.connect(self._on_failed)
+        worker.finished.connect(self._on_finished)
+
+    def _emit_job_finished(self, ok: bool, message: str, dest_root: str) -> None:
+        """Emit :attr:`jobFinished`. A slot that raises does not stop the caller."""
+        try:
+            self.jobFinished.emit(ok, message, dest_root)
+        except Exception:
+            swallowed(f"{self._shutdown_label} jobFinished", logger=_logger)
+
+    def _on_failed(self, message: str) -> None:
+        """The failed run of a tool whose page has a dashboard; a tool that shows it elsewhere overrides this."""
+        self.page.append_log(f"✗ {message}")
+        if message.startswith("Cancelled"):
+            self.page.dashboard.set_cancelled(message)
+        else:
+            self.page.dashboard.set_failed(message)
+        self._last_result = (False, message, "")
+
+    def _on_queue_requested(self) -> None:
+        if self._on_add_to_queue is not None:
+            self._on_add_to_queue(self._queue_kind, self.collect_spec())
+
+    def start_from_queue(self, spec: dict) -> None:
+        """Run a queued job. A queued run is unattended, so nothing here asks a question: a destination holding an
+        interrupted attempt is rebuilt, and an in-place run goes ahead without its confirmation."""
+        self.show_job(spec)
+        self._launch()
 
     def stop(self) -> None:
         """QueueableController hook: cancel the run in flight, if any."""
@@ -175,6 +208,11 @@ class DestinationToolController(DatasetToolController):
     @staticmethod
     def _destination_has_marker(dest) -> bool:  # pragma: no cover - overridden
         raise NotImplementedError
+
+    def set_pending_inputs(self, pending: dict, projection: dict | None = None) -> None:
+        """Show inputs that are queued jobs' outputs not written yet (``QueueBridge.show_pending``). *projection* is
+        unused here: a page that builds nothing from the input's contents has no use for it."""
+        self.page.set_pending_inputs(pending)
 
     def _on_run(self) -> None:
         dest_path = self.page.destination_path()

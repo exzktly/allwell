@@ -359,23 +359,13 @@ class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         else:
             self._dashboard.set_failed(message)
 
-    def set_progress(self, done: int, total: int) -> None:
-        """Report the run's image count — as text, deliberately not as the bar.
+    def _run_locked_widgets(self) -> tuple[QWidget, ...]:
+        return (self._folder_cb, self._pick_folder_btn)
 
-        The dashboard's bar counts **wells**: that is what its plate draws and
-        what its rail tallies, and it is what every other Datasets dashboard
-        puts there. The worker reports *images*, which is a finer and more
-        useful number but a different unit, and writing both to one bar is two
-        writers with two denominators on one widget — it read "2 / 4" at the
-        end of a two-well run that wrote four images, which is either number
-        being wrong depending on which label you assumed. Both numbers are worth
-        having, so each goes where it means something.
-        """
+    def set_progress(self, done: int, total: int) -> None:
+        """The shared report, keeping the count so that a run ending done can show it again."""
         self._last_progress = (done, total)
-        if total <= 0:
-            self._dashboard.set_status("")
-            return
-        self._dashboard.set_status(f"{done:,} of {total:,} images")
+        super().set_progress(done, total)
 
     def set_stage_status(self, text: str) -> None:
         """Name the stage of the run that writes no images — reading acquisition times before the first archive,
@@ -383,27 +373,6 @@ class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         stands while images are written. Without it the plate showed every well done and the dataset was not yet
         usable."""
         self._dashboard.set_status(text)
-
-    def set_running(self, running: bool) -> None:
-        self._running = bool(running)
-        self._run_btn.setText("Converting…" if running else "Convert")
-        self._run_btn.setEnabled(not running and self._can_convert())
-        self._queue_btn.setEnabled(not running and self._can_convert())
-        if running:
-            self._state.dest_root = ""
-            set_variant(self._run_btn, "primary")
-        # The form's boxes are specs and say so through their disabled reasons; these are what the page built.
-        for widget in (self._folder_cb, self._timepoint_pick, self._plane_pick):
-            widget.setEnabled(not running)
-        self._state.running = bool(running)
-        self._binder.refresh()
-        # Path fields lock rather than disable: ``setEnabled(False)`` dims the
-        # path text too, which is the one piece of context someone watching a
-        # long run most wants to read (see ``widgets/path_field.py``).
-        self._pick_folder_btn.setEnabled(not running)
-        self._dashboard.set_selection_enabled(not running)
-        self._src_field.setLocked(running)
-        self._dest_field.setLocked(running)
 
     # ── readout ──────────────────────────────────────────────────────────────
 
@@ -449,14 +418,7 @@ class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         ``refresh_readout`` froze the window for as long as it took, on a page
         whose whole job is to be looked at before a long run.
         """
-        self._scan_generation += 1
-        generation = self._scan_generation
-        self._scanning = True
-        # Release what has already been delivered. Safe here and nowhere else:
-        # this runs from a GUI event, never from inside a handler.
-        for key in list(self._scan_delivered):
-            self._scan_bridges.pop(key, None)
-            self._scan_delivered.discard(key)
+        generation = self._open_scan()
         params = self.params()
         self._readout.setText("Reading the file headers…")
         self._set_reading(True)
@@ -584,22 +546,8 @@ class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         self._delivered(generation, stage)
         if generation != self._scan_generation:
             return
-        self._scanning = False
         self._czi_set = None
-        self._set_z_offered(False)
-        # The key is deliberately **kept**. Clearing it here looks like the fix
-        # for "a share that blinked leaves the page stuck", and it is a worse
-        # bug: with no key, the next ``refresh_readout`` — which a keystroke in
-        # the grid or experiment box triggers — starts another scan, which
-        # fails, which clears it again. Measured against a dead share: one scan
-        # per character typed. Recovery is re-picking the source, which always
-        # rescans (see ``_on_source_changed``); a keystroke is not a request to
-        # go back to a filer that just refused.
-        self._readout.setText("")
-        self._set_reading(False)
-        self._set_verdict(f"Could not read the source: {message}", "error")
-        self._dashboard.set_wells([])
-        self._update_run_gate(False)
+        self._show_scan_failure(f"Could not read the source: {message}")
 
     def refresh_readout(self) -> None:
         """Recompute the readout, the plate preview and the Run gate.

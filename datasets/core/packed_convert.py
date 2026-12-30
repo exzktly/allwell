@@ -8,25 +8,11 @@ count, the timepoint plan, the elapsed-hour rendering. This module holds the
 half above it, which had been copied twice and was about to be copied a third
 time.
 
-**Measured before it was extracted** (CLAUDE.md §7.5 #9). Hashing each
-method's normalised AST across the two existing controllers put eight of
-eleven byte-identical — ``_on_run``, ``_on_queue_requested``,
-``_on_succeeded``, ``_on_failed``, ``_on_finished``,
-``_on_open_in_analyze_requested``, ``start_from_queue`` and ``__init__`` —
-with only ``_launch``, ``collect_spec`` and ``show_job`` diverging, and those
-three only in which worker class, which kind string and which params dataclass
-they name. The two workers differ in one method, and that one only in which
-read/plan pair it calls and which exceptions count as a refusal rather than a
-crash.
-
 **Why this is not in** :class:`~datasets.core.tool_controller.DatasetToolController`.
-That base is for all seven Datasets tools, and its own docstring records the
-measurement that keeps these methods out of it: across the seven,
-``_on_queue_requested`` has seven distinct bodies and ``_on_finished`` five.
-Across the *converters* they are one body each. So this sits between the two,
-the same way :class:`~datasets.core.tool_controller.DestinationToolController`
-does for the copy-into-a-destination tools — a base for a subset that really
-agrees, rather than a base full of flags for a set that does not.
+That base is for all the Datasets tools and holds what every one of them does the same way. A run, its success and
+failure reports and a queued start differ between a converter and the other tools and are one body across the
+converters, so this sits between the two, the same way
+:class:`~datasets.core.tool_controller.DestinationToolController` does for the copy-into-a-destination tools.
 
 A converter is therefore a :class:`ConverterSpec` plus a page: everything that
 differs is data, and a fourth format would be a spec and a view rather than a
@@ -41,7 +27,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from core.safe import swallowed as gui_swallowed
 from datasets.core.watched_source import WatchedSourceError, resolve_source
 from datasets.core.tool_controller import DatasetToolController
 from util.aw_safe import swallowed
@@ -218,6 +203,7 @@ class PackedConverterController(DatasetToolController):
     ) -> None:
         super().__init__(parent)
         self._shutdown_label = self.spec.label
+        self._queue_kind = self.spec.kind
         self._on_open_in_analyze = on_open_in_analyze
         self._on_add_to_queue = on_add_to_queue
         self._worker: PackedConverterWorker | None = None
@@ -267,10 +253,7 @@ class PackedConverterController(DatasetToolController):
             # fires — emit directly, or a queued run would sit marked "running"
             # waiting for a ``jobFinished`` that was never coming, and the whole
             # queue would stop behind it.
-            try:
-                self.jobFinished.emit(False, message, "")
-            except Exception:
-                gui_swallowed()
+            self._emit_job_finished(False, message, "")
             return
         self.page.clear_log()
         self.page.clear_outcome()
@@ -281,14 +264,11 @@ class PackedConverterController(DatasetToolController):
         self.page.set_running(True)
 
         worker = PackedConverterWorker(self.spec, src, dest, self.page.params())
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.progress.connect(self.page.set_progress)
         if self.spec.reports_status:
             worker.status.connect(self.page.set_stage_status)
         worker.wellFraction.connect(self.page.set_well_fraction)
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self._start_worker(worker)
 
     def _run_plate(self):
@@ -362,10 +342,6 @@ class PackedConverterController(DatasetToolController):
             return list(shown_wells)
         return []
 
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue(self.spec.kind, self.collect_spec())
-
     def show_job(self, spec: dict) -> None:
         self._shown_planned_wells = (str(spec.get("source", "")),
                                      list(spec.get("planned_wells") or []))
@@ -400,10 +376,7 @@ class PackedConverterController(DatasetToolController):
             self.page.append_log(f"✗ {message}")
             self.page.set_outcome("failed", message)
             self._last_result = (False, message, "")
-            try:
-                self.jobFinished.emit(False, message, "")
-            except Exception:
-                gui_swallowed()
+            self._emit_job_finished(False, message, "")
             return
         if chosen != source:
             spec = {**spec, "source": chosen}
@@ -437,10 +410,7 @@ class PackedConverterController(DatasetToolController):
         self.page.set_running(False)
         self.page.refresh_readout()
         ok, message, dest_root = self._last_result
-        try:
-            self.jobFinished.emit(ok, message, dest_root)
-        except Exception:
-            gui_swallowed()
+        self._emit_job_finished(ok, message, dest_root)
 
     def _on_open_in_analyze_requested(self, dest_root: str) -> None:
         if self._on_open_in_analyze is not None:

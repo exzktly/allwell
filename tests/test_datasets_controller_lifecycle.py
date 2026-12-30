@@ -21,10 +21,12 @@ The three copy-into-a-destination tools share a second layer,
 tool's interrupted attempt is a resume, and the same folder holding another
 tool's leftovers is not.
 
-Deliberately NOT shared, and asserted so below: `_on_queue_requested`,
-`_on_finished` and `_on_succeeded`. Measured across the six they have six, five
-and two distinct shapes; pulling them up would trade six plain methods for a
-base full of flags.
+The queue request, the worker's four common signals, the ``jobFinished`` emit,
+a queued start and the failed-run report are shared too, with the queue's name
+for the tool as ``_queue_kind``; the last part of this file pins them.
+
+Deliberately NOT shared, and asserted so below: `_on_finished` and
+`_on_succeeded`, which differ between tools for real reasons.
 """
 
 from __future__ import annotations
@@ -32,9 +34,11 @@ from __future__ import annotations
 import importlib
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QObject, Signal  # noqa: E402
 
 from datasets.core.tool_controller import (  # noqa: E402
     DatasetToolController, DestinationToolController,
@@ -47,7 +51,7 @@ DESTINATION_TOOLS = {
     "merge_plates": ".aw_merge_in_progress",
     "concatenate": ".aw_concat_in_progress",
 }
-NOT_SHARED = ("_on_queue_requested", "_on_finished", "_on_succeeded")
+NOT_SHARED = ("_on_finished", "_on_succeeded")
 
 
 class _FakeWorker:
@@ -152,7 +156,7 @@ def test_a_destination_tool_recognises_only_its_own_marker(qapp, kind):
 @pytest.mark.parametrize("member", NOT_SHARED)
 def test_the_per_tool_handlers_stay_per_tool(member):
     """A regression guard pointing the other way: these differ between tools
-    for real reasons, so finding them on the base means someone merged six
+    for real reasons, so finding them on the base means someone merged
     distinct behaviours behind a flag."""
     assert member not in vars(DatasetToolController)
     assert member not in vars(DestinationToolController)
@@ -225,3 +229,118 @@ def test_a_worker_that_stops_in_time_says_nothing(caplog):
         ctrl.shutdown()
 
     assert [r.getMessage() for r in caplog.records] == []
+
+
+# ── what the base does for every tool ────────────────────────────────────────
+
+QUEUE_KINDS = {
+    "concatenate": "concatenate", "subset": "subset", "merge_plates": "merge_plates",
+    "import_loose": "import_loose", "validate": "validate", "watch_folder": "watch_folder",
+    "czi_import": "czi_import", "nd2_import": "nd2_import", "ome_import": "ome_import",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(QUEUE_KINDS))
+def test_add_to_queue_names_its_own_kind_and_spec(qapp, kind):
+    cls = _controllers()[kind]
+    added = []
+    inst = cls(on_add_to_queue=lambda *a: added.append(a))
+    try:
+        inst.collect_spec = lambda: {"of": kind}
+        inst.page.queueRequested.emit()
+        assert added == [(QUEUE_KINDS[kind], {"of": kind})]
+    finally:
+        inst.shutdown()
+        inst.page.deleteLater()
+
+
+class _Recorder:
+    """A page or dashboard that records every call made on it."""
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    def __getattr__(self, name):
+        if name == "dashboard":
+            self.dashboard = _Recorder()
+            return self.dashboard
+        return lambda *a: self.calls.append((name, *a))
+
+
+@pytest.mark.parametrize("kind", ["subset", "merge_plates", "import_loose", "concatenate"])
+@pytest.mark.parametrize("message, verdict", [("Cancelled by the user.", "set_cancelled"),
+                                              ("Disk full.", "set_failed")])
+def test_a_failed_run_is_logged_and_shown_and_remembered(qapp, kind, message, verdict):
+    cls = _controllers()[kind]
+    inst = cls.__new__(cls)
+    inst.page = _Recorder()
+    inst._on_failed(message)
+    blank = [("append_log", "")] if kind == "concatenate" else []
+    assert inst.page.calls == [*blank, ("append_log", f"✗ {message}")]
+    assert inst.page.dashboard.calls == [(verdict, message)]
+    assert inst._last_result == (False, message, "")
+
+
+@pytest.mark.parametrize("kind", ["merge_plates", "import_loose", "concatenate"])
+def test_a_queued_job_is_shown_and_then_launched(qapp, kind):
+    cls = _controllers()[kind]
+    inst = cls.__new__(cls)
+    seen = []
+    inst.show_job = lambda spec: seen.append(("show", spec))
+    inst._launch = lambda: seen.append(("launch",))
+    inst.start_from_queue({"a": 1})
+    assert seen == [("show", {"a": 1}), ("launch",)]
+
+
+@pytest.mark.parametrize("kind", ["merge_plates", "concatenate"])
+def test_pending_inputs_reach_the_page(qapp, kind):
+    cls = _controllers()[kind]
+    inst = cls.__new__(cls)
+    inst.page = _Recorder()
+    inst.set_pending_inputs({"x": "y"}, {"wells": []})
+    assert inst.page.calls == [("set_pending_inputs", {"x": "y"})]
+
+
+class _SignalWorker(QObject):
+    logLine = Signal(str)
+    succeeded = Signal(str, str)
+    failed = Signal(str)
+    finished = Signal()
+
+
+def test_wiring_a_worker_connects_each_signal_to_its_own_handler(qapp):
+    seen = []
+
+    class Tool(DatasetToolController):
+        def _on_succeeded(self, root, summary):
+            seen.append(("succeeded", root, summary))
+
+        def _on_failed(self, message):
+            seen.append(("failed", message))
+
+        def _on_finished(self):
+            seen.append(("finished",))
+
+    tool = Tool()
+    tool.page = _Recorder()
+    worker = _SignalWorker()
+    tool._wire_worker(worker)
+    worker.logLine.emit("line")
+    worker.succeeded.emit("/d", "done")
+    worker.failed.emit("no")
+    worker.finished.emit()
+    assert tool.page.calls == [("append_log", "line")]
+    assert seen == [("succeeded", "/d", "done"), ("failed", "no"), ("finished",)]
+
+
+def test_a_slot_that_raises_on_job_finished_does_not_stop_the_caller(qapp):
+    got = []
+
+    class _Raising:
+        def emit(self, *a):
+            got.append(a)
+            raise RuntimeError("slot")
+
+    host = SimpleNamespace(jobFinished=_Raising(), _shutdown_label="probe")
+    DatasetToolController._emit_job_finished(host, True, "m", "/d")
+    assert got == [(True, "m", "/d")]

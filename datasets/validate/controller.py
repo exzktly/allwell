@@ -11,7 +11,6 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject
 
-from util.aw_safe import swallowed
 from datasets.core.dataset_paths import preview_wells
 from datasets.validate.validate_compute import (
     DatasetReport,
@@ -31,6 +30,7 @@ class ValidateController(DatasetToolController):
     """Behaviour for the Validate & Repair Dataset feature."""
 
     _shutdown_label = "validate"
+    _queue_kind = "validate"
 
     def __init__(
         self,
@@ -74,10 +74,7 @@ class ValidateController(DatasetToolController):
             # "dataset" spec value would stall the queue's _current forever,
             # with no jobFinished ever arriving to clear it.
             self._last_result = (False, "No dataset folder selected.", "")
-            try:
-                self.jobFinished.emit(False, "No dataset folder selected.", "")
-            except Exception:
-                swallowed()
+            self._emit_job_finished(False, "No dataset folder selected.", "")
             return
         self.page.clear_log()
         self.page.dashboard.reset()
@@ -96,21 +93,14 @@ class ValidateController(DatasetToolController):
         self.page.set_running(True)
 
         worker = ValidateWorker(root, apply_repair=apply_repair)
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.wellsDiscovered.connect(self._on_wells_discovered)
         worker.wellScanned.connect(self._on_well_scanned)
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self._start_worker(worker)
 
     # ── job queue ────────────────────────────────────────────────────────────
     def collect_spec(self) -> dict:
         return {"dataset": self.page.dataset_path(), "apply_repair": False}
-
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue("validate", self.collect_spec())
 
     def show_job(self, spec: dict) -> None:
         self.page.set_dataset_path(spec.get("dataset", ""))
@@ -189,10 +179,7 @@ class ValidateController(DatasetToolController):
     def _on_finished(self) -> None:
         self.page.set_running(False)
         ok, message, dataset_root = self._last_result
-        try:
-            self.jobFinished.emit(ok, message, dataset_root)
-        except Exception:
-            swallowed()
+        self._emit_job_finished(ok, message, dataset_root)
 
     def _on_complete_run(self, dataset_root: str) -> None:
         """Hand the dataset to Analyze configured to finish what it started.

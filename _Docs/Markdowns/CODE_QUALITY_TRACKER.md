@@ -220,7 +220,7 @@ merged: it is absent from the integration branch.
 | C10 | `PipelineRunner` resets its per-run state field by field |  | open |  |
 | C11 | Progress events and cancellation are decided by strings |  | open |  |
 | C12 | The three importers repeat one orchestration | A9 | open |  |
-| C13 | The Datasets tool controllers and import views repeat one another |  | open |  |
+| C13 | The Datasets tool controllers and import views repeat one another |  | review | Queue request (all seven tools), worker-signal wiring, `jobFinished` emit, failed-run report, queued start and pending-inputs note are one body each on the two bases; the CZI and ND2 views share `set_running`, `set_progress`, the scan opening and the scan-failure report. `tests/test_datasets_controller_lifecycle.py`, `tests/test_zstack_shared_converter_helpers.py`; `identical_function_bodies` 9. `_on_finished`, `_on_succeeded`, `shutdown` stay per tool. |
 | C14 | `app = ctx.window  # transitional bridge` lines | A10 | open |  |
 | C15 | `util/aw_safe.py` and `core/safe.py` are two copies; `util` imports `pipeline` |  | open |  |
 | C16 | Function-local imports that avoid no cycle | C4, C9, C17 | open |  |

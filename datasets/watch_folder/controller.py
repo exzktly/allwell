@@ -16,7 +16,6 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from util.aw_safe import swallowed
 from datasets.core.tool_controller import DatasetToolController
 from datasets.watch_folder.view import WatchFolderPage
 from datasets.watch_folder.watch_folder_compute import (
@@ -38,6 +37,7 @@ class WatchFolderController(DatasetToolController):
     """Behaviour for the Watch folder feature."""
 
     _shutdown_label = "watch folder"
+    _queue_kind = KIND
 
     #: The countdown, for the watch's row in the queue
     #: (``QueueBridge._on_status_text``).
@@ -96,10 +96,7 @@ class WatchFolderController(DatasetToolController):
             self._last_result = (False, message, "")
             # No worker starts on this path, so _on_finished never fires: a
             # queued job would sit "running" for ever without this.
-            try:
-                self.jobFinished.emit(False, message, "")
-            except Exception:
-                swallowed()
+            self._emit_job_finished(False, message, "")
             return
         self._suspended = False
         self.page.clear_log()
@@ -113,12 +110,9 @@ class WatchFolderController(DatasetToolController):
             poll_seconds=self._poll_seconds,
             armed_at=_epoch(spec.get("armed_at")),
         )
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.status.connect(self.page.show_status)
         worker.status.connect(lambda status: self.statusText.emit(status.sentence()))
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self.page.append_log(f"Watching {folder}")
         self._start_worker(worker)
 
@@ -130,10 +124,6 @@ class WatchFolderController(DatasetToolController):
             "require_change": self.page.require_change(),
             "give_up_hours": self.page.give_up_hours(),
         }
-
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue(KIND, self.collect_spec())
 
     def show_job(self, spec: dict) -> None:
         self.page.set_quiet_minutes(float(spec.get("quiet_minutes", DEFAULT_QUIET_MINUTES)))
@@ -178,7 +168,4 @@ class WatchFolderController(DatasetToolController):
         self.page.set_running(False)
         self._poll_seconds = DEFAULT_POLL_SECONDS
         ok, message, folder = self._last_result
-        try:
-            self.jobFinished.emit(ok, message, folder)
-        except Exception:
-            swallowed()
+        self._emit_job_finished(ok, message, folder)

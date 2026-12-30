@@ -22,7 +22,6 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject
 
-from util.aw_safe import swallowed
 from util.well_token import canonical_well_label
 from widgets.plate_progress import canon_well, fraction_or_none
 from datasets.core.dataset_paths import preview_wells, shorten_headline
@@ -41,6 +40,7 @@ class SubsetController(DestinationToolController):
     """Behaviour for the Subset / Split Dataset feature."""
 
     _shutdown_label = "subset"
+    _queue_kind = "subset"
     _destination_has_marker = staticmethod(destination_has_marker)
 
 
@@ -116,13 +116,10 @@ class SubsetController(DestinationToolController):
 
         worker = SubsetWorker(self.page.source_path(), "" if in_place else dest_path, filt,
                               schema=schema, separator=separator, in_place=in_place)
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.wellsPlanned.connect(self._on_wells_planned)
         worker.wellStage.connect(self._on_well_stage)
         worker.wellFraction.connect(self._on_well_fraction)
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self._start_worker(worker)
 
     # ── job queue ────────────────────────────────────────────────────────────
@@ -145,10 +142,6 @@ class SubsetController(DestinationToolController):
             "separator": self.page.typed_separator(),
             "in_place": self.page.in_place(),
         }
-
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue("subset", self.collect_spec())
 
     def show_job(self, spec: dict) -> None:
         self.page.set_source_path(spec.get("source", ""))
@@ -271,14 +264,6 @@ class SubsetController(DestinationToolController):
         self.page.show_open_in_review(dest_root)
         self._last_result = (True, summary, dest_root)
 
-    def _on_failed(self, message: str) -> None:
-        self.page.append_log(f"✗ {message}")
-        if message.startswith("Cancelled"):
-            self.page.dashboard.set_cancelled(message)
-        else:
-            self.page.dashboard.set_failed(message)
-        self._last_result = (False, message, "")
-
     def _on_finished(self) -> None:
         self.page.set_running(False)
         self.page._plate.setLocked(False)
@@ -286,8 +271,5 @@ class SubsetController(DestinationToolController):
         self.page.refresh_interrupted_edit()
         self.page.revalidate_fields()
         ok, message, dest_root = self._last_result
-        try:
-            self.jobFinished.emit(ok, message, dest_root)
-        except Exception:
-            swallowed()
+        self._emit_job_finished(ok, message, dest_root)
 

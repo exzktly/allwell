@@ -14,7 +14,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject
 
-from core.safe import swallowed
 from datasets.core.dataset_paths import shorten_headline
 from datasets.concatenate.concatenate_compute import destination_has_marker
 from datasets.concatenate.view import ConcatenatePage
@@ -27,6 +26,7 @@ class ConcatenateController(DestinationToolController):
     """Behaviour for the Concatenate Datasets feature."""
 
     _shutdown_label = "concatenate"
+    _queue_kind = "concatenate"
     # Declared on the class as well as set in __init__: _teardown reads it on
     # app close, and must not fail on a controller whose undo never ran.
     _undo_worker: UndoAppendWorker | None = None
@@ -71,13 +71,10 @@ class ConcatenateController(DestinationToolController):
             gap_text=self.page.gap_text_if_entered(),
             in_place=self.page.in_place(),
         )
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.wellsPlanned.connect(self._on_wells_planned)
         worker.wellStage.connect(self.page.dashboard.set_well_stage)
         worker.wellFraction.connect(self.page.dashboard.set_well_progress)
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self._start_worker(worker)
 
     def _on_run(self) -> None:
@@ -179,28 +176,12 @@ class ConcatenateController(DestinationToolController):
             "in_place": self.page.in_place(),
         }
 
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue("concatenate", self.collect_spec())
-
     def show_job(self, spec: dict) -> None:
         self.page.set_dataset1_path(spec.get("dataset1", ""))
         self.page.set_dataset2_path(spec.get("dataset2", ""))
         self.page.set_destination_path(spec.get("destination", ""))
         self.page.set_gap_text(spec.get("gap", ""))
         self.page.set_in_place(bool(spec.get("in_place", False)))
-
-    def set_pending_inputs(self, pending: dict, projection: dict | None = None) -> None:
-        """Show inputs that are queued jobs' outputs not written yet
-        (``QueueBridge.show_pending``). *projection* is unused: nothing on this page is built from the input's contents."""
-        self.page.set_pending_inputs(pending)
-
-    def start_from_queue(self, spec: dict) -> None:
-        """A queued run is unattended by definition, so a destination that
-        needs the restart confirmation proceeds without asking — there is
-        no user to ask."""
-        self.show_job(spec)
-        self._launch()
 
     def _on_wells_planned(self, wells: list) -> None:
         self.page.dashboard.set_wells(wells)
@@ -224,12 +205,7 @@ class ConcatenateController(DestinationToolController):
 
     def _on_failed(self, message: str) -> None:
         self.page.append_log("")
-        self.page.append_log(f"✗ {message}")
-        if message.startswith("Cancelled"):
-            self.page.dashboard.set_cancelled(message)
-        else:
-            self.page.dashboard.set_failed(message)
-        self._last_result = (False, message, "")
+        super()._on_failed(message)
 
     def _on_finished(self) -> None:
         self.page.set_running(False)
@@ -243,10 +219,7 @@ class ConcatenateController(DestinationToolController):
         # Last statement, by construction — mirrors AnalyzeTab.runFinished's
         # re-entrancy rule: a queue bridge slot connected to this may launch
         # the next job synchronously, so nothing here may run after it.
-        try:
-            self.jobFinished.emit(ok, message, dest_root)
-        except Exception:
-            swallowed()
+        self._emit_job_finished(ok, message, dest_root)
 
     # ── restart confirmation ─────────────────────────────────────────────────
     # ── lifecycle ────────────────────────────────────────────────────────────

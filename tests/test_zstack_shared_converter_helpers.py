@@ -246,3 +246,34 @@ def test_a_queued_jobs_z_choice_is_restored_through_the_shared_reader(name, qapp
     finally:
         ctrl.shutdown()
         page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_run_locks_what_the_page_built_and_releases_it(qapp, name):
+    fmt = _format(name)
+    page = fmt.page_cls()
+    try:
+        built = [page._timepoint_pick, page._plane_pick]
+        if name == "czi":
+            built += [page._folder_cb, page._pick_folder_btn]
+        page.set_running(True)
+        assert [w.isEnabled() for w in built] == [False] * len(built)
+        page.set_running(False)
+        assert [w.isEnabled() for w in built] == [True] * len(built)
+    finally:
+        page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_newer_scan_makes_the_older_one_stale(qapp, name):
+    page = _format(name).page_cls()
+    try:
+        older = page._open_scan()
+        newer = page._open_scan()
+        assert newer == older + 1 == page._scan_generation
+        page._readout.setText("kept")
+        stale = (older, "peek") if name == "czi" else (older,)
+        page._on_scan_failed(*stale, "boom")
+        assert page._readout.text() == "kept" and page.is_scanning()
+    finally:
+        page.deleteLater()

@@ -270,9 +270,9 @@ def _slide_chrome(slide: Slide, rec, *, summary: str, part: str = "") -> float:
     Returns the width in inches left for the figure — :func:`_figure_width`.
     """
     content_w = _SLIDE_W - 2 * _MARGIN
-    title = (getattr(rec, "title", "") or getattr(rec, "tab", "")
+    title = (rec.title or rec.tab
              or "Saved plot") + part
-    tab = getattr(rec, "tab", "") or ""
+    tab = rec.tab or ""
     slide.add(text_box_xml(
         title, slide.ids,
         x=inches_to_emu(_MARGIN), y=inches_to_emu(_TITLE_TOP),
@@ -287,7 +287,7 @@ def _slide_chrome(slide: Slide, rec, *, summary: str, part: str = "") -> float:
             cx=inches_to_emu(3.0), cy=inches_to_emu(_META_H),
             size_pt=_META_PT, color=_hex(theme.CPub.text_muted), align="r",
             name="Source tab"))
-    created = (getattr(rec, "created_at", "") or "").replace("T", "  ")
+    created = (rec.created_at or "").replace("T", "  ")
     if created:
         slide.add(text_box_xml(
             created, slide.ids,
@@ -776,10 +776,10 @@ def build_saved_plots_deck(
     for index, rec in enumerate(recs):
         if on_progress is not None:
             on_progress(index, total,
-                        getattr(rec, "title", "") or getattr(rec, "tab", ""))
+                        rec.title or rec.tab)
         if continued[id(rec)]:
             _place_continued(builder, rec, continued[id(rec)], svg_path_for, image_path_for, summary=summary_for(rec),
-                             redrawn=getattr(rec, "id", None) in regenerated, result=result)
+                             redrawn=rec.id in regenerated, result=result)
             continue
         slide = builder.new_slide()
         figure_w = _slide_chrome(slide, rec, summary=summary_for(rec))
@@ -792,7 +792,7 @@ def build_saved_plots_deck(
                                    result=result, anchor=anchor)
             if not reason:
                 result.vector += 1
-                if getattr(rec, "id", None) in regenerated:
+                if rec.id in regenerated:
                     result.redrawn += 1
                     _note(slide, _REDRAWN, figure_w=figure_w)
                 continue

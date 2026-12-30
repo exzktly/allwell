@@ -122,7 +122,7 @@ def undrawn_note(rec) -> str:
     the PowerPoint deck alike, so a copied plot reads the same everywhere and
     cannot pass for a missing file — or, worse, for a figure of this dataset.
     """
-    source = str(getattr(rec, "copied_from", "") or "")
+    source = str(rec.copied_from or "")
     if not source:
         return ""
     return (f"Copied from {source} and not yet drawn on this dataset. "

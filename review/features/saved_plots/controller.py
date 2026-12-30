@@ -1007,8 +1007,7 @@ def _wants_redraw(rec) -> bool:
     Counting those as needing repair charged the export a redraw phase for work
     it would then throw away.
     """
-    return not getattr(rec, "svg_filename", "") and not getattr(
-        rec, "frames_filename", "")
+    return not rec.svg_filename and not rec.frames_filename
 
 
 def regenerate_missing_vectors(ctx, store, records, *,
@@ -1177,7 +1176,7 @@ def _redraw_keeps_the_scope(ctx, store, rec, card) -> bool:
 
 def _draws_its_own(ctx, rec) -> bool:
     """Whether *rec* is a plot its feature draws itself (:func:`render_service_for`), which the deck places as saved."""
-    return render_service_for(ctx, getattr(rec, "tab", "")) is not None
+    return render_service_for(ctx, rec.tab) is not None
 
 
 def render_service_for(ctx, tab: str) -> Callable | None:

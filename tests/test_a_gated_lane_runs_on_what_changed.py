@@ -943,3 +943,44 @@ def test_a_test_that_only_names_the_tree_reader_in_a_string_is_narrowed_as_usual
         'SOURCE = "from tests._repo_scan import python_sources"\n\ndef test_x():\n    assert SOURCE\n',
         encoding="utf-8")
     assert lane.always_run({"tests/test_x.py"}, tmp_path) == {}
+
+
+@pytest.mark.parametrize("scan_up_to", [0, 10_000], ids=["indexed", "scanned"])
+def test_importers_are_the_same_looked_up_in_the_index_as_scanned_for(lane, monkeypatch, tmp_path, scan_up_to):
+    """Past ``_SCAN_UP_TO`` modules the tree's identifiers are indexed once and a module's importers are found by
+    looking its name up, instead of by scanning every file's text for it. Both find the files that import the
+    module or name it in a dotted string, and neither takes a longer word that holds the name for an import."""
+    monkeypatch.setattr(lane, "_SCAN_UP_TO", scan_up_to)
+    tree = _tree(lane, monkeypatch, tmp_path, {
+        "pkg/__init__.py": "",
+        "pkg/io.py": "def read():\n    return 1\n",
+        "pkg/direct.py": "from pkg import io\n\ndef f():\n    return io.read()\n",
+        "pkg/relative.py": "from . import io\n\ndef f():\n    return io.read()\n",
+        "pkg/by_string.py": "import importlib\n\ndef f():\n    return importlib.import_module('pkg.io').read()\n",
+        "pkg/longer_word.py": "def position(radio):\n    return radio\n",
+        "tests/test_lane.py": "from pkg.io import read\n\ndef test_it():\n    assert read()\n",
+    })
+    assert tree.importers_of("pkg/io.py") == {"pkg/direct.py", "pkg/relative.py", "pkg/by_string.py",
+                                              "tests/test_lane.py"}
+    assert (tree._words is not None) == (scan_up_to == 0)
+
+
+def test_a_string_names_a_tracked_file_by_its_path_or_its_tail_and_one_file_only(lane, monkeypatch, tmp_path):
+    """``namers`` looks a string up among the tracked paths that end in its file name. A full path, a tail with a
+    folder and a root file's bare name are found; a tail two files share names neither, and a bare name names no
+    file in a folder."""
+    _tree(lane, monkeypatch, tmp_path, {
+        "tests/test_lane.py": """
+            import subprocess
+
+            def test_it():
+                subprocess.run(["python", "tools/x/run_me.py"])
+                subprocess.run(["python", "x/tail.py"])
+                subprocess.run(["python", "root_script.py"])
+                subprocess.run(["python", "y/shared.py"])
+                subprocess.run(["python", "nested.py"])
+            """,
+    })
+    tracked = ["tools/x/run_me.py", "deep/x/tail.py", "root_script.py", "a/y/shared.py", "b/y/shared.py",
+               "folder/nested.py", "tests/test_lane.py"]
+    assert set(lane.namers("g", tracked, tmp_path)) == {"tools/x/run_me.py", "deep/x/tail.py", "root_script.py"}

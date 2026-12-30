@@ -27,8 +27,10 @@ directly a first-party module whose own string constants do — which is how
 ``tests/test_help_topics.py`` joins through ``ui/help_topics.py``, the one app
 module that reads the manual. Docstrings are excluded because hundreds of tests
 cite ``ARCHITECTURE.md`` in prose without opening it. What this cannot see is a
-test reaching a document two imports away; CI runs the full fast lane on every
-push to ``main``, which is where such a miss is caught, as for the gated lanes.
+test reaching a document two imports away. CI runs the full fast lane on a push
+to ``main`` that ``scripts/merge_scope.py`` does not call tested, on a
+``workflow_dispatch`` and under a ``full-ci`` label, which is where such a miss
+is caught, as for the gated lanes.
 
     python scripts/change_scope.py [--base REF]   # prints the scope; the reason goes to stderr
     python scripts/change_scope.py --harness-warning   # exit 4, warning on stderr, when harness meets feature code
@@ -53,9 +55,9 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
 sys.path.insert(0, str(REPO / "scripts"))
 from _lanes import _HARNESS, DOCS_ONLY_PATTERNS, VERSION_FILE  # noqa: E402
-from lane_needed import (ALL, CONFTEST, LANES_FILE, PYPROJECT, Tree, _conftest_reaches,  # noqa: E402
+from lane_needed import (ALL, CI_FILE, CONFTEST, GATES, LANES_FILE, PYPROJECT, Tree, _conftest_reaches,  # noqa: E402
                          _fast_lanes_change, _imported_names, _module_file, _read, _source_at, affected_names,
-                         changed_paths, pytest_config_change)
+                         changed_paths, ci_change_reaches, pytest_config_change)
 
 VERSION_ONLY = "version-only"
 DOCS_ONLY = "docs-only"
@@ -162,8 +164,10 @@ def docs_lane(root: Path = REPO, parsed=None) -> list[str]:
             try:
                 text = (root / rel).read_text(encoding="utf-8")
                 reads[rel] = mentions(text) and names_a_doc(ast.parse(text), tokens)
-            except (OSError, SyntaxError, UnicodeDecodeError):
+            except (FileNotFoundError, SyntaxError, UnicodeDecodeError):
                 reads[rel] = False
+            except OSError:  # it is there and could not be read: say yes, so its tests run
+                reads[rel] = True
         return reads[rel]
 
     lane = []
@@ -212,13 +216,16 @@ def scope(base: str, root: Path = REPO) -> tuple[str, str]:
 def is_harness_change(path: str, base: str, root: Path = REPO) -> bool:
     """Whether the change to *path* runs a lane whole, by ``scripts/lane_needed.py``'s own rules: a harness pattern
     (``tests/_lanes.py::_HARNESS``), a changed ``[tool.pytest]`` table, a conftest hook or autouse fixture (or a
-    conftest change that cannot be narrowed), or changed harness patterns in ``tests/_lanes.py``. A roster entry
-    added to ``_lanes.py``, or a ruff setting, is none of these."""
+    conftest change that cannot be narrowed), changed harness patterns in ``tests/_lanes.py``, or a change to
+    ``.github/workflows/ci.yml`` in a job that runs a lane or in what it sets for every job. A roster entry added to
+    ``_lanes.py``, a ruff setting, or a CI job that runs no lane is none of these."""
     if any(re.search(pattern, path) for pattern in _HARNESS):
         return True
-    if path not in (PYPROJECT, CONFTEST, LANES_FILE):
+    if path not in (PYPROJECT, CONFTEST, LANES_FILE, CI_FILE):
         return False
     old, new = _source_at(base, path, root), _read(root, path)
+    if path == CI_FILE:
+        return any(ci_change_reaches(gate, old, new) for gate in GATES)
     if path == PYPROJECT:
         return bool(pytest_config_change(old, new))
     if path == LANES_FILE:

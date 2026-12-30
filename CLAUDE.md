@@ -54,6 +54,7 @@ ALLWELL_AGENT_PYTHON=<agent env>/bin/python scripts/test.sh tests/test_agent_wor
 python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
+python scripts/lane_plan.py                    # the same for every gate at once, from one stored plan
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
@@ -140,19 +141,45 @@ the container**:
   the names each importer actually takes (`from m import f`, `m.f`), test
   helpers such as `tests/_fake_remote.py` included. The **whole lane** runs when
   the change touches what every test in it receives: a harness file
-  (`scripts/test.sh`, `ci.yml`, `tests/requirements-dev.txt`), the lane's own
-  triggers in `tests/_lanes.py`, `pyproject.toml`'s `[tool.pytest]`, a conftest
-  hook or autouse fixture, or a diff it cannot compute. `lane_needed.py` and
+  (`scripts/test.sh`, `tests/requirements-dev.txt`), the lane's own job in
+  `ci.yml`, what that workflow sets for every job or its `plan` job (another
+  lane's job, a job that runs no lane and a comment reach nothing), the lane's own
+  triggers in `tests/_lanes.py`, `pyproject.toml`'s `[tool.pytest]`, a hook or
+  autouse fixture changed in `tests/conftest.py`, or a diff it cannot compute.
+  **An application module those autouse fixtures use runs the lanes whole only
+  for the names they call**, which `tests/_lanes.py::AUTOUSE_SEAMS` lists:
+  `ui/theme.py`'s `touch_unit`, `set_touch_unit`, `refresh_legacy_palette` and
+  the `Colors` class (not a colour token), `core/phone_layout.py`'s `is_on` and
+  `_state`. Any other change to those modules, style sheets and tokens
+  included, selects per file like a change anywhere, and so does everything
+  under a name a fixture only replaces with a stand-in
+  (`core.app_settings.app_settings`, `services.run_journal.index_path`,
+  `widgets.menu_exec.exec_menu`). A class the teardown finds by name on a
+  live thread (`_RUN_THREAD_OWNERS`) has `Class.attribute` rows: a change to
+  `Fetcher.cancel`, `_UploadHeartbeat.stop` or either class's `__init__` (which
+  most of `Fetcher`'s methods reach) runs the remote lane whole, and every other
+  lane selects per file; a diff to such a module that cannot be narrowed to
+  names selects per file in every lane. An autouse fixture that starts to use the
+  application in a new way needs a row there
+  (`tests/test_autouse_seams_are_declared.py` fails until it has one), and a
+  module with no row still runs every lane whole. `lane_needed.py` and
   `change_scope.py` start no lane: no lane runs them. `ALLWELL_FULL_LANE=1`
   runs a lane whole, and so does naming its files; CI runs every lane whole on
-  each push to `main` and on a pull request labelled `full-ci` (re-run the
-  workflow after adding the label), which catches what the script cannot follow
+  a pull request labelled `full-ci` (re-run all jobs after adding the label), on
+  a `workflow_dispatch` of `ci.yml`, and on a push to `main` unless
+  `scripts/merge_scope.py` finds that the merged branch held the tip of `main`
+  and the push run before it succeeded, when it selects on the merge's own diff.
+  A whole run catches what the script cannot follow
   (a module named by a computed string, a data file read at run time, one test
   disturbed by another it shared a worker with). `scripts/preflight.sh` and CI
-  ask the same question. **If you skip preflight, run the lanes yourself before
+  ask the same question. One plan (`scripts/lane_plan.py`) answers every gate and
+  is stored for the tree it was computed on, so only the first question about a
+  change is slow; `ALLWELL_LANE_PLAN=0` computes without it. CI asks once, in the
+  `plan` job: a gated job nothing reaches is skipped, and a plan
+  job that fails or says nothing runs every lane whole. **If you skip preflight, run the lanes yourself before
   pushing** — `scripts/test.sh --remote` selects on its own. Replayed over 61
   merges, selection cut the gated lanes' worker time per merge from 5,518 s to
-  2,328 s. Building the import graph takes up to ~20 s when a change reaches far.
+  2,328 s.
   A new nanowell or remote test joins its roster. Naming files (`scripts/test.sh tests/test_nanowell_run.py`) runs
   them whichever lane they belong to.
 - **Scoped by the change.** `scripts/change_scope.py` classifies the branch
@@ -168,14 +195,15 @@ the container**:
   whole-tree guards built on `tests/_repo_scan`, tests that walk the repository
   or import by a computed name, and — when a document changed — the docs lane.
   Replayed over 61 merges that is about 41% less test time, after ~40 s of
-  selecting; a harness change, the pytest configuration or an autouse conftest
-  fixture runs the whole lane, and so does anything it cannot decide.
+  selecting; a harness change, the pytest configuration, a changed autouse
+  conftest fixture or an application name one calls runs the whole lane, and so
+  does anything it cannot decide.
   When only displayed wording changed in a file (a label, a tooltip, an error's
   text), just the reached tests that import that file or hold the text run, and
   the UI tests if a visible text got longer.
   `scripts/test.sh` says on stderr which it ran; `ALLWELL_FULL_LANE=1` runs the
   whole lane, and naming files or choosing another lane is never narrowed. CI
-  runs the whole lane on a push to `main` and under a `full-ci` label, which
+  runs the whole lane wherever it runs every lane whole (above), which
   catches what selection cannot follow.
 - **UI tests** (~620 tests, inside the fast lane): GUI layout and appearance —
   widget geometry, fit, colours, theme, dashboards, phone layout, and the bare
@@ -260,10 +288,10 @@ one that is wedged:
 
 | | Measured |
 |---|---|
-| Fast lane, local, quiet container, 4 CPUs | 4 min 13 s in parallel (13,411 tests, 874 s of worker time) |
-| Nanowell lane, local, 4 CPUs | 8 min 21 s (487 tests, 1,923 s of work) |
-| Nanowell features lane, local, 4 CPUs | 7 min 54 s (2,780 tests, 1,765 s of work) |
-| Remote lane, local, 4 CPUs | 2 min 09 s (1,785 tests) |
+| Fast lane, whole, local, 4 CPUs | 24 min 49 s (26,872 tests; a few small runs went on beside it) |
+| Nanowell lane, local, 4 CPUs | 10 min 09 s (553 tests) |
+| Nanowell features lane, local, 4 CPUs | 12 min 04 s (3,211 tests) |
+| Remote lane, local, 4 CPUs | 2 min 15 s (2,302 tests) |
 | GL lane, local | about 93 s (7 passed, 2 skipped; each test a child pytest on its own Xvfb display; measured holding two gate slots, the container not otherwise idle) |
 | Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`); the fast lane's is 25, and so is the nanowell pages and data job's (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
 | Fast lane, 2 workers (what CI's runner gets) | ~4.1 min |
@@ -399,7 +427,7 @@ instead of the exit code — a 139 after a green run is expected, a missing repo
 is a real failure.
 
 **Local runs are the gate; CI is the receipt.** A CI run costs real money, and
-`ci.yml` fires `on: pull_request` (plus pushes to `main`). Read that literally,
+`ci.yml` fires `on: pull_request` (plus pushes to `main` and a dispatch by hand). Read that literally,
 because it decides the whole cadence:
 
 - Pushing to a session branch with **no PR open yet** starts nothing. It is free.

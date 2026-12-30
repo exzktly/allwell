@@ -85,6 +85,21 @@ def test_the_docs_lane_holds_readers_and_only_readers(tmp_path):
     assert cs.docs_lane(tmp_path) == ["tests/test_reads.py", "tests/test_via_import.py"]
 
 
+def test_a_module_whose_read_fails_keeps_its_tests_in_the_docs_lane(tmp_path, monkeypatch):
+    _write(tmp_path, "pkg/__init__.py", "")
+    _write(tmp_path, "pkg/manual.py", 'MANUAL = "README_WellViewer.md"\n')
+    _write(tmp_path, "tests/test_via_import.py", "from pkg import manual\n")
+    real = Path.read_text
+
+    def read(path, *args, **kwargs):
+        if path.name == "manual.py":
+            raise OSError(12, "Cannot allocate memory")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    assert cs.docs_lane(tmp_path) == ["tests/test_via_import.py"]
+
+
 def test_the_real_docs_lane_finds_the_known_readers():
     lane = {Path(p).name for p in cs.docs_lane()}
     # Direct readers of the docs, CLAUDE.md, and the manual through ui/help_topics.py.

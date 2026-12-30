@@ -58,7 +58,7 @@ def test_every_pytest_job_installs_the_qt_libraries_through_the_script():
     for wf in WORKFLOWS:
         data = yaml.safe_load(wf.read_text())
         for job_name, job in (data.get("jobs") or {}).items():
-            runs = [s.get("run", "") for s in job.get("steps") or []]
+            runs = ["\n".join(_code_lines(s.get("run", ""))) for s in job.get("steps") or []]
             if any("scripts/test.sh" in r or "pytest" in r for r in runs) \
                     and not any("scripts/install_qt_system_libs.sh" in r for r in runs):
                 missing.append(f"{wf.name}::{job_name}")

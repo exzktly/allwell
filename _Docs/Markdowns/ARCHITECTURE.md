@@ -32359,8 +32359,7 @@ you're in before you type the command.
 
   `GATES` in the same module names one gate per lane — `nanowell-e2e`,
   `nanowell-features`, `remote`, `public-data` and `gl` — each with its roster and the harness paths
-  that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`,
-  `.github/workflows/ci.yml`; the public-data gate adds
+  that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`; the public-data gate adds
   `util/public_archives.py` and `util/public_data.py`; the GL gate adds
   `tests/requirements-gl.txt` and the two reaches no import graph follows, the
   `review/features/view_3d/` modules (the canvas is imported inside a function) and the
@@ -32422,31 +32421,151 @@ you're in before you type the command.
     differ, both versions loaded. `pyproject.toml` reaches it only when its
     `[tool.pytest]` table differs. `tests/conftest.py` reaches it when a hook or
     an autouse fixture changes, or a fixture one of its tests asks for by
-    parameter or by string. A change to `version.py`'s `__version__` alone
+    parameter or by string. `.github/workflows/ci.yml` reaches it when the job
+    that runs the lane differs (the one job that runs `scripts/test.sh` with the
+    lane's flag, `tests/_lanes.py::LANE_FLAGS`), or what the workflow sets
+    outside any job (its triggers, its concurrency), or the job that plans every
+    lane (the one that runs `scripts/lane_plan.py`); comment lines are left out,
+    and a workflow that cannot be read a job at a time, or in which no one job
+    runs the lane, reaches every gate (`lane_needed.ci_change_reaches`). So a
+    cache key in the public-data job, a new job that runs no lane, or the lint
+    job reaches no other lane. A change to `version.py`'s `__version__` alone
     reaches nothing. `scripts/lane_needed.py` and `scripts/change_scope.py`
     reach no gate: they decide which lanes run and no lane runs them.
+  - **The conftest's autouse fixtures are callers of the application, not
+    carriers of it.** Every test receives the hooks and autouse fixtures of
+    `tests/conftest.py`, so a change to one of them in the conftest itself runs
+    every lane whole. A change in an application module that those fixtures use
+    does so only for the names they call. `tests/_lanes.py::AUTOUSE_SEAMS`
+    lists every application name they touch, by module, as `REPLACED` (a
+    monkeypatch puts a stand-in there and the original never runs:
+    `core.app_settings.app_settings`, `services.run_journal.index_path`,
+    `widgets.menu_exec.exec_menu`) or `CALLED` (`ui.theme`'s `touch_unit`,
+    `set_touch_unit`, `refresh_legacy_palette` and the `Colors` class, which the
+    layout-leak fixtures read and put back; `core.phone_layout`'s `is_on` and
+    `_state`). The lane runs whole when a `CALLED` name is among the names the
+    change affects in that module, or when any listed module changed in a way
+    that cannot be narrowed (the fixtures import it for every test, and what
+    importing it does may be what changed). Any other change to it is followed through its importers like
+    a change to any module: an edit to `ui.theme`'s touch style sheet reaches
+    the tests that draw the sheet, and an edit under
+    `core.app_settings.app_settings` reaches the tests that read settings. A
+    colour token is data the palette copy carries whatever its value, and does
+    not name `Colors`; a changed method or base of the class does. A module
+    with no row that reaches a hook or an autouse fixture runs the lane whole,
+    so a new use is safe before it is described.
+    `tests/test_autouse_seams_are_declared.py` reads the conftest's syntax tree
+    (`tests/_autouse_seams.py`) and fails on a name those fixtures touch that
+    has no row, on a row marked `REPLACED` for a name a fixture calls, on a
+    module handed on whole (`vars(module)`, a computed `getattr`), and on a row
+    nothing uses any more. A class a fixture finds on a live thread by its name
+    has no import to follow, so the reader takes it from the conftest's
+    module-level table keyed by class names (`_RUN_THREAD_OWNERS`): each
+    attribute a row's lambdas touch is a `BY_NAME` row, `Class.attribute`, under
+    the one module that defines the class. Such a row names the lanes it runs
+    whole and the member names that count. `Fetcher.cancel`,
+    `_UploadHeartbeat.stop` and the attributes the teardown reads (`_stop`,
+    `_sidecar_done`, which also count `__init__`, reached by most of
+    `Fetcher`'s methods) run the remote lane whole, where most tests that create
+    these objects are; the fast, nanowell-features and nanowell-e2e lanes hold
+    some too, and those are selected per file. A module whose rows are all
+    `BY_NAME` is otherwise a module with no row, so a change to it that cannot be
+    narrowed to names selects per file in every lane, the remote one included. A method's row does not see a
+    change to only the class's header, or to code the method reaches through
+    another object (`self._placer.cancel()`); those select per file unless they
+    also reach `__init__`, as a change to `Placer` does. The reader says what it cannot
+    read for a lambda table with an unreadable key or a spread, an assignment
+    into a table and a comparison with `type(...).__name__`; a table of named
+    functions or method names, `dict(...)`, a table inside a function and
+    `update` give nothing.
 
   - **What the lane then runs.** The reached files and no others: a test file
     is selected when it changed, when it names a changed file (or one a change
     reaches and it runs), when a changed definition reaches it, or when it asks
     for a changed conftest fixture. The whole lane runs when the change touches
     what every test in it receives — a harness path, the gate's triggers in
-    `tests/_lanes.py`, the pytest configuration, a conftest hook or autouse
-    fixture, a conftest change that cannot be narrowed, a diff that cannot be
+    `tests/_lanes.py`, the pytest configuration, the lane's own CI job, a
+    changed conftest hook or autouse fixture, an application name one of those
+    calls, a conftest change that cannot be narrowed, a diff that cannot be
     computed; a file joining the lane's roster selects that file. Nothing
     reached runs nothing, and says so with an exit status of its own,
     `lane_needed.SKIP` (3): Python exits 1 when the script fails while it
-    loads (a `tests/_lanes.py` that does not import), so `scripts/test.sh`,
-    `scripts/preflight.sh` and CI's gate steps read 3 as "skip" and any other
-    failure as "run the whole lane", and CI's `ruff` and fast-lane scope steps
-    read a failing `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
+    loads (a `tests/_lanes.py` that does not import), so `scripts/test.sh`
+    and `scripts/preflight.sh` read 3 as "skip" and any other failure as "run
+    the whole lane", and CI's `ruff` and plan jobs read a failing
+    `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
     `--remote` and `--public-data` ask the gate themselves and say on stderr how many files
     they run and why; `ALLWELL_FULL_LANE=1`, or naming test files, runs exactly
-    what was asked. `scripts/preflight.sh` computes each lane's selection once
-    and hands the files to `scripts/test.sh`. In CI each gate step asks its own
-    gate on a pull request (`ALLWELL_SCOPE_BASE` carries the base to
-    `scripts/test.sh`), and sets `ALLWELL_FULL_LANE` on a push to `main` and on
-    a pull request labelled `full-ci`.
+    what was asked. `scripts/preflight.sh` asks for each lane's selection once
+    and hands the files to `scripts/test.sh`.
+  - **CI asks once.** The `plan` job of `ci.yml` installs nothing, runs
+    `scripts/change_scope.py` and `scripts/lane_plan.py`, and publishes the
+    change's scope and one word per lane: `false` (nothing reached), `true` or
+    `whole`, the last for every lane on an untested push to `main` (next item), on
+    a `workflow_dispatch` and on a pull request labelled `full-ci` (read from the event and from the API, so that re-running
+    all jobs after adding the label is enough). Each lane's job `needs` it. A gated job is skipped by
+    its `if:` only when the plan job succeeded and said `false`, so it starts no
+    runner; the fast lane is a matrix, which a job-level `if:` would report once
+    under its unexpanded name, so its two jobs start and skip their steps. A
+    failed plan job, a missing output and any other word run the lane whole
+    (`ALLWELL_FULL_LANE`). The file lists are not job outputs: the plan job
+    writes each narrowed lane's list to a file, the files go to the lane jobs as
+    the `lane-files` artifact, and a lane's job hands its own to pytest
+    (`-p tests._lane_files --lane-files=…`) with `ALLWELL_FULL_LANE=1`, so that
+    `scripts/test.sh` asks no selector there; nothing has to match between the
+    jobs' checkouts. A job whose list did not arrive runs its lane whole. A
+    docs-only change takes no list in the fast lane: `scripts/test.sh` runs the
+    docs lane itself. `tests/test_ci_asks_the_plan_once.py` holds the shape and
+    runs the workflow's scripts.
+  - **A push to `main` selects only when it is tested.** `scripts/merge_scope.py`
+    calls a push tested when it holds one merge of two parents, the merged branch
+    already held the tip of `main`, the merge changed nothing in it, and the run
+    before it succeeded: the first commit on `main`'s first-parent line that has a
+    run, or is more than a version bump, has a completed `ci.yml` push run that concluded
+    `success`, which the plan job asks GitHub for (`actions: read`). The lanes
+    then select against `HEAD^1`, which the plan job publishes as `base`. The last
+    condition is what lets a narrowed run stand: it tests its own merge's diff
+    only, so each success rests on the one before it, back to a whole run, and a
+    run that failed, was cut off at a job's time cap, never started or is still
+    going makes the next push run whole. Any question git or the API cannot answer
+    does too. Every push and every dispatch has a concurrency group of its own, so
+    that a later merge cancels no earlier one's run; a pull request's runs still
+    replace one another. A merged pull request's `full-ci` label does not carry
+    over to its push. What a tested push leaves unrun is what selection cannot
+    follow, and `gh workflow run`'s dispatch of `ci.yml` on `main` is the whole
+    run to ask for that. `tests/test_a_merge_runs_whole_only_when_untested.py`
+    holds it on scratch histories.
+  - **One plan answers every gate.** `scripts/lane_plan.py` computes every
+    gate's answer, the fast lane's included, with the changed paths and the
+    import graph built once, and stores it as one JSON file under
+    `${TMPDIR:-/tmp}/allwell-lane-plans/`
+    (`{gate: {files, whole, why}}` beside the key). `lane_needed.py`'s command
+    line reads a plan with a matching key and otherwise computes and stores one,
+    so the first question of a change pays for all of them and the later ones
+    take well under a second. Measured, one gate asked once costs about 108 s
+    of CPU where computing that gate alone costs 45 to 50 s, and all six cost
+    the same 108 s where asking them one at a time costs about 320 s.
+    The key is the repository path, the base commit, the head commit, the tree
+    as it is on disk with uncommitted and untracked files (written through a
+    copy of the index into a throwaway object directory, so that neither the
+    index nor the repository's objects are touched), git's listing of the
+    tracked and untracked files with which of them are there, the
+    `tests/test_*.py` names, ignored ones included, a hash of the selector's
+    own sources (`lane_needed.py`, `lane_plan.py`, `change_scope.py`,
+    `tests/_lanes.py`) and the Python version. The key does not see the content
+    of a file marked assume-unchanged or skip-worktree, of an ignored file, or
+    of a symlink's target outside the tree. A plan is renamed into place, and
+    is not stored when a gate could not be decided, when git could not say what
+    changed or list the files, when the key differs after computing, or when a
+    listed file was written while it was computed, an edit that was undone
+    again included; a file that does not read as the plan for its key is
+    computed again. A git listing that fails is never read as an empty one: it
+    raises, and the gate asked for runs whole. A save keeps the newest 50 plans
+    and any younger than an hour. Where the plan directory cannot be written,
+    and under `ALLWELL_LANE_PLAN=0`, only the gate asked for is computed, and
+    under the variable nothing is read or written. `lane_needed.select` reads
+    nothing from the temp directory.
+    `python scripts/lane_plan.py [--base REF] [--json]` prints the whole plan.
 
   How often each lane runs follows from what it tests, not from the rule, and
   selection is what keeps that affordable. Replayed over 61 merges to `main`
@@ -32471,7 +32590,7 @@ you're in before you type the command.
   that builds a path at run time — is why CI's `nanowell` job (the end-to-end
   lane), `features` job and `remote` job (one lane and one gate each, side by side: in one job the two whole
   lanes and their setup outgrew the 15-minute cap) ask
-  their gates on a pull request and run every lane whole on a push to `main`;
+  their gates on a pull request and a tested push and run whole on every other;
   every run is gated on its JUnit report (`scripts/junit_gate.py`).
   `scripts/preflight.sh` asks the same question before running each lane.
   `tests/test_a_gated_lane_runs_on_what_changed.py` holds each part on
@@ -32514,9 +32633,9 @@ you're in before you type the command.
     rather than in a string), one that walks the repository (a glob or listing
     rooted at it), and one that imports a module by a computed name; when a
     document changed, the docs lane joins them. A file that leaves a gated
-    roster joins the selection. A harness path, the pytest configuration or a
-    conftest hook or autouse fixture runs the whole lane, and these are checked
-    before anything is parsed. **A change of displayed wording** is narrower,
+    roster joins the selection. A harness path, the pytest configuration, the
+    fast lane's CI job or a conftest hook or autouse fixture runs the whole
+    lane, as for the gated lanes. **A change of displayed wording** is narrower,
     in every lane: when all that differs in an application file is text a
     control shows or an error says (`lane_needed.wording_change`), only those of
     the reached tests run that import the file, themselves or through a test
@@ -32556,8 +32675,8 @@ you're in before you type the command.
   `scripts/preflight.sh` prints the scope first, then skips lint and tests or
   runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` job and the two fast-lane jobs ask the script on a pull
   request (`fetch-depth: 0`, for the diff) and skip their steps, so the job still
-  reports green; a push to `main`, or a pull request labelled `full-ci`, always lints and runs
-  the whole lane with `ALLWELL_FULL_LANE=1`. That push is where a test that reaches a document two
+  reports green; a push to `main` always lints, and an untested one, a dispatch or a pull request labelled `full-ci`
+  runs the whole lane with `ALLWELL_FULL_LANE=1`. That whole run is where a test that reaches a document two
   imports away, which the docs lane cannot see, gets caught, the same backstop
   the gated lanes rely on. `tests/test_change_scope.py` pins each scope and
   drives the real `scripts/test.sh` in a scratch repository: nothing runs for a
@@ -33834,8 +33953,8 @@ download link of each.
   network's.
   `extract(zip_path, members, dest)` extracts only the named members, never the archive. Only the files in
   `PUBLIC_DATA_FILES` call `require` (`tests/test_zstack_public_fetch.py` holds that).
-- **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
-  runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
+- **CI** runs one job, `public-data`, written like the remote job: it takes its word from the `plan` job and
+  runs only what the change reaches, and it runs whole on an untested push to `main`, on a dispatch and under the `full-ci` label. Before the
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
   the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 612 MB once
   per change to the records, and a pull request that reaches no public-data test starts no download. Filling in a

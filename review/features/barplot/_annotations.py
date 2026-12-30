@@ -87,8 +87,8 @@ def cluster_header_pad(items) -> int:
     ``render_bar_items`` has normalised them: that is when a redundant header
     has been dropped and the rows left are the ones actually drawn.
     """
-    rows = (1 if any(getattr(it, "group_key", "") for it in items) else 0) + (
-        1 if any(getattr(it, "subgroup_key", "") for it in items) else 0)
+    rows = (1 if any(it.group_key for it in items) else 0) + (
+        1 if any(it.subgroup_key for it in items) else 0)
     return _TITLE_PAD_PT[rows]
 
 
@@ -495,7 +495,7 @@ def visible_bars(ctx, items) -> list:
     if not getattr(slice_, "rel_applied", False):
         return list(items or ())
     from review.domain.ratio_of_ratios import REFERENCE
-    return [it for it in items or () if getattr(it, "rel_outcome", "") != REFERENCE]
+    return [it for it in items or () if it.rel_outcome != REFERENCE]
 
 
 def _bar_slice(ctx):

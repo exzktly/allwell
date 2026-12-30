@@ -47,9 +47,9 @@ def snapshot_bar(ctx) -> dict:
     if _bar is not None:
         out["swarm"] = bool(_bar.swarm)
         out["violin"] = bool(_bar.violin)
-        out["histogram"] = bool(getattr(_bar, "histogram", False))
-        out["hist_bins"] = int(getattr(_bar, "hist_bins", 30))
-        out["violin_smooth"] = int(getattr(_bar, "violin_smooth", 100))
+        out["histogram"] = bool(_bar.histogram)
+        out["hist_bins"] = int(_bar.hist_bins)
+        out["violin_smooth"] = int(_bar.violin_smooth)
         # *Then relative to*, by variable and value **id** — a renamed value
         # restored by label would silently point at a different condition.
         # Written only when on, so an older reader finds nothing it misreads.

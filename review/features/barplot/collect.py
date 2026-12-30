@@ -1667,7 +1667,7 @@ def subcluster_centers(items, xs: list[float]):
     run_key = None
     run: list[float] = []
     for it, x in zip(items, xs):
-        sub = getattr(it, "subgroup_key", "") or ""
+        sub = it.subgroup_key or ""
         key = (it.group_key or "", sub)
         if key != run_key:
             if run_key is not None and run_key[1] and run:

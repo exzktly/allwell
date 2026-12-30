@@ -1,0 +1,1 @@
+{"agentType":"general-purpose","isBuiltIn":true,"launchedOnNamedModel":true,"description":"L5: declare thread owners","toolUseId":"toolu_01RkJdGqaYGEsbjndihpRnNG","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-6","finished":true}

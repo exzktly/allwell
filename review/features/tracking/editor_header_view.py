@@ -5,7 +5,10 @@ time and the frame said once, U46) and the save chip (how many edits this window
 the tools, which :class:`~.editor_tools_view.EditorTools` builds as two joined clusters, *Mask* and *Links*, into the slot
 :meth:`EditorHeader.set_tools` puts in the row; then Undo and Redo, icon buttons of the app's icon set (``undo-2`` /
 ``redo-2``, in the primary ink and a quiet ``border_strong`` while disabled, :class:`QuietWhenDisabled`, row U58) whose
-tooltips carry their keys (Ctrl+Z, Ctrl+Y); and at the row's right end one **View** menu button. Nothing
+tooltips carry their keys (Ctrl+Z, Ctrl+Y); and at the row's right end the **Edit** switch and one **View** menu button.
+The Edit switch (``buttons.mode_tool``, pressed in while editing) is what the Cells view of the Tracking page reads to show
+or hide the tools, Undo, Redo and the save chip: the header only shows the switch and emits ``editToggled``; the editor
+decides what editing shows (``editor_view.TrackEditor.set_editing``). Nothing
 else is in the window's top-right corner, where the application's own title-bar icons are: the inspector and the lineage
 band fold from handles on their own edges (``editor_toolbar_view.FoldHandle``), not from buttons here.
 
@@ -37,7 +40,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget, QWidgetAction
 from review.core.ui_helpers import make_action_menu_button
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import CLUSTER_TITLE, ToolCluster, ToolSegment, fit_control, fit_square
-from ui import text_roles, theme
+from ui import buttons, text_roles, theme
 from widgets import icons
 from widgets.icon_button import IconButton
 from widgets.menu_marks import is_current, mark_current
@@ -48,6 +51,7 @@ VIEW_BUTTON_NAME = "TrackEditorView"
 #: Each View menu section's title label (*LAYOUT*, *COLOR*).
 VIEW_SECTION_NAME = "TrackEditorViewSection"
 UNDO_NAME, REDO_NAME = "TrackEditorUndo", "TrackEditorRedo"
+EDIT_BUTTON_NAME = "TrackEditorEdit"
 FRAME_CHIP_NAME, SAVE_CHIP_NAME = "TrackEditorFrameChip", "TrackEditorSaveChip"
 #: How long the save chip's dot stays green after a save before it settles to the disabled ink.
 SETTLE_MS = 1500
@@ -81,6 +85,7 @@ class EditorHeader(QWidget):
 
     colorByTrackChanged = Signal(bool)
     equalFramesChanged = Signal(bool)
+    editToggled = Signal(bool)                         # the Edit switch was pressed by a person (not set_editing)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -108,6 +113,12 @@ class EditorHeader(QWidget):
             fit_square(button)
             lay.addWidget(button, 0, Qt.AlignVCenter)
         lay.addStretch(1)
+        self._edit = buttons.mode_tool(hc.EDIT_TEXT, self)
+        self._edit.setObjectName(EDIT_BUTTON_NAME)
+        self._edit.setToolTip(hc.EDIT_TIP)
+        fit_control(self._edit)
+        self._edit.toggled.connect(self.editToggled.emit)
+        lay.addWidget(self._edit, 0, Qt.AlignVCenter)
         self._view, self._view_menu = make_action_menu_button(hc.VIEW_TEXT, self, hc.VIEW_TIP)
         self._view.setObjectName(VIEW_BUTTON_NAME)
         fit_control(self._view)
@@ -256,6 +267,19 @@ class EditorHeader(QWidget):
         if self._save.tone() == "done":
             self._save.setTone("settled")
 
+    def set_editing(self, on: bool) -> None:
+        """Show the Edit switch pressed in (*on*) or out, without emitting."""
+        blocked = self._edit.blockSignals(True)
+        try:
+            self._edit.setChecked(on)
+        finally:
+            self._edit.blockSignals(blocked)
+
+    def set_edit_blocked(self, reason: str | None) -> None:
+        """Disable the Edit switch with *reason* as its tooltip (``None``: enabled, with its own tooltip)."""
+        self._edit.setEnabled(reason is None)
+        self._edit.setToolTip(reason or hc.EDIT_TIP)
+
     def set_colour_by_track(self, on: bool) -> None:
         """Mark the color mode the outlines are in (without emitting)."""
         self._mark(self._color_actions, 1 if on else 0)
@@ -286,6 +310,9 @@ class EditorHeader(QWidget):
 
     def view_button(self):
         return self._view
+
+    def edit_button(self):
+        return self._edit
 
     def view_menu(self):
         return self._view_menu

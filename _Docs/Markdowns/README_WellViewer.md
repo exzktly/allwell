@@ -8993,6 +8993,14 @@ page says that instead of drawing.
   track spanning 4 frames, 0.5 h apart, is 4 frames or 2.0 h long, and a box of 4 frames or 2.0 h keeps it; a one-frame track is always left out). On **Display**: **Panels** (*One per group* or *Together*),
   **Lines drawn at most** (a random sample that stays the same on a redraw; the means always use every track), and the
   switches **Single tracks**, **Well means** and **Band: ± SD across wells**.
+- **Cells** — the field itself, one frame at a time, every cell outlined in the color of its link state, with the frame
+  before it on the left and the frame after it on the right and the field's lineages along the bottom. **Click a cell to
+  follow its track**: the track is highlighted in every view, the Table selects its row, the track viewer moves to it and
+  the Segmentation page rings it. Click its parent in the previous frame or a daughter in the next to go to that cell. The
+  Left and Right keys step the frame, and the frame is the one the track viewer's scrubber and the Traces cursor show.
+  **Channel** chooses the picture. The tab opens for looking: the editing tools appear only when you turn on **Edit** at
+  the top right, and leaving the tab turns Edit off again. Everything about the strip, the lineages and editing is in
+  [Correcting tracks and cell outlines in All-Well](#correcting-tracks-and-cell-outlines-in-all-well).
 - **Lineage** — the family tree of one lineage: time along x, one branch per track, forks at divisions. **Lineage** picks it
   (*Of the focused track*, or any lineage of the selected wells, the largest first); **Color by** is *Property* (with
   **Channel** and **Property**) or *None*, and the caption says what range the color runs over.
@@ -9017,11 +9025,15 @@ page says that instead of drawing.
 A figure taller than the window — many groups stacked on a phone, or Motility's panels on a short screen — scrolls
 inside the page, so each panel is drawn at its full height rather than squeezed.
 
-A click on a track in any figure view, or a click on a row of the Table, **follows** that cell: the track is highlighted in
-every view and the track viewer opens. Changing view keeps it; **Clear focus** in the viewer, selecting wells that leave its
-well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot. A cell can also be
-followed from another page: **Show track** in the Scatter Plot's cell viewer opens the Tracking page on the track that holds
-that cell.
+A click on a track in any figure view, a click on a cell on **Cells**, or a click on a row of the Table, **follows** that
+cell: the track is highlighted in every view and the track viewer opens (on Cells it follows in the inspector's Detail tab
+without taking the inspector from the page's controls). Changing view keeps it; **Clear focus** in the viewer, selecting
+wells that leave its well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot.
+
+There is **one focused cell** across the app: the cell the Tracking page follows, at the frame on show, is the cell the
+Segmentation page, the Scatter Plot's cell viewer and the cell inspector ring, and a cell clicked on one of those pages
+becomes the Tracking page's focus when a track holds it (a cell in no track leaves the page's focus as it was). **Show track**
+in the Scatter Plot's cell viewer also opens the Tracking page on the track that holds that cell.
 
 **An AI agent** connected to All-Well can ask for this page's figures with the numbers behind them, for its table, for one track
 timepoint by timepoint, and for one cell's images as the track viewer shows them. With nothing else asked for it gets what this page
@@ -9071,16 +9083,21 @@ Tracking, and the segmentation it follows, are not perfect. The **editor** lets 
 segmentation missed, redraw or erase one it got wrong, merge two that were split, and link, cut or remove cells in the tracks. It
 is for the desk. Nothing is ever relinked for you: a cell you draw or split starts with no parent, and a cell you merge starts with no parent and no daughter, until you link it.
 
-**Opening it.** Press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
+**Opening it.** The editor is the Tracking page's **Cells** tab with **Edit** turned on. Open the tab and press **Edit** at
+the top right, press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
 All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
-or press **Edit in All-Well…** under the track viewer's frame to open the field you are looking at, at the frame on show. The editor is a
-window of its own, one at a time. Which editor the **Correct tracks** button leads with is the **Correct tracks in** choice on the
+or press **Edit in All-Well…** under the track viewer's frame to open the field you are looking at, at the frame on show; both open
+the Cells tab with Edit on. With Edit off the tab is for looking: the tools, **Undo**, **Redo**, the saved-edits count and the
+auto-advance switch are hidden, the tools' letters do nothing, a click on a cell follows its track (see
+[The Tracking page](#the-tracking-page)), and the notice says *Click a cell to follow its track on every view of the page. Turn
+on Edit to correct the field.* Turning Edit off, or leaving the tab, drops whatever was half drawn or waiting to be confirmed;
+what was saved stays saved. Which editor the **Correct tracks** button leads with is the **Correct tracks in** choice on the
 **Display** page, section **Corrections**: *All-Well* (the default, which needs nothing installed) or *Motile Tracker*. The other
 is always in the menu.
 
-**What you see.** The whole field, one frame at a time. The window takes about 95% of the screen. One toolbar row runs along the top. From the left it names the field and the frame on show (*02h00m · 5 / 12*: the frame's time, then which frame of how many), says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*; the dot beside it is green just after a save and turns grey a moment later), and then holds the tools in two joined groups, **Mask** (Draw, Redraw, Erase cell, Merge) and **Links** (Link, Cut, Remove from tracks, Swap parents), each tool with its key letter inside its button and the armed one highlighted; then **Undo** and **Redo**; and at the right end a **View ▾** menu, which chooses the layout of the three frames and how the outlines are colored. On a window too narrow for the whole row, the group titles *MASK* and *LINKS* are left out first, and on a narrower one the key letters too; each tool's tooltip still names its key. Under the toolbar are the three frames, then the lineages, then a bar with the step buttons, *02h00m · 5 / 12* again and a slider. The **Cell details** panel runs the window's whole height on the right, like the Properties sidebar, and ends with the auto-advance switch and the jump buttons on one line. The Cell details panel and the lineages along the bottom each fold from a thin handle on their own edge: the Cell details panel's on its left edge, the lineages' on their top edge; the handle stays when the panel is folded, and a click on it brings the panel back. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
+**What you see.** The whole field, one frame at a time, filling the Tracking page's view area. One toolbar row runs along the top. From the left it names the field and the frame on show (*02h00m · 5 / 12*: the frame's time, then which frame of how many), says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*; the dot beside it is green just after a save and turns grey a moment later), and then, while Edit is on, holds the tools in two joined groups, **Mask** (Draw, Redraw, Erase cell, Merge) and **Links** (Link, Cut, Remove from tracks, Swap parents), each tool with its key letter inside its button and the armed one highlighted; then **Undo** and **Redo**; and at the right end the **Edit** switch and a **View ▾** menu, which chooses the layout of the three frames and how the outlines are colored. On a window too narrow for the whole row, the group titles *MASK* and *LINKS* are left out first, and on a narrower one the key letters too; each tool's tooltip still names its key. Under the toolbar are the three frames, then the lineages, then a bar with the step buttons, *02h00m · 5 / 12* again and a slider. The **Cell details** panel runs the window's whole height on the right, like the Properties sidebar, and ends with the auto-advance switch and the jump buttons on one line. The Cell details panel and the lineages along the bottom each fold from a thin handle on their own edge: the Cell details panel's on its left edge, the lineages' on their top edge; the handle stays when the panel is folded, and a click on it brings the panel back. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
 
-**Keys work wherever you clicked last.** After pressing a jump button, *Copy values* or the auto-advance switch, the Left and Right keys still step the frame, and the tools' letters, **T**, **V**, **P** and the jump digits still work; only a box you type into keeps its keys. **Esc never closes the editor**: it cancels what is waiting or half drawn, then disarms the armed tool, then lets a pinned cell go, then does nothing. Close the window with its title bar. The middle frame has the keyboard when the window opens. Tab moves through the window: the tools, the middle frame, the Cell details panel and its jumps, then the band and the frame bar.
+**Keys work wherever you clicked last.** After pressing a jump button, *Copy values* or the auto-advance switch, the Left and Right keys still step the frame, and the tools' letters, **T**, **V**, **P** and the jump digits still work; only a box you type into keeps its keys. **Esc never leaves the tab**: it cancels what is waiting or half drawn, then disarms the armed tool, then lets a pinned cell go, then does nothing. The middle frame has the keyboard when *Correct … in All-Well…* opens the tab. Tab moves through the view: the tools, the middle frame, the Cell details panel and its jumps, then the band and the frame bar.
 
 **If a tool's key does nothing** (seen over a remote-desktop session on Windows): a letter pressed while the editor reads Ctrl, Alt or Meta as held arms nothing, and the notice says which key it read as held; press and release that key once. To see exactly what reaches the editor, start the app with the environment variable `ALLWELL_DEBUG_KEYS=1` (in PowerShell, `$env:ALLWELL_DEBUG_KEYS=1` before launching; in a Windows shortcut or the System settings' environment variables likewise). The log drawer (**Ctrl+L**) then shows one `editor key:` line per key pressed in **Correct tracks**: which part of the window it reached, the key and text Qt read, the modifiers, and the tool armed at the time. Send those lines with a report.
 
@@ -9095,7 +9112,8 @@ its full color, the same as in the middle frame and on the legend. What is ringe
 the first or last frame the missing side is titled *Previous* or *Next* and says *No earlier frame* or *No later frame*. **A frame the segmentation skipped**
 stays in the sequence: stepping onto it shows *No segmentation at 03h00m* where the picture would be, the frame count includes it, and the lineage band hatches
 its column (hover it to read the same words), so a missing frame never looks like an ordinary step of one. The side frames are for reading: clicking a cell in one with Draw, Redraw,
-Erase cell, Merge, Cut or Remove from tracks does nothing but say so in a message. They are only for **Link**: with Link armed, click a cell in the middle frame,
+Erase cell, Merge, Cut or Remove from tracks does nothing but say so in a message; with no tool armed, clicking a cell in one goes to
+that cell (its frame becomes the middle one, with it pinned) and follows its track. They are only for **Link**: with Link armed, click a cell in the middle frame,
 then click its parent in the previous frame, or its daughter in the next, to save the link without stepping (stepping to an earlier frame and clicking the parent still
 works). **Link** also draws a line from the picked cell to the pointer, across into the other frame, and outlines in green the cell a click there would link
 (the line goes on Esc, another tool, stepping, or zooming). A cell of the previous frame that **no cell of this frame continues** is drawn in this frame as a
@@ -9154,7 +9172,7 @@ The bar under the frames holds the step arrows, the frame's time and number (*02
 axis). At the foot of the Cell details panel, on one line, are the **Auto-advance after link** switch and the jumps **Orphans · 1** (cells with no parent), **Ends · 3** (cells with no daughter) and **Splits · 2** (divisions): each names how
 many of its kind the whole field holds, whatever frame is on show, and its tooltip says where it goes, what the count counts (*The count is of the whole field: 2 divisions.*) and names its key (**1**, **2**, **3**). The Cell details panel's frame summary counts divisions two other ways, and says which: **In a division** under *Cells by link state* counts the cells on this frame in a division (a mother where she divides, each daughter where she appears), and **Divisions ahead** under *Problems ahead* counts the divisions from this frame to the end of the field. When the line is too narrow for all of them the switch is the first to move under the line's **⋯** button (a ticked entry there while it is on; choosing it turns the switch on or off), then the last jump; at the panel's usual width all three jumps stay on the line and only the switch is under the **⋯**. With the panel folded the line moves to the right end of the slider's row, and back when the panel opens. Each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in a message how many and which. The step buttons' tooltips name their keys, ← and →.
 
-The window can be made smaller, but not so small that the frame being edited drops below about 300 pixels; with room to spare across, the three frames sit in the middle of their space rather than at its left.
+The view keeps the frame being edited at about 300 pixels or more, so on a small window the page scrolls rather than shrinking it further; with room to spare across, the three frames sit in the middle of their space rather than at its left.
 
 The **Cell details** panel is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked or pinned, or
 the pointer resting on one while none is pinned (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
@@ -9189,13 +9207,15 @@ stale numbers: that cell's measured columns are blank (NaN), never zero and neve
 run that cannot be measured again at all, such as a nanowell run or one corrected with a plate-wide model (the BaSiC or empty-well flat-field, or the empty-well background), gives
 the same blanks with the reason. Drawing and redrawing also need the run's recorded settings (`pipeline_info.json`): when they cannot be recovered the same four
 tools are greyed out with the reason, so a cell is never drawn only to come back blank. The archive may be spelled `A1.zip` or
-`A01.zip`. Loading another dataset closes the editor window, so an edit can never be saved into a dataset other than the one it
-was opened on.
+`A01.zip`. Loading another dataset turns Edit off and returns the page to Traces, so an edit can never be saved into a dataset other
+than the one it was opened on.
 
 **On a phone layout.** Correcting tracks is for the desk only. In a phone layout **Correct … in All-Well…**, **Correct … in Motile
-Tracker** and **Edit in All-Well…** are greyed out with the reason *Editing needs the desk layout*, which is also written in the
-Tracking page's status line, and they come back when the window is made wide again. An editor window that is already open stays
-open.
+Tracker**, **Edit in All-Well…** and the Cells tab's **Edit** switch are greyed out with the reason *Editing needs the desk layout*,
+which is also written in the Tracking page's status line, and they come back when the window is made wide again. The **Cells** tab
+stays, for looking: it shows the frame on show alone, with the frame bar under it, and without the side frames, the lineages, the
+Cell details panel or the notice (the status line says what a click does); a tap on a cell still follows its track. Entering phone
+layout with Edit on turns it off.
 
 **Other pages follow.** The corrections are applied wherever the cells are read, not only on the Tracking page. Plots, gating, the
 plate views and the Auto-threshold button count the cells as they now stand, and every plot says so (*Edited cells are stated on

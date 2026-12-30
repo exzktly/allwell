@@ -1,8 +1,10 @@
-"""Rows U9, U11 and U26: the editor on a 1440 x 900 desk screen takes nearly all of it and its pictures are as large as the room
-allows and the shape of the image, measured in geometry.
+"""Rows U9, U11 and U26: the Cells view given 1368 x 855 (the room the old full-screen window had on a 1440 x 900 desk, and what
+the Tracking page gives it on a large desk with the inspector closed) has pictures as large as the room allows and the shape
+of the image, measured in geometry.
 
 A layout test, so it is on the local UI lane (``tests/_lanes.py::UI_LANE_FILES``) and not in CI; what the strip does is held by
-``tests/test_tracking_editor_strip.py``. The editor is a dialog, not a page, so ``tests/_page_tour.py`` does not reach it.
+``tests/test_tracking_editor_strip.py``. The view as the page lays it out on each screen is measured by the every-page tour
+(``tests/_page_tour.py`` walks the Tracking page's tabs, Cells among them).
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
 from review.features.tracking import strip_compute as sc
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk, size_editor  # noqa: F401 — fixtures
 
 pytest.importorskip("tifffile")
 
@@ -35,19 +37,19 @@ def app_sheet():
 
 def _on_a_desk(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
-    page.editor.show()
+    size_editor(page.editor, 1368, 855)
     qtbot.waitUntil(lambda: page.editor.pane(sc.NEXT).timepoint() == TP[1], timeout=10000)
     return page
 
 
-def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_large_and_square(qtbot, tmp_path):
+def test_in_1368_by_855_the_view_fits_and_the_pictures_are_large_and_square(qtbot, tmp_path):
     from tests._screens import FakeScreen
 
     with FakeScreen(QRect(0, 0, 1440, 900)):
         page = _on_a_desk(qtbot, tmp_path)
         editor = page.editor
         size = editor.size()
-        assert (size.width(), size.height()) == (1368, 855)           # 0.95 of the available width and height, the inspector open
+        assert (size.width(), size.height()) == (1368, 855)           # the room given, the inspector column open
         hint = editor.minimumSizeHint()
         assert hint.width() <= 1440 and hint.height() <= 900
         previous, middle, following = (editor.pane(sc.PREVIOUS).view(), page.canvas, editor.pane(sc.NEXT).view())

@@ -21,7 +21,7 @@ from review.features.tracking import editor_lineage_compute as lc
 from review.features.tracking import strip_compute as sc
 from review.features.tracking.editor_lineage_view import PITCH, TICK
 from review.features.tracking.viewer_view import link_ink
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 from widgets.styled_slider import handle_color
 
@@ -80,7 +80,7 @@ def _track_at(page, index: int, label: int) -> int:
 def test_the_current_frame_line_stands_over_the_slider_handle_at_every_frame_and_width(page):
     editor = page.editor
     for width in (1368, 1100):                                         # 1100, or as narrow as the toolbar row allows
-        editor.resize(width, 855)
+        size_editor(editor, width, 855)
         page.qtbot.waitUntil(lambda w=width: editor.width() == max(w, editor.minimumSizeHint().width()), timeout=5000)
         for index in (0, 4, 11):
             page.goto(index)
@@ -271,7 +271,7 @@ def test_the_band_and_the_slider_span_the_strip_s_column_and_the_inspector_runs_
 
     editor = page.editor
     for width in (1368, 1100):                                         # 1100, or as narrow as the toolbar row allows
-        editor.resize(width, 855)
+        size_editor(editor, width, 855)
         page.qtbot.waitUntil(lambda w=width: editor.width() == max(w, editor.minimumSizeHint().width()), timeout=5000)
         page.qtbot.wait(20)
         strip, band, bar = _box(editor.strip(), editor), _box(editor.lineage_band(), editor), _box(editor.frame_bar(), editor)

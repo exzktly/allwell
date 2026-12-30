@@ -4,7 +4,7 @@ right that a cell inspector is added to. Driven through the real editor (``Page`
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from review.features.tracking import editor_layout_view as lv
@@ -58,13 +58,15 @@ def test_the_strip_gives_each_picture_the_shape_of_the_image(page):
     assert abs(view.width() - view.height()) <= 4
 
 
-def test_the_window_is_nine_tenths_and_more_of_a_desk_screen(qtbot, tmp_path):
-    from tests._screens import FakeScreen
+def test_the_cells_view_fills_the_tracking_page_s_view_area(page):
+    """The editor is the Cells tab's body, laid out in the page's stack: it fills the host the stack shows, edge to edge, and
+    is no window of its own."""
+    from review.features.tracking import cells_view
 
-    with FakeScreen(QRect(0, 0, 1440, 900)):
-        page = Page(qtbot, tmp_path)
-        page.editor.show()
-        assert page.editor.height() >= 0.9 * 900 - 1
+    host = page.ctx.widgets.get(cells_view.HOST_KEY)
+    assert page.editor.parent() is host and not page.editor.isWindow()
+    assert page.ctx.widgets.get("_tr_card_scroll").parentWidget().currentWidget() is host
+    page.qtbot.waitUntil(lambda: page.editor.geometry() == host.rect(), timeout=5000)
 
 
 def test_a_caption_that_grows_a_line_with_a_pending_link_is_shown_whole_above_its_picture(page):

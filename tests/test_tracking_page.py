@@ -26,7 +26,7 @@ from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_data
 
 pytest.importorskip("tifffile")
 
-VIEW_TEXTS = ["Traces", "Lineage", "Divisions", "Motility", "Table"]
+VIEW_TEXTS = ["Traces", "Cells", "Lineage", "Divisions", "Motility", "Table"]
 STALE_TEXT = "Tracks: 1 well(s) have fields whose tracks are out of date and are not shown (A01)."
 
 
@@ -160,7 +160,7 @@ def test_the_page_is_built_by_the_registry_and_registers_what_the_row_names(qtbo
     bar = w.get("_tr_view_bar")
     assert isinstance(bar, QTabBar) and bar.objectName() == "PlottingSubTabs"
     assert [bar.tabText(i) for i in range(bar.count())] == VIEW_TEXTS
-    assert [bar.tabData(i) for i in range(bar.count())] == ["traces", "lineage", "divisions", "motility", "table"]
+    assert [bar.tabData(i) for i in range(bar.count())] == ["traces", "cells", "lineage", "divisions", "motility", "table"]
     assert w.get("_tr_fig") is w.get("_tr_card").figure and w.get("_tr_canvas") is w.get("_tr_card").canvas
     assert w.get("_tr_notice").isHidden()
     assert w.get("_tr_status").property("textRole") == "help"
@@ -170,6 +170,8 @@ def test_the_page_is_built_by_the_registry_and_registers_what_the_row_names(qtbo
     assert scroll.widget() is w.get("_tr_card")
     stack = scroll.parentWidget()
     assert isinstance(stack, QStackedWidget) and w.get("_tr_table").parentWidget() is stack
+    assert w.get("_tr_cells_host").parentWidget() is stack
+    assert w.get_or_none("_tr_editor") is None             # the Cells view's body is built when the view is first shown
     assert stack.currentWidget() is scroll
     from review.features.tracking.state import TrackingState
 
@@ -184,14 +186,17 @@ def test_choosing_a_view_tab_writes_the_view_and_shows_the_table_or_the_card(qtb
     ctx, _window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
     bar, st = ctx.widgets.get("_tr_view_bar"), ctx.state.feature_slice("tracking")
     stack = ctx.widgets.get("_tr_card_scroll").parentWidget()
-    bar.setCurrentIndex(4)
+    bar.setCurrentIndex(5)
     assert st.view == "table" and stack.currentWidget() is ctx.widgets.get("_tr_table")
-    bar.setCurrentIndex(1)
+    bar.setCurrentIndex(2)
     assert st.view == "lineage" and stack.currentWidget() is ctx.widgets.get("_tr_card_scroll")
+    bar.setCurrentIndex(1)
+    assert st.view == "cells" and stack.currentWidget() is ctx.widgets.get("_tr_cells_host")
+    assert ctx.widgets.get("_tr_editor").parentWidget() is ctx.widgets.get("_tr_cells_host")
     # a state change made elsewhere moves the tab, through the band's refresh, without writing the view back
     st.view = "motility"
     ctx.widgets.get("_tr_refresh_controls")()
-    assert bar.currentIndex() == 3 and st.view == "motility"
+    assert bar.currentIndex() == 4 and st.view == "motility"
 
 
 # ── tracks are read per well, when the page first needs them ─────────────────────────────────────────────
@@ -692,7 +697,7 @@ def test_saving_and_restoring_a_page_puts_the_whole_configuration_back(qtbot, tm
     st.view, st.focus, st.min_steps = "traces", None, None
     apply_tracking(ctx, block)
     assert (st.view, st.focus, st.min_steps) == ("lineage", ("A01", 6), 4)
-    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 1
+    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 2
     apply_tracking(ctx, {})                              # an empty block restores nothing
     assert st.view == "lineage"
 

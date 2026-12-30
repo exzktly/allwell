@@ -1738,14 +1738,15 @@ def test_the_stylesheet_touch_floors_follow_the_named_constants(monkeypatch):
     them. Values chosen so nothing else in the sheet can produce them, and so
     the literal 44 / 48 the sheet once restated would leave the old floors in
     place — the wrong implementation this rejects."""
-    monkeypatch.setattr(phone_layout, "TOUCH_MIN_PT", 50)
+    # 53, not 50: a floor less a border (the editor's square glyph buttons, 50 - 2) would print the old row floor.
+    monkeypatch.setattr(phone_layout, "TOUCH_MIN_PT", 53)
     monkeypatch.setattr(phone_layout, "TOUCH_ROW_PT", 61)
     sheet = theme._touch_qss(1.0)
-    assert "min-height: 50px" in _qss_rule(sheet, "QPushButton, QToolButton")
+    assert "min-height: 53px" in _qss_rule(sheet, "QPushButton, QToolButton")
     assert "min-height: 61px" in _qss_rule(sheet, "QComboBox QAbstractItemView")
     assert "min-height: 61px" in _qss_rule(sheet, "QFrame#RailNavRow")
     assert "min-height: 61px" in _qss_rule(sheet, 'QWidget#Drawer[phoneSheet="true"]')
-    assert "min-height: 50px" in _qss_rule(sheet, "QCheckBox, QRadioButton")
+    assert "min-height: 53px" in _qss_rule(sheet, "QCheckBox, QRadioButton")
     assert "44px" not in sheet and "48px" not in sheet, (
         "a touch floor in the stylesheet is a literal beside the named constant")
 

@@ -270,11 +270,18 @@ def test_a_click_in_a_neighbouring_pane_does_nothing_but_say_why_for_every_tool_
     assert page.editor.mask()[20, 12] == 3                         # the picture is untouched
 
 
-def test_with_no_tool_armed_a_click_in_a_pane_says_what_the_pane_is_for_and_writes_nothing(page):
+def test_with_no_tool_armed_a_click_on_a_cell_in_a_pane_goes_to_that_cell_and_follows_it_and_writes_nothing(page):
+    """The Cells view's browsing: a daughter in the next pane (or a parent in the previous) is the cell to look at next. Its
+    frame becomes the middle one with that cell pinned, and the page follows the track that holds it."""
     page.goto(4)
-    pane_click(page, sc.NEXT, 20, 12)
-    assert page.editor.message_text() == (
-        "The next frame is for reading how a cell is linked: arm a tool and click the middle frame.")
+    pane_at(page, sc.NEXT, TP[5])
+    pane_click(page, sc.NEXT, 20, 12)                              # nucleus 3 at 02h30m
+    page.settle(5)
+    assert page.editor.focus_label() == 3
+    st = page.ctx.state.feature_slice("tracking")
+    cells = st.data["A01"].cells
+    track = int(cells[(cells["timepoint"] == TP[5]) & (cells["nucleus_id"] == 3)].iloc[0]["track_id"])
+    assert (st.focus, st.frame) == (("A01", track), TP[5])
     assert page.mask_ops() == [] and page.track_ops() == []
 
 

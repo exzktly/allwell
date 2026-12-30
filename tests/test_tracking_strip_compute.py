@@ -89,7 +89,6 @@ def test_the_refusal_names_the_pane_and_the_tool():
     assert sc.refusal(sc.NEXT, "Draw") == "The next frame is read-only for Draw: click the middle frame to use it."
     assert sc.refusal(sc.PREVIOUS, "Remove from tracks") == (
         "The previous frame is read-only for Remove from tracks: click the middle frame to use it.")
-    assert sc.refusal(sc.PREVIOUS, None).startswith("The previous frame is for reading how a cell is linked")
 
 
 def test_a_neighbour_s_cells_keep_their_state_s_full_hue_and_the_lineage_keeps_its_own_outline():
@@ -115,11 +114,6 @@ def test_the_neighbours_take_the_middle_frame_s_scale_and_never_less_than_their_
     assert sc.pane_scale(2.0, 1.0) == 2.0 and sc.pane_scale(0.5, 1.5) == 1.5 and sc.pane_scale(3.0, 0.0) == 3.0
     assert sc.fit_scale(104, 104, 100, 50) == 1.0                        # 100 px of room for 100 columns
     assert sc.fit_scale(54, 104, 100, 50) == 0.5 and sc.fit_scale(10, 10, 0, 0) == 1.0
-
-
-def test_the_window_takes_nearly_the_screen_s_width_and_height():
-    assert sc.window_size(1440, 900) == (1368, 855)                      # 0.95 and 0.95 of the available area
-    assert sc.window_size(1000, 1000) == (950, 950)
 
 
 # Worked by hand: ``int`` of each width, a picture area is the pane less ``extra`` (the caption) above it.

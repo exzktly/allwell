@@ -37,6 +37,8 @@ from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import fit_control, fit_square
 from ui import buttons, theme
+from ui.metrics import MEASURES_ITSELF
+from widgets import touch_glyph
 from widgets.overflow_row import OverflowRow
 from widgets.step_scrubber import StepScrubber
 from ui.controls import spec as control_spec
@@ -61,6 +63,19 @@ def readout_words(index: int, count: int, timepoint: str | None = None) -> str:
 
 class FrameBar(QWidget):
     """See the module docstring."""
+
+    def _fit_steps(self) -> None:
+        """The step buttons one control wide at the desk's scale, and on a phone at least the touch floor
+        (``theme.desk_ceiling``): the Cells view keeps the frame bar on a phone, where a thumb steps the frame."""
+        side = theme.desk_ceiling(theme.Metrics.control_h)
+        for step in (self.back_button, self.forward_button):
+            # On a phone the application sheet's touch rule (editorSquare with touchGlyph, ui/theme.py) puts the floor
+            # under the button at every polish, replacing a minimum set here; this sets the width and the ceiling.
+            step.setFixedWidth(side)
+
+    def _aw_rescale(self) -> None:
+        """The shell's pass after a change of scale or of phone layout (``ui.phone_shell.rescale_widgets``)."""
+        self._fit_steps()
 
     stepRequested = Signal(int)
     positionChosen = Signal(int)
@@ -87,7 +102,9 @@ class FrameBar(QWidget):
         self.slider = self.scrubber.slider
         self._readout = self.scrubber.readout
         for step in (self.back_button, self.forward_button):
-            fit_square(step)
+            touch_glyph.mark(fit_square(step))           # a thumb wide on a phone (ui/theme.py's touch rule)
+            step.setProperty(MEASURES_ITSELF, True)     # its width is _fit_steps', not the shell's scaled desk width
+        self._fit_steps()
         lay.addWidget(self.scrubber, 1)
         self._end = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
         lay.addItem(self._end)

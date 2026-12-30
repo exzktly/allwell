@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QStacked
 from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
 from review.features.tracking import controller as trc
-from review.features.tracking import controls, editor_view, renderer, table_view
+from review.features.tracking import cells_view, controls, editor_view, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -33,6 +33,8 @@ _FIG_W, _FIG_H = 8.0, renderer.BASE_HEIGHT_IN
 #: Each view's tab tooltip.
 _VIEW_TIPS = {
     "traces": "A measurement against time, one thin line per track, with each well's and each group's mean over them.",
+    "cells": "The whole field, every cell outlined: click a cell to follow its track on every view. Turn on Edit to "
+             "correct the outlines and the tracks.",
     "lineage": "The family tree of one lineage: time along x, one branch per track, forks at divisions.",
     "divisions": "How long cell cycles take, how many divisions there are over time, and what fraction of the cells "
                  "present at the start divided.",
@@ -131,7 +133,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     reg.register("_tr_notice", notice)
     layout.addWidget(notice)
 
-    # One card for the four figure views, the table for the fifth; the stack shows the one the view needs.
+    # One card for the four figure views, the table for the Table view, the field for the Cells view; the stack shows the one
+    # the view needs.
     card = PlotCard(main, figsize=(_FIG_W, _FIG_H), constrained=False, header=False)
     card.setFigureTitle("")
     reg.register("_tr_card", card)
@@ -157,9 +160,11 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     install_canvas_wheel_scroll(card.canvas, card_scroll)
 
     stack = QStackedWidget(main)
+    cells_host = cells_view.build_host(ctx, main)
     stack.addWidget(card_scroll)
     stack.addWidget(table)
-    stack.setCurrentWidget(table if st.view == "table" else card_scroll)
+    stack.addWidget(cells_host)
+    stack.setCurrentWidget({"table": table, "cells": cells_host}.get(st.view, card_scroll))
     figures = wrap_with_empty_state(ctx.window, stack, icon="move", reason=trc.tracking_empty_reason)
     layout.addWidget(figures, 1)
 
@@ -186,6 +191,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)
+    trc.follow_app_focus(ctx)                   # a cell focused on another page follows its track here (one focus)
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")
     if round_trip is not None:

@@ -1,17 +1,18 @@
-"""The editor's keys wherever the keyboard focus is in its window, and the order Tab walks it in (row U55).
+"""The editor's keys wherever the keyboard focus is inside the Cells view, and the order Tab walks it in (row U55).
 
 The editor's keys are answered by the canvas (``editor_view._Canvas``: ``P`` held to peek, ``T`` and ``V`` for the color and
-layout modes, the tools' letters, Enter, Esc, the digits that jump) and by the window (← and → step the frame). Once a person
+layout modes, the tools' letters, Enter, Esc, the digits that jump) and by the view itself (← and → step the frame). Once a person
 clicked a button (*Jump*, *Copy values*, the *Auto-advance* switch, the notice's *Confirm*) the keyboard focus was on that
 button, and the keys stopped working: a button takes the arrow keys to move the focus to its neighbour, and ``T``, ``V`` and
 ``P`` were the canvas's alone, so the frame moved 0 frames however often → was pressed (the UI review measured it).
 
-:class:`EditorKeys` is an application event filter that answers a key pressed anywhere in the editor's window the way the canvas
-does, before the focused widget sees it: the display keys, then the tools' keys (:meth:`EditorTools.key`), then ← and →. A key
+:class:`EditorKeys` is an application event filter that answers a key pressed on any widget inside the Cells view, while the
+view is on screen, the way the canvas does, before the focused widget sees it: the display keys, then the tools' keys (:meth:`EditorTools.key`), then ← and →. A key
 none of those takes goes on to the focused widget as before, so Space and Enter still press a focused button, Tab still moves
 the focus, and a widget that takes typed text (a line edit, a spin box, a text box) is left its keys entirely. Esc is always
-taken (the tools cancel, disarm, or do nothing), so it never reaches ``QDialog``, whose Esc would close the window (row U53).
-The canvas and the window itself are left to their own handlers, which are the same keys, so nothing is answered twice.
+taken (the tools cancel, disarm, or do nothing), so it never reaches the page around the view (row U53). A key pressed
+anywhere else on the page (the view tabs, the band, the inspector) is not the view's. The canvas and the view itself are left
+to their own handlers, which are the same keys, so nothing is answered twice.
 
 **Tab order** (:func:`tab_order`) follows the window as it is laid out, not the order its widgets happened to be built in (the
 tool buttons were built after the frame bar, so Tab went from the frame bar to the tools): first everything above the
@@ -106,7 +107,7 @@ def answer(editor, event) -> bool:
     if not mods and key in STEPS:
         editor.step(STEPS[key])
         return True
-    return key == Qt.Key_Escape                    # never on to QDialog, whose Esc closes the window
+    return key == Qt.Key_Escape                    # never on to the page around the view
 
 
 class EditorKeys(QObject):
@@ -118,7 +119,7 @@ class EditorKeys(QObject):
         self._ordering = False
         self._debug = key_debug_enabled()
         if self._debug:
-            _log.info("editor key log on (%s=1): one line per key pressed in the Correct tracks window", KEY_DEBUG_ENV)
+            _log.info("editor key log on (%s=1): one line per key pressed in the Cells view", KEY_DEBUG_ENV)
         QApplication.instance().installEventFilter(self)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt naming
@@ -126,9 +127,10 @@ class EditorKeys(QObject):
         if kind not in (QEvent.KeyPress, QEvent.KeyRelease) or not isinstance(watched, QWidget):
             return False
         editor = self._editor
-        if self._debug and kind == QEvent.KeyPress and watched.window() is editor:
+        inside = editor.isVisible() and editor.isAncestorOf(watched)
+        if self._debug and kind == QEvent.KeyPress and (inside or watched is editor):
             _log.info(key_debug_line(watched, event, editor.tools().tool))
-        if watched is editor or watched is editor.canvas() or watched.window() is not editor or takes_text(watched):
+        if watched is editor or watched is editor.canvas() or not inside or takes_text(watched):
             return False
         if kind == QEvent.KeyRelease:
             if event.key() == editor.canvas().PEEK and not event.isAutoRepeat():
@@ -138,7 +140,7 @@ class EditorKeys(QObject):
         return answer(editor, event)
 
     def order_soon(self) -> None:
-        """Set the tab order once the window has laid itself out (coalesced: many calls in one turn order once)."""
+        """Set the tab order once the view has laid itself out (coalesced: many calls in one turn order once)."""
         if not self._ordering:
             self._ordering = True
             QTimer.singleShot(0, self._order)

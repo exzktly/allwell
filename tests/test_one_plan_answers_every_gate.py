@@ -143,6 +143,16 @@ def test_one_gate_does_not_take_another_gates_version_line_away(lane, plan, repo
     assert shared[("names", "version.py")] == {"__version__", "NAME"}
 
 
+def test_the_version_number_alone_reaches_no_test(lane, repo):
+    _write(repo, "version.py", '__version__ = "1"\n')
+    _write(repo, "tests/test_a.py", "from version import __version__\n\n\ndef test_a():\n    assert __version__\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a test that reads the version")
+    _git(repo, "branch", "-qf", "main")
+    _write(repo, "version.py", '__version__ = "2"\n')
+    assert lane.select("g", "main", repo) == {}
+
+
 # ── the key ──────────────────────────────────────────────────────────────────
 
 
@@ -287,8 +297,8 @@ def test_a_plan_is_renamed_into_place(lane, plan, repo, plans, monkeypatch, caps
 def test_a_temp_directory_that_cannot_be_written_costs_only_the_stored_plan(lane, plan, repo, monkeypatch, tmp_path):
     (tmp_path / "file").write_text("", encoding="utf-8")
     monkeypatch.setenv("TMPDIR", str(tmp_path / "file"))
-    _write(repo, "pkg/core.py", FILES["pkg/core.py"].replace("return 1", "return 10"))
-    assert set(plan.answer(lane, "g", "main", repo)) == {"tests/test_a.py"}
+    built = _trees(lane, monkeypatch)
+    assert plan.answer(lane, "g", "main", repo) is None and not built
 
 
 def test_a_gate_that_cannot_be_decided_runs_whole_and_nothing_is_stored(lane, plan, repo, plans, monkeypatch):
@@ -303,13 +313,13 @@ def test_a_gate_that_cannot_be_decided_runs_whole_and_nothing_is_stored(lane, pl
     assert plan.answer(lane, "g", "main", repo) == {lane.ALL: "could not decide (KeyError: 'boom'), so the whole lane "
                                                               "runs"}
     assert plan.answer(lane, "fast", "main", repo) == {}
-    assert not plans.exists()
+    assert not list(plans.iterdir())
 
 
 def test_a_diff_git_could_not_make_is_not_stored(lane, plan, repo, plans, monkeypatch):
     monkeypatch.setattr(lane, "changed_paths", lambda *args: None)
     assert plan.answer(lane, "g", "main", repo) == {lane.ALL: "could not diff against main"}
-    assert not plans.exists()
+    assert not list(plans.iterdir())
 
 
 def test_a_file_edited_while_the_plan_is_computed_keeps_it_from_being_stored(lane, plan, repo, plans, monkeypatch):
@@ -321,7 +331,7 @@ def test_a_file_edited_while_the_plan_is_computed_keeps_it_from_being_stored(lan
 
     monkeypatch.setattr(lane, "select", edits)
     assert plan.plan_for("main", repo, lane) is not None
-    assert not plans.exists()
+    assert not list(plans.iterdir())
 
 
 # ── through the command lines ────────────────────────────────────────────────
@@ -421,3 +431,202 @@ def test_a_caller_that_passes_no_selector_gets_the_one_beside_the_plan(scripted)
             "print(plan.build('main')['gates']['fast']['files'])\n")
     done = _run(scripted, "-c", code)
     assert done.returncode == 0 and "tests/test_a.py" in done.stdout, _said(done)
+
+
+# ── what git cannot say ──────────────────────────────────────────────────────
+
+
+def _shim(tmp_path: Path, pattern: str) -> dict[str, str]:
+    """An environment in which the first ``git`` whose arguments match *pattern* (a ``case`` pattern) exits 137."""
+    real = shutil.which("git")
+    marker, folder = tmp_path / "failed", tmp_path / "shim"
+    _write(folder, "git", f'#!/bin/sh\ncase "$*" in\n  {pattern}) if [ ! -e "{marker}" ]; then : > "{marker}"; '
+                          f'exit 137; fi ;;\nesac\nexec "{real}" "$@"\n')
+    (folder / "git").chmod(0o755)
+    return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+
+
+LISTINGS = {"python": '"ls-files --cached --others --exclude-standard *.py"',
+            "tracked": '"ls-files --cached --others --exclude-standard"'}
+
+
+@pytest.mark.parametrize("with_plan", [{}, {"ALLWELL_LANE_PLAN": "0"}], ids=["plan", "no-plan"])
+@pytest.mark.parametrize("listing", LISTINGS)
+def test_a_listing_git_could_not_make_runs_the_lane_whole_and_stores_nothing(scripted, plans, tmp_path, listing,
+                                                                             with_plan):
+    done = _ask(scripted, "fast", **_shim(tmp_path, LISTINGS[listing]), **with_plan)
+    assert (tmp_path / "failed").exists()
+    assert done.returncode == 0 and "needed, whole — could not decide (CalledProcessError" in done.stdout, _said(done)
+    assert not list(plans.glob("*"))
+    after = _ask(scripted, "fast")
+    assert "tests/test_a.py" in after.stdout, _said(after)
+
+
+@pytest.mark.parametrize("nth", [1, 2], ids=["for-the-key", "for-the-stamps"])
+def test_a_listing_the_plan_could_not_make_keeps_it_from_being_stored(scripted, plans, tmp_path, nth):
+    env = _shim(tmp_path, '"ls-files -z "*')
+    count = tmp_path / "count"
+    text = (tmp_path / "shim" / "git").read_text(encoding="utf-8")
+    text = text.replace(f'if [ ! -e "{tmp_path / "failed"}" ]', f'echo >> "{count}"; if [ $(wc -l < "{count}") = {nth} ]')
+    (tmp_path / "shim" / "git").write_text(text, encoding="utf-8")
+    done = _ask(scripted, "fast", **env)
+    assert done.returncode == 0 and "tests/test_a.py" in done.stdout, _said(done)
+    assert not list(plans.glob("*"))
+
+
+# ── what changes while, or without, the tree changing ────────────────────────
+
+
+def test_an_edit_undone_while_the_plan_is_computed_keeps_it_from_being_stored(lane, plan, repo, plans, monkeypatch):
+    """The key is the same before and after; only the file's stamps say that it was not the same in between."""
+    _write(repo, "pkg/core.py", FILES["pkg/core.py"].replace("return 1", "return 10"))
+    real, calls = lane.select, []
+
+    def stashed(gate, *args, **kwargs):
+        if calls:
+            return real(gate, *args, **kwargs)
+        calls.append(gate)
+        _git(repo, "stash", "-q")
+        try:
+            return real(gate, *args, **kwargs)
+        finally:
+            _git(repo, "stash", "pop", "-q")
+
+    monkeypatch.setattr(lane, "select", stashed)
+    before = plan.key_of("main", repo)
+    assert plan.plan_for("main", repo, lane) is not None
+    assert plan.key_of("main", repo) == before and not list(plans.iterdir())
+
+
+def test_the_stamps_cover_a_listed_file_that_is_gone(plan, repo):
+    (repo / "notes.txt").unlink()
+    assert ("notes.txt", None) in plan._stamps(repo)
+
+
+def test_a_file_taken_out_of_the_index_and_put_back_is_a_new_key(plan, repo):
+    _git(repo, "rm", "-q", "notes.txt")
+    before = plan.key_of("main", repo)
+    _git(repo, "reset", "-q")
+    after = plan.key_of("main", repo)
+    assert before["tree"] == after["tree"] and before != after
+
+
+def test_an_ignored_test_file_is_part_of_the_key(plan, repo):
+    _write(repo, ".git/info/exclude", "tests/test_local.py\n")
+    before = plan.key_of("main", repo)
+    _write(repo, "tests/test_local.py", "def test_x():\n    pass\n")
+    after = plan.key_of("main", repo)
+    assert before["tree"] == after["tree"] and before != after
+
+
+def test_a_listed_file_that_stops_being_there_is_a_new_key(plan, repo, tmp_path):
+    """A link out of the tree, whose target goes away: the tree and the listing are as they were."""
+    target = tmp_path / "outside.py"
+    target.write_text("X = 1\n", encoding="utf-8")
+    (repo / "pkg" / "linked.py").symlink_to(target)
+    before = plan.key_of("main", repo)
+    target.unlink()
+    after = plan.key_of("main", repo)
+    assert before["tree"] == after["tree"] and before != after
+
+
+# ── the repository is left as it was ─────────────────────────────────────────
+
+
+def _objects(repo: Path) -> set[str]:
+    return {p.relative_to(repo).as_posix() for p in (repo / ".git" / "objects").rglob("*") if p.is_file()}
+
+
+@pytest.fixture()
+def linked(repo, tmp_path) -> Path:
+    """A linked worktree of the repository, holding a file that is both tracked and ignored."""
+    _write(repo, "kept.log", "one\n")
+    _git(repo, "add", "-f", "kept.log")
+    _git(repo, "commit", "-q", "-m", "a tracked file that is also ignored")
+    where = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "--detach", str(where))
+    return where
+
+
+@pytest.mark.parametrize("where", ["repo", "linked"])
+def test_making_a_key_adds_no_object(plan, repo, linked, where):
+    root = {"repo": repo, "linked": linked}[where]
+    _write(root, "pkg/new.py", "X = 'never stored'\n")
+    _write(root, "notes.txt", "never stored either\n")
+    before = _objects(repo)
+    key = plan.key_of("main", root)
+    assert key is not None and _objects(repo) == before
+    _write(root, "pkg/new.py", "X = 'another'\n")
+    assert plan.key_of("main", root)["tree"] != key["tree"]
+
+
+def test_a_linked_worktree_hashes_its_own_index(plan, linked):
+    before = plan.key_of("main", linked)["tree"]
+    _write(linked, "kept.log", "other\n")
+    assert plan.key_of("main", linked)["tree"] != before
+
+
+# ── the plan directory ───────────────────────────────────────────────────────
+
+
+def test_a_plan_that_fails_to_be_written_leaves_no_part_file(lane, plan, repo, plans, monkeypatch):
+    _stored(lane, plan, repo)
+    good = plan.load("main", repo)
+    monkeypatch.setattr(plan.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("no")))
+    plan.save(good)
+    assert [p.suffix for p in plans.iterdir()] == [".json"]
+
+
+def test_a_save_keeps_the_newest_plans_and_the_young_ones(lane, plan, repo, plans, monkeypatch):
+    monkeypatch.setattr(plan, "KEEP", 3)
+    plans.mkdir()
+    old = 1_000_000_000
+    for number in range(5):
+        path = plans / f"{number:064x}.json"
+        path.write_text("{}", encoding="utf-8")
+        os.utime(path, (old + number, old + number))
+    (plans / f"{9:064x}.part").write_text("", encoding="utf-8")
+    (plans / "notes.json").write_text("", encoding="utf-8")
+    for name in (f"{9:064x}.part", "notes.json"):
+        os.utime(plans / name, (old, old))
+    _stored(lane, plan, repo)
+    (new,) = [p for p in plans.iterdir() if p.stat().st_mtime > old + 100]
+    assert {p.name for p in plans.iterdir()} == {new.name, f"{4:064x}.json", f"{3:064x}.json", f"{9:064x}.part",
+                                                 "notes.json"}
+    young = plans / f"{7:064x}.json"
+    young.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(plan, "KEEP", 0)
+    plan.save(plan.load("main", repo))
+    assert {p.name for p in plans.iterdir()} == {new.name, young.name, f"{9:064x}.part", "notes.json"}
+
+
+def test_a_gate_the_plan_does_not_hold_is_left_to_the_caller(lane, plan, repo):
+    assert plan.answer(lane, "no-such-gate", "main", repo) is None
+
+
+def test_the_plan_command_takes_its_base_from_the_environment(scripted):
+    done = _run(scripted, "scripts/lane_plan.py", ALLWELL_SCOPE_BASE="no-such-ref")
+    assert done.returncode == 0 and "could not diff against no-such-ref" in done.stdout, _said(done)
+
+
+# ── a package imported relatively ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("scan_up_to", [0, 10_000], ids=["indexed", "scanned"])
+@pytest.mark.parametrize("parsed_first", [False, True], ids=["alone", "after-others"])
+def test_a_relative_import_of_a_package_is_found_whatever_was_parsed_before(lane, monkeypatch, tmp_path, scan_up_to,
+                                                                            parsed_first):
+    monkeypatch.setattr(lane, "_SCAN_UP_TO", scan_up_to)
+    files = {"pkg/__init__.py": "VALUE = 1\n",
+             "pkg/reader.py": "from . import VALUE\n",
+             "pkg/sub/__init__.py": "",
+             "pkg/sub/deep.py": "from .. import VALUE\n",
+             "elsewhere.py": "from . import thing\n"}
+    for rel, text in files.items():
+        _write(tmp_path, rel, text)
+    tree = lane.Tree(tmp_path, sorted(files))
+    if parsed_first:
+        for rel in files:
+            tree.file(rel)
+    assert tree.importers_of("pkg/__init__.py") == {"pkg/reader.py", "pkg/sub/deep.py"}
+    assert ("elsewhere.py" in tree._files) == parsed_first

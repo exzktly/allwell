@@ -568,6 +568,12 @@ class Tree:
                 holders = self._words.get(stem, ())
             else:
                 holders = [other for other, text in self.texts.items() if stem in text]
+            if Path(path).name == "__init__.py":
+                # ``from . import x`` imports its package and never spells the package's name. Only a file inside the
+                # package can write it, so those with a relative import are parsed too.
+                inside = path.removesuffix("__init__.py")
+                holders = [*holders, *(other for other, text in self.texts.items()
+                                       if other.startswith(inside) and re.search(r"\bfrom\s+\.", text))]
             for other in holders:
                 if other != path:
                     self.file(other)
@@ -794,11 +800,9 @@ def _relevant_files(gate: str, paths: list[str], root: Path) -> list[str]:
 
 
 def _python_files(root: Path) -> list[str]:
-    try:
-        out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.py"], cwd=root,
-                             capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
-    except (OSError, subprocess.CalledProcessError):
-        return []
+    """Raises when git cannot list them: an empty list would read as "no file imports anything", and skip tests."""
+    out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.py"], cwd=root,
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
     return sorted(p for p in set(out) if (root / p).is_file())
 
 
@@ -1391,11 +1395,9 @@ def path_reason(gate: str, path: str) -> str:
 
 
 def _tracked_files(root: Path) -> list[str]:
-    try:
-        out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=root,
-                             capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
-    except (OSError, subprocess.CalledProcessError):
-        return []
+    """Raises when git cannot list them, as :func:`_python_files` does."""
+    out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=root,
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout.split()
     return sorted(set(out))
 
 

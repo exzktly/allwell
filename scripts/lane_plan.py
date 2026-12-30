@@ -10,36 +10,55 @@ computed together with that graph built once, and stored as one JSON file under
 ``lane_needed.py``'s command line reads a plan whose key matches, and otherwise computes and stores one.
 ``lane_needed.select`` itself reads nothing from the temp directory: the plan is a layer above it.
 
-**The key holds everything that can change an answer**, since a stale plan silently skips tests: the repository's
-path; the base commit; the head commit (``base...HEAD`` and the merge base follow from it, and a change committed and
-then reverted on disk is still a change to the selector); a hash of the tree as it is on disk, uncommitted and
-untracked files included, written through a copy of the index so the index itself is never touched; a hash of the
-selector's own sources (:data:`SOURCES`), which are not the analysed tree's when the two differ; and the Python
-version, whose parser decides what can be narrowed. A key that cannot be made (no git, an unknown base) means no plan.
+**The key**, since a stale plan silently skips tests: the repository's path; the base commit; the head commit
+(``base...HEAD`` and the merge base follow from it, and a change committed and then reverted on disk is still a change
+to the selector); a hash of the tree as it is on disk, uncommitted and untracked files included, written through a copy
+of the index into an object directory of its own, so that neither the index nor the repository's objects are touched; a
+hash of git's listing of the tracked and untracked files and of which of them are there (a file removed from the index
+and put back leaves the tree alone); a hash of the ``tests/test_*.py`` names, ignored ones included, which are the fast
+lane's roster; a hash of the selector's own sources (:data:`SOURCES`), which are not the analysed tree's when the two
+differ; and the Python version, whose parser decides what can be narrowed. A key that cannot be made (no git, an unknown
+base) means no plan.
 
-A plan is stored only when every gate was decided and the key is the same after computing as before. It is written to a
-name of its own and renamed into place, so two runs starting together never read half a file. A file that cannot be
-read as a plan for its key is computed again and replaced. ``ALLWELL_LANE_PLAN=0`` neither reads nor writes.
+**The key does not see everything.** The content of a file marked assume-unchanged or skip-worktree, of an ignored
+file, or of the target of a symlink that points outside the tree can change without changing it. ``ALLWELL_LANE_PLAN=0``
+computes from the files as they are.
+
+A plan is stored only when every gate was decided, the key is the same after computing as before, and no listed file was
+written meanwhile (an edit undone before the end leaves the key as it was). It is written to a name of its own and
+renamed into place, so two runs starting together never read half a file. A file that cannot be read as a plan for its
+key is computed again and replaced. The newest :data:`KEEP` plans are kept, and any younger than an hour.
+``ALLWELL_LANE_PLAN=0`` neither reads nor writes. When the plan directory cannot be written, the command answers the one
+gate asked for.
 
     python scripts/lane_plan.py [--base REF] [--json]   # every gate's answer, one line a gate; exit 0
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parent.parent
 
 #: The files whose own text can change what a plan says.
 SOURCES = ("scripts/lane_needed.py", "scripts/lane_plan.py", "scripts/change_scope.py", "tests/_lanes.py")
+
+
+#: How many plans a save leaves, newest first; a younger one than :data:`KEEP_SECONDS` stays beyond that.
+KEEP = 50
+KEEP_SECONDS = 3600
+_PLAN_NAME = re.compile(r"[0-9a-f]{64}\.json")
 
 
 def enabled() -> bool:
@@ -68,9 +87,47 @@ def _disk_tree(root: Path) -> str:
             # copy2, to keep the index's own modification time: git compares it with a file's to notice one that was
             # rewritten in the same instant as the index, and a newer copy would hide that rewrite.
             shutil.copy2(real, index)
-        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+        # What ``git add`` writes goes to a directory that is thrown away, with the repository's objects behind it:
+        # otherwise every question would leave the content of each new and edited file in them.
+        objects = Path(scratch) / "objects"
+        objects.mkdir()
+        env = {**os.environ, "GIT_INDEX_FILE": str(index), "GIT_OBJECT_DIRECTORY": str(objects),
+               "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(root / _git(root, "rev-parse", "--git-path", "objects"))}
         _git(root, "add", "-A", env=env)
         return _git(root, "write-tree", env=env)
+
+
+def _listing(root: Path) -> list[str]:
+    """Git's listing of the tracked and untracked files. ``-z``, so that no name is quoted."""
+    out = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return sorted({path for path in out.split("\0") if path})
+
+
+def _roster(root: Path) -> list[str]:
+    """The test files the fast lane's roster is made from: what is in ``tests/``, ignored or not."""
+    return sorted(f"tests/{path.name}" for path in (root / "tests").glob("test_*.py"))
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+
+
+def _stamps(root: Path) -> list | None:
+    """Each listed file with when it was written and how long it is, or ``None`` when they cannot be listed. Two that
+    are equal say that nothing was written in between."""
+    try:
+        paths = sorted({*_listing(root), *_roster(root)})
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    stamps = []
+    for path in paths:
+        try:
+            found = os.stat(root / path)
+        except OSError:
+            stamps.append((path, None))
+        else:
+            stamps.append((path, found.st_mtime_ns, found.st_ctime_ns, found.st_size))
+    return stamps
 
 
 def key_of(base: str, root: Path = HOME) -> dict[str, str] | None:
@@ -79,19 +136,49 @@ def key_of(base: str, root: Path = HOME) -> dict[str, str] | None:
         sources = hashlib.sha256()
         for name in SOURCES:
             sources.update(f"{name}\0".encode() + (HOME / name).read_bytes() + b"\0")
+        listed = _listing(Path(root))
         return {"root": str(Path(root).resolve()),
                 "base": _git(root, "rev-parse", "--verify", f"{base}^{{commit}}"),
                 "head": _git(root, "rev-parse", "--verify", "HEAD"),
                 "tree": _disk_tree(Path(root)),
+                "listing": _digest([listed, [path for path in listed if (Path(root) / path).is_file()]]),
+                "roster": _digest(_roster(Path(root))),
                 "selector": sources.hexdigest(),
                 "python": platform.python_version()}
     except (OSError, subprocess.CalledProcessError):
         return None
 
 
+def _directory() -> Path:
+    return Path(os.environ.get("TMPDIR") or "/tmp") / "allwell-lane-plans"
+
+
 def _path(key: dict[str, str]) -> Path:
     name = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
-    return Path(os.environ.get("TMPDIR") or "/tmp") / "allwell-lane-plans" / f"{name}.json"
+    return _directory() / f"{name}.json"
+
+
+def _can_store() -> bool:
+    """Whether a file can be written in the plan directory, asked before computing the other gates' answers."""
+    try:
+        _directory().mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=_directory()):
+            return True
+    except OSError as exc:
+        print(f"lane plan: not stored ({exc})", file=sys.stderr)
+        return False
+
+
+def _prune(directory: Path) -> None:
+    """Remove the plans beyond the newest :data:`KEEP` that are older than :data:`KEEP_SECONDS`, and no other file."""
+    plans = []
+    for path in directory.iterdir():
+        if _PLAN_NAME.fullmatch(path.name):
+            with contextlib.suppress(FileNotFoundError):         # another run pruned it first
+                plans.append((path.stat().st_mtime, path))
+    for written, path in sorted(plans, reverse=True)[KEEP:]:
+        if time.time() - written > KEEP_SECONDS:
+            path.unlink(missing_ok=True)
 
 
 def _is_plan(plan: object, key: dict[str, str]) -> bool:
@@ -117,12 +204,17 @@ def save(plan: dict) -> None:
     """Store *plan* under its own key. A temp directory that cannot be written costs the next question its answer,
     and nothing else."""
     path = _path(plan["key"])
+    part = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, suffix=".part", delete=False) as out:
+            part = Path(out.name)
             json.dump(plan, out)
-        os.replace(out.name, path)
+        os.replace(part, path)
+        _prune(path.parent)
     except OSError as exc:
+        if part is not None:
+            part.unlink(missing_ok=True)
         print(f"lane plan: not stored ({exc})", file=sys.stderr)
 
 
@@ -152,15 +244,20 @@ def build(base: str, root: Path = HOME, selector=None, key: dict[str, str] | Non
 
 
 def plan_for(base: str, root: Path = HOME, selector=None) -> dict | None:
-    """The plan for *base* at *root*, read or computed and stored; ``None`` when there is no key to file one under."""
+    """The plan for *base* at *root*, read or computed and stored; ``None`` when there is no key to file one under, or
+    nowhere to store what would be computed for the gates not asked for."""
     key = key_of(base, root)
     if key is None:
         return None
     plan = load(base, root, key)
     if plan is None:
+        if not _can_store():
+            return None
+        before = _stamps(Path(root))
         plan = build(base, root, selector, key)
         # A file edited while the plan was computed may or may not be in it: such a plan answers only this question.
-        if not any(entry.get("error") for entry in plan["gates"].values()) and key_of(base, root) == key:
+        if (not any(entry.get("error") for entry in plan["gates"].values()) and key_of(base, root) == key
+                and before is not None and _stamps(Path(root)) == before):
             save(plan)
     return plan
 

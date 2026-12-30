@@ -716,7 +716,16 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # the CSV count is finished while much of the work is still ahead. Each
     # phase names itself, and counts the wells it reads from disk.
     from review.core.load_progress import LoadProgress
-    progress = LoadProgress(ctx, n).__enter__()
+    with LoadProgress(ctx, n) as progress:
+        display, gating_started = _restore_loaded_dataset(ctx, app, d, label, progress)
+    _say_loaded(ctx, app, n, display, gating_started)
+
+
+def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bool]:
+    """Everything a load does once its wells are open, each phase named on *progress*.
+
+    Returns the dataset's display name and whether a gating pass was started.
+    """
     progress.phase("Restoring saved analysis")
     app._rebuild_all_timepoints_cache()
     app._rebuild_all_fovs_cache()
@@ -940,8 +949,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # Whether the Plotting band offers Observations: Cells | Nanowells depends on the dataset just loaded.
     from review.core.observation_band import refresh_current
     refresh_current(ctx)
-    progress.__exit__(None, None, None)
-    _say_loaded(ctx, app, n, display, gating_started)
+    return display, gating_started
 
 
 def _hand_plots_to_gating_or_release(ctx, app, gating_started: bool) -> None:

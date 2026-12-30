@@ -151,7 +151,7 @@ judges them again by the same method.
 | A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
-| A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
+| A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | review | Confirmed: an unguarded `load("sample_variables")` that raised left the progress bar on screen. The span is now `_restore_loaded_dataset` inside `with LoadProgress`; `_load_directory_held` went from complexity 48 to 22. Pinned by `tests/test_a_dataset_load_that_fails_part_way.py`. |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | review | An AST scan found 22 (20 functions under `review/core` and `review/persistence` plus `build_image_table_tab`, and the class `PackedConverterController`); all moved first, and `tests/test_a_docstring_comes_first.py` holds it, with bite cases in `tests/test_guards_bite.py`. |
 | B1 | `getattr(obj, "field", default)` on objects whose fields are declared |  | open |  |

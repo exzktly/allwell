@@ -8896,13 +8896,22 @@ def test_command_button_guard_catches_a_new_button_and_an_entry_that_is_gone():
         [], ["a.controls: old", "b.controls: *"])
 
 
-def test_command_button_guard_clears_listed_buttons_and_a_wildcard():
+def test_command_button_guard_clears_listed_buttons():
     assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1}}) == ([], [])
-    assert _command_faults({"a.controls": {"*": 1}}) == ([], [])
 
 
-def test_command_button_guard_reads_a_computed_id_as_one_button_and_not_as_every_button():
+def test_command_button_guard_takes_a_star_for_one_computed_id_and_never_for_every_button():
     from tests import _agent_settings_scan as scan
 
+    assert scan.command_faults({"ui.dataset_tools": {"reset_view", "copy"}}, {"ui.dataset_tools": {"*": 1}}) == (
+        ["ui.dataset_tools: copy", "ui.dataset_tools: reset_view"], ["ui.dataset_tools: *"])
     assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1}}) == (["a: go"], [])
     assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1, "go": 1}}) == ([], [])
+
+
+def test_owed_sentence_guard_catches_a_request_that_is_none_and_clears_one_that_is():
+    from tests import _agent_settings_scan as scan
+
+    assert scan.unknown_requests({"a: x": "no request does it; save_group only adds."}, {"save_groups"}) == [
+        "a: x: 'save_group' is no request"]
+    assert scan.unknown_requests({"a: x": "no request does it; save_groups only adds a group."}, {"save_groups"}) == []

@@ -347,8 +347,10 @@ requests; none is built under this tracker.
 - `review.features.preview._frame_scope_controls` `*_plate`: no request deletes or crops cells across the wells a scope names; only a drag on the image does.
 - `review.features.preview._frame_scope_controls` `*_reset`: no request deletes or crops cells across the frames a scope names; only a drag on the image does.
 - `review.features.qc.controls` `qc_focus_curve`: no request draws the plate's distribution of focus scores.
-- `review.features.saved_cells.controls` `view_gate`: no request lists the cells inside one saved gate.
+- `review.features.saved_cells.controls` `view_gate`: no request lists the cells of a gate drawn on a nanowell's value; one on two cell values is two ranges of cell_images' where, with the bounds list_settings gives.
 - `review.features.saved_plots.controls` `clear_all`: no request removes a plot the person saved; remove_saved_plot removes only those an agent saved.
+- `review.features.nanowell._section_controls` `go_to_popout`: no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows.
+- `review.features.nanowell._section_controls` `go_to_strip`: no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows.
 - `review.features.nanowell._section_controls` `*identity_check`: no request runs the identity check or draws its figures.
 - `review.features.nanowell._subset_controls` `subset_save`: no request saves a subset on the Nanowells page.
 - `review.features.nanowell._subset_controls` `subset_rename`: no request renames a saved subset.

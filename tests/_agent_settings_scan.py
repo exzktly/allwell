@@ -123,16 +123,21 @@ def every_command_spec() -> dict[str, set[str]]:
 
 def command_faults(found: dict[str, set[str]], listed: dict[str, dict]) -> tuple[list[str], list[str]]:
     """``(found and not listed, listed and gone from the app)`` of the command specs *found*, against the roster *listed*
-    (``{module: {id: ...}}``). The id ``"*"`` stands for every command spec of its module, unless the scan itself reads
-    ``"*"`` there (an id that is wholly computed), when it names that one spec."""
+    (``{module: {id: ...}}``). Every id is compared as it is: ``"*"`` is the id the scan reads where one is wholly
+    computed, and stands for no other."""
     unlisted, gone = [], []
     for module in sorted(found.keys() | listed.keys()):
         ids, said = found.get(module, set()), set(listed.get(module, {}))
-        wildcard = "*" in said and "*" not in ids
-        if not wildcard:
-            unlisted += [f"{module}: {i}" for i in sorted(ids - said)]
-        gone += [f"{module}: {i}" for i in sorted(said - ids) if not (wildcard and i == "*" and ids)]
+        unlisted += [f"{module}: {i}" for i in sorted(ids - said)]
+        gone += [f"{module}: {i}" for i in sorted(said - ids)]
     return unlisted, gone
+
+
+def unknown_requests(sentences: dict[str, str], methods) -> list[str]:
+    """What is named like a request in a sentence that has no tuple beside it, and is none: each word of two or more parts
+    joined by ``_``. *sentences* is ``{module or site: sentence}`` and *methods* the names an agent can call."""
+    return [f"{name}: {word!r} is no request" for name, why in sentences.items()
+            for word in re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", why) if word not in methods]
 
 
 def input_classes() -> frozenset[str]:

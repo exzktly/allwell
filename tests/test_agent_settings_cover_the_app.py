@@ -252,6 +252,7 @@ def test_each_command_entry_says_why_in_words_its_requests_back():
     assert scan.misnamed_requests(said, METHODS) == []
     owed = [(module, i, why) for row in OWED_COMMANDS.values() for module, entries in row.items() for i, why in entries.items()]
     assert [f"{m}: {i}" for m, i, why in owed if not why.strip()] == [], "owed, and does not say what is missing"
+    assert scan.unknown_requests({f"{m}: {i}": why for m, i, why in owed}, METHODS) == []
     assert [f"{m}: {i}" for m, i, _why in owed if i in COMMANDS.get(m, {})] == [], "both listed and owed"
 
 

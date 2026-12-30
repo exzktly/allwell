@@ -172,7 +172,7 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
 
 #: ``{module: {id: (requests, why)}}`` of the command buttons (and page rows), which hold no value. ``requests`` are the
 #: methods of ``agent.protocol.METHODS`` that do what the button does, ``()`` where none does and none should, and ``why``
-#: says how, or why not. The id ``"*"`` stands for every button of its module, where all of them share that one reason.
+#: says how, or why not. An id is as the scan reads it, so ``"*"`` is a button whose id is wholly computed.
 COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     "analyze.advanced_controls": {
         "analyze_scratch_browse": (
@@ -196,9 +196,9 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             ("plan_run",),
             "adds a channel row to the form; plan_run names the channels to measure in its settings."),
         "analyze_copy_from_run": (
-            ("run_record",),
-            "fills the form from a run's pipeline_info.json; run_record reads that run, and its values are put into "
-            "the settings of the next plan."),
+            ("open_dataset", "run_record", "plan_run"),
+            "fills the form from any run's pipeline_info.json; open_dataset opens that run's dataset, run_record "
+            "reads what the run was given, and plan_run takes those values as its settings."),
         "analyze_input_browse": (
             (),
             "opens a folder dialog for the input folder; a request names the folder by its path."),
@@ -299,13 +299,23 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     },
     "datasets.job_queue.controls": {
         "queue_add": (
-            (),
-            "the person's Job Queue is theirs, which an agent only reads; its own work joins a line of its own as "
-            "each request starts it."),
+            ("list_recipes", "plan_recipe", "start_recipe", "plan_run", "start_run", "plan_conversion",
+             "start_conversion", "plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair",
+             "start_dataset_change", "plan_watch", "start_watch"),
+            "sets up a job or queues a recipe in the person's queue; an agent's work goes in a line of its own, not "
+            "that queue: list_recipes, plan_recipe and start_recipe for a recipe, plan_run and start_run for an "
+            "analysis, plan_conversion and start_conversion for a conversion, plan_concatenate, plan_subset, "
+            "plan_merge_plates, plan_repair and start_dataset_change for a change of datasets, and plan_watch and "
+            "start_watch for a watched folder."),
         "queue_add_empty": (
-            (),
-            "the person's Job Queue is theirs, which an agent only reads; its own work joins a line of its own as "
-            "each request starts it."),
+            ("list_recipes", "plan_recipe", "start_recipe", "plan_run", "start_run", "plan_conversion",
+             "start_conversion", "plan_concatenate", "plan_subset", "plan_merge_plates", "plan_repair",
+             "start_dataset_change", "plan_watch", "start_watch"),
+            "sets up a job or queues a recipe in the person's queue; an agent's work goes in a line of its own, not "
+            "that queue: list_recipes, plan_recipe and start_recipe for a recipe, plan_run and start_run for an "
+            "analysis, plan_conversion and start_conversion for a conversion, plan_concatenate, plan_subset, "
+            "plan_merge_plates, plan_repair and start_dataset_change for a change of datasets, and plan_watch and "
+            "start_watch for a watched folder."),
         "queue_clear_all": (
             (),
             "the person's Job Queue is theirs, which an agent only reads; clearing it is not an agent's to do."),
@@ -451,13 +461,15 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     "review.features.home.cell_gating.controls": {
         "jump_cdf": ((), "scrolls the page down to its distributions."),
         "optimize": (
-            ("suggest_cutoff",),
-            "opens the optimizer window; suggest_cutoff answers with the cutoff it would suggest."),
+            ("suggest_cutoff", "save_cell_rules"),
+            "opens the optimizer, which keeps the cutoff it finds as the channel's; suggest_cutoff does the scan and "
+            "saves nothing, and save_cell_rules saves its answer as cells.on_cutoffs."),
     },
     "review.features.home.cell_gating.optimizer_view": {
         "optimize": (
-            ("suggest_cutoff",),
-            "scans the cutoffs for the two wells named; suggest_cutoff does the same scan."),
+            ("suggest_cutoff", "save_cell_rules"),
+            "scans the cutoffs for two wells and keeps the best as the channel's; suggest_cutoff does the scan and "
+            "saves nothing, and save_cell_rules saves its answer as cells.on_cutoffs."),
     },
     "review.features.home.controls": {
         "*": (
@@ -512,7 +524,10 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             ("try_segmentation",),
             "goes back from a loose image to a frame of the dataset; try_segmentation takes a well, field and "
             "timepoint."),
-        "lut_auto": ((), "sets the display range of the preview from the frame, which changes no result."),
+        "lut_auto": (
+            ("try_segmentation",),
+            "sets both display limits of the preview to auto, which try_segmentation takes as its lut_min and "
+            "lut_max settings."),
     },
     "review.features.image_browser.playground.nanowell_view": {
         "copy": ((), "puts the settings tried on the person's clipboard."),
@@ -567,19 +582,15 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
         "exclude": (
             ("save_nanowell_settings",),
             "takes a well out of the page; save_nanowell_settings keeps the excluded wells."),
-        "go_to_popout": (
-            ("nanowell_image",),
-            "moves the page to one nanowell; nanowell_image shows nanowells by their addresses."),
-        "go_to_strip": (
-            ("nanowell_image",),
-            "moves the page to one nanowell; nanowell_image shows nanowells by their addresses."),
-        "goto_origin": ((), "moves the view to the nanowell at the origin."),
+        "goto_origin": (
+            ("nanowell_view",),
+            "moves the view to the nanowell at the origin; nanowell_view takes a nanowell to centre on as center_on."),
         "identity_reset": ((), "resets the zoom of the panels on screen."),
         "popout_reset_zoom": ((), "resets the zoom of the pop-out window's view."),
         "queue": (
-            ("nanowell_problems", "set_nanowell_anchor"),
-            "starts the walk through the timepoints that wait for an anchor; nanowell_problems lists them and "
-            "set_nanowell_anchor anchors each."),
+            ("nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor"),
+            "starts the walk through the timepoints that wait for an anchor; nanowell_problems lists them, "
+            "nanowell_anchor_view shows each and set_nanowell_anchor anchors it."),
         "queue_skip": ((), "leaves a timepoint without an anchor in the walk, which a request does by setting none."),
         "queue_stop": ((), "ends the walk and puts the selection back."),
         "rare_flagged": (
@@ -644,12 +655,17 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
         "qc_focus_curve": "no request draws the plate's distribution of focus scores.",
     },
     "review.features.saved_cells.controls": {
-        "view_gate": "no request lists the cells inside one saved gate.",
+        "view_gate": (
+            "no request lists the cells of a gate drawn on a nanowell's value; one on two cell values is two ranges "
+            "of cell_images' where, with the bounds list_settings gives."),
     },
     "review.features.saved_plots.controls": {
         "clear_all": "no request removes a plot the person saved; remove_saved_plot removes only those an agent saved.",
     },
     "review.features.nanowell._section_controls": {
+        "go_to_popout": (
+            "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows."),
+        "go_to_strip": "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows.",
         "*identity_check": "no request runs the identity check or draws its figures.",
     },
     "review.features.nanowell._subset_controls": {

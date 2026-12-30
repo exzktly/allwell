@@ -262,7 +262,9 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
         "remote_form_test_scheduler": (
             ("test_connection",),
             "sends a short job through the scheduler; test_connection does it for a saved connection."),
-        "remote_form_setup_key": ((), "opens the SSH key wizard, where the person types the password of the server."),
+        "remote_form_setup_key": (
+            (),
+            "opens the SSH key wizard, whose command the person runs themselves with the server's password."),
         "manage_test": (("test_connection",), "tests the selected connection; test_connection does it."),
         "manage_storage": (
             ("list_host_storage",),
@@ -297,25 +299,23 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     },
     "datasets.job_queue.controls": {
         "queue_add": (
-            ("list_jobs",),
-            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); its own work joins its own "
-            "line as each request starts it."),
+            (),
+            "the person's Job Queue is theirs, which an agent only reads; its own work joins a line of its own as "
+            "each request starts it."),
         "queue_add_empty": (
-            ("list_jobs",),
-            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); its own work joins its own "
-            "line as each request starts it."),
+            (),
+            "the person's Job Queue is theirs, which an agent only reads; its own work joins a line of its own as "
+            "each request starts it."),
         "queue_clear_all": (
-            ("list_jobs",),
-            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); clearing it is not an agent's "
-            "to do."),
+            (),
+            "the person's Job Queue is theirs, which an agent only reads; clearing it is not an agent's to do."),
         "queue_clear_completed": (
-            ("list_jobs",),
-            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); clearing it is not an agent's "
-            "to do."),
+            (),
+            "the person's Job Queue is theirs, which an agent only reads; clearing it is not an agent's to do."),
         "queue_start": (
-            ("list_jobs",),
-            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); starting and pausing it are "
-            "not an agent's to do."),
+            (),
+            "the person's Job Queue is theirs, which an agent only reads; starting and pausing it are not an "
+            "agent's to do."),
         "queue_stop": (
             ("stop_job",),
             "stops the queue's running job, discarding what it has in flight; stop_job ends one the agent started, "
@@ -372,8 +372,9 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             ("list_run_targets",),
             "opens the Manage Remotes window; list_run_targets names the saved connections."),
         "shell_share": (
-            ("draw_plot",),
-            "opens the phone's sheet for saving or copying the figure; draw_plot returns the figure to the agent."),
+            ("draw_plot", "batch_export"),
+            "opens the phone's sheet for saving or copying the figure or its numbers; draw_plot returns the "
+            "figure and batch_export writes figures with tables of their numbers."),
     },
     "review.core.fold_change_specs": {
         "fc_pairs": (
@@ -416,6 +417,9 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             "clears the typed axis limits; draw_plot draws with the plot's own limits when a request names none."),
     },
     "review.features.export.controls": {
+        "profile": (
+            ("batch_export",),
+            "applies one of the person's saved presets; batch_export takes a preset as its profile setting."),
         "reset": (
             ("draw_plot",),
             "puts the Appearance panel back to its defaults; draw_plot takes appearance settings for its own figure "
@@ -491,6 +495,98 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     "review.features.home.variables.controls": {
         "var_add": (("save_groups",), "save_groups makes a sample variable."),
     },
+    "review.features.image_browser.cell_browser.controls": {
+        "load_next": (
+            ("cell_images",),
+            "shows the next tiles; cell_images takes how many to show and how many to skip."),
+        "inspect_cell": (
+            ("cell_images",),
+            "opens the Cell Inspector on the focused cell; cell_images takes that cell and shows its planes and its "
+            "cut."),
+    },
+    "review.features.image_browser.playground.controls": {
+        "open_image": (
+            ("try_segmentation",),
+            "opens a file dialog for one image file; try_segmentation takes the file as image."),
+        "use_dataset": (
+            ("try_segmentation",),
+            "goes back from a loose image to a frame of the dataset; try_segmentation takes a well, field and "
+            "timepoint."),
+        "lut_auto": ((), "sets the display range of the preview from the frame, which changes no result."),
+    },
+    "review.features.image_browser.playground.nanowell_view": {
+        "copy": ((), "puts the settings tried on the person's clipboard."),
+    },
+    "review.features.preview.controls": {
+        "reset_colors": ((), "puts the colors of the outlines and tint back, which are the person's own to see by."),
+    },
+    "review.features.review_csv.controls": {
+        "refresh": (("read_cells",), "reads the tables again; read_cells reads them each time."),
+        "open_row": (
+            ("field_image",),
+            "shows the selected row's cell in the Segmentation page; field_image returns that field's picture."),
+    },
+    "review.features.saved_cells.controls": {
+        "view_set": (("cell_images",), "shows a saved list's cells; cell_images takes a saved_list."),
+        "delete": (
+            ("save_cell_list",),
+            "removes a saved list; save_cell_list takes all its cells off, and a list without cells is gone."),
+        "manage": (("save_cell_rules",), "goes to Cell Gating, where gates are changed; save_cell_rules changes them."),
+        "use_subset": (
+            ("draw_nanowells",),
+            "makes a saved subset the Nanowells page's Subset; draw_nanowells takes it by name in its rules."),
+    },
+    "review.features.smfish.controls": {
+        "apply": (("save_spot_counts",), "save_spot_counts counts every well's cells again at the threshold given."),
+        "refresh": (("smfish_image",), "redraws the preview; smfish_image draws the field each time."),
+    },
+    "review.features.spatial.controls": {
+        "recompute": (("draw_spatial",), "computes the summary again; draw_spatial computes it for the request."),
+    },
+    "review.features.stats.controls": {
+        "run": (("compare_groups",), "compare_groups runs the test."),
+    },
+    "review.features.nanowell._layers_controls": {
+        "preset_*": (
+            ("nanowell_view", "save_nanowell_settings"),
+            "switches on a bundle of layers; nanowell_view takes the layers and save_nanowell_settings keeps them."),
+    },
+    "review.features.nanowell._section_controls": {
+        "array_clear_anchor": (("set_nanowell_anchor",), "set_nanowell_anchor with clear takes the anchor away."),
+        "array_rerun": (
+            ("plan_run", "start_run"),
+            "runs the anchored wells again; plan_run takes rerun_for_anchors and start_run does it."),
+        "qc_rerun": (
+            ("plan_run", "start_run"),
+            "runs the anchored wells again; plan_run takes rerun_for_anchors and start_run does it."),
+        "array_one": ((), "zooms the picture on screen to one screen pixel to one image pixel."),
+        "display_range": (
+            ("nanowell_view", "save_nanowell_settings"),
+            "opens the page that sets the brightness of the pictures; nanowell_view takes window_low and window_high, "
+            "and save_nanowell_settings keeps it."),
+        "exclude": (
+            ("save_nanowell_settings",),
+            "takes a well out of the page; save_nanowell_settings keeps the excluded wells."),
+        "go_to_popout": (
+            ("nanowell_image",),
+            "moves the page to one nanowell; nanowell_image shows nanowells by their addresses."),
+        "go_to_strip": (
+            ("nanowell_image",),
+            "moves the page to one nanowell; nanowell_image shows nanowells by their addresses."),
+        "goto_origin": ((), "moves the view to the nanowell at the origin."),
+        "identity_reset": ((), "resets the zoom of the panels on screen."),
+        "popout_reset_zoom": ((), "resets the zoom of the pop-out window's view."),
+        "queue": (
+            ("nanowell_problems", "set_nanowell_anchor"),
+            "starts the walk through the timepoints that wait for an anchor; nanowell_problems lists them and "
+            "set_nanowell_anchor anchors each."),
+        "queue_skip": ((), "leaves a timepoint without an anchor in the walk, which a request does by setting none."),
+        "queue_stop": ((), "ends the walk and puts the selection back."),
+        "rare_flagged": (
+            ("test_nanowells", "nanowell_image"),
+            "shows the flagged nanowells; test_nanowells names the nanowells past the cutoff and nanowell_image shows "
+            "them."),
+    },
 }
 
 #: ``{row: {module: {id: what is missing}}}``: a button that does something an agent cannot.
@@ -530,7 +626,6 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
         "reset": "no request discards a dataset's saved analysis by scope.",
     },
     "review.features.export.controls": {
-        "profile": "no request applies one of the person's saved appearance presets.",
         "save_preset": "no request saves the appearance settings as a preset.",
     },
     "review.features.home.cell_gating.controls": {
@@ -540,6 +635,27 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
         "value_up": "no request sets the order of a sample variable's values.",
         "value_down": "no request sets the order of a sample variable's values.",
         "value_remove": "no request drops a value from a sample variable; save_groups can only take it off its wells.",
+    },
+    "review.features.preview._frame_scope_controls": {
+        "*_plate": "no request deletes or crops cells across the wells a scope names; only a drag on the image does.",
+        "*_reset": "no request deletes or crops cells across the frames a scope names; only a drag on the image does.",
+    },
+    "review.features.qc.controls": {
+        "qc_focus_curve": "no request draws the plate's distribution of focus scores.",
+    },
+    "review.features.saved_cells.controls": {
+        "view_gate": "no request lists the cells inside one saved gate.",
+    },
+    "review.features.saved_plots.controls": {
+        "clear_all": "no request removes a plot the person saved; remove_saved_plot removes only those an agent saved.",
+    },
+    "review.features.nanowell._section_controls": {
+        "*identity_check": "no request runs the identity check or draws its figures.",
+    },
+    "review.features.nanowell._subset_controls": {
+        "subset_save": "no request saves a subset on the Nanowells page.",
+        "subset_rename": "no request renames a saved subset.",
+        "subset_delete": "no request deletes a saved subset.",
     },
 }}
 

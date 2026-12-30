@@ -391,6 +391,17 @@ class _FrameLabel(QLabel):
         p.end()
 
 
+def _stops_in(part: QWidget):
+    """The controls of *part* that Tab reaches, in the order they were built. A control's own children (a combo's popup,
+    a button's menu) are not looked into."""
+    if part.focusPolicy() & Qt.TabFocus:
+        yield part
+        return
+    for child in part.children():
+        if isinstance(child, QWidget):
+            yield from _stops_in(child)
+
+
 class _Thumb(QToolButton):
     """One thumbnail of the filmstrip; the current one is bordered in the accent colour."""
 
@@ -573,6 +584,7 @@ class TrackViewer(QWidget):
         self._scroll = QScrollArea(strip)
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QScrollArea.NoFrame)
+        self._scroll.setFocusPolicy(Qt.NoFocus)              # not a Tab stop of its own: its thumbnails are
         body = QWidget()
         bvert = QVBoxLayout(body)
         bvert.setContentsMargins(0, 0, 0, 0)
@@ -1031,20 +1043,14 @@ class TrackViewer(QWidget):
 
     def _chain_tab_order(self) -> None:
         """Tab order is the order the parts are seen in, which a desk and a phone each have their own of
-        (:func:`_viewer_phone.order`); inside a part it is the order its controls were built in. Two parts name their
-        controls: the filmstrip is its thumbnails (never the scroll area around them), and the actions end with their ⋯,
-        which is built first. Made again whenever the thumbnails are made again."""
-        built, w = [], self.nextInFocusChain()
-        while w is not self:
-            if w.focusPolicy() & Qt.TabFocus:
-                built.append(w)
-            w = w.nextInFocusChain()
+        (:func:`_viewer_phone.order`); inside a part it is the order its controls were built in (:func:`_stops_in`). Two
+        parts name their controls: the filmstrip is its thumbnails, which are made again per form, and the actions end
+        with their ⋯, which is built first. Made again whenever the thumbnails are made again."""
         named = {"strip": self._thumbs,
                  "actions": [b for b in (self._open_btn, self._open_3d_btn, self._pop_btn, self._actions.more) if b]}
         chain = []
         for name in _viewer_phone.order(self._phone):
-            part = self._sections[name]
-            chain += named[name] if name in named else [c for c in built if part.isAncestorOf(c)]
+            chain += named[name] if name in named else _stops_in(self._sections[name])
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
 

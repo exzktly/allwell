@@ -1276,24 +1276,76 @@ def test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on
         assert _seen_top_to_bottom(viewer) == expected
 
 
+def _actions_on_show(viewer) -> list:
+    return [b for b in (viewer._open_btn, viewer._open_3d_btn, viewer._pop_btn, viewer._actions.more)
+            if b is not None and b.isVisibleTo(viewer)]
+
+
+def _expected_stops(ctx, viewer, *, on_a_phone: bool) -> list:
+    """The stops of a two-dimensional track, written out in the order the parts are seen."""
+    cards, thumbs = viewer.relative_cards(), list(viewer._thumbs)
+    entry = ctx.widgets.get("_tr_viewer_edit_btn")
+    choices = [viewer._channel, viewer._source]
+    picture = [viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider]
+    bright = [viewer._range, viewer._lo_edit, viewer._hi_edit, viewer._auto_btn]
+    actions = _actions_on_show(viewer)
+    assert actions
+    if on_a_phone:
+        return [viewer._clear_btn, *picture, *thumbs, *bright, entry, *cards, *choices, *actions]
+    return [viewer._clear_btn, *choices, *bright, *picture, *thumbs, entry, *cards, *actions]
+
+
+def _next_stop(widget):
+    """Where one Tab from *widget* lands."""
+    w = widget.nextInFocusChain()
+    while not (w.focusPolicy() & Qt.TabFocus and w.isVisible() and w.isEnabled() and w.focusProxy() is None):
+        w = w.nextInFocusChain()
+    return w
+
+
 def test_tab_order_follows_what_is_seen_at_a_desk_and_on_a_phone(qtbot, tmp_path, phone):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
-    entry = ctx.widgets.get("_tr_viewer_edit_btn")
     for on in (False, True, False):                           # the phone makes the thumbnails again, after the cards
         phone.set_on(on)
         qtbot.wait(50)
-        cards, thumbs = viewer.relative_cards(), list(viewer._thumbs)
-        choices = [viewer._channel, viewer._source]
-        picture = [viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider]
-        bright = [viewer._range, viewer._lo_edit, viewer._hi_edit, viewer._auto_btn]
-        actions = [b for b in (viewer._open_btn, viewer._open_3d_btn, viewer._pop_btn, viewer._actions.more)
-                   if b is not None and b.isVisibleTo(viewer)]
-        expected = ([viewer._clear_btn] + (picture + thumbs + bright + [entry] + cards + choices + actions if on
-                                           else choices + bright + picture + thumbs + [entry] + cards + actions))
-        assert len(cards) == 3 and len(thumbs) == 4 and actions
-        assert _tab_stops(viewer)[:len(expected)] == expected          # after them, only the next time round
+        assert len(viewer.relative_cards()) == 3 and len(viewer._thumbs) == 4
+        expected = _expected_stops(ctx, viewer, on_a_phone=on)
+        assert _tab_stops(viewer)[:len(expected)] == expected
+        assert not viewer.isAncestorOf(_next_stop(expected[-1]))              # after the last action, Tab leaves the viewer
         assert viewer._pop_btn.nextInFocusChain() is viewer._actions.more     # the ⋯ is last, shown or not
+
+
+def test_tab_order_is_made_again_for_the_next_track_followed(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    assert _focus(qtbot, ctx, "A01", 6, frames=4) is viewer and len(viewer.relative_cards()) == 3
+    expected = _expected_stops(ctx, viewer, on_a_phone=False)
+    assert _tab_stops(viewer)[:len(expected)] == expected
+
+
+def test_the_filmstrip_scrolls_to_the_current_thumbnail_and_by_the_wheel(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+
+    from review.features.tracking import viewer_view
+
+    monkeypatch.setattr(viewer_view, "STRIP_ROWS", 1)           # one row of thumbnails, so the strip has somewhere to go
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    viewport, bar = viewer._scroll.viewport(), viewer._scroll.verticalScrollBar()
+    qtbot.wait(50)
+    viewer.set_position(0)
+    bar.setValue(0)
+    viewer.set_position(11)
+    last = viewer._thumbs[11]
+    assert bar.value() > 0 and viewport.rect().contains(last.rect().translated(last.mapTo(viewport, QPoint(0, 0))))
+    before = bar.value()
+    at = QPointF(5, 5)
+    QApplication.sendEvent(viewport, QWheelEvent(at, viewport.mapToGlobal(at), QPoint(0, 0), QPoint(0, 120), Qt.NoButton,
+                                                 Qt.NoModifier, Qt.NoScrollPhase, False))
+    assert bar.value() < before
 
 
 def test_a_track_without_cards_goes_from_the_filmstrip_to_the_actions(qtbot, tmp_path):

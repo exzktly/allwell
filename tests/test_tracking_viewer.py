@@ -217,7 +217,7 @@ def test_the_edit_row_is_a_flow_between_the_filmstrip_and_the_relatives_holding_
     assert row is viewer.edit_row and row.objectName() == EDIT_ROW_NAME == "TrackViewerEditRow"
     entry = ctx.widgets.get("_tr_viewer_edit_btn")             # row U1 filled it: the editor's entry, and nothing else
     assert row.parent() is viewer and not row.isHidden() and row.findChildren(QWidget) == [entry]
-    assert entry.text() == "Edit in All-Well…"
+    assert entry.text() == "Correct this track…"
     lay = viewer.layout()
     strip, relatives = viewer._sections["strip"], viewer._relatives_box
     assert lay.indexOf(row) == lay.indexOf(strip) + 1 and lay.indexOf(relatives) == lay.indexOf(row) + 1

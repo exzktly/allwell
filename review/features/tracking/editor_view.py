@@ -140,8 +140,8 @@ VIEW_HINT = "Click a cell to follow its track on every view of the page. Turn on
 VIEW_PINNED_HINT = "Cell {label} is selected and its track is followed. Esc or a click on empty space lets it go."
 Z_BAR_KEY = "_tr_editor_z_bar"
 ENTRY_KEY = "_tr_viewer_edit_btn"
-ENTRY_TEXT = "Edit in All-Well…"
-ENTRY_TIP = "Open this field in the editor, at this frame"
+ENTRY_TEXT = "Correct this track…"
+ENTRY_TIP = "Open this track's field in the Cells view with editing on, at this frame"
 
 #: The most cell labels written on the picture; a frame with more is drawn outlined, and the note says so.
 MAX_ID_LABELS = 2000

@@ -9096,7 +9096,7 @@ is for the desk. Nothing is ever relinked for you: a cell you draw or split star
 **Opening it.** The editor is the Tracking page's **Cells** tab with **Edit** turned on. Open the tab and press **Edit** at
 the top right, press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
 All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
-or press **Edit in All-Well…** under the track viewer's frame to open the field you are looking at, at the frame on show; both open
+or press **Correct this track…** under the track viewer's frame to open the field you are looking at, at the frame on show; both open
 the Cells tab with Edit on. With Edit off the tab is for looking: the tools, **Undo**, **Redo**, the saved-edits count and the
 auto-advance switch are hidden, the tools' letters do nothing, a click on a cell follows its track (see
 [The Tracking page](#the-tracking-page)), and the notice says *Click a cell to follow its track on every view of the page. Turn
@@ -9221,7 +9221,7 @@ tools are greyed out with the reason, so a cell is never drawn only to come back
 than the one it was opened on.
 
 **On a phone layout.** Correcting tracks is for the desk only. In a phone layout **Correct … in All-Well…**, **Correct … in Motile
-Tracker**, **Edit in All-Well…** and the Cells tab's **Edit** switch are greyed out with the reason *Editing needs the desk layout*,
+Tracker**, **Correct this track…** and the Cells tab's **Edit** switch are greyed out with the reason *Editing needs the desk layout*,
 which is also written in the Tracking page's status line, and they come back when the window is made wide again. The **Cells** tab
 stays, for looking: it shows the frame on show alone, with the frame bar under it, and without the side frames, the lineages, the
 Cell details panel or the notice (the status line says what a click does); a tap on a cell still follows its track. Entering phone

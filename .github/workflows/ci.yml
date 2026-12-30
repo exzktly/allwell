@@ -631,8 +631,8 @@ jobs:
     # The AI agent's MCP server. It cannot share an environment with the app, so there are two: the suite's, and one made
     # from requirements-agent.txt. A checkout without that file has no server, and the job ends at its gate. Its test
     # files start the server, the worker and the pipeline as processes, which the import graph of scripts/lane_needed.py
-    # does not follow, so the gate here is a list of paths. ALLWELL_AGENT_REQUIRED turns a missing environment into a
-    # failure instead of a skip.
+    # does not follow, so the gate here is a list of paths, which tests/test_the_agent_job_runs_for_agent_code.py holds
+    # against the tree. ALLWELL_AGENT_REQUIRED turns a missing environment into a failure instead of a skip.
     name: pytest (agent server)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -652,7 +652,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-            if grep -qE '^(agent/|allwell_agent\.py|analyze/agent_|review/features/agent/|review/features/[a-z_]+/_agent_|datasets/.*agent|requirements-agent\.txt|scripts/agent_|scripts/build_mcpb|all_well_launcher\.py|tests/fixtures/mcpb|tests/_installed_app|tests/.*agent|tests/_mcp_client|tests/_nanowell_czi|tests/_standin_remote|\.github/workflows/ci\.yml)' <<< "$changed"; then
+            if grep -qE '^(agent/|allwell_(agent|check)\.py|analyze/agent_|analyze/run_window\.py|datasets/job_window\.py|ui/mcp_window/|ui/(approval|job)_window\.py|review/features/agent/|review/features/(.*/)?_agent_|review/features/nanowell/rare_reach_compute\.py|datasets/.*agent|requirements-agent\.txt|scripts/agent_|scripts/build_mcpb|scripts/connect_claude\.py|scripts/(test\.sh|junit_gate\.py)|all_well_launcher\.py|tests/_installed_app|tests/.*(agent|mcp)|tests/_nanowell_czi|tests/_standin_remote|\.github/workflows/ci\.yml)' <<< "$changed"; then
               echo "run=true" >> "$GITHUB_OUTPUT"
             else
               echo "run=false" >> "$GITHUB_OUTPUT"

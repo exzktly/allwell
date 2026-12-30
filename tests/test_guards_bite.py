@@ -8855,3 +8855,27 @@ def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypa
     for test_name in ("test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used",
                       "test_no_row_outlives_the_fixture_it_describes"):
         assert _seam_guard(monkeypatch, "pass", _SEAM_ROSTER, test_name) is None
+
+
+def _agent_gate(monkeypatch, edit) -> AssertionError | None:
+    module = importlib.import_module("tests.test_the_agent_job_runs_for_agent_code")
+    ci = edit(module._ci_text())
+    monkeypatch.setattr(module, "_ci_text", lambda: ci)
+    try:
+        module.test_every_path_of_the_agent_server_runs_the_agent_job()
+    except AssertionError as exc:
+        return exc
+    return None
+
+
+def test_agent_job_gate_guard_catches_a_pattern_without_the_mcp_window(monkeypatch):
+    def drop(ci):
+        assert "ui/mcp_window/|" in ci
+        return ci.replace("ui/mcp_window/|", "")
+    error = _agent_gate(monkeypatch, drop)
+    assert error is not None, "the guard passed a gate that misses the MCP window"
+    assert "ui/mcp_window/controller.py" in str(error)
+
+
+def test_agent_job_gate_guard_clears_the_workflow_as_it_is(monkeypatch):
+    assert _agent_gate(monkeypatch, lambda ci: ci) is None

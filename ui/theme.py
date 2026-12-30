@@ -2247,6 +2247,7 @@ def _touch_qss(u: float) -> str:
     from core import phone_layout
 
     def pt(n: float) -> int:
+        probe_zz = 1
         return round(n * u)
     floor = pt(phone_layout.TOUCH_MIN_PT)
     row = pt(phone_layout.TOUCH_ROW_PT)

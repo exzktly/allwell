@@ -417,23 +417,102 @@ def test_a_change_to_a_declared_member_runs_whole_only_the_lanes_the_row_names(l
     assert {gate for gate in ("g", "h") if lane.ALL in lane.reach_all(gate, changes, tree)} == whole
 
 
-@pytest.mark.parametrize("seams", [_NAMED, {"app/owners.py": {"Owner.cancel": _NAMED["app/owners.py"]["Owner.cancel"]}}],
-                         ids=["two-lanes", "one-lane"])
-def test_a_change_that_cannot_be_narrowed_runs_every_lane_whole_for_a_by_name_module(lane, seams):
+_BY_NAME_ONLY = {"app/owners.py": {"Owner.cancel": _NAMED["app/owners.py"]["Owner.cancel"]}}
+_WITH_CALLED = {"app/owners.py": {**_BY_NAME_ONLY["app/owners.py"], "helper": (_lanes.CALLED, "called for every test")}}
+
+
+@pytest.mark.parametrize("seams, whole", [(_BY_NAME_ONLY, False), (_NAMED, False), (_WITH_CALLED, True), ({}, False)],
+                         ids=["one-by-name-row", "two-by-name-rows", "with-a-called-row", "no-row"])
+def test_only_an_import_row_makes_a_change_that_cannot_be_narrowed_run_whole(lane, seams, whole):
     for gate in ("g", "h", "i"):
-        assert "cannot be narrowed" in lane._seam_runs_whole("app/owners.py", None, seams, gate)
+        assert (lane._seam_runs_whole("app/owners.py", None, seams, gate) is not None) == whole
 
 
-@pytest.mark.parametrize("path, member, old, new, lanes", [
+@pytest.mark.parametrize("names", [{"helper"}, None], ids=["a-name", "not-narrowed"])
+def test_a_module_with_only_by_name_rows_reached_by_an_autouse_fixture_still_runs_whole(lane, monkeypatch, tmp_path,
+                                                                                        names):
+    """The by-name rows say nothing about what a fixture takes by import, so the module is as unlisted there."""
+    files = {"tests/conftest.py": "import pytest\nfrom app import owners\n\n@pytest.fixture(autouse=True)\n"
+                                  "def _guard():\n    owners.helper()\n    yield\n",
+             "app/__init__.py": "", "app/owners.py": "class Owner:\n    def cancel(self):\n        pass\n\n"
+                                                     "def helper():\n    return 1\n",
+             "tests/test_one.py": "def test_it():\n    pass\n"}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(lane, "GATES", {"i": (({"test_one.py": "a lane test"},), ())})
+    monkeypatch.setattr(lane._lanes, "AUTOUSE_SEAMS", _BY_NAME_ONLY)
+    found = lane.reach_all("i", {"app/owners.py": names}, lane.Tree(tmp_path, sorted(files)))
+    assert set(found) == {lane.ALL}, found
+
+
+@pytest.fixture(scope="module")
+def real_tree(lane):
+    return lane.Tree(REPO, lane._python_files(REPO))
+
+
+@pytest.mark.parametrize("gate", ["gl", "nanowell-e2e"])
+def test_a_body_edit_in_a_module_the_heartbeat_names_for_typing_stays_per_file(lane, real_tree, gate):
+    """``services/remote_heartbeat.py`` imports ``DatasetCache`` under ``TYPE_CHECKING``, which the graph cannot
+    narrow. Its rows are all by name, so that must not run a lane whole."""
+    path = "services/remote_upload.py"
+    source = (REPO / path).read_text(encoding="utf-8")
+    old = "        \"\"\"Run one short control command over ssh."
+    assert source.count(old) == 1
+    head = source.index(old)
+    body = source.index('\"\"\"', head + len(old)) + 4
+    new = source[:body] + "        probe_zz = 1\n" + source[body:]
+    names = lane.affected_names(source, new)
+    assert "_ssh_run" in names
+    assert lane.ALL not in lane.reach_all(gate, {path: names}, real_tree)
+
+
+@pytest.mark.parametrize("path, member, old, new", [
     ("services/remote_fetch.py", "Fetcher.cancel", "        self._pending.put(None)\n\n    def flush_and_join",
-     "        self._pending.put(0)\n\n    def flush_and_join", {"fast", "nanowell-features", "remote"}),
+     "        self._pending.put(0)\n\n    def flush_and_join"),
     ("services/remote_heartbeat.py", "_UploadHeartbeat.stop", "thread.join(timeout=wait_s)\n        watcher",
-     "thread.join(timeout=1)\n        watcher", {"fast", "nanowell-features", "remote"}),
+     "thread.join(timeout=1)\n        watcher"),
 ], ids=["fetcher-cancel", "heartbeat-stop"])
-def test_a_change_to_a_real_thread_owner_s_stop_runs_the_lanes_that_create_it(lane, path, member, old, new, lanes):
+def test_a_change_to_a_real_thread_owner_s_stop_runs_only_the_remote_lane_whole(lane, path, member, old, new):
     source = (REPO / path).read_text(encoding="utf-8")
     assert source.count(old) == 1, member
     names = lane.affected_names(source, source.replace(old, new))
     whole = {gate for gate in _lanes.LANE_FLAGS
              if lane._seam_runs_whole(path, names, _lanes.AUTOUSE_SEAMS, gate) is not None}
-    assert whole == lanes
+    assert whole == {"remote"}
+
+
+@pytest.mark.parametrize("rows, taken", [
+    ("'Owner': lambda o: o.cancel() or os.path.sep", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("'Owner': [lambda o: o.cancel()]", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("'Owner': lambda: stop()", {"app/owners.py": {"Owner.<cannot tell>": "found by name"}}),
+], ids=["another-object-s-attribute", "a-list-of-lambdas", "a-lambda-with-no-owner"])
+def test_a_class_name_table_row_takes_only_what_its_owner_is_asked_for(rows, taken):
+    assert _read_table(rows) == taken
+
+
+_UNREADABLE = {"<cannot tell>": {"<cannot tell>.a table with a key that cannot be read": "found by name"}}
+
+
+def _read_conftest(body: str):
+    source = "import pytest\n" + body + "\n@pytest.fixture(autouse=True)\ndef _guard(x=None):\n    yield _TABLE\n"
+    return _autouse_seams.seams_taken(source, lambda _name: None,
+                                      lambda name: ["app/owners.py"] if name == "Owner" else [])
+
+
+@pytest.mark.parametrize("body, taken", [
+    ("_TABLE: dict = {'Owner': lambda o: o.cancel()}", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("_TABLE = {Owner.__name__: lambda o: o.cancel()}", _UNREADABLE),
+    ("_TABLE = {**_MORE, 'Owner': lambda o: o.cancel()}", _UNREADABLE),
+    ("_TABLE = {}\n_OTHER = {'Owner': lambda o: o.cancel()}", {}),
+    ("_TABLE = {'Owner': lambda o: o.cancel()}\n_TABLE['Other'] = None",
+     {"app/owners.py": {"Owner.cancel": "found by name"},
+      "<cannot tell>": {"an assignment into _TABLE": "found by name"}}),
+    ("_TABLE = {}\n_TABLE['Other'] = None", {}),
+    ("def _TABLE(o):\n    return type(o).__name__ == 'Owner'",
+     {"<cannot tell>": {"a comparison with type(...).__name__": "found by name"}}),
+    ("def _TABLE(o):\n    return o.__name__ == 'Owner' or print(type(o).__name__)", {}),
+], ids=["annotated", "computed-key", "spread", "a-table-no-test-receives", "assigned-into", "another-dict-assigned",
+        "type-name-compared", "type-name-not-compared"])
+def test_what_looks_like_a_class_lookup_and_cannot_be_read_is_said(body, taken):
+    assert _read_conftest(body) == taken

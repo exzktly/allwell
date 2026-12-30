@@ -21,6 +21,12 @@ name stands for an application module when it is bound by an import of one, or b
     the one first-party module that defines ``Class``; with none or several, under the module and name
     :data:`UNKNOWN`.
 
+A table that looks like one of these and cannot be read is filed under :data:`UNKNOWN` too: a dict holding a
+lambda with a key that is not a string or with a ``**`` spread, a later assignment into such a table
+(``TABLE["Other"] = ...``), and a comparison with ``type(x).__name__``. **Limit:** these are read by their shape, and
+other ways of finding an object by its class's name give nothing at all: a table of named functions or of method
+names, one built by ``dict(Owner=...)``, one inside a function, or one filled by ``update``.
+
 ``module is None`` and ``module is not None`` take nothing: they ask whether the module was imported.
 
 A module read from a table (``importlib.import_module(<a variable>)``, as ``_no_modal_dialogs`` does over
@@ -187,14 +193,40 @@ def _owner_attributes(value: ast.AST) -> list[str]:
     return out
 
 
+def _is_lambda_table(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Dict) and any(isinstance(sub, ast.Lambda) for sub in ast.walk(node))
+
+
+def _is_type_name(node: ast.AST) -> bool:
+    """``type(x).__name__``."""
+    return isinstance(node, ast.Attribute) and node.attr == "__name__" and isinstance(node.value, ast.Call) \
+        and isinstance(node.value.func, ast.Name) and node.value.func.id == "type"
+
+
+def _unread_owner_lookups(tree: ast.Module, received: list[ast.stmt]) -> list[str]:
+    """Ways *received* finds objects by class name that no table row says: a comparison with ``type(x).__name__``,
+    and an assignment into one of the tables anywhere in the module."""
+    tables = {target.id for node in received if isinstance(node, (ast.Assign, ast.AnnAssign))
+              and _is_lambda_table(node.value)
+              for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+              if isinstance(target, ast.Name)}
+    out = ["a comparison with type(...).__name__" for node in received for sub in ast.walk(node)
+           if isinstance(sub, ast.Compare) and any(map(_is_type_name, [sub.left, *sub.comparators]))]
+    out += [f"an assignment into {sub.value.id}" for sub in ast.walk(tree)
+            if isinstance(sub, ast.Subscript) and isinstance(sub.ctx, ast.Store)
+            and isinstance(sub.value, ast.Name) and sub.value.id in tables]
+    return out
+
+
 def _class_tables(nodes: list[ast.stmt]) -> list[tuple[str, str]]:
     """(class name, attribute) for every row of a table among *nodes*: a dict keyed by strings, with a lambda."""
     out: list[tuple[str, str]] = []
     for node in nodes:
         table = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
-        if not (isinstance(table, ast.Dict) and all(isinstance(k, ast.Constant) and isinstance(k.value, str)
-                                                    for k in table.keys)
-                and any(isinstance(sub, ast.Lambda) for sub in ast.walk(table))):
+        if not _is_lambda_table(table):
+            continue
+        if not all(isinstance(k, ast.Constant) and isinstance(k.value, str) for k in table.keys):
+            out.append((UNKNOWN, "a table with a key that cannot be read"))
             continue
         out.extend((key.value, attr) for key, value in zip(table.keys, table.values)
                    for attr in _owner_attributes(value))
@@ -270,6 +302,8 @@ def seams_taken(source: str, resolve: Callable[[str], str | None],
             for file, names in rows.items():
                 for name in names or {UNKNOWN}:
                     note(file, name, how)
+    for what in _unread_owner_lookups(tree, list(received.values())):
+        note(UNKNOWN, what, BY_NAME)
     for cls, attr in _class_tables(list(received.values())):
         files = classes(cls)
         if len(files) == 1 and attr != UNKNOWN:

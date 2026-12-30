@@ -154,11 +154,10 @@ the container**:
   under a name a fixture only replaces with a stand-in
   (`core.app_settings.app_settings`, `services.run_journal.index_path`,
   `widgets.menu_exec.exec_menu`). A class the teardown finds by name on a
-  live thread (`_RUN_THREAD_OWNERS`) has `Class.attribute` rows that each name
-  their lanes: a change to `Fetcher.cancel` or `_UploadHeartbeat.stop` runs
-  the fast, nanowell-features and remote lanes whole, and a change to
-  `__init__` of either (which most of `Fetcher`'s methods reach) the remote
-  lane. An autouse fixture that starts to use the
+  live thread (`_RUN_THREAD_OWNERS`) has `Class.attribute` rows: a change to
+  `Fetcher.cancel`, `_UploadHeartbeat.stop` or either class's `__init__` (which
+  most of `Fetcher`'s methods reach) runs the remote lane whole, and every other
+  lane selects per file. An autouse fixture that starts to use the
   application in a new way needs a row there
   (`tests/test_autouse_seams_are_declared.py` fails until it has one), and a
   module with no row still runs every lane whole. `lane_needed.py` and

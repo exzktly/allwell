@@ -40,6 +40,9 @@ module does so only for the names those fixtures call
 a function with a stand-in never runs the original, and one that calls
 ``theme.set_touch_unit`` is not changed by an edit to the style-sheet builder
 two definitions away. A module with no row there still runs the lane whole.
+A ``BY_NAME`` row is for a class a fixture finds on a live thread, with no
+import to follow: a change to the member it names runs whole the lanes the row
+lists, and a module with only such rows is otherwise a module with no row.
 
 What cannot be narrowed is treated as touching every name the module defines:
 a new, deleted or unparseable file, or a change to a module-level statement
@@ -826,12 +829,20 @@ def _definitions_naming(tree: Tree, test: str, path: str) -> set[str] | None:
     return _widen(found, info.defined) if found else None
 
 
+def _listed(path: str, seams: dict) -> bool:
+    """Whether *seams* says how the fixtures use the module at *path* when they reach it by import: it has a row
+    other than ``BY_NAME``."""
+    by_name = getattr(_lanes, "BY_NAME", "found by name")
+    return any(row[0] != by_name for row in seams.get(path, {}).values())
+
+
 def _seam_runs_whole(path: str, names: set[str] | None, seams: dict, gate: str) -> str | None:
     """Why a change to *path* affecting *names* runs the lane whole through the conftest's autouse fixtures, or
     ``None``. What those fixtures do with a module is written down (``tests/_lanes.py::AUTOUSE_SEAMS``): the lane
     runs whole when a name they call is affected, and not for the rest of the module. A change that cannot be
     narrowed (*names* is ``None``) runs it whole too, whatever the fixtures do with the module: they import it for
-    every test, and what importing it does may be what changed. A module with no row is not answered here.
+    every test, and what importing it does may be what changed. A module with no such row (:func:`_listed`) is not
+    answered here.
 
     A ``BY_NAME`` row (``Class.attribute``) is for a class the fixtures find on a live thread: it runs whole only the
     lanes it names, when one of the definitions it lists is affected. *names* holds members by their own name, so
@@ -847,7 +858,7 @@ def _seam_runs_whole(path: str, names: set[str] | None, seams: dict, gate: str) 
     called = sorted(name for name, (how, *_) in seams[path].items() if how == _CALLED and name in (names or ()))
     if called:
         return f"{path} changes {', '.join(called[:3])}, which the conftest's autouse fixtures call for every test"
-    if names is None:
+    if names is None and _listed(path, seams):
         return (f"{path} changes in a way that cannot be narrowed, and the conftest's autouse fixtures import it "
                 "for every test")
     return None
@@ -929,12 +940,12 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
             if importer == CONFTEST:
                 # The conftest is reached from the application: its fixtures that tests ask for by name reach those
                 # tests. Its hooks and autouse fixtures run the lane whole unless the module is one whose use by
-                # them is written down, which was answered above.
+                # them by import is written down (:func:`_listed`), which was answered above.
                 reaction = tree.reaction(importer, path, names)
                 if reaction is None or reaction:
                     whole, asked = _conftest_reaches(reaction, tree, rosters)
                     came_from.setdefault(CONFTEST, path)
-                    if whole and path not in seams:
+                    if whole and not _listed(path, seams):
                         _hit(ALL, CONFTEST, whole)
                         return {ALL: out[ALL]}
                     for test, why in _conftest_asked(reaction, tree, rosters).items():

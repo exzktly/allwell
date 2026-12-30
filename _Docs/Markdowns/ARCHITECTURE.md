@@ -32462,11 +32462,19 @@ you're in before you type the command.
     module-level table keyed by class names (`_RUN_THREAD_OWNERS`): each
     attribute a row's lambdas touch is a `BY_NAME` row, `Class.attribute`, under
     the one module that defines the class. Such a row names the lanes it runs
-    whole and the member names that count. `Fetcher.cancel` and
-    `_UploadHeartbeat.stop` run the fast, nanowell-features and remote lanes
-    whole, the lanes whose tests create those objects; the attributes the
-    teardown reads (`_stop`, `_sidecar_done`) also count `__init__`, which most
-    of `Fetcher`'s methods reach, and run the remote lane whole.
+    whole and the member names that count. `Fetcher.cancel`,
+    `_UploadHeartbeat.stop` and the attributes the teardown reads (`_stop`,
+    `_sidecar_done`, which also count `__init__`, reached by most of
+    `Fetcher`'s methods) run the remote lane whole, where most tests that create
+    these objects are; the fast, nanowell-features and nanowell-e2e lanes hold
+    some too, and those are selected per file. A module whose rows are all
+    `BY_NAME` is otherwise a module with no row. A change to only the class's
+    header, or to code the method reaches through another object
+    (`self._placer.cancel()`), selects per file. The reader says what it cannot
+    read for a lambda table with an unreadable key or a spread, an assignment
+    into a table and a comparison with `type(...).__name__`; a table of named
+    functions or method names, `dict(...)`, a table inside a function and
+    `update` give nothing.
 
   - **What the lane then runs.** The reached files and no others: a test file
     is selected when it changed, when it names a changed file (or one a change

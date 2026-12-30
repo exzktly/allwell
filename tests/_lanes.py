@@ -685,34 +685,35 @@ BY_NAME = "found by name"
 #: importers like a change to any module. A module that is not listed still runs every lane whole when it reaches
 #: such a fixture.
 #:
-#:
 #: A ``BY_NAME`` row is keyed ``Class.attribute`` and is ``(BY_NAME, why, lanes, definitions)``: the lanes (keys of
 #: :data:`LANE_FLAGS`) it runs whole, and the member names of the module whose change counts as a change to the
 #: attribute. A method is its own definition; an instance attribute is also made by ``__init__``. The other lanes
-#: select per file. A module with any row runs every lane whole for a change that cannot be narrowed.
+#: select per file. A module whose rows are all ``BY_NAME`` is otherwise treated as a module with no row: a change
+#: that cannot be narrowed is followed through its importers, and runs a lane whole when it reaches a hook or an
+#: autouse fixture by import. Two changes a row does not see select per file: a change to only the class's header
+#: (a base class, a decorator), and a change to code the method reaches through another object
+#: (``Fetcher.cancel`` calls ``self._placer.cancel()``).
 #:
 #: ``tests/test_autouse_seams_are_declared.py`` reads the real conftest and fails on a name its fixtures touch that
 #: is missing here, on a row they no longer touch, and on a ``REPLACED`` row for a name a fixture calls.
-_RUN_THREAD_LANES = ("fast", "nanowell-features", "remote")
-_RUN_THREAD_CALL = ("; tests of the fast, nanowell-features and remote lanes create these objects (nanowell-e2e, "
-                    "public-data and gl hold none)")
-_RUN_THREAD_ATTR = ("; only the remote lane runs whole, because __init__ is affected by a change to most methods, and "
-                    "a rename of the attribute also changes the method that sets it, which is declared for every lane "
-                    "that creates the object")
+_RUN_THREAD_LANES = ("remote",)
+_RUN_THREAD_WHY = ("; the remote lane runs whole, where most tests that create these objects are. The fast, "
+                   "nanowell-features and nanowell-e2e lanes also hold some, and those are selected per file")
+_INIT_WHY = ". __init__ makes the attribute, so a change to it counts"
 AUTOUSE_SEAMS: dict[str, dict[str, tuple]] = {
     "services/remote_fetch.py": {
         "Fetcher.cancel": (BY_NAME, "_stop_live_run_threads calls it on a fetcher a test left running"
-                           + _RUN_THREAD_CALL, _RUN_THREAD_LANES, ("cancel",)),
+                           + _RUN_THREAD_WHY, _RUN_THREAD_LANES, ("cancel",)),
         "Fetcher._stop": (BY_NAME, "_live_run_threads reads it to tell a leak from a thread on its way out"
-                          + _RUN_THREAD_ATTR, ("remote",), ("_stop", "__init__")),
+                          + _INIT_WHY + _RUN_THREAD_WHY, _RUN_THREAD_LANES, ("_stop", "__init__")),
         "Fetcher._sidecar_done": (BY_NAME, "_live_run_threads reads it to tell a leak from a thread on its way out"
-                                  + _RUN_THREAD_ATTR, ("remote",), ("_sidecar_done", "__init__")),
+                                  + _INIT_WHY + _RUN_THREAD_WHY, _RUN_THREAD_LANES, ("_sidecar_done", "__init__")),
     },
     "services/remote_heartbeat.py": {
         "_UploadHeartbeat.stop": (BY_NAME, "_stop_live_run_threads calls it on a heartbeat a test left beating"
-                                  + _RUN_THREAD_CALL, _RUN_THREAD_LANES, ("stop",)),
+                                  + _RUN_THREAD_WHY, _RUN_THREAD_LANES, ("stop",)),
         "_UploadHeartbeat._stop": (BY_NAME, "_live_run_threads reads it to tell a leak from a thread on its way out"
-                                   + _RUN_THREAD_ATTR, ("remote",), ("_stop", "__init__")),
+                                   + _INIT_WHY + _RUN_THREAD_WHY, _RUN_THREAD_LANES, ("_stop", "__init__")),
     },
     "core/app_settings.py": {
         "app_settings": (REPLACED, "_settings_go_to_a_scratch_file and its session twin point the settings store at "

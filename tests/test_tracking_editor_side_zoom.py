@@ -17,7 +17,7 @@ from PySide6.QtCore import QRect
 
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_strip import hover, pane_at
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk, page  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk, page  # noqa: F401 — fixtures
 
 pytest.importorskip("tifffile")
 
@@ -149,7 +149,7 @@ def test_in_the_real_editor_two_rows_put_the_notice_beside_the_next_frame_and_on
     qapp.setStyleSheet(theme.qss())
     try:
         editor = page.editor
-        editor.resize(1368, 855)
+        size_editor(editor, 1368, 855)
         editor.show()
         page.goto(4)
         editor.lineage_band().set_open(False)

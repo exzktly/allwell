@@ -15,6 +15,10 @@ DONE, REFUSED, FAILED, NOTE = "success", "warn", "danger", "neutral"
 #: How long a report stays on show (ms): long enough to read a two-line sentence.
 REPORT_MS = 5000
 
+#: The Edit switch: off, the Cells view only shows the field and follows the cell clicked; on, the tools edit it.
+EDIT_TEXT = "Edit"
+EDIT_TIP = ("Correct the outlines and the tracks of this field. Every change is saved to the dataset as it is made. Off, a "
+            "click on a cell follows its track and nothing can be changed.")
 #: The View menu button at the toolbar's right end, which holds the two sections below.
 VIEW_TEXT = "View"
 VIEW_TIP = "How the frames are laid out (key V) and how the outlines are colored (key T)."

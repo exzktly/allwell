@@ -285,11 +285,9 @@ def _plain(part: str) -> str:
     return re.sub(r" \(of [^)]*\)| → \d+", "", part)
 
 
-def refusal(side: str, tool: str | None) -> str:
-    """Why a click in a neighbouring pane did nothing for *tool* (``None``: no tool armed)."""
+def refusal(side: str, tool: str) -> str:
+    """Why a click in a neighbouring pane did nothing for *tool* (a click with no tool armed chooses the cell clicked)."""
     which = "previous" if side == PREVIOUS else "next"
-    if tool is None:
-        return f"The {which} frame is for reading how a cell is linked: arm a tool and click the middle frame."
     return f"The {which} frame is read-only for {tool}: click the middle frame to use it."
 
 
@@ -383,16 +381,6 @@ def fit_scale(view_width: int, view_height: int, width: int, height: int) -> flo
     room_w, room_h = max(view_width - 2 * FIT_MARGIN, 1), max(view_height - 2 * FIT_MARGIN, 1)
     return min(room_w / width, room_h / height)
 
-
-#: The window's share of the screen's available width and height: nearly all of both. The strip lays its three frames out as squares
-#: (:func:`strip_geometry`) from what the window gives it, so a window as tall as the screen allows is what makes the middle
-#: frame large.
-WINDOW_SHARE = (0.95, 0.95)
-
-
-def window_size(available_width: int, available_height: int) -> tuple[int, int]:
-    """The editor's size on a screen whose available area is this: nearly the screen's width and height."""
-    return int(available_width * WINDOW_SHARE[0]), int(available_height * WINDOW_SHARE[1])
 
 
 #: How much larger than a third of the middle frame a neighbour may grow when the strip has width to spare (the inspector

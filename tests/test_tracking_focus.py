@@ -127,26 +127,32 @@ def test_the_viewer_s_clear_focus_button_is_the_controllers_clear_focus(qtbot, t
     assert not [g for g in _gids(ctx) if g.startswith("focus")]
 
 
-def test_focus_is_not_a_signal_on_the_bus_and_not_a_focused_cell(qtbot, tmp_path, monkeypatch, clean_memo):
+def test_a_focus_names_its_cell_as_the_app_s_focused_cell_and_says_nothing_else_on_the_bus(qtbot, tmp_path, clean_memo):
+    """One focus (Cells tab ruling 6): a focused track makes its cell at the page's frame the app's focused cell, so the
+    Segmentation page marks the cell the page follows. That is the only signal; clearing the focus sends none."""
     from PySide6.QtCore import QMetaMethod
 
+    from domain.image_identity import normalize_fov
     from review.core import cell_focus
     from review.features.tracking import controller
 
-    ctx, _st = _show(qtbot, tmp_path, "A01")
+    ctx, st = _show(qtbot, tmp_path, "A01")
     meta = ctx.bus.metaObject()
     signals = [meta.method(i).name().data().decode() for i in range(meta.methodOffset(), meta.methodCount())
                if meta.method(i).methodType() == QMetaMethod.Signal]
-    assert sorted(signals) == sorted(["channel_changed", "selection_changed", "dataset_loaded",
-                                      "plot_options_changed", "focused_cell_changed"])
-    heard, touched = [], []
+    heard = []
     for name in signals:
         getattr(ctx.bus, name).connect(lambda *_a, _n=name: heard.append(_n))
-    for name in ("focused_cell", "set_focused_cell", "focus_cell", "focused_nucleus_in"):
-        monkeypatch.setattr(cell_focus, name, lambda *a, _n=name, **k: touched.append(_n))
-    controller.set_focus(ctx, "A01", 6)
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    cells = st.data["A01"].cells
+    row = cells[(cells["track_id"] == 6) & (cells["timepoint"] == "02h30m")].iloc[0]
+    held = cell_focus.focused_cell(ctx)
+    assert heard == ["focused_cell_changed"]
+    assert (held.well, normalize_fov(held.fov), held.tp, held.nucleus_id) == (
+        "A01", normalize_fov(str(row["fov"])), "02h30m", int(row["nucleus_id"]))
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")           # the same cell again: no echo
     controller.clear_focus(ctx)
-    assert (heard, touched) == ([], [])
+    assert heard == ["focused_cell_changed"]
 
 
 def test_set_focus_reads_the_first_timepoint_from_the_focused_well_not_another(qtbot, tmp_path, clean_memo):
@@ -325,7 +331,7 @@ def test_a_press_on_the_focused_track_keeps_the_focus_where_two_tracks_overlap(q
     assert (st.focus, st.frame) == (("A01", 6), "02h30m")             # the focused one wins though 99 is nearer
 
 
-def test_a_press_sends_nothing_over_the_bus(qtbot, tmp_path, clean_memo):
+def test_a_press_sends_only_the_focused_cell_over_the_bus(qtbot, tmp_path, clean_memo):
     ctx, st = _show(qtbot, tmp_path, "A01")
     heard = []
     for name in ("channel_changed", "selection_changed", "dataset_loaded", "plot_options_changed",
@@ -333,7 +339,7 @@ def test_a_press_sends_nothing_over_the_bus(qtbot, tmp_path, clean_memo):
         getattr(ctx.bus, name).connect(lambda *_a, _n=name: heard.append(_n))
     x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))
     _press(ctx, x, y)
-    assert st.focus == ("A01", 6) and heard == []
+    assert st.focus == ("A01", 6) and heard == ["focused_cell_changed"]
 
 
 def test_every_view_that_draws_tracks_leaves_hits_a_press_can_pick(qtbot, tmp_path, clean_memo):
@@ -381,7 +387,7 @@ def test_a_saved_plot_block_round_trips_every_stored_field_through_json(qtbot, t
     assert st.to_config() == fresh
     apply_tracking(ctx, block)
     assert st.to_config() == expected
-    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 3        # the Motility tab is the one showing
+    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 4        # the Motility tab is the one showing
 
 
 def test_a_snapshot_reads_only_the_state_so_a_page_that_was_never_built_can_be_saved():
@@ -413,7 +419,7 @@ def test_a_saved_plot_restores_through_the_apps_own_save_and_restore(qtbot, tmp_
     view_state.restore(ctx, saved)
     assert view_state.apply_pending_tab_state(ctx, name) is True
     assert (st.view, st.focus, st.frame, st.max_lines, st.show_band) == ("motility", ("A01", 6), "02h30m", 17, False)
-    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 3
+    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 4
     qtbot.waitUntil(lambda: st.bridge is None and st.data is not None, timeout=10000)
     assert st.focus == ("A01", 6)                                     # the track is in the table, so it stays
 

@@ -22,7 +22,7 @@ from review.features.tracking import problem_search_compute as psc
 from review.features.tracking.viewer_view import link_ink
 from tests.test_tracking_editor import _shown
 from tests.test_tracking_editor_inspector import CENTRE, Rig, a_real_runs_columns  # noqa: F401 — fixtures
-from tests.test_tracking_editor_tools import TP, clean_memo, desk  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 
 pytest.importorskip("tifffile")
@@ -125,7 +125,7 @@ def test_with_the_inspector_folded_the_key_is_a_caption_line_on_the_band_s_head_
     editor, legend, band = rig.editor, rig.editor.legend(), rig.editor.lineage_band()
     assert rig.inspector.is_open() and not legend.isVisibleTo(editor)    # open: the summary is the key
     rig.inspector.set_open(False)
-    editor.resize(1368, 855)                                          # a 1440 x 900 desk's window
+    size_editor(editor, 1368, 855)                                          # a 1440 x 900 desk's window
     rig.qtbot.waitUntil(lambda: editor.width() == 1368, timeout=5000)
     rig.qtbot.wait(20)
     assert legend.isVisibleTo(editor)

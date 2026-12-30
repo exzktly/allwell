@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QAbstractButton, QLabel
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_header_view import words_of
 from tests.test_tracking_editor_overlays import PALETTE, _ready
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 from widgets.menu_marks import is_current
 from widgets.overflow_row import OverflowRow
@@ -195,7 +195,7 @@ def test_the_view_menu_s_layout_entries_make_the_three_frames_one_size_follow_th
     from review.features.tracking import editor_layout_view as lv
 
     editor = page.editor
-    editor.resize(1368, 855)
+    size_editor(editor, 1368, 855)
     editor.show()
     page.qtbot.waitExposed(editor)
     actions = editor.header().layout_actions()

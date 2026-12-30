@@ -53,6 +53,21 @@ def desk():
     phone_layout.set_on(False)
 
 
+def size_editor(editor, width: int, height: int) -> None:
+    """Give the Cells view *width* x *height* by sizing the window around it: the view is laid out in the Tracking page,
+    so resizing the view itself is undone by the page's layout at the next pass. Where the window cannot shrink that far
+    (its own minimum), the view is as small as the window allows, as a person resizing the window would find it."""
+    from PySide6.QtWidgets import QApplication
+
+    window = editor.window()
+    for _ in range(3):                               # a layout's answer to one resize can move the view's share once more
+        dw, dh = width - editor.width(), height - editor.height()
+        if not dw and not dh:
+            return
+        window.resize(window.width() + dw, window.height() + dh)
+        QApplication.processEvents()
+
+
 class Page:
     """The editor open on a frame, and the ways a person drives it."""
 
@@ -574,7 +589,8 @@ def test_loading_another_dataset_closes_the_editor_and_nothing_is_written_there(
     page.ctx.state.dataset.data_dir = other.out_dir
     page.ctx.state.dataset.in_dir = other.in_dir
     controller.tr_on_dataset_loaded(page.ctx)
-    assert not page.editor.isVisible()
+    assert not page.editor.isVisible() and not page.editor.editing()      # the page is back on Traces, editing off
+    assert page.ctx.widgets.get("_tr_card_scroll").isVisible()
     assert page.tools.vertices() == [] and not page.tools.history.can_undo()
     page.key(Qt.Key_Return)
     assert not (other.out_dir / "tracks" / "A01_mask_corrections.json").exists()

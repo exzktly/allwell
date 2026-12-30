@@ -2273,6 +2273,9 @@ QPushButton, QComboBox {{ padding-left: {md}px; padding-right: {md}px; }}
    either side. */
 QPushButton[touchGlyph="true"] {{ min-width: {floor - 2 * md - 2}px; }}
 QToolButton[touchGlyph="true"] {{ min-width: {floor - 2 * Metrics.toolbtn_pad_h - 2}px; }}
+/* The track editor's square glyph buttons have no padding (editorSquare), so their floor is the touch floor less the
+   border alone: the Cells view's frame steps, which a thumb taps on a phone. */
+QToolButton[editorSquare="true"][touchGlyph="true"] {{ min-width: {floor - 2}px; }}
 /* A field one character wide (a filename's separator) is marked the same way, and is a thumb wide. Only marked
    ones: on polish the style sheet's minimum replaces one a builder set in code, so a floor on every line edit took a
    160 px field down to 49. */

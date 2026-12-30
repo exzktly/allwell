@@ -369,12 +369,13 @@ def test_a_row_the_user_selects_focuses_its_track_once_and_a_focus_elsewhere_sel
 
 def test_the_focus_set_in_another_view_is_selected_in_the_table_when_it_is_opened(qtbot, tmp_path, clean_memo):
     from review.features.tracking import controller, table_view
+    from review.features.tracking.state import VIEWS
 
     ctx = _page(qtbot, tmp_path)
     _open_table(qtbot, ctx)
     ctx.widgets.get("_tr_view_bar").setCurrentIndex(0)
     controller.set_focus(ctx, "A01", 6, timepoint="03h00m")                 # a click on the track's third cell
-    ctx.widgets.get("_tr_view_bar").setCurrentIndex(4)
+    ctx.widgets.get("_tr_view_bar").setCurrentIndex(VIEWS.index("table"))
     assert table_view.selected_key(_table(ctx)) == ("A01", 6)
     assert ctx.state.feature_slice("tracking").frame == "03h00m"            # selecting its row did not move the frame
 

@@ -20,7 +20,7 @@ from PySide6.QtCore import QPointF
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_overlays import _ready
 from tests.test_tracking_editor_strip import hover, pane_at
-from tests.test_tracking_editor_tools import TP, Page, clean_memo  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo  # noqa: F401 — fixtures
 
 pytest.importorskip("tifffile")
 
@@ -31,7 +31,7 @@ SCAN = 14
 @pytest.fixture
 def page(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page)
     return page
 

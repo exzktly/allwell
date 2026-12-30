@@ -15,7 +15,7 @@ from review.features.tracking import strip_compute as sc
 from review.features.tracking.editor_view import IDLE_HINT, PINNED_HINT
 from tests.test_tracking_editor_overlays import _ready
 from tests.test_tracking_editor_strip import hover
-from tests.test_tracking_editor_tools import Page, clean_memo  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, Page, clean_memo  # noqa: F401 — fixtures
 
 pytest.importorskip("tifffile")
 
@@ -23,7 +23,7 @@ pytest.importorskip("tifffile")
 @pytest.fixture
 def page(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page)
     return page
 

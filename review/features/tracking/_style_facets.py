@@ -18,6 +18,7 @@ from review.features.tracking.state import VIEWS
 _COLOUR_BAR = "Only the Lineage view draws a color bar."
 _NO_LOG = "This view's axes are time and branch position."
 _NO_FIGURE = "The Table view draws no figure."
+_NO_CELLS_FIGURE = "The Cells view shows the field's images, not a figure."
 
 #: Facets withheld from the views that do not draw them, each with its reason.
 _VIEW_WITHHELD = {
@@ -27,6 +28,8 @@ _VIEW_WITHHELD = {
     "motility": {"colour_limits": _COLOUR_BAR},
     "table": {"colour_limits": _NO_FIGURE, "log_axes": _NO_FIGURE, "legend": _NO_FIGURE, "line_marks": _NO_FIGURE,
               "point_marks": _NO_FIGURE, "axis_limits": _NO_FIGURE},
+    "cells": {"colour_limits": _NO_CELLS_FIGURE, "log_axes": _NO_CELLS_FIGURE, "legend": _NO_CELLS_FIGURE,
+              "line_marks": _NO_CELLS_FIGURE, "point_marks": _NO_CELLS_FIGURE, "axis_limits": _NO_CELLS_FIGURE},
 }
 
 

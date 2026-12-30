@@ -22,7 +22,7 @@ from review.features.tracking import controller as trc
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking import editor_tools_compute as tc
 from tests.test_tracking_editor_overlays import _ready
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 from widgets import notice as notices
 from widgets.toast import Toast
@@ -46,7 +46,7 @@ def app_sheet():
 @pytest.fixture
 def page(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page)
     page.qtbot.wait(50)
     return page

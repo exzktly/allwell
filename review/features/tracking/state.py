@@ -24,8 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 
 #: The page's views, in the order its tab bar lists them, and the tab each is shown as.
-VIEWS = ("traces", "lineage", "divisions", "motility", "table")
-VIEW_LABELS = {"traces": "Traces", "lineage": "Lineage", "divisions": "Divisions", "motility": "Motility",
+VIEWS = ("traces", "cells", "lineage", "divisions", "motility", "table")
+VIEW_LABELS = {"traces": "Traces", "cells": "Cells", "lineage": "Lineage", "divisions": "Divisions", "motility": "Motility",
                "table": "Table"}
 #: The Traces view's x axis: acquisition time, or time since each track's birth.
 X_MODES = ("time", "since_birth")

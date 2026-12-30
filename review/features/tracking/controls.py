@@ -80,6 +80,11 @@ def _traces_or_lineage(s: TrackingStore) -> bool:
     return s.view in ("traces", "lineage")
 
 
+def _channel_shown(s: TrackingStore) -> bool:
+    """The Channel is the measurement's on Traces and Lineage and the picture's on Cells."""
+    return s.view in ("traces", "lineage", "cells")
+
+
 def _lineage_options(s: TrackingStore) -> list[Option]:
     return lineage_options(s.ctx)
 
@@ -156,7 +161,8 @@ TABLE_FATE_TIP = ("How a track ended: it divided, was still there at the end of 
                   "field, or was lost.")
 TABLE_SEARCH_TIP = "Keep the tracks whose well, track number or lineage number contains this text."
 
-CHANNEL_TIP = "The channel, or the shape feature, whose value each track's line follows."
+CHANNEL_TIP = ("The channel, or the shape feature, whose value each track's line follows. On Cells, the channel the field is "
+               "drawn in.")
 PROPERTY_TIP = "What is measured in that channel: the value of each cell at each timepoint."
 X_TIP = ("Real time: x is the acquisition time of the timepoint. Since birth: each track starts at the division that "
          "made it, so only tracks born in the movie are drawn.")
@@ -185,7 +191,7 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",
                 options=_lineage_options, visible=_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
     ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="channel",
-                options=_channel_options, visible=_traces_or_lineage, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
+                options=_channel_options, visible=_channel_shown, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
     ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(), bind="metric",
                 options=_metric_options, visible=_traces_or_lineage, disabled=_metric_disabled, tooltip=PROPERTY_TIP,
                 compact=True, registry="_tr_metric_cb"),

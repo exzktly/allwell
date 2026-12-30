@@ -956,7 +956,7 @@ def _nuclei_counted(ctx, selected) -> str:
     from review.data.data_loading import df_included_mask
 
     dataset = ctx.state.dataset
-    summaries = getattr(dataset, "summaries", None) or {}
+    summaries = dataset.summaries or {}
     included = total = 0
     unheld = []
     for lbl in selected:
@@ -1161,14 +1161,14 @@ def redraw_line_plots(
     _cdf_xrange = (_edit_float("_cdf_xmin_edit", 0.0),
                    _edit_float("_cdf_xmax_edit", 300.0))
     axes = LineAxes(ax_mean, ax_frac, ax_n, ax_cdf)
-    _full_fidelity = bool(getattr(ctx.state.plot, "export_full_fidelity", False))
+    _full_fidelity = bool(ctx.state.plot.export_full_fidelity)
     render_line_series(
         axes, series_list,
         fov_active=_fov_active, fc_active=bool(fc_vs_ctrl or fc_vs_t0),
         threshold=threshold, legend_kw=legend_kw,
         warn_color=warn, muted_fg=_muted_fg,
         legend_visible=ctx.state.plot.legend_visible,
-        show_threshold_line=getattr(ctx.state.plot, "show_threshold_line", False),
+        show_threshold_line=ctx.state.plot.show_threshold_line,
         cdf_xrange=_cdf_xrange,
         empty_cdf_msg=_empty_cdf_msg(ctx),
         draggable_legends=True,

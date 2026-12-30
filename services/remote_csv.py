@@ -77,9 +77,11 @@ def retire_superseded_csvs(remote_paths: list[str], dest_dir: Path) -> None:
 
 
 def remote_csv_globs(remote_output_dir: str, well: str) -> str:
-    """The remote paths of a well's CSV in both spellings, space-separated for
-    ``ls`` / ``rm`` (a run begun before compression leaves plain CSVs)."""
-    return f"{remote_output_dir}/*_{well}.csv {remote_output_dir}/*_{well}.csv.gz"
+    """The remote globs of a well's CSV in both spellings, space-separated and
+    shell-quoted for a listing script (a run begun before compression leaves
+    plain CSVs). Only the pattern is left for the shell to expand."""
+    out_q = _remote_quote(remote_output_dir)
+    return f"{out_q}/*_{well}.csv {out_q}/*_{well}.csv.gz"
 
 
 def run_csv_name(csv_prefix: str, well: str) -> str:

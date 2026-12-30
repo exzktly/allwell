@@ -27,7 +27,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from services.remote_config import resolve_rsync_binary, to_rsync_path
-from services.remote_transport import _rsync_ssh_transport
+from services.remote_transport import _remote_quote, _rsync_ssh_transport
 
 #: The folder of a run's output the tracking files are in, locally and on the host.
 TRACKS_DIR = "tracks"
@@ -57,7 +57,7 @@ def track_paths_to_delete(run, well: str) -> list[str]:
 def _glob_of(run, alias: str, well: str) -> str:
     """The four exact paths as one listing argument (``<alias>:<path> <path> …``): no pattern, so ``A1`` never lists
     ``A10``'s files."""
-    return f"{alias}:{' '.join(track_paths_to_delete(run, well))}"
+    return f"{alias}:{' '.join(map(_remote_quote, track_paths_to_delete(run, well)))}"
 
 
 def fetch_track_files(fetcher, well: str) -> int | None:
@@ -149,7 +149,7 @@ def wells_with_tracks_not_here(host, remote_output_dir: str, local_output_dir) -
     well still holds work this run did not bring home, and is not removed."""
     from services.remote_listing import list_remote_glob
 
-    _host, files, _bytes = list_remote_glob(host, f"{host.ssh_alias}:{remote_output_dir}/{TRACKS_DIR}/*_record.json")
+    _host, files, _bytes = list_remote_glob(host, f"{host.ssh_alias}:{_remote_quote(f'{remote_output_dir}/{TRACKS_DIR}')}/*_record.json")
     if files is None:
         return None
     here = Path(local_output_dir) / TRACKS_DIR

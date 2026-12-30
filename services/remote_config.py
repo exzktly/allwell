@@ -1024,6 +1024,8 @@ def _parse_entry(name: str, entry: dict[str, Any]) -> RemoteHost:
     alias = entry.get("ssh_alias")
     if not isinstance(alias, str) or not alias.strip():
         raise ValueError("'ssh_alias' is required and must be a non-empty string.")
+    if alias.strip().startswith("-"):
+        raise ValueError("'ssh_alias' must not start with '-' (ssh would read it as an option).")
 
     extra_args = entry.get("extra_args", [])
     if not isinstance(extra_args, list) or not all(

@@ -1,0 +1,186 @@
+"""Every remote shell script quotes the paths it is given.
+
+A staging folder or a Remote python path comes from the user's own configuration file. Interpolated bare, a space
+splits it into two words and ``;`` or ``$(…)`` runs on the remote host. Each builder is called here with such a path,
+and the path may appear in its script only in quoted form. Nothing starts ssh: every seam that would is replaced.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+import types
+from pathlib import Path
+
+import pytest
+
+from services import (remote_batch_resume, remote_cache_gc, remote_conda, remote_csv, remote_fetch,
+                      remote_fetch_nanowells, remote_fetch_tracks, remote_hold, remote_listing, remote_runner,
+                      remote_upload)
+from services.remote_config import _parse_entry
+from services.remote_transport import _remote_quote
+
+#: A folder name with a space, a command separator and a command substitution.
+BAD = "/srv/lab data;touch pwned$(id)"
+
+
+def _only_quoted(script: str, *paths: str) -> None:
+    """*script* holds each of *paths* quoted, and the dangerous part nowhere else."""
+    rest = script
+    for path in paths:
+        quoted = _remote_quote(path)
+        assert quoted in rest, f"{path!r} is not quoted in the script:\n{script}"
+        rest = rest.replace(quoted, "")
+    assert "lab data" not in rest, f"a path is interpolated unquoted:\n{rest}"
+
+
+class _Ssh:
+    """``_ssh_script`` that keeps every script and answers with *stdout*."""
+
+    def __init__(self, stdout: str = ""):
+        self.scripts: list[str] = []
+        self.stdout = stdout
+
+    def __call__(self, script, **_kwargs):
+        self.scripts.append(script)
+        return types.SimpleNamespace(returncode=0, stdout=self.stdout, stderr="")
+
+
+_HOST = types.SimpleNamespace(ssh_alias="box", ssh_argv=lambda allocate_tty=False: ["ssh", "box"])
+
+
+@pytest.fixture
+def piped(monkeypatch):
+    """The scripts the fetcher's and the lister's ``bash -s`` calls would have piped to the host."""
+    scripts: list[str] = []
+
+    def run(_argv, *, input, **_kwargs):
+        scripts.append(input.decode("utf-8"))
+        return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+    for module in (remote_fetch, remote_listing):
+        monkeypatch.setattr(module, "run_bounded", run)
+    return scripts
+
+
+def test_the_dry_run_probe_quotes_the_path():
+    ssh = _Ssh()
+    runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh))
+    remote_runner.RemoteRunner._log_would_delete(runner, BAD, label="run", log=lambda _m: None)
+    script = ssh.scripts[0]
+    _only_quoted(script, BAD)
+    assert script.count(shlex.quote(BAD)) == 3, "the existence test, du and find each take the path"
+
+
+def test_the_upload_verification_quotes_the_dataset_folder(monkeypatch, tmp_path):
+    ssh = _Ssh(stdout="1\n")
+    host = types.SimpleNamespace(ssh_alias="box", remote_staging_dir=BAD, ssh_key_path="")
+    cache = remote_upload.DatasetCache(host)
+    monkeypatch.setattr(cache, "_ssh_script", ssh)
+    monkeypatch.setattr(cache, "_ssh_run", lambda argv, **_k: types.SimpleNamespace(returncode=0, stdout=""))
+    monkeypatch.setattr(remote_upload, "acquisition_cache_key", lambda _z: "abc123")
+    monkeypatch.setattr(remote_upload, "_upload_rsync_cmd", lambda _h: ["rsync"])
+    monkeypatch.setattr(remote_upload, "_stream_rsync_with_retry", lambda *a, **k: (0, 0.0, 0, 1))
+    zip_path = tmp_path / "A01.zip"
+    zip_path.write_bytes(b"z")
+    cache.ensure_uploaded(types.SimpleNamespace(well_zips=[zip_path]))
+    _only_quoted(ssh.scripts[-1], f"{BAD}/datasets/abc123")
+    assert "/*.zip" in ssh.scripts[-1], "the pattern stays outside the quotes"
+
+
+def test_the_download_size_probe_quotes_the_file(piped):
+    fetcher = types.SimpleNamespace(host=_HOST)
+    remote_fetch.Fetcher._remote_file_size(fetcher, f"{BAD}/A01_out.zip")
+    _only_quoted(piped[0], f"{BAD}/A01_out.zip")
+
+
+def test_the_cache_listing_quotes_the_staging_folder():
+    _only_quoted(remote_cache_gc.listing_script(BAD), BAD)
+
+
+def test_the_cache_listing_still_expands_the_default_staging_folder():
+    assert remote_cache_gc.listing_script("~/.allwell-staging").startswith('cd "$HOME"/.allwell-staging/datasets ')
+
+
+def test_the_csv_listing_quotes_the_output_folder(piped):
+    remote_csv.list_remote_csvs(_HOST, BAD, "A01", lambda _m: None, compress=False)
+    _only_quoted(piped[0], BAD)
+    assert f"{shlex.quote(BAD)}/*_A01.csv {shlex.quote(BAD)}/*_A01.csv.gz" in piped[0]
+
+
+def test_the_finished_wells_listing_quotes_the_output_folder():
+    ssh = _Ssh()
+    remote_listing.list_completed_wells(ssh, BAD)
+    _only_quoted(ssh.scripts[0], BAD)
+    assert f"{shlex.quote(BAD)}/*_out.zip" in ssh.scripts[0]
+
+
+def test_the_track_listings_quote_each_file(monkeypatch):
+    run = types.SimpleNamespace(remote_output_dir=BAD)
+    _alias, paths = remote_fetch_tracks._glob_of(run, "box", "A01").split(":", 1)
+    _only_quoted(paths, *remote_fetch_tracks.track_paths_to_delete(run, "A01"))
+    asked: list[str] = []
+    monkeypatch.setattr(remote_listing, "list_remote_glob",
+                        lambda _h, src, **_k: asked.append(src) or ("box", [], None))
+    remote_fetch_tracks.wells_with_tracks_not_here(_HOST, BAD, "/nowhere")
+    _only_quoted(asked[0], f"{BAD}/{remote_fetch_tracks.TRACKS_DIR}")
+    assert asked[0].endswith("/*_record.json")
+
+
+def test_the_nanowell_listings_quote_each_file(tmp_path):
+    asked: list[str] = []
+    run = types.SimpleNamespace(remote_output_dir=BAD, nanowell=True, local_output_dir=str(tmp_path))
+    fetcher = types.SimpleNamespace(host=_HOST, run=run,
+                                    _list_remote_glob=lambda src: asked.append(src) or ("box", [], None))
+    remote_fetch_nanowells.fetch_nanowell_tables(fetcher, "A01")
+    assert len(asked) == 8, "five tables and three segmentation files"
+    for src in asked:
+        glob = src.split(":", 1)[1]
+        assert glob.startswith("'") and glob.endswith("'"), f"a path is interpolated unquoted: {glob}"
+        assert glob == shlex.quote(shlex.split(glob)[0]), f"a path is interpolated unquoted: {glob}"
+
+
+def test_the_hold_log_header_quotes_the_path_it_echoes():
+    paths = remote_hold.HoldPaths(**{name: f"{BAD}/{name}" for name in remote_hold.HoldPaths.__dataclass_fields__})
+    header = remote_hold.remote_log_script(paths).splitlines()[0].split("; tail", 1)[0]
+    assert header == f"echo {shlex.quote(f'=== hold job output ({BAD}/log) ===')}", \
+        "the path is echoed inside double quotes, where $(…) runs"
+
+
+def test_a_scratch_variable_with_a_space_stays_one_word():
+    ssh = _Ssh(stdout="/resolved\n")
+    runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
+                                   host=types.SimpleNamespace(remote_scratch_dir="$TMPDIR/lab data"))
+    run = types.SimpleNamespace(remote_output_dir=BAD)
+    remote_batch_resume.report_resumable_checkpoints(runner, run, ["A01"], scratch="", log=lambda _m: None)
+    _only_quoted(ssh.scripts[0], BAD)
+    assert ssh.scripts[1].startswith('cd "$TMPDIR/lab data" 2>/dev/null'), "$TMPDIR/lab data is split in two"
+
+
+def test_a_scratch_value_holding_shell_syntax_is_quoted_literally():
+    ssh = _Ssh(stdout="/resolved\n")
+    runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
+                                   host=types.SimpleNamespace(remote_scratch_dir="$X;touch pwned"))
+    remote_batch_resume.report_resumable_checkpoints(
+        runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch="", log=lambda _m: None)
+    assert ssh.scripts[1].startswith("cd '$X;touch pwned' 2>/dev/null")
+
+
+@pytest.mark.parametrize("selector", [("prefix", BAD + "/env"), ("name", "lab data$(id)")])
+def test_the_env_guard_never_expands_the_env_it_names(selector):
+    guard = remote_conda._conda_env_guard(selector)
+    echoed = re.findall(r'echo "\[remote\] ERROR: [^\n]*?" >&2', guard)
+    assert len(echoed) == 2
+    for line in echoed:
+        assert "$(id)" not in line.replace("\\$(id)", "").replace("$(hostname)", ""), \
+            f"the env is echoed inside double quotes, where $(…) runs: {line}"
+
+
+def test_an_ssh_alias_that_reads_as_an_option_is_refused():
+    with pytest.raises(ValueError, match="must not start with '-'"):
+        _parse_entry("box", {"ssh_alias": " -oProxyCommand=touch pwned"})
+    assert _parse_entry("box", {"ssh_alias": "user@big-box"}).ssh_alias == "user@big-box"
+
+
+def test_no_path_is_created_on_this_machine():
+    assert not Path("pwned").exists()

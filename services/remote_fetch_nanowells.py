@@ -42,6 +42,7 @@ from pathlib import Path
 
 from services.remote_csv import run_csv_name
 from services.remote_fetch_tracks import track_paths_to_delete
+from services.remote_transport import _remote_quote
 
 NANOWELL_DIR = "nanowells"
 #: ``pipeline.nanowell_masks.MASKS_SUFFIX``, restated so this module stays free of the pipeline's numeric imports
@@ -76,7 +77,7 @@ def fetch_nanowell_tables(fetcher, well: str) -> int | None:
     for name in (f"{well}.csv", f"{well}_grid.json", f"{well}_template.npz", f"{well}_segmenter_input.png",
                  f"{well}_identity.json"):
         host, files, _bytes = fetcher._list_remote_glob(
-            f"{fetcher.host.ssh_alias}:{run.remote_output_dir}/{NANOWELL_DIR}/{name}")
+            f"{fetcher.host.ssh_alias}:{_remote_quote(f'{run.remote_output_dir}/{NANOWELL_DIR}/{name}')}")
         if files is None:
             whole = False
         elif files:
@@ -100,7 +101,7 @@ def _fetch_masks(fetcher, well: str, dest: Path) -> None:
     for the outlines."""
     for suffix in (MASKS_SUFFIX, OUTLINES_SUFFIX, LOCATED_SUFFIX):
         host, files, _bytes = fetcher._list_remote_glob(
-            f"{fetcher.host.ssh_alias}:{fetcher.run.remote_output_dir}/{NANOWELL_DIR}/{well}{suffix}")
+            f"{fetcher.host.ssh_alias}:{_remote_quote(f'{fetcher.run.remote_output_dir}/{NANOWELL_DIR}/{well}{suffix}')}")
         if files:
             dest.mkdir(parents=True, exist_ok=True)
             fetcher._pull_listed(host, files, dest)

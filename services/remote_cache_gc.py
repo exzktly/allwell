@@ -25,6 +25,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from services.remote_transport import _remote_quote
+
 #: Directory, under ``<staging>/datasets/``, holding one stamp per dataset key.
 IN_USE_STAMP_DIR = ".aw_last_used"
 #: A dataset stamped more recently than this is in use and is never evicted.
@@ -52,7 +54,7 @@ def listing_script(staging_dir: str) -> str:
     before stamps existed) reports its directory's own mtime; one the user
     marked *Keep forever* in the Storage browser carries a fourth ``keep`` field."""
     return (
-        f"cd {staging_dir}/datasets 2>/dev/null || {{ echo 'now\t'\"$(date +%s)\"; exit 0; }}\n"
+        f"cd {_remote_quote(staging_dir)}/datasets 2>/dev/null || {{ echo 'now\t'\"$(date +%s)\"; exit 0; }}\n"
         "for d in */; do\n"
         "  d=${d%/}; [ -d \"$d\" ] || continue\n"
         "  size=$(du -sb -- \"$d\" | cut -f1) || exit 3\n"

@@ -604,6 +604,8 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     """
     import hashlib
 
+    from services.remote_commands import _SCRATCH_FORBIDDEN
+
     if not wells:
         return
     probe = runner._cache._ssh_script(
@@ -616,7 +618,9 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
               else " (a Slurm job that used its node's own disk kept its checkpoints there, which cannot be seen "
                    "from here)")
     stamp = hashlib.blake2b(resolved.encode(), digest_size=6).hexdigest()
-    where = base if base.startswith("$") else _remote_quote(base)     # `$TMPDIR` must expand; a path must not split
+    # `$TMPDIR` must expand and a path must not split: double quotes, unless the value holds more than a variable.
+    expands = base.startswith("$") and not any(c in base for c in _SCRATCH_FORBIDDEN)
+    where = f'"{base}"' if expands else _remote_quote(base)
     listing = runner._cache._ssh_script(
         f"cd {where} 2>/dev/null || exit 0\n"
         f"for d in _tmp_images_{stamp}_*; do\n"

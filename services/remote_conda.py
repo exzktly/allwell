@@ -19,6 +19,7 @@ is what lets it sit below ``remote_runner`` rather than beside it.
 
 from __future__ import annotations
 
+import re
 from pathlib import PurePosixPath
 
 from services.remote_config import DEFAULT_CONDA_ENV, DEFAULT_REMOTE_PYTHON
@@ -448,6 +449,7 @@ def _conda_env_guard(selector: EnvSelector, *, track: bool | str = False) -> str
     # that unblocks it and let the user decide.
     stale_fix = ('ACTION REQUIRED: remove that directory yourself, then re-run '
                  'Analyze -> Remotes -> Bootstrap to rebuild the env:')
+    what = re.sub(r'([\\"$`])', r'\\\1', what)     # echoed inside double quotes: a path's `$(…)` must not run
     return (
         f'{CONDA_ENV_SHELL_HELPERS} '
         f'{resolve}; '

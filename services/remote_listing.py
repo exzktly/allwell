@@ -27,7 +27,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from util.bounded_run import run_bounded
-from services.remote_transport import guard_script
+from services.remote_transport import _remote_quote, guard_script
 
 #: How long one listing may take. A listing is one ``readdir`` on the remote; a minute is a dead link, not a slow one.
 LISTING_TIMEOUT_S = 60
@@ -37,7 +37,10 @@ _BYTES_MARK = "---allwell-bytes---"
 
 def glob_script(path_glob: str, *, with_bytes: bool = False) -> str:
     """The remote bash that prints every existing path matching *path_glob* (space-separated globs allowed), one
-    per line, and with *with_bytes* their total size after a marker line. Exits 0 whenever it ran to its end."""
+    per line, and with *with_bytes* their total size after a marker line. Exits 0 whenever it ran to its end.
+
+    *path_glob* is shell text, put in the script as it is: the caller quotes each path in it
+    (``services.remote_transport._remote_quote``) and leaves only the pattern outside the quotes."""
     script = (f"for f in {path_glob}; do\n"
               f'  if [ -e "$f" ]; then printf \'%s\\n\' "$f"; fi\n'
               f"done\n")
@@ -105,7 +108,7 @@ def list_completed_wells(ssh_script, remote_dir: str, *,
     from services.remote_run_state import _canonical_well_from_path
 
     try:
-        listing = ssh_script(glob_script(f"{remote_dir}/*_out.zip"), check=False)
+        listing = ssh_script(glob_script(f"{_remote_quote(remote_dir)}/*_out.zip"), check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         if on_failure is not None:
             on_failure(describe_failure(None, exc=exc))

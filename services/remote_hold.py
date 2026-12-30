@@ -647,7 +647,8 @@ def remote_log_script(paths: HoldPaths, *, tail: int = 300) -> str:
     ``sbatch --output`` collected — the ``allocation granted`` line, its endings), why it ended, what it wrote when it was
     granted, its status, and the scheduler's full record of the job. Always exits 0: a missing file is an answer."""
     q = {n: _remote_quote(getattr(paths, n)) for n in ("log", "ended", "granted", "status", "job")}
-    return (f'echo "=== hold job output ({paths.log}) ==="; tail -n {int(tail)} {q["log"]} 2>/dev/null || echo "(none yet)"\n'
+    header = _remote_quote(f"=== hold job output ({paths.log}) ===")
+    return (f'echo {header}; tail -n {int(tail)} {q["log"]} 2>/dev/null || echo "(none yet)"\n'
             f'echo "=== why it ended ==="; cat {q["ended"]} 2>/dev/null || echo "(it has not ended)"\n'
             f'echo "=== granted ==="; cat {q["granted"]} 2>/dev/null || echo "(not granted yet)"\n'
             f'echo "=== status ==="; cat {q["status"]} 2>/dev/null || echo "(none)"\n'

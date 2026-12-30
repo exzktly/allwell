@@ -38,7 +38,11 @@ log = logging.getLogger(__name__)
 #: computed against a biased subset with nothing in the artifact saying so.
 #: Refusing it costs one FOV of reprocessing and is the only answer that keeps
 #: the block honest.
-_FOV_CHECKPOINT_SCHEMA = 2
+#:
+#: 2 → 3: ``quality`` may hold ``uncorrected``, the corrections the group did
+#: not get. A version-2 quality has no such key whether or not one was skipped,
+#: so a resume that accepted it would report that field as fully corrected.
+_FOV_CHECKPOINT_SCHEMA = 3
 
 
 def _json_safe(records: list[dict]) -> list[dict]:

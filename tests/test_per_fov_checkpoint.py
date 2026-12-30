@@ -167,6 +167,14 @@ def test_load_returns_none_on_schema_mismatch(tmp_path):
     assert _load_fov_checkpoint(tmp_path, "F001") is None
 
 
+def test_a_checkpoint_from_before_the_uncorrected_record_is_not_reused(tmp_path):
+    """Its quality has no ``uncorrected`` whether or not a correction was skipped, so it would read as all applied."""
+    records_p, marker_p = _checkpoint_paths(tmp_path, "F001")
+    records_p.write_text(json.dumps({"schema": 2, "settings": "", "quality": {"fov": "F001"}, "records": [{"x": 1}]}))
+    marker_p.touch()
+    assert _load_fov_checkpoint(tmp_path, "F001") is None
+
+
 def test_load_returns_none_on_wrong_top_level_type(tmp_path):
     records_p, marker_p = _checkpoint_paths(tmp_path, "F001")
     records_p.write_text(json.dumps(["not", "a", "dict"]))

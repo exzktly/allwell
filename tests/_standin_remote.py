@@ -844,8 +844,8 @@ def start_run(cluster: StandinCluster, inp: Path, out: Path, stop_fetchers, opts
                  journal_spec={"opts": opts})
     deadline = time.monotonic() + limit_s
     while True:
-        if runner._remote_runner is not None:
-            stop_fetchers(runner._remote_runner)
+        if runner._run.remote_runner is not None:
+            stop_fetchers(runner._run.remote_runner)
         assert time.monotonic() < deadline, (
             f"the run had not ended {limit_s:.0f}s after it started — a stall\n"
             + "".join(str(p) for k, p in events if k == "line")[-4000:])

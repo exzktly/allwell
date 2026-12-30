@@ -36,7 +36,7 @@ def test_stop_sets_the_batched_run_s_own_stop_flag(tmp_path, monkeypatch):
     try:
         runner = pr.PipelineRunner()
         runner._proc = p
-        runner._remote_runner = types.SimpleNamespace(cancel=lambda inner: None)
+        runner._run.remote_runner = types.SimpleNamespace(cancel=lambda inner: None)
         runner.stop()
         p._worker.join(5)
         assert p._stop.is_set(), (

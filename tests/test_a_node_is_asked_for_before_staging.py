@@ -219,10 +219,10 @@ def _run(plate, host, stop_fetchers, **opts_extra) -> tuple[object, str]:
     opts = {"filename_schema": SCHEMA, "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements", **opts_extra}
     r = pr.PipelineRunner()
-    r._remote = host
-    r._remote_runner = RemoteRunner(host)
-    stop_fetchers(r._remote_runner)
-    r._journal_spec = {"opts": {}}
+    r._run.remote = host
+    r._run.remote_runner = RemoteRunner(host)
+    stop_fetchers(r._run.remote_runner)
+    r._run.journal_spec = {"opts": {}}
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
     r._open_journal(inp, out, args, opts)
     r._run_pipeline_remote(inp, out, args, opts)
@@ -250,7 +250,7 @@ def test_the_node_is_asked_for_before_planning_and_takes_the_run(plate, host, re
     handed = text.find("the run is handed to the node asked for early")
     sourced = text.find(SOURCED)
     assert -1 < handed < sourced, text
-    pidfile = r._remote_runner._run.remote_pidfile
+    pidfile = r._run.remote_runner._run.remote_pidfile
     assert os.readlink(remote.path(pidfile)).endswith("/run.pid")
     assert "/reservations/" in os.readlink(remote.path(pidfile))
 
@@ -468,7 +468,7 @@ def test_an_early_job_that_waited_out_max_queue_wait_is_not_asked_for_again(
     assert ("the node asked for early was not granted within this host's Max queue wait, so no other is asked "
             "for (it would start the wait again): no node was granted within 30 min, this host's Max queue wait "
             "— cancelled job 77 and stopped.") in text, text
-    assert r._had_error, text
+    assert r._run.had_error, text
 
 
 def test_a_run_every_well_of_which_is_finished_on_the_host_gives_the_early_node_back(

@@ -114,10 +114,10 @@ def _run_once(plate, host, stop_fetchers):
 
     inp, out = plate
     r = pr.PipelineRunner()
-    r._remote = host
-    r._remote_runner = RemoteRunner(host)
-    stop_fetchers(r._remote_runner)
-    r._journal_spec = {"opts": {}}
+    r._run.remote = host
+    r._run.remote_runner = RemoteRunner(host)
+    stop_fetchers(r._run.remote_runner)
+    r._run.journal_spec = {"opts": {}}
     opts = {"filename_schema": SCHEMA, "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements", "force": True}
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)

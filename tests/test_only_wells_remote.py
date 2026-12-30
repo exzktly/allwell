@@ -107,8 +107,8 @@ def _run(monkeypatch, tmp_path, zipped, *, only_wells, opts_extra=None):
         # A host with no scheduler: nothing is queued while the plate is staged.
         reserve_allocation=lambda **k: None)
     r = pr.PipelineRunner()
-    r._remote = types.SimpleNamespace(name="h")
-    r._remote_runner = remote
+    r._run.remote = types.SimpleNamespace(name="h")
+    r._run.remote_runner = remote
     opts = {"filename_schema": "experiment:channel:well:fov:timepoint",
             "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements", "only_wells": only_wells,

@@ -500,7 +500,7 @@ def test_the_stored_address_survives_the_app_s_real_call_order(tmp_path, monkeyp
 
     # Run one, through the runner's own opener rather than a hand-rolled one.
     runner = PR.PipelineRunner()
-    runner._journal_spec = {"opts": {}}
+    runner._run.journal_spec = {"opts": {}}
     runner._open_journal(in_dir, out, ["--x"], {})
     J.record_remote(
         out, run_id="run-OLD", cache_key="keyOLD", host_alias="hpc",

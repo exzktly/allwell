@@ -148,8 +148,8 @@ def _run_remote(monkeypatch, tmp_path, *, launcher: str):
         close_remote_job=lambda **k: None, cancel=lambda proc: None,
         can_request_suspend=False, run=types.SimpleNamespace(remote_pidfile="~/r/run.pid"))
     r = pr.PipelineRunner()
-    r._remote = types.SimpleNamespace(name="h")
-    r._remote_runner = remote
+    r._run.remote = types.SimpleNamespace(name="h")
+    r._run.remote_runner = remote
     opts = {"filename_schema": "experiment:channel:well:fov:timepoint",
             "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements"}

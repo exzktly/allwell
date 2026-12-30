@@ -51,8 +51,8 @@ def remote(tmp_path, monkeypatch, host, stop_fetchers):  # noqa: F811
         wait = self.log_q.get
 
         def get(*a, **k):
-            if self._remote_runner is not None:
-                stop_fetchers(self._remote_runner)
+            if self._run.remote_runner is not None:
+                stop_fetchers(self._run.remote_runner)
             return wait(*a, **k)
         self.log_q.get = get
     monkeypatch.setattr(R.PipelineRunner, "start", started)

@@ -91,11 +91,11 @@ def _run_one_finished_on_the_server(plate, host, remote, stop_fetchers, *,
     r._open_journal(inp, out, args, opts)
     zipped = stage_local_zips(inp, filename_schema=SCHEMA, filename_sep="_",
                               prior_output_dir=out)
-    proc = r._remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL,
+    proc = r._run.remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL,
                                   batch_size=batch_size)
     if batch_size:
         proc.wait(timeout=30)
-    remote_out = r._remote_runner._run.remote_output_dir
+    remote_out = r._run.remote_runner._run.remote_output_dir
     seeded = remote.path(remote_out)
     # The digest the host's pipeline records for this argv (`pipeline.cli_args.settings_key_from_argv`), not a
     # made-up one: a later run judges a fetched well by it (`services.remote_finished_wells`).
@@ -120,7 +120,7 @@ def _run_one_finished_on_the_server(plate, host, remote, stop_fetchers, *,
         seal = seeded / ".aw_complete" / f"{well}.json"      # each covered its whole input
         seal.parent.mkdir(exist_ok=True)
         seal.write_text(f'{{"well": "{well}"}}')
-    r._suspend_requested.set()
+    r._run.suspend_requested.set()
     r._close_journal()
     assert not list(out.glob("*_out.zip")) + list(out.glob("measurements_*")), (
         "the fixture is meant to leave nothing downloaded")

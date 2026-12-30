@@ -315,7 +315,7 @@ def runner(monkeypatch):
                         lambda proc, **k: signalled.append(proc))
     r = pr.PipelineRunner()
     r._proc = _LiveProc()
-    r._cleanup_remote = "run"
+    r._run.cleanup_remote = "run"
     r.signalled = signalled
     return r
 
@@ -328,30 +328,30 @@ def _settle(runner) -> None:
 
 def test_a_launched_remote_run_is_asked_and_its_session_left_alone(runner):
     remote = _Remote()
-    runner._remote_runner = remote
+    runner._run.remote_runner = remote
     runner.suspend()
     _settle(runner)
     assert remote.asked == [runner._proc]
     assert runner.signalled == [], "the local ssh was signalled, ending the session"
     assert not remote.cancelled, "the remote run was cancelled, not suspended"
     assert runner.was_suspended
-    assert runner._cleanup_remote == "run", "the user's cleanup setting was changed"
+    assert runner._run.cleanup_remote == "run", "the user's cleanup setting was changed"
 
 
 def test_a_host_that_cannot_be_reached_leaves_the_run_as_it_was(runner):
-    runner._remote_runner = _Remote(reachable=False)
+    runner._run.remote_runner = _Remote(reachable=False)
     runner.suspend()
     _settle(runner)
     assert runner.signalled == []
     assert not runner.was_suspended, (
         "nothing was asked, so a run that goes on to finish must not be "
         "reported as suspended")
-    assert runner._cleanup_remote == "run"
+    assert runner._run.cleanup_remote == "run"
 
 
 def test_a_remote_run_still_uploading_is_stopped_as_before(runner):
     remote = _Remote(launched=False)
-    runner._remote_runner = remote
+    runner._run.remote_runner = remote
     runner.suspend()
     assert remote.asked == []
     assert runner.signalled, "a run with no pipeline yet must still stop"
@@ -446,7 +446,7 @@ def test_a_slow_failed_click_does_not_undo_a_later_one_that_landed(runner):
     import threading
 
     first, second = threading.Event(), threading.Event()
-    runner._remote_runner = _Ask([(first, False), (second, True)])
+    runner._run.remote_runner = _Ask([(first, False), (second, True)])
     runner.suspend()
     t1 = runner._suspend_thread
     runner.suspend()
@@ -462,16 +462,16 @@ def test_a_previous_run_s_late_thread_cannot_touch_the_next_run(runner):
     import threading
 
     gate = threading.Event()
-    runner._remote_runner = _Ask([(gate, False)])
+    runner._run.remote_runner = _Ask([(gate, False)])
     runner.suspend()
     late = runner._suspend_thread
     runner._run_generation += 1          # what `start()` does for the next run
-    runner._suspend_requested.set()      # the next run's own suspend
-    runner._cleanup_remote = "none"
+    runner._run.suspend_requested.set()      # the next run's own suspend
+    runner._run.cleanup_remote = "none"
     gate.set()
     late.join(5)
     assert runner.was_suspended
-    assert runner._cleanup_remote == "none"
+    assert runner._run.cleanup_remote == "none"
 
 
 def _drive_remote_run(monkeypatch, tmp_path, *, lines, suspend_flag, stop_flag=False, asked=False):
@@ -491,7 +491,7 @@ def _drive_remote_run(monkeypatch, tmp_path, *, lines, suspend_flag, stop_flag=F
     def _stream():
         for i, line in enumerate(lines):
             if stop_flag and i == 1:
-                holder[0]._stop_requested.set()     # Stop, mid-run
+                holder[0]._run.stop_requested.set()     # Stop, mid-run
             yield line
 
     class _Proc:
@@ -513,15 +513,15 @@ def _drive_remote_run(monkeypatch, tmp_path, *, lines, suspend_flag, stop_flag=F
         close_remote_job=lambda **k: None,
         can_request_suspend=True)
     r = pr.PipelineRunner()
-    r._remote = types.SimpleNamespace(name="h")
-    r._remote_runner = remote
-    r._cleanup_remote = "all"
+    r._run.remote = types.SimpleNamespace(name="h")
+    r._run.remote_runner = remote
+    r._run.cleanup_remote = "all"
     holder.append(r)
     if suspend_flag:
-        r._suspend_requested.set()
+        r._run.suspend_requested.set()
     # Whether this run asked: a suspend marker counts as the user's only then
     # (tracker D1 — otherwise it is a termination from somewhere else).
-    r._suspend_asked = bool(suspend_flag or asked)
+    r._run.suspend_asked = bool(suspend_flag or asked)
     opts = {"filename_schema": "a:b", "filename_sep": "_", "fluor_tokens": ["GFP"],
             "nuclear_token": "DAPI"}
     r._run_pipeline_remote(tmp_path / "in", tmp_path / "out", [], opts)

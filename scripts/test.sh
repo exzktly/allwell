@@ -27,9 +27,9 @@
 #   version-only  nothing runs (exit 0): only the __version__ line moved
 #   docs-only     the docs lane: just the test files that read the documents
 #   code          the whole lane
-# ALLWELL_FULL_LANE=1 runs the whole lane whatever changed; CI sets it on pushes
-# to main, on a pull request labelled full-ci, and on every narrowed lane, to which it
-# hands the files itself. Naming test files, or choosing another lane, is never narrowed.
+# ALLWELL_FULL_LANE=1 runs the whole lane whatever changed; CI sets it on every run whose
+# plan selects nothing (an untested push to main, a dispatch, the full-ci label) and on every narrowed
+# lane, to which it hands the files itself. Naming test files, or choosing another lane, is never narrowed.
 #
 # Every run is recorded as it goes (tests/_results_log.py): a line per test the moment it lands, and a memory
 # sample every 30 s, in ${ALLWELL_TEST_RESULTS_DIR:-${TMPDIR:-/tmp}/allwell-test-reports}/<lane>-<commit>-<time>.*,
@@ -137,7 +137,8 @@ fi
 # lane distributes by test (`--dist load`) rather than by file: one of its files is 475 s, and kept
 # on one worker it would set the lane's wall time. `--nanowell-features`, `--remote`, `--public-data` and `--gl` run the
 # other gated rosters (tests/_lanes.py); preflight and CI run each only when
-# `scripts/lane_needed.py` says the change can reach them, and CI always on main. The GUI layout and
+# `scripts/lane_needed.py` says the change can reach them, and CI runs them whole when it selects
+# nothing. The GUI layout and
 # appearance files (UI_LANE_FILES) are part of the local fast lane but not of CI's: CI passes
 # `--no-ui` to leave them out, and `--ui` runs them alone.
 # Naming test files on the command line selects
@@ -168,8 +169,8 @@ esac
 # the files a changed definition reaches through its importers, or the whole lane when the change
 # touches what every test receives (a harness file, the pytest configuration, a conftest hook). A
 # lane nothing can reach runs nothing. Naming test files, or ALLWELL_FULL_LANE=1, runs exactly what
-# was asked; CI sets ALLWELL_FULL_LANE on a push to main, on a pull request labelled full-ci,
-# and on every narrowed lane, whose file list it hands to pytest itself.
+# was asked; CI sets ALLWELL_FULL_LANE on every run whose plan selects nothing (an untested push
+# to main, a dispatch, the full-ci label) and on every narrowed lane, whose file list it hands to pytest itself.
 # Hand pytest a selection as a file rather than as arguments. pytest collects a named file's directory again
 # for every argument, which cost 142 s for 1,155 files against 12 s for the whole of tests/, paid again by each
 # xdist worker; with --lane-files it walks tests/ (testpaths) once and the tests/_lane_files.py plugin

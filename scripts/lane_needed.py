@@ -71,8 +71,10 @@ so they trigger no gate; their own tests are in the fast lane.
 
 What this cannot see: code reached by a computed module name, files an
 application module reads at run time (fonts, icons, profiles), and anything a
-test reaches by a path it builds rather than names. CI runs every gated lane on
-each push to ``main``, which is where such a miss is caught.
+test reaches by a path it builds rather than names. CI runs every gated lane
+whole on a push to ``main`` that ``scripts/merge_scope.py`` does not call
+tested, on a ``workflow_dispatch`` and under a ``full-ci`` label, which is where
+such a miss is caught.
 
     python scripts/lane_needed.py <gate> [--base REF]   # exit 0: run it; 3: skip; anything else: run it whole
 

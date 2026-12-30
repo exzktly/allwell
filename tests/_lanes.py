@@ -38,10 +38,11 @@ answers ``ALL`` — run the whole lane — when the change touches what every te
 in the lane receives (a harness path in ``GATES``, the gate's own triggers here,
 ``pyproject.toml``'s ``[tool.pytest]``, a conftest hook or autouse fixture, a
 diff that cannot be computed), and nothing when nothing is reached.
-``scripts/test.sh``, ``scripts/preflight.sh`` and CI all follow it; CI runs every
-lane whole on each push to ``main`` and under a ``full-ci`` label, where what the
-script cannot follow (a module named by a computed string, a data file an
-application module reads) is caught on the merge rather than never.
+``scripts/test.sh``, ``scripts/preflight.sh`` and CI all follow it. CI runs every
+lane whole on a push to ``main`` that ``scripts/merge_scope.py`` does not call
+tested, on a ``workflow_dispatch`` and under a ``full-ci`` label, which is where
+what the script cannot follow (a module named by a computed string, a data file
+an application module reads) is caught.
 
 **The UI roster.** Tests whose subject is how the GUI *looks and lays out*:
 widget geometry, sizing, wrapping and fit, spacing, colours and painting,

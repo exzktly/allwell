@@ -19,6 +19,10 @@ def alive(pid: int) -> bool:
     stat = Path(f"/proc/{pid}/stat")
     try:
         return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except ProcessLookupError:
+        # Collected between the signal above and this read: Linux fails the read of a vanished process's
+        # ``stat`` with ESRCH rather than ENOENT, which reached the test as an error (seen in the fast lane).
+        return False
     except FileNotFoundError:
         return not Path("/proc/self/stat").exists()
 

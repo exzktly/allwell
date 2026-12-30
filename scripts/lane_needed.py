@@ -1518,11 +1518,22 @@ class _Wording:
         return out
 
 
-def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
+def select(gate: str, base: str, root: Path = REPO, shared: dict | None = None) -> dict[str, str]:
     """The roster files of *gate* this change can reach, each with why; ``{ALL: why}`` when the whole lane must run
     (a harness file, the pytest configuration, the lane's own triggers, a conftest hook or autouse fixture, a diff
-    that cannot be computed); empty when nothing is reached."""
-    paths = changed_paths(base, root)
+    that cannot be computed); empty when nothing is reached.
+
+    *shared* is a dictionary one caller passes to the questions it asks about every gate for the same *base* and
+    *root* (``scripts/lane_plan.py``): what does not depend on the gate, the import graph above all, is computed by
+    the first question that needs it and kept there."""
+    kept = {} if shared is None else shared
+
+    def once(key, make):
+        if key not in kept:
+            kept[key] = make()
+        return kept[key]
+
+    paths = once("paths", lambda: changed_paths(base, root))
     if paths is None:
         return {ALL: f"could not diff against {base}"}
     for path in paths:
@@ -1544,7 +1555,7 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
         GATES[FAST] = ((_fast_roster(root),), GATES[FAST][1])
         out.update(always_run(roster_files(gate), root))
     rosters = roster_files(gate)
-    named = namers(gate, _tracked_files(root), root)
+    named = namers(gate, once("tracked", lambda: _tracked_files(root)), root)
     if gate == FAST:
         if any(re.search(pattern, p) for p in paths for pattern in _lanes.DOCS_ONLY_PATTERNS):
             for test in _docs_readers(root):
@@ -1572,7 +1583,9 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
             for test in sorted(named.get(path, {})):
                 out.setdefault(test, f"names {path}, which changed")
             if path.endswith(".py") and path not in _HARNESS_DECIDERS:
-                names = affected_names(_source_at(base, path, root), _read(root, path))
+                names = once(("names", path),
+                             lambda: affected_names(_source_at(base, path, root), _read(root, path)))
+                names = None if names is None else set(names)
                 if path == VERSION_FILE and names is not None:
                     # The number itself reaches no test; a gated test that read it would read whatever it is.
                     names -= {"__version__"}
@@ -1582,7 +1595,10 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
         if ALL in out:
             return {ALL: out[ALL]}
     if (python or wording.changes) and len(out) < len(rosters):
-        tree = Tree(root, _relevant_files(gate, _python_files(root), root))
+        # A graph that serves every gate holds every file: each gate's own leaves out only test files that nothing
+        # it asks about can import.
+        tree = once("tree", lambda: Tree(root, _python_files(root) if shared is not None
+                                         else _relevant_files(gate, _python_files(root), root)))
         for test, why in wording.reaches(tree, named).items():
             out.setdefault(test, why)
         for test, (path, why) in reach_all(gate, python, tree, named).items():
@@ -1618,7 +1634,18 @@ def main(argv: list[str]) -> int:
         return 0
 
     try:
-        chosen = select(args.gate, args.base)
+        chosen = None
+        try:
+            import lane_plan
+
+            if lane_plan.enabled():
+                chosen = lane_plan.answer(sys.modules[__name__], args.gate, args.base)
+        except ImportError:
+            chosen = None                       # a tree without the plan: ask for this gate alone, below
+        except Exception as exc:  # noqa: BLE001 — the plan only saves time: without it, ask for this gate alone
+            print(f"lane plan: not used ({type(exc).__name__}: {exc})", file=sys.stderr)
+        if chosen is None:
+            chosen = select(args.gate, args.base)
     except Exception as exc:  # noqa: BLE001 — an error must never be read as "skip"
         chosen = {ALL: f"could not decide ({type(exc).__name__}: {exc}), so the whole lane runs"}
     if args.files:

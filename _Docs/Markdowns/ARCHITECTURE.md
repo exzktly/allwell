@@ -32477,11 +32477,29 @@ you're in before you type the command.
     read a failing `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
     `--remote` and `--public-data` ask the gate themselves and say on stderr how many files
     they run and why; `ALLWELL_FULL_LANE=1`, or naming test files, runs exactly
-    what was asked. `scripts/preflight.sh` computes each lane's selection once
+    what was asked. `scripts/preflight.sh` asks for each lane's selection once
     and hands the files to `scripts/test.sh`. In CI each gate step asks its own
     gate on a pull request (`ALLWELL_SCOPE_BASE` carries the base to
     `scripts/test.sh`), and sets `ALLWELL_FULL_LANE` on a push to `main` and on
     a pull request labelled `full-ci`.
+  - **One plan answers every gate.** `scripts/lane_plan.py` computes every
+    gate's answer, the fast lane's included, with the changed paths and the
+    import graph built once, and stores it as one JSON file under
+    `${TMPDIR:-/tmp}/allwell-lane-plans/`
+    (`{gate: {files, whole, why}}` beside the key). `lane_needed.py`'s command
+    line reads a plan with a matching key and otherwise computes and stores one,
+    so the first question of a change pays for all of them and the later ones
+    take well under a second. The key is the repository path, the base commit,
+    the head commit, the tree as it is on disk with uncommitted and untracked
+    files (written through a copy of the index, so the index is not touched), a
+    hash of the selector's own sources (`lane_needed.py`, `lane_plan.py`,
+    `change_scope.py`, `tests/_lanes.py`) and the Python version. A plan is
+    renamed into place, and is not stored when a gate could not be decided, when
+    git could not say what changed, or when the tree changed while it was being
+    computed; a file that does not read as the plan for its key is computed
+    again. `ALLWELL_LANE_PLAN=0` computes the one gate asked for and reads and
+    writes nothing. `lane_needed.select` reads nothing from the temp directory.
+    `python scripts/lane_plan.py [--base REF] [--json]` prints the whole plan.
 
   How often each lane runs follows from what it tests, not from the rule, and
   selection is what keeps that affordable. Replayed over 61 merges to `main`

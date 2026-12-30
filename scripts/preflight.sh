@@ -108,8 +108,9 @@ elif (( QUICK == 0 )); then
     # The gated lanes (tests/_lanes.py): the nanowell end-to-end and feature tests, the remote /
     # HPC tests and the public-data tests. Each asks its own gate, scripts/lane_needed.py <gate> — the same question CI's jobs
     # ask — and runs only the test files the change can reach, or the whole lane when the change
-    # touches what every test receives, or nothing. The selection is computed once and handed to
-    # scripts/test.sh as named files, so the import graph is built once per lane.
+    # touches what every test receives, or nothing. The first question computes every gate's answer
+    # with one import graph and stores it (scripts/lane_plan.py); the later ones, and the fast lane's
+    # inside scripts/test.sh, read it. The selection is handed to scripts/test.sh as named files.
     gated_lane() {
         local name="$1" flag="$2" gate="$3"
         step "$name (scripts/test.sh $flag)"

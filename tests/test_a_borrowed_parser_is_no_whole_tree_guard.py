@@ -7,6 +7,7 @@ way of reading a file that the import graph and the path strings cannot follow, 
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,7 @@ DOUBTS = {
     # what is taken from tests/_repo_scan
     "another-name": "from tests._repo_scan import PACKAGE_ROOTS\n",
     "renamed": "from tests._repo_scan import REPO_ROOT as R\n",
+    "a-renamed-reader": "from tests._repo_scan import python_sources as src\n",
     "the-module": "from tests import _repo_scan\n",
     "the-module-dotted": "import tests._repo_scan\n",
     "a-reader-by-name": BORROW + "python_sources()\n",
@@ -139,6 +141,32 @@ def test_a_helper_with_nothing_to_doubt_costs_nothing(lane, tmp_path):
 def test_a_helper_behind_a_helper_is_read_too(lane, tmp_path):
     helpers = {"tests/_a.py": "import _b\n", "tests/_b.py": "import subprocess\n"}
     assert _always(lane, tmp_path, BORROW + "from tests import _a\n", helpers) == {"tests/test_x.py": WHOLE}
+
+
+@pytest.mark.parametrize("changed", ["app/named.py", "app/mod.py"], ids=["the-file-it-names", "a-module-it-imports"])
+def test_a_file_left_out_is_still_selected_by_what_it_reads(lane, tmp_path, changed):
+    files = {
+        "app/__init__.py": "", "app/named.py": "N = 1\n", "app/mod.py": "X = 1\n", "app/apart.py": "Z = 1\n",
+        "tests/__init__.py": "", "tests/_repo_scan.py": "REPO_ROOT = None\n\n\ndef parse_source(p):\n    return p\n",
+        "tests/test_x.py": BORROW + "from app.mod import X\n\ndef test_x():\n"
+                                    "    assert X and parse_source(REPO_ROOT / 'app' / 'named.py')\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    assert lane.always_run({"tests/test_x.py"}, tmp_path) == {}
+    (tmp_path / "app" / "apart.py").write_text("Z = 2\n", encoding="utf-8")
+    assert "tests/test_x.py" not in lane.select(lane.FAST, "main", tmp_path)
+    (tmp_path / changed).write_text((tmp_path / changed).read_text().replace("1", "2"), encoding="utf-8")
+    assert "tests/test_x.py" in lane.select(lane.FAST, "main", tmp_path)
 
 
 def test_in_this_repository_a_guard_that_reads_a_named_file_is_left_out_and_a_whole_tree_guard_is_not(lane):

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from mcp.types import CallToolResult
 from pydantic import Field
 
+from agent import protocol
 from agent.mcp_server.schemas import (
     MULTIVARIATE_VIEWS,
     SPATIAL_VIEWS,
@@ -60,7 +61,7 @@ def add(kit: Kit) -> None:
         channel_y: Annotated[str | None, Field(description="Scatter Plot only: the channel on the y axis. Left out: the page's.")] = None,
         variable: Annotated[str | None, Field(description="Response Curves only: the sample variable on the x axis, "
                                                           "such as a dose, as open_dataset lists it. Left out: the page's.")] = None,
-        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = 80,
+        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = protocol.DrawPlot.dpi,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Any other setting of this plot, by the names list_settings gives, for example {"show": "violin", '
                         '"y_lim_min": 0}. They apply to this figure alone.')] = {},
@@ -87,10 +88,10 @@ def add(kit: Kit) -> None:
         view: Annotated[MultivariateView | None, Field(description=MULTIVARIATE_VIEWS)] = None,
         timepoint_h: Annotated[float | None, Field(description="One timepoint in hours. Left out, what the page has saved, or else every "
                                                                "timepoint pooled.")] = None,
-        all_timepoints: Annotated[bool, Field(description="Pool the cells of every timepoint, whatever the page has saved.")] = False,
+        all_timepoints: Annotated[bool, Field(description="Pool the cells of every timepoint, whatever the page has saved.")] = protocol.DrawMultivariate.all_timepoints,
         settings: PageSettings = {},
         cells: Cells = None,
-        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = 80,
+        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = protocol.DrawMultivariate.dpi,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw how cells differ in many features at once, as All-Well's Multivariate page draws it: do the treatments separate, and which
         features drive it.
@@ -112,7 +113,7 @@ def add(kit: Kit) -> None:
                                                         "unknown name is refused with the dataset's list.")] = None,
         settings: PageSettings = {},
         cells: Cells = None,
-        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = 80,
+        dpi: Annotated[int, Field(description="80 is enough to read the picture.")] = protocol.DrawSpatial.dpi,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw where cells lie, as All-Well's Spatial page draws it: do they cluster, how far apart are they, what are their colonies like.
 
@@ -158,7 +159,7 @@ def add(kit: Kit) -> None:
         statistic: Annotated[Statistic, Field(description="How a replicate's cells become one value: their mean, their "
                                                           "median, or the fraction above the channel's cutoff. mean is of "
                                                           "the ON cells, mean_all of every counted cell. A channel or ratio with no saved cutoff "
-                                                          "has All-Well's starting one.")] = "mean",
+                                                          "has All-Well's starting one.")] = protocol.CompareGroups.statistic,
         settings: Annotated[dict[str, SettingValue], Field(
             description='What some tests need, and property, by the names list_settings("Statistics") gives, for example '
                         '{"control": "Vehicle"} for Dunnett.')] = {},
@@ -182,14 +183,14 @@ def add(kit: Kit) -> None:
         value_min: Annotated[float | None, Field(description="The lowest cutoff to try. Left out: the wells' lowest value.")] = None,
         value_max: Annotated[float | None, Field(description="The highest cutoff to try. Left out: the wells' highest value.")] = None,
         specificity_weight: Annotated[float, Field(
-            description="What a cell ON in the negative well costs, against one missed in the positive well.")] = 1.0,
-        max_points: Annotated[int, Field(description="The most cutoffs to try, 10 or more.")] = 20001,
+            description="What a cell ON in the negative well costs, against one missed in the positive well.")] = protocol.SuggestCutoff.specificity_weight,
+        max_points: Annotated[int, Field(description="The most cutoffs to try, 10 or more.")] = protocol.SuggestCutoff.max_points,
         control: Annotated[str | None, Field(description="A well or group both wells' shares ON are normalized to.")] = None,
-        control_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a control.")] = "ratio",
+        control_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a control.")] = protocol.SuggestCutoff.control_operator,
         baseline_h: Annotated[float | None, Field(description="Normalize each well to its own share ON at this timepoint.")] = None,
-        baseline_first: Annotated[bool, Field(description="The same, to each well's first timepoint.")] = False,
-        baseline_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a baseline.")] = "ratio",
-        order: Annotated[Literal["ctrl_first", "t0_first"], Field(description="With both: which is applied first.")] = "ctrl_first",
+        baseline_first: Annotated[bool, Field(description="The same, to each well's first timepoint.")] = protocol.SuggestCutoff.baseline_first,
+        baseline_operator: Annotated[Literal["ratio", "subtract"], Field(description="How, with a baseline.")] = protocol.SuggestCutoff.baseline_operator,
+        order: Annotated[Literal["ctrl_first", "t0_first"], Field(description="With both: which is applied first.")] = protocol.SuggestCutoff.order,
     ) -> Annotated[CallToolResult, Answer]:
         """Suggest a channel's ON cutoff: the one that best separates a positive from a negative control well.
 
@@ -218,7 +219,7 @@ def add(kit: Kit) -> None:
         responding_above: Annotated[float | None, Field(
             description="Also give the fraction of nanowells above this value of the metric.")] = None,
         rules: Rules = NanowellRules(),
-        dpi: Annotated[int, Field(description="100 is enough to read the picture.")] = 100,
+        dpi: Annotated[int, Field(description="100 is enough to read the picture.")] = protocol.DrawNanowells.dpi,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Draw the nanowells of each group, well by well, in one metric.
@@ -244,7 +245,7 @@ def add(kit: Kit) -> None:
                                                         '"mean_intensity".')] = None,
         track: Annotated[TrackAddress | None, Field(description="One track to follow in the figure. The lineage view then draws its "
                                                                 "family.")] = None,
-        dpi: Annotated[int, Field(description="100 is enough to read the picture.")] = 100,
+        dpi: Annotated[int, Field(description="100 is enough to read the picture.")] = protocol.DrawTracks.dpi,
         settings: Annotated[dict[str, SettingValue], Field(
             description='Any other setting of the view, by the names list_settings gives for "Tracking motility" and so on, for '
                         'example {"min_steps": 3}, the shortest track in hours.')] = {},
@@ -270,9 +271,9 @@ def add(kit: Kit) -> None:
                                                         '"mean_intensity".')] = None,
         sort_by: Annotated[str | None, Field(description='A column of the table by its name, for example "Straightness". Left out: '
                                                          "by well and track.")] = None,
-        descending: Annotated[bool, Field(description="With sort_by: the largest first.")] = False,
-        first_row: Annotated[int, Field(description="The first row to give, from 1. next_first_row in an answer is where to go on.")] = 1,
-        rows: Annotated[int, Field(description="How many rows, up to 200. With track, a row is a timepoint.")] = 50,
+        descending: Annotated[bool, Field(description="With sort_by: the largest first.")] = protocol.ListTracks.descending,
+        first_row: Annotated[int, Field(description="The first row to give, from 1. next_first_row in an answer is where to go on.")] = protocol.ListTracks.first_row,
+        rows: Annotated[int, Field(description="How many rows, up to 200. With track, a row is a timepoint.")] = protocol.ListTracks.rows,
         settings: Annotated[dict[str, SettingValue], Field(
             description='The table\'s filters, by the names list_settings gives for "Tracking table", for example '
                         '{"table_fate": "divided"}.')] = {},
@@ -317,7 +318,7 @@ def add(kit: Kit) -> None:
                         'corrected on their own. "none": every group against the one control. Left out: the page\'s, which '
                         "is none unless chosen.")] = None,
         rules: Rules = NanowellRules(),
-        dpi: Annotated[int, Field(description="110 is enough to read the pictures.")] = 110,
+        dpi: Annotated[int, Field(description="110 is enough to read the pictures.")] = protocol.NanowellTest.dpi,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """The nanowell exceedance test (Rare responders): do more of a treatment's nanowells pass the control's cutoff?
@@ -354,16 +355,16 @@ def add(kit: Kit) -> None:
                                                                "every timepoint.")] = [],
         value_low: Annotated[float | None, Field(description="For gallery: the lowest value of the metric shown.")] = None,
         value_high: Annotated[float | None, Field(description="For gallery: the highest.")] = None,
-        page: Annotated[int, Field(description="For gallery: which page of nanowells, from 1.")] = 1,
+        page: Annotated[int, Field(description="For gallery: which page of nanowells, from 1.")] = protocol.NanowellView.page,
         center_on: Annotated[ArrayPlace | None, Field(description="For array: look closely at this nanowell. Left out: the whole "
                                                                   "well.")] = None,
         plane: Plane = None,
         projection: Projection = None,
         window_low: Annotated[float | None, Field(description="The value drawn black. Give both ends or neither.")] = None,
         window_high: Annotated[float | None, Field(description="The value drawn white.")] = None,
-        saved_window: SavedWindow = False,
+        saved_window: SavedWindow = protocol.NanowellView.saved_window,
         rules: Rules = NanowellRules(),
-        dpi: Annotated[int, Field(description="110 is enough to read the picture.")] = 110,
+        dpi: Annotated[int, Field(description="110 is enough to read the picture.")] = protocol.NanowellView.dpi,
         settings: NanowellSettings = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show many nanowells at once, as the Nanowells page does: a well's whole array, its extremes, or a gallery.

@@ -9,6 +9,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
 
+from agent import protocol
 from agent.mcp_server.schemas import (
     Answer,
     CellAddress,
@@ -61,10 +62,10 @@ def add(kit: Kit) -> None:
         fov: Annotated[str, Field(description="The field of view within the well.")],
         timepoint_h: Hours,
         channel: Channel,
-        outlines: Annotated[bool, Field(description="Draw the outline of each cell that was measured.")] = True,
-        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 800,
+        outlines: Annotated[bool, Field(description="Draw the outline of each cell that was measured.")] = protocol.FieldImage.outlines,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = protocol.FieldImage.max_px,
         stage: Annotated[Literal["corrected", "raw"], Field(
-            description='"corrected": the image the run measured, its background removed. "raw": the camera\'s own.')] = "corrected",
+            description='"corrected": the image the run measured, its background removed. "raw": the camera\'s own.')] = protocol.FieldImage.stage,
         window_low: Annotated[float | None, Field(
             description="The value drawn black, in the image's units. Left out: the image's lowest.")] = None,
         window_high: Annotated[float | None, Field(
@@ -99,8 +100,8 @@ def add(kit: Kit) -> None:
                         "where it is from.")] = None,
         show: Annotated[Literal["image", "cdf"], Field(
             description='"image": the field. "cdf": the distribution of filtered values inside cells, for choosing a '
-                        "threshold.")] = "image",
-        overlays: Annotated[bool, Field(description="Draw cell outlines and a circle on each pixel above the threshold.")] = True,
+                        "threshold.")] = protocol.SmfishImage.show,
+        overlays: Annotated[bool, Field(description="Draw cell outlines and a circle on each pixel above the threshold.")] = protocol.SmfishImage.overlays,
         window_low: Annotated[float | None, Field(description="The value drawn black. Left out: the image's lowest.")] = None,
         window_high: Annotated[float | None, Field(description="The value drawn white. Left out: the image's highest.")] = None,
         plane: Annotated[int | None, Field(
@@ -108,7 +109,7 @@ def add(kit: Kit) -> None:
         projection: Annotated[Literal["max", "mean"] | None, Field(description="The same, for the maximum or mean of the planes.")] = None,
         crop: Annotated[list[int] | None, Field(
             description="[left, top, right, bottom] in image pixels, to look closer. Counts stay the whole field's.")] = None,
-        dpi: Annotated[int, Field(description="Resolution of the picture; the figure is 6 by 5 inches.")] = 120,
+        dpi: Annotated[int, Field(description="Resolution of the picture; the figure is 6 by 5 inches.")] = protocol.SmfishImage.dpi,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show one field of the smFISH page: the filtered image with its spots marked, and how many each cell has.
 
@@ -127,10 +128,10 @@ def add(kit: Kit) -> None:
         timepoint_h: Hours,
         channel: Channel,
         show: Annotated[Literal["image", "masks", "both"], Field(
-            description="The image as a maximum projection from this side, the cells' surfaces, or both.")] = "both",
-        stretch: Annotated[Literal[1, 2, 4, 8], Field(description="Stretch the depth of a thin stack. 1 is true scale.")] = 1,
-        azimuth: Annotated[float, Field(description="Degrees the view is turned around the depth axis, from -180 to 180.")] = 30,
-        elevation: Annotated[float, Field(description="Degrees above the field, from -90 to 90. 90 looks straight down on it.")] = 30,
+            description="The image as a maximum projection from this side, the cells' surfaces, or both.")] = protocol.VolumeImage.show,
+        stretch: Annotated[Literal[1, 2, 4, 8], Field(description="Stretch the depth of a thin stack. 1 is true scale.")] = protocol.VolumeImage.stretch,
+        azimuth: Annotated[float, Field(description="Degrees the view is turned around the depth axis, from -180 to 180.")] = int(protocol.VolumeImage.azimuth),
+        elevation: Annotated[float, Field(description="Degrees above the field, from -90 to 90. 90 looks straight down on it.")] = int(protocol.VolumeImage.elevation),
         window_low: Annotated[float | None, Field(
             description="The value drawn black. With window_high. Left out: the person's saved range for the channel,"
                         " else the stack's.")] = None,
@@ -151,7 +152,7 @@ def add(kit: Kit) -> None:
         wells: GridWells = [], channels: GridChannels = [], timepoints_h: GridTimes = [], fovs: GridFields = [],
         rows: GridRows = [], columns: GridColumns = [], columns_per_band: GridBands = None, overlay: GridBlend = None,
         plate: GridPlate = None, crop: GridCrop = None, plane: Plane = None, projection: GridProjection = None,
-        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 1600,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = protocol.ImageGrid.max_px,
         settings: Annotated[dict[str, SettingValue], Field(
             description='How labels, spacing and scale bars look, by the names list_settings("Image Table") gives.')] = {},
     ) -> Annotated[CallToolResult, PictureAnswer]:
@@ -203,21 +204,21 @@ def add(kit: Kit) -> None:
         where: Annotated[list[CellRange], Field(description="Only cells whose values are in all these ranges.")] = [],
         sort_by: Annotated[str | None, Field(description='The property that orders the cells: a measured one, "Well", "Timepoint" or '
                                         '"FOV".')] = None,
-        highest_first: Annotated[bool, Field(description="With sort_by: false for the lowest first.")] = True,
+        highest_first: Annotated[bool, Field(description="With sort_by: false for the lowest first.")] = protocol.CellImages.highest_first,
         counted_only: Annotated[bool, Field(description="Only cells that the dataset's own gates and quality filters keep in its "
-                                        "results.")] = False,
+                                        "results.")] = protocol.CellImages.counted_only,
         cells: Annotated[list[CellAddress], Field(description="These cells, instead of a search.")] = [],
         saved_list: Annotated[str | None, Field(description="The cells of this saved list (see cell_lists), instead of a search.")] = None,
         follow: Annotated[CellAddress | None, Field(description="This cell at every timepoint of its track, instead of a search. Needs "
                                         "tracked cells.")] = None,
         values: Annotated[list[str], Field(description="More properties to give of each cell.")] = [],
         count: Annotated[int | None, Field(description="How many cells to show, 1 to 100. Left out: 50, or as many as fit.")] = None,
-        skip: Annotated[int, Field(description="How many to pass over first, to see the next ones.")] = 0,
-        outlines: Annotated[bool, Field(description="Draw each cell's own outline.")] = True,
+        skip: Annotated[int, Field(description="How many to pass over first, to see the next ones.")] = protocol.CellImages.skip,
+        outlines: Annotated[bool, Field(description="Draw each cell's own outline.")] = protocol.CellImages.outlines,
         tile_shows: Annotated[Literal["centre plane", "planes", "side view"], Field(
             description='For a dataset measured as whole volumes: the cell on its centre plane, on each of its planes, or cut '
-                        'through its depth.')] = "centre plane",
-        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 300 to 2000.")] = 1200,
+                        'through its depth.')] = protocol.CellImages.tile_shows,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 300 to 2000.")] = protocol.CellImages.max_px,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show single cells cut out of their images side by side, each with its values: the brightest cells, or one over
         time.
@@ -246,10 +247,10 @@ def add(kit: Kit) -> None:
         columns: Annotated[list[str], Field(description="Columns to give, by the table's name or the app's. Empty: area and each "
                                         "channel's mean, with the names of all columns.")] = [],
         sort_by: Annotated[str | None, Field(description="Order by this column. Left out: by well, as in the table.")] = None,
-        highest_first: Annotated[bool, Field(description="With sort_by: false for the smallest first.")] = True,
-        counted_only: Annotated[bool, Field(description="Only cells that the gates and filters keep in the results.")] = False,
-        count: Annotated[int, Field(description="Rows to list, 1 to 200.")] = 50,
-        skip: Annotated[int, Field(description="Rows to pass over first.")] = 0,
+        highest_first: Annotated[bool, Field(description="With sort_by: false for the smallest first.")] = protocol.ReadCells.highest_first,
+        counted_only: Annotated[bool, Field(description="Only cells that the gates and filters keep in the results.")] = protocol.ReadCells.counted_only,
+        count: Annotated[int, Field(description="Rows to list, 1 to 200.")] = protocol.ReadCells.count,
+        skip: Annotated[int, Field(description="Rows to pass over first.")] = protocol.ReadCells.skip,
     ) -> Annotated[CallToolResult, Answer]:
         """Read the measurement table itself, a row a cell, with any column in it, as the Review CSV page does.
 
@@ -263,8 +264,8 @@ def add(kit: Kit) -> None:
     @tool
     async def cell_lists(
         name: Annotated[str | None, Field(description="A list, to get its cells. Left out: which lists there are.")] = None,
-        count: Annotated[int, Field(description="Cells to give, 1 to 1000.")] = 200,
-        skip: Annotated[int, Field(description="Cells to pass over first.")] = 0,
+        count: Annotated[int, Field(description="Cells to give, 1 to 1000.")] = protocol.ReadCellLists.count,
+        skip: Annotated[int, Field(description="Cells to pass over first.")] = protocol.ReadCellLists.skip,
     ) -> Annotated[CallToolResult, Answer]:
         """The lists of cells saved with the open dataset (the app's Saved Cells page), or the cells of one of them.
 
@@ -278,7 +279,7 @@ def add(kit: Kit) -> None:
         name: Annotated[str | None, Field(description="The list to change; a new name makes a new list.")] = None,
         add: Annotated[list[CellAddress], Field(description="Measured cells to put on it.")] = [],
         remove: Annotated[list[CellAddress], Field(description="Cells to take off it. A list left without cells is gone.")] = [],
-        note: Annotated[str, Field(description="For a new list: what its cells are, for the person.")] = "",
+        note: Annotated[str, Field(description="For a new list: what its cells are, for the person.")] = protocol.SaveCellList.note,
         restore: Annotated[ChangedCellList | None, Field(
             description="The \"before\" of an earlier answer, unchanged: undoes that change. With nothing else.")] = None,
     ) -> Annotated[CallToolResult, Answer]:
@@ -308,13 +309,13 @@ def add(kit: Kit) -> None:
                         "timepoint_h and channel; no dataset need be open. A file inside a zip archive cannot be "
                         "opened.")] = None,
         method: Annotated[str, Field(
-            description="Only stardist_nuclei. For Cellpose, plan a run on one well.")] = "stardist_nuclei",
+            description="Only stardist_nuclei. For Cellpose, plan a run on one well.")] = protocol.TrySegmentation.method,
         settings: Annotated[dict[str, SettingValue], Field(
             description='The page\'s settings, by the names list_settings("Playground") gives, for example {"seg_prob": 0.3, '
                         '"seg_nms": 0.2, "background": "robust_mesh", "radius": 50}. seg_prob: lower finds more and fainter '
                         "cells. seg_nms: lower keeps fewer overlapping ones. Left out: as the page opens, with the "
                         "background subtraction of a default run and the model's own thresholds.")] = {},
-        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = 800,
+        max_px: Annotated[int, Field(description="The longest side of the picture, in pixels, from 100 to 2000.")] = protocol.TrySegmentation.max_px,
     ) -> Annotated[CallToolResult, TryAnswer]:
         """Segment one field with the settings given and show the outlines, before a run of hours. Writes nothing in the
         dataset.
@@ -353,21 +354,21 @@ def add(kit: Kit) -> None:
         timepoints_h: Annotated[list[float], Field(
             description="Timepoints in hours, in the order to show them. Empty: every timepoint, one strip a "
                         "nanowell.")] = [],
-        marks: Annotated[bool, Field(description="Mark the rim and the nanowell's own cells.")] = True,
-        panel_px: Annotated[int, Field(description="Widest a panel may be, in pixels, 120 to 600.")] = 240,
+        marks: Annotated[bool, Field(description="Mark the rim and the nanowell's own cells.")] = protocol.NanowellImage.marks,
+        panel_px: Annotated[int, Field(description="Widest a panel may be, in pixels, 120 to 600.")] = protocol.NanowellImage.panel_px,
         window_low: Annotated[float | None, Field(
             description="The value drawn black, in the image's units. Left out: the Display range saved on the page, else "
                         "the 1st percentile of all panels.")] = None,
         window_high: Annotated[float | None, Field(
             description="The value drawn white. Left out: the 99th percentile of all panels.")] = None,
-        saved_window: SavedWindow = False,
+        saved_window: SavedWindow = protocol.NanowellImage.saved_window,
         first_timepoint_h: First = None,
         rules: Rules = NanowellRules(),
         more_channels: Annotated[list[str], Field(description="More channels of the same nanowells, a row each.")] = [],
         plane: Plane = None,
         projection: Projection = None,
-        values: Annotated[bool, Field(description="Write each nanowell's measurements under its panel.")] = False,
-        size_classes: Annotated[bool, Field(description="Color counted cells by size class, if the dataset has size classes.")] = False,
+        values: Annotated[bool, Field(description="Write each nanowell's measurements under its panel.")] = protocol.NanowellImage.values,
+        size_classes: Annotated[bool, Field(description="Color counted cells by size class, if the dataset has size classes.")] = protocol.NanowellImage.size_classes,
         columns: Annotated[int | None, Field(description="Panels in a row. Left out: as many as fit.")] = None,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show single nanowells by address, at one timepoint or through time, with the cells that were counted.
@@ -393,13 +394,13 @@ def add(kit: Kit) -> None:
         timepoints_h: Annotated[list[float], Field(description="Timepoints in hours, up to 24. Empty: up to 12, evenly spaced from the "
                                         "track's first to its last.")] = [],
         stage: Annotated[Literal["corrected", "raw"], Field(
-            description='"raw": the camera\'s own image. "corrected": its background removed.')] = "raw",
+            description='"raw": the camera\'s own image. "corrected": its background removed.')] = protocol.TrackImages.stage,
         window_low: Annotated[float | None, Field(description="With window_high: the brightness range. Left out: one range for the whole "
                                         "track.")] = None,
         window_high: Annotated[float | None, Field(description="The value shown brightest.")] = None,
         plane: Plane = None,
         projection: Projection = None,
-        panel_px: Annotated[int, Field(description="The side of each frame, 240 to 480.")] = 240,
+        panel_px: Annotated[int, Field(description="The side of each frame, 240 to 480.")] = protocol.TrackImages.panel_px,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show one tracked cell over time, as All-Well's track viewer does: the cell stays in the middle, outlined.
 
@@ -428,7 +429,7 @@ def add(kit: Kit) -> None:
         panels: Annotated[list[Panel], Field(description="1 to 6 images, shown beside each other in this order.")],
         columns: Annotated[int | None, Field(description="Panels in a row. Left out: up to 3.")] = None,
         max_px: Annotated[int, Field(description="About the longest side of the picture you get, 200 to 2000. A saved file is not held "
-                                                 "to it.")] = 1200,
+                                                 "to it.")] = protocol.EditImage.max_px,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Open any image, raw or not, and crop, brighten, smooth, color, mark or label it, alone or beside others. Saves
         nothing.
@@ -528,9 +529,9 @@ def add(kit: Kit) -> None:
         center_x_um: Annotated[float | None, Field(description="Center on this point. Left out: the middle of the image.")] = None,
         center_y_um: Annotated[float | None, Field(description="The same, downwards.")] = None,
         names: Annotated[bool, Field(description="Write a neutral name under every place a nanowell can be, also where the run "
-                                                 "detected none.")] = False,
+                                                 "detected none.")] = protocol.NanowellAnchorView.names,
         picture_from: Annotated[Literal["montage", "tiles"], Field(description='"montage": the image the run stitched. "tiles": the '
-                                                                        "microscope's own images, sharper up close.")] = "montage",
+                                                                        "microscope's own images, sharper up close.")] = protocol.NanowellAnchorView.picture_from,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Show a nanowell array's stitched image with nothing drawn on it, to find its central square by its shape.
 

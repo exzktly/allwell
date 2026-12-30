@@ -22,6 +22,7 @@ from agent.mcp_server.questions import (
     sample_question,
     storage_question,
 )
+from agent import protocol
 from agent.mcp_server.schemas import (
     AddInPlace,
     AfterJob,
@@ -336,7 +337,7 @@ def add(kit: Kit) -> None:
     async def start_run(
         plan_id: Annotated[str, Field(description="The plan_id of plan_run's answer to these same arguments.")],
         path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
-        replace: Replace = False, rerun_for_anchors: ForAnchors = False, keep_node: KeepNode = None, *, approval,
+        replace: Replace = protocol.StartRun.replace, rerun_for_anchors: ForAnchors = protocol.StartRun.rerun_for_anchors, keep_node: KeepNode = None, *, approval,
     ) -> Annotated[CallToolResult, Answer]:
         """Analyse a plate, as plan_run planned it. Writes results beside the images.
 
@@ -365,7 +366,7 @@ def add(kit: Kit) -> None:
             description="Seconds to wait for the job to end, or for something to act on, before answering. Use 45 to "
                         "follow a job, and call again as often as it takes. 0 answers at once.")] = 0,
         show_window: Annotated[bool, Field(description="Open the job's window on the person's screen, with the plate filling well by well. "
-                                                       "Only when they ask: it opens once by itself. For an analysis, a conversion or a change of datasets.")] = False,
+                                                       "Only when they ask: it opens once by itself. For an analysis, a conversion or a change of datasets.")] = protocol.JobStatus.show_window,
     ) -> Annotated[CallToolResult, Answer]:
         """Say how a job is going: its state, how much is done, and the last lines of its log.
 
@@ -393,7 +394,7 @@ def add(kit: Kit) -> None:
     async def stop_job(
         job_id: JobId,
         force: Annotated[bool, Field(description="End the job even if it does not stop when asked. Use only after a "
-                                                 "plain stop left it in the state \"stopping\".")] = False,
+                                                 "plain stop left it in the state \"stopping\".")] = protocol.StopJob.force,
     ) -> Annotated[CallToolResult, Answer]:
         """Stop a job, or take one that waits out of the queue. It is asked to finish what it is in the middle of, so that what it
         has made stays usable. Jobs that were to follow it do not start. The run_id of a recipe that waits for the person gives
@@ -444,7 +445,7 @@ def add(kit: Kit) -> None:
         run_on: Annotated[str, Field(description="A saved connection's name, as list_run_targets gives it.")],
         test: Annotated[Literal["ssh", "scheduler", "node"], Field(
             description="ssh: whether the host lets All-Well in. scheduler: launch a small job as a run is launched. node: the same "
-                        "on the node that is kept between runs.")] = "ssh",
+                        "on the node that is kept between runs.")] = protocol.TestConnection.test,
     ) -> Annotated[CallToolResult, Answer]:
         """Test a saved connection, as Test in All-Well's Manage Remotes does. Changes nothing on the host.
 

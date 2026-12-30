@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent import protocol
+from agent.mcp_server.detach import detached_kwargs
 from agent.protocol import ABOUT_THE_OPEN_DATASET, FAILED, PROTOCOL_VERSION, REFUSED, Refused
 
 #: Seconds each request may take. Opening reads every CSV of the plate, from a network drive as often as not. Planning a
@@ -121,14 +122,10 @@ class Supervisor:
     async def start(self) -> Hello:
         """Start the worker and read its hello. Raises :class:`WorkerError`."""
         command = " ".join(self._command)
-        kwargs: dict = {"cwd": REPO}
-        if os.name == "posix":
-            # A group of its own, so that killing it takes what it started along.
-            kwargs["start_new_session"] = True
-        else:
+        # A group of its own, so that killing it takes what it started along.
+        kwargs: dict = {"cwd": REPO, **detached_kwargs()}
+        if os.name != "posix":
             kwargs["env"] = with_conda_folders(self._command[0])
-            kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                                       | getattr(subprocess, "CREATE_NO_WINDOW", 0))
         log = open(self._log_path, "ab") if self._log_path else contextlib.nullcontext()
         with log as stderr:
             try:

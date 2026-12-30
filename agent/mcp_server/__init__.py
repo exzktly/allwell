@@ -11,6 +11,7 @@ import neither, so they can be tested in All-Well's own environment:
 ====================  =================================================================================================
 ``__main__``          the flags, starting the worker, serving, and ending the worker however serving ends
 ``approval_windows``  the person's approval asked in a window of All-Well's own, where their client has no form
+``detach``            the keywords every process of the agent half is started with
 ``installed``         an installed All-Well: where it is found, what it is, and the command that starts its worker
 ``installing``        what a copy of the source needs to run on this computer: looking for it, and installing it
 ``manual``            the user manual cut into sections a model can read

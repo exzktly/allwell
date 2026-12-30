@@ -38,6 +38,7 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from agent.mcp_server.detach import detached_kwargs
 from agent.protocol import Refused
 from services.job_lanes import LOCAL
 from util.aw_safe import swallow
@@ -173,15 +174,9 @@ def job_command(folder: Path) -> list[str]:
 
 def _launch(folder: Path) -> subprocess.Popen:
     """The job's process: outside this worker's group, holding none of its pipes, its output in the job's log."""
-    kwargs: dict = {}
-    if os.name == "posix":
-        kwargs["start_new_session"] = True
-    else:
-        kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                                   | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     with open(folder / "log.txt", "ab") as log:
         process = subprocess.Popen(job_command(folder), cwd=REPO,
-                                   stdin=subprocess.DEVNULL, stdout=log, stderr=log, **kwargs)
+                                   stdin=subprocess.DEVNULL, stdout=log, stderr=log, **detached_kwargs())
     _started.append(process)
     return process
 

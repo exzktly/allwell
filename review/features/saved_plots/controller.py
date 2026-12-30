@@ -287,7 +287,7 @@ def absent_wells(ctx, rec) -> list[str]:
     grid = ((params.get("tabs") or {}).get(rec.tab) or {}).get("layout")
     for square in (grid.get("cells") or []) if isinstance(grid, dict) else []:
         named.update(str(w) for w in (square.get("wells") or []) if w)
-    loaded = set(getattr(ctx.state.dataset, "well_paths", {}) or {})
+    loaded = set(ctx.state.dataset.well_paths or {})
     return sorted(named - loaded)
 
 
@@ -797,7 +797,7 @@ def _export_destination(ctx, *, caption: str, default_name: str,
     from pathlib import Path
     from PySide6.QtWidgets import QFileDialog
 
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     suggested = str(Path(data_dir) / default_name) if data_dir else default_name
     dest, _flt = QFileDialog.getSaveFileName(ctx.window, caption, suggested,
                                              file_filter)
@@ -811,7 +811,7 @@ def _dataset_name(ctx) -> str:
     ``<dataset_root>/out``, so the folder's own name is the literal "out" on
     every pipeline dataset, and both exports opened by naming the dataset that.
     """
-    return dataset_display_name(getattr(ctx.state.dataset, "data_dir", None))
+    return dataset_display_name(ctx.state.dataset.data_dir)
 
 
 def _records_to_export(ctx) -> SavedPlotsStore | None:

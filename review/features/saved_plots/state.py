@@ -144,7 +144,7 @@ class SavedPlotsStore:
     # ── disk paths ────────────────────────────────────────────────────────
     @staticmethod
     def _data_dir(ctx) -> Path | None:
-        d = getattr(ctx.state.dataset, "data_dir", None)
+        d = ctx.state.dataset.data_dir
         return Path(d) if d else None
 
     @classmethod
@@ -198,7 +198,7 @@ class SavedPlotsStore:
         a store keyed on the folder alone kept the records from before — whose
         next persist then erased what the copy had added."""
         return (SavedPlotsStore._data_dir(ctx),
-                getattr(ctx.state.dataset, "load_generation", 0))
+                ctx.state.dataset.load_generation)
 
     def load(self, ctx) -> None:
         """(Re)load records for the current dataset from persistence.json."""

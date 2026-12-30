@@ -414,5 +414,5 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     },
 }
 
-for _package in ("review.features.tracking",):
+for _package in ("analyze.tracking_env_dialog", "review.features.tracking"):
     _drop_absent(_package, WITHOUT_A_SPEC)

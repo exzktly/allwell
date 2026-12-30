@@ -294,11 +294,17 @@ def test_a_plan_is_renamed_into_place(lane, plan, repo, plans, monkeypatch, caps
     assert "not stored" in capsys.readouterr().err
 
 
-def test_a_temp_directory_that_cannot_be_written_costs_only_the_stored_plan(lane, plan, repo, monkeypatch, tmp_path):
+def test_a_temp_directory_that_cannot_be_written_costs_only_the_stored_plan(lane, plan, repo, monkeypatch, tmp_path,
+                                                                            capsys):
+    _stored(lane, plan, repo)
+    good = plan.load("main", repo)
     (tmp_path / "file").write_text("", encoding="utf-8")
     monkeypatch.setenv("TMPDIR", str(tmp_path / "file"))
     built = _trees(lane, monkeypatch)
     assert plan.answer(lane, "g", "main", repo) is None and not built
+    assert "lane plan: not stored" in capsys.readouterr().err
+    plan.save(good)                                     # it fails before there is a part file to remove
+    assert "lane plan: not stored" in capsys.readouterr().err
 
 
 def test_a_gate_that_cannot_be_decided_runs_whole_and_nothing_is_stored(lane, plan, repo, plans, monkeypatch):
@@ -630,3 +636,17 @@ def test_a_relative_import_of_a_package_is_found_whatever_was_parsed_before(lane
             tree.file(rel)
     assert tree.importers_of("pkg/__init__.py") == {"pkg/reader.py", "pkg/sub/deep.py"}
     assert ("elsewhere.py" in tree._files) == parsed_first
+
+
+def test_a_base_that_moves_while_the_plan_is_computed_keeps_it_from_being_stored(lane, plan, repo, plans, monkeypatch):
+    """No file is written, so the stamps are equal: the key, made again, is what differs."""
+    real, moved = lane.select, []
+
+    def moves(gate, *args, **kwargs):
+        if not moved:
+            moved.append(_base_moves(repo, monkeypatch, plan))
+        return real(gate, *args, **kwargs)
+
+    monkeypatch.setattr(lane, "select", moves)
+    assert plan.plan_for("main", repo, lane) is not None
+    assert not list(plans.iterdir())

@@ -57,7 +57,7 @@ Settled on 2026-12-30, from CLAUDE.md §6 to §6.4. A new session taking this ov
   the whole lane; the container-wide gate of `scripts/test.sh` queues them. The whole fast lane runs once, in G5.
 - **Backups.** While a worker is running, a loop pushes every ten minutes: worktree snapshots to `wip/<dir>`, agent
   transcripts and briefs to `wip/agent-coverage-transcripts`, a hand-off branch per open row (`wip/<row>-handoff`, the
-  row branch plus `_handoff/<row>/`), and test records to `wip/test-reports`. Hand-off branches are deleted once the
+  row branch plus `_handoff/<row>/`), and test records to `wip/agent-coverage-test-reports` (this work's own, so another session's records on `wip/test-reports` are not overwritten). Hand-off branches are deleted once the
   row's work is on `main`, after their transcripts are copied to a long-lived branch.
 - **Check-ins.** One an hour while anything is in flight (`python scripts/fleet_status.py`), and a restart armed five
   and a half hours ahead for a usage limit.

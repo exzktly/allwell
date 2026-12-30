@@ -3,7 +3,7 @@ a field in Motile Tracker, with the same reason.
 
 Built through the Tracking page's real builder at phone size (``tests/test_tracking_fits_a_phone.py``'s ``_phone``), because
 the *Correct in All-Well...* action, the button's tooltip and the page's note are made when the page is built and again
-when phone layout turns on or off (CLAUDE.md section 7.10 #1 and #2). The track viewer's own *Edit in All-Well...* button is
+when phone layout turns on or off (CLAUDE.md section 7.10 #1 and #2). The track viewer's own *Correct this track...* button is
 held by ``tests/test_tracking_editor.py``; the mask tools without raw images (decision D11) by
 ``tests/test_tracking_editor_tools.py::test_without_the_raw_images_...``.
 """

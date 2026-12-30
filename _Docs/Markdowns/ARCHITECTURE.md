@@ -21586,7 +21586,7 @@ request counter so that a second click abandons the first load. *Open in Segment
 service and is built only when that service exists; Scatter's cell viewer shows a *Show track* button through
 `tracking.show_track` only when the dataset is tracked and the service exists. The viewer exposes `current_cell()` and
 `focused_track()`, draws each outline in the ink of the cell's link state (*Link states*, above) beside the legend and the state in
-words, and fills its action row with the *Edit in All-Well…* entry (`editor_view.add_entry`, `_tr_viewer_edit_btn`) that opens the
+words, and fills its action row with the *Correct this track…* entry (`editor_view.add_entry`, `_tr_viewer_edit_btn`) that opens the
 editor on the cell's field.
 
 **The film's side views** (`_film_side.py`, the Qt-free read; `_film_side_view.py`, the toggle and the figure; hooks in `viewer_view.py`). The
@@ -21678,7 +21678,7 @@ and the middle caption reads *This frame* rather than *Editing*. Editing is off 
 (`controller.set_view` calls `_tr_cells_leave`) and on a dataset change (`TrackEditor.dataset_changed`; `tr_on_dataset_loaded` returns the stack to
 the view the reset state names, Traces). `open_editor(ctx, well, fov, timepoint=None)` is `cells_view.open_for_editing`: the Cells view, that field,
 Edit on, the canvas focused. Two entries reach it: *Correct … in All-Well…* in the
-*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Edit in All-Well…* button.
+*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Correct this track…* button.
 **On a phone** the view stays for looking (`cells_view._apply_layout`, following `_viewer_phone.follow`): `TrackEditor.set_edit_blocked` disables
 the switch with `_viewer_phone.EDITING_NEEDS_DESK` and holds editing off, and `EditorBody.set_middle_only` hides the neighbouring panes, the lineage
 band and the inspector column, so the middle frame takes the strip, bare (`MiddleFrame.set_bare`: no notice and no caption, so a
@@ -21996,7 +21996,7 @@ writes nothing; otherwise the one writer of that file saves them. No tool relink
 correcting tracks: it returns
 `EDITING_NEEDS_DESK` ("Editing needs the desk layout") in phone layout and `None` otherwise. Every entry point asks it:
 `editor_view.open_editor` (says the reason in the status line and opens nothing), `editor_view.add_entry` (the viewer's
-*Edit in All-Well…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
+*Correct this track…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
 All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` when phone layout turns on or off), and
 `_roundtrip_controller.disabled_reason`, which returns it before any other sentence, so the *Correct … in Motile Tracker*
 action is disabled with the same reason (and `send_field` says it and starts nothing), while

@@ -6,7 +6,7 @@ Full-app (the ``viewer_app`` fixture, auto-marked ``slow``): run it alone,
 The app loads the tracked dataset of ``tests/fixtures/tracked_dataset.py`` (``A01``, field ``001``, with its raw images). Before the
 edit a person opens each Image Browser page through its own control: Segmentation by choosing its sub-tab, the Image Table by laying
 out its table and pressing *Generate*, the Cell Browser by ticking every timepoint and field and pressing *Generate*. A person then
-chooses the Tracking page's Table, picks track 1's row, steps its viewer two frames on and presses the viewer's *Edit in All-Well…*
+chooses the Tracking page's Table, picks track 1's row, steps its viewer two frames on and presses the viewer's *Correct this track…*
 (the editor must open at that frame, ``01h00m``, not at the field's first), steps the editor back to ``00h00m``, draws one cell with
 the editor's own *Draw* tool (a 8 x 4 rectangle at rows 50 to 53, columns 50 to 57, clear of every cell the fixture draws there,
 that the editor labels 9) and closes the editor. Nothing after that calls a page's refresh or render: each page is activated by its
@@ -224,7 +224,7 @@ def _cell_browser_open(qtbot, ctx) -> str:
 
 
 def _edit_in_all_well(qtbot, ctx, volume: bool, page: int | None) -> None:
-    """The Tracking page's Table: pick track 1's row, step the viewer it opens two frames on and press its *Edit in All-Well…*; the editor
+    """The Tracking page's Table: pick track 1's row, step the viewer it opens two frames on and press its *Correct this track…*; the editor
     opens at that frame. Step the editor back to ``00h00m``, draw the rectangle with *Draw* and Enter on *page* of a volume, close it."""
     from review.data import mask_source
     header, rows = _tracking_table(ctx)
@@ -239,7 +239,7 @@ def _edit_in_all_well(qtbot, ctx, volume: bool, page: int | None) -> None:
         QTest.mouseClick(viewer._fwd_btn, Qt.LeftButton)
     assert viewer.current_timepoint() == "01h00m"
     entry = ctx.widgets.get("_tr_viewer_edit_btn")
-    assert entry.text() == "Edit in All-Well…" and entry.isEnabled()
+    assert entry.text() == "Correct this track…" and entry.isEnabled()
     QTest.mouseClick(entry, Qt.LeftButton)
     editor = ctx.widgets.get("_tr_editor")
     _shown(qtbot, editor, "01h00m")

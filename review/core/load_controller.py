@@ -73,7 +73,6 @@ def _make_opening_dialog(ctx, text: str) -> QProgressDialog | None:
 
 
 def _opening_set_phase(ctx, text: str, *, value=None, maximum=None) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Update the opening dialog's label / progress and pump the event loop so
     the window repaints (and Windows doesn't mark it 'Not Responding').
 
@@ -86,6 +85,7 @@ def _opening_set_phase(ctx, text: str, *, value=None, maximum=None) -> None:
     dialog carries no Cancel button (``setCancelButton(None)``) for it to make
     unreachable.
     """
+    app = ctx.window  # transitional bridge (A3)
     dlg = getattr(app, "_opening_dialog", None)
     if dlg is None:
         return
@@ -315,7 +315,6 @@ def _prune_frame_cache(ctx, path: Path) -> None:
 
 
 def _reset_gating_state(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Clear the previous dataset's scatter-gate / cell-gating / per-cell
     override state on a dataset swap.
 
@@ -330,6 +329,7 @@ def _reset_gating_state(ctx) -> None:
     selections are typed state on ``ctx.state.cell_gating``, reset here in
     lock-step with the R6 gate values.
     """
+    app = ctx.window  # transitional bridge (A3)
     cg = app._app_state.cell_gating
     cg.scatter_gates = []
     cg.own_gates_aside = []

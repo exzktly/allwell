@@ -559,7 +559,6 @@ def sync_section_nav_from_notebook(ctx) -> None:
 
 
 def apply_sidebar_visibility(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Apply the effective left-rail visibility for the active mode.
 
     The collapse toggle (``Ctrl+B`` / the button floating on the rail's
@@ -575,6 +574,7 @@ def apply_sidebar_visibility(ctx) -> None:
     Routing the mode switch and the user toggle through this one helper keeps
     them from fighting over ``setVisible``.
     """
+    app = ctx.window  # transitional bridge (A3)
     collapsed = bool(getattr(app, "_sidebar_collapsed", False))
     mode = app.currentMode() if hasattr(app, "currentMode") else "review"
     sidebar = getattr(app, "_sidebar_root", None)
@@ -640,12 +640,12 @@ def set_sidebar_collapsed(ctx, collapsed: bool) -> None:
 
 
 def toggle_sidebar(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """User-driven collapse/expand of the left rail.
 
     Flips the persistent collapse flag, re-applies the effective visibility,
     and syncs the floating toggle button's checked state / glyph.
     """
+    app = ctx.window  # transitional bridge (A3)
     set_sidebar_collapsed(ctx, not getattr(app, "_sidebar_collapsed", False))
 
 

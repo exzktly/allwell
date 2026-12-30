@@ -221,11 +221,11 @@ def _build_style_panel(ctx, panel: QWidget, pl) -> None:
 
 
 def build_image_table_tab(ctx, parent: QWidget) -> None:
+    """Construct the Image Table tab inside *parent*."""
     # A8 burn-down: Qt widget handles go through the WidgetRegistry
     # (``ctx.widgets``), which stamps ``app._image_table_*`` so legacy
     # readers resolve. State lists/dicts + the crop tool stay on app.
     reg = ctx.widgets
-    """Construct the Image Table tab inside *parent*."""
     # No control band: this tab authors its grid through the builder shelf and acts on it through the action
     # strip below, neither of which is a scope control, and an empty band reads as a row of missing controls
     # (``widgets.page_body.build_bandless_body``). The sides stay flush as before; only the top takes the inset

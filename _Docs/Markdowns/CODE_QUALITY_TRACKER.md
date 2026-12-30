@@ -153,7 +153,7 @@ judges them again by the same method.
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
-| A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
+| A10 | Docstrings pushed below a statement are no longer docstrings |  | review | An AST scan found 22 (20 functions under `review/core` and `review/persistence` plus `build_image_table_tab`, and the class `PackedConverterController`); all moved first, and `tests/test_a_docstring_comes_first.py` holds it, with bite cases in `tests/test_guards_bite.py`. |
 | B1 | `getattr(obj, "field", default)` on objects whose fields are declared |  | open |  |
 | B2 | `hasattr` checks that are always true | B1 | open |  |
 | B3 | Handlers tagged `# was: pass` were never decided | A2 | open |  |

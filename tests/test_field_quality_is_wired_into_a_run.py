@@ -422,3 +422,31 @@ def test_a_correction_the_run_could_not_apply_is_named_in_pipeline_info(tmp_path
     block = json.loads(info.read_text())[FIELD_QUALITY_BLOCK]
     assert block.get("uncorrected") == {"flatfield": {"GFP": 2}}, (
         f"GFP was written uncorrected twice and the record says {block.get('uncorrected')}")
+
+
+def _run_well(tmp_path, out, well, fluor_models, **extra):
+    """One worker's share of a well: the groups are run and the well's own quality file is written."""
+    nuc, flu = _write_group(tmp_path, well=well)
+    shape = imread(nuc).shape
+    models = {token: {"__pooled__": np.ones(shape[-2:], np.float32)} for token in fluor_models}
+    pm._process_groups_in_worker(
+        [(nuc, [flu])], dict(fluor_tokens=["GFP"], output_dir=out / "staging", nuclear_token="DAPI", tophat_nir=False,
+                             tophat_radius_nir=50, tophat_fluor=[False], tophat_radius_fluor=[50], schema=SCHEMA,
+                             sep="_", segmentation_method="stardist_nuclei", background_method="none",
+                             flatfield_mode="empty_well", flatfield_models=models, **extra),
+        well, errors_dir=out)
+
+
+def test_each_wells_own_file_carries_its_record_to_the_collected_block(tmp_path, stubbed_segmenter):
+    """A well's record leaves its worker as a file on disk; the parent collects the files into one block."""
+    from pipeline.field_quality import collect_field_quality
+
+    out = tmp_path / "out"
+    (out / "staging").mkdir(parents=True)
+    _run_well(tmp_path, out, "A01", ["dapi"])
+    _run_well(tmp_path, out, "B02", ["gfp"])
+
+    block = collect_field_quality(out)
+    assert {w: r["fields"][0].get("uncorrected") for w, r in block["wells"].items()} == {
+        "A01": {"flatfield": ["GFP"]}, "B02": {"flatfield": ["DAPI"]}}
+    assert block["uncorrected"] == {"flatfield": {"DAPI": 1, "GFP": 1}}

@@ -39,7 +39,7 @@ def _disc(cy, cx, radius):
 
 
 def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.65, 0.65), radius=lambda k: 8,
-           records: list | None = None):
+           records: list | None = None, **options):
     """One cell lit on every plane of a *depth*-plane stack (its disc *radius* of plane ``k`` may vary, so that each stored page
     holds a different mask), run through ``process_image_group``; returns the output dir."""
     nuc = np.zeros((depth, SIZE, SIZE), np.uint16)
@@ -58,7 +58,8 @@ def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.6
     plan = VolumePlan("linked", "per_plane", scale)
     result, _quality = pm.process_image_group(
         paths[0], paths[1:], ["GFP"], out, "DAPI", False, 50, [False], [50], schema=SCHEMA, sep="_",
-        segmentation_method="classical_threshold", z_spec=z_spec, volume_plan=plan, background_method="none")
+        segmentation_method="classical_threshold", z_spec=z_spec, volume_plan=plan, background_method="none",
+        **options)
     if records is not None:
         records.extend(result)
     return out
@@ -235,3 +236,13 @@ def test_two_d_outputs_are_byte_identical(tmp_path, monkeypatch):
     assert (out / "exp_DAPI_C01_F001_0h_labels.tif").read_bytes() == (ref / "l.tif").read_bytes()
     assert (out / "exp_DAPI_C01_F001_0h_tophat.tif").read_bytes() == (ref / "t.tif").read_bytes()
     assert read_plane_indices(out / "exp_DAPI_C01_F001_0h_labels.tif") is None
+
+
+def test_a_stack_records_an_uncorrected_channel_once_not_once_per_plane(tmp_path):
+    from pipeline import correction_shortfall
+
+    def run():
+        _group(tmp_path, depth=3, z_spec=ZSpec("volume"), flatfield_mode="empty_well", flatfield_models={})
+        return [], {}
+
+    assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["DAPI", "GFP"]}}

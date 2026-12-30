@@ -806,6 +806,12 @@ def _correct_image_group(
         # half only, shared verbatim with the interactive Playground via
         # _subtract_background_step.
         if not enabled:
+            # In combined mode this step also carries the flat-field, so skipping it leaves that unapplied too.
+            if combined_ew and correction_shortfall.note(correction_shortfall.FLATFIELD, token):
+                log.warning(
+                    "Flat-field (%s): the background step is disabled for this channel, so the combined empty-well "
+                    "correction, which carries the flat-field, was not applied — the frame is NOT flat-field "
+                    "corrected.", token)
             return img
         return _subtract_background_step(
             img, radius=radius, background_method=background_method,

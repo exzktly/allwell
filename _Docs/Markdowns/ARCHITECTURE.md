@@ -3220,8 +3220,16 @@ allwell.main()
     └── app.exec()
 ```
 
-Two important details:
+Three important details:
 
+0. **No analysis library at launch.** scipy, scikit-image and imageio are
+   imported inside the functions that use them, never at module scope in a
+   module the window imports (`pipeline/background.py`, `pipeline/io.py`,
+   `pipeline/stardist.py`, `datasets/demo_data/synthetic_compute.py` are the
+   ones that did). Together they brought 89 of the 176 compiled extensions a
+   launch loaded, each a DLL that Windows Defender scans on every launch.
+   `tests/test_launch_loads_no_analysis_library.py` launches a fresh process
+   and fails if any of them is in `sys.modules`.
 1. **Lazy tab bodies.** `build_centre` returns immediately with most centre
    pages still un-built. A `QTimer.singleShot(0, …)` drain or a tab-change
    event triggers each builder on first need. This is what keeps the first

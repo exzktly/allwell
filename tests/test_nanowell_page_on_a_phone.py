@@ -116,6 +116,30 @@ def test_a_nanowell_deselected_while_its_page_is_off_screen_is_not_given_back(qt
     assert insp.tabWidget("detail") is None
 
 
+def test_a_window_removed_from_the_subset_while_the_page_is_off_screen_is_not_given_back(qtbot, page, monkeypatch):
+    from review.core import inspector_service as svc
+
+    _loaded(qtbot, page)
+    held = [True]
+    page.widgets.register("_nw_gate_refresh", lambda: held[0])          # the Subset holds a window condition
+    real = svc.current_leaf(page)
+    leaf = {"name": real}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    svc.open_tab(page, "data")
+    page.widgets.get("_nw_show_detail")(False)
+    insp = svc.inspector(page)
+    gate_page = page.widgets.get("_nw_gate_page")
+    assert insp.tabWidget("detail") is gate_page
+    leaf["name"] = "Bar Plots"
+    svc.sync(page)
+    page.widgets.get("_nw_card").hide()                                  # the page is off screen
+    held[0] = False
+    page.widgets.get("_nw_show_detail")(False)
+    leaf["name"] = real
+    svc.sync(page)
+    assert insp.tabWidget("detail") is None
+
+
 def test_picking_another_nanowell_updates_the_same_detail_in_place(qtbot, page):
     from review.core import inspector_service as svc
 

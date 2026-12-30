@@ -21,9 +21,10 @@ Data tab holds and nothing else:
   row. A standalone label in the scope (a hint such as "Plots draw one member
   per selected well.") is a caption at the top of the section, not a row.
 
-  A **panel row** is an action that opens a page of the inspector (its
-  ``bandPanel`` property is ``"row"``: Fold change, Fit, Colour & split, and
-  every page row a spec renders). Its button reads "Fold change: vs DMSO ›",
+  A **panel row** is a button that opens a page of the inspector (its
+  ``bandPanel`` property is ``"row"``: Fold change, Fit, Colour & split, every
+  page row a spec renders, and the face of a picker whose list is such a page,
+  Timepoints). Its button reads "Fold change: vs DMSO ›",
   so in the form it is a row like any other — the label in the column — and
   its button is drawn as the design's list row (``widgets.list_row``): no
   button face, the value at the right in the secondary ink, then ›. The whole

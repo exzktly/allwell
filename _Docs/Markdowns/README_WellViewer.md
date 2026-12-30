@@ -5332,7 +5332,10 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   its spread is per well or per FOV), and which image is read. It is the page's
   controls row, read down as a list: while the inspector is open the row above
   the plot moves into the Data tab (and the plot takes its height), and closing
-  the inspector puts the controls back above the plot. The settings come first;
+  the inspector puts the controls back above the plot. In that list
+  **Timepoints** on Bar Plots, Scatter Plot and Response Curves reads like the
+  other settings that open a page: its name, the current choice and **›**, and
+  pressing anywhere on the row opens the list. The settings come first;
   a page's commands are buttons below them, under an **Actions** heading. On
   Nanowells its first row, **Settings ›**, opens the page's settings that change
   the numbers.

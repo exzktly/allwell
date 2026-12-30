@@ -264,6 +264,20 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
         ("build_window_strip", "QCheckBox"):
             answer("This panel only", by=("nanowell_view",), owed="no request keeps the range to one panel; nanowell_view's gallery covers every panel"),
     },
+    # ── the connection form ──
+    "analyze.remote_dialog": {
+        ("__init__", "QLineEdit"):
+            answer("the connection form's fields, and the key wizard's command, which is read only",
+                   owed="no request saves or changes a connection: its alias, SSH target, key, launcher, paths and extra arguments"),
+        ("__init__", "QComboBox"):
+            answer("where a connection's runs are computed, and its cluster profile", owed="no request sets a connection's compute location or profile"),
+        ("__init__", "SpinBox"): answer("a connection's queue wait, kept-node limits and cache budget", owed="no request sets these limits of a connection"),
+        ("__init__", "QCheckBox"):
+            answer("reserve the whole node, keep a node, and StarDist on CPU only", adopted=("remote_form_keep_node",),
+                   owed="no request sets a connection's whole-node or CPU-only choice"),
+        ("__init__", "setCheckable"): answer("shows the form's remote paths"),
+        ("__init__", "QPlainTextEdit"): answer("the output of installing on a server, read only"),
+    },
 }
 
 for _package in ("review.features.tracking",):

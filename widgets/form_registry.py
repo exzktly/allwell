@@ -30,6 +30,11 @@ so a container that scrolls by a drag leaves a drag starting on it to the
 widget, without knowing the widget's class. It is a Qt property, not a kind:
 owning a drag is not an alternate form, and nothing listens for it.
 
+A widget that lays itself out as a form of its own — a ``setForm(on, …)`` and a ``form()`` — says so with
+:func:`declare_sheet_form`, so a container that shows its controls somewhere else asks it rather than its class::
+
+    form_registry.declare_sheet_form(self)
+
 Everything is held weakly. A widget that is deleted drops out of
 :func:`declared` — the live check is ``shiboken6.isValid``, because a wrapper can
 outlive the C++ widget it wraps.
@@ -56,6 +61,9 @@ KIND_PROPERTY = "formKind"
 #: The Qt property :func:`declare_drag_owner` sets: whether a drag that starts on
 #: the widget is the widget's own. Absent on a widget that never said.
 OWNS_DRAG_PROPERTY = "ownsDrag"
+
+#: The Qt property :func:`declare_sheet_form` sets. Absent on a widget that never said.
+SHEET_FORM_PROPERTY = "hasSheetForm"
 
 #: Every widget declared, in order. Weak: a registry that kept widgets alive
 #: would keep every page ever built.
@@ -180,6 +188,20 @@ def add_listener(fn: Callable[[QWidget, str], None]) -> None:
 def remove_listener(fn: Callable[[QWidget, str], None]) -> None:
     if fn in _listeners:
         _listeners.remove(fn)
+
+
+def declare_sheet_form(widget: QWidget) -> None:
+    """Say that *widget* builds its controls as a form of its own: ``setForm(on, …)`` puts them in it and back, and
+    ``form()`` is that form or ``None``. Call it in the constructor."""
+    widget.setProperty(SHEET_FORM_PROPERTY, True)
+
+
+def has_sheet_form(widget: QWidget) -> bool:
+    """Whether *widget* said :func:`declare_sheet_form` (``False`` once the C++ widget is gone)."""
+    try:
+        return widget.property(SHEET_FORM_PROPERTY) is True
+    except RuntimeError:                      # the C++ widget is gone
+        return False
 
 
 def declare_drag_owner(widget: QWidget, owns: bool = True) -> None:

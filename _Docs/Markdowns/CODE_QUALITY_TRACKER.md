@@ -214,7 +214,7 @@ merged: it is absent from the integration branch.
 | C4 | `renderer.py` files that read `ctx` and Qt; the barplot import cycle |  | open |  |
 | C5 | `state.py` files that hold logic |  | open |  |
 | C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | open |  |
-| C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | open |  |
+| C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | review | claude/quality-c-shell: the shell has no `hasattr` and no `isinstance` against an app widget (guard `widget_probes` in `tests/test_phone_mode_stays_in_views.py`); `ControlBand` declares `declare_sheet_form`; `set_flow_spacing`, `RailNav.rowWidget`; one `_form_host`. Not done: `_handles_own_drag` still walks the MRO for `mouseMoveEvent`, because replacing it needs `declare_drag_owner` in three `review/features` widgets outside this batch. |
 | C8 | `allwell.py` reaches into the panes' private attributes |  | deferred | Partly done on claude/quality-c-shell: toast (`Toast.hold_opaque`), figure export (`card.toolbar.save`), the popup-widener flag and `sync_mode_bar` use public names; `tests/test_export_active_figure.py`. Deferred: the rest reads private members of `ReviewApp` and `AnalyzeTab`, and the hand-off method and the dataset-loaded signal belong in `review/runtime_app.py` and `analyze/tab.py`, outside this batch's files. `_nb` has test users. |
 | C9 | The Analyze mixins share state through undeclared attributes | B1a | open |  |
 | C10 | `PipelineRunner` resets its per-run state field by field |  | open |  |

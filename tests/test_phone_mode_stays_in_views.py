@@ -16,7 +16,8 @@ phone-layout flag. These rules hold that in place:
 3. **The shell recognises widgets by what they declare, not by their name.**
    ``ui/phone_shell.py`` finds no widget by class name, object name or a
    ``draw_idle`` duck type; every spelling those could come back in is counted
-   and the count is held at zero.
+   and the count is held at zero. Nor does it probe one: no ``hasattr``, and no ``isinstance`` against a widget
+   class of the application (a widget says what it can do where it is built).
 4. **The form registry knows kinds, not phones** (``widgets/form_registry.py``
    imports nothing from the application and names no layout).
 5. **Every plot canvas is built through ``widgets.canvas.make_canvas``**, so it
@@ -304,6 +305,35 @@ def recognised_by_name(tree: ast.AST) -> list[tuple[int, str]]:
     return sorted(found)
 
 
+#: Packages whose classes the shell may not test a widget against: the application's own widgets.
+_WIDGET_PACKAGES = ("widgets", "ui", "review", "analyze", "datasets")
+
+
+def widget_probes(tree: ast.AST) -> list[tuple[int, str]]:
+    """``hasattr`` calls, and ``isinstance`` calls against a class imported from the application, at any nesting:
+    ``(line, what)``. A Qt base class (``QAbstractScrollArea``, ``QLabel``) is not the application's and passes."""
+    imported = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] in _WIDGET_PACKAGES
+        for alias in node.names}
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+            continue
+        if node.func.id == "hasattr":
+            found.append((node.lineno, "duck-types with hasattr"))
+        elif node.func.id == "isinstance" and len(node.args) == 2:
+            classes = node.args[1].elts if isinstance(node.args[1], ast.Tuple) else [node.args[1]]
+            for cls in classes:
+                root = cls
+                while isinstance(root, ast.Attribute):
+                    root = root.value
+                if isinstance(root, ast.Name) and root.id in imported:
+                    found.append((node.lineno, f"isinstance against {ast.unparse(cls)}"))
+    return sorted(found)
+
+
 #: ``widgets/form_registry.py`` may import none of these: it is in ``widgets/``,
 #: which carries no app knowledge, and it knows kinds, not layouts.
 FORM_REGISTRY = "widgets/form_registry.py"
@@ -417,6 +447,13 @@ def test_the_shell_recognises_no_more_widgets_by_name_than_the_budget():
         f"the shell now recognises {len(sites)} widgets by name and the budget says "
         f"{RECOGNISED_BY_NAME_BUDGET}: lower RECOGNISED_BY_NAME_BUDGET to {len(sites)} "
         f"in the same commit.\n  " + listing)
+
+
+def test_the_shell_probes_no_widget_for_what_it_is():
+    sites = widget_probes(parse_source(REPO_ROOT / SHELL))
+    assert not sites, (
+        "a widget declares what it can do in widgets.form_registry; the shell does not test its class or duck-type "
+        "it:\n  " + "\n  ".join(f"{SHELL}:{line} {what}" for line, what in sites))
 
 
 def test_the_form_registry_knows_kinds_and_not_phones():

@@ -6404,6 +6404,26 @@ def test_phone_guard_counts_every_way_the_shell_recognises_a_widget_by_name():
     assert module.recognised_by_name(ast.parse("def f():\n    return 1\n")) == []
 
 
+def test_phone_guard_counts_hasattr_and_isinstance_against_an_app_widget():
+    import ast
+
+    module = importlib.import_module("tests.test_phone_mode_stays_in_views")
+    source = (
+        "from PySide6.QtWidgets import QLabel\n"
+        "from widgets.control_band import ControlBand\n"
+        "from widgets import canvas\n\n"
+        "def f(w):\n"
+        "    if hasattr(w, 'form'):\n"
+        "        return 1\n"
+        "    if isinstance(w, (QLabel, ControlBand)):\n"
+        "        return 2\n"
+        "    if isinstance(w, canvas.PlotCanvas):\n"
+        "        return 3\n"
+        "    return isinstance(w, QLabel)\n")
+    assert [what for _line, what in module.widget_probes(ast.parse(source))] == [
+        "duck-types with hasattr", "isinstance against ControlBand", "isinstance against canvas.PlotCanvas"]
+
+
 @pytest.mark.parametrize("compare", [
     'type(w).__name__ in _DRAG_OWNERS',                  # the shape that shipped: a roster named elsewhere
     'type(w).__name__ not in ("WellPlateSelector", "_PlateGrid")',

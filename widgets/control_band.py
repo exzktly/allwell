@@ -357,6 +357,7 @@ class ControlBand(QWidget):
         # ``setMinimumHeight`` is enforced by the widget itself, which every
         # layout respects.
         self.setMinimumHeight(self.band_height())
+        form_registry.declare_sheet_form(self)
         form_registry.declare(self, "controls")
 
     # ── building ────────────────────────────────────────────────────────────
@@ -747,6 +748,10 @@ class ControlBand(QWidget):
 
     def scope_count(self) -> int:
         return self._scope.count()
+
+    def set_flow_spacing(self, px: int) -> None:
+        """The gap between the controls of the scope flow; ``-1`` restores the style's own."""
+        self._scope.setSpacing(px)
 
     def _action_height(self) -> int:
         hint = self._actions.sizeHint().height()

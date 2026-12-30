@@ -2795,3 +2795,46 @@ def test_a_follower_is_dropped_when_its_owner_is_destroyed_without_a_toggle(qapp
     assert len(phone_layout._listeners) == before
     assert ref() is None
     assert calls == []
+
+
+def test_phone_layout_hides_the_rows_of_the_sections_it_does_not_offer(qapp, app_sheet):
+    """``phone_hidden_sections`` hides those rail rows and no other, and they come back at the desk."""
+    from widgets.rail_nav import RailNav
+    qapp.setStyleSheet(theme.qss())
+    win = _window()
+    QVBoxLayout(win)
+    nav = RailNav(win)
+    for key in ("Home", "Review CSV", "Statistics", "Batch Export"):
+        nav.addItem(key)
+    win.layout().addWidget(nav)
+    shell = _shell(win, rail_nav=nav, phone_hidden_sections=("Review CSV", "Batch Export", "Not a section"))
+    hidden = lambda: {k for k in ("Home", "Review CSV", "Statistics", "Batch Export") if nav.rowWidget(k).isHidden()}
+    shell.set_on(True)
+    _pump(qapp)
+    assert hidden() == {"Review CSV", "Batch Export"}
+    shell.set_on(False)
+    _pump(qapp)
+    assert hidden() == set()
+
+
+def test_the_sheet_spaces_the_band_s_controls_by_the_touch_gap_and_gives_it_back(qapp, app_sheet, monkeypatch):
+    """Opening the sheet sets the band's flow gap to the touch gap; closing it restores the style's own (-1)."""
+    from PySide6.QtTest import QTest
+
+    win, shell, _page, band, _panel = _inspector_window(qapp)
+    set_spacing, asked = band.set_flow_spacing, []
+
+    def spy(px):
+        set_spacing(px)
+        asked.append((px, band.scope_host.layout().horizontalSpacing()))
+
+    monkeypatch.setattr(band, "set_flow_spacing", spy)
+    shell.set_on(True)
+    _pump(qapp)
+    assert shell.open_controls() is True
+    QTest.qWait(300)
+    shell.close_controls(now=True)
+    _pump(qapp)
+    gap = shell.pt(phone_layout.TOUCH_GAP_PT)
+    assert [px for px, _ in asked] == [gap, -1]
+    assert asked[0][1] == gap

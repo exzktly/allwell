@@ -8906,3 +8906,33 @@ def test_command_button_guard_reads_a_computed_id_as_one_button_and_not_as_every
 
     assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1}}) == (["a: go"], [])
     assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1, "go": 1}}) == ([], [])
+
+
+# ── inputs with no spec, and what an agent has of them ─────────────────────
+def test_the_input_scan_catches_a_slider_built_in_a_function_and_clears_a_type_check():
+    import ast
+
+    from tests import _agent_settings_scan as scan
+
+    built = "from PySide6.QtWidgets import QSlider\n\n\ndef strip(parent):\n    return QSlider(parent)\n"
+    checked = "from PySide6.QtWidgets import QSlider\n\n\ndef strip(w: QSlider):\n    return isinstance(w, QSlider)\n"
+    classes = scan.input_classes()
+    assert scan.inputs_built(ast.parse(built), classes) == {("strip", "QSlider")}
+    assert scan.inputs_built(ast.parse(checked), classes) == set()
+
+
+def test_the_answer_of_an_input_is_held_to_what_it_names():
+    from agent.protocol import METHODS
+    from tests._agent_inputs_roster import answer, unbacked
+
+    def said(**kw):
+        return unbacked({"m": answer(**kw)}, METHODS, {"smooth"})
+
+    assert said(adopted=("smooth",)) == [] and said(why="the log") == [] and said(owed="nothing does it") == []
+    # A field of the request, one nested in it (CellRules under draw_plot), and a setting id.
+    assert said(offered=("channel", "on_cutoffs", "smooth"), by=("draw_plot",)) == []
+    assert said(adopted=("gone",)) == ["m: 'gone' is no control spec's id"]
+    # A field of another request than the one named.
+    assert said(offered=("destination",), by=("draw_plot",)) == ["m: 'destination' is no field of those requests and no setting"]
+    assert said(offered=("channel",)) == ["m: offers a name by no request"]
+    assert answer(offered=("fov",), by=("field_image",), owed="the rest").why == "offered as fov by field_image; owed to AC1: the rest"

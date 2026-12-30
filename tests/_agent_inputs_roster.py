@@ -1,0 +1,147 @@
+"""Every input the app builds by hand, with no control spec, and what an agent has of the setting it holds, for
+``tests/test_agent_settings_cover_the_app.py``.
+
+An entry is ``{module: {(function, class): Answer}}``, one for each function of a module that builds an input of that
+class. :func:`answer` composes the sentence from the parts that can be checked: ``adopted`` (the ids of the control specs
+that hold the value), ``offered`` (the request fields or setting ids that take it, by the requests ``by``), ``owed`` (what
+an agent lacks, row AC1 of the agent coverage tracker) and ``why`` (anything else, and the whole answer where the input is
+no setting an agent needs). :func:`unbacked` checks the parts against the protocol and the specs of the tree.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import NamedTuple, get_args, get_type_hints
+
+from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
+
+
+class Answer(NamedTuple):
+    why: str
+    requests: tuple[str, ...]
+    adopted: tuple[str, ...]
+    offered: tuple[str, ...]
+    owed: str
+
+
+def answer(why: str = "", *, adopted: tuple[str, ...] = (), offered: tuple[str, ...] = (), by: tuple[str, ...] = (),
+           owed: str = "") -> Answer:
+    taken = f"offered as {', '.join(offered)}" + (f" by {' and '.join(by)}" if by else "")
+    parts = (f"adopted: {', '.join(adopted)}" if adopted else "", taken if offered else "",
+             f"owed to AC1: {owed}" if owed else "", why)
+    return Answer("; ".join(filter(None, parts)), by, adopted, offered, owed)
+
+
+def fields_of(cls) -> set[str]:
+    """The fields of the dataclass *cls* and of every dataclass its fields hold, however deeply."""
+    found: set[str] = set()
+    todo, seen = [cls], set()
+    while todo:
+        kind = todo.pop()
+        if kind in seen:
+            continue
+        seen.add(kind)
+        todo += get_args(kind)
+        if dataclasses.is_dataclass(kind):
+            found |= {f.name for f in dataclasses.fields(kind)}
+            todo += get_type_hints(kind).values()
+    return found
+
+
+def unbacked(entries: dict[str, Answer], methods: dict[str, type], ids: set[str]) -> list[str]:
+    """What the parts of *entries* claim that the tree does not bear out: an adopted id no spec has, or an offered name
+    that is neither a field of the requests named (*methods* maps a name to its dataclass) nor a setting id of *ids*."""
+    out = []
+    for name, said in entries.items():
+        out += [f"{name}: {i!r} is no control spec's id" for i in said.adopted if i not in ids]
+        if said.offered and not said.requests:
+            out.append(f"{name}: offers a name by no request")
+        taken = ids.union(*(fields_of(methods[r]) for r in said.requests if r in methods))
+        out += [f"{name}: {o!r} is no field of those requests and no setting" for o in said.offered
+                if said.requests and o not in taken]
+    return out
+
+
+#: An input built by hand, with no spec: ``{module: {(function, class): answer}}``.
+WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
+    # ── the plot pages and the shell around them ──
+    "review.core.centre_view": {
+        ("_build_plotting", "unlabelled"): answer("Group by", offered=("group_by",), by=("draw_plot",)),
+    },
+    "review.core.fold_change_pairing_view": {
+        ("_fill_row", "QComboBox"): answer("a control for each sample", offered=("fc_control_of:*",), by=("draw_plot",)),
+    },
+    "review.core.fold_change_variable_pairing_view": {
+        ("build_variable_pairing_row", "QComboBox"): answer("fills in the controls of every sample at once", offered=("fc_control_of:*",), by=("draw_plot",)),
+        ("_fill_within", "QCheckBox"): answer("narrows that filling in to one variable", offered=("fc_control_of:*",), by=("draw_plot",)),
+    },
+    "review.core.inspector_pages": {
+        ("_picker_for", "MultiSelect"):
+            answer("the picker behind every page's list of ticks", adopted=("timepoints", "agg_timepoints", "series"),
+                   offered=("timepoints_h", "fovs", "where", "values", "gates_to_count", "gates_to_be_on", "fields"),
+                   by=("image_grid", "cell_images", "draw_nanowells", "save_cell_rules")),
+    },
+    "review.core.observation_band": {
+        ("build_observation_controls", "unlabelled"):
+            answer("a nanowell's Metric, for a plot that counts nanowells", offered=("metric",), by=("draw_nanowells",)),
+    },
+    "review.core.population_band": {
+        ("build_population_controls", "unlabelled"): answer("which size class counts, one of the quality filters", offered=("population",), by=("draw_plot",)),
+    },
+    "review.core.z_bar_view": {
+        ("add_phone_show", "unlabelled"):
+            answer("which plane an image page shows, on a phone", adopted=("z_bar_show",), offered=("plane", "projection"), by=("field_image",)),
+    },
+    "review.core.plotting_band": {
+        ("build", "Stepper"): answer(adopted=("plotting_on_cutoff",)),
+    },
+    "review.core.saved_selections": {
+        ("build_plot_groups_drawer", "QLineEdit"): answer("a group's name", offered=("name",), by=("save_groups",)),
+    },
+    "review.core.split_view": {
+        ("install_split_view", "QComboBox"): answer("which page is shown beside another, a view"),
+    },
+    "review.core.status_view": {
+        ("build_bottom", "QTextEdit"): answer("the log, read only"),
+    },
+    "review.features.barplot.ratio_baseline_view": {
+        ("bindingSetOptions", "QCheckBox"): answer(adopted=("bar_rel_within",)),
+    },
+    "review.features.barplot.tab_view": {
+        ("build_bar_plots_tab", "QComboBox"): answer("never shown: kept for older readers"),
+        ("build_bar_plots_tab", "StyledSlider"): answer(adopted=("smooth",)),
+    },
+    "review.features.distribution.tab_view": {
+        ("build_distribution_tab", "QComboBox"): answer("never shown: kept for older readers"),
+    },
+    "review.features.export._order_lists_view": {
+        ("setPairs", "QLineEdit"): answer(adopted=("gate_names",)),
+    },
+    "review.features.export.properties_view": {
+        ("_build_limits_section", "_LogBaseCombo"): answer(adopted=("x_log_base", "y_log_base")),
+        ("_build_profile_section", "_ProfileCombo"): answer("a saved set of the settings above it, each of which is offered"),
+        ("_stepper", "Stepper"):
+            answer("a number of the Appearance panel, one for each of these",
+                   adopted=("axis_label_size", "tick_label_size", "title_size", "x_tick_angle", "group_label_size", "tick_length", "legend_font_size",
+                    "time_interval", "time_shift", "line_width", "marker_size", "marker_edge_width", "grid_alpha", "bar_width", "bar_spacing",
+                    "swarm_spacing")),
+    },
+    "review.features.heatmap.tab_view": {
+        ("build_heatmap_tab", "LutSelector"): answer(adopted=("cmap",)),
+        ("build_heatmap_tab", "QComboBox"): answer("never shown: kept for older readers"),
+    },
+    "review.features.lineplot.tab_view": {
+        ("build_line_graphs_tab", "QComboBox"): answer("never shown: kept for older readers"),
+    },
+    "review.features.scatter.cell_viewer_view": {
+        ("_build_ui", "QComboBox"): answer("in the window that shows one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
+        ("_build_ui", "QLineEdit"): answer("in the window that shows one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
+        ("_build_ui", "RangeSlider"): answer("in the window that shows one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
+    },
+    "review.features.scatter.cells_tab_view": {
+        ("build_scatter_cells_tab", "QComboBox"): answer("never shown: kept for older readers"),
+    },
+}
+
+for _package in ("review.features.tracking",):
+    _drop_absent(_package, WITHOUT_A_SPEC)

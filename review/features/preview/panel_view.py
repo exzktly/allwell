@@ -492,7 +492,7 @@ def _image_extent(ctx) -> tuple[float | None, float | None]:
     Brightness page's slider spans."""
     import numpy as np
 
-    arr = getattr(ctx.state.review_image, "last_fluor_arr", None)
+    arr = ctx.state.review_image.last_fluor_arr
     if arr is None:
         return None, None
     values = np.asarray(arr, dtype="float64")

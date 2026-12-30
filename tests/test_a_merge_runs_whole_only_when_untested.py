@@ -222,7 +222,10 @@ def _pushed(root: Path, branch: str = "work") -> tuple[str, str]:
 
 def _plan(root: Path, tmp_path: Path, event: str, before: str = "", full_ci: str = "false", base_ref: str = ""):
     step = _step("plan", "Which lanes can this change reach?")
-    assert _env_block(step)["BEFORE"] == "${{ github.event.before }}"
+    assert _env_block(step) == {
+        "EVENT": "${{ github.event_name }}", "BASE_REF": "${{ github.base_ref }}",
+        "FULL_CI": "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}",
+        "BEFORE": "${{ github.event.before }}"}
     done, output, _ = _bash(root, tmp_path, _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF=base_ref,
                             BEFORE=before)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -271,10 +274,20 @@ def test_a_pull_request_selects_against_its_base_branch_without_asking_about_the
     assert (output["base"], output["remote"]) == ("origin/main", "true")
 
 
-def test_a_merge_question_that_fails_runs_every_lane_whole(repo, tmp_path):
+@pytest.mark.parametrize("answers", [
+    "raise SystemExit(1)\n",
+    "import no_such_module\n",
+    "print('merge scope: tested — yes')\nraise SystemExit(1)\n",
+    "print('merge scope: tested — yes')\nraise SystemExit(3)\n",
+    "print('merge scope: not tested — no')\n",
+    "print('tested')\n",
+    "pass\n",
+], ids=["exits-1", "crashes", "says-tested-and-fails", "says-tested-and-exits-3", "says-not-tested-and-exits-0",
+        "another-word", "says-nothing"])
+def test_a_merge_question_without_a_clear_yes_runs_every_lane_whole(repo, tmp_path, answers):
     _commit(repo, "remote_app.py", "def f():\n    return 2\n")
     before, _first = _pushed(repo)
-    (repo / "scripts" / "merge_scope.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+    (repo / "scripts" / "merge_scope.py").write_text(answers, encoding="utf-8")
     assert _plan(repo, tmp_path, "push", before) == WHOLE
 
 

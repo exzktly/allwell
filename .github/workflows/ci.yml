@@ -103,12 +103,15 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          # What to select against; empty runs every lane whole. A merge_scope.py that fails is not "tested".
+          # What to select against; empty runs every lane whole. A push is tested only when merge_scope.py both
+          # exits 0 and says so: one that fails, or prints anything else, is not.
           base=""
           if [[ "$EVENT" == "pull_request" && "$FULL_CI" != "true" ]]; then
             base="origin/$BASE_REF"
-          elif [[ "$EVENT" == "push" ]] && python scripts/merge_scope.py --before "$BEFORE"; then
-            base=$(git rev-parse "HEAD^1")
+          elif [[ "$EVENT" == "push" ]]; then
+            said=$(python scripts/merge_scope.py --before "$BEFORE") && status=0 || status=$?
+            echo "$said"
+            if [[ "$status" == "0" && "$said" == "merge scope: tested — "* ]]; then base=$(git rev-parse "HEAD^1"); fi
           fi
           if [[ -z "$base" ]]; then
             echo "scope=code" >> "$GITHUB_OUTPUT"

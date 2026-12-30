@@ -4,7 +4,7 @@ right that a cell inspector is added to. Driven through the real editor (``Page`
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from review.features.tracking import editor_layout_view as lv

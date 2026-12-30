@@ -3137,7 +3137,9 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   run log prints the same count about every tenth of a timepoint's nanowells
   (`Well A01 — 24h: 120/400 nanowells segmented`, with the time per nanowell,
   how much of it was Cellpose's network and its masks, and the time left); a timepoint whose last line
-  stops short of its total had nanowells that could not be segmented. While its input archive is
+  stops short of its total had nanowells that could not be segmented. In a run that tracks cells, once a
+  well's fields are measured its dial empties and fills again with the fields linked, and hovering it says
+  which field it is on (`tracking field 2/5`); it is full again once the well's tracking is over. While its input archive is
   being uploaded, or its results downloaded, it fills with the bytes moved. It
   never runs backwards: once a well's archive is uploaded the dial stays full
   while it waits its turn on the remote — its color is what says the well is

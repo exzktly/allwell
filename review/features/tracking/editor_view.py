@@ -1546,12 +1546,12 @@ def add_entry(ctx, viewer) -> QWidget:
         focused, cell = viewer.focused_track(), viewer.current_cell()
         if focused is None:
             return
-        if cell is None:                                  # a gap has no cell: the field the track is in, from its first frame
+        if cell is None:                                  # a gap has no cell: the field the track is in, at that timepoint
             target = pick_target(ctx)
             if target is None:
                 ctx.notify.set_status("There are no tracks to correct in the selected wells.")
                 return
-            open_editor(ctx, target.well, target.fov)
+            open_editor(ctx, target.well, target.fov, viewer.current_timepoint())
             return
         open_editor(ctx, focused[0], cell[0], cell[1])
 

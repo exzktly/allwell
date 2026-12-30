@@ -319,6 +319,26 @@ def test_a_track_with_a_gap_has_no_cell_there_and_draws_a_placeholder_not_a_fram
     assert viewer.note_text() == "Hatched: 03h00m has no image for this field."
 
 
+def test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show(qtbot, tmp_path):
+    """A gap has no cell to name, but the viewer still shows a frame: the editor opens there, not at the field's first one. The
+    track is cut to start two frames in, so the gap's place in the track differs from its place in the field."""
+    link = {"id": "a" * 32, "op": "link", "parent": ["002", "02h30m", 1], "child": ["002", "03h30m", 1],
+            "frames_of": [("002", "02h30m"), ("002", "03h30m")], "source": "app", "written_at": "2026-12-06T19:18:53Z"}
+    cut = {"id": "b" * 32, "op": "cut", "cell": ["002", "01h00m", 1], "frames_of": [("002", "01h00m")],
+           "source": "app", "written_at": "2026-12-06T19:18:54Z"}
+    ctx, st, _ds = _open(qtbot, tmp_path, fovs=("001", "002"), gap_fov="002", gap_index=6, ops=[link, cut])
+    cells = st.data["A01"].cells
+    track = int(cells[(cells["fov"] == "2") & (cells["nucleus_id"] == 1) & (cells["timepoint"] == "01h00m")]
+                ["track_id"].iloc[0])
+    viewer = _focus(qtbot, ctx, "A01", track, frames=9)                     # ten timepoints from 01h00m, one of them a gap
+    viewer.set_position(4)
+    assert viewer.current_cell() is None and viewer.current_timepoint() == "03h00m"
+    ctx.widgets.get("_tr_viewer_edit_btn").click()
+    editor = ctx.widgets.get("_tr_editor")
+    qtbot.waitUntil(lambda: editor.current_timepoint() == "03h00m", timeout=10000)
+    assert (editor.well, editor.fov, editor.position(), editor.editing()) == ("A01", "002", 6, True)
+
+
 # ── pressing Clear focus ────────────────────────────────────────────────────────────────────────────────────
 
 

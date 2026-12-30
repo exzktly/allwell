@@ -1630,7 +1630,7 @@ def serialize_stats_groups(groups) -> list:
         out.append({
             "name": g.name,
             "members": [
-                {"name": rs.name, "wells": list(getattr(rs, "wells", []) or [])}
+                {"name": rs.name, "wells": list(rs.wells or [])}
                 for rs in getattr(g, "members", []) or []
             ],
             "solo_wells": list(getattr(g, "solo_wells", []) or []),

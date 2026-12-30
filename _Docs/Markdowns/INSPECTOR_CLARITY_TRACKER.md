@@ -99,8 +99,8 @@ that waits on one unfinished row may start from that row's branch head, and merg
 **A row's path.** `open` → `building` → `review` → `done`.
 
 1. The worker reports as the *Worker rules* say. A row whose selection is the whole lane does not run it; the whole lane runs once, on the integration branch (T21).
-2. A fresh reviewer gives the first review with the template of CLAUDE.md §6.2, reads the diff and what it calls, and lists everything it finds in one pass.
-3. Findings go back to the same worker. A row rejected twice gets its next fix from Opus, by preference the reviewer who found the defects, and then a fresh reviewer.
+2. A fresh reviewer, on Opus, gives the first review with the template of CLAUDE.md §6.2, reads the diff and what it calls, and lists everything it finds in one pass.
+3. Findings go back to the same worker. A row rejected twice gets its next fix from Opus, by preference the reviewer who found the defects, and then a fresh Opus reviewer.
 4. When two rows are rejected for the same kind of finding, that finding is added to *Worker rules* before the next row starts.
 5. The coordinator merges the row, runs the test files both sides touched, pushes, and sets `done` in the same commit, naming the test that fails without the row.
 

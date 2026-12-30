@@ -80,9 +80,9 @@ _STAGE_KEYS = ("group", "upload", "active", "process", "track", "threshold", "do
 _RAIL_LOCAL = [("group", "Ready"), ("process", "Process"), ("threshold", "Threshold")]
 _RAIL_REMOTE = [("group", "Ready"), ("upload", "Upload"), ("process", "Process"),
                 ("threshold", "Threshold"), ("download", "Download")]
-# The row a run with tracking on gains, directly after Process. Tracking is not in ``_COMPUTED_STAGES`` (a well's dial
-# is full when its fields are measured, whatever tracking does) and not in the host's stage phases (it overlaps the
-# wells still being processed).
+# The row a run with tracking on gains, directly after Process. Tracking is not in ``_COMPUTED_STAGES`` (reaching it
+# does not settle the dial: the well's ``— done.`` still follows) and not in the host's stage phases (it overlaps the
+# wells still being processed). While a well is in the step its dial follows the fields linked (``_well_fraction``).
 _RAIL_TRACK = ("track", "Tracking")
 
 # Reaching one of these means the well's FOV-groups are all measured, so as far
@@ -326,12 +326,16 @@ class RunDashboard(PlateProgress):
     def set_well_tracking(self, well_id: str, field: int, fields: int) -> None:
         """Record that the tracking step is on field *field* of *fields* of *well_id*.
 
-        Only the well's hover text changes, until its ``track`` stage arrives; the dial stays what computing made it.
+        The step prints the line as field *field* starts, so ``field - 1`` fields are linked. Tracking runs inside the
+        well's task once all its fields are measured, which left the dial full and still for however long linking took
+        (minutes a field on a dense movie): the well looked stuck. The dial now follows the fields linked, as it follows
+        the fields measured while computing, until the well's ``track`` stage arrives; the hover text names the field.
         """
         w = canon_well(well_id)
         if not w:
             return
         self._tracking_field[w] = (int(field), int(fields))
+        self._repaint(w)
 
     def set_well_not_tracked(self, well_id: str, fields: int) -> None:
         """Record that the tracking step finished *well_id* with none of its *fields* tracked."""
@@ -339,6 +343,7 @@ class RunDashboard(PlateProgress):
         if w:
             self._tracking_field.pop(w, None)
             self._untracked[w] = int(fields)
+            self._repaint(w)
 
     def set_well_not_tracked_because(self, well_id: str, why: str) -> None:
         """Mark *well_id* as measured and not tracked, and say why.
@@ -624,6 +629,14 @@ class RunDashboard(PlateProgress):
             if (direction == _XFER_UP and well not in self._active
                     and not any(self._has(s, well) for s in _COMPUTED_STAGES)):
                 return frac
+        tracking = self._tracking_field.get(well)
+        if (tracking is not None and well in self._active and not self._has("track", well)
+                and not any(self._has(s, well) for s in _COMPUTED_STAGES)):
+            # In the tracking step: fields linked of the well's fields. The line names the field starting, so the
+            # fields before it are the ones done. A well whose step ends with none tracked drops its entry
+            # (``set_well_not_tracked``) and goes back to its full measured dial, and so does one reaching ``track``.
+            field, fields = tracking
+            return max(0.0, min(1.0, (field - 1) / fields)) if fields > 0 else 0.0
         if any(well in self._done.get(stage, ()) for stage in _COMPUTED_STAGES):
             # Full regardless of the last FOV count. A well that finished with
             # some groups failed stops at, say, 3/12, and leaving the dial

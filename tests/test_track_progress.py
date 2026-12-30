@@ -131,6 +131,67 @@ def test_the_hover_text_names_the_field_until_the_track_stage_arrives(qapp):
     assert "tracking field" not in d._well_tooltip("A01")
 
 
+def _dial(d):
+    """A01's dial as the plate's grid holds it (keyed by row and column)."""
+    return d._plate._grid._fractions.get((0, 0))
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_the_dial_follows_the_fields_linked_while_the_well_is_tracked(qapp, remote):
+    """The dial was left full for the whole tracking step, which runs after the well's fields are measured and before
+    its "— done.", so a well being linked for minutes looked stuck. It empties when the step starts and fills with the
+    fields linked: the line names the field starting, so field 3 of 4 is two done, a half — not three quarters."""
+    d = _dashboard()
+    d.reset(remote=remote, total=2, tracking=True)
+    d.set_well_stage("A01", "active")
+    d.set_well_fov("A01", 12, 12)
+    assert _dial(d) == pytest.approx(1.0)
+    seen = []
+    for field in (1, 2, 3, 4):
+        d.set_well_tracking("A01", field, 4)
+        seen.append(_dial(d))
+    assert seen == pytest.approx([0.0, 0.25, 0.5, 0.75])
+    d.set_well_stage("A01", "track")
+    assert _dial(d) == pytest.approx(1.0)
+    d.set_well_stage("A01", "process")
+    assert _dial(d) == pytest.approx(1.0)
+
+
+def test_a_well_whose_tracking_linked_nothing_goes_back_to_its_full_measured_dial(qapp):
+    d = _dashboard()
+    d.reset(total=2, tracking=True)
+    d.set_well_stage("A01", "active")
+    d.set_well_fov("A01", 12, 12)
+    d.set_well_tracking("A01", 3, 5)
+    assert _dial(d) == pytest.approx(0.4)
+    d.set_well_not_tracked("A01", 5)
+    assert _dial(d) == pytest.approx(1.0)
+
+
+def test_a_tracking_line_for_a_well_that_is_over_leaves_its_dial_full(qapp):
+    """A field line arriving after the well settled (a late line from a remote stream) must not empty a done well."""
+    d = _dashboard()
+    d.reset(total=2, tracking=True)
+    d.set_well_stage("A01", "active")
+    d.set_well_fov("A01", 12, 12)
+    d.set_well_stage("A01", "process")
+    d.set_well_tracking("A01", 1, 5)
+    assert _dial(d) == pytest.approx(1.0)
+
+
+def test_the_form_s_well_track_event_moves_the_run_plate_s_dial(tab):
+    """Through the tab's real event path, not the dashboard's method: what the user's plate draws."""
+    calls = []
+    plate = tab._dashboard._plate
+    real = plate.setWellFraction
+    plate.setWellFraction = lambda w, f: (calls.append((w, f)), real(w, f))
+    tab._dashboard.reset(tracking=True, total=2)
+    tab._apply_progress_event("well_stage", ("A01", "active"))
+    tab._apply_progress_event("well_fov", ("A01", 6, 6))
+    tab._apply_progress_event("well_track", ("A01", 2, 4))
+    assert calls[-1] == ("A01", pytest.approx(0.25))
+
+
 def test_reset_forgets_the_field_in_progress(qapp):
     d = _dashboard()
     d.reset(remote=True, total=2, tracking=True)

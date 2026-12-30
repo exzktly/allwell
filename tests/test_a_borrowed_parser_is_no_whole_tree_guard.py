@@ -6,13 +6,12 @@ way of reading a file that the import graph and the path strings cannot follow, 
 
 from __future__ import annotations
 
-import sys
+import importlib.util
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
 
 WHOLE = "reads the whole source tree"
 BORROW = "from tests._repo_scan import REPO_ROOT, parse_source\n"
@@ -20,8 +19,10 @@ BORROW = "from tests._repo_scan import REPO_ROOT, parse_source\n"
 
 @pytest.fixture
 def lane():
-    import lane_needed
-    return lane_needed
+    spec = importlib.util.spec_from_file_location("lane_needed_under_test", ROOT / "scripts" / "lane_needed.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _always(lane, root: Path, source: str, helpers: dict[str, str] | None = None) -> dict[str, str]:

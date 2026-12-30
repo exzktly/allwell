@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from widgets.run_dashboard import RunDashboard
+from analyze.run_dashboard import RunDashboard
 
 pytestmark = pytest.mark.qt
 

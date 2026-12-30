@@ -137,10 +137,10 @@ def test_the_palettes_this_replaced_are_what_this_guard_rejects():
 
 @pytest.mark.parametrize("remote", [False, True])
 def test_the_legend_paints_with_the_run_palette_and_shows_the_problem_glyphs(qapp, remote):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
-    dash._remote = remote
+    dash.run.remote = remote
     _title, items = dash._legend_items()
     expected = {getattr(theme.Colors, n) for n in FILLS}
     if not remote:
@@ -154,7 +154,7 @@ def test_every_well_state_paints_with_the_run_palette(qapp):
     """Drive the plate through each state and collect what ``_well_color`` returns; every colour reached must be a
     ``run_*`` fill, and every fill must be reached, so a branch reverting to a general status colour fails by
     value. Failed and partial both reach the problem fill."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     palette = {getattr(theme.Colors, n): n for n in FILLS}
     reached: dict[str, str] = {}
@@ -192,7 +192,7 @@ def test_a_failed_well_s_cross_reaches_the_plate_in_its_red(qapp, monkeypatch):
     """At the boundary: the ✕ is pushed to the plate with the failed mark's ink, and the "!" with none (it takes the
     ink the painter picks for white). A dashboard that set the glyph and dropped its ink would draw a dark ✕ that no
     longer says "failed" in any colour."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     dash.reset(remote=False, total=2)

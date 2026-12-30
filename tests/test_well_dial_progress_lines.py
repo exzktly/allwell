@@ -108,7 +108,7 @@ def test_the_crop_segmenter_reports_each_nanowell_it_segments():
 
 
 def test_the_dial_fills_within_a_step_and_its_hover_text_names_the_count(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard(); d.reset(remote=False, total=1)
     d.set_well_stage("A01", "active")

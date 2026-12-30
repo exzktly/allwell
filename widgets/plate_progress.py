@@ -1,6 +1,6 @@
 """Shared chrome for a live per-well run-status dashboard.
 
-Holds what :class:`~widgets.run_dashboard.RunDashboard` (Analyze) and
+Holds what :class:`~analyze.run_dashboard.RunDashboard` (Analyze) and
 :class:`~datasets.concatenate.dashboard.ConcatDashboard` (Concatenate) have in
 common: a header (title/status/eta/collapse toggle), a headline label, one
 overall completion bar, and a 3-column body — a subclass-owned left "rail"

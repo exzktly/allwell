@@ -193,7 +193,7 @@ BUDGET: dict[str, int] = {
     "widgets/plate_progress.py": 6,
     "widgets/rail_nav.py": 1,
     "widgets/removable_row.py": 1,
-    "widgets/run_dashboard.py": 5,
+    "analyze/run_dashboard.py": 5,
     "widgets/saved_selections_list.py": 2,
     "widgets/schema_picker.py": 5,
     "widgets/stepper.py": 1,

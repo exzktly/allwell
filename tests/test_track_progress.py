@@ -73,7 +73,7 @@ def test_the_well_line_is_a_state_a_full_queue_never_drops():
 # ── the dashboard ───────────────────────────────────────────────────────────
 
 def _dashboard():
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     return RunDashboard()
 
@@ -108,7 +108,7 @@ def test_track_then_done_counts_the_well_once_under_each_and_not_active(qapp):
     d.reset(remote=True, total=4, tracking=True)
     d.set_well_stage("A01", "active")
     d.set_well_stage("A01", "track")
-    assert "A01" not in d._active
+    assert not d.run.well("A01").active
     tracker = ProgressTracker()
     tracker.parse("Zip mode: 4 well(s) to process, 1 worker(s).")
     for kind, payload in tracker.parse("Well A01 — done."):
@@ -116,7 +116,7 @@ def test_track_then_done_counts_the_well_once_under_each_and_not_active(qapp):
             d.set_well_stage(payload[0], payload[1])
     assert d.stage_progress("track") == (1, 4)
     assert d.stage_progress("process") == (1, 4)
-    assert "A01" not in d._active
+    assert not d.run.well("A01").active
 
 
 def test_the_hover_text_names_the_field_until_the_track_stage_arrives(qapp):

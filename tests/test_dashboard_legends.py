@@ -112,7 +112,7 @@ def test_validate_legend(qapp):
 
 
 def test_run_dashboard_legend_is_local_by_default(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     assert _legend(RunDashboard()) == ("WELLS", [
         (C.run_pending, "Pending"),
@@ -129,7 +129,7 @@ def test_run_dashboard_legend_names_the_transfer_stages_when_remote(qapp):
     out: a remote run gains an "uploaded" row and renames two others, so an
     extraction that hoisted the list to a class constant would quietly draw a
     local legend over a remote run."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     dash.reset(remote=True)
@@ -149,7 +149,7 @@ def test_the_run_plate_paints_no_two_states_alike(qapp):
     defect this exists to end (tracker B3). Failed and partial share the white problem fill on purpose and are told
     apart by their glyphs, so what must be unique is the fill and glyph together, and the problem fill is one no
     other state paints."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     for remote in (False, True):
         dash = RunDashboard()
@@ -166,7 +166,7 @@ def test_a_rebuild_does_not_stack_a_second_copy(qapp):
     layout first; a version that appended would double the rows on the second
     run of a session, which is exactly the sort of thing no one notices until
     a plate has been run twice."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     before = _legend(dash)

@@ -29,7 +29,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor  # noqa: E402
 
 from ui import theme  # noqa: E402
-from widgets.run_dashboard import RunDashboard
+from analyze.run_dashboard import RunDashboard
 from widgets.well_plate_selector import WellPlateSelector
 
 
@@ -163,7 +163,7 @@ def test_a_finished_upload_hands_the_dial_back_to_the_stages(qapp):
     d.set_well_transfer("D07", "up", 0.4)
     assert _fractions(d._plate)[(3, 6)] == pytest.approx(0.4)
     d.set_well_transfer("D07", "up", 1.0)
-    assert d._xfer == {}, "the transfer is over"
+    assert d.run.well("D07").xfer is None, "the transfer is over"
     assert _fractions(d._plate)[(3, 6)] == 1.0, "and the dial does not rewind"
 
 
@@ -217,7 +217,7 @@ def test_a_reset_clears_transfers_too(qapp):
     d.reset(remote=True)
     d.set_well_transfer("D07", "down", 0.5)
     d.reset(remote=True)
-    assert _fractions(d._plate) == {} and d._xfer == {}
+    assert _fractions(d._plate) == {} and d.run.well("D07").xfer is None
 
 
 def test_a_well_that_finished_short_still_reads_full(qapp):

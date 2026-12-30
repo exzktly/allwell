@@ -31,6 +31,8 @@ ROOTS = [
     REPO_ROOT / "review",
     REPO_ROOT / "widgets",
     REPO_ROOT / "allwell.py",
+    # Analyze's run dashboard, a PlateProgress subclass whose object names are styled with the widgets'.
+    REPO_ROOT / "analyze" / "run_dashboard.py",
 ]
 
 #: Object names that are deliberately style-free. Each is a handle the code

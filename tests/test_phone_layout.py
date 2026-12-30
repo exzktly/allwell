@@ -355,7 +355,7 @@ def test_canvas_dpi_scales_from_its_own_base_and_returns(qapp):
 
 def test_run_dashboard_stacks_and_unstacks(qapp):
     from PySide6.QtWidgets import QBoxLayout
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.show()
     rail_w = d._rail_host.maximumWidth()
@@ -386,7 +386,7 @@ def test_a_stacked_run_dashboard_keeps_a_key_to_its_well_colours(qapp):
     phone showed a coloured plate nobody could read. The legend stays as
     chips under the plate, with every row the desk legend has — including
     the rows a remote run adds when the dashboard is reset for one."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.show()
     d.setStacked(True)
@@ -404,7 +404,7 @@ def test_the_colour_key_follows_the_dashboard_s_body_not_only_the_stacking(qapp)
     """The chips show only while the plate they explain does: not in the
     compact strip Analyze's Settings view shows above its form. (The dashboard
     no longer folds: tests/test_one_collapse_implementation.py.)"""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.show()
     d.setStacked(True)
@@ -425,7 +425,7 @@ def test_sideways_the_colour_key_sits_above_the_plate_inside_the_dashboard(qapp)
     back under the body at the body size. The size is the label's text role at
     the small size (``text_roles.set_small``), never a style sheet of its own;
     what the role draws is ``tests/test_text_roles.py``'s."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(remote=True, total=4)
     d.show()
@@ -459,7 +459,7 @@ def test_sideways_the_colour_key_sits_above_the_plate_inside_the_dashboard(qapp)
 
 
 def test_run_dashboard_stage_columns_follow_the_scale(qapp):
-    from widgets.run_dashboard import _NM_W, RunDashboard
+    from analyze.run_dashboard import _NM_W, RunDashboard
     d = RunDashboard()
     theme.apply_ui_scale(2.0)
     d._aw_rescale()
@@ -778,7 +778,7 @@ def test_drawer_takes_a_live_width_and_a_scrim(qapp):
 
 
 def test_a_stacked_dashboard_is_the_page_and_says_what_a_tapped_well_is(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(total=96)
     d.set_well_stage("C05", "error")

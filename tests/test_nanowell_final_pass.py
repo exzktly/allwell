@@ -489,7 +489,7 @@ def test_a_staging_failure_says_the_held_wells_stay_unaddressed(tmp_path, monkey
 
 def test_a_held_well_says_so_and_the_pass_s_reasons_reach_its_hover_text(qtbot):
     from services.pipeline_runner import ProgressTracker
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     qtbot.addWidget(dash)
@@ -511,7 +511,7 @@ def test_a_held_well_says_so_and_the_pass_s_reasons_reach_its_hover_text(qtbot):
 
 
 def test_a_run_that_ends_before_the_final_pass_says_its_held_wells_were_not_re_anchored(qtbot):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     qtbot.addWidget(dash)

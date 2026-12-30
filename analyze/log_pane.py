@@ -45,7 +45,7 @@ from pipeline import completeness
 from ui import theme
 from core.safe import swallowed
 from widgets.separator import build_hline_separator
-from widgets.run_dashboard import RunDashboard
+from analyze.run_dashboard import RunDashboard
 from analyze.slurm_job_view import SlurmJobIndicator
 from ui import buttons
 

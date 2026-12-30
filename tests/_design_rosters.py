@@ -36,7 +36,7 @@ SPACING: dict[str, int] = {
     # the guard read numbers held in constants (#1385 review row D3).
     "widgets/plate_progress.py": 4,
     # The stage rows' dot-to-label gap, the same 7 px and the same reason as the plate legend's.
-    "widgets/run_dashboard.py": 1,
+    "analyze/run_dashboard.py": 1,
 }
 SENTENCE_CASE: dict[str, int] = {
 }

@@ -41,15 +41,17 @@ Settled on 2026-12-30, from CLAUDE.md §6 to §6.4. A new session taking this ov
 
 - **Rounds.** Round 1: H1, G1 and G4, one worker each, at once (they share no file: H1 is on its own branch from
   `origin/main`, G1 edits the two roster files, G4 the surface script, its fixture and `tests/test_agent_mcp_server.py`).
-  Round 2: G2, started as soon as G1 is merged into `claude/quirky-sagan-ycl6ec`. Round 3: G3 on G2's merged head.
+  Round 2: G2, started on G1's committed head without waiting for G1's review, with G1's later fixes merged in
+  (CLAUDE.md §6.2: a dependent row is based on the unfinished row's branch head). Round 3: G3 on G2's head, started
+  once G2 has committed the shape of its roster, since both rows write `tests/_agent_settings_roster.py`.
   G5 last, by the coordinating session. A round is started in the same turn as the previous one is merged, and no
   worker is left idle while a verification run goes on (§6.1 #8).
 - **Branches.** Each row has its own branch and worktree under `.claude/worktrees/<row>`. The worker commits and pushes
   only its row's branch, and edits only its own row's line of this table. The coordinating session merges G rows into
   `claude/quirky-sagan-ycl6ec`; H1 goes to `main` through its own pull request. No pull request for the G rows opens
   before G5 (§6: open it last; §6.3 #1).
-- **Workers.** Sonnet builds each row. The coordinating session reviews each with a fresh agent briefed by §6.2 #2's
-  template; a row that bounces twice gets its next fix round from Opus (§6.2 #3). Every brief carries §6.2 #1's
+- **Workers.** Sonnet builds each row. Each review is a fresh Opus agent briefed by §6.2 #2's template (H1's first
+  review was Sonnet; the rest are Opus); a row that bounces twice gets its next fix round from Opus (§6.2 #3). Every brief carries §6.2 #1's
   done-checklist and the line "work, run and read only inside your own worktree".
 - **Tests.** Each worker runs its own selection (`scripts/test.sh` with no file arguments) and the guard family, never
   the whole lane; the container-wide gate of `scripts/test.sh` queues them. The whole fast lane runs once, in G5.
@@ -69,7 +71,7 @@ as its code. Section 4 specifies each row under the same id.
 |---|---|---|---|---|
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | doing | Round 1. Branch `claude/agent-ci-gate` from `origin/main`, worktree `.claude/worktrees/h1`, hand-off `wip/h1-handoff` |
 | G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. Three out-of-date sentences corrected (QC Triage, 3-D view, Watch folder). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
-| G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | open | Round 2, on G1's merged head. Hand-off `wip/g2-handoff` once started |
+| G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | doing | Round 2, started on G1's head `e152022` before G1's review, per CLAUDE.md §6.2 (do not hold a dependent row while workers are idle). Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
 | G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | doing | Round 1, not waiting for H1: the snapshot's path already matches the present gate (`tests/.*agent`). Branch `claude/quirky-sagan-ycl6ec-g4`, worktree `.claude/worktrees/g4`, hand-off `wip/g4-handoff` |
 | G5 | Reconcile, documents, the whole lanes once, the pull request, this file deleted | G3, G4 | open | |

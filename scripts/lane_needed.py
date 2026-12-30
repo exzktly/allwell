@@ -32,6 +32,15 @@ stand-in cluster executes in a subprocess, and ``tests/conftest.py``, whose
 fixtures every test uses without importing them. Any affected name there runs
 the lane.
 
+**The conftest's autouse fixtures are callers, not carriers.** A hook or an
+autouse fixture that changes in ``tests/conftest.py`` itself runs every lane
+whole: every test receives it. A change that reaches one from an application
+module does so only for the names those fixtures call
+(``tests/_lanes.py::AUTOUSE_SEAMS``, marked ``CALLED``): a fixture that replaces
+a function with a stand-in never runs the original, and one that calls
+``theme.set_touch_unit`` is not changed by an edit to the style-sheet builder
+two definitions away. A module with no row there still runs the lane whole.
+
 What cannot be narrowed is treated as touching every name the module defines:
 a new, deleted or unparseable file, or a change to a module-level statement
 that defines nothing (a conditional block, a call). An importer that uses such
@@ -48,10 +57,12 @@ is no mere wording (:func:`_text_is_read`), and is followed like any other chang
 **Paths are for what is not Python.** ``GATES``' patterns name the inputs a
 gate's tests read without importing them — the remote requirements files the
 bootstrap tests parse — and the harness that runs the lanes: ``scripts/test.sh``,
-``tests/requirements-dev.txt``, ``.github/workflows/ci.yml``. Two harness files
+``tests/requirements-dev.txt``. Three harness files
 are compared rather than matched: ``tests/_lanes.py`` triggers a gate only when
-that gate's rosters, patterns or entry points differ, and ``pyproject.toml``
-only when its ``[tool.pytest]`` table does. This script and
+that gate's rosters, patterns or entry points differ, ``pyproject.toml``
+only when its ``[tool.pytest]`` table does, and ``.github/workflows/ci.yml`` only
+when the job that runs the gate's lane differs, or what the workflow sets for
+every job (:func:`ci_change_reaches`). This script and
 ``scripts/change_scope.py`` decide which lanes run but are run by none of them,
 so they trigger no gate; their own tests are in the fast lane.
 
@@ -212,6 +223,9 @@ def namers(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, dict[s
     that was read did not change. A string names a file when it is the file's repository path, ends with ``/``
     and that path, or is the bare name of a file at the repository root."""
     by_path = set(tracked)
+    by_name: dict[str, list[str]] = {}          # a file's own name -> the tracked paths that end in it
+    for path in tracked:
+        by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
     rosters = roster_files(gate)
     out: dict[str, dict[str, bool]] = {}
     for rel in sorted(rosters):
@@ -233,7 +247,9 @@ def namers(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, dict[s
                 if text in by_path:
                     hit = text
                 else:
-                    hits = [p for p in tracked if _string_names_path(text, p)]
+                    # Only a path that ends in the string's own file name can be named by it: asking every tracked
+                    # path about every string was 12 s of each run.
+                    hits = [p for p in by_name.get(text.rsplit("/", 1)[-1], ()) if _string_names_path(text, p)]
                     hit = hits[0] if len(hits) == 1 else None
                 if hit is None or hit in rosters:
                     continue
@@ -489,6 +505,15 @@ class _File:
         self.whole_reads: set[str] = set()   # keys that enumerate or look up by a computed name
 
 
+#: A module's importers are found by looking for its name in every file's text. That is a scan of the whole tree per
+#: module, which a change reaching 1,700 modules paid 1,700 times (19 s of an 81 s run). Past this many modules the
+#: tree's identifiers are indexed once (a few seconds) and each further module is one lookup. A module's name is an
+#: identifier wherever it is imported or spelled in a dotted string, so the index finds every file the scan parsed
+#: for a reason; the scan also matched the name inside longer words, which names no module.
+_SCAN_UP_TO = 40
+_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 class Tree:
     """Every first-party Python file at *root*, with who imports whom — by statement and by a string constant naming
     a module. Files are read up front and parsed only when a change reaches a module whose name they contain, so a
@@ -503,6 +528,8 @@ class Tree:
         self.unparsed: set[str] = set()
         self.modules: dict[str, str] = {}
         self.texts: dict[str, str] = {}
+        self._asked = 0                                          # how many modules' importers were looked for
+        self._words: dict[str, list[str]] | None = None          # identifier -> the files that hold it, once built
         for p in paths:
             dotted = _dotted(p)
             self.modules[dotted] = p
@@ -530,8 +557,18 @@ class Tree:
         can, so those are the only ones parsed."""
         if path not in self._complete:
             stem = Path(path).stem if Path(path).name != "__init__.py" else Path(path).parent.name
-            for other, text in self.texts.items():
-                if other != path and stem in text:
+            self._asked += 1
+            if self._words is None and self._asked > _SCAN_UP_TO:
+                self._words = {}
+                for other, text in self.texts.items():
+                    for word in set(_WORD.findall(text)):
+                        self._words.setdefault(word, []).append(other)
+            if self._words is not None:
+                holders = self._words.get(stem, ())
+            else:
+                holders = [other for other, text in self.texts.items() if stem in text]
+            for other in holders:
+                if other != path:
                     self.file(other)
             self._complete.add(path)
         return self.importers.get(path, set())
@@ -789,6 +826,33 @@ def _definitions_naming(tree: Tree, test: str, path: str) -> set[str] | None:
     return _widen(found, info.defined) if found else None
 
 
+def _seam_runs_whole(path: str, names: set[str] | None, seams: dict) -> str | None:
+    """Why a change to *path* affecting *names* runs the lane whole through the conftest's autouse fixtures, or
+    ``None``. What those fixtures do with a module is written down (``tests/_lanes.py::AUTOUSE_SEAMS``): the lane
+    runs whole when a name they call is affected, and not for the rest of the module. A change that cannot be
+    narrowed (*names* is ``None``) runs it whole too, whatever the fixtures do with the module: they import it for
+    every test, and what importing it does may be what changed. A module with no row is not answered here."""
+    if path not in seams:
+        return None
+    called = sorted(name for name, (how, _) in seams[path].items() if how == _CALLED and name in (names or ()))
+    if called:
+        return f"{path} changes {', '.join(called[:3])}, which the conftest's autouse fixtures call for every test"
+    if names is None:
+        return (f"{path} changes in a way that cannot be narrowed, and the conftest's autouse fixtures import it "
+                "for every test")
+    return None
+
+
+def _lane_test_uses(tree: Tree, test: str, path: str, names: set[str] | None) -> str | None:
+    """How the lane test *test* uses what changed in *path*, as a reason, or ``None`` when it uses none of it."""
+    found = tree.uses(test, path, names)
+    if found is None or found[1] == {"<the module>"}:
+        return f"the lane test {test} imports it whole"
+    if found[1]:
+        return f"the lane test {test} uses {', '.join(sorted(found[1] - {'<the module>'})[:3])}"
+    return None
+
+
 def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
               named: dict[str, dict[str, bool]] | None = None) -> dict[str, tuple[str, str]]:
     """Every roster file of *gate* that the Python *changes* (path -> affected names, ``None`` for undecidable)
@@ -819,6 +883,9 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
         if names is None or names:
             _merge(path, names, None)
 
+    # A lanes file with no roster describes no seam, and every reached autouse fixture runs the lane whole.
+    seams = getattr(_lanes, "AUTOUSE_SEAMS", {})
+
     def _hit(test: str, path: str, why: str) -> None:
         steps = [path]
         while steps[-1] in came_from and steps[-1] not in changes and len(steps) < 12:
@@ -844,14 +911,29 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
             for test, why in asked.items():
                 _hit(test, path, why)
             continue
+        whole = _seam_runs_whole(path, names, seams)
+        if whole:
+            _hit(ALL, path, whole)
+            return {ALL: out[ALL]}
         for importer in sorted(tree.importers_of(path)):
+            if importer == CONFTEST:
+                # The conftest is reached from the application: its fixtures that tests ask for by name reach those
+                # tests. Its hooks and autouse fixtures run the lane whole unless the module is one whose use by
+                # them is written down, which was answered above.
+                reaction = tree.reaction(importer, path, names)
+                if reaction is None or reaction:
+                    whole, asked = _conftest_reaches(reaction, tree, rosters)
+                    came_from.setdefault(CONFTEST, path)
+                    if whole and path not in seams:
+                        _hit(ALL, CONFTEST, whole)
+                        return {ALL: out[ALL]}
+                    for test, why in _conftest_asked(reaction, tree, rosters).items():
+                        _hit(test, CONFTEST, why)
+                continue
             if importer in rosters:
-                found = tree.uses(importer, path, names)
-                if found is None or found[1] == {"<the module>"}:
-                    _hit(importer, path, f"the lane test {importer} imports it whole")
-                elif found[1]:
-                    _hit(importer, path, f"the lane test {importer} uses "
-                                         f"{', '.join(sorted(found[1] - {'<the module>'})[:3])}")
+                why = _lane_test_uses(tree, importer, path, names)
+                if why:
+                    _hit(importer, path, why)
                 # A lane test is reached, but it is also a module other tests import from (a constant, a fixture
                 # class, a helper): go on through it, so those tests are reached by what it reached.
             reaction = tree.reaction(importer, path, names)
@@ -868,6 +950,7 @@ def code_reaches(gate: str, changes: dict[str, set[str] | None], tree: Tree,
 
 
 CONFTEST = "tests/conftest.py"
+_CALLED = getattr(_lanes, "CALLED", "called")
 
 
 def _conftest_reaches(names: set[str] | None, tree: Tree, rosters: set[str]) -> tuple[str, dict[str, str]]:
@@ -889,12 +972,21 @@ def _conftest_reaches(names: set[str] | None, tree: Tree, rosters: set[str]) -> 
             automatic.add(name)
     if automatic:
         return f"tests/conftest.py changes {', '.join(sorted(automatic)[:3])}, which every test receives", {}
+    return "", _conftest_asked(names, tree, rosters)
+
+
+def _conftest_asked(names: set[str] | None, tree: Tree, rosters: set[str]) -> dict[str, str]:
+    """Each lane test that asks by name for one of the conftest's *names* (every name it defines, for ``None``), with
+    why. A hook or an autouse fixture is asked for by no test, so naming one here reaches nothing."""
+    if names is None:
+        conftest = tree.file(CONFTEST)
+        names = _all_names(conftest.defined if conftest is not None else {})
     asked: dict[str, str] = {}
     for roster in sorted(rosters):
         wanted = tree.mentions(roster) & names
         if wanted:
             asked[roster] = f"the lane test {roster} asks for the conftest fixture {', '.join(sorted(wanted)[:3])}"
-    return "", asked
+    return asked
 
 
 # ── a change of displayed wording ────────────────────────────────────────────
@@ -1185,6 +1277,64 @@ def pytest_config_change(old_source: str | None, new_source: str | None) -> str:
     return ""
 
 
+# ── what changed in the workflow that runs the lanes ─────────────────────────
+CI_FILE = getattr(_lanes, "CI_FILE", ".github/workflows/ci.yml")
+
+
+def _workflow_parts(source: str | None) -> tuple[str, dict[str, str]] | None:
+    """A workflow file as (what it sets outside any job, each job's text by its id), with blank lines and comment
+    lines left out; ``None`` when it has no ``jobs:`` table or a line of it belongs to no job. Read as text, since
+    the gate runs before anything is installed: a job is a key indented two spaces under ``jobs:``. A comment line
+    inside a ``run:`` script is a comment there too; a ``#!`` line is kept."""
+    if source is None:
+        return None
+    lines = [line.rstrip() for line in source.splitlines()
+             if line.strip() and (not line.lstrip().startswith("#") or line.lstrip().startswith("#!"))]
+    if "jobs:" not in lines:
+        return None
+    start = lines.index("jobs:")
+    head, jobs, current = lines[:start], {}, None
+    for line in lines[start + 1:]:
+        if not line.startswith(" "):
+            head += lines[lines.index(line, start + 1):]        # a table after the jobs: every job's again
+            break
+        named = re.fullmatch(r"  ([A-Za-z0-9_-]+):", line)
+        if named:
+            current = jobs.setdefault(named.group(1), [])
+        elif current is None:
+            return None
+        else:
+            current.append(line)
+    return "\n".join(head), {name: "\n".join(body) for name, body in jobs.items()}
+
+
+def _lane_job(jobs: dict[str, str], flag: str) -> str | None:
+    """The one job that runs ``scripts/test.sh`` with *flag*; ``None`` when none does or several do."""
+    runs = re.compile(rf"scripts/test\.sh {re.escape(flag)}(?![\w-])")
+    found = [name for name, body in jobs.items() if runs.search(body)]
+    return found[0] if len(found) == 1 else None
+
+
+def ci_change_reaches(gate: str, old_source: str | None, new_source: str | None) -> str:
+    """Why changing ``.github/workflows/ci.yml`` runs *gate* whole, or ``""`` when it does not. It does when the job
+    that runs the lane differs, when what the workflow sets for every job does (its triggers, its concurrency), or
+    when that cannot be told: a version that does not read as a workflow, a lane with no flag in
+    ``tests/_lanes.py::LANE_FLAGS``, no one job that runs it. Another lane's job, a new job that runs no lane and a
+    comment reach nothing here. A cache key edited in the public-data job once ran all six lanes whole."""
+    flag = getattr(_lanes, "LANE_FLAGS", {}).get(gate)
+    old, new = _workflow_parts(old_source), _workflow_parts(new_source)
+    if flag is None or old is None or new is None:
+        return f"lane surface ({CI_FILE} cannot be compared a job at a time for this lane)"
+    if old[0] != new[0]:
+        return f"lane surface ({CI_FILE} changes what the workflow sets for every job)"
+    before, after = _lane_job(old[1], flag), _lane_job(new[1], flag)
+    if before is None or after is None or before != after:
+        return f"lane surface ({CI_FILE}: no one job runs this lane in both versions)"
+    if old[1][before] != new[1][after]:
+        return f"lane surface ({CI_FILE} changes the job that runs this lane, {after})"
+    return ""
+
+
 # ── the decision ─────────────────────────────────────────────────────────────
 
 
@@ -1381,6 +1531,10 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
             return {ALL: f"{path} is part of the harness that runs the lane"}
         if path == PYPROJECT:
             why = pytest_config_change(_source_at(base, path, root), _read(root, path))
+            if why:
+                return {ALL: why}
+        if path == CI_FILE:
+            why = ci_change_reaches(gate, _source_at(base, path, root), _read(root, path))
             if why:
                 return {ALL: why}
     out: dict[str, str] = {}

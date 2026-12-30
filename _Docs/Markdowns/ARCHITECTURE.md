@@ -32325,8 +32325,7 @@ you're in before you type the command.
 
   `GATES` in the same module names one gate per lane — `nanowell-e2e`,
   `nanowell-features`, `remote`, `public-data` and `gl` — each with its roster and the harness paths
-  that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`,
-  `.github/workflows/ci.yml`; the public-data gate adds
+  that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`; the public-data gate adds
   `util/public_archives.py` and `util/public_data.py`; the GL gate adds
   `tests/requirements-gl.txt` and the two reaches no import graph follows, the
   `review/features/view_3d/` modules (the canvas is imported inside a function) and the
@@ -32388,17 +32387,53 @@ you're in before you type the command.
     differ, both versions loaded. `pyproject.toml` reaches it only when its
     `[tool.pytest]` table differs. `tests/conftest.py` reaches it when a hook or
     an autouse fixture changes, or a fixture one of its tests asks for by
-    parameter or by string. A change to `version.py`'s `__version__` alone
+    parameter or by string. `.github/workflows/ci.yml` reaches it when the job
+    that runs the lane differs (the one job that runs `scripts/test.sh` with the
+    lane's flag, `tests/_lanes.py::LANE_FLAGS`), or what the workflow sets
+    outside any job (its triggers, its concurrency); comment lines are left out,
+    and a workflow that cannot be read a job at a time, or in which no one job
+    runs the lane, reaches every gate (`lane_needed.ci_change_reaches`). So a
+    cache key in the public-data job, a new job that runs no lane, or the lint
+    job reaches no other lane. A change to `version.py`'s `__version__` alone
     reaches nothing. `scripts/lane_needed.py` and `scripts/change_scope.py`
     reach no gate: they decide which lanes run and no lane runs them.
+  - **The conftest's autouse fixtures are callers of the application, not
+    carriers of it.** Every test receives the hooks and autouse fixtures of
+    `tests/conftest.py`, so a change to one of them in the conftest itself runs
+    every lane whole. A change in an application module that those fixtures use
+    does so only for the names they call. `tests/_lanes.py::AUTOUSE_SEAMS`
+    lists every application name they touch, by module, as `REPLACED` (a
+    monkeypatch puts a stand-in there and the original never runs:
+    `core.app_settings.app_settings`, `services.run_journal.index_path`,
+    `widgets.menu_exec.exec_menu`) or `CALLED` (`ui.theme`'s `touch_unit`,
+    `set_touch_unit`, `refresh_legacy_palette` and the `Colors` class, which the
+    layout-leak fixtures read and put back; `core.phone_layout`'s `is_on` and
+    `_state`). The lane runs whole when a `CALLED` name is among the names the
+    change affects in that module, or when any listed module changed in a way
+    that cannot be narrowed (the fixtures import it for every test, and what
+    importing it does may be what changed). Any other change to it is followed through its importers like
+    a change to any module: an edit to `ui.theme`'s touch style sheet reaches
+    the tests that draw the sheet, and an edit under
+    `core.app_settings.app_settings` reaches the tests that read settings. A
+    colour token is data the palette copy carries whatever its value, and does
+    not name `Colors`; a changed method or base of the class does. A module
+    with no row that reaches a hook or an autouse fixture runs the lane whole,
+    so a new use is safe before it is described.
+    `tests/test_autouse_seams_are_declared.py` reads the conftest's syntax tree
+    (`tests/_autouse_seams.py`) and fails on a name those fixtures touch that
+    has no row, on a row marked `REPLACED` for a name a fixture calls, on a
+    module handed on whole (`vars(module)`, a computed `getattr`), and on a row
+    nothing uses any more. What it cannot see is an object a fixture finds at
+    run time and handles by its type's name (`_live_run_threads`).
 
   - **What the lane then runs.** The reached files and no others: a test file
     is selected when it changed, when it names a changed file (or one a change
     reaches and it runs), when a changed definition reaches it, or when it asks
     for a changed conftest fixture. The whole lane runs when the change touches
     what every test in it receives — a harness path, the gate's triggers in
-    `tests/_lanes.py`, the pytest configuration, a conftest hook or autouse
-    fixture, a conftest change that cannot be narrowed, a diff that cannot be
+    `tests/_lanes.py`, the pytest configuration, the lane's own CI job, a
+    changed conftest hook or autouse fixture, an application name one of those
+    calls, a conftest change that cannot be narrowed, a diff that cannot be
     computed; a file joining the lane's roster selects that file. Nothing
     reached runs nothing, and says so with an exit status of its own,
     `lane_needed.SKIP` (3): Python exits 1 when the script fails while it
@@ -32480,9 +32515,9 @@ you're in before you type the command.
     rather than in a string), one that walks the repository (a glob or listing
     rooted at it), and one that imports a module by a computed name; when a
     document changed, the docs lane joins them. A file that leaves a gated
-    roster joins the selection. A harness path, the pytest configuration or a
-    conftest hook or autouse fixture runs the whole lane, and these are checked
-    before anything is parsed. **A change of displayed wording** is narrower,
+    roster joins the selection. A harness path, the pytest configuration, the
+    fast lane's CI job or a conftest hook or autouse fixture runs the whole
+    lane, as for the gated lanes. **A change of displayed wording** is narrower,
     in every lane: when all that differs in an application file is text a
     control shows or an error says (`lane_needed.wording_change`), only those of
     the reached tests run that import the file, themselves or through a test

@@ -53,9 +53,9 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tests"))
 sys.path.insert(0, str(REPO / "scripts"))
 from _lanes import _HARNESS, DOCS_ONLY_PATTERNS, VERSION_FILE  # noqa: E402
-from lane_needed import (ALL, CONFTEST, LANES_FILE, PYPROJECT, Tree, _conftest_reaches,  # noqa: E402
+from lane_needed import (ALL, CI_FILE, CONFTEST, GATES, LANES_FILE, PYPROJECT, Tree, _conftest_reaches,  # noqa: E402
                          _fast_lanes_change, _imported_names, _module_file, _read, _source_at, affected_names,
-                         changed_paths, pytest_config_change)
+                         changed_paths, ci_change_reaches, pytest_config_change)
 
 VERSION_ONLY = "version-only"
 DOCS_ONLY = "docs-only"
@@ -212,13 +212,16 @@ def scope(base: str, root: Path = REPO) -> tuple[str, str]:
 def is_harness_change(path: str, base: str, root: Path = REPO) -> bool:
     """Whether the change to *path* runs a lane whole, by ``scripts/lane_needed.py``'s own rules: a harness pattern
     (``tests/_lanes.py::_HARNESS``), a changed ``[tool.pytest]`` table, a conftest hook or autouse fixture (or a
-    conftest change that cannot be narrowed), or changed harness patterns in ``tests/_lanes.py``. A roster entry
-    added to ``_lanes.py``, or a ruff setting, is none of these."""
+    conftest change that cannot be narrowed), changed harness patterns in ``tests/_lanes.py``, or a change to
+    ``.github/workflows/ci.yml`` in a job that runs a lane or in what it sets for every job. A roster entry added to
+    ``_lanes.py``, a ruff setting, or a CI job that runs no lane is none of these."""
     if any(re.search(pattern, path) for pattern in _HARNESS):
         return True
-    if path not in (PYPROJECT, CONFTEST, LANES_FILE):
+    if path not in (PYPROJECT, CONFTEST, LANES_FILE, CI_FILE):
         return False
     old, new = _source_at(base, path, root), _read(root, path)
+    if path == CI_FILE:
+        return any(ci_change_reaches(gate, old, new) for gate in GATES)
     if path == PYPROJECT:
         return bool(pytest_config_change(old, new))
     if path == LANES_FILE:

@@ -8744,3 +8744,69 @@ def test_the_mcp_table_guard_names_a_module_left_out_and_a_name_with_no_module(m
     (tmp_path / "pkg" / "a.py").unlink()
     with pytest.raises(AssertionError, match=r"add a line for \[\]; \['a'\] is in it"):
         module.test_the_package_names_every_module()
+
+
+# ── the roster of what the conftest's autouse fixtures touch ─────────────────
+# tests/test_autouse_seams_are_declared.py holds tests/_lanes.py::AUTOUSE_SEAMS against tests/conftest.py. A row
+# that is wrong in the generous direction lets scripts/lane_needed.py skip lanes a change can reach, so each
+# evasion here is one that would do that: a call the roster does not list, a call listed as a replacement, a module
+# handed on whole, and a call made through a helper the fixture uses.
+
+_SEAM_CONFTEST = """
+import sys
+import pytest
+
+def _restore():
+    theme = sys.modules.get("ui.theme")
+    if theme is not None:
+        theme.set_touch_unit(None)
+        {extra}
+
+@pytest.fixture(autouse=True)
+def _desk(monkeypatch):
+    from core import app_settings
+    monkeypatch.setattr(app_settings, "app_settings", lambda: None)
+    yield
+    _restore()
+"""
+_SEAM_ROSTER = {"ui/theme.py": {"set_touch_unit": "called"}, "core/app_settings.py": {"app_settings": "replaced"}}
+
+SEAM_VIOLATIONS = {
+    "an_undeclared_call": ("theme.qss()", _SEAM_ROSTER),
+    "a_module_handed_on_whole": ("vars(theme)", _SEAM_ROSTER),
+    "a_computed_name": ("getattr(theme, 'q' + 'ss')()", _SEAM_ROSTER),
+    "a_call_declared_as_a_replacement": ("pass", {**_SEAM_ROSTER, "ui/theme.py": {"set_touch_unit": "replaced"}}),
+}
+
+
+def _seam_guard(monkeypatch, extra: str, roster: dict, test_name: str):
+    from tests import _autouse_seams
+    module = importlib.import_module("tests.test_autouse_seams_are_declared")
+    source = _SEAM_CONFTEST.format(extra=extra)
+    monkeypatch.setattr(module, "_taken", lambda: _autouse_seams.seams_taken(source, module._resolve))
+    monkeypatch.setattr(module, "_declared", lambda: roster)
+    try:
+        getattr(module, test_name)()
+    except AssertionError as exc:
+        return exc
+    return None
+
+
+@pytest.mark.parametrize("shape", sorted(SEAM_VIOLATIONS))
+def test_autouse_seam_guard_catches_a_use_the_roster_does_not_describe(monkeypatch, shape):
+    extra, roster = SEAM_VIOLATIONS[shape]
+    error = _seam_guard(monkeypatch, extra, roster, "test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used")
+    assert error is not None, f"the guard passed a conftest with {shape}"
+    assert "ui/theme.py" in str(error)
+
+
+def test_autouse_seam_guard_catches_a_row_nothing_uses(monkeypatch):
+    roster = {**_SEAM_ROSTER, "ui/theme.py": {"set_touch_unit": "called", "touch_unit": "called"}}
+    error = _seam_guard(monkeypatch, "pass", roster, "test_no_row_outlives_the_fixture_it_describes")
+    assert error is not None and "touch_unit" in str(error)
+
+
+def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypatch):
+    for test_name in ("test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used",
+                      "test_no_row_outlives_the_fixture_it_describes"):
+        assert _seam_guard(monkeypatch, "pass", _SEAM_ROSTER, test_name) is None

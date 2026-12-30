@@ -140,9 +140,23 @@ the container**:
   the names each importer actually takes (`from m import f`, `m.f`), test
   helpers such as `tests/_fake_remote.py` included. The **whole lane** runs when
   the change touches what every test in it receives: a harness file
-  (`scripts/test.sh`, `ci.yml`, `tests/requirements-dev.txt`), the lane's own
-  triggers in `tests/_lanes.py`, `pyproject.toml`'s `[tool.pytest]`, a conftest
-  hook or autouse fixture, or a diff it cannot compute. `lane_needed.py` and
+  (`scripts/test.sh`, `tests/requirements-dev.txt`), the lane's own job in
+  `ci.yml` or what that workflow sets for every job (another lane's job, a job
+  that runs no lane and a comment reach nothing), the lane's own
+  triggers in `tests/_lanes.py`, `pyproject.toml`'s `[tool.pytest]`, a hook or
+  autouse fixture changed in `tests/conftest.py`, or a diff it cannot compute.
+  **An application module those autouse fixtures use runs the lanes whole only
+  for the names they call**, which `tests/_lanes.py::AUTOUSE_SEAMS` lists:
+  `ui/theme.py`'s `touch_unit`, `set_touch_unit`, `refresh_legacy_palette` and
+  the `Colors` class (not a colour token), `core/phone_layout.py`'s `is_on` and
+  `_state`. Any other change to those modules, style sheets and tokens
+  included, selects per file like a change anywhere, and so does everything
+  under a name a fixture only replaces with a stand-in
+  (`core.app_settings.app_settings`, `services.run_journal.index_path`,
+  `widgets.menu_exec.exec_menu`). An autouse fixture that starts to use the
+  application in a new way needs a row there
+  (`tests/test_autouse_seams_are_declared.py` fails until it has one), and a
+  module with no row still runs every lane whole. `lane_needed.py` and
   `change_scope.py` start no lane: no lane runs them. `ALLWELL_FULL_LANE=1`
   runs a lane whole, and so does naming its files; CI runs every lane whole on
   each push to `main` and on a pull request labelled `full-ci` (re-run the
@@ -168,8 +182,9 @@ the container**:
   whole-tree guards built on `tests/_repo_scan`, tests that walk the repository
   or import by a computed name, and — when a document changed — the docs lane.
   Replayed over 61 merges that is about 41% less test time, after ~40 s of
-  selecting; a harness change, the pytest configuration or an autouse conftest
-  fixture runs the whole lane, and so does anything it cannot decide.
+  selecting; a harness change, the pytest configuration, a changed autouse
+  conftest fixture or an application name one calls runs the whole lane, and so
+  does anything it cannot decide.
   When only displayed wording changed in a file (a label, a tooltip, an error's
   text), just the reached tests that import that file or hold the text run, and
   the UI tests if a visible text got longer.

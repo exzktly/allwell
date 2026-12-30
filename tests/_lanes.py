@@ -615,16 +615,16 @@ GL_FILES: dict[str, str] = {
 VERSION_FILE = "version.py"
 
 
-#: The harness files every gate watches by name: how the lanes are run and with which packages. Three more harness
+#: The harness files every gate watches by name: how the lanes are run and with which packages. Four more harness
 #: files are compared rather than matched, in ``scripts/lane_needed.py``: this file (a gate runs only when its own
-#: rosters, patterns or entry points change), ``pyproject.toml`` (only when its ``[tool.pytest]`` table does) and
-#: ``tests/conftest.py`` (a hook, an autouse fixture, or a fixture one of the gate's tests asks for).
+#: rosters, patterns or entry points change), ``pyproject.toml`` (only when its ``[tool.pytest]`` table does),
+#: ``tests/conftest.py`` (a hook, an autouse fixture, or a fixture one of the gate's tests asks for) and
+#: ``.github/workflows/ci.yml`` (only the lane's own job, or what the workflow sets for every job).
 #: ``scripts/lane_needed.py`` and ``scripts/change_scope.py`` are absent on purpose: they decide which lanes run,
 #: no gated test runs them, and their own tests are in the fast lane.
 _HARNESS = (
     r"^scripts/test\.sh$",
     r"^tests/requirements-dev\.txt$",
-    r"^\.github/workflows/ci\.yml$",
 )
 
 #: Gate name -> (the rosters it runs, the harness paths that trigger it). Nothing else is listed:
@@ -664,6 +664,65 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
 }
 
 
+
+#: How a conftest autouse fixture uses an application name (:data:`AUTOUSE_SEAMS`).
+#: ``REPLACED``: the fixture puts a stand-in in its place for the test and never runs the original, so nothing the
+#: original does can change what any test is given. ``CALLED``: the fixture calls it, reads it or writes it, so a
+#: change to what it does changes what every test is given.
+REPLACED = "replaced"
+CALLED = "called"
+
+#: Every application name the hooks and autouse fixtures of ``tests/conftest.py`` touch, by module, with how and why.
+#: Every test receives those fixtures, so ``scripts/lane_needed.py`` once ran each lane whole for any change that
+#: reached one of them by name, and a three-line rule in ``ui/theme.py``'s touch style sheet ran all five gated
+#: lanes and the fast lane whole. But a fixture is one more caller of the module, not a way for the whole module to
+#: reach every test. With this roster the selector runs a lane whole only when a ``CALLED`` name here is among the
+#: names the change affects in that module, or when the module changed in a way that cannot be narrowed (a new
+#: statement at its top runs when a fixture imports it); any other change to the module is followed through its
+#: importers like a change to any module. A module that is not listed still runs every lane whole when it reaches
+#: such a fixture.
+#:
+#: ``tests/test_autouse_seams_are_declared.py`` reads the real conftest and fails on a name its fixtures touch that
+#: is missing here, on a row they no longer touch, and on a ``REPLACED`` row for a name a fixture calls.
+AUTOUSE_SEAMS: dict[str, dict[str, tuple[str, str]]] = {
+    "core/app_settings.py": {
+        "app_settings": (REPLACED, "_settings_go_to_a_scratch_file and its session twin point the settings store at "
+                                   "a scratch file by replacing this function; the real one never runs in a test"),
+    },
+    "services/run_journal.py": {
+        "index_path": (REPLACED, "_isolated_run_journal_index replaces it with a scratch path"),
+    },
+    "widgets/menu_exec.py": {
+        "exec_menu": (REPLACED, "_no_modal_dialogs replaces it with a function that fails the test"),
+    },
+    "ui/theme.py": {
+        "touch_unit": (CALLED, "_layout_state reads it before and after each test to find a touch unit left on"),
+        "set_touch_unit": (CALLED, "_give_layout_state_back calls it to put the desk back after a leak"),
+        "refresh_legacy_palette": (CALLED, "_give_layout_state_back calls it after putting the colour tokens back"),
+        "Colors": (CALLED, "_colour_tokens copies the class's tokens and _give_layout_state_back writes them back. A "
+                           "token's value is data the copy carries whatever it is, and a changed token does not "
+                           "name the class; a changed method or base of the class does"),
+    },
+    "core/phone_layout.py": {
+        "is_on": (CALLED, "_layout_state reads it before and after each test to find phone layout left on"),
+        "_state": (CALLED, "_give_layout_state_back clears its flag without notifying listeners"),
+    },
+}
+
+#: The flag of ``scripts/test.sh`` that runs each lane. ``scripts/lane_needed.py`` finds a lane's job in
+#: ``.github/workflows/ci.yml`` as the one job that runs the script with this flag, and runs the lane whole for a
+#: change to that job or to what the workflow sets for every job, not for a change to another lane's job.
+LANE_FLAGS: dict[str, str] = {
+    "fast": "--no-ui",
+    "nanowell-e2e": "--nanowell",
+    "nanowell-features": "--nanowell-features",
+    "remote": "--remote",
+    "public-data": "--public-data",
+    "gl": "--gl",
+}
+
+#: The workflow that runs the lanes on a pull request, compared a job at a time (:data:`LANE_FLAGS`).
+CI_FILE = ".github/workflows/ci.yml"
 
 #: How many jobs CI splits its fast lane across. One job ran out of its 20-minute cap: the lane alone takes about
 #: 13 minutes on a runner, and installing Qt's system libraries took from under a minute to ten, so a slow mirror

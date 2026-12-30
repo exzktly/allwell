@@ -144,7 +144,7 @@ judges them again by the same method.
 
 | Id | Item | Depends | State | Evidence |
 |---|---|---|---|---|
-| A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | open |  |
+| A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | review | `process_image_group` names every argument and `**_not_used` is gone. `tests/test_volume_path_is_passed_every_argument.py` failed before the fix with `AssertionError: ['_not_used'] == []`; it asserts each value arrives as itself. The patched binding is listed in `BINDING_SEAMS`. |
 | A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
 | A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |

@@ -28054,7 +28054,8 @@ stating what is look-only. Datasets cut or converted by the Datasets tools carry
 
 **A whole-volume run keeps the third axis, and `process_image_group` hands its groups to `pipeline/zstack_volume.py`.**
 `process_image_group` begins with one line: when `z_spec.handling == "volume"` it returns
-`process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename, ...), **locals())`. The
+`process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename, ...), ...)`, naming each
+argument (`tests/test_volume_path_is_passed_every_argument.py`). The
 orchestrator's own corrector, segmenter and filename parser are passed in, because `pipeline/` never imports it, and the
 call is made from inside `process_image_group` so a volume group is reached the way every group is (the well pool, the
 per-field checkpoints, resume). The path, in order:

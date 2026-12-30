@@ -45,6 +45,8 @@ SIDE_EFFECT_IMPORTS = {
 #: Imported names the orchestrator calls, patched on it by tests that steer
 #: that call.
 BINDING_SEAMS = {
+    "process_volume_group": "tests/test_volume_path_is_passed_every_argument.py captures what process_image_group "
+                            "hands the volume path",
     "ProcessPoolExecutor": "tests/test_well_worker_pool.py runs the pool in-process",
     "as_completed": "tests/test_well_worker_pool.py, paired with the executor",
     "preflight_run_scratch": "tests/test_capacity.py stubs the scratch preflight",

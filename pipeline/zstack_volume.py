@@ -895,10 +895,10 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
                          cellpose_flow_threshold=0.4, cellpose_cellprob_threshold=0.0, cellpose_nuclei_channel="",
                          phase_token="", shape_features=None, measure_focus=True, output_dir=None, save_tophat_images=True,
                          phase_output=DEFAULT_PHASE_OUTPUT, tophat_dtype=DEFAULT_TOPHAT_DTYPE, classical_foreground=None, classical_seeds=None,
-                         expected_nucleus_um=None, **_not_used) -> tuple[list[dict], dict]:
+                         expected_nucleus_um=None) -> tuple[list[dict], dict]:
     """The volume counterpart of ``process_image_group``: ``(records, quality)`` for one field group, from its stacks.
 
-    It is called by ``process_image_group`` itself, with that function's own arguments, so a volume group is reached the
+    It is called by ``process_image_group`` itself, which names each argument, so a volume group is reached the
     way every group is (the pool, the checkpoints, the resume). *volume_plan* is the run's plan; a group run without one
     (called directly) takes the engine's default method and no scale. The group's images are written into *output_dir* by
     ``pipeline.output_images.write_processed_images`` as stacks of the measured planes (a group called without an

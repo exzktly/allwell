@@ -1065,8 +1065,23 @@ def process_image_group(
     token, e.g. "gfp_total_intensity", "mcherry_mean_intensity".
     """
     if z_spec is not None and z_spec.handling == "volume":
-        return process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename,
-                                                lambda path: _stardist.set_fov_label(path.name)), **locals())
+        return process_volume_group(
+            VolumeSteps(_correct_image_group, _segment_image_group, parse_filename,
+                        lambda path: _stardist.set_fov_label(path.name)),
+            nuclear_path=nuclear_path, fluor_paths=fluor_paths, fluor_tokens=fluor_tokens,
+            nuclear_token=nuclear_token, z_spec=z_spec, open_image=open_image, volume_plan=volume_plan,
+            schema=schema, sep=sep, output_dir=output_dir, segmentation_method=segmentation_method,
+            cytoplasm_token=cytoplasm_token, min_nucleus_area_px=min_nucleus_area_px, cellpose_model=cellpose_model,
+            cellpose_diameter=cellpose_diameter, cellpose_flow_threshold=cellpose_flow_threshold,
+            cellpose_cellprob_threshold=cellpose_cellprob_threshold,
+            cellpose_nuclei_channel=cellpose_nuclei_channel, classical_foreground=classical_foreground,
+            classical_seeds=classical_seeds, expected_nucleus_um=expected_nucleus_um, tophat_nir=tophat_nir,
+            tophat_radius_nir=tophat_radius_nir, tophat_fluor=tophat_fluor, tophat_radius_fluor=tophat_radius_fluor,
+            fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor, mesh_ratio=mesh_ratio,
+            mesh_sigma=mesh_sigma, flatfield_mode=flatfield_mode, flatfield_models=flatfield_models,
+            background_method=background_method, background_models=background_models, smfish_tokens=smfish_tokens,
+            phase_token=phase_token, shape_features=shape_features, measure_focus=measure_focus,
+            save_tophat_images=save_tophat_images, phase_output=phase_output, tophat_dtype=tophat_dtype)
     nir_raw, fluor_raws, acquisition, ceilings = _load_image_group(
         nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec,
         nuclear_token=nuclear_token, phase_token=phase_token)

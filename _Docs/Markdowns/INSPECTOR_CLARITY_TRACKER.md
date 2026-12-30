@@ -33,7 +33,7 @@ Settled for these rows. A worker who disagrees reports it and does not build som
 4. The image's channel stays separate from the figure's channel, and is labelled so (T5). T18 adds a way to tie them.
 5. *Correct tracks* stays in the band, below the settings. The viewer keeps its own button, renamed (T8).
 
-One question is still open for the user, and only T20 waits on it.
+6. Statistics keeps its controls in the row above the page (T20).
 
 ## Rows
 
@@ -43,16 +43,16 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | Id | Item | Files | Depends | State | Evidence |
 |---|---|---|---|---|---|
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
-| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | open | |
+| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | building | |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | open | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | open | |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
-| T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | open | |
+| T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | building | |
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | open | |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | open | |
-| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | open | |
+| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | building | |
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | open | |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
 | T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py` | T11 | open | |
@@ -62,7 +62,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
-| T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | held | The user's to decide; see its brief |
+| T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18 | open | |
 
 ## Handing out a row
@@ -436,11 +436,10 @@ its last channel and the tooltip says `The figure's channel has no image.` Store
 
 ### T20 — Statistics and the inspector
 
-**Held for the user.** Statistics is the one analysis page whose controls stay in a row above the page. It is so on purpose: the page has a form and a report, no figure to style and nothing to click
-(ARCHITECTURE, "Statistics' band has no tab group"). The expert noted that it breaks "same place everywhere".
-
-**Question:** leave Statistics as it is (recommended: an inspector there would hold five lists and two greyed tabs, and take width from the group editor), or move its controls into the Data
-tab? If the user chooses to move them, write this brief before giving the row to anyone.
+**Declined by the user, 2026-12-30.** Statistics is the one analysis page whose controls stay in a row above the page. The expert
+noted that this breaks "same place everywhere". It stays, because the page has a form and a report, no figure to style and nothing to click: in
+the inspector its controls would be five lists beside two greyed tabs, and would take width from the group editor. ARCHITECTURE already
+says so ("Statistics' band has no tab group").
 
 ### T21 — Reconcile and close
 

@@ -709,7 +709,7 @@ def show_view(ctx, view: str) -> None:
         stack.setCurrentWidget({"table": table, "cells": cells}.get(view) or card)
 
 
-# --- Focus, without a bus signal (decision 19) -----------------------------------------------------------------
+# --- Focus: the page's own, also written as the app's focused cell (one focus) ---------------------------------
 
 
 def _first_timepoint(st, well: str, track_id: int) -> str | None:

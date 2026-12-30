@@ -21542,6 +21542,15 @@ dataset with no tracks, with stale tracks, or with only some wells tracked is sa
 the viewer on it; the focus is held across a refresh as a cell address and never as a track id, because ids are numbered
 well-wide in field order and a cut in one field renumbers the next.
 
+**One focus with the app's focused cell.** `controller.set_focus` ends with `_write_app_focus`, which makes the focused track's cell at
+`state.frame` the app-wide focused cell (`review.core.cell_focus.set_focused_cell`), so Segmentation, the Scatter Plot's cell viewer and the
+cell inspector ring the cell the page follows; it writes nothing when that cell is already the app's focus (`cell_focus.same_frame`), so no
+echo starts, and nothing at a frame where the track has no cell. The other direction is `controller.on_app_focus`, connected once per window
+by `follow_app_focus` (`APP_FOCUS_HOOK`, called from `build_tracking_tab` and `tr_on_dataset_loaded`): a focused cell that a track holds
+(`_track_of_cell` on the collected rows, else `track_of` on the well's rows) becomes the page's focus at that cell's frame (`_frame_token` spells
+it as the rows do), through `set_focus` when the page is on screen and by setting `state.focus` / `state.frame` alone when it is hidden, so a
+hidden page draws nothing until it is shown. A cell in no track, a cleared focus and a well with no tracks change nothing.
+
 **The track viewer** (`viewer_view.py`, in the inspector's Detail tab) shows a track's own images over time: a scrubber, a
 filmstrip, one square window centred on the cell's centroid, one display range for the whole track (set by a `RangeSlider` over the loaded frames' pixels, `film_compute.track_extent`, or typed), the parent and daughters as
 cards, and gap placeholders. Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
@@ -21622,9 +21631,30 @@ mask half takes the every-page refresh described above. The item is offered when
 returned for that field. The status sentence counts both kinds (a field with no outline operation keeps the earlier, shorter wording); a failure of the mask file is said after the
 track corrections went. The editor's *Undo* withdraws one edit at a time.
 
-**The editor.** `editor_view.py::TrackEditor` is a non-modal `QDialog` (one per application, registered `_tr_editor`) on one field of
-one well, opened by `open_editor(ctx, well, fov, timepoint=None)`. Two entries reach it: *Correct … in All-Well…* in the
-*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Edit in All-Well…* button. It is built on a
+**The Cells view and the editor.** `editor_view.py::TrackEditor` is a `QWidget`, the body of the Tracking page's **Cells** view (`TrackingState.VIEWS`
+holds `"cells"` second, after Traces). `cells_view.py` is the seam between it and the page. `build_host` makes an empty slot that is one page of the
+page's stack (`_tr_cells_host`) and registers two callables the controller reaches by key, `_tr_cells_sync` and `_tr_cells_leave` (the controller cannot
+import `cells_view`, which imports it); `ensure_editor` builds one `TrackEditor` into the slot the first time the view is shown and registers it as
+`_tr_editor`, so a page whose Cells tab was never chosen builds no editor. **The page's focus drives the view:** `controller._draw_view` calls
+`cells_view.sync` whenever Cells is drawn (a view change, a focus, a frame from the viewer's scrubber via `on_frame_changed`), which hands the page's
+Channel to `TrackEditor.set_channel` and `controller.focused_cell` (the focused track's cell at `state.frame`) to `TrackEditor.follow`, which opens the
+field only when it is not the one on show and pins the cell, doing nothing when that cell is already pinned (the echo of the view's own click); with no
+focus it keeps the field on show while its well is selected, else opens `_roundtrip_controller.pick_target`. **The view drives the page's focus:** a
+cell chosen with no tool armed (a click in the middle frame, a click on a cell of a neighbouring pane, which goes to it, or a branch of the lineage band)
+emits `TrackEditor.cellChosen`, and `cells_view._chosen` calls `controller.follow_cell`, which focuses the track holding that cell through `set_focus`;
+a cell no track holds is said on the status line (`cells_view.NO_TRACK`). On Cells `show_viewer` puts the track viewer in the Detail tab with
+`reveal=False`, anchored on the Cells host, so a click does not take the inspector from the page's controls. **Editing** is the header's **Edit**
+switch (`editor_header_view.EDIT_BUTTON_NAME`, `TrackEditor.set_editing`): off, the tool row, Undo, Redo, the save chip and the auto-advance switch
+are hidden, `EditorTools.select` arms nothing, `EditorTools.key` answers only Esc and the jumps, the notice says `VIEW_HINT` / `VIEW_PINNED_HINT`
+and the middle caption reads *This frame* rather than *Editing*. Editing is off whenever the view is built, whenever the page leaves Cells
+(`controller.set_view` calls `_tr_cells_leave`) and on a dataset change (`TrackEditor.dataset_changed`; `tr_on_dataset_loaded` returns the stack to
+the view the reset state names, Traces). `open_editor(ctx, well, fov, timepoint=None)` is `cells_view.open_for_editing`: the Cells view, that field,
+Edit on, the canvas focused. Two entries reach it: *Correct … in All-Well…* in the
+*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Edit in All-Well…* button.
+**On a phone** the view stays for looking (`cells_view._apply_layout`, following `_viewer_phone.follow`): `TrackEditor.set_edit_blocked` disables
+the switch with `_viewer_phone.EDITING_NEEDS_DESK` and holds editing off, and `EditorBody.set_middle_only` hides the neighbouring panes, the lineage
+band and the inspector column, so the middle frame takes the strip. `tests/test_tracking_cells_view.py` drives all of this through the page's real
+view bar. It is built on a
 `QGraphicsView` rather than on the viewer's painting, because the viewer paints a fixed window around one cell into a `QLabel`,
 outlines only that cell and has no coordinate system, while the editor shows the whole field, zooms (the wheel, about the pointer),
 outlines every cell with its label as text at its centre in the cell's own ink, and must turn a click into a pixel of the label
@@ -21633,8 +21663,9 @@ stepped with the frame bar's slider and step buttons and the Left and Right keys
 `editor_keys_view.EditorKeys`, an application event filter, answers a key pressed on any widget of the editor the way the canvas does (← →, the tools' letters,
 the digits that jump, Enter, `T`, `V`, `P` held), before a focused button takes the arrows to move the focus, and leaves a widget that takes typed text its keys.
 A letter key is read by `editor_keys_view.letter_of` (the key code, else the one letter the key typed, for a key Qt reads as `Key_unknown`) under `modifiers_of` (the modifiers without the keypad and layout-group flags a remote-desktop session can set on a bare letter). A tool's letter that arrives with Ctrl, Alt or Meta held arms nothing and says so in the notice, naming what was read as held (`EditorTools._say_held`; Ctrl's standard edits and auto-repeats say nothing), so a modifier stuck down by a remote session is not a silent dead key. `ALLWELL_DEBUG_KEYS=1`, read when the editor is built, makes `EditorKeys` log one line per key pressed in the window (`key_debug_line`: the widget, key code, text, modifiers, native key, the armed tool) at INFO, which the log drawer shows; `tests/test_tracking_editor_keys_remote.py` holds both.
-**Esc never closes the window:** it cancels what is pending or half drawn, else disarms the armed tool, else lets a pinned cell go (row U77), else does nothing, and it is always taken
-(`EditorTools.key`), so `QDialog`'s own Esc never runs; the window closes with its title bar or the page. Tab walks the window as it is laid out
+**Esc never leaves the view:** it cancels what is pending or half drawn, else disarms the armed tool, else lets a pinned cell go (row U77), else does nothing, and it is always taken
+(`EditorTools.key`). The key filter answers only while the editor is visible and the key's widget is inside it (`editor.isAncestorOf`), so the page's
+other views keep their keys. Tab walks the view as it is laid out
 (`editor_keys_view.tab_order`: the header and tool row, the middle frame, the inspector column, then the band, the frame bar and the jumps), set again whenever
 the inspector rebuilds. The raw frame (the channel the page chose, else the first the dataset has) and the
 mask are read together off the GUI thread (`core.worker_bridge.run_off_thread`), and the mask is `controller.frame_mask`, the
@@ -21649,8 +21680,7 @@ image (*No segmentation at 03h00m* for a gap in the field's segmentation, *No la
 (`editor_compute.field_timepoints`, which adds `interior_gaps`, the gaps between the field's first and last frame, in the well's order), so stepping across it
 shows it rather than jumping a step of two: the middle frame is the same blank (`TrackEditor.middle_blank_text`, drawn by `_Canvas.show_blank` over the empty
 scene), the readout counts it (*frame 7 of 12*), and the lineage band hatches its column across the rows with *No segmentation* in its key and
-*No segmentation at 03h00m* as the column's tooltip (`LineageBand.set_gaps`, fed by `TrackEditor._read_links`). Degraded output never looks like a step. The window is 0.95 of the screen's available width and height (`strip_compute.window_size`;
-1368 x 855 at 1440 x 900); it is desk only like the rest of the editor. The one worker that reads the frame on show
+*No segmentation at 03h00m* as the column's tooltip (`LineageBand.set_gaps`, fed by `TrackEditor._read_links`). Degraded output never looks like a step. The view takes the room the page's stack gives it. The one worker that reads the frame on show
 (`_start_load`) reads the neighbours too, reusing frames it already holds (`_frames`, dropped by `refresh`, `set_field` and `dataset_changed`), so stepping
 reads one new frame; a neighbour that cannot be read is a blank pane and a log line, never a lost middle frame. **What is outlined** is decided in the
 Qt-free `strip_compute.py`: for the cell being read (the tools' picked cell on this frame, `EditorTools.selected_label`, else the cell under the pointer) the

@@ -68,8 +68,10 @@ so they trigger no gate; their own tests are in the fast lane.
 
 What this cannot see: code reached by a computed module name, files an
 application module reads at run time (fonts, icons, profiles), and anything a
-test reaches by a path it builds rather than names. CI runs every gated lane on
-each push to ``main``, which is where such a miss is caught.
+test reaches by a path it builds rather than names. CI runs every gated lane
+whole on a push to ``main`` that ``scripts/merge_scope.py`` does not call
+tested, on a ``workflow_dispatch`` and under a ``full-ci`` label, which is where
+such a miss is caught.
 
     python scripts/lane_needed.py <gate> [--base REF]   # exit 0: run it; 3: skip; anything else: run it whole
 
@@ -205,13 +207,14 @@ _MAY_NAME_A_FILE = re.compile(r"""\.(py|txt|toml|json|spec|sh|ps1|md|csv|ini|cfg
 
 
 def _parsed(root: Path, rel: str) -> tuple[str, ast.Module] | None:
-    """*rel*'s text and syntax tree, read and parsed once per run; ``None`` when it cannot be."""
+    """*rel*'s text and syntax tree, read and parsed once per run; ``None`` when it is not there or is not Python. A read
+    that fails otherwise raises: taken for a file that says nothing, it would skip tests."""
     key = (str(root), rel)
     if key not in _PARSED:
         try:
             text = (root / rel).read_text(encoding="utf-8")
             _PARSED[key] = (text, ast.parse(text))
-        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        except (FileNotFoundError, SyntaxError, UnicodeDecodeError, ValueError):
             _PARSED[key] = None
     return _PARSED[key]
 
@@ -232,7 +235,7 @@ def namers(gate: str, tracked: list[str], root: Path = REPO) -> dict[str, dict[s
     for rel in sorted(rosters):
         try:
             text = (root / rel).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (FileNotFoundError, UnicodeDecodeError):
             continue
         if not _MAY_NAME_A_FILE.search(text):
             continue                                        # no string in it can name a file: no need to parse it
@@ -538,7 +541,7 @@ class Tree:
                 self.modules.setdefault(dotted.removeprefix("tests."), p)
             try:
                 self.texts[p] = (root / p).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except (FileNotFoundError, UnicodeDecodeError):     # any other failure raises, as in _parsed
                 self.unparsed.add(p)
 
     def file(self, path: str) -> _File | None:

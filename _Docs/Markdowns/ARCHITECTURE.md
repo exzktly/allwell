@@ -32472,7 +32472,7 @@ you're in before you type the command.
     computed; a file joining the lane's roster selects that file. Nothing
     reached runs nothing, and says so with an exit status of its own,
     `lane_needed.SKIP` (3): Python exits 1 when the script fails while it
-    loads (a `tests/_lanes.py` that does not import), so `scripts/test.sh`,
+    loads (a `tests/_lanes.py` that does not import), so `scripts/test.sh`
     and `scripts/preflight.sh` read 3 as "skip" and any other failure as "run
     the whole lane", and CI's `ruff` and plan jobs read a failing
     `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
@@ -32484,7 +32484,8 @@ you're in before you type the command.
     `scripts/change_scope.py` and `scripts/lane_plan.py`, and publishes the
     change's scope and one word per lane: `false` (nothing reached), `true` or
     `whole`, the last for every lane on a push to `main` and on a pull request
-    labelled `full-ci`. Each lane's job `needs` it. A gated job is skipped by
+    labelled `full-ci` (read from the event and from the API, so that re-running
+    all jobs after adding the label is enough). Each lane's job `needs` it. A gated job is skipped by
     its `if:` only when the plan job succeeded and said `false`, so it starts no
     runner; the fast lane is a matrix, which a job-level `if:` would report once
     under its unexpanded name, so its two jobs start and skip their steps. A

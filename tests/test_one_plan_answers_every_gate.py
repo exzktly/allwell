@@ -578,9 +578,11 @@ def test_a_linked_worktree_hashes_its_own_index(plan, linked):
 def test_a_plan_that_fails_to_be_written_leaves_no_part_file(lane, plan, repo, plans, monkeypatch):
     _stored(lane, plan, repo)
     good = plan.load("main", repo)
-    monkeypatch.setattr(plan.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("no")))
+    parts = []
+    monkeypatch.setattr(plan.os, "replace", lambda part, _: parts.append(part) or (_ for _ in ()).throw(OSError("no")))
     plan.save(good)
     assert [p.suffix for p in plans.iterdir()] == [".json"]
+    assert plan._PART_NAME.fullmatch(parts[0].name)         # what a later save would prune, had this one been killed
 
 
 def test_a_save_keeps_the_newest_plans_and_the_young_ones(lane, plan, repo, plans, monkeypatch):
@@ -593,17 +595,20 @@ def test_a_save_keeps_the_newest_plans_and_the_young_ones(lane, plan, repo, plan
         os.utime(path, (old + number, old + number))
     (plans / f"{9:064x}.part").write_text("", encoding="utf-8")
     (plans / "notes.json").write_text("", encoding="utf-8")
-    for name in (f"{9:064x}.part", "notes.json"):
+    for name in (f"{9:064x}.part", "notes.json", "plan-cut_off1.part"):
+        (plans / name).touch()
         os.utime(plans / name, (old, old))
+    (plans / "plan-writing.part").write_text("", encoding="utf-8")          # another run's, still being written
     _stored(lane, plan, repo)
-    (new,) = [p for p in plans.iterdir() if p.stat().st_mtime > old + 100]
+    (new,) = [p for p in plans.iterdir() if p.stat().st_mtime > old + 100 and p.suffix == ".json" and p.stem != "notes"]
     assert {p.name for p in plans.iterdir()} == {new.name, f"{4:064x}.json", f"{3:064x}.json", f"{9:064x}.part",
-                                                 "notes.json"}
+                                                 "notes.json", "plan-writing.part"}
     young = plans / f"{7:064x}.json"
     young.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(plan, "KEEP", 0)
     plan.save(plan.load("main", repo))
-    assert {p.name for p in plans.iterdir()} == {new.name, young.name, f"{9:064x}.part", "notes.json"}
+    assert {p.name for p in plans.iterdir()} == {new.name, young.name, f"{9:064x}.part", "notes.json",
+                                                 "plan-writing.part"}
 
 
 def test_a_gate_the_plan_does_not_hold_is_left_to_the_caller(lane, plan, repo):
@@ -650,3 +655,86 @@ def test_a_base_that_moves_while_the_plan_is_computed_keeps_it_from_being_stored
     monkeypatch.setattr(lane, "select", moves)
     assert plan.plan_for("main", repo, lane) is not None
     assert not list(plans.iterdir())
+
+
+# ── a read that fails ────────────────────────────────────────────────────────
+
+
+def _fails(monkeypatch, rel: str, error: Exception) -> None:
+    """The next read of *rel*, and only that one, raises *error*."""
+    real, left = Path.read_text, [error]
+
+    def read(path, *args, **kwargs):
+        if path.as_posix().endswith("/" + rel) and left:
+            raise left.pop()
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+
+
+READERS = {
+    "namers": ("tests/test_a.py", lambda lane, repo: lane.namers("g", [], repo)),
+    "tree": ("pkg/core.py", lambda lane, repo: lane.Tree(repo, ["pkg/core.py"]).unparsed),
+    "parsed": ("pkg/core.py", lambda lane, repo: lane._parsed(repo, "pkg/core.py")),
+}
+
+
+@pytest.mark.parametrize("reader", READERS)
+def test_a_read_that_fails_is_not_a_file_that_says_nothing(lane, repo, monkeypatch, reader):
+    rel, ask = READERS[reader]
+    _fails(monkeypatch, rel, OSError(12, "Cannot allocate memory"))
+    with pytest.raises(OSError, match="Cannot allocate"):
+        ask(lane, repo)
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError(), UnicodeDecodeError("utf-8", b"", 0, 1, "bad")],
+                         ids=["gone", "not-utf-8"])
+@pytest.mark.parametrize("reader, nothing", [("namers", {}), ("tree", {"pkg/core.py"}), ("parsed", None)])
+def test_a_file_that_is_gone_or_not_text_is_left_out(lane, repo, monkeypatch, reader, nothing, error):
+    rel, ask = READERS[reader]
+    _fails(monkeypatch, rel, error)
+    assert ask(lane, repo) == nothing
+
+
+def test_a_failed_read_runs_the_gate_whole_and_stores_nothing(lane, plan, repo, plans, monkeypatch):
+    _write(repo, "pkg/core.py", FILES["pkg/core.py"].replace("return 1", "return 10"))
+    _fails(monkeypatch, "tests/test_a.py", OSError(12, "Cannot allocate memory"))
+    built = plan.plan_for("main", repo, lane)
+    assert any("Cannot allocate" in (entry["whole"] or "") for entry in built["gates"].values())
+    assert not list(plans.iterdir())
+
+
+# ── a change undone that writes no listed file ───────────────────────────────
+
+
+def _moved_and_back(repo: Path) -> None:
+    (repo / "pkg").rename(repo / "pkg2")
+    (repo / "pkg2").rename(repo / "pkg")
+
+
+def _copied_and_removed(repo: Path) -> None:
+    _write(repo, "pkg/bak/x/run_me.py", "X = 1\n")
+    shutil.rmtree(repo / "pkg" / "bak")
+
+
+@pytest.mark.parametrize("change, folder", [(_moved_and_back, "."), (_copied_and_removed, "pkg")],
+                         ids=["moved-and-back", "a-temporary-copy"])
+def test_a_change_undone_without_writing_a_listed_file_keeps_the_plan_from_being_stored(lane, plan, repo, plans,
+                                                                                        monkeypatch, change, folder):
+    os.utime(repo / folder, ns=(0, 0))              # so that any change to it shows, however soon it comes
+    real, done = lane.select, []
+
+    def changes(gate, *args, **kwargs):
+        if not done:
+            done.append(change(repo))
+        return real(gate, *args, **kwargs)
+
+    monkeypatch.setattr(lane, "select", changes)
+    before = plan.key_of("main", repo)
+    assert plan.plan_for("main", repo, lane) is not None
+    assert done and plan.key_of("main", repo) == before and not list(plans.iterdir())
+
+
+def test_a_directory_that_is_gone_has_a_stamp_that_says_so(plan, repo):
+    shutil.rmtree(repo / "pkg")
+    assert ("pkg/", None) in plan._stamps(repo)

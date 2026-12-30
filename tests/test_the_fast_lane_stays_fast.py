@@ -607,7 +607,8 @@ def test_ci_runs_every_gated_lane_behind_its_gate_and_never_the_ui_tests():
     for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data", "gl"):
         assert f"needs.plan.outputs.{gate}" in workflow, f"CI skips the {gate} gate"
     assert "python scripts/lane_plan.py --base" in workflow, "CI's plan job no longer asks the selector"
-    assert "contains(github.event.pull_request.labels.*.name, 'full-ci')" in workflow, \
+    plan = workflow.split("\n  plan:\n", 1)[1].split("\n  lint:\n", 1)[0]
+    assert "FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}\n" in plan, \
         "CI no longer runs every lane whole under the full-ci label"
     assert workflow.count("python scripts/junit_gate.py") >= 5, \
         "a CI test run is not gated on its JUnit report"

@@ -27,8 +27,10 @@ directly a first-party module whose own string constants do — which is how
 ``tests/test_help_topics.py`` joins through ``ui/help_topics.py``, the one app
 module that reads the manual. Docstrings are excluded because hundreds of tests
 cite ``ARCHITECTURE.md`` in prose without opening it. What this cannot see is a
-test reaching a document two imports away; CI runs the full fast lane on every
-push to ``main``, which is where such a miss is caught, as for the gated lanes.
+test reaching a document two imports away. CI runs the full fast lane on a push
+to ``main`` that ``scripts/merge_scope.py`` does not call tested, on a
+``workflow_dispatch`` and under a ``full-ci`` label, which is where such a miss
+is caught, as for the gated lanes.
 
     python scripts/change_scope.py [--base REF]   # prints the scope; the reason goes to stderr
     python scripts/change_scope.py --harness-warning   # exit 4, warning on stderr, when harness meets feature code

@@ -50,8 +50,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
-| T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | building | |
-| T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | open | |
+| T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | review | |
+| T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | building | |
 | T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | building | |
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | open | |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
@@ -116,6 +116,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T1 | `.claude/worktrees/t1`, `inspector-t1` | `wip/inspector-t1-handoff` |
 | T7 | `.claude/worktrees/t7`, `inspector-t7` | `wip/inspector-t7-handoff` |
 | T8 | `.claude/worktrees/t8`, `inspector-t8` | `wip/inspector-t8-handoff` |
+| T9 | `.claude/worktrees/t9`, `inspector-t9` | `wip/inspector-t9-handoff` |
 | T10 | `.claude/worktrees/t10`, `inspector-t10` | `wip/inspector-t10-handoff` |
 
 ## Handing out a row

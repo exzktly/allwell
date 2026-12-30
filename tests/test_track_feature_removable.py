@@ -415,6 +415,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                    "``analyze.tracking_local`` out of ``sys.modules``, which holds just the same without it",
     "tests/test_demo_handoff.py": "reaches ``analyze.tracking_section`` in its one tracking test through "
                                   "``pytest.importorskip``, which skips that test when the feature is absent",
+    "tests/test_demo_public_2d.py": "the tracked HeLa and GOWT1 samples' test reaches ``analyze.tracking_section`` "
+                                    "through ``pytest.importorskip``, which skips it when the feature is absent",
     "tests/test_demo_public.py": "the tracked CHO sample's test reaches ``analyze.tracking_section`` through "
                                  "``pytest.importorskip``, which skips it when the feature is absent",
     "tests/test_demo_presets.py": "the tests of the tracked CHO preset reach ``analyze.tracking_section`` through "

@@ -3,8 +3,10 @@
 The archive is prepared as the app prepares it, the catalogue's preset is handed to a real Analyze form, the argv is
 the one Run would start (``tests/_demo_argv.py``), and the real pipeline runs it.  Only the tracking flags are taken
 off: tracking needs a Trackastra interpreter this lane does not have, and it links the objects without changing them.
+The two 2-D challenge samples (HeLa, GOWT1) are run in ``tests/test_demo_public_2d.py``, so that their runs go to
+another worker than CHO's.
 
-Measured: CHO, first timepoint, 11 and 9 objects (the challenge's truth: 10 and 4; four of sequence 02's nine do not
+Measured: CHO, all 92 timepoints run; at the first, 11 and 9 objects (the challenge's truth: 10 and 4; four of sequence 02's nine do not
 touch the image edge), and all 10 and 4 of the truth's nuclei matched at IoU > 0.5.
 
 Measured: BBBC050's four test embryos against their instance labels (IoU above 0.5), summed: t001 8 of 8 nuclei
@@ -49,16 +51,22 @@ def _labels_t000(out: Path, field: str):
         return tifffile.imread(io.BytesIO(archive.read(f"ctc_nuc_A01_{field}_t000_labels.tif")))
 
 
+#: Each tracked sample's tracking flags, as Run sends them; the run here takes them off (the module docstring says why).
+TRACKING_FLAGS = {"cho": ("greedy", "ctc", "9.5"), "hela": ("greedy", "general_2d", "30.0"),
+                  "gowt1": ("greedy", "general_2d", "5.0")}
+
+
 def _run(qtbot, monkeypatch, sample_id, dataset) -> tuple[pd.DataFrame, Path]:
     form = handed_off_form(qtbot, monkeypatch, dataset, entry(sample_id).preset)
     argv = app_argv(form, monkeypatch)
-    if sample_id == "cho":
-        assert argv[argv.index("--track") + 1] == "greedy"
-        assert argv[argv.index("--track_model") + 1] == "ctc"
-        assert argv[argv.index("--track_interval_min") + 1] == "9.5"
+    if sample_id in TRACKING_FLAGS:
+        sent = tuple(argv[argv.index(flag) + 1] for flag in ("--track", "--track_model", "--track_interval_min"))
+        assert sent[:2] == TRACKING_FLAGS[sample_id][:2] and float(sent[2]) == float(TRACKING_FLAGS[sample_id][2]), sent
         assert "--track_python" in argv
         for flag in ("--track", "--track_model", "--track_interval_min", "--track_python"):
             del argv[argv.index(flag):argv.index(flag) + 2]
+    else:
+        assert "--track" not in argv
     done = subprocess.run(argv, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     out = Path(argv[argv.index("--output_dir") + 1])
@@ -66,15 +74,17 @@ def _run(qtbot, monkeypatch, sample_id, dataset) -> tuple[pd.DataFrame, Path]:
     return pd.concat([pd.read_csv(table).assign(well=table.name.split("_")[1].split(".")[0]) for table in tables]), out
 
 
-@pytest.mark.parametrize("sample_id", ["cho", "bbbc050"])
+@pytest.mark.parametrize("sample_id", ["cho", "hela", "gowt1", "bbbc050"])
 def test_the_catalogue_says_what_the_real_sample_holds(sample_id):
     """An agent plans a run on this before the dataset is there, and shows the person the size."""
     from analyze.agent_run import _read_dataset
 
     root, holds = scratch_dir(f"holds-{sample_id}"), entry(sample_id).holds
     dataset = root / sample_id
-    prepare = {"cho": demo_data_compute.prepare_cho, "bbbc050": demo_data_compute.prepare_bbbc050}[sample_id]
-    prepare(require(sample_id), dataset, il_apply.convert_to_new_destination)
+    if sample_id == "bbbc050":
+        demo_data_compute.prepare_bbbc050(require(sample_id), dataset, il_apply.convert_to_new_destination)
+    else:
+        demo_data_compute.prepare_ctc(sample_id, require(sample_id), dataset, il_apply.convert_to_new_destination)
     _in, _out, found = _read_dataset(dataset, None)
     assert (dict(holds.wells), list(holds.channels), list(holds.timepoints), holds.z_planes, holds.pixel_size_um) == (
         found.wells, found.channels, found.timepoints, found.z_planes, found.pixel_size_um)
@@ -83,12 +93,13 @@ def test_the_catalogue_says_what_the_real_sample_holds(sample_id):
     assert size <= holds.dataset_bytes < 1.1 * size and holds.working_bytes > 2 * size
 
 
+@pytest.mark.timeout(900)
 def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
     pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")     # CHO's preset tracks, which a build without Tracking cannot
     dataset = scratch_dir("demo-cho") / "cho"
     demo_data_compute.prepare_cho(require("cho"), dataset, il_apply.convert_to_new_destination)
     rows, out = _run(qtbot, monkeypatch, "cho", dataset)
-    assert sorted(rows.timepoint.unique()) == [f"t{t:03d}" for t in range(10)]
+    assert sorted(rows.timepoint.unique()) == [f"t{t:03d}" for t in range(92)]
     first = rows[rows.timepoint == "t000"]
     found = first.groupby("fov").size().to_dict()
     expected = dict(entry("cho").expected_objects)

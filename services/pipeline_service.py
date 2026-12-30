@@ -52,7 +52,7 @@ def _emit_num_flag(args: list[str], opts: dict, key: str, flag: str, cast) -> No
 
 def _emit_tracking_flags(args: list[str], opts: dict) -> None:
     """Cell tracking: ``--track <mode>`` when the form chose one, with the model, ``--track_no_drift`` when drift
-    correction is off, and the frame interval when one is typed. An absent or blank ``track`` sends nothing, so an opts
+    correction is off, ``--track_no_division_filter`` when doubtful divisions are kept, and the frame interval when one is typed. An absent or blank ``track`` sends nothing, so an opts
     dict from before tracking existed (or from a build without it) builds the argv it always did."""
     mode = str(opts.get("track") or "").strip()
     if not mode:
@@ -60,6 +60,8 @@ def _emit_tracking_flags(args: list[str], opts: dict) -> None:
     args += ["--track", mode, "--track_model", str(opts.get("track_model") or "general_2d")]
     if opts.get("track_no_drift"):
         args.append("--track_no_drift")
+    if opts.get("track_no_division_filter"):
+        args.append("--track_no_division_filter")
     interval = str(opts.get("track_interval_min") or "").strip()
     if interval:
         args += ["--track_interval_min", interval]

@@ -226,7 +226,7 @@ CARRIED_OPTS = (
     "phase_output", "phase_token", "pixel_size_um", "pos_control_well", "qc_max_area", "qc_min_area", "qc_min_solidity",
     "qc_remove_debris", "segmentation_method", "shape_features", "smfish_filter_z", "smfish_tokens", "stardist_nms_thresh",
     "stardist_prob_thresh", "stardist_tile_px", "tf_threads", "tophat_dtype", "tophat_radius_fluor", "tophat_radius_nir",
-    "track", "track_interval_min", "track_model", "track_no_drift", "workers", "z_handling", "z_plane_index",
+    "track", "track_interval_min", "track_model", "track_no_division_filter", "track_no_drift", "workers", "z_handling", "z_plane_index",
     "z_range_index", "z_step_every", "z_step_um", "z_volume_method",
 )
 

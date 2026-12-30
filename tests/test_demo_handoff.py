@@ -21,6 +21,7 @@ from datasets.demo_data import catalogue, demo_data_compute
 from datasets.demo_data.check_compute import write_answer_key
 from tests.fixtures.zstack_plate import render_plate
 from util import public_data
+from tests.test_demo_page_buttons import for_every_ctc_sample
 from util.public_archives import ARCHIVES
 
 _COMMON = {"filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_",
@@ -67,7 +68,7 @@ def rig(qtbot, monkeypatch):
     monkeypatch.delenv("ALLWELL_PUBLIC_DATA_DIR", raising=False)
     monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
     monkeypatch.setattr(public_data, "fetch", _fake_fetch)
-    monkeypatch.setattr(demo_data_compute, "prepare_cho", _fake_prepare)
+    monkeypatch.setattr(demo_data_compute, "prepare_ctc", for_every_ctc_sample(_fake_prepare))
     monkeypatch.setattr(demo_data_compute, "prepare_bbbc050", _fake_prepare)
     monkeypatch.setattr(catalogue, "CATALOGUE", tuple(
         dataclasses.replace(s, preset=s.preset or {"execution_options": dict(_STAND_IN[s.id])})

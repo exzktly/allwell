@@ -1965,6 +1965,20 @@ def _link_runs(
     return (pd.concat(parts, ignore_index=True) if parts else _empty_edges()), conflicts
 
 
+def _drop_doubtful_divisions(
+    edges: pd.DataFrame, centroids: pd.DataFrame, runs: Sequence[Sequence[str]], timepoints: Sequence[str]
+) -> tuple[pd.DataFrame, int]:
+    """:func:`pipeline.track_divisions.drop_doubtful_divisions` on the field's edges, with each cell's area (a volume's
+    voxels) from *centroids* and each frame's run from *runs*."""
+    from pipeline.track_divisions import drop_doubtful_divisions, run_last_frames
+
+    size = "volume_vox" if "volume_vox" in centroids.columns else "area"
+    area = {(int(t), int(i)): float(a) for t, i, a in zip(centroids["t"], centroids["nucleus_id"], centroids[size])}
+    position = {token: k for k, token in enumerate(timepoints)}
+    run_last = run_last_frames(len(timepoints), [[position[token] for token in run] for run in runs])
+    return drop_doubtful_divisions(edges, area, run_last)
+
+
 def _plane_index_by_timepoint(stacks: FieldStacks) -> dict[str, int] | None:
     """``{timepoint: plane index}`` for the frames that are one plane of their member, ``None`` when none is
     (every frame a projection, or 2-D input). What a film of the field shows, for a reader that says which plane."""
@@ -2011,6 +2025,7 @@ def track_field(
     max_cells: int = tt.TILE_MAX_CELLS,
     scratch: FieldScratch | None = None,
     limit: int | None = None,
+    division_filter: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """One field's link table (the key and stored columns, one row per mask) and its record entry.
 
@@ -2072,6 +2087,9 @@ def track_field(
         stacks, corrected_labels, corrected_images, runs, plan, corrected_centroids,
         mode=mode, model=model, device=device,
     )
+    divisions_dropped = None
+    if division_filter:
+        edges, divisions_dropped = _drop_doubtful_divisions(edges, corrected_centroids, runs, stacks.timepoints)
     cell_ids = [np.unique(frame[frame > 0]) for frame in stacks.labels]
     links = edges_to_links(edges, cell_ids, stacks.timepoints, stacks.fov)
     drift_by_timepoint = {
@@ -2108,6 +2126,7 @@ def track_field(
         "n_cells": int(len(links)),
         "n_unlinked": int((~has_prev & ~is_named).sum()),
         "n_two_parent_conflicts": int(conflicts),
+        "n_divisions_dropped": divisions_dropped,
         "n_cells_shifted_out": int(shifted_out),
         "z_planes": int(stacks.z_planes),
         "plane_index_by_timepoint": _plane_index_by_timepoint(stacks),
@@ -2169,6 +2188,7 @@ def _well_record(
     mode: str,
     model: str,
     drift_correction: bool,
+    division_filter: bool,
     weights: str | None,
     version: str,
     interval_min: float | None,
@@ -2184,6 +2204,7 @@ def _well_record(
             "mode": mode,
             "model": model,
             "drift_correction": bool(drift_correction),
+            "division_filter": bool(division_filter),
             "weights_hash": weights,
             "trackastra_version": version or None,
             "frame_interval_min": interval_min,
@@ -2326,6 +2347,7 @@ def track_well(
     phase_token: str = "",
     z_step_um: float | None = None,
     pixel_size_um: float | None = None,
+    division_filter: bool = True,
 ) -> dict:
     """Track every field of one well and write its files; returns the record written.
 
@@ -2363,8 +2385,8 @@ def track_well(
     version = linker_versions()["trackastra"]
     shared = dict(
         well=well, well_timepoints=well_tps, schema=schema, sep=sep, nuclear_token=nuclear_token, mode=mode,
-        model=model, drift_correction=drift_correction, version=version, interval_min=interval_min,
-        tile_max_cells=tile_max_cells, z=z, scales=scales,
+        model=model, drift_correction=drift_correction, division_filter=division_filter, version=version,
+        interval_min=interval_min, tile_max_cells=tile_max_cells, z=z, scales=scales,
     )
 
     hide = _environment_hider()
@@ -2405,7 +2427,7 @@ def track_well(
             and old_record.get("format_version") == tt.RECORD_FORMAT_VERSION
             and tt.field_is_current(
                 old_record, fov, labels_digest=digest, mode=mode, model=model, weights_hash=weights,
-                trackastra_version=version or None, drift_correction=drift_correction,
+                trackastra_version=version or None, drift_correction=drift_correction, division_filter=division_filter,
                 tile_max_cells=tile_max_cells, z=z,
             )
             and old_record["fields"][fov].get("gaps") == field_gaps(listed[fov], well_tps)
@@ -2428,6 +2450,7 @@ def track_well(
             rows, entry = _track_one_field(
                 in_zip, out_zip, frames, fov, well_tps, scratch=scratch, z_spec=z_spec, phase=z["phase_plane"],
                 mode=mode, model=model, drift_correction=drift_correction, device=device, max_cells=tile_max_cells,
+                division_filter=division_filter,
             )
         except TrackingUnavailable as err:
             return all_skipped(str(err), weights)
@@ -2682,6 +2705,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mode", choices=MODES, default="greedy")
     parser.add_argument("--model", choices=MODELS, default="general_2d")
     parser.add_argument("--no_drift", action="store_true", help="do not correct the field's drift")
+    parser.add_argument("--no_division_filter", action="store_true",
+                        help="keep every division the linker made (pipeline.track_divisions)")
     parser.add_argument("--interval_min", type=float, default=None, help="minutes between frames, when known")
     parser.add_argument("--device", choices=DEVICES, default="auto")
     parser.add_argument("--tile_max_cells", type=_positive_int, default=tt.TILE_MAX_CELLS,
@@ -2776,7 +2801,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             mode=args.mode, model=args.model, drift_correction=not args.no_drift,
             interval_min=args.interval_min, device=args.device, tile_max_cells=args.tile_max_cells,
             exchange=write_export, z_spec=z_spec, phase_token=args.phase_token, z_step_um=args.z_step_um,
-            pixel_size_um=args.pixel_size_um,
+            pixel_size_um=args.pixel_size_um, division_filter=not args.no_division_filter,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
         hide = _environment_hider()

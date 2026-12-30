@@ -66,7 +66,7 @@ def make_step(tmp_path: Path, **config) -> tuple[Path, Path]:
 
 
 def options(python) -> dict:
-    return {"mode": "greedy", "model": "general_2d", "drift": True, "interval_min": None, "python": str(python),
+    return {"mode": "greedy", "model": "general_2d", "drift": True, "division_filter": True, "interval_min": None, "python": str(python),
             "nuclear_token": "DAPI", "schema": "experiment:channel:well:fov:timepoint", "sep": "_"}
 
 

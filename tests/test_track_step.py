@@ -2317,11 +2317,13 @@ def test_the_three_files_are_written_and_read_back(tmp_path, monkeypatch):
 
 def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, monkeypatch):
     _stub_run(monkeypatch)
-    code, tracks_dir = _run(tmp_path, "--mode", "ilp", "--model", "ctc", "--interval_min", "7.5")
+    code, tracks_dir = _run(tmp_path, "--mode", "ilp", "--model", "ctc", "--interval_min", "7.5",
+                            "--no_division_filter")
     assert code == 0
     record = _record_of(tracks_dir)
     assert record["provenance"] == {
-        "mode": "ilp", "model": "ctc", "drift_correction": False, "weights_hash": "0123456789abcdef0123",
+        "mode": "ilp", "model": "ctc", "drift_correction": False, "division_filter": False,
+        "weights_hash": "0123456789abcdef0123",
         "trackastra_version": "0.5.3", "frame_interval_min": 7.5, "nuclear_token": "DAPI",
         "z": {"handling": None, "plane_index": None, "range_index": None, "step_every": 1, "phase_plane": False},
     }
@@ -2334,6 +2336,7 @@ def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, mo
     assert entry["shape_px"] == [48, 48] and entry["n_cells"] == 18 and entry["n_unlinked"] == 0
     assert entry["drift"]["T3"] == [0.0, 0.0] and entry["drift_not_estimated"] == []
     assert entry["n_two_parent_conflicts"] == 0 and entry["n_cells_shifted_out"] == 0 and entry["reason"] is None
+    assert entry["n_divisions_dropped"] is None               # the cleanup was off: nothing was counted, not zero
     digests = tt.field_digests(tmp_path / "well" / "A01_out.zip", schema=wf.SCHEMA, sep="_")
     assert entry["labels_digest"] == digests["1"]
 
@@ -2476,7 +2479,8 @@ def _skipped_entry(fov: str, reason: str, digest: str) -> dict:
     return {
         "status": "skipped", "reason": reason, "timepoints": list(wf.FIELD_TIMEPOINTS[fov]), "gaps": [],
         "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0, "n_unlinked": 0,
-        "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": digest, "z_planes": None,
+        "n_two_parent_conflicts": 0, "n_divisions_dropped": None, "n_cells_shifted_out": 0, "labels_digest": digest,
+        "z_planes": None,
         "plane_index_by_timepoint": None, "shape_vox": None,
     }
 
@@ -2655,8 +2659,8 @@ def test_a_tile_limit_below_one_is_argparse_s_error():
 def test_the_flags_have_the_documented_defaults_and_choices():
     parser = trk.build_parser()
     args = parser.parse_args([])
-    assert (args.mode, args.model, args.device, args.tile_max_cells, args.no_drift, args.interval_min) == (
-        "greedy", "general_2d", "auto", tt.TILE_MAX_CELLS, False, None)
+    assert (args.mode, args.model, args.device, args.tile_max_cells, args.no_drift, args.no_division_filter,
+            args.interval_min) == ("greedy", "general_2d", "auto", tt.TILE_MAX_CELLS, False, False, None)
     actions = {a.dest: a for a in parser._actions}
     assert tuple(actions["mode"].choices) == trk.MODES == ("greedy", "greedy_nodiv", "ilp")
     assert tuple(actions["model"].choices) == trk.MODELS and tuple(actions["device"].choices) == trk.DEVICES

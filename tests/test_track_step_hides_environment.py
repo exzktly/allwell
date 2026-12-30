@@ -136,7 +136,8 @@ def test_through_the_launcher_the_record_log_and_summary_name_no_folder(tmp_path
     python.chmod(0o755)
     in_zip, out_zip = build_well(tmp_path / "in")
     options = {"python": str(python), "schema": "experiment:channel:well:fov:timepoint", "sep": "_",
-               "nuclear_token": "DAPI", "mode": "greedy", "model": "general_2d", "drift": False, "interval_min": None}
+               "nuclear_token": "DAPI", "mode": "greedy", "model": "general_2d", "drift": False,
+               "division_filter": True, "interval_min": None}
 
     with caplog.at_level(logging.INFO, logger="test.launch"):
         status = tl.track_finished_well(well=WELL, in_zip=in_zip, out_zip=out_zip, output_dir=tmp_path / "out",

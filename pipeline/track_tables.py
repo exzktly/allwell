@@ -1102,7 +1102,7 @@ def describe_columns(*, volume: bool = False) -> dict[str, dict[str, dict[str, s
 
 _RECORD_KEYS = ("format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields")
 _PROVENANCE_KEYS = (
-    "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
+    "mode", "model", "drift_correction", "division_filter", "weights_hash", "trackastra_version", "frame_interval_min",
     "nuclear_token", "z",
 )
 #: The axes a field's drift is estimated and corrected in. Z is never corrected, in a volume run or any other, so every
@@ -1116,7 +1116,7 @@ _PARAMETER_KEYS = (
 )
 _FIELD_KEYS = (
     "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
-    "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
+    "n_unlinked", "n_two_parent_conflicts", "n_divisions_dropped", "n_cells_shifted_out", "labels_digest", "z_planes",
     "plane_index_by_timepoint", "shape_vox",
 )
 
@@ -1199,6 +1199,7 @@ def untracked_field(
         "n_cells": 0,
         "n_unlinked": 0,
         "n_two_parent_conflicts": 0,
+        "n_divisions_dropped": None,
         "n_cells_shifted_out": 0,
         "labels_digest": labels_digest,
         "z_planes": None,
@@ -1585,10 +1586,12 @@ def field_is_current(
     drift_correction: bool,
     tile_max_cells: int,
     z: Mapping,
+    division_filter: bool,
 ) -> bool:
     """Whether a field's recorded tracks are what this run would make again: the step's decision to skip it.
 
-    :func:`labels_match`, and each of the five provenance values equals the record's ``provenance`` entry of the
+    :func:`labels_match`, and each of the six provenance values (``division_filter`` among them: the cleanup of
+    :mod:`pipeline.track_divisions` removes edges, so tracks made with it on are not tracks made with it off) equals the record's ``provenance`` entry of the
     same name, and *z* (the Z handling the raw frames are read under, :func:`pipeline.tracking.z_provenance`) equals
     the record's ``provenance["z"]``, and *tile_max_cells* equals the record's ``parameters["tile_max_cells"]``. A key missing from the
     record is a mismatch. A ``failed`` or ``skipped`` field is therefore never current, so it is tried again on
@@ -1614,6 +1617,7 @@ def field_is_current(
         and _recorded_equals(provenance.get("weights_hash"), weights_hash)
         and _recorded_equals(provenance.get("trackastra_version"), trackastra_version)
         and _recorded_equals(provenance.get("drift_correction"), drift_correction)
+        and _recorded_equals(provenance.get("division_filter"), division_filter)
         and _recorded_equals(provenance.get("z"), dict(z))
         and _recorded_equals(parameters.get("tile_max_cells"), tile_max_cells)
     )

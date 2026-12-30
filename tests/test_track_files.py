@@ -146,6 +146,7 @@ def test_merge_plates_carries_a_renamed_wells_tracks_inside_the_files_and_in_the
             model=record["provenance"]["model"], weights_hash=record["provenance"]["weights_hash"],
             trackastra_version=record["provenance"]["trackastra_version"],
             drift_correction=record["provenance"]["drift_correction"],
+            division_filter=record["provenance"]["division_filter"],
             tile_max_cells=record["parameters"]["tile_max_cells"], z=record["provenance"]["z"]), fov
     assert [line for line in logs if "cell tracks" in line] == [CARRIED]
     assert [line for line in logs if "exchange" in line] == [

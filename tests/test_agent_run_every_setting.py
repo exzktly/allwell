@@ -96,6 +96,7 @@ VALUES: dict[str, tuple] = {
     "analyze_nanowell_registration": ("nanowell", "/plates/earlier", {}),
     "analyze_track_on": ("cluster", True, {}), "analyze_track_mode": ("ordinary", "ilp", TRACK),
     "analyze_track_model": ("ordinary", "ctc", TRACK), "analyze_track_drift": ("ordinary", False, TRACK),
+    "analyze_track_division_filter": ("ordinary", False, TRACK),
     "analyze_track_interval": ("cluster", "15", TRACK),
 }
 

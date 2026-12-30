@@ -599,7 +599,7 @@ def build_tracked_dataset(
                           for i in range(n_timepoints) if tokens[i] in listed},
                 "drift_not_estimated": [], "tiling": None,
                 "n_cells": len(cells), "n_unlinked": n_unlinked,
-                "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0,
+                "n_two_parent_conflicts": 0, "n_divisions_dropped": 0, "n_cells_shifted_out": 0,
                 "labels_digest": digests[fov], "z_planes": 1 if volume is None else volume.depth,
                 "plane_index_by_timepoint": None,
                 "shape_vox": None if volume is None else [volume.depth, BLOCK, BLOCK * k],
@@ -643,7 +643,8 @@ def build_tracked_dataset(
             well=well, well_timepoints=tokens,
             provenance={
                 "mode": "greedy", "model": "fixture", "weights_hash": "0" * 20, "trackastra_version": "0",
-                "drift_correction": True, "frame_interval_min": 30, "nuclear_token": NUCLEAR_TOKEN,
+                "drift_correction": True, "division_filter": True, "frame_interval_min": 30,
+                "nuclear_token": NUCLEAR_TOKEN,
                 "z": {"handling": None if volume is None else "volume", "plane_index": None, "range_index": None,
                       "step_every": 1, "phase_plane": False},
             },

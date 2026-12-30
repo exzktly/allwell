@@ -84,6 +84,7 @@ class AnalyzeTrackingSectionMixin:
         sec.layout().addWidget(self._track_volume_note)
         self._after_form_refresh(AnalyzeTrackingSectionMixin._sync_track_volume_note)
         self._track_drift_cb = self._spec_control(sec, tc.DRIFT)
+        self._track_division_filter_cb = self._spec_control(sec, tc.DIVISIONS)
         row = self._row(sec, "Frame interval (min)", tooltip=tc.INTERVAL.tooltip)
         self._track_interval_edit = self._spec_entry(row, tc.INTERVAL)
         note = QLabel(SECTION_NOTE, sec)
@@ -269,7 +270,7 @@ class AnalyzeTrackingSectionMixin:
         """Restore the section from argparse-style keys (a sidecar's ``execution_options``, or a job's ``opts``).
 
         An absent ``track`` key leaves the section alone (the dataset predates tracking); an empty or ``None`` one
-        unticks it, and a known mode ticks it and sets the mode. The other three keys are applied when present."""
+        unticks it, and a known mode ticks it and sets the mode. The other four keys are applied when present."""
         if "track" not in d or not hasattr(self, "_track_on_cb"):
             return
         index = self._track_mode_combo.findData(str(d.get("track") or "").strip())
@@ -281,6 +282,8 @@ class AnalyzeTrackingSectionMixin:
             self._track_model_combo.setCurrentIndex(model_index)
         if "track_no_drift" in d:
             self._track_drift_cb.setChecked(not d.get("track_no_drift"))
+        if "track_no_division_filter" in d:
+            self._track_division_filter_cb.setChecked(not d.get("track_no_division_filter"))
         if "track_interval_min" in d:
             interval = d.get("track_interval_min")
             self._track_interval_edit.setText("" if interval is None else str(interval))

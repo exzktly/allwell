@@ -57,6 +57,7 @@ def test_the_section_is_built_by_the_real_constructor_with_its_widgets(tab):
     assert tab._track_interval_edit.placeholderText() == "from the data"
     # Nothing is prefilled: off, greedy, general 2D, drift correction on, no interval.
     assert not tab._track_on_cb.isChecked() and tab._track_drift_cb.isChecked()
+    assert tab._track_division_filter_cb.isChecked()             # doubtful divisions are dropped unless unticked
     assert tab._track_interval_edit.text() == ""
 
 
@@ -68,6 +69,7 @@ def test_ticking_track_cells_on_a_remote_sends_the_default_flags(tab):
     at = argv.index("--track")
     assert argv[at:at + 4] == ["--track", "greedy", "--track_model", "general_2d"]
     assert "--track_interval_min" not in argv and "--track_no_drift" not in argv
+    assert "--track_no_division_filter" not in argv
 
 
 def test_nothing_is_sent_while_the_box_is_unticked(tab):
@@ -83,6 +85,9 @@ def test_typing_an_interval_unticking_drift_and_choosing_a_mode_reach_the_argume
     assert _value_of(_argv(tab), "--track_interval_min") == "30"
     tab._track_drift_cb.setChecked(False)
     assert "--track_no_drift" in _argv(tab)
+    assert "--track_no_division_filter" not in _argv(tab)
+    tab._track_division_filter_cb.setChecked(False)
+    assert "--track_no_division_filter" in _argv(tab)
     tab._track_mode_combo.setCurrentIndex(tab._track_mode_combo.findData("greedy_nodiv"))
     assert _value_of(_argv(tab), "--track") == "greedy_nodiv"
     tab._track_model_combo.setCurrentIndex(tab._track_model_combo.findData("ctc"))
@@ -152,13 +157,15 @@ def test_the_controls_under_a_ticked_check_stay_greyed_while_tracking_cannot_app
     _remote(tab)
     tab._track_on_cb.setChecked(True)
     _go_local(tab)
-    below = (tab._track_mode_combo, tab._track_model_combo, tab._track_drift_cb, tab._track_interval_edit)
+    below = (tab._track_mode_combo, tab._track_model_combo, tab._track_drift_cb, tab._track_division_filter_cb,
+             tab._track_interval_edit)
     assert all(not w.isEnabled() and tc.UNSET in w.toolTip() for w in below)
 
 
-def test_the_four_controls_under_the_check_say_to_tick_it_first_and_wake_when_it_is_ticked(tab):
+def test_the_five_controls_under_the_check_say_to_tick_it_first_and_wake_when_it_is_ticked(tab):
     _remote(tab)
-    below = (tab._track_mode_combo, tab._track_model_combo, tab._track_drift_cb, tab._track_interval_edit)
+    below = (tab._track_mode_combo, tab._track_model_combo, tab._track_drift_cb, tab._track_division_filter_cb,
+             tab._track_interval_edit)
     assert tab._track_on_cb.isEnabled()
     assert all(not w.isEnabled() and tc.TICK_FIRST in w.toolTip() for w in below)
     tab._track_on_cb.setChecked(True)
@@ -233,14 +240,17 @@ def test_the_computer_s_problem_comes_before_the_interval_one(tab):
 def test_restoring_a_tracked_run_sets_every_control_and_the_argument_list_round_trips(tab):
     _remote(tab)
     tab._apply_pipeline_info({"execution_options": {
-        "track": "ilp", "track_model": "ctc", "track_no_drift": True, "track_interval_min": 20.0}})
+        "track": "ilp", "track_model": "ctc", "track_no_drift": True, "track_no_division_filter": True,
+        "track_interval_min": 20.0}})
     state = tab._form_state
     assert (state.track_on, state.track_mode, state.track_model, state.track_drift) == (True, "ilp", "ctc", False)
+    assert not state.track_division_filter and not tab._track_division_filter_cb.isChecked()
     assert state.track_interval_min == "20.0"
     assert tab._track_on_cb.isChecked() and tab._track_mode_combo.currentData() == "ilp"
     argv = _argv(tab)
     assert (_value_of(argv, "--track"), _value_of(argv, "--track_model")) == ("ilp", "ctc")
     assert "--track_no_drift" in argv and float(_value_of(argv, "--track_interval_min")) == 20.0
+    assert "--track_no_division_filter" in argv
 
 
 @pytest.mark.parametrize("off", ["", None])
@@ -304,7 +314,8 @@ def test_each_label_of_the_section_appears_once(tab):
     while body.objectName() != "CollapsibleSectionBody":
         body = body.parentWidget()
     texts = [w.text() for kind in (QLabel, QAbstractButton) for w in body.findChildren(kind)]
-    for text in ("Track cells", "Linking", "Model", "Correct stage drift", "Frame interval (min)"):
+    for text in ("Track cells", "Linking", "Model", "Correct stage drift", "Drop doubtful divisions",
+                 "Frame interval (min)"):
         assert texts.count(text) == 1, (text, texts)
 
 

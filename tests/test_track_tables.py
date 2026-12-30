@@ -733,7 +733,7 @@ def full_field(timepoints, **kwargs) -> dict:
     entry = field_entry(timepoints, **kwargs)
     entry.update(
         status="tracked", reason=None, drift_not_estimated=[], tiling=None, n_cells=0, n_unlinked=0,
-        n_two_parent_conflicts=0, n_cells_shifted_out=0, labels_digest="0123456789abcdef0123",
+        n_two_parent_conflicts=0, n_divisions_dropped=0, n_cells_shifted_out=0, labels_digest="0123456789abcdef0123",
         z_planes=1, plane_index_by_timepoint=None, shape_vox=None,
     )
     return entry
@@ -745,7 +745,7 @@ NO_Z = {"handling": None, "plane_index": None, "range_index": None, "step_every"
 
 def make_provenance(**overrides) -> dict:
     out = {
-        "mode": "ilp", "model": "ctc", "drift_correction": True, "weights_hash": "abc123",
+        "mode": "ilp", "model": "ctc", "drift_correction": True, "division_filter": True, "weights_hash": "abc123",
         "trackastra_version": "0.5.3", "frame_interval_min": None, "nuclear_token": "DAPI", "z": dict(NO_Z),
     }
     return {**out, **overrides}
@@ -1011,8 +1011,8 @@ def test_the_record_has_exactly_the_documented_keys():
     assert set(record) == {"format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields"}
     assert record["format_version"] == 2 and record["well"] == "A01" and record["timepoints"] == WELL_TIMEPOINTS
     assert set(record["provenance"]) == {
-        "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
-        "nuclear_token", "z",
+        "mode", "model", "drift_correction", "division_filter", "weights_hash", "trackastra_version",
+        "frame_interval_min", "nuclear_token", "z",
     }
     assert set(record["parameters"]) == {
         "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "drift_axes", "filename_schema", "filename_sep",
@@ -1020,7 +1020,8 @@ def test_the_record_has_exactly_the_documented_keys():
     }
     assert set(record["fields"]["001"]) == {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling",
-        "n_cells", "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
+        "n_cells", "n_unlinked", "n_two_parent_conflicts", "n_divisions_dropped", "n_cells_shifted_out",
+        "labels_digest", "z_planes",
         "plane_index_by_timepoint", "shape_vox",
     }
     assert record["columns"] == tt.describe_columns()
@@ -1031,7 +1032,7 @@ def test_the_record_has_exactly_the_documented_keys():
 def test_an_untracked_field_has_every_key_and_the_stated_values():
     keys = {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
-        "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
+        "n_unlinked", "n_two_parent_conflicts", "n_divisions_dropped", "n_cells_shifted_out", "labels_digest", "z_planes",
         "plane_index_by_timepoint", "shape_vox",
     }
     for status in ("skipped", "failed"):
@@ -1039,7 +1040,8 @@ def test_an_untracked_field_has_every_key_and_the_stated_values():
         assert entry == {
             "status": status, "reason": "the weights are not on this host", "timepoints": [], "gaps": [],
             "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0,
-            "n_unlinked": 0, "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": None,
+            "n_unlinked": 0, "n_two_parent_conflicts": 0, "n_divisions_dropped": None, "n_cells_shifted_out": 0,
+            "labels_digest": None,
             "z_planes": None, "plane_index_by_timepoint": None, "shape_vox": None,
         }
         assert set(entry) == keys
@@ -1233,14 +1235,14 @@ def _current_record(**overrides):
     record = {
         "fields": {"001": {"status": "tracked", "labels_digest": "d" * 20}},
         "provenance": {"mode": "ilp", "model": "ctc", "weights_hash": "abc", "trackastra_version": "0.5.3",
-                       "drift_correction": True, "z": dict(NO_Z)},
+                       "drift_correction": True, "division_filter": True, "z": dict(NO_Z)},
         "parameters": {"tile_max_cells": 400},
     }
     return {**record, **overrides}
 
 
 _CURRENT = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc", trackastra_version="0.5.3",
-                drift_correction=True, tile_max_cells=400, z=NO_Z)
+                drift_correction=True, tile_max_cells=400, z=NO_Z, division_filter=True)
 
 
 # --- F2: node ids -----------------------------------------------------------------------------------------

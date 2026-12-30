@@ -2597,8 +2597,14 @@ before it starts with a message that says so.
 (never splits a track) or *Optimised (ILP)* (solves the whole well at once, which is slower); **Model** chooses *General 2D* or
 *Cell Tracking Challenge*, the pretrained model that scores how likely two cells in neighbouring timepoints are the same cell;
 **Correct stage drift** estimates the shift of the whole field between timepoints from the masks and removes it before linking;
+**Drop doubtful divisions** (on by default) undoes a division when one daughter is lost again within three frames, without
+dividing and before the movie ends, or when one daughter is less than half the size of the other: such a "daughter" is usually a
+fragment of a nucleus, an object found for a frame or two, or a neighbour, and the link the tracker was surer of continues the
+parent's track while the other cell starts a track of its own. On the HeLa sample it takes the tracker's 601 divisions down to
+355, against 303 in the challenge's own tracks, and loses 18 of the 246 real divisions the tracker found; a cell that takes
+over a neighbour the segmentation missed is still counted as a division. Untick it to keep every division the tracker makes;
 **Frame interval (min)** is the minutes between timepoints, used only when neither the acquisition record's clock nor the
-hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
+hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The five boxes under **Track cells** are greyed until it is ticked.
 Wells already analysed are not tracked by a later run; to track them, choose **Redo it** under **If a well already has
 output**, or name them under **Force these wells**. The run log says how many wells it leaves alone have no tracks (for a
 remote run, before anything is uploaded):
@@ -8879,9 +8885,9 @@ host with the well, and a well whose tracking files did not all arrive is not co
   them) are written as the axes' scales, or, if the GEFF library installed in the tracking environment has no axis
   scales, in the store's extra metadata as `allwell_um_per_px` and `allwell_um_per_plane_index`. A 2-D run's archive
   has the axes `t, y, x`. A scale the record does not state is not written at all.
-- `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
-  interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
-  not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
+- `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, whether doubtful
+  divisions were dropped, the frame interval), each field's status (tracked, skipped or failed, with the reason), its drift,
+  how many cells were linked and not, how many divisions were undone, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
 - `<WELL>_edits.json` — your corrections to the links (below). A tracking run never writes or deletes it; the Datasets tools may
   (see *The Datasets tools and tracks*).
 - `<WELL>_mask_corrections.json` — your corrections to the cell outlines: cells you drew, redrew, erased or merged in the editor,
@@ -11195,7 +11201,9 @@ any images of your own. Each sample is one card:
 | Sample | What it exercises | Size and source |
 |---|---|---|
 | **Synthetic test plate** | Four wells of drawn nuclei whose positions are known, so the run can be checked. Needs no internet. | About 3 MB, made on this computer |
-| **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. The first ten timepoints of both sequences become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
+| **CHO nuclei (3-D, over time)** | Hamster ovary nuclei in Z stacks over time: Z stacks and tracking. All 92 timepoints of both sequences, 9.5 minutes apart, become the two fields of well A01. | 108.6 MB, downloaded from the Cell Tracking Challenge |
+| **HeLa nuclei (2-D, 46 hours)** | HeLa cells with fluorescent nuclei, 92 frames 30 minutes apart in two fields (well A01, fields f0 and f1): from about 40 and 125 nuclei to about 140 and 360, with some 300 divisions. Counting crowded nuclei and tracking through divisions over two days. The suggested settings find about nine in ten of the nuclei the challenge marks; the ones missed are the dimmest. Tracked. | 199.3 MB, downloaded from the Cell Tracking Challenge |
+| **Mouse stem cell nuclei (2-D, moving)** | Mouse embryonic stem cells with fluorescent nuclei, 92 frames 5 minutes apart in two fields of 20 to 30 nuclei that wander across the field (up to about 40 µm). Tracking cells that move far between frames. The suggested settings find about four in five of the marked nuclei; the faintest are missed. Tracked. | 59.3 MB, downloaded from the Cell Tracking Challenge |
 | **Mouse embryo nuclei (3-D, over time)** | Four mouse embryos in Z stacks, one per well (A01–A04), at eleven timepoints 500 minutes apart: Z stacks and counting nuclei as the embryos grow. The suggested settings find every nucleus at the early timepoints and about two thirds by the last, with extra objects. Not tracked. | 134.1 MB, downloaded from the Broad Bioimage Benchmark Collection |
 
 Each card says what state the sample is in (**Not downloaded**, **Not made yet**, **Downloaded**, **Downloading**,

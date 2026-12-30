@@ -231,6 +231,8 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
             "--mode", options["mode"], "--model", options["model"]]
     if not options["drift"]:
         argv.append("--no_drift")
+    if not options["division_filter"]:
+        argv.append("--no_division_filter")
     # The run's Z request and phase channel, so the step reads the nuclear frame as the run measured it. An options
     # dict without "z" (a test's) adds nothing.
     z = options.get("z") or {}
@@ -602,7 +604,8 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
 # Here and not in ``pipeline.track_tables``, because ``process_microscopy`` imports these and must not import pandas.
 
 
-def tracking_block(*, mode: str, model: str, drift_correction: bool, frame_interval_min: float | None) -> dict:
+def tracking_block(*, mode: str, model: str, drift_correction: bool, frame_interval_min: float | None,
+                   division_filter: bool) -> dict:
     """What a run asked of tracking, under the key names of a record's ``provenance``.
 
     It states the request, with one exception the caller decides: a whole-volume run names the model that links it, not the
@@ -610,7 +613,8 @@ def tracking_block(*, mode: str, model: str, drift_correction: bool, frame_inter
     well can be skipped or failed).
     """
     return {"format_version": TRACKING_BLOCK_FORMAT_VERSION, "mode": mode, "model": model,
-            "drift_correction": drift_correction, "frame_interval_min": frame_interval_min}
+            "drift_correction": drift_correction, "division_filter": division_filter,
+            "frame_interval_min": frame_interval_min}
 
 
 def tracking_block_from_options(options: dict | None) -> dict | None:
@@ -621,6 +625,7 @@ def tracking_block_from_options(options: dict | None) -> dict | None:
     if (options.get("z") or {}).get("handling") == "volume":
         model = model_for_volume(model)          # the step links a volume with this model, whatever was asked
     return tracking_block(mode=options["mode"], model=model, drift_correction=bool(options["drift"]),
+                          division_filter=bool(options["division_filter"]),
                           frame_interval_min=options["interval_min"])
 
 

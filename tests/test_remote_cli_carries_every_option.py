@@ -91,6 +91,7 @@ CASES = {
     "tophat_radius_fluor": ["--tophat_radius_fluor", "60"], "tophat_radius_nir": ["--tophat_radius_nir", "80"],
     "track": ["--track", "greedy"], "track_interval_min": ["--track", "greedy", "--track_interval_min", "7.5"],
     "track_model": ["--track", "greedy", "--track_model", "ctc"], "track_no_drift": ["--track", "greedy", "--track_no_drift"],
+    "track_no_division_filter": ["--track", "greedy", "--track_no_division_filter"],
     "workers": ["--workers", "2"], "z_handling": ["--z_handling", "max"],
     "z_plane_index": ["--z_handling", "plane", "--z_plane_index", "1"],
     "z_range_index": ["--z_handling", "max", "--z_range_index", "1:3"], "z_step_every": ["--z_handling", "max", "--z_step_every", "2"],

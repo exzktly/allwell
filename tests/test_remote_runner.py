@@ -1880,6 +1880,7 @@ def test_required_files_list_is_what_we_promised():
         "util/public_archives.py",
         "util/public_data.py",
         "pipeline/tracking.py",
+        "pipeline/track_divisions.py",
         "pipeline/tracking_launch.py",
         # The check of a Python chosen for tracking.
         "pipeline/tracking_check.py",

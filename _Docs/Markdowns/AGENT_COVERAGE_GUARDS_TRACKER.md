@@ -70,7 +70,7 @@ as its code. Section 4 specifies each row under the same id.
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | done | Merged to `main` as PR #1453 (`f94abbb`), CI green on `366efa7`. `tests/test_the_agent_job_runs_for_agent_code.py` failed on the old gate naming 19 unmatched paths; hand mutations (each dropped alternative, an unneeded one, the transitive walk, the single-grep check) each failed with an AssertionError naming the site; two reviews, the second (Opus) accepted. Hand-off `wip/h1-handoff` |
-| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | doing | Round 1. Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
+| G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. The check runs both ways, in any case and with a hyphen or underscore; Nanowells names all ten of its methods. Out-of-date sentences corrected (QC Triage, 3-D view, Watch folder, Nanowells QC, Remote storage, Image Table's Cell page). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
 | G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | doing | Round 2, started on G1's head `e152022` before G1's review, per CLAUDE.md §6.2 (do not hold a dependent row while workers are idle). Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
 | G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | done | `snapshot` in `scripts/agent_mcp_surface.py`, `tests/fixtures/agent_mcp_surface.json` (224,402 bytes; over 300 kB as first built, 340,165, so each `$defs` model is written once in a top-level list and schemas name them), `tests/test_agent_mcp_server.py::test_what_a_client_is_sent_is_the_committed_snapshot`. In the agent environment: an added argument (`describe_dataset(extra: int = 0)`) fails with `== tools: describe_dataset differs`; a field added to `Group` fails with `== $defs: Group differs`; two changed descriptions (that docstring, `draw_plot`'s `kind`) stay green. Whole file 263 passed. Branch `claude/quirky-sagan-ycl6ec-g4` |
@@ -326,7 +326,8 @@ Everything a row classified as *owed to AC1*: something a person can do in the w
 is not plainly the person's alone. One line each, with the module and the id or site. The user decides which become
 requests; none is built under this tracker.
 
-- (none yet)
+- `review.features.saved_cells.controls` `exclude`: no request picks the set every plot excludes.
+- `review.features.saved_cells.controls` `rename`: no request renames a saved set.
 
 ## 6. Rulings
 

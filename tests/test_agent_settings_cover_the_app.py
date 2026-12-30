@@ -19,37 +19,50 @@ from importlib.util import find_spec
 
 import pytest
 
+from agent.protocol import METHODS
 from tests import _agent_settings_scan as scan
 from tests._agent_settings_roster import NO_REQUEST, OWED
 from tests._repo_scan import parse_source, python_sources
 
 pytest.importorskip("PySide6")
 
-#: Every page of the feature registry: the row that gives an agent its settings, or why no row does.
-PAGES = {
-    **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"), "offered"),
-    "Nanowells": "offered by the nanowell requests",
-    "Statistics": "compare_groups takes its settings, and list_settings lists them",
-    "Cell Gating": "cells of a request, save_cell_rules for good, suggest_cutoff for its optimizer; list_settings lists its gates and cutoffs",
-    "Home": "its settings are its sub-pages'",
-    "Plotting": "its settings are the six plots'",
-    "Image Browser": "its settings are its sub-pages'",
-    "Segmentation": "field_image and image_grid take what it offers as arguments",
-    "Image Table": "offered by image_grid and image_movie",
-    "Cell Browser": "cell_images takes what it offers as arguments",
-    "Playground": "try_segmentation takes its settings, and list_settings lists them",
-    "Sample Map": "save_groups gives the groups and the sample variables",
-    "Ratios": "save_ratios makes, changes and removes them",
-    "Pipeline Info": "shows what a run was given and sets nothing; run_record reads it",
-    "QC Triage": "a person's judgement of images",
-    "Multivariate": "draw_multivariate draws it, with its settings",
-    "Spatial": "draw_spatial draws it, with its settings",
-    "Tracking": "offered by the tracking requests",
-    "smFISH": "smfish_image takes what it offers as arguments",
-    "Review CSV": "a table to read",
-    "Saved Cells": "cell_lists and save_cell_list work on it",
-    "Saved Plots": "save_plot and remove_saved_plot work on it",
-    "Batch Export": "offered by batch_export",
+#: Every page of the feature registry: ``(requests, why)``. ``requests`` are the methods of ``agent.protocol.METHODS``
+#: that give an agent its settings, or ``()`` where none does, and ``why`` says how, or why none is needed.
+PAGES: dict[str, tuple[tuple[str, ...], str]] = {
+    **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"),
+                    (("draw_plot",), "offered by draw_plot")),
+    "Nanowells": (("draw_nanowells", "test_nanowells", "nanowell_view", "nanowell_image", "save_nanowell_settings",
+                   "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "nanowell_fiducials",
+                   "nanowell_test_design"),
+                  "draw_nanowells, test_nanowells and nanowell_view take its settings, save_nanowell_settings keeps them and "
+                  "nanowell_image takes its arguments; nanowell_problems, nanowell_anchor_view and set_nanowell_anchor work "
+                  "its QC view and anchors, nanowell_fiducials says where the run found each square, and nanowell_test_design "
+                  "what its Rare responders test could detect"),
+    "Statistics": (("compare_groups", "list_settings"), "compare_groups takes its settings, and list_settings lists them"),
+    "Cell Gating": (("save_cell_rules", "suggest_cutoff", "list_settings"),
+                    "cells of a request, save_cell_rules for good, suggest_cutoff for its optimizer; "
+                    "list_settings lists its gates and cutoffs"),
+    "Home": ((), "its settings are its sub-pages'"),
+    "Plotting": ((), "its settings are the six plots'"),
+    "Image Browser": ((), "its settings are its sub-pages'"),
+    "Segmentation": (("field_image", "image_grid"), "field_image and image_grid take what it offers as arguments"),
+    "Image Table": (("image_grid", "image_movie"), "offered by image_grid and image_movie"),
+    "Cell Browser": (("cell_images",), "cell_images takes what it offers as arguments"),
+    "Playground": (("try_segmentation", "list_settings"), "try_segmentation takes its settings, and list_settings lists them"),
+    "Sample Map": (("save_groups",), "save_groups gives the groups and the sample variables"),
+    "Ratios": (("save_ratios",), "save_ratios makes, changes and removes them"),
+    "Pipeline Info": (("run_record",), "shows what a run was given and sets nothing; run_record reads it"),
+    "QC Triage": (("qc_triage", "save_triage"), "qc_triage lists its findings and save_triage decides them"),
+    "Multivariate": (("draw_multivariate",), "draw_multivariate draws it, with its settings"),
+    "Spatial": (("draw_spatial",), "draw_spatial draws it, with its settings"),
+    "Tracking": (("draw_tracks", "list_tracks", "track_images"),
+                 "draw_tracks and list_tracks take its settings; track_images takes its viewer's as arguments"),
+    "smFISH": (("smfish_image", "save_spot_counts"),
+               "smfish_image takes what it offers as arguments, and save_spot_counts applies a global threshold"),
+    "Review CSV": (("read_cells",), "a table to read: read_cells gives its rows"),
+    "Saved Cells": (("cell_lists", "save_cell_list"), "cell_lists and save_cell_list work on it"),
+    "Saved Plots": (("save_plot", "remove_saved_plot"), "save_plot and remove_saved_plot work on it"),
+    "Batch Export": (("batch_export",), "offered by batch_export"),
 }
 
 #: An input a plot's page or the shell around it builds itself, and why it is no setting an agent lacks:
@@ -180,7 +193,7 @@ def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
 
 def _undecided(modules: dict[str, set[str]]) -> list[str]:
     """Each control that is neither offered, nor exempt, nor owed."""
-    said: dict[str, set[str]] = {m: set(ids.split()) for m, (_why, ids) in NO_REQUEST.items()}
+    said: dict[str, set[str]] = {m: set(ids.split()) for m, (_why, ids, _requests) in NO_REQUEST.items()}
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
@@ -208,10 +221,15 @@ def test_every_control_that_holds_a_value_is_offered_exempt_or_owed():
     assert _undecided(modules) == [], (
         "new controls: add each to the page's SPECS, or to tests/_agent_settings_roster.py under the row that owes it or "
         "with the reason no request needs it")
-    listed = [(m, i) for row in (*OWED.values(), {m: ids for m, (_why, ids) in NO_REQUEST.items()})
+    listed = [(m, i) for row in (*OWED.values(), {m: ids for m, (_why, ids, _requests) in NO_REQUEST.items()})
               for m, ids in row.items() for i in ids.split()]
     assert [f"{m}: {i}" for m, i in listed if i not in modules.get(m, ())] == [], "listed and gone from the app"
-    assert all(why.strip() for why, _ids in NO_REQUEST.values())
+
+
+def test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name():
+    no_request = {module: (requests, why) for module, (why, _ids, requests) in NO_REQUEST.items()}
+    assert scan.misnamed_requests(PAGES, METHODS) == []
+    assert scan.misnamed_requests(no_request, METHODS) == []
 
 
 def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobody_listed():
@@ -261,7 +279,7 @@ def test_every_page_of_the_app_has_an_answer():
     registry = build_feature_registry()
     pages = {d.name for d in registry._ordered if d.group or d.parent}
     assert pages == set(PAGES), "a page is new or gone: say in PAGES which row gives an agent its settings, or why none"
-    assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if said == "offered"} == set(KINDS_WITH_SETTINGS)
+    assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if "draw_plot" in said[0]} == set(KINDS_WITH_SETTINGS)
 
 
 def _inputs() -> dict[str, set[tuple[str, str]]]:
@@ -301,4 +319,4 @@ def test_every_plot_has_a_file_that_tries_each_of_its_settings():
 
     kinds = [node.value.value for path in Path(__file__).parent.glob("test_agent_settings_of_*_app.py")
              for node in parse_source(path).body if isinstance(node, ast.Assign) and node.targets[0].id == "KIND"]
-    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if how == "offered")
+    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if "draw_plot" in how[0])

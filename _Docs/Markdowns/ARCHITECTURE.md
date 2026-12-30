@@ -32468,7 +32468,8 @@ you're in before you type the command.
     `Fetcher`'s methods) run the remote lane whole, where most tests that create
     these objects are; the fast, nanowell-features and nanowell-e2e lanes hold
     some too, and those are selected per file. A module whose rows are all
-    `BY_NAME` is otherwise a module with no row. A method's row does not see a
+    `BY_NAME` is otherwise a module with no row, so a change to it that cannot be
+    narrowed to names selects per file in every lane, the remote one included. A method's row does not see a
     change to only the class's header, or to code the method reaches through
     another object (`self._placer.cancel()`); those select per file unless they
     also reach `__init__`, as a change to `Placer` does. The reader says what it cannot

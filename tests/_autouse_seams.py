@@ -25,7 +25,9 @@ A table that looks like one of these and cannot be read is filed under :data:`UN
 lambda with a key that is not a string or with a ``**`` spread, a later assignment into such a table
 (``TABLE["Other"] = ...``), and a comparison with ``type(x).__name__``. **Limit:** these are read by their shape, and
 other ways of finding an object by its class's name give nothing at all: a table of named functions or of method
-names, one built by ``dict(Owner=...)``, one inside a function, or one filled by ``update``.
+names, one built by ``dict(Owner=...)``, one inside a function, one filled by ``update``, or a class name matched
+with ``match`` or ``startswith``. What decides which object a thread belongs to is not read either:
+``_UploadHeartbeat.start`` picks the thread's target, and a change there is selected per file.
 
 ``module is None`` and ``module is not None`` take nothing: they ask whether the module was imported.
 

@@ -157,7 +157,8 @@ the container**:
   live thread (`_RUN_THREAD_OWNERS`) has `Class.attribute` rows: a change to
   `Fetcher.cancel`, `_UploadHeartbeat.stop` or either class's `__init__` (which
   most of `Fetcher`'s methods reach) runs the remote lane whole, and every other
-  lane selects per file. An autouse fixture that starts to use the
+  lane selects per file; a diff to such a module that cannot be narrowed to
+  names selects per file in every lane. An autouse fixture that starts to use the
   application in a new way needs a row there
   (`tests/test_autouse_seams_are_declared.py` fails until it has one), and a
   module with no row still runs every lane whole. `lane_needed.py` and

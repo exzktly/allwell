@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import textwrap
 from pathlib import Path
 
 import pytest
 from tests import _autouse_seams, _lanes
-from tests._repo_scan import parse_source, parsed_sources
+from tests._repo_scan import parse_source, python_sources
 from tests._repo_scan import rel as repo_rel
 
 REPO = Path(__file__).resolve().parent.parent
@@ -33,8 +34,13 @@ def _resolve(name: str) -> str | None:
 
 
 def _classes(name: str, sources=None) -> list[str]:
-    """The first-party files that define a class called *name*, wherever in the file."""
-    return sorted(repo_rel(path) for path, tree in (sources or parsed_sources())
+    """The first-party files that define a class called *name*, wherever in the file. Only a file whose text holds
+    ``class`` before the name is parsed: parsing the whole tree to find two classes takes 15 s."""
+    if sources is None:
+        text = re.compile(rf"\bclass\s+{re.escape(name)}\b")
+        sources = ((path, parse_source(path)) for path in python_sources()
+                   if text.search(path.read_text(encoding="utf-8")))
+    return sorted(repo_rel(path) for path, tree in sources
                   if any(isinstance(node, ast.ClassDef) and node.name == name for node in ast.walk(tree)))
 
 
@@ -446,15 +452,11 @@ def test_a_module_with_only_by_name_rows_reached_by_an_autouse_fixture_still_run
     assert set(found) == {lane.ALL}, found
 
 
-@pytest.fixture(scope="module")
-def real_tree(lane):
-    return lane.Tree(REPO, lane._python_files(REPO))
-
-
 @pytest.mark.parametrize("gate", ["gl", "nanowell-e2e"])
-def test_a_body_edit_in_a_module_the_heartbeat_names_for_typing_stays_per_file(lane, real_tree, gate):
+def test_a_body_edit_in_a_module_the_heartbeat_names_for_typing_stays_per_file(lane, gate):
     """``services/remote_heartbeat.py`` imports ``DatasetCache`` under ``TYPE_CHECKING``, which the graph cannot
-    narrow. Its rows are all by name, so that must not run a lane whole."""
+    narrow. Its rows are all by name, so that must not run a lane whole. The graph holds the files that decide it: the
+    whole repository's takes half a minute to build."""
     path = "services/remote_upload.py"
     source = (REPO / path).read_text(encoding="utf-8")
     old = "        \"\"\"Run one short control command over ssh."
@@ -464,7 +466,9 @@ def test_a_body_edit_in_a_module_the_heartbeat_names_for_typing_stays_per_file(l
     new = source[:body] + "        probe_zz = 1\n" + source[body:]
     names = lane.affected_names(source, new)
     assert "_ssh_run" in names
-    assert lane.ALL not in lane.reach_all(gate, {path: names}, real_tree)
+    tree = lane.Tree(REPO, [path, "services/remote_heartbeat.py", "services/remote_fetch.py", lane.CONFTEST])
+    assert tree.reaction("services/remote_heartbeat.py", path, names) is None, "the case this test is about is gone"
+    assert lane.ALL not in lane.reach_all(gate, {path: names}, tree)
 
 
 @pytest.mark.parametrize("path, member, old, new", [
@@ -511,8 +515,14 @@ def _read_conftest(body: str):
     ("_TABLE = {}\n_TABLE['Other'] = None", {}),
     ("def _TABLE(o):\n    return type(o).__name__ == 'Owner'",
      {"<cannot tell>": {"a comparison with type(...).__name__": "found by name"}}),
+    ("def _TABLE(o):\n    return 'Owner' == type(o).__name__",
+     {"<cannot tell>": {"a comparison with type(...).__name__": "found by name"}}),
     ("def _TABLE(o):\n    return o.__name__ == 'Owner' or print(type(o).__name__)", {}),
+    ("def _TABLE(o):\n    return other(o).__name__ == 'Owner'", {}),
+    ("_LOOKUP = {'Owner': lambda o: o.cancel()}\ndef _TABLE():\n    return _LOOKUP['Owner']",
+     {"app/owners.py": {"Owner.cancel": "found by name"}}),
 ], ids=["annotated", "computed-key", "spread", "a-table-no-test-receives", "assigned-into", "another-dict-assigned",
-        "type-name-compared", "type-name-not-compared"])
+        "type-name-compared", "type-name-compared-from-the-right", "type-name-not-compared",
+        "another-function-s-name-compared", "a-table-only-read"])
 def test_what_looks_like_a_class_lookup_and_cannot_be_read_is_said(body, taken):
     assert _read_conftest(body) == taken

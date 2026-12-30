@@ -29405,10 +29405,18 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
 - `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
   middle of one, and a person who says no or cannot be asked.
 - `test_agent_anchor_workflow.py` is a session with the first file's stand-ins over a plate with one lost and one mistaken central square.
-  The `agent` job does not name it, and the nanowell end-to-end lane skips it without a second Python, so it runs locally only.
 
-The CI job `agent` runs the first three files, and the bundle's in the server's environment, where `jsonschema` can hold the
-manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
+The CI job `agent` runs `test_agent_mcp_server.py` and `test_agent_mcpb.py` in the server's environment, where
+`jsonschema` can hold the manifest to the MCPB project's schema (`tests/fixtures/`), then
+`test_agent_mcp_real_worker.py`, `test_agent_workflow.py` and `test_agent_anchor_workflow.py` in the suite's. It runs
+when a change touches the agent's code or tests, and on every push to `main`.
+On a pull request the job decides by one pattern of paths written in its gate step (`.github/workflows/ci.yml`);
+`tests/test_the_agent_job_runs_for_agent_code.py` requires it to match `agent/`, the root files of the server, every
+module that imports `agent`, every module the feature registry names as the home of an `agent.*` service, every module
+`allwell_agent.py` imports, what the job's two test steps name, every module under `tests/` those test files import
+(through other helpers too), every file under `tests/` with `agent` or `mcp` in its path, and the few paths the test
+names in `NAMED`. It also requires each alternative of the pattern to be needed by one of those paths, and the step to
+decide by a single `grep` that only includes.
 Two scripts put a language model in the client's place. They are no tests: each session costs its use and differs from
 the last. Their docstrings say how they are run. Both start Claude Code through `scripts/agent_session.py`, which gives it
 All-Well's tools and no others, answers the approval forms by a hook that writes down what was asked, and reads the

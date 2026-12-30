@@ -8879,3 +8879,17 @@ def test_agent_job_gate_guard_catches_a_pattern_without_the_mcp_window(monkeypat
 
 def test_agent_job_gate_guard_clears_the_workflow_as_it_is(monkeypatch):
     assert _agent_gate(monkeypatch, lambda ci: ci) is None
+
+
+@pytest.mark.parametrize("exclusion", [
+    'changed=$(echo "$changed" | grep -v "^ui/")',
+    'changed=$(git diff --name-only HEAD -- . ":(exclude)ui/")',
+])
+def test_agent_job_gate_guard_catches_an_exclusion_beside_the_pattern(monkeypatch, exclusion):
+    def add(ci):
+        marker = "            if grep -qE '^(agent/|"
+        assert ci.count(marker) == 1
+        return ci.replace(marker, f"            {exclusion}\n{marker}")
+    error = _agent_gate(monkeypatch, add)
+    assert error is not None, f"the guard passed a gate step with {exclusion}"
+    assert "Does this change touch the agent server?" in str(error)

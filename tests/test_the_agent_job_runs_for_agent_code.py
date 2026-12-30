@@ -20,6 +20,10 @@ STEP = "Does this change touch the agent server?"
 RUN_STEPS = ("The server with a worker that pretends", "The server with the real worker, and the whole workflow")
 REGISTRY = "review/features/registry.py"
 WORKER = "allwell_agent.py"
+#: What no rule below derives: the job's own gate, what builds the bundle and drives it as installed, the painted
+#: nanowell plate's helpers, the stand-in cluster, and the block every save of the worker goes through.
+NAMED = (".github/workflows/ci.yml", "scripts/build_mcpb.py", "tests/_installed_app.py", 
+         "tests/_nanowell_czi_plate.py", "tests/_standin_remote.py", "review/persistence/checked_update.py")
 
 
 def _ci_text() -> str:
@@ -34,7 +38,12 @@ def _step(ci: str, name: str) -> str:
 
 
 def _pattern(ci: str) -> str:
-    found = re.search(r"grep -qE '([^']+)'", _step(ci, STEP))
+    step = _step(ci, STEP)
+    greps = re.findall(r"\bgrep\b[^\n]*", step)
+    assert len(greps) == 1, f"the step {STEP!r} must decide by one grep, and holds {len(greps)}: {greps}"
+    excluding = re.findall(r"--invert-match|\bgrep\s+(?:-\w+\s+)*-\w*v|!\s*grep|:!|:\(exclude\)", step)
+    assert not excluding, f"the step {STEP!r} excludes paths ({excluding}); this test reads only what it includes"
+    found = re.search(r"grep -qE '([^']+)'", step)
     assert found, f"the step {STEP!r} holds no quoted `grep -qE` pattern"
     return found.group(1)
 
@@ -87,12 +96,49 @@ def _named_for_the_agent() -> set[str]:
     return {p for p in paths if re.search("agent|mcp", p.removeprefix("tests/"))}
 
 
+def _module_files(tree: ast.Module) -> set[str]:
+    """The repository's files that *tree* imports, anywhere in it; ``from a import b`` names ``a/b.py`` if it is one."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            for alias in node.names:
+                joined = f"{node.module}.{alias.name}"
+                names.add(joined if _file_of(joined) else node.module)
+    return {found for found in map(_file_of, names) if found}
+
+
+def _file_of(module: str) -> str | None:
+    base = module.replace(".", "/")
+    return next((p for p in (f"{base}.py", f"{base}/__init__.py") if (REPO_ROOT / p).is_file()), None)
+
+
+def _helpers_of_the_job_tests(ci: str) -> set[str]:
+    """Every module under ``tests/`` that the test files the job runs import, directly or through another."""
+    found: set[str] = set()
+    todo = [p for p in _named_by_the_run_steps(ci) if p.startswith("tests/")]
+    while todo:
+        for path in _module_files(parse_source(REPO_ROOT / todo.pop())):
+            if path.startswith("tests/") and path not in found:
+                found.add(path)
+                todo.append(path)
+    return found
+
+
+def _worker_imports() -> set[str]:
+    return _module_files(parse_source(REPO_ROOT / WORKER))
+
+
 def required_paths(ci: str) -> set[str]:
     """Every path whose change the agent job must run for."""
     server = {rel(p) for p in (REPO_ROOT / "agent").rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     return (server
             | {WORKER, "allwell_check.py", "all_well_launcher.py", "requirements-agent.txt"}
+            | set(NAMED)
             | _importers()
+            | _worker_imports()
+            | _helpers_of_the_job_tests(ci)
             | set(_service_homes().values())
             | _named_by_the_run_steps(ci)
             | _named_for_the_agent())
@@ -116,8 +162,38 @@ def test_the_paths_are_found_at_all():
     assert {"tests/test_agent_mcp_server.py", "tests/test_agent_workflow.py",
             "scripts/junit_gate.py"} <= _named_by_the_run_steps(ci)
     assert "tests/test_mcp_window.py" in _named_for_the_agent()
+    # One helper imported by a job test directly, one only through another helper, one inside a function.
+    assert {"tests/fixtures/compare_dataset.py", "tests/_pdf_pages.py",
+            "tests/_nanowell_anchor_plate.py"} <= _helpers_of_the_job_tests(ci)
+    assert {"allwell_report.py", "review/core/headless_session.py", "widgets/menu_exec.py"} <= _worker_imports()
     for path in homes.values():
         assert (REPO_ROOT / path).is_file(), path
+
+
+def _alternatives(pattern: str) -> list[str]:
+    """The top-level alternatives of ``^(a|b|…)``."""
+    assert pattern.startswith("^(") and pattern.endswith(")"), pattern
+    parts, depth = [""], 0
+    for char in pattern[2:-1]:
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "|" and not depth:
+            parts.append("")
+        else:
+            parts[-1] += char
+    return parts
+
+
+def test_every_alternative_of_the_pattern_is_needed_by_a_required_path():
+    """So an alternative cannot be deleted while this file stays green."""
+    ci = _ci_text()
+    parts, paths = _alternatives(_pattern(ci)), required_paths(ci)
+    unheld = [part for part in parts
+              if all(re.search("^(" + "|".join(p for p in parts if p != part) + ")", path) for path in paths)]
+    assert not unheld, f"no required path depends on {unheld}; name one in NAMED or drop it from ci.yml"
+
+
+def test_the_named_paths_exist():
+    assert [p for p in NAMED if not (REPO_ROOT / p).is_file()] == []
 
 
 @pytest.mark.parametrize("source, expected", [

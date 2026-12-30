@@ -318,8 +318,22 @@ def test_what_is_no_setting_of_the_view_is_refused_by_name(ctx):
     assert "editor cannot be set here" in refused(ctx, view="traces", settings={"editor": "motile"})
 
 
+def test_every_lineage_of_a_field_is_drawn_with_the_pages_settings_and_said_as_a_field(ctx):
+    drawn = draw(ctx, "lineage", channel="GFP", settings={"lineage_show": "field"})
+    of = drawn["field_of_lineages"]
+    assert (of["lineages_drawn"], of["tracks"], of["divisions"]) == (1, 5, 2) and of["lineages_in_field"] > 1
+    assert drawn["lineages"] == [{"root_track_id": 2, "tracks": 5}] and "lineage" not in drawn
+    assert {row["root_track_id"] for row in drawn["branches"]} == {2} and len(drawn["branches"]) == 5
+    assert drawn["unit"].startswith("The families of cells of one field")
+    everything = draw(ctx, "lineage", channel="GFP", settings={"lineage_show": "field", "lineage_dividing": False})
+    assert everything["field_of_lineages"]["lineages_drawn"] == of["lineages_in_field"]
+    assert "not among the lineages drawn" in refused(
+        ctx, view="lineage", track={"well": "A01", "track_id": 1}, settings={"lineage_show": "field"})
+
+
 def test_the_settings_of_each_view_are_listed_with_the_pages_choices(ctx):
-    band = {"Tracking traces": {"x_mode", "tracks", "min_steps"}, "Tracking lineage": {"lineage", "colour_by"},
+    band = {"Tracking traces": {"x_mode", "tracks", "min_steps"}, "Tracking lineage": {
+                "lineage_show", "lineage", "lineage_field", "lineage_dividing", "colour_by"},
             "Tracking divisions": {"min_cycle_steps"}, "Tracking motility": {"min_steps", "msd_min_steps", "max_lag_steps"},
             "Tracking table": {"table_start", "table_fate", "table_search"}}
     for kind, names in band.items():

@@ -33,6 +33,7 @@ from review.features.tracking import (
 )
 from review.features.tracking import _frame_masks, film_compute, _mask_projector, _viewer_phone, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
+from review.features.tracking.lineage_compute import root_of
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
 from review.features.tracking.viewer_view import TrackViewer
@@ -198,6 +199,7 @@ def tr_redraw(ctx) -> None:
     # and the Table view's included, so an open panel follows the view chosen.
     mark_style_view(ctx, ctx.widgets.get_or_none("_tr_fig"), st.view)
     _draw_view(ctx)
+    _call(ctx, "_tr_lineage_sync")
 
 
 def _draw_view(ctx) -> None:
@@ -433,7 +435,7 @@ def _fit_height(ctx, inches: float | None) -> None:
 
 
 def _draw_lineage(ctx, st) -> None:
-    """The Lineage view from ``state.data``: the lineage chosen in the band, or the focused track's, through
+    """The Lineage view from ``state.data``: the lineage chosen, or the focused track's, or every one of its field, through
     :func:`_lineage_page.plan_lineage` and :func:`renderer.draw_lineage`, ending with the style pass."""
     from review.core.plot_style import apply_export_style_to_current
 
@@ -447,7 +449,8 @@ def _draw_lineage(ctx, st) -> None:
     _fit_height(ctx, plan.height_in)
     st.hits = renderer.draw_lineage(
         fig, plan.layout, well=plan.entry.well, values=plan.values, timepoints=plan.timepoints, labels=plan.labels,
-        colour=plan.colour, focus=plan.focus, height_in=plan.height_in)
+        colour=plan.colour, focus=plan.focus, height_in=plan.height_in,
+        roots=None if plan.field is None else frozenset(e.root for e in plan.field))
     st.drawn = Drawn("lineage", [], plan, plan.labels.caption)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
@@ -763,6 +766,7 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     if st is None:
         return
     st.focus = (well, int(track_id))
+    st.lineage = None                          # the last action wins: the Lineage view goes to this track's family
     st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
@@ -814,7 +818,7 @@ def on_app_focus(ctx, cell) -> None:
     if _page_built(ctx) and _page_visible(ctx):
         set_focus(ctx, cell.well, track, timepoint=timepoint)
         return
-    st.focus, st.frame, st.restored = (cell.well, track), timepoint, False
+    st.focus, st.frame, st.restored, st.lineage = (cell.well, track), timepoint, False, None
 
 
 def _frame_token(st, well: str, track_id: int, timepoint: str) -> str:
@@ -894,6 +898,8 @@ def clear_focus(ctx) -> None:
     st = _state(ctx)
     if st is None:
         return
+    if st.lineage is None and st.data:         # the Lineage view stays on the family it shows
+        st.lineage = root_of(st.data, st.focus)
     _drop_focus(ctx)
     tr_redraw(ctx)
 

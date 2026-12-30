@@ -236,7 +236,7 @@ def add(kit: Kit) -> None:
         view: Annotated[TrackingView | None, Field(
             description='"motility": speed, straightness, displacement and paths. "divisions": cell-cycle length, the fraction that '
                         'divided, and divisions over time. "traces": a measurement of each cell over time, with group means. '
-                        '"lineage": one family of cells as a tree. Left out: traces, as the page opens.')] = None,
+                        '"lineage": one family of cells as a tree, or with the setting lineage_show "field" every family of a field. Left out: traces, as the page opens.')] = None,
         groups: Annotated[list[Group], Field(description="The groups to draw. Empty: those saved with the dataset, as All-Well itself "
                                                          "draws them.")] = [],
         channel: Annotated[str | None, Field(description="For traces and lineage: the channel or shape feature to follow.")] = None,

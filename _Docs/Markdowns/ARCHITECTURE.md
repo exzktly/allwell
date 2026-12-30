@@ -21546,7 +21546,7 @@ controller asks `_figure_phone.narrow_figure` whether a figure is laid out stack
 round trip). The Traces, Lineage, Divisions and Motility card sits in a scroll area (`_tr_card_scroll`) beside the table in the page's stack, so a figure pinned to its rows' height scrolls inside the page rather than holding the window to it — on every phone, and on the desk for Motility, the figures were otherwise drawn under their least. Five views share one view bar and one control band, and in every one **the well is the unit**: a group's value is
 taken across its wells' values, with tracks beneath as points or thin lines (`divisions_compute.group_value`,
 `traces_compute._group_mean`), because a statistic over pooled tracks would treat thousands of cells from one well as replicates.
-**Traces** draws a measurement against acquisition time or time since birth, **Lineage** one lineage's family tree, **Divisions**
+**Traces** draws a measurement against acquisition time or time since birth, **Lineage** one lineage's family tree or every one of a field, **Divisions**
 cycle length (stated as *n* complete cycles of *m* cells born, the caption saying the estimate is biased short when most are
 incomplete), divisions over time and the fraction that divided, **Motility** speed, straightness and mean squared displacement
 from corrected positions only, and **Table** the per-track table, with Share ▸ *Save track table…* and *Save cell data…*. A
@@ -21554,6 +21554,19 @@ dataset with no tracks, with stale tracks, or with only some wells tracked is sa
 (`caption_compute`), never drawn as if complete. A click on any figure focuses `(well, track_id)` on the page's state and opens
 the viewer on it; the focus is held across a refresh as a cell address and never as a track id, because ids are numbered
 well-wide in field order and a cut in one field renumbers the next.
+
+**What the Lineage view draws** is one value, `state.lineage` (a well and a root track), under one rule: the last action wins.
+Choosing or stepping writes it; `set_focus`, `on_app_focus` on a hidden page and the agent's `AskedPage.follow` clear it, and
+`lineage_compute.choose_entry` then answers the focused track's lineage, else the largest. The field that *All in field* draws is
+that lineage's field, and choosing a field stores its largest lineage (`_lineage_reads.lineage_of_field`), so there is no second
+selection to disagree with the first. The controls stand in a row of the page over the figure (`lineage_row_view.LineageRow`), not
+in the control band: the band is the inspector's Data tab, which the track viewer covers whenever a track is focused, and that hid
+the only way to another lineage. They are ordinary specs in the band group `controls.LINEAGE_ROW`, which `tab_view` leaves out of the
+band, so an agent still finds them among the page's settings. `controller.tr_redraw` calls the row's `sync` after every drawing.
+*All in field* is `lineage_compute.stack_layouts` over the single-lineage layouts, drawn by the same `renderer.draw_lineage` with
+`roots`, so hit testing, focus and colors have one implementation; it stops at `MAX_FIELD_ROWS` rows and `field_caption` states every
+lineage left out and why. The list of lineages is memoised on the state against the identity of the wells' collections, because one
+redraw asks for it several times.
 
 **One focus with the app's focused cell.** `controller.set_focus` ends with `_write_app_focus`, which makes the focused track's cell at
 `state.frame` the app-wide focused cell (`review.core.cell_focus.set_focused_cell`), so Segmentation, the Scatter Plot's cell viewer and the

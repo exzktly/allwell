@@ -704,15 +704,22 @@ def move_cursor(fig, x: float) -> bool:
 #: height (``tab_view``) and ``CHROME_IN`` what is above and below the branches (legend, title, axis, caption).
 BASE_HEIGHT_IN = 6.4
 PITCH_IN = 0.32
+#: A row's height in the *All in field* figure, where only each lineage's root is named and nothing stands between rows.
+FIELD_PITCH_IN = 0.18
 CHROME_IN = 2.6
 #: The map a colored branch uses: the Nanowells page's ``MAP_CMAP``, copied and not imported (a feature imports no
 #: other feature).
 MAP_CMAP = "viridis"
 #: A branch's width in points, a connector's, and how far above and below a focused branch its rails sit (rows).
 STRIP_PT, CONNECTOR_PT, RAIL_ROWS = 5.0, 1.2, 0.3
+#: The same in *All in field* (the branch's width and the rails' distance), the end mark's size there, and the room in
+#: inches left of the branches for the roots' ids.
+FIELD_STRIP_PT, FIELD_RAIL_ROWS, FIELD_MARK_PT, ROOT_ROOM_IN = 3.6, 0.4, 5.0, 0.6
 #: What the figure reserves in inches: above the branches (the title, and a row of legend), one more row of legend, the
 #: extra the color bar's title takes, and, to the right of the branches, the color bar with its tick labels.
 TOP_IN, LEGEND_ROW_IN, BAR_TITLE_IN, BAR_ROOM_IN = 0.95, 0.22, 0.3, 1.0
+#: The height of the times written over the *All in field* figure, which the color bar's title stands above.
+TOP_TIMES_PT = 20
 #: The color bar's gap from the branches, its width, and the characters of its title that fit on a line.
 BAR_GAP_IN, BAR_WIDTH_IN, BAR_TITLE_CHARS = 0.14, 0.16, 16
 #: The mark at a leaf's end by fate: the matplotlib marker and the legend's words.
@@ -735,7 +742,12 @@ def figure_height(leaves: int) -> float:
     return max(BASE_HEIGHT_IN, CHROME_IN + PITCH_IN * leaves)
 
 
-def _lineage_legend(fig, fates, *, focused: bool, total: float) -> int:
+def field_height(rows: float) -> float:
+    """The *All in field* figure's height in inches for *rows* rows, the gaps between the lineages included."""
+    return max(BASE_HEIGHT_IN, CHROME_IN + FIELD_PITCH_IN * rows)
+
+
+def _lineage_legend(fig, fates, *, focused: str, total: float) -> int:
     """The legend across the top, in as few rows as keep it inside the figure; returns how many rows it took."""
     from matplotlib.lines import Line2D
 
@@ -751,7 +763,7 @@ def _lineage_legend(fig, fates, *, focused: bool, total: float) -> int:
         labels.append(text)
     if focused:
         handles.append(_paired_focus(Line2D([], [], color=_focus_ink(fig), lw=FOCUS_PT), fig))
-        labels.append("Focused track")
+        labels.append(focused)
     renderer = fig.canvas.get_renderer() if hasattr(fig.canvas, "get_renderer") else None
     for columns in range(len(handles), 0, -1):
         legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1 - 0.05 / total),
@@ -766,14 +778,14 @@ def _lineage_legend(fig, fates, *, focused: bool, total: float) -> int:
     return -(-len(handles) // columns)
 
 
-def _strip(ax, well, track, x, value, y, *, half, cmap, norm, grey):
+def _strip(ax, well, track, x, value, y, *, half, cmap, norm, grey, width=STRIP_PT):
     """One branch: a collection with one segment per cell, from half a step before the cell to half a step after it,
     each colored by that cell's own value (the missing-value color where the cell is not included, or grey where there
     is no scale), as one artist whose ``gid`` names it."""
     from matplotlib.collections import LineCollection
 
     segments = [[(xi - half, y), (xi + half, y)] for xi in x]
-    strip = LineCollection(segments, linewidths=STRIP_PT, capstyle="butt", zorder=3, gid=f"branch:{well}:{track}")
+    strip = LineCollection(segments, linewidths=width, capstyle="butt", zorder=3, gid=f"branch:{well}:{track}")
     if norm is None:
         strip.set_color(grey)
     else:
@@ -784,12 +796,12 @@ def _strip(ax, well, track, x, value, y, *, half, cmap, norm, grey):
     return strip
 
 
-def _focus_rails(ax, well, track, box) -> None:
+def _focus_rails(ax, well, track, box, rows=RAIL_ROWS) -> None:
     """The focused branch's rails: a line above and a line below it, over a dark casing."""
     from matplotlib.collections import LineCollection
 
     x0, x1, y = box
-    rails = [[(x0, y - RAIL_ROWS), (x1, y - RAIL_ROWS)], [(x0, y + RAIL_ROWS), (x1, y + RAIL_ROWS)]]
+    rails = [[(x0, y - rows), (x1, y - rows)], [(x0, y + rows), (x1, y + rows)]]
     ax.add_collection(LineCollection(rails, colors=theme.CPub.label_group, linewidths=FOCUS_PT + 1.6, zorder=6,
                                      capstyle="round", gid="focus-casing"), autolim=False)
     top = LineCollection(rails, colors=_focus_ink(ax), linewidths=FOCUS_PT, zorder=7, capstyle="round",
@@ -797,8 +809,12 @@ def _focus_rails(ax, well, track, box) -> None:
     ax.add_collection(_paired_focus(top, ax), autolim=False)
 
 
-def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str) -> None:
-    """The color bar to the right of the branches, in the room reserved for it, headed by what is measured."""
+def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str, *, ticks: int | None = None,
+                lift_pt: float = 0) -> None:
+    """The color bar to the right of the branches, in the room reserved for it, headed by what is measured. *ticks* is
+    about how many values it names, for a bar so tall that only a part of it is on screen, and *lift_pt* raises its
+    title over what is written along the top of the plot."""
+    from matplotlib.ticker import MaxNLocator
     from mpl_toolkits.axes_grid1 import make_axes_locatable
 
     # Placed by a divider, in inches beside the branches: a phone's layout engine moves the branches' axes and leaves an
@@ -807,14 +823,32 @@ def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str) -> None:
     cax = make_axes_locatable(ax).append_axes("right", size=BAR_WIDTH_IN, pad=BAR_GAP_IN)
     bar = fig.colorbar(mappable, cax=cax)
     setattr(cax, "_aw_colorbar", True)
+    if ticks:
+        bar.locator = MaxNLocator(nbins=ticks)
+        bar.update_ticks()
     cax.set_title("\n".join(textwrap.wrap(title, BAR_TITLE_CHARS)), loc="right", fontsize=theme.PlotType.small,
-                  color=fg, pad=4)
+                  color=fg, pad=4 + lift_pt)
     bar.ax.tick_params(colors=ink)
 
 
+def _branch_name(ax, well, track, box, fg, *, focused: bool, half: float, beside: bool) -> None:
+    """A branch's id: over its start, or *beside* it on the left (the root of a lineage of *All in field*). The focused
+    track's is in bold and the focus ink, and names its well where there is room."""
+    x0, _x1, y = box
+    at = {"xy": (x0 - half, y), "xytext": (-4, 0), "ha": "right", "va": "center"} if beside else {
+        "xy": (x0, y), "xytext": (0, 7)}
+    style = {"textcoords": "offset points", "fontsize": theme.PlotType.small, "gid": f"id:{well}:{track}"}
+    if focused:
+        _paired_focus(ax.annotate(f"#{track}" if beside else f"{well} · #{track}", **at, **style, color=_focus_ink(ax),
+                                  fontweight="bold"), ax)
+    else:
+        _ink(ax.annotate(f"#{track}", **at, **style, color=fg))
+
+
 def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labels: LineageLabels,
-                 colour=None, focus: int | None = None, height_in: float | None = None) -> list[Hit]:
-    """Draw one lineage onto *fig* and return a :class:`Hit` per branch (key ``(well, track_id)``, the branch's cells).
+                 colour=None, focus: int | None = None, height_in: float | None = None,
+                 roots: frozenset | None = None) -> list[Hit]:
+    """Draw one lineage, or with *roots* every lineage of a field, onto *fig* and return a :class:`Hit` per branch (key ``(well, track_id)``, the branch's cells).
 
     *layout* is ``lineage_compute.layout_lineage``'s, *values* its ``branch_values`` and *timepoints* the timepoint
     token of each cell. A branch is one ``LineCollection`` whose ``gid`` is ``branch:<well>:<track>``, one segment per
@@ -822,7 +856,9 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     marked by its fate, the focused branch gets rails above and below and its name in bold, and the figure is laid out
     in inches for *height_in* (:func:`figure_height` when not given), so the row pitch is the same whatever the
     lineage's size. The legend takes more rows when one would run off the figure, and the color bar has its own room in
-    inches, so neither depends on how wide the figure is. The caller ends the redraw with the style pass.
+    inches, so neither depends on how wide the figure is. With *roots* (*All in field*: *layout* is
+    ``lineage_compute.stack_layouts``') the rows are closer, so branches and marks are smaller, only the roots are named,
+    beside their branches, and the legend names the focused track. The caller ends the redraw with the style pass.
     """
     import matplotlib
     from matplotlib.collections import LineCollection
@@ -836,9 +872,11 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     line_in = 0.026 * BASE_HEIGHT_IN                       # the other views' caption line, in inches
     bottom_in = 0.8 + line_in * block
     coloured = colour is not None
-    top_in = TOP_IN + (BAR_TITLE_IN if coloured else 0.0)
+    times_pt = 0 if roots is None else TOP_TIMES_PT
+    top_in = TOP_IN + (BAR_TITLE_IN if coloured else 0.0) + times_pt / 72
     right = 1 - (BAR_ROOM_IN - BAR_GAP_IN - BAR_WIDTH_IN) / width if coloured else 0.98
-    fig.subplots_adjust(left=0.07, right=right, top=1 - top_in / total, bottom=bottom_in / total)
+    left = 0.07 if roots is None else max(0.07, ROOT_ROOM_IN / width)
+    fig.subplots_adjust(left=left, right=right, top=1 - top_in / total, bottom=bottom_in / total)
     ax = fig.add_subplot(111)
     _theme_axes(ax)
     _bg, fg, ink = _inks(ax)
@@ -851,22 +889,19 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
         cmap.set_bad(ink)
     hits: list[Hit] = []
     first = None
-    for track, (x0, _x1, y) in layout.branches.items():
+    for track, (x0, x1, y) in layout.branches.items():
         if track not in values:
             continue
         x, value = values[track]
-        strip = _strip(ax, well, track, x, value, y, half=layout.step / 2, cmap=cmap, norm=norm, grey=ink)
+        strip = _strip(ax, well, track, x, value, y, half=layout.step / 2, cmap=cmap, norm=norm, grey=ink,
+                       width=STRIP_PT if roots is None else FIELD_STRIP_PT)
         if first is None and norm is not None:
             first = strip                              # the one the color bar is made from; the norm is shared
         hits.append(Hit((well, track), ax, np.column_stack([x, np.full(len(x), y)]),
                         tuple(timepoints.get(track, ()))))
-        if track == focus:
-            _paired_focus(ax.annotate(f"{well} · #{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
-                                      fontsize=theme.PlotType.small, color=_focus_ink(ax), fontweight="bold",
-                                      gid=f"id:{well}:{track}"), ax)
-        else:
-            _ink(ax.annotate(f"#{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
-                             fontsize=theme.PlotType.small, color=fg, gid=f"id:{well}:{track}"))
+        if roots is None or track in roots:
+            _branch_name(ax, well, track, (x0, x1, y), fg, focused=track == focus, half=layout.step / 2,
+                         beside=roots is not None)
     if layout.connectors:
         ax.add_collection(LineCollection(layout.connectors, colors=ink, linewidths=CONNECTOR_PT, zorder=2,
                                          capstyle="round", gid=f"connectors:{well}"), autolim=False)
@@ -879,12 +914,13 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
         if fate not in END_MARKS:
             continue
         xs, ys = zip(*spots)
-        mark = _ink(ax.plot(xs, ys, ls="none", marker=END_MARKS[fate][0], color=fg, markersize=7,
+        mark = _ink(ax.plot(xs, ys, ls="none", marker=END_MARKS[fate][0], color=fg,
+                            markersize=7 if roots is None else FIELD_MARK_PT,
                             markeredgewidth=1.4, zorder=5, gid=f"end:{fate}")[0])
         mark._aw_no_style_override = True                 # a glyph of the key: its shape says how the track ends
     drawn_focus = focus is not None and focus in layout.branches and focus in values
     if drawn_focus:
-        _focus_rails(ax, well, focus, layout.branches[focus])
+        _focus_rails(ax, well, focus, layout.branches[focus], RAIL_ROWS if roots is None else FIELD_RAIL_ROWS)
     boxes = list(layout.branches.values())
     left, right_x = min(b[0] for b in boxes) - layout.step / 2, max(b[1] for b in boxes) + layout.step / 2
     pad = max((right_x - left) * 0.03, 0.5 * layout.step)
@@ -893,13 +929,17 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     ax.set_yticks([])
     for side in ("left", "right", "top"):
         ax.spines[side].set_visible(False)
+    if roots is not None:                        # the figure scrolls, so the times are written at its top as well
+        ax.tick_params(axis="x", labeltop=True)
     _ink(ax.set_xlabel(labels.x, color=fg))
     _ink(ax.set_title(labels.title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg,
-                      pad=18 + (22 if coloured else 0)))
-    rows = _lineage_legend(fig, {layout.fates[t] for t in layout.leaf_order}, focused=drawn_focus, total=total)
+                      pad=18 + (22 if coloured else 0) + times_pt))
+    named = "" if not drawn_focus else "Focused track" if roots is None else f"Focused track · #{focus}"
+    rows = _lineage_legend(fig, {layout.fates[t] for t in layout.leaf_order}, focused=named, total=total)
     fig.subplots_adjust(top=1 - (top_in + LEGEND_ROW_IN * (rows - 1)) / total)
     if first is not None:
-        _colour_bar(fig, ax, first, labels.colour, fg, ink)
+        _colour_bar(fig, ax, first, labels.colour, fg, ink, ticks=None if roots is None else max(5, round(total)),
+                    lift_pt=times_pt)
     y = (0.05 + line_in * block) / total
     for k, lines in enumerate(wrapped):
         _ink(fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption, color=ink, va="top",

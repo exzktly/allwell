@@ -35,6 +35,8 @@ TRACK_FILTERS = ("all", "whole_movie", "born")
 PANELS = ("per_group", "together")
 #: What colours a Lineage branch.
 COLOUR_BY = ("measurement", "none")
+#: What the Lineage view draws: one lineage, or every lineage of one field stacked on one time axis.
+LINEAGE_SHOW = ("one", "field")
 
 #: What the Table view's Start and Fate filters keep: ``""`` is every track, the rest are the per-track table's own
 #: ``start`` and ``fate`` values.
@@ -43,7 +45,8 @@ TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "los
 
 #: The fields that are not settings (see the module docstring).
 _NOT_STORED = frozenset({"data", "hits", "drawn", "request", "bridge", "summary", "restored", "refocus", "narrow_drawn",
-                         "mask_request", "mask_latest", "mask_bridges", "film_side_views", "film_side_mode"})
+                         "mask_request", "mask_latest", "mask_bridges", "film_side_views", "film_side_mode",
+                         "lineage_memo"})
 
 
 def _one_of(value, allowed, default):
@@ -110,8 +113,13 @@ class TrackingState:
     show_tracks: bool = True
     show_well_means: bool = True
     show_band: bool = True
-    #: A well and a ``root_track_id``; ``None`` means the focused track's lineage.
+    #: A well and a ``root_track_id``; ``None`` means the focused track's lineage, else the largest. The last action wins:
+    #: choosing or stepping sets it, and focusing a track clears it (``controller.set_focus``). The field the *All in
+    #: field* figure draws is this lineage's, so there is no second choice to fall out of step with it.
     lineage: tuple[str, int] | None = None
+    lineage_show: str = "one"
+    #: Whether *All in field* leaves out the lineages that never divide.
+    lineage_dividing: bool = True
     colour_by: str = "measurement"
     min_cycle_steps: int | None = None
     msd_min_steps: int | None = None
@@ -153,6 +161,8 @@ class TrackingState:
     #: ``review.domain.side_views.MODES``' keys).
     film_side_views: bool = False
     film_side_mode: str = "cut"
+    #: The last list of lineages and the wells' collections it was made from (``_lineage_reads.lineage_entries``).
+    lineage_memo: tuple | None = None
 
     def to_config(self) -> dict:
         """The settings as JSON types (a pair becomes a two-item list)."""
@@ -183,6 +193,8 @@ class TrackingState:
             show_well_means=_bool(d.get("show_well_means"), fresh.show_well_means),
             show_band=_bool(d.get("show_band"), fresh.show_band),
             lineage=_pair(d.get("lineage"), fresh.lineage),
+            lineage_show=_one_of(d.get("lineage_show"), LINEAGE_SHOW, fresh.lineage_show),
+            lineage_dividing=_bool(d.get("lineage_dividing"), fresh.lineage_dividing),
             colour_by=_one_of(d.get("colour_by"), COLOUR_BY, fresh.colour_by),
             min_cycle_steps=_whole(d.get("min_cycle_steps"), fresh.min_cycle_steps),
             msd_min_steps=_whole(d.get("msd_min_steps"), fresh.msd_min_steps),
@@ -212,4 +224,5 @@ class TrackingState:
         self.restored = False
         self.refocus = None
         self.narrow_drawn = None
+        self.lineage_memo = None
         self.mask_latest = {}                        # a re-measurement still running for the old dataset lands nowhere

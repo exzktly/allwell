@@ -22,18 +22,23 @@ import pandas as pd
 
 #: The leaf fates a lineage's ends are counted by, in the order the caption lists them.
 FATES = ("present_at_end", "lost", "left_field", "before_gap")
-#: What the Lineage control calls the lineage of the focused track, and the key it is stored and bound under.
-FOCUS_KEY = "focus"
-FOCUS_LABEL = "Of the focused track"
+#: The most rows (leaves) the *All in field* figure draws, the largest lineages first: a crowded field has thousands of
+#: tracks, and a figure tall enough for them all is more than the canvas can hold. The caption says how many are left out.
+MAX_FIELD_ROWS = 300
+#: The empty rows between two lineages of the *All in field* figure.
+FIELD_GAP_ROWS = 0.6
 
 
 @dataclass(frozen=True)
 class LineageEntry:
-    """One lineage of one well: its root track and how many of its tracks have an included cell."""
+    """One lineage of one well: its root track, how many of its tracks have an included cell, the field it is in, and
+    whether any cell of it divides (its tree has more than the root's own track)."""
 
     well: str
     root: int
     tracks: int
+    fov: str = ""
+    divides: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,12 +71,12 @@ class LineageLayout:
 
 
 def entry_key(entry: LineageEntry) -> str:
-    """The value the Lineage control stores a lineage under: ``A01:2``."""
+    """The value the Lineage control holds a lineage by: ``A01:2``."""
     return f"{entry.well}:{entry.root}"
 
 
 def parse_key(key: object) -> tuple[str, int] | None:
-    """``(well, root)`` of a key made by :func:`entry_key`; ``None`` for :data:`FOCUS_KEY` and anything unreadable."""
+    """``(well, root)`` of a key made by :func:`entry_key`; ``None`` for anything unreadable."""
     well, _colon, root = str(key).rpartition(":")
     if not well or not root.isdigit():
         return None
@@ -79,8 +84,34 @@ def parse_key(key: object) -> tuple[str, int] | None:
 
 
 def entry_label(entry: LineageEntry) -> str:
-    """``2 in A01 (5 tracks)``, ``7 in B01 (1 track)``."""
-    return f"{entry.root} in {entry.well} ({entry.tracks} track{'' if entry.tracks == 1 else 's'})"
+    """``Lineage 2 · A01 · field 001 · 5 tracks``."""
+    return f"Lineage {entry.root} · {entry.well} · field {entry.fov} · {_plural(entry.tracks, 'track')}"
+
+
+def field_key(field_of: tuple[str, str]) -> str:
+    """The value the Field control holds a field by: ``A01:001``."""
+    return ":".join(field_of)
+
+
+def fields_of(entries, order) -> dict[tuple[str, str], list[LineageEntry]]:
+    """``{(well, field): its lineages, largest first}``, the wells in *order* and each well's fields by name."""
+    out: dict[tuple[str, str], list[LineageEntry]] = {}
+    for entry in entries:
+        out.setdefault((entry.well, entry.fov), []).append(entry)
+    place = {well: i for i, well in enumerate(order)}
+    return {key: out[key] for key in sorted(out, key=lambda k: (place.get(k[0], len(place)), k[1]))}
+
+
+def field_label(field_of: tuple[str, str], entries) -> str:
+    """``A01 · field 001 · 6 lineages``."""
+    return f"{field_of[0]} · field {field_of[1]} · {_plural(len(entries), 'lineage')}"
+
+
+def drawn_of_field(entries, *, only_dividing: bool) -> list[LineageEntry]:
+    """The lineages of one field that *All in field* sets out to draw: those that divide, or all of them, which is also
+    what a field in which none divides gets (an empty figure would say nothing about it)."""
+    dividing = [e for e in entries if e.divides]
+    return dividing if only_dividing and dividing else list(entries)
 
 
 def _counted(table):
@@ -100,8 +131,11 @@ def lineage_entries(wells, order) -> list[LineageEntry]:
             continue
         rows = _counted(wd.table)
         counts = rows["root_track_id"].dropna().astype("int64").value_counts()
+        whole = wd.table.dropna(subset=["root_track_id"]).groupby("root_track_id")
+        sizes, fovs = whole.size(), whole["fov"].first()
         for root, n in counts.items():
-            entries.append((-int(n), position, int(root), LineageEntry(well, int(root), int(n))))
+            entries.append((-int(n), position, int(root),
+                            LineageEntry(well, int(root), int(n), str(fovs[root]), bool(sizes[root] > 1))))
     return [e for _n, _p, _r, e in sorted(entries, key=lambda t: t[:3])]
 
 
@@ -119,7 +153,7 @@ def root_of(wells, focus) -> tuple[str, int] | None:
 def choose_entry(entries, chosen, focus, wells) -> tuple[LineageEntry | None, bool]:
     """``(entry, of_focus)``: the lineage the view shows and whether it is the focused track's.
 
-    *chosen* is ``(well, root)`` from the list, or ``None`` for "Of the focused track". A chosen lineage that is no
+    *chosen* is ``(well, root)`` from the list, or ``None`` when a track was focused since. A chosen lineage that is no
     longer listed (its well was deselected) falls back to the focused track's. With no track focused, or one in no
     listed lineage, the subject is the first entry, the largest lineage.
     """
@@ -195,6 +229,27 @@ def layout_lineage(table, root_track_id: int, x_of_index: Callable[[int], float]
     )
 
 
+def stack_layouts(layouts) -> LineageLayout:
+    """The *layouts* of several lineages of one well as one layout, each below the last with :data:`FIELD_GAP_ROWS`
+    between them: rows are shifted and nothing else changes. The counts are the sums, ``generations`` the most of any."""
+    branches, connectors, leaves, spans, fates, ends = {}, [], [], {}, {}, Counter()
+    top = 0.0
+    for one in layouts:
+        branches.update({t: (x0, x1, y + top) for t, (x0, x1, y) in one.branches.items()})
+        connectors.extend(((xa, ya + top), (xb, yb + top)) for (xa, ya), (xb, yb) in one.connectors)
+        leaves.extend(one.leaf_order)
+        spans.update(one.spans)
+        fates.update(one.fates)
+        ends.update(one.ends)
+        top += len(one.leaf_order) + FIELD_GAP_ROWS
+    # The step of the lineage that runs latest: one that ends in the first frame has no gap to measure.
+    latest = max(layouts, key=lambda one: max((last for _f, last in one.spans.values()), default=0))
+    return LineageLayout(
+        branches=branches, connectors=connectors, leaf_order=leaves, spans=spans, fates=fates, ends=dict(ends),
+        generations=max(one.generations for one in layouts), divisions=sum(one.divisions for one in layouts),
+        counted=sum(one.counted for one in layouts), x_of_index=latest.x_of_index, step=latest.step)
+
+
 def _by_track(cells, ids) -> dict:
     """``{track_id: that track's rows of *cells*, in timepoint-index order}`` for the tracks in *ids*."""
     mine = cells[cells["track_id"].isin(list(ids))].sort_values(["track_id", "index"], kind="stable")
@@ -231,27 +286,56 @@ def _plural(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def lineage_caption(layout: LineageLayout, *, root: int, well: str, fov: str, colour_text: str | None) -> list[str]:
-    """The figure's caption, one string per line: what the lineage holds and how its tracks end, what a branch is, and
-    (when the branches are colored) *colour_text*, which says what range the color runs over."""
-    ends = layout.ends
+BRANCH_SENTENCE = ("A branch is one track; it forks where the cell divided. Lost means the link ends: a missed link, a "
+                   "missed segmentation, or death, which tracking cannot tell apart.")
+
+
+def _ends_sentence(ends: dict) -> str:
     parts = [f"{ends.get('present_at_end', 0)} present at end", f"{ends.get('lost', 0)} lost",
              f"{ends.get('left_field', 0)} left the field"]
     if ends.get("before_gap", 0):
         parts.append(f"{ends['before_gap']} before a gap")
+    return f"Ends: {', '.join(parts)}."
+
+
+def field_caption(layout: LineageLayout, *, well: str, fov: str, entries, wanted, drawn: int, only_dividing: bool,
+                  colour_text: str | None) -> list[str]:
+    """The *All in field* figure's caption: how many of the field's lineages (*entries*) are drawn, which are left out
+    and why, what those drawn hold, what a branch is, and *colour_text*. *wanted* is :func:`drawn_of_field`'s answer and
+    *drawn* how many of those fit under :data:`MAX_FIELD_ROWS`."""
+    lines = [f"Field {fov} of {well}: {drawn} of {_plural(len(entries), 'lineage')} drawn, largest first."]
+    if len(wanted) < len(entries):
+        n = len(entries) - len(wanted)
+        lines[0] += f" {n} that never {'divides is' if n == 1 else 'divide are'} left out."
+    elif only_dividing and not any(e.divides for e in entries):
+        lines[0] += " None of them divides, so none is left out for that."
+    if drawn < len(wanted):
+        n = len(wanted) - drawn
+        lines[0] += f" {n} more {'is' if n == 1 else 'are'} left out because the figure holds at most {MAX_FIELD_ROWS} rows."
+    lines.append(f"Drawn: {_plural(layout.counted, 'track')}, {_plural(layout.divisions, 'division')}. "
+                 f"{_ends_sentence(layout.ends)}")
+    lines.append(BRANCH_SENTENCE)
+    if colour_text:
+        lines.append(colour_text)
+    return lines
+
+
+def lineage_caption(layout: LineageLayout, *, root: int, well: str, fov: str, colour_text: str | None) -> list[str]:
+    """The figure's caption, one string per line: what the lineage holds and how its tracks end, what a branch is, and
+    (when the branches are colored) *colour_text*, which says what range the color runs over."""
     lines = [
         f"Lineage {root} in {well} · field {fov}: {_plural(layout.counted, 'track')} over "
         f"{_plural(layout.generations, 'generation')}, {_plural(layout.divisions, 'division')}. "
-        f"Ends: {', '.join(parts)}.",
-        "A branch is one track; it forks where the cell divided. Lost means the link ends: a missed link, a missed "
-        "segmentation, or death, which tracking cannot tell apart.",
+        f"{_ends_sentence(layout.ends)}",
+        BRANCH_SENTENCE,
     ]
     if colour_text:
         lines.append(colour_text)
     return lines
 
 
-def colour_sentence(auto: tuple[float, float] | None, typed_low: float | None, typed_high: float | None) -> str | None:
+def colour_sentence(auto: tuple[float, float] | None, typed_low: float | None, typed_high: float | None, *,
+                    of: str = "this lineage's") -> str | None:
     """What the caption says the color runs over: the lineage's own 2nd to 98th percentile, or, when Properties sets
     either end, the range that results (an end left blank keeps the percentile, and a pair that is no range is ignored,
     as ``plot_style._apply_colour_limits`` does). ``None`` when there is no scale."""
@@ -260,12 +344,24 @@ def colour_sentence(auto: tuple[float, float] | None, typed_low: float | None, t
     low = auto[0] if typed_low is None else typed_low
     high = auto[1] if typed_high is None else typed_high
     if (typed_low is None and typed_high is None) or not low < high:
-        return "Color runs over the 2nd to 98th percentile of this lineage's values."
+        return f"Color runs over the 2nd to 98th percentile of {of} values."
     return f"Color runs over {low:g} to {high:g}, the limits set in Properties."
 
 
-def lineage_status(entry: LineageEntry, *, of_focus: bool) -> str:
+CLICK_HINT = "Click a branch to open that track"
+
+
+def lineage_status(entry: LineageEntry, *, of_focus: bool, place: int, total: int) -> str:
     """The status line: whether the lineage is the focused track's or the one chosen from the list (or, with no track
-    focused, the largest), and the hint that a click opens a track."""
+    focused, the largest), which of the page's *total* lineages it is, and the hint that a click opens a track."""
     lead = "The lineage of the focused track" if of_focus else f"Lineage {entry.root} in {entry.well}"
-    return f"{lead} · Click a branch to open that track"
+    return f"{lead} ({place} of {total}, largest first) · {CLICK_HINT}"
+
+
+def field_status(field_of: tuple[str, str], *, drawn: int, total: int, focus_missing: bool) -> str:
+    """The status line of *All in field*: how many of the field's lineages are drawn, and that the focused track's is
+    not one of them when it is left out."""
+    parts = [f"{field_of[0]} · field {field_of[1]}", f"{drawn} of {_plural(total, 'lineage')} drawn"]
+    if focus_missing:
+        parts.append("The focused track's lineage is not drawn")
+    return " · ".join([*parts, CLICK_HINT])

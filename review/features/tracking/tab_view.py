@@ -18,6 +18,7 @@ from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
 from review.features.tracking import controller as trc
 from review.features.tracking import cells_view, controls, editor_view, renderer, table_view
+from review.features.tracking.lineage_row_view import LineageRow
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -35,7 +36,7 @@ _VIEW_TIPS = {
     "traces": "A measurement against time, one thin line per track, with each well's and each group's mean over them.",
     "cells": "The whole field, every cell outlined: click a cell to follow its track on every view. Turn on Edit to "
              "correct the outlines and the tracks.",
-    "lineage": "The family tree of one lineage: time along x, one branch per track, forks at divisions.",
+    "lineage": "Family trees, one lineage or every one of a field: time along x, one branch per track, forks at divisions.",
     "divisions": "How long cell cycles take, how many divisions there are over time, and what fraction of the cells "
                  "present at the start divided.",
     "motility": "How fast the tracks move, how straight they go, how far they drift, and where they went.",
@@ -105,7 +106,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
 
     binder = Binder(controls.TrackingStore(ctx))
     reg.register("_tr_binder", binder)
-    render_band(band, [s for s in controls.SPECS if s.place.home == "band"], binder, registry=reg)
+    render_band(band, [s for s in controls.SPECS if s.place.home == "band" and s.place.group != controls.LINEAGE_ROW],
+                binder, registry=reg)
 
     # The Display page: the Appearance controls of the views are laid out in it, as the Nanowells page lays out its own.
     display_btn, _display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
@@ -132,6 +134,11 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     notice.hide()
     reg.register("_tr_notice", notice)
     layout.addWidget(notice)
+
+    lineage_row = LineageRow(ctx, binder, main)
+    reg.register("_tr_lineage_row", lineage_row)
+    reg.register("_tr_lineage_sync", lineage_row.sync)
+    layout.addWidget(lineage_row)
 
     # One card for the four figure views, the table for the Table view, the field for the Cells view; the stack shows the one
     # the view needs.

@@ -9001,9 +9001,19 @@ page says that instead of drawing.
   **Channel** chooses the picture. The tab opens for looking: the editing tools appear only when you turn on **Edit** at
   the top right, and leaving the tab turns Edit off again. Everything about the strip, the lineages and editing is in
   [Correcting tracks and cell outlines in All-Well](#correcting-tracks-and-cell-outlines-in-all-well).
-- **Lineage** — the family tree of one lineage: time along x, one branch per track, forks at divisions. **Lineage** picks it
-  (*Of the focused track*, or any lineage of the selected wells, the largest first); **Color by** is *Property* (with
-  **Channel** and **Property**) or *None*, and the caption says what range the color runs over.
+- **Lineage** — family trees: time along x, one branch per track, forks at divisions. The row above the figure chooses what is
+  drawn, and it stays there whichever tab the inspector shows.
+  - **One lineage** draws one family tree. The list names it by its first track, well, field and size (*Lineage 2 · A01 ·
+    field 001 · 5 tracks*) and holds every lineage of the selected wells, the largest first; **‹** and **›** step to the
+    previous and next one, and *2 of 26* says where you are. Focusing a track anywhere goes to that track's lineage;
+    choosing from the list or stepping goes to the one you chose. The last of the two decides.
+  - **All in field** stacks every lineage of one field on one time axis with one color scale, the largest at the top. The
+    list and the arrows then go through the fields. **Only lineages that divide** is on to begin with and leaves out the
+    lineages in which no cell divides; the caption says how many. Only each lineage's first track is numbered. A figure holds
+    at most 300 rows, and the caption says how many lineages did not fit. Click a branch to open its track; **One lineage**
+    then shows that track's family.
+  - **Color by** is *Property* (with **Channel** and **Property**) or *None*, and the caption says what range the color runs
+    over.
 - **Divisions** — three panels: **Cell-cycle length**, divisions over time and **Fraction divided**. A cycle counts only when
   it was seen from one division to the next; the caption says how many of the cells born that is (`<n> of <m> cells born`)
   and, when fewer than half were seen whole, that the estimate is biased short because the end of the movie cut the rest

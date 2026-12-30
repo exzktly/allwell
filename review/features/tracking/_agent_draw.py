@@ -111,6 +111,9 @@ def _need_the_track(page: ap.AskedPage, track: tuple[str, int]) -> None:
     name = f"Track {track[1]} of {track[0]}"
     if drawn.view == "lineage":
         if track[0] != drawn.data.entry.well or track[1] not in drawn.data.layout.branches:
+            if drawn.data.field is not None:
+                raise Refused(f"{name} is not among the lineages drawn, those of field {drawn.data.fov} of {drawn.data.entry.well}. A "
+                              "lineage that never divides is drawn with lineage_dividing off.")
             raise Refused(f"{name} is not in the lineage drawn, lineage {drawn.data.entry.root} of {drawn.data.entry.well}. "
                           "Leave the lineage setting out to draw the family of the track. A family none of whose cells counts "
                           "cannot be drawn.")
@@ -136,7 +139,7 @@ def _said(ctx, made: _Made, params: DrawTracks) -> dict:
     return {
         "kind": f"Tracking, {VIEW_LABELS[params.view]}", "view": params.view,
         **({"channel": what.channel, "metric": what.metric} if by_value else {}),
-        **axes(params.view, units, st, drawn), "unit": av.ONE_FAMILY if params.view == "lineage" else av.UNIT,
+        **axes(params.view, units, st, drawn), "unit": unit_said(drawn),
         "groups_are": "the request's" if params.groups else "the page's own: the dataset's groups, or the wells selected",
         "groups_named": [{"name": g.name, "wells": list(g.wells)} for g in collect.selection_groups(page)],
         **av.values_of(drawn, st),
@@ -144,6 +147,13 @@ def _said(ctx, made: _Made, params: DrawTracks) -> dict:
         "caption_on_the_figure": list(drawn.caption), "page_says": page_says(page),
         **rules_in_force(ctx), "settings_in_force": made.force.said(), "warnings": warnings(ctx, page, drawn),
     }
+
+
+def unit_said(drawn) -> str:
+    """What one value stands for: a well, or for the Lineage view the family or the field drawn."""
+    if drawn.view != "lineage":
+        return av.UNIT
+    return av.ONE_FAMILY if drawn.data.field is None else av.ONE_FIELD
 
 
 def axes(view: str, units: dict, st, drawn) -> dict:
@@ -224,6 +234,10 @@ def caption(drawn: dict) -> str:
     if "lineage" in drawn:
         of = drawn["lineage"]
         lines.append(f"Lineage {of['root_track_id']} of well {of['well']}, field {of['field']}: {of['tracks']} tracks, {of['divisions']} divisions")
+    elif "field_of_lineages" in drawn:
+        of = drawn["field_of_lineages"]
+        lines.append(f"Well {of['well']}, field {of['field']}: {of['lineages_drawn']} of {of['lineages_in_field']} lineages, "
+                     f"{of['tracks']} tracks, {of['divisions']} divisions")
     else:
         lines.append(f"Groups ({len(drawn['groups_named'])}): " + "; ".join(f"{g['name']} ({', '.join(g['wells'])})" for g in drawn["groups_named"]))
     lines += drawn["caption_on_the_figure"]

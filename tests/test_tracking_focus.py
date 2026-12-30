@@ -368,7 +368,8 @@ def _non_default():
         view="motility", channel="GFP", metric="Mean intensity", x_mode="since_birth", tracks="born", min_steps=3,
         panels="together", max_lines=17, show_tracks=False, show_well_means=False, show_band=False,
         lineage=("A01", 2), colour_by="none", min_cycle_steps=4, msd_min_steps=5, max_lag_steps=6,
-        table_start="born", table_fate="divided", table_search="a01", focus=("A01", 6), frame="02h30m")
+        table_start="born", table_fate="divided", table_search="a01", focus=("A01", 6), frame="02h30m",
+        lineage_show="field", lineage_dividing=False)
 
 
 def test_a_saved_plot_block_round_trips_every_stored_field_through_json(qtbot, tmp_path, clean_memo):

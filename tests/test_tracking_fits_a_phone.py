@@ -219,7 +219,7 @@ def _too_wide(page, sheet) -> list[str]:
 
 #: A control each view's form must hold, so that a form that built nothing (and so measured nothing) fails: the
 #: ``specId`` of one control that is the view's own.
-OWN_CONTROL = {"traces": "x_mode", "lineage": "lineage", "divisions": "min_cycle_steps", "motility": "msd_min_steps",
+OWN_CONTROL = {"traces": "x_mode", "lineage": "colour_by", "divisions": "min_cycle_steps", "motility": "msd_min_steps",
                "table": "table_search"}
 
 
@@ -243,6 +243,27 @@ def test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sidewa
                                             lc.spec_labels_clipped, lc.small_touch_targets)
                             for f in check(phone.sheet.holder)]
                 assert not findings, f"{view} held {held}:\n" + _say(findings)
+
+
+@pytest.mark.parametrize("held", HELD)
+@pytest.mark.parametrize("show", ("one", "field"))
+def test_the_row_that_chooses_a_lineage_stays_on_the_page_and_fits_it(held, show, qtbot, qapp, tmp_path, phone_layout_on):
+    with _phone(qtbot, qapp, tmp_path, held) as phone:
+        _show_view(phone, "lineage")
+        phone.ctx.widgets.get("_tr_binder").write("lineage_show", show)
+        pump(qapp, 20, 100)
+        row = phone.ctx.widgets.get("_tr_lineage_row")
+        assert row.isVisible() and row.width() <= phone.window.width()
+        inside = [w for w in lc.visible_widgets(row) if lc._is_control(w)]
+        assert {w.property("specId") for w in inside} >= (
+            {"lineage_show", "lineage"} if show == "one" else {"lineage_show", "lineage_field", "lineage_dividing"})
+        out = [f"{type(w).__name__} {w.toolTip()!r}" for w in inside
+               if not row.rect().contains(w.mapTo(row, w.rect().topLeft()))
+               or not row.rect().contains(w.mapTo(row, w.rect().bottomRight()))]
+        assert not out, f"held {held}: outside the row: {out}"
+        findings = [f for check in (lc.clipped_text, lc.clipped_fields, lc.cut_off_controls, lc.small_touch_targets)
+                    for f in check(row)]
+        assert not findings, f"held {held}:\n" + _say(findings)
 
 
 # ── the viewer, in the Detail tab ───────────────────────────────────────────────────────────────────────────

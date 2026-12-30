@@ -22,7 +22,7 @@ from ui.controls.spec import ControlSpec, Option
 from review.features.tracking import controller as trc
 from review.features.tracking._editor_choice import ALL_WELL, EDITOR_NAMES, MOTILE, set_editor_preference
 from review.features.tracking._page_reads import Chosen, TrackingReads, channel_options, chosen  # noqa: F401  (the page's reads, re-exported)
-from review.features.tracking._lineage_reads import lineage_options
+from review.features.tracking._lineage_reads import field_options, lineage_of_field, lineage_options
 from review.features.tracking.lineage_compute import parse_key
 from review.features.tracking.time_compute import steps_from_hours
 
@@ -49,7 +49,9 @@ class TrackingStore(TrackingReads):
             if path == "max_lag_steps":
                 value = max(1, value)             # a curve has at least the lag of one frame
         if path == "lineage":
-            value = parse_key(value)                  # ``None`` for "Of the focused track"
+            value = parse_key(value)
+        if path == "lineage_field":                   # a field is kept as its largest lineage (``state.lineage``)
+            path, value = "lineage", lineage_of_field(self.ctx, value)
         setattr(self.st, path, value)
         (trc.tr_recompute if path in _RECOLLECT else trc.tr_redraw)(self.ctx)
 
@@ -76,6 +78,16 @@ def _lineage(s: TrackingStore) -> bool:
     return s.view == "lineage"
 
 
+def _one_lineage(s: TrackingStore) -> bool:
+    """The Lineage control: the view draws one lineage. A probe that knows only the view is told it belongs to it."""
+    return s.view == "lineage" and getattr(s, "lineage_show", "one") == "one"
+
+
+def _all_in_field(s: TrackingStore) -> bool:
+    """The controls of *All in field*, by the same rule as :func:`_one_lineage`."""
+    return s.view == "lineage" and getattr(s, "lineage_show", "field") == "field"
+
+
 def _traces_or_lineage(s: TrackingStore) -> bool:
     return s.view in ("traces", "lineage")
 
@@ -87,6 +99,10 @@ def _channel_shown(s: TrackingStore) -> bool:
 
 def _lineage_options(s: TrackingStore) -> list[Option]:
     return lineage_options(s.ctx)
+
+
+def _field_options(s: TrackingStore) -> list[Option]:
+    return field_options(s.ctx)
 
 
 def _divisions(s: TrackingStore) -> bool:
@@ -179,17 +195,30 @@ DISPLACEMENT_TIP = ("The shortest track the displacement is made from. Displacem
 LAG_TIP = ("The longest lag the displacement is drawn to. It is never drawn beyond half the movie, and the caption says "
            "so when that cuts it short. In hours when the movie's frame interval is known, in frames when it is not.")
 PANELS_TIP = "One panel for each group, side by side on one y axis, or every group in one panel."
-LINEAGE_TIP = ("The family tree to draw: the lineage of the focused track, or any lineage of the selected wells, the "
-               "largest first.")
+#: The group of the controls that stand in the Lineage view's own row over the figure and not in the band
+#: (``lineage_row_view``): the band is a tab of the inspector, which the track viewer covers as soon as a track is focused.
+LINEAGE_ROW = "lineage row"
+SHOW_TIP = ("One lineage: the family tree of one cell. All in field: every family tree of one field, stacked on one time axis.")
+LINEAGE_TIP = "The family tree drawn: any lineage of the selected wells, the largest first."
+FIELD_TIP = "The field whose lineages are drawn."
+DIVIDING_TIP = "Leave out the lineages in which no cell divides. The caption says how many are left out."
 COLOUR_BY_TIP = "Color each branch by the value of its cells, or draw every branch grey."
 LINES_TIP = ("The most single tracks drawn, a random sample that stays the same on a redraw. The means use every "
              "track. 0 draws no single track.")
 
 SPECS: tuple[ControlSpec, ...] = (
-    # ── the band: the Lineage view's choice of lineage comes first, then Channel and Property (the Traces view's two
-    #    controls, shown in the Lineage view too), the Traces view's own, and the Lineage view's Color by ──
-    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",
-                options=_lineage_options, visible=_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
+    # ── the Lineage view's row over the figure: what is drawn ──
+    ControlSpec(id="lineage_show", kind=k.SEGMENTED, label="Show", place=k.band(LINEAGE_ROW), bind="lineage_show",
+                options=(Option("one", "One lineage"), Option("field", "All in field")), visible=_lineage,
+                tooltip=SHOW_TIP, registry="_tr_lineage_show_seg"),
+    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(LINEAGE_ROW), bind="lineage",
+                options=_lineage_options, visible=_one_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
+    ControlSpec(id="lineage_field", kind=k.CHOICE, label="Field", place=k.band(LINEAGE_ROW), bind="lineage_field",
+                options=_field_options, visible=_all_in_field, tooltip=FIELD_TIP, registry="_tr_lineage_field_cb"),
+    ControlSpec(id="lineage_dividing", kind=k.CHECKBOX, label="Only lineages that divide", place=k.band(LINEAGE_ROW),
+                bind="lineage_dividing", visible=_all_in_field, tooltip=DIVIDING_TIP, registry="_tr_lineage_dividing_cb"),
+    # ── the band: Channel and Property (the Traces view's two controls, shown in the Lineage view too), the Traces
+    #    view's own, and the Lineage view's Color by ──
     ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="channel",
                 options=_channel_options, visible=_channel_shown, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
     ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(), bind="metric",

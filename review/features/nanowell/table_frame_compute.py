@@ -84,7 +84,7 @@ def _timepoint(data, well: str, tp) -> str | None:
 def _data(ctx, well: str):
     """``(NanowellData, "")`` holding *well*, or ``(None, why not)``; the page's read-wells cache is shared."""
     st = ctx.state.feature_slice("nanowell")
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if st is None or not data_dir:
         return None, "No dataset is loaded."
     if st.parts_for != str(data_dir):

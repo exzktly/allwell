@@ -464,7 +464,7 @@ def gate_version(ctx) -> tuple:
 
     The rule is part of the key in its own right, not only through the version its QC edit moves: the per-class
     counts are an output of the tally, so equal keys must mean equal classes whatever route changed the rule."""
-    return int(getattr(ctx.state.stats_cache, "population_version", 0)), size_rule(ctx).key()
+    return int(ctx.state.stats_cache.population_version), size_rule(ctx).key()
 
 
 def size_rule(ctx) -> SizeClassRule:
@@ -596,7 +596,7 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
     request, baseline, focus, sizes = st.request, st.baseline, st.rim_focus_rule(), size_rule(ctx)
     # A gate drawn on nanowell metrics is judged on counts without the scatter-gate layer; the subset's gate
     # conditions read the same (``_metrics_of``). Decided here, on the GUI thread, from the gates as they are now.
-    nanowell_gated = bool(ss.nanowell_gates(getattr(ctx.state.cell_gating, "scatter_gates", None) or []))
+    nanowell_gated = bool(ss.nanowell_gates(ctx.state.cell_gating.scatter_gates or []))
     epoch = st.parts_epoch                               # the tables' generation this load reads
     st.computing, st.pending_for, st.load_progress = True, (key, wells, version), None
     same_wells = wanted <= st.loaded_wells and st.loaded_for is not None and st.loaded_for[0] == key[0]

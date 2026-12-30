@@ -421,8 +421,8 @@ BY_WELL, NO_COLOUR = "", "none"
 
 def composite_colour_choices(ctx) -> list:
     """``(label, key)`` for **Colour**: *Source well*, each of the plate's sample variables, then *None*."""
-    vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
-    variables = list(getattr(vset, "variables", ()) or ())
+    vset = ctx.state.selection.variables
+    variables = list(vset.variables or ())
     return [("Source well", BY_WELL)] + [(v.name, v.id) for v in variables] + [("None", NO_COLOUR)]
 
 

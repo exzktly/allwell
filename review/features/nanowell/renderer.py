@@ -856,7 +856,7 @@ def _footer(fig, model: DistributionModel, inks, panels, densities: int, hidden:
         alerts += _shape_alerts(model, style, smooth, hist)
     if as_dots:
         alerts.append(_as_dots_alert(as_dots, histogram=style == dsc.HISTOGRAM))
-    footer = Footer(line1, list(getattr(model, "alerts", ()) or ()), list(model.notes), alerts)
+    footer = Footer(line1, list(model.alerts or ()), list(model.notes), alerts)
     if footer_out:
         _figure_key(fig, model, key_at)
         return footer

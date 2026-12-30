@@ -184,8 +184,8 @@ def _mark_identity(merged: pd.DataFrame, here: pd.MultiIndex, data: NanowellData
     out: those rows' addresses may name another nanowell than the reference's. Nothing measured at a timepoint is
     hidden by it — a count is a count of *some* nanowell — but no comparison over time uses such a row: no fold change
     from or to it, no growth rate through it, no occupancy class taken at it (``site_metrics``)."""
-    identity = getattr(data, "identity", None) or {}
-    excluded = getattr(data, "identity_excluded", None) or {}
+    identity = data.identity or {}
+    excluded = data.identity_excluded or {}
     keys = list(here)
     verdicts = [identity.get(w, {}).get(tp, (NOT_CHECKED, "")) for w, tp in keys]
     merged["identity"] = [v for v, _why in verdicts]
@@ -293,7 +293,7 @@ def site_metrics(data: NanowellData, baseline: str = EARLIEST, gate=None, focus=
     # Wells whose run wrote no ``<channel>_background`` column. Read beside wells that did (a subset re-run after
     # the column existed, or datasets joined), their rows carry NaN in the column, which is not "no level here"
     # but "no level measured at all": their brightness stays the cells' raw mean, as their label says.
-    raw_wells = [w for w, mode in (getattr(data, "fluor_backgrounds", None) or {}).items()
+    raw_wells = [w for w, mode in (data.fluor_backgrounds or {}).items()
                  if mode == background_compute.NONE]
     for ch in data.channels:
         # The cells' mean less the level the run took off the nanowell's fluorescence, so both metrics are measured

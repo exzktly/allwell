@@ -217,7 +217,7 @@ class TileStore:
         """One tile's pixels through the decode door, un-cached (the store holds its own pyramids). A tile whose
         plane cannot be told raises ``ValueError`` naming it, so :meth:`load` records it as failed and the figure
         says so, rather than drawing another plane."""
-        name = getattr(tile, "tile", "")
+        name = tile.tile
         try:
             read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
         except NotImplementedError as exc:             # a whole-volume run: said, as a tile that could not be read

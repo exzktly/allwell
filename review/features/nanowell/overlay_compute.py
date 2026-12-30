@@ -62,7 +62,7 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
     from review.data.data_loading import get_rows
 
     st = ctx.state.feature_slice("nanowell")
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if st is None or not data_dir:
         return None
     if st.parts_for != str(data_dir):

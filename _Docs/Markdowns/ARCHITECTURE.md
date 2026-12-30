@@ -2106,6 +2106,7 @@ allwell/
 │   │                              too) + the run's own estimator over *_out.zip
 │   ├── threshold_optimize.py    ← two-population threshold sweep (shared with Cell Gating)
 │   ├── flatfield.py            ← flat-field illumination estimators (GUI validation view too)
+│   ├── correction_shortfall.py ← which requested flat-field / background a field did not get (§6.7)
 │   ├── shape_features.py       ← per-cell shape-feature catalog (pipeline emits, GUI labels)
 │   ├── cellpose.py             ← Cellpose segmenters (Torch imported lazily)
 │   ├── stardist.py             ← StarDist segmenters + StarDistParams + per-worker model state (TF lazy)
@@ -28339,6 +28340,14 @@ host's own count is the split's and the earlier record supplies the well's.
 Without either, a well measured on two of three fields read as two of two and
 the scorer went ahead. `tests/test_a_resumed_run_keeps_its_field_quality.py`
 drives `main` twice through the real well task.
+
+**The record also says what was not corrected.** A requested flat-field, or `empty_well` background, that is missing
+for a channel (or of another shape than the frame) leaves the frame as it was under the usual corrected filename. The
+step that does so calls `pipeline.correction_shortfall.note(kind, channel)`, which warns once per channel per process,
+and `correction_shortfall.recording` around `process_image_group` puts `uncorrected: {kind: [channel]}` in that field's
+record, so it travels through checkpoints, incremental merges and remote fetches with the rest. `block_of` totals it as
+the block's `uncorrected: {kind: {channel: field frames}}` (absent when everything was applied), `summarize` says it in
+one sentence per channel, and the run log carries that line as a warning.
 
 **On the Review side the subsystem reports, and only filters when asked.**
 `review/data/field_quality_cache.py` projects the verdicts onto the row cache

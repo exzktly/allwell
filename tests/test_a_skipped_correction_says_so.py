@@ -18,6 +18,7 @@ import pytest
 
 import process_microscopy as pm
 from util.schema import DEFAULT_SCHEMA, parse_schema
+from pipeline import correction_shortfall
 from pipeline.empty_well import _POOLED_TP
 
 _NOT_BG = "NOT background-subtracted"
@@ -30,6 +31,12 @@ _BG_MISMATCH = {"dapi": {_POOLED_TP: _BLANK_BINNED}, "gfp": {_POOLED_TP: _BLANK_
 _FF_MISMATCH = {"dapi": {_POOLED_TP: _FF_BINNED}, "gfp": {_POOLED_TP: _FF_BINNED}}
 _BG_DAPI_ONLY = {"dapi": {_POOLED_TP: np.full((64, 64), 480, np.float32)}}
 _FF_DAPI_ONLY = {"dapi": {_POOLED_TP: np.ones((64, 64), np.float32)}}
+
+
+@pytest.fixture(autouse=True)
+def _each_case_is_a_fresh_process(monkeypatch):
+    """A skipped correction is warned once per channel per process; every case here is a run of its own."""
+    monkeypatch.setattr(correction_shortfall, "_warned", set())
 
 
 def _correct_gfp(flatfield_mode, background_method, ff_models, bg_models):

@@ -20,6 +20,8 @@ import logging
 
 import numpy as np
 
+from pipeline import correction_shortfall
+
 # The pipeline's logger, so the warnings land in the run log beside the
 # background step's (``pipeline.background`` uses the same name).
 log = logging.getLogger("process_microscopy")
@@ -114,14 +116,15 @@ def estimate_basic_flatfield(stack, sigma: float = FLATFIELD_SIGMA) -> np.ndarra
     return normalize_flatfield(gaussian_filter(median, sigma=float(sigma)))
 
 
-def apply_flatfield(image: np.ndarray, flatfield: np.ndarray | None) -> np.ndarray:
+def apply_flatfield(image: np.ndarray, flatfield: np.ndarray | None, channel: str = "") -> np.ndarray:
     """Divide *image* by a mean-1 *flatfield*.
 
     ``None`` is "no flat-field was asked for" and returns the frame as given,
     silently — a caller that *did* ask for one goes through
     :func:`apply_requested_flatfield`, which says so. A field of another shape
     is never routine: the frame comes back as given and a warning names both
-    shapes.
+    shapes. *channel*, when given, is named in the warning and recorded
+    (:mod:`pipeline.correction_shortfall`).
 
     Returns float32; the mean-1 normalization keeps intensity magnitudes
     comparable to the uncorrected image so downstream gating thresholds still
@@ -132,13 +135,14 @@ def apply_flatfield(image: np.ndarray, flatfield: np.ndarray | None) -> np.ndarr
     img = np.asarray(image, dtype=np.float32)
     ff = np.asarray(flatfield, dtype=np.float32)
     if ff.shape != img.shape:
-        log.warning(
-            "Flat-field: the field is %s and this frame is %s, so it cannot be "
-            "divided out — the frame is left as it was and is NOT flat-field "
-            "corrected. A blank acquired at a different binning or crop from "
-            "the plate is the usual cause.",
-            ff.shape, img.shape,
-        )
+        if correction_shortfall.note(correction_shortfall.FLATFIELD, channel):
+            log.warning(
+                "Flat-field%s: the field is %s and this frame is %s, so it cannot be "
+                "divided out — the frame is left as it was and is NOT flat-field "
+                "corrected. A blank acquired at a different binning or crop from "
+                "the plate is the usual cause.",
+                f" ({channel})" if channel else "", ff.shape, img.shape,
+            )
         return image
     with np.errstate(divide="ignore", invalid="ignore"):
         out = img / ff
@@ -146,7 +150,7 @@ def apply_flatfield(image: np.ndarray, flatfield: np.ndarray | None) -> np.ndarr
     return out
 
 
-def apply_requested_flatfield(image: np.ndarray, flatfield: np.ndarray | None) -> np.ndarray:
+def apply_requested_flatfield(image: np.ndarray, flatfield: np.ndarray | None, channel: str = "") -> np.ndarray:
     """:func:`apply_flatfield` for a caller whose run asked for a flat-field.
 
     The pipeline reaches this only in a mode that needs a field (``empty_well``,
@@ -157,13 +161,14 @@ def apply_requested_flatfield(image: np.ndarray, flatfield: np.ndarray | None) -
     usual corrected filename with nothing to tell it from a corrected one.
     """
     if flatfield is None:
-        log.warning(
-            "Flat-field: a flat-field was requested but no field was built for "
-            "this channel — the frame is left as it was and is NOT flat-field "
-            "corrected.",
-        )
+        if correction_shortfall.note(correction_shortfall.FLATFIELD, channel):
+            log.warning(
+                "Flat-field%s: a flat-field was requested but no field was built for "
+                "this channel — the frame is left as it was and is NOT flat-field "
+                "corrected.", f" ({channel})" if channel else "",
+            )
         return image
-    return apply_flatfield(image, flatfield)
+    return apply_flatfield(image, flatfield, channel)
 
 
 # Back-compat alias (``process_microscopy`` historically called the private name).

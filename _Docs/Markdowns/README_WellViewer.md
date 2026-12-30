@@ -1870,6 +1870,11 @@ and zero-padding do not matter (`h1:h12` is row H). It is the same `:` the
 pairing map uses, so a rectangle means one thing wherever you write a set of
 wells.
 
+If a correction you asked for cannot be applied to a channel (the blank holds no frame of it, or was acquired at another
+binning or crop), that channel's images are left as they were. The run log warns once per channel, ends with a
+`NOT CORRECTED:` line naming the channel and the number of field frames, and records the same under `field_quality` →
+`uncorrected` in `pipeline_info.json`.
+
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
 median) for a cleaner, less noisy estimate. Each blank is read from its own
 `<WELL>.zip`. The run

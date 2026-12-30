@@ -33,6 +33,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from pipeline import correction_shortfall
 from pipeline.run_report import merge_into_pipeline_info
 from util.aw_safe import swallowed
 from util.json_write import write_json_atomic
@@ -193,15 +194,27 @@ def block_of(wells: dict) -> dict:
     """The block for a map of per-well records, its totals derived from it.
 
     Derived rather than merged, so they cannot disagree with the wells they
-    summarise.
+    summarise. ``uncorrected`` (present only when there is something to say) is
+    ``{kind: {channel: field frames}}`` for the corrections the run asked for and
+    did not apply.
     """
-    return {
+    uncorrected: dict[str, dict[str, int]] = {}
+    for record in wells.values():
+        for field in (record or {}).get("fields") or []:
+            for kind, channels in (field.get(correction_shortfall.RECORD_KEY) or {}).items():
+                per_channel = uncorrected.setdefault(kind, {})
+                for channel in channels:
+                    per_channel[channel] = per_channel.get(channel, 0) + 1
+    block = {
         "wells": wells,
         "partial_wells": sorted(w for w, r in wells.items() if well_is_partial(r)),
         "measured": sum(int((r or {}).get("measured", 0)) for r in wells.values()),
         "measured_of": sum(int((r or {}).get("measured_of") or 0)
                            for r in wells.values()) or None,
     }
+    if uncorrected:
+        block["uncorrected"] = uncorrected
+    return block
 
 
 def merge_wells(prior_wells: dict, new_wells: dict | None, *,
@@ -245,6 +258,19 @@ def _end_plane_sentence(wells: dict) -> str:
     return f" {sum(flags):,} of {len(flags):,} fields focused on an end plane."
 
 
+_CORRECTION_NAMES = {correction_shortfall.FLATFIELD: "flat-field correction",
+                     correction_shortfall.BACKGROUND: "background subtraction"}
+
+
+def _uncorrected_sentence(block: dict) -> str:
+    """One sentence per correction and channel the run asked for and did not apply, else ``""``."""
+    return "".join(
+        f" NOT CORRECTED: {_CORRECTION_NAMES.get(kind, kind)} was requested and not applied to {channel} on "
+        f"{frames:,} field frame(s)."
+        for kind, channels in sorted((block.get("uncorrected") or {}).items())
+        for channel, frames in sorted(channels.items()))
+
+
 def summarize(block: dict | None) -> str:
     """One human line about a collected block, or ``""`` when there is none.
 
@@ -277,10 +303,10 @@ def summarize(block: dict | None) -> str:
             f"well(s); {len(partial)} well(s) only partly measured ({shown}). "
             f"A plate-wide comparison over this block would be drawn from a "
             f"biased sample, so Review will decline to score it — re-run "
-            f"those wells with --force to complete it.{_end_plane_sentence(wells)}"
+            f"those wells with --force to complete it.{_end_plane_sentence(wells)}{_uncorrected_sentence(block)}"
         )
     return (f"Field quality: {measured:,} field(s) measured across "
-            f"{len(wells):,} well(s).{_end_plane_sentence(wells)}")
+            f"{len(wells):,} well(s).{_end_plane_sentence(wells)}{_uncorrected_sentence(block)}")
 
 
 def finalize_field_quality(output_dir, info_path, *, atomic_writer, log,
@@ -322,7 +348,7 @@ def finalize_field_quality(output_dir, info_path, *, atomic_writer, log,
                 info_path, {FIELD_QUALITY_BLOCK: block},
                 atomic_writer=atomic_writer)
             message = summarize(block)
-            if block.get("partial_wells"):
+            if block.get("partial_wells") or block.get("uncorrected"):
                 log.warning("%s", message)
             else:
                 log.info("%s", message)

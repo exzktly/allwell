@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tifffile import imwrite
+from tifffile import imread, imwrite
 
 import process_microscopy as pm
 from pipeline.field_quality import (
@@ -393,3 +393,32 @@ def test_the_two_metric_groups_both_reach_the_block(tmp_path, stubbed_segmenter)
     field = collect_field_quality(out)["wells"]["A01"]["fields"][0]
     for key in ACQUISITION_METRICS + BIOLOGICAL_METRICS:
         assert field.get(key) is not None, f"{key} never reached the block"
+
+
+def test_a_correction_the_run_could_not_apply_is_named_in_pipeline_info(tmp_path, stubbed_segmenter):
+    """A flat-field was asked for and none was built for GFP: the frames look corrected, so the record must say not."""
+    import logging
+    from pipeline.field_quality import finalize_field_quality
+    from pipeline.io import _safe_atomic_text_write
+
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "staging").mkdir()
+    groups = []
+    for fov in ("1", "2"):
+        nuc, flu = _write_group(tmp_path, fov=fov)
+        groups.append((nuc, [flu]))
+    shape = imread(groups[0][0]).shape
+    pm._process_groups_in_worker(
+        groups, dict(fluor_tokens=["GFP"], output_dir=out / "staging", nuclear_token="DAPI", tophat_nir=False,
+                     tophat_radius_nir=50, tophat_fluor=[False], tophat_radius_fluor=[50], schema=SCHEMA, sep="_",
+                     segmentation_method="stardist_nuclei", background_method="none", flatfield_mode="empty_well",
+                     flatfield_models={"dapi": {"__pooled__": np.ones(shape, np.float32)}}),
+        "A01", errors_dir=out)
+    info = out / "pipeline_info.json"
+    info.write_text("{}")
+    finalize_field_quality(out, info, atomic_writer=_safe_atomic_text_write, log=logging.getLogger("t"))
+
+    block = json.loads(info.read_text())[FIELD_QUALITY_BLOCK]
+    assert block.get("uncorrected") == {"flatfield": {"GFP": 2}}, (
+        f"GFP was written uncorrected twice and the record says {block.get('uncorrected')}")

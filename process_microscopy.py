@@ -512,7 +512,7 @@ from pipeline.background import (
 def _subtract_background_step(img: np.ndarray, *, radius: int,
                               background_method: str, bg_field, fft_small: float = 0.0,
                               mesh_ratio: float = 3.0, mesh_sigma: float = 3.0,
-                              combined_ew: bool = False, ff_field=None) -> np.ndarray:
+                              combined_ew: bool = False, ff_field=None, channel: str = "") -> np.ndarray:
     """The background half of per-channel correction, shared by the batch
     pipeline (``process_image_group._correct``) and the interactive Playground.
 
@@ -523,10 +523,10 @@ def _subtract_background_step(img: np.ndarray, *, radius: int,
     identically.
     """
     if combined_ew:
-        return combined_empty_well_correct(img, bg_field, ff_field)
+        return combined_empty_well_correct(img, bg_field, ff_field, channel)
     return subtract_background(img, radius, background_method, bg_field,
                                fft_small=fft_small, mesh_ratio=mesh_ratio,
-                               mesh_sigma=mesh_sigma)
+                               mesh_sigma=mesh_sigma, channel=channel)
 
 
 def correct_single_frame(image, *, flatfield_mode: str = "none",
@@ -616,6 +616,7 @@ from pipeline.auto_threshold_pass import (
     run_auto_threshold_pass,
 )
 from util.aw_safe import swallowed
+from pipeline import correction_shortfall
 from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
@@ -786,9 +787,9 @@ def _correct_image_group(
         _t = time.perf_counter()
         # Skip flat-field on the phase channel so its raw is left untouched.
         if not _is_phase(nuclear_token):
-            nir_raw = apply_requested_flatfield(nir_raw, _flatfield_for(nuclear_token, nir_raw))
+            nir_raw = apply_requested_flatfield(nir_raw, _flatfield_for(nuclear_token, nir_raw), nuclear_token)
         fluor_raws = [
-            f if _is_phase(tok) else apply_requested_flatfield(f, _flatfield_for(tok, f))
+            f if _is_phase(tok) else apply_requested_flatfield(f, _flatfield_for(tok, f), tok)
             for f, tok in zip(fluor_raws, fluor_tokens)
         ]
         log.info("  flatfield:   %.1f s  (mode=%s)", time.perf_counter() - _t, flatfield_mode)
@@ -811,7 +812,7 @@ def _correct_image_group(
             bg_field=_bg_for(token), fft_small=small_px,
             mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
             combined_ew=combined_ew,
-            ff_field=_flatfield_for(token, img) if combined_ew else None)
+            ff_field=_flatfield_for(token, img) if combined_ew else None, channel=token)
 
     _t = time.perf_counter()
     if _is_phase(nuclear_token):
@@ -1601,7 +1602,8 @@ def _process_groups_in_worker(
 
     def _run_group(nuclear_path: Path, fluor_paths: list[Path]) -> list[dict]:
         _t0 = time.perf_counter()
-        recs, quality = process_image_group(nuclear_path, fluor_paths, open_image=open_image, **kwargs)
+        recs, quality = correction_shortfall.recording(
+            lambda: process_image_group(nuclear_path, fluor_paths, open_image=open_image, **kwargs))
         log.info("FOV %s processed in %.1f s (%d nuclei)",
                  nuclear_path.name, time.perf_counter() - _t0, len(recs))
         for r in recs:

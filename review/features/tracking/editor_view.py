@@ -132,6 +132,8 @@ NOTICE_LINES = 2
 IDLE_HINT = "Hover a cell to read it, click it to pin it, or pick a tool to edit."
 #: The notice while a cell is pinned with no tool armed (row U77): which cell, and how to let it go.
 PINNED_HINT = "Cell {label} is pinned. Esc or a click on empty space lets it go."
+#: The middle frame's caption word while editing, and with editing off.
+EDITING_CAPTION, SHOWN_CAPTION = "Editing", "This frame"
 #: The notice with editing off: what a click does, and where editing is.
 VIEW_HINT = "Click a cell to follow its track on every view of the page. Turn on Edit to correct the field."
 #: The notice with editing off while a cell is pinned.
@@ -415,6 +417,8 @@ class TrackEditor(QWidget):
         super().__init__(parent)
         self.ctx = ctx
         self._editing = True                  # the tools are built shown; _build ends by turning editing off
+        self._frame_notes: list[str] = []     # what the frame on show lacks, said over the strip
+        self._edit_blocked: str | None = None  # why the Edit switch is disabled (phone layout), else None
         self.well: str | None = None
         self.fov: str | None = None
         self._timepoints: list[str] = []
@@ -816,8 +820,8 @@ class TrackEditor(QWidget):
     def set_editing(self, on: bool) -> None:
         """Turn editing on or off. Off, whatever was half done is dropped, no tool is armed, and the tool row, Undo, Redo, the
         save chip and the auto-advance switch are hidden; the jumps, the View menu, the band and the inspector stay, since
-        they only look."""
-        on = bool(on)
+        they only look. While the switch is blocked (:meth:`set_edit_blocked`), editing stays off."""
+        on = bool(on) and self._edit_blocked is None
         tools = getattr(self, "_tools", None)
         if not on and tools is not None:
             tools.select(None)
@@ -830,11 +834,29 @@ class TrackEditor(QWidget):
             part.setVisible(on)
         if tools is not None:
             tools.nav.auto_advance_button().setVisible(on)
+        timepoint = self.shown_timepoint()
+        if timepoint is not None:
+            self._current_caption.setText(self._caption(timepoint))
+        self._show_frame_notes()
         self._show_notice()
         self.editingChanged.emit(on)
 
+    def _caption(self, timepoint: str) -> str:
+        """The middle frame's caption: the frame being edited, or with editing off the frame on show."""
+        return f"{EDITING_CAPTION if self._editing else SHOWN_CAPTION} · {timepoint}"
+
+    def _show_frame_notes(self) -> None:
+        """The note over the strip: what the frame on show lacks (its images, room for every label) and, while editing, why
+        the mask tools are off."""
+        notes = list(self._frame_notes)
+        tools = getattr(self, "_tools", None)
+        if self._editing and tools is not None and tools.mask_reason:
+            notes.append(tools.mask_reason)
+        self._set_note(" ".join(notes))
+
     def set_edit_blocked(self, reason: str | None) -> None:
         """Offer the Edit switch, or disable it with *reason* (phone layout); a block turns editing off."""
+        self._edit_blocked = reason
         if reason is not None and self._editing:
             self.set_editing(False)
         self._header.set_edit_blocked(reason)
@@ -854,6 +876,8 @@ class TrackEditor(QWidget):
         nav = self._tools.nav
         if label:
             if timepoint == self.shown_timepoint():
+                if self.focus_label() == int(label):
+                    return                        # already pinned there: the echo of this view's own click
                 nav.pin(timepoint, int(label))
                 self._show_notice()
             else:
@@ -888,7 +912,8 @@ class TrackEditor(QWidget):
         self._tools.field_changed()
         self._frame_bar.set_position(-1, len(self._timepoints))
         self._frame = None
-        self._set_note("" if self._timepoints else "The tracking record lists no frames for this field.")
+        self._frame_notes = [] if self._timepoints else ["The tracking record lists no frames for this field."]
+        self._show_frame_notes()
         start = self._timepoints.index(timepoint) if timepoint in self._timepoints else 0
         self._pos = -1
         self.set_position(start if self._timepoints else -1)
@@ -1073,7 +1098,7 @@ class TrackEditor(QWidget):
         """Draw *frame* as the middle frame and the neighbours found in *around* (``{timepoint: frame}``) beside it."""
         self._frame = frame
         self._hover_label = 0
-        self._current_caption.setText(f"Editing · {frame.timepoint}")
+        self._current_caption.setText(self._caption(frame.timepoint))
         for item in self._texts.values():
             self._scene.removeItem(item)
         self._texts = {}
@@ -1086,7 +1111,8 @@ class TrackEditor(QWidget):
             self._outlines.setPixmap(QPixmap())
             self._scene.setSceneRect(QRectF())
             self._edge.set_frame(0, 0)
-            self._set_note("" if frame.timepoint in self._gaps else NO_LABELS)
+            self._frame_notes = [] if frame.timepoint in self._gaps else [NO_LABELS]
+            self._show_frame_notes()
             self._show_neighbours(around or {})
             self.frameShown.emit(frame.timepoint)
             return
@@ -1109,9 +1135,8 @@ class TrackEditor(QWidget):
             notes.append(NO_IMAGES)
         if len(self._cell_state) > MAX_ID_LABELS:
             notes.append(f"{len(self._cell_state)} cells: only the first {MAX_ID_LABELS} are numbered.")
-        if self._tools.mask_reason:
-            notes.append(self._tools.mask_reason)
-        self._set_note(" ".join(notes))
+        self._frame_notes = notes
+        self._show_frame_notes()
         self._show_neighbours(around or {})
         if self._canvas.fitted:
             self._canvas.fit()
@@ -1373,7 +1398,7 @@ class TrackEditor(QWidget):
         before, after = self.neighbour_timepoints()
         found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
         goes = strip_compute.swap_destinations(self._links, self.fov, tp, labels, before) if self._tools.swap_waiting() else {}
-        self._current_caption.setText(f"Editing · {tp}")     # one line; what a Merge does is said in the notice
+        self._current_caption.setText(self._caption(tp))     # one line; what a Merge does is said in the notice
         pending = self._tools.pending_link()
         marks = {} if pending is None else strip_compute.pending_marks(
             pending.parent, pending.child, pending.former,

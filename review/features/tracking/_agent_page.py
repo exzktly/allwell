@@ -288,8 +288,8 @@ _SPECS = tuple(map(_in_frames, controls.SPECS))
 
 
 def _of(spec) -> str:
-    """Which views a control is of."""
-    views = [VIEW_LABELS[v] for v in VIEWS if spec.visible(SimpleNamespace(view=v))]
+    """Which of the views an agent can ask for (``KINDS``: not Cells, which shows images) a control is of."""
+    views = [VIEW_LABELS[v] for v in VIEWS if v in KINDS.values() and spec.visible(SimpleNamespace(view=v))]
     return f"it is a setting of the {' and '.join(views)} view{'s' if len(views) > 1 else ''}."
 
 

@@ -24,7 +24,7 @@ from review.features.tracking import editor_toolbar_view as tv
 from review.features.tracking import inspector_compute as ic
 from review.features.tracking import link_state_compute as states
 from tests.test_tracking_editor_overlays import _ready
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 
 pytest.importorskip("tifffile")
@@ -47,7 +47,7 @@ def themed(qapp):
 
 
 def _shown(page, width=1368, height=855):
-    page.editor.resize(width, height)
+    size_editor(page.editor, width, height)
     _ready(page)
     page.qtbot.wait(50)
 
@@ -63,32 +63,33 @@ def _rect(widget, editor) -> QRect:
 
 
 def _visible_buttons(editor) -> list[QAbstractButton]:
-    return [b for b in editor.findChildren(QAbstractButton) if b.isVisibleTo(editor) and b.window() is editor]
+    return [b for b in editor.findChildren(QAbstractButton) if b.isVisibleTo(editor)]
 
 
 # ── U65: one row ────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_toolbar_is_one_row_and_nothing_but_the_view_button_is_in_the_top_right_corner(page):
+def test_the_toolbar_is_one_row_and_nothing_but_the_edit_switch_and_the_view_button_are_in_the_top_right_corner(page):
     _shown(page)
     editor, header = page.editor, page.editor.header()
     row = _rect(header, editor)
     assert row.height() == theme.Metrics.control_h == 26              # the row is one control tall
     controls = ([header._heading, header.frame_chip(), header.save_chip(), header.undo_button, header.redo_button,
-                 header.view_button()] + [page.tools.button(t) for t in TOOL_ORDER])
+                 header.edit_button(), header.view_button()] + [page.tools.button(t) for t in TOOL_ORDER])
     centre = row.center().y()
     for widget in controls:
         rect = _rect(widget, editor)
         assert row.top() <= rect.top() and rect.bottom() <= row.bottom(), (widget.objectName(), rect, row)
         assert abs(rect.center().y() - centre) <= 1, (widget.objectName() or widget.text(), rect.center().y(), centre)
     lefts = [_rect(w, editor).left() for w in controls[:3] + [page.tools.button(t) for t in TOOL_ORDER]
-             + [header.undo_button, header.redo_button, header.view_button()]]
-    assert lefts == sorted(lefts)                                     # field, time, saved, Mask, Links, Undo, Redo, View
-    # The top-right corner: right of Redo and above the strip, only the View button.
+             + [header.undo_button, header.redo_button, header.edit_button(), header.view_button()]]
+    assert lefts == sorted(lefts)                                     # field, time, saved, Mask, Links, Undo, Redo, Edit, View
+    # The top-right corner: right of Redo and above the strip, only the Edit switch and the View button.
     corner = QRect(QPoint(_rect(header.redo_button, editor).right() + 1, 0),
                    QPoint(editor.width() - 1, _rect(editor.body(), editor).top() - 1))
     in_corner = [b for b in _visible_buttons(editor) if _rect(b, editor).intersects(corner)]
-    assert in_corner == [header.view_button()], [b.objectName() or b.toolTip() for b in in_corner]
+    assert sorted(in_corner, key=lambda b: _rect(b, editor).left()) == [header.edit_button(), header.view_button()], \
+        [b.objectName() or b.toolTip() for b in in_corner]
     assert _rect(header.view_button(), editor).right() == editor.width() - 1 - theme.Spacing.lg
     # No second row: no visible control between the toolbar and the body (the message line holds no button while idle).
     between = [b for b in _visible_buttons(editor)
@@ -129,22 +130,22 @@ def test_on_a_narrow_screen_the_cluster_titles_go_first_then_the_key_letters_and
     # Room for everything, measured in this font: the window opens at 0.95 of a 1440 px screen, which holds the whole
     # row in the bundled faces but not in a wider font (CI's runner), where the titles are rightly left out on opening.
     roomy = max(1368, bare + keys + titles + margins)
-    editor.resize(roomy, 855)
+    size_editor(editor, roomy, 855)
     _until(page, lambda: all(t.isVisible() for t in header.cluster_titles()))
     assert all(t.isVisible() for t in header.cluster_titles()) and all(s.key_shown() for s in header.segments())
     assert editor.minimumSizeHint().width() == bare + margins         # the row, not the pictures, sets the narrowest window
-    editor.resize(bare + keys + margins, 855)                         # room for the letters, not for the titles
+    size_editor(editor, bare + keys + margins, 855)                         # room for the letters, not for the titles
     _until(page, lambda: not any(t.isVisible() for t in header.cluster_titles()))
     assert [t.isVisible() for t in header.cluster_titles()] == [False, False]
     assert [s.key_shown() for s in header.segments()] == [True] * 8  # the letters stay while there is room for them
     assert _rect(header.view_button(), editor).right() <= editor.width() - theme.Spacing.lg
     narrowest = bare + margins
-    editor.resize(narrowest, 855)                                     # narrower: the letters go, the tooltips keep them
+    size_editor(editor, narrowest, 855)                                     # narrower: the letters go, the tooltips keep them
     _until(page, lambda: editor.width() == narrowest and not any(s.key_shown() for s in header.segments()))
     assert (editor.width(), [s.key_shown() for s in header.segments()]) == (narrowest, [False] * 8)
     assert all(f"Key: {s.key()}." in s.toolTip() for s in header.segments())
     assert _rect(header.view_button(), editor).right() <= editor.width() - theme.Spacing.lg
-    editor.resize(roomy, 855)
+    size_editor(editor, roomy, 855)
     _until(page, lambda: all(t.isVisible() for t in header.cluster_titles()))
     assert [t.isVisible() for t in header.cluster_titles()] == [True, True]
     assert all(s.key_shown() for s in header.segments())

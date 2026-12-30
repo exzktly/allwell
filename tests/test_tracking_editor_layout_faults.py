@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QPushButton, QWidget
 from review.features.tracking.editor_lineage_view import PITCH
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_overlays import _ready
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401
 from ui import theme
 
 pytest.importorskip("tifffile")
@@ -46,7 +46,7 @@ def test_the_smallest_strip_keeps_the_middle_frame():
 def test_shrinking_the_window_never_takes_the_middle_frame_below_its_minimum(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
     _ready(page, 4)
-    page.editor.resize(320, 320)
+    size_editor(page.editor, 320, 320)
     qtbot.wait(100)
     floor = 300                                                   # theme.Metrics.editor_min_frame, the row's figure
     canvas = page.canvas
@@ -104,7 +104,7 @@ def test_a_disabled_tool_s_key_letter_dims_with_it(qtbot, tmp_path, qapp):
     qapp.setStyleSheet(theme.qss())
     try:
         page = Page(qtbot, tmp_path)
-        page.editor.resize(1368, 855)
+        size_editor(page.editor, 1368, 855)
         _ready(page, 4)
         tools = page.tools
         tools.mask_reason = "The raw images are not on this machine."
@@ -133,7 +133,7 @@ def test_a_disabled_tool_s_key_letter_dims_with_it(qtbot, tmp_path, qapp):
 
 def test_a_divided_track_s_chip_covers_no_other_track_s_id(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page, 5)
     page.tools.nav.go_to(TP[5], 3, "")
     band = page.editor.lineage_band()
@@ -153,7 +153,7 @@ def test_the_band_scrolls_by_whole_rows(qtbot, tmp_path):
     """Picking a cell whose track is below the band's six rows scrolls the band to it by whole rows, so the bottom row's edit
     ring is not cut by the rows' edge; a drag of the scroll bar lands on a whole row too."""
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page, 4)
     band = page.editor.lineage_band()
     bar = band.scroll_bar()
@@ -168,7 +168,7 @@ def test_the_inspector_column_runs_the_full_height_of_the_body(qtbot, tmp_path):
     """Row U68 reverses U66's "the inspector ends with the strip": the column runs from the strip's top to the frame bar's
     bottom, as the Properties sidebar runs its window's height."""
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page, 5)
     page.tools.nav.go_to(TP[5], 3, "")
     qtbot.wait(100)

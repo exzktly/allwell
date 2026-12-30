@@ -646,6 +646,7 @@ def tr_on_dataset_loaded(ctx) -> None:
     if editor is not None and shiboken6.isValid(editor):
         editor.dataset_changed()
     st.adopt(TrackingState())
+    show_view(ctx, st.view)                          # the stack follows the view the state was reset to (Traces)
     if data_dir:
         track_join.report_unreported(ctx)
     if _page_built(ctx) and _page_visible(ctx):
@@ -752,9 +753,10 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     """Focus the track *track_id* of *well*: ``state.focus`` and ``state.frame`` (the given timepoint, else the track's
     first), then a redraw of the open view, which draws the track last.
 
-    Nothing is emitted on ``ctx.bus`` and the app-wide focused cell (``review.core.cell_focus``) is neither read nor
-    written: a focused track is not a focused cell. The track viewer is shown on the track at that timepoint; the
-    inspector is revealed only when the focused track changed, so a redraw never re-opens an inspector the user closed.
+    The focused track's cell at that frame becomes the app-wide focused cell (``review.core.cell_focus``), so the
+    Segmentation page and every other surface that rings a focused cell follow it (:func:`_write_app_focus`). The track
+    viewer is shown on the track at that timepoint; the inspector is revealed only when the focused track changed, so a
+    redraw never re-opens an inspector the user closed, and never on Cells, where the field shows the cell already.
     Selecting the Table's row belongs to row J8.
     """
     st = _state(ctx)
@@ -945,8 +947,12 @@ def show_viewer(ctx) -> None:
         return                                       # the track is not in the collected data: nothing to show
     if viewer.popped_out():
         return
-    inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_card"),
-                                  reveal=changed)       # not ``fill``: the viewer has a height of its own to ask for
+    # On Cells the field itself shows the followed cell, so the viewer follows in the Detail tab without taking the
+    # inspector from the page's controls (the Channel the field is drawn in) at every click.
+    on_cells = st.view == "cells"
+    anchor = ctx.widgets.get_or_none("_tr_cells_host" if on_cells else "_tr_card")
+    inspector_service.show_detail(ctx, viewer, "Track", anchor=anchor,
+                                  reveal=changed and not on_cells)  # not ``fill``: the viewer has a height of its own
 
 
 def _open_relative(ctx, track_id: int, timepoint: str) -> None:

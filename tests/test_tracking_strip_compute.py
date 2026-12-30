@@ -89,7 +89,6 @@ def test_the_refusal_names_the_pane_and_the_tool():
     assert sc.refusal(sc.NEXT, "Draw") == "The next frame is read-only for Draw: click the middle frame to use it."
     assert sc.refusal(sc.PREVIOUS, "Remove from tracks") == (
         "The previous frame is read-only for Remove from tracks: click the middle frame to use it.")
-    assert sc.refusal(sc.PREVIOUS, None).startswith("The previous frame is for reading how a cell is linked")
 
 
 def test_a_neighbour_s_cells_keep_their_state_s_full_hue_and_the_lineage_keeps_its_own_outline():

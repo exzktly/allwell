@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_strip import said
 from tests.test_tracking_editor_overlays import _ready
-from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401
+from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401
 from widgets.kbd_hint import KbdHint
 
 pytest.importorskip("tifffile")
@@ -205,7 +205,7 @@ def test_jump_buttons_count_the_field_and_name_their_key(qtbot, tmp_path):
     (row U44: the editor builds no ``KbdHint``). In the inspector's 280 px footer (row U68) a jump is on the line or, when the
     line has no room for it, an entry of the row's ⋯ with the same words and tooltip; every jump is one or the other."""
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page, 4)
     nav = page.tools.nav
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
@@ -277,7 +277,7 @@ def test_the_inspector_s_lineage_buttons_are_a_field_tall(qtbot, tmp_path, qapp)
     before = qapp.styleSheet()
     qapp.setStyleSheet(ui.theme.qss())
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page, 5)
     page.tools.nav.go_to(TP[5], 3, "")
     qtbot.wait(50)
@@ -294,7 +294,7 @@ def test_the_inspector_s_lineage_buttons_are_a_field_tall(qtbot, tmp_path, qapp)
 
 def test_a_merge_s_parents_read_on_one_line(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)
-    page.editor.resize(1368, 855)
+    size_editor(page.editor, 1368, 855)
     _ready(page, 5)
     page.tool("Merge")
     page.cell(20, 12)

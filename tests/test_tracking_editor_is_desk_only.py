@@ -57,10 +57,12 @@ def test_on_a_phone_the_editor_action_is_disabled_and_the_page_says_why_and_the_
         assert action.isEnabled() and action.toolTip() != REASON
         assert button.toolTip() != REASON and REASON not in status.text()
         action.trigger()
-        assert ctx.widgets.get_or_none("_tr_editor") is not None
+        editor = ctx.widgets.get_or_none("_tr_editor")
+        assert editor is not None and editor.editing()            # the Cells view, with editing on
 
-        ctx.widgets.get("_tr_editor").close()
-        phone_layout.set_on(True)                                 # and entering it again
+        phone_layout.set_on(True)                                 # and entering it again: the view stays, editing goes
+        pump(qapp, 5, 50)
+        assert not editor.editing() and not editor.header().edit_button().isEnabled()
         pump(qapp, 5, 50)
         action = {a.text(): a for a in button.menu().actions()}[ACTION]
         assert not action.isEnabled() and button.toolTip() == REASON and REASON in status.text()
@@ -105,3 +107,40 @@ def test_on_a_phone_the_motile_tracker_action_is_disabled_with_the_editor_s_reas
         pump(qapp, 5, 50)
         action = {a.text(): a for a in button.menu().actions()}[MOTILE_ACTION]
         assert not action.isEnabled() and action.toolTip() == REASON and button.toolTip() == REASON
+
+
+def test_on_a_phone_the_cells_view_is_for_looking_at_the_middle_frame_alone_and_the_desk_gives_back_the_strip_and_edit(
+        qtbot, qapp, tmp_path, phone_layout_on):
+    """Ruling 7 of the Cells tab: the view is kept on a phone, for looking only. The Edit switch is disabled with the
+    editor's reason, the strip shows the middle frame alone (no neighbours, no lineage band, no inspector column) and a
+    click still follows the cell's track. Leaving phone layout with the view open gives back the whole strip and Edit."""
+    from PySide6.QtCore import QPointF, Qt
+
+    from core import phone_layout
+    from review.features.tracking import strip_compute as sc
+    from review.features.tracking.state import VIEWS
+
+    with _phone(qtbot, qapp, tmp_path, "upright", wells=("A01",)) as phone:
+        ctx = phone.ctx
+        ctx.widgets.get("_tr_view_bar").setCurrentIndex(VIEWS.index("cells"))
+        editor = ctx.widgets.get("_tr_editor")
+        qtbot.waitUntil(lambda: editor.mask() is not None, timeout=10000)
+        edit = editor.header().edit_button()
+        assert not edit.isEnabled() and edit.toolTip() == REASON and not editor.editing()
+        body = editor.body()
+        assert body.is_middle_only()
+        assert not editor.pane(sc.PREVIOUS).isVisible() and not editor.pane(sc.NEXT).isVisible()
+        assert not editor.lineage_band().isVisible()
+        assert editor.canvas().isVisible() and editor.canvas().width() > 0
+        assert editor.width() <= phone.window.width()             # nothing wider than the phone
+        editor.set_editing(True)                                  # nor can a call turn editing on
+        assert not editor.editing()
+
+        canvas = editor.canvas()
+        qtbot.mouseClick(canvas.viewport(), Qt.LeftButton, pos=canvas.mapFromScene(QPointF(12.5, 24.5)))   # nucleus 2
+        assert phone.state.focus is not None and phone.state.focus[0] == "A01"
+
+        phone_layout.set_on(False)
+        pump(qapp, 5, 50)
+        assert edit.isEnabled() and not body.is_middle_only()
+        qtbot.waitUntil(lambda: editor.pane(sc.NEXT).isVisible(), timeout=5000)

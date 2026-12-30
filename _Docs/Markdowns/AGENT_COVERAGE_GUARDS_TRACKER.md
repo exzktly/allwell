@@ -71,7 +71,7 @@ as its code. Section 4 specifies each row under the same id.
 |---|---|---|---|---|
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | doing | Round 1. Branch `claude/agent-ci-gate` from `origin/main`, worktree `.claude/worktrees/h1`, hand-off `wip/h1-handoff` |
 | G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. Three out-of-date sentences corrected (QC Triage, 3-D view, Watch folder). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
-| G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | doing | Round 2, started on G1's head `e152022` before G1's review, per CLAUDE.md §6.2 (do not hold a dependent row while workers are idle). Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
+| G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | done | Round 2. `every_command_spec` finds 173 specs in 50 modules; 146 are in `COMMANDS` and 27 are owed to AC1 (section 5). `test_every_command_button_is_done_by_a_request_or_says_why_none_does`, `test_each_command_entry_says_why_in_words_its_requests_back` and the `command_button` cases of `test_guards_bite.py`; a removed entry, an entry for a button that does not exist, a misspelt request, an empty reason and an empty owed line each failed with an `AssertionError` naming the site. Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
 | G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | doing | Round 1, not waiting for H1: the snapshot's path already matches the present gate (`tests/.*agent`). Branch `claude/quirky-sagan-ycl6ec-g4`, worktree `.claude/worktrees/g4`, hand-off `wip/g4-handoff` |
 | G5 | Reconcile, documents, the whole lanes once, the pull request, this file deleted | G3, G4 | open | |
@@ -326,7 +326,33 @@ Everything a row classified as *owed to AC1*: something a person can do in the w
 is not plainly the person's alone. One line each, with the module and the id or site. The user decides which become
 requests; none is built under this tracker.
 
-- (none yet)
+- `analyze.nanowell_controls` `analyze_nanowell_preview`: no request counts the cells of a nanowell tile before a run, as Test detection does.
+- `analyze.tracking_controls` `analyze_track_local_setup`: no request sets up tracking on this computer, which the window downloads and tests.
+- `analyze.tracking_env_controls` `loctrack_test`: no request downloads and tests the tracking environment on this computer.
+- `analyze.dialog_controls` `manage_add`: no request saves a new connection to a server.
+- `analyze.dialog_controls` `manage_edit`: no request changes a saved connection.
+- `analyze.dialog_controls` `manage_delete`: no request removes a saved connection.
+- `analyze.dialog_controls` `manage_bootstrap`: no request installs All-Well on a saved connection's server.
+- `analyze.dialog_controls` `remote_form_ok`: no request saves the connection the form holds.
+- `analyze.dialog_controls` `remote_form_fetch`: no request reads the compute profiles of a server's JupyterHub configuration.
+- `ui.dataset_tools` `*`: no request copies another dataset's analysis into this one, or resets its view or its analysis, as the Dataset tools list does (its Reveal folder and Storage open the person's own windows).
+- `ui.local_storage_view` `clear`: no request clears the files All-Well keeps on this computer.
+- `review.core.recipe_view` `copy`: no request copies another dataset's groups, gates, ratios, export groups and saved plots into this one.
+- `review.core.reset_scopes_view` `reset`: no request discards a dataset's saved analysis by scope.
+- `review.features.export.controls` `save_preset`: no request saves the appearance settings as a preset.
+- `review.features.home.cell_gating.controls` `auto_threshold`: no request computes every channel's ON cutoff by Otsu on an analysed dataset and keeps it.
+- `review.features.home.variables.controls` `value_up`: no request sets the order of a sample variable's values.
+- `review.features.home.variables.controls` `value_down`: no request sets the order of a sample variable's values.
+- `review.features.home.variables.controls` `value_remove`: no request drops a value from a sample variable; save_groups can only take it off its wells.
+- `review.features.preview._frame_scope_controls` `*_plate`: no request deletes or crops cells across the wells a scope names; only a drag on the image does.
+- `review.features.preview._frame_scope_controls` `*_reset`: no request deletes or crops cells across the frames a scope names; only a drag on the image does.
+- `review.features.qc.controls` `qc_focus_curve`: no request draws the plate's distribution of focus scores.
+- `review.features.saved_cells.controls` `view_gate`: no request lists the cells inside one saved gate.
+- `review.features.saved_plots.controls` `clear_all`: no request removes a plot the person saved; remove_saved_plot removes only those an agent saved.
+- `review.features.nanowell._section_controls` `*identity_check`: no request runs the identity check or draws its figures.
+- `review.features.nanowell._subset_controls` `subset_save`: no request saves a subset on the Nanowells page.
+- `review.features.nanowell._subset_controls` `subset_rename`: no request renames a saved subset.
+- `review.features.nanowell._subset_controls` `subset_delete`: no request deletes a saved subset.
 
 ## 6. Rulings
 

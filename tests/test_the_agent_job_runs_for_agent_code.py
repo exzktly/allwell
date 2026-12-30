@@ -22,7 +22,7 @@ REGISTRY = "review/features/registry.py"
 WORKER = "allwell_agent.py"
 #: What no rule below derives: the job's own gate, what builds the bundle and drives it as installed, the painted
 #: nanowell plate's helpers, the stand-in cluster, and the block every save of the worker goes through.
-NAMED = (".github/workflows/ci.yml", "scripts/build_mcpb.py", "tests/_installed_app.py", 
+NAMED = (".github/workflows/ci.yml", "scripts/build_mcpb.py", "tests/_installed_app.py",
          "tests/_nanowell_czi_plate.py", "tests/_standin_remote.py", "review/persistence/checked_update.py")
 
 
@@ -164,7 +164,8 @@ def test_the_paths_are_found_at_all():
     assert "tests/test_mcp_window.py" in _named_for_the_agent()
     # One helper imported by a job test directly, one only through another helper, one inside a function.
     assert {"tests/fixtures/compare_dataset.py", "tests/_pdf_pages.py",
-            "tests/_nanowell_anchor_plate.py"} <= _helpers_of_the_job_tests(ci)
+            "tests/_nanowell_anchor_plate.py",
+            "tests/_nanowell_synth.py"} <= _helpers_of_the_job_tests(ci)
     assert {"allwell_report.py", "review/core/headless_session.py", "widgets/menu_exec.py"} <= _worker_imports()
     for path in homes.values():
         assert (REPO_ROOT / path).is_file(), path

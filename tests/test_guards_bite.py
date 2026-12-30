@@ -8884,6 +8884,7 @@ def test_agent_job_gate_guard_clears_the_workflow_as_it_is(monkeypatch):
 @pytest.mark.parametrize("exclusion", [
     'changed=$(echo "$changed" | grep -v "^ui/")',
     'changed=$(git diff --name-only HEAD -- . ":(exclude)ui/")',
+    'changed=$(grep "^agent" <<< "$changed")',
 ])
 def test_agent_job_gate_guard_catches_an_exclusion_beside_the_pattern(monkeypatch, exclusion):
     def add(ci):

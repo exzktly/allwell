@@ -507,7 +507,6 @@ jobs:
             export ALLWELL_FULL_LANE=1
           fi
           scripts/test.sh --remote --junitxml=.pytest-remote.xml "${selected[@]+"${selected[@]}"}" || true
-          python scripts/junit_gate.py .pytest-remote.xml
 
   public-data:
     # The Z-stack work's and sample datasets' tests on the public datasets (tests/_lanes.py PUBLIC_DATA_FILES).

@@ -62,7 +62,7 @@ def _data(tmp_path, *, grids=None, in_dir=True, broken=(), tile_size=True):
     _tiles_zip(tmp_path / "in" / "A01.zip", broken=broken)
     acq = {"pixel_size_um": {"x": PX, "y": PX}, "tile_size_px": {"x": SIDE, "y": SIDE} if tile_size else {}}
     return SimpleNamespace(grids=grids or {"A01": {"t_c": _block()}}, acquisition={"t_c": acq, "t_a": acq},
-                           in_dir=tmp_path / "in" if in_dir else None, schema=SCHEMA, separator=SEP, phase_token=PHASE)
+                           in_dir=tmp_path / "in" if in_dir else None, schema=SCHEMA, separator=SEP, phase_token=PHASE, z_block=None)
 
 
 def _store(tmp_path, **kw):
@@ -222,7 +222,7 @@ def write_montage_dataset(tmp_path):
     (out / "nanowells" / "A01_grid.json").write_text(json.dumps(grid))
     info = json.loads((out / "pipeline_info.json").read_text())
     acq = {"pixel_size_um": {"x": PX, "y": PX}, "tile_size_px": {"x": SIDE, "y": SIDE}}
-    info.update(acquisition={"t_c": acq, "t_a": acq}, schema=SCHEMA, separator=SEP, phase_token=PHASE)
+    info.update(acquisition={"t_c": acq, "t_a": acq}, schema=SCHEMA, separator=SEP, phase_token=PHASE, z_block=None)
     (out / "pipeline_info.json").write_text(json.dumps(info))
     return out, out.parent / "in"
 

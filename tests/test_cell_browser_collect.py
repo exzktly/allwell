@@ -11,6 +11,10 @@ from review.features.image_browser.cell_browser.collect import (
     collect_cells,
     enumerate_properties,
 )
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _df():
@@ -49,10 +53,10 @@ def _app(df):
     app = SimpleNamespace()
     from review.core.cell_gating_state import CellGatingState
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={"A01": None}, cache=_AnyDf(df)),
-        selection=SimpleNamespace(selected_wells=["A01"], selections=[],
+        dataset=real(DatasetState, well_paths={"A01": None}, cache=_AnyDf(df)),
+        selection=real(SelectionState, selected_wells=["A01"], selections=[],
                                   active_solo_wells=set()),
-        channel=SimpleNamespace(ratio_index={}, active_channel=""),
+        channel=real(ChannelState, ratio_index={}, active_channel=""),
         cell_gating=CellGatingState(),
     )
     from review.core.app_runtime import AppRuntime

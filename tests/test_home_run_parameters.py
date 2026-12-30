@@ -26,11 +26,14 @@ from pathlib import Path
 import pytest
 
 from review.features.home import collect as hc
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _ctx(*, qc=None, execution=None, background_radius=None):
     return types.SimpleNamespace(state=types.SimpleNamespace(
-        dataset=types.SimpleNamespace(
+        dataset=real(DatasetState,
             data_dir=Path("/data/plate7"),
             pipeline_info={"qc_options": dict(qc or {}),
                            "execution_options": dict(execution or {}),
@@ -38,7 +41,7 @@ def _ctx(*, qc=None, execution=None, background_radius=None):
             well_paths={"A01": "x"},
             well_labels={},
         ),
-        selection=types.SimpleNamespace(selections=[], plot_groups=[],
+        selection=real(SelectionState, selections=[], plot_groups=[],
                                         notes_text=""),
     ))
 

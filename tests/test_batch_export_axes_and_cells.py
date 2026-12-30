@@ -49,6 +49,12 @@ from review.features.batch_export.response_panel import (  # noqa: E402
 from review.features.batch_export.scatter_panel import (  # noqa: E402
     ScatterBatchExportPanel,
 )
+from review.features.barplot.state import BarPlotState  # noqa: E402
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _LINE_PANELS = (Panel("mean", "Value"), Panel("frac", "Fraction"),
                 Panel("n", "N"), Panel("cdf", "CDF"))
@@ -430,13 +436,13 @@ def _cell_ctx(frames):
     call, and a guard that raises is not a guard that refuses.
     """
     return SimpleNamespace(
-        runtime=SimpleNamespace(cell_gating=SimpleNamespace(worker=None)),
+        runtime=SimpleNamespace(cell_gating=real(CellGatingState, worker=None)),
         state=SimpleNamespace(
-            dataset=SimpleNamespace(
+            dataset=real(DatasetState,
                 well_paths={w: f"/tmp/{w}" for w in frames},
                 rows_version=1, data_dir="/tmp/ds", crop_region=None),
-            selection=SimpleNamespace(selections=[]),
-            cell_gating=SimpleNamespace(
+            selection=real(SelectionState, selections=[]),
+            cell_gating=real(CellGatingState,
                 thresh_frac_on={}, thresh_count_on={}, scatter_gates=None,
                 use_scatter_gates=False, gating_choices=None,
                 thresh_choices=None, use_scatter_thresh=False),
@@ -563,18 +569,18 @@ def _scope_ctx():
     """Enough ctx for ``scope_from_ctx`` and the bar tab's own reads."""
     return SimpleNamespace(
         state=SimpleNamespace(
-            channel=SimpleNamespace(active_val_col="gfp_mean_intensity",
+            channel=real(ChannelState, active_val_col="gfp_mean_intensity",
                                     ratio_index={}, fluor_channels=[],
                                     ratio_metrics=[], label_to_channel_key={},
                                     active_channel="gfp",
                                     active_metric="mean_intensity"),
-            bar=SimpleNamespace(violin=False, swarm=False, tp_selections={}),
-            cell_gating=SimpleNamespace(thresh_frac_on={}, thresh_count_on={},
+            bar=real(BarPlotState, violin=False, swarm=False, tp_selections={}),
+            cell_gating=real(CellGatingState, thresh_frac_on={}, thresh_count_on={},
                                         use_scatter_thresh=False,
                                         scatter_gates=None),
-            selection=SimpleNamespace(selections=[], selected_wells=set(),
+            selection=real(SelectionState, selections=[], selected_wells=set(),
                                       active_solo_wells=set()),
-            dataset=SimpleNamespace(well_paths={}),
+            dataset=real(DatasetState, well_paths={}),
         ),
     )
 
@@ -614,7 +620,7 @@ class _SaveStub:
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(
                 export_prefs=ExportPrefsState(),
-                channel=SimpleNamespace(active_val_col="gfp_mean_intensity"),
+                channel=real(ChannelState, active_val_col="gfp_mean_intensity"),
             ),
         )
 
@@ -685,8 +691,8 @@ class _RowsStub:
         self._run_notes = []
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(
-                channel=SimpleNamespace(active_val_col="gfp_mean_intensity"),
-                selection=SimpleNamespace(selections=[], selected_wells=set(),
+                channel=real(ChannelState, active_val_col="gfp_mean_intensity"),
+                selection=real(SelectionState, selections=[], selected_wells=set(),
                                           current_selection_id=None),
             ),
         )

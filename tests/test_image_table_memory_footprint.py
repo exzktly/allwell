@@ -26,6 +26,8 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 # A QLabel cannot be constructed without an application object.
 _app = QApplication.instance() or QApplication([])
@@ -64,7 +66,7 @@ def test_hover_array_fetches_on_demand_and_holds_only_the_current_cell(monkeypat
     monkeypatch.setattr(C, "_find_ratio_for_channel", lambda ctx, chan: None)
     monkeypatch.setattr(C, "_HOVER_ARRAY", ((), None), raising=False)
 
-    ctx = SimpleNamespace(state=SimpleNamespace(image_table=SimpleNamespace(image_cache={})))
+    ctx = SimpleNamespace(state=SimpleNamespace(image_table=real(ImageTableState, image_cache={})))
     assert C._hover_array(ctx, "A01", "GFP", "0", "1", 0) is not None
     C._hover_array(ctx, "A01", "GFP", "0", "1", 0)
     assert loads == [("A01", "0")], "moving within one cell must not re-decode"

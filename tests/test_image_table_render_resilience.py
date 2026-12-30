@@ -30,6 +30,10 @@ pytest.importorskip("PySide6")
 
 from review.features.image_browser.image_table import image_compose as IC
 from review.data import frame_load as FL
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.image_view_state import ImageViewState  # noqa: E402
 
 
 class _Ref:
@@ -44,8 +48,9 @@ def _ctx(**dataset):
     ds.update(dataset)
     return SimpleNamespace(
         state=SimpleNamespace(
-            dataset=SimpleNamespace(**ds),
-            image_table=SimpleNamespace(scan_misses=set()),
+            dataset=real(DatasetState, **ds),
+            image_table=real(ImageTableState, scan_misses=set()),
+            image_view=ImageViewState(),
         ),
     )
 
@@ -246,7 +251,7 @@ def test_prefetch_marks_only_the_keys_that_decoded(monkeypatch):
 
     warmed: set = set()
     ctx = SimpleNamespace(state=SimpleNamespace(
-        image_table=SimpleNamespace(prefetched_cells=warmed)))
+        image_table=real(ImageTableState, prefetched_cells=warmed)))
     cells = [[{"well": "A01", "chan": "GFP", "tp": "0", "fov": "1"},
               {"well": "A02", "chan": "GFP", "tp": "0", "fov": "1"}]]
     C._prefetch_cell_arrays(ctx, cells, {})

@@ -33,6 +33,8 @@ from review.features.barplot.renderer import (  # noqa: E402
     SIGNIFICANCE_NOTE_TAG,
     draw_significance_brackets,
 )
+from review.features.barplot.state import BarPlotState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 #: A run whose context matches the bars the fixture draws.
 MATCHING_RUN = [{"a": "CTRL", "b": "DRUG", "p": 0.001, "p_adj": 0.001,
@@ -215,7 +217,7 @@ def _per_cell_redraw(qtbot, monkeypatch, **bar_flags):
     plot = PlotState()
     app._app_state.plot = plot
     plot.show_significance = True
-    app._app_state.bar = NS(violin=bar_flags.get("violin", False),
+    app._app_state.bar = real(BarPlotState, violin=bar_flags.get("violin", False),
                             swarm=bar_flags.get("swarm", False),
                             histogram=bar_flags.get("histogram", False))
     plot.bar_show_mode = bar_flags.get("show_mode", "mean_spread")
@@ -292,7 +294,7 @@ def test_a_per_cell_mode_says_nothing_when_the_toggle_is_off(qtbot, monkeypatch)
     app = _app(list(MATCHING_RUN), active_val_col="gfp_mean_intensity")
     app._app_state.plot = PlotState()
     app._app_state.plot.show_significance = False
-    app._app_state.bar = NS(violin=True, swarm=False)
+    app._app_state.bar = real(BarPlotState, violin=True, swarm=False)
     app._app_state.channel.active_channel = "gfp"
     app._app_state.channel.active_metric = "mean_intensity"
     app._app_state.dataset.well_paths = {"A01": None}

@@ -10,6 +10,10 @@ import matplotlib.pyplot as plt
 
 from review.domain.significance import significance_stars
 from review.features.barplot.renderer import draw_significance_brackets
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def test_significance_marker_thresholds():
@@ -53,9 +57,9 @@ def _app(pairwise, *, rsets=(), active_val_col="gfp_mean_intensity"):
     state = SimpleNamespace(
         plot=PlotState(show_significance=True),
         stats=_stats,
-        channel=SimpleNamespace(active_val_col=active_val_col),
-        selection=SimpleNamespace(selections=_sels, selected_wells=set()),
-        dataset=SimpleNamespace(well_paths=_wp, pipeline_info={}),
+        channel=real(ChannelState, active_val_col=active_val_col),
+        selection=real(SelectionState, selections=_sels, selected_wells=set()),
+        dataset=real(DatasetState, well_paths=_wp, pipeline_info={}),
         cell_gating=CellGatingState(),
     )
     # The real ``AppState`` answers ``feature_slice(name)`` with the slice or

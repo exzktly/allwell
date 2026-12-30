@@ -16,12 +16,14 @@ import pytest
 
 from ui import theme
 from review.features.home import collect as hc
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _ctx(tmp_path, *, has_feature=True):
     from review.core.app_runtime import AppRuntime
 
-    dataset = types.SimpleNamespace(data_dir=tmp_path, persistence_doc=None)
+    dataset = real(DatasetState, data_dir=tmp_path)
     state = types.SimpleNamespace(dataset=dataset)
     app = types.SimpleNamespace(_app_state=state)
     features = types.SimpleNamespace(

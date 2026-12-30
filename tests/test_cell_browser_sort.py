@@ -12,6 +12,10 @@ from review.features.image_browser.cell_browser.collect import (
     collect_cells,
     sort_field_options,
 )
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _df_for(well, gfp, tps):
@@ -30,10 +34,10 @@ def _df_for(well, gfp, tps):
 def _multi_app(frames: dict):
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={k: None for k in frames},
+        dataset=real(DatasetState, well_paths={k: None for k in frames},
                                 cache=dict(frames)),
-        selection=SimpleNamespace(selected_wells=list(frames), selections=[]),
-        channel=SimpleNamespace(ratio_index={}, fluor_channels=["gfp"], active_channel=""),
+        selection=real(SelectionState, selected_wells=list(frames), selections=[]),
+        channel=real(ChannelState, ratio_index={}, fluor_channels=["gfp"], active_channel=""),
     )
     from review.core.app_runtime import AppRuntime
     app._ctx = SimpleNamespace(app=app, state=app._app_state,

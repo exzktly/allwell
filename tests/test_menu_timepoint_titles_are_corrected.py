@@ -36,6 +36,12 @@ import pytest
 from review.core.cell_gating_state import CellGatingState
 from review.features.heatmap import controller as HM
 from review.features.heatmap.models import HeatmapLayout
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.heatmap.state import HeatmapState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _TP = 6.0
 _WELLS = {"A01": 5.0, "A02": 120.0, "B01": 300.0, "B02": 500.0}
@@ -67,23 +73,23 @@ def title(monkeypatch):
         ctx = types.SimpleNamespace(
             window=None,
             state=types.SimpleNamespace(
-                dataset=types.SimpleNamespace(
+                dataset=real(DatasetState,
                     well_paths=dict.fromkeys(_WELLS, "p")),
-                channel=types.SimpleNamespace(
+                channel=real(ChannelState,
                     active_val_col="v", active_channel="GFP",
                     active_metric="mean_intensity", ratio_index={}),
-                plot=types.SimpleNamespace(
+                plot=real(PlotState,
                     use_fov_replicates=False, use_sem=True,
                     time_scale=scale, time_offset=offset),
-                selection=types.SimpleNamespace(
+                selection=real(SelectionState,
                     selected_wells=set(), variables=None),
                 cell_gating=CellGatingState(),
-                heatmap=types.SimpleNamespace(
+                heatmap=real(HeatmapState,
                     tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=False,
                     label_from_sample_map=False, active_layout_name="Block", restored_layout=None),
             ),
-            runtime=types.SimpleNamespace(heatmap=types.SimpleNamespace(
+            runtime=types.SimpleNamespace(heatmap=real(HeatmapState,
                 layouts=[layout], global_range_cache=None, label_drag=None,
                 colorbar=None, global_vmin=None, global_vmax=None)),
             widgets=types.SimpleNamespace(get_or_none=widgets.get),
@@ -153,8 +159,8 @@ def _distribution_title(*, scale=1.0, offset=0.0, tp=6.0):
 
     ctx = types.SimpleNamespace(
         state=types.SimpleNamespace(
-            plot=types.SimpleNamespace(time_scale=scale, time_offset=offset),
-            channel=types.SimpleNamespace(
+            plot=real(PlotState, time_scale=scale, time_offset=offset),
+            channel=real(ChannelState,
                 active_val_col="gfp_mean_intensity", active_channel="GFP",
                 active_metric="mean_intensity", ratio_index={}),
         ),

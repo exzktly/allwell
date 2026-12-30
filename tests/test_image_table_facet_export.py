@@ -26,6 +26,8 @@ from matplotlib.figure import Figure
 
 from review.features.image_browser.image_table import facet_view as F
 from review.features.image_browser.image_table import renderer as R
+from tests._real_state import real  # noqa: E402
+from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
 
 CELL_W = 2.6
 CELL_H = 2.6
@@ -36,8 +38,8 @@ def _cell(well, chan, tp, fov="1"):
 
 
 def _plan_ctx(row_dims, col_dims, well_labels=None):
-    st = SimpleNamespace(row_dims=row_dims, col_dims=col_dims)
-    ds = SimpleNamespace(well_labels=dict(well_labels or {}))
+    st = real(ImageTableState, row_dims=row_dims, col_dims=col_dims)
+    ds = real(DatasetState, well_labels=dict(well_labels or {}))
     return SimpleNamespace(state=SimpleNamespace(image_table=st, dataset=ds))
 
 
@@ -207,7 +209,7 @@ def _export_ctx(cells, row_dims, col_dims, well_labels=None):
             channel=ChannelState(),
         ),
         runtime=SimpleNamespace(
-            image_table=SimpleNamespace(cells=cells, crop_tool=None)),
+            image_table=real(ImageTableState, cells=cells, crop_tool=None)),
         notify=SimpleNamespace(set_status=lambda *_a, **_k: None),
     )
 

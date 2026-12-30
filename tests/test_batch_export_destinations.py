@@ -40,6 +40,9 @@ from review.features.batch_export._run_mixin import BatchRunMixin  # noqa: E402
 from review.features.batch_export.base_panel import (  # noqa: E402
     BatchExportPanel,
 )
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _BATCH_DIR = REPO_ROOT / "review" / "features" / "batch_export"
 
@@ -337,8 +340,8 @@ class _ParamScopeStub:
         self._fc_control_map = {}
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(
-                channel=SimpleNamespace(active_val_col="gfp_mean_intensity"),
-                selection=SimpleNamespace(
+                channel=real(ChannelState, active_val_col="gfp_mean_intensity"),
+                selection=real(SelectionState,
                     selections=list(live_selections),
                     current_selection_id=None,
                     selected_wells=set()),

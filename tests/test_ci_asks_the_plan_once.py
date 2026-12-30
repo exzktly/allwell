@@ -90,12 +90,12 @@ def test_the_plan_job_installs_nothing():
 def test_every_lane_has_an_output_the_plan_job_sets_and_its_job_reads():
     declared = dict(re.findall(r"^      ([a-z0-9-]+): \$\{\{ steps\.plan\.outputs\.([a-z0-9-]+) \}\}$",
                                JOBS["plan"], re.M))
-    assert declared == {name: name for name in ("scope", *LANES)}
+    assert declared == {name: name for name in ("scope", "base", *LANES)}
     for lane in LANES:
         scope = {"SCOPE": "${{ needs.plan.outputs.scope }}"} if lane == "fast" else {}
         assert _env_block(_how(lane)) == {
             "PLAN_RESULT": "${{ needs.plan.result }}", "PLAN": f"${{{{ needs.plan.outputs.{lane} }}}}",
-            "BASE_REF": "${{ github.base_ref }}", **scope}, lane
+            "BASE": "${{ needs.plan.outputs.base }}", **scope}, lane
 
 
 def test_every_job_that_runs_a_lane_needs_the_plan():
@@ -208,7 +208,7 @@ MEMBER = {lane: sorted(_lanes.GATES[lane][0][0])[0] for lane in GATED}
 def repo(tmp_path):
     root = tmp_path / "repo"
     for rel in ("scripts/lane_needed.py", "scripts/lane_plan.py", "scripts/change_scope.py", "tests/_lanes.py",
-                ".gitignore", CI):
+                "scripts/merge_scope.py", ".gitignore", CI):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, root / rel)
     for lane in GATED:
@@ -249,8 +249,8 @@ def _bash(root: Path, tmp_path: Path, script: str, **env: str) -> tuple[subproce
 
 def _plan(root: Path, tmp_path: Path, event: str = "pull_request", full_ci: str = "false"):
     step = _step("plan", "Which lanes can this change reach?")
-    assert set(_env_block(step)) == {"EVENT", "FULL_CI", "BASE_REF"}
-    return _bash(root, tmp_path, _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF="main")
+    assert set(_env_block(step)) == {"EVENT", "FULL_CI", "BASE_REF", "BEFORE"}
+    return _bash(root, tmp_path, _run_block(step), EVENT=event, FULL_CI=full_ci, BASE_REF="main", BEFORE="")
 
 
 def _lists(tmp_path: Path) -> dict[str, list[str]]:
@@ -262,7 +262,7 @@ def test_the_plan_step_names_the_lanes_the_change_reaches(repo, tmp_path):
     _change(repo, "remote_app.py", "def f():\n    return 2\n")
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert output == {"scope": "code", "fast": "false", "nanowell-e2e": "false", "nanowell-features": "false",
+    assert output == {"scope": "code", "base": "origin/main", "fast": "false", "nanowell-e2e": "false", "nanowell-features": "false",
                       "remote": "true", "public-data": "false", "gl": "false"}
     assert _lists(tmp_path) == {"remote": [f"tests/{MEMBER['remote']}"]}
 
@@ -271,7 +271,7 @@ def test_the_plan_step_says_false_for_every_lane_nothing_reaches(repo, tmp_path)
     _change(repo, "unread.py", "X = 2\n")
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert output == {"scope": "code", **dict.fromkeys(LANES, "false")}
+    assert output == {"scope": "code", "base": "origin/main", **dict.fromkeys(LANES, "false")}
     assert _lists(tmp_path) == {}
 
 
@@ -280,15 +280,15 @@ def test_the_plan_step_says_whole_for_a_harness_change(repo, tmp_path):
     _change(repo, "unread.py", "X = 2\n")
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
+    assert output == {"scope": "code", "base": "origin/main", **dict.fromkeys(LANES, "whole")}
 
 
 def test_a_base_that_cannot_be_compared_is_whole(repo, tmp_path):
     step = _step("plan", "Which lanes can this change reach?")
     done, output, _ = _bash(repo, tmp_path, _run_block(step), EVENT="pull_request", FULL_CI="false",
-                            BASE_REF="no-such-branch")
+                            BASE_REF="no-such-branch", BEFORE="")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
+    assert output == {"scope": "code", "base": "origin/no-such-branch", **dict.fromkeys(LANES, "whole")}
 
 
 def test_a_git_listing_that_fails_in_the_plan_job_runs_every_lane_whole(repo, tmp_path):
@@ -301,9 +301,10 @@ def test_a_git_listing_that_fails_in_the_plan_job_runs_every_lane_whole(repo, tm
                                 f'exec {shutil.which("git")} "$@"\n')
     shim.chmod(0o755)
     script = f'export PATH="{shim.parent}:$PATH"\n' + _run_block(_step("plan", "Which lanes can this change reach?"))
-    done, output, _ = _bash(repo, tmp_path, script, EVENT="pull_request", FULL_CI="false", BASE_REF="main")
+    done, output, _ = _bash(repo, tmp_path, script, EVENT="pull_request", FULL_CI="false", BASE_REF="main",
+                            BEFORE="")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
+    assert output == {"scope": "code", "base": "origin/main", **dict.fromkeys(LANES, "whole")}
     assert _lists(tmp_path) == {}
 
 
@@ -324,7 +325,7 @@ def test_a_broken_selector_fails_the_plan_job_and_publishes_no_lane(repo, tmp_pa
     (repo / "scripts" / "lane_plan.py").write_text(planner, encoding="utf-8")
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode != 0
-    assert set(output) <= {"scope"}, output
+    assert set(output) <= {"scope", "base"}, output
 
 
 def test_a_docs_only_change_runs_the_fast_lanes_steps(repo, tmp_path):
@@ -338,10 +339,10 @@ def test_a_version_only_change_skips_the_fast_lane(repo, tmp_path):
     _change(repo, "version.py", '__version__ = "1.0.1"\n')
     done, output, _ = _plan(repo, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert output == {"scope": "version-only", **dict.fromkeys(LANES, "false")}
+    assert output == {"scope": "version-only", "base": "origin/main", **dict.fromkeys(LANES, "false")}
 
 
-_NARROW = ({"narrow": "true"}, {"ALLWELL_SCOPE_BASE": "origin/main"})
+_NARROW = ({"narrow": "true"}, {"ALLWELL_SCOPE_BASE": "abc123"})
 _WHOLE_LANE = ({}, {"ALLWELL_FULL_LANE": "1"})
 
 
@@ -352,14 +353,14 @@ _WHOLE_LANE = ({}, {"ALLWELL_FULL_LANE": "1"})
 @pytest.mark.parametrize("lane", GATED)
 def test_a_gated_lane_is_narrowed_only_by_a_successful_plan_that_says_true(tmp_path, lane, result, word, narrowed):
     done, output, env = _bash(tmp_path, tmp_path, _run_block(_how(lane)), PLAN_RESULT=result, PLAN=word,
-                              BASE_REF="main")
+                              BASE="abc123")
     assert done.returncode == 0, done.stdout + done.stderr
     assert (output, env) == (_NARROW if narrowed else _WHOLE_LANE)
 
 
 @pytest.mark.parametrize("result, word, scope, output_, env_", [
-    ("success", "true", "code", {"run": "true", "narrow": "true"}, {"ALLWELL_SCOPE_BASE": "origin/main"}),
-    ("success", "true", "docs-only", {"run": "true"}, {"ALLWELL_SCOPE_BASE": "origin/main"}),
+    ("success", "true", "code", {"run": "true", "narrow": "true"}, {"ALLWELL_SCOPE_BASE": "abc123"}),
+    ("success", "true", "docs-only", {"run": "true"}, {"ALLWELL_SCOPE_BASE": "abc123"}),
     ("success", "false", "code", {"run": "false"}, {}),
     ("success", "whole", "code", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
     ("success", "", "code", {"run": "true"}, {"ALLWELL_FULL_LANE": "1"}),
@@ -368,7 +369,7 @@ def test_a_gated_lane_is_narrowed_only_by_a_successful_plan_that_says_true(tmp_p
 ], ids=["selected", "docs-only", "nothing-reached", "whole", "output-empty", "plan-failed-saying-false", "plan-failed"])
 def test_how_much_of_the_fast_lane(tmp_path, result, word, scope, output_, env_):
     done, output, env = _bash(tmp_path, tmp_path, _run_block(_how("fast")), PLAN_RESULT=result, PLAN=word,
-                              SCOPE=scope, BASE_REF="main")
+                              SCOPE=scope, BASE="abc123")
     assert done.returncode == 0, done.stdout + done.stderr
     assert (output, env) == (output_, env_)
 

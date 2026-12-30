@@ -10,11 +10,13 @@ name: CI
 # locally) is the guardrails + pure-logic + per-feature tests — the
 # refactor-safety net. The three gated lanes in tests/_lanes.py (nanowell
 # end-to-end ~320 tests, nanowell features ~1,020, remote / HPC ~800) run in
-# the jobs below, in parallel with it. On a pull request the `plan` job asks
-# the selector once for every lane (scripts/lane_plan.py); each lane's job then
-# runs only the test files the change can reach, and a gated job that nothing
-# reaches is skipped without booting a runner. A push to main or a full-ci label
-# runs every lane whole, and so does a plan job that fails or says nothing. Those numbers are worth keeping honest:
+# the jobs below, in parallel with it. On a pull request, and on a push to main
+# whose merge was tested (scripts/merge_scope.py), the `plan` job asks the
+# selector once for every lane (scripts/lane_plan.py); each lane's job then runs
+# only the test files the change can reach, and a gated job that nothing reaches
+# is skipped without booting a runner. Any other push to main, a full-ci label
+# and a workflow_dispatch run every lane whole, and so does a plan job that fails
+# or says nothing. Those numbers are worth keeping honest:
 # they read "~1,770 tests, ~60s" for long enough that the lane grew more than
 # fourfold underneath them, and this comment is what a reader consults to decide
 # whether the 15-minute job cap below still has headroom. Re-measure with
@@ -33,7 +35,8 @@ name: CI
 # On a pull request the ruff and plan jobs ask scripts/change_scope.py
 # what the change can reach: a version-only change (just the __version__ line)
 # lints and tests nothing, a docs-only one skips lint and runs the docs lane,
-# and anything else runs in full. A push to main always runs everything.
+# and anything else is linted and tested as selected. The plan job asks the same
+# on a tested merge; the ruff job always lints a push to main.
 #
 # Pull requests do not bump version.py: version-bump.yml does that on main after
 # each merge, so there is no version check here.
@@ -42,10 +45,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Every lane whole, on request: the weekly review's run of the suite
+  # (gh api -X POST repos/OWNER/REPO/actions/workflows/ci.yml/dispatches -f ref=main).
+  workflow_dispatch:
 
-# Cancel superseded runs on the same ref to save CI minutes.
+# Cancel superseded runs of a pull request to save CI minutes. A push to main and a dispatch each get a group of
+# their own: a push run tests its own merge's diff and no other, so a later push that cancelled it (or replaced it
+# while it waited, which a shared group does even with cancel-in-progress off) would leave that merge untested, and
+# a dispatched whole run must not be lost to a merge.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -62,12 +71,17 @@ jobs:
   # each, and the plan job writes each narrowed lane's list to a file, one test file a line, which the lane jobs take
   # as an artifact and hand to pytest (tests/_lane_files.py). A lane job never asks the selector: a job whose list
   # did not arrive runs its lane whole.
+  #
+  # `base` is the commit the answers were selected against, for the lane jobs' ALLWELL_SCOPE_BASE: the base branch on
+  # a pull request, HEAD^1 on a push whose merge was tested (scripts/merge_scope.py), and empty when nothing was
+  # selected, which is when every word says whole.
   plan:
     name: which lanes run
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
+      base: ${{ steps.plan.outputs.base }}
       fast: ${{ steps.plan.outputs.fast }}
       nanowell-e2e: ${{ steps.plan.outputs.nanowell-e2e }}
       nanowell-features: ${{ steps.plan.outputs.nanowell-features }}
@@ -87,20 +101,29 @@ jobs:
           EVENT: ${{ github.event_name }}
           FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [[ "$EVENT" != "pull_request" || "$FULL_CI" == "true" ]]; then
+          # What to select against; empty runs every lane whole. A merge_scope.py that fails is not "tested".
+          base=""
+          if [[ "$EVENT" == "pull_request" && "$FULL_CI" != "true" ]]; then
+            base="origin/$BASE_REF"
+          elif [[ "$EVENT" == "push" ]] && python scripts/merge_scope.py --before "$BEFORE"; then
+            base=$(git rev-parse "HEAD^1")
+          fi
+          if [[ -z "$base" ]]; then
             echo "scope=code" >> "$GITHUB_OUTPUT"
             for lane in fast nanowell-e2e nanowell-features remote public-data gl; do
               echo "$lane=whole" >> "$GITHUB_OUTPUT"
             done
             echo "a $EVENT event or a full-ci label: every lane whole"
           else
+            echo "base=$base" >> "$GITHUB_OUTPUT"
             # A classifier that fails, or answers anything but a scope, counts the change as code.
-            scope=$(python scripts/change_scope.py --base "origin/$BASE_REF") || scope=code
+            scope=$(python scripts/change_scope.py --base "$base") || scope=code
             case "$scope" in version-only|docs-only|code) ;; *) scope=code ;; esac
             echo "scope=$scope" >> "$GITHUB_OUTPUT"
             # Written outside the checkout: a file in it would change the tree the plan is filed under.
-            python scripts/lane_plan.py --base "origin/$BASE_REF" --json > "$RUNNER_TEMP/plan.json"
+            python scripts/lane_plan.py --base "$base" --json > "$RUNNER_TEMP/plan.json"
             SCOPE="$scope" python - "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT" <<'PY'
           import json, os, sys
           with open(sys.argv[1], encoding="utf-8") as stored:
@@ -196,15 +219,15 @@ jobs:
       # The plan job classified the change (scripts/change_scope.py, which scripts/test.sh and scripts/preflight.sh
       # read too): a version-only pull request runs no tests (the job passes without installing anything), a
       # docs-only one runs the docs lane (scripts/test.sh narrows itself), anything else what the change reaches.
-      # A push to main always runs the whole lane (ALLWELL_FULL_LANE), which is where a test reaching a
-      # document two imports away, which the docs lane cannot see, gets caught.
+      # A run that selects nothing (the plan job's comment) runs the whole lane (ALLWELL_FULL_LANE), which is where
+      # a test reaching a document two imports away, which the docs lane cannot see, gets caught.
       - name: How much of the lane?
         id: much
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.fast }}
           SCOPE: ${{ needs.plan.outputs.scope }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "false" ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -212,7 +235,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             # A docs-only change takes no list: scripts/test.sh runs the docs lane, asking no selector.
             if [[ "$SCOPE" != "docs-only" ]]; then echo "narrow=true" >> "$GITHUB_OUTPUT"; fi
-            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
+            echo "ALLWELL_SCOPE_BASE=$BASE" >> "$GITHUB_ENV"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
@@ -275,13 +298,13 @@ jobs:
     # backstop for a hang, not a budget: a lane that creeps toward 20 is a lane to
     # split or speed up, not a number to raise again.
     #
-    # Gated, like the jobs below: on a pull request the plan names the end-to-end
+    # Gated, like the jobs below: the plan names the end-to-end
     # test files the change can reach (a changed definition followed through its
     # importers, or a file one runs, such as process_microscopy.py);
     # scripts/test.sh runs only those, and the job is skipped when there are none.
-    # A push to main, or a pull request labelled full-ci, runs the whole lane: the
-    # merge is where what the selector cannot follow (a module named by a computed
-    # string, a data file read at run time) gets caught.
+    # An untested merge, a full-ci label and a dispatch run the whole lane, which is
+    # where what the selector cannot follow (a module named by a computed string, a
+    # data file read at run time) gets caught.
     name: pytest (nanowell detection, end to end)
     needs: plan
     if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.nanowell-e2e != 'false') }}
@@ -299,11 +322,11 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.nanowell-e2e }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
             echo "narrow=true" >> "$GITHUB_OUTPUT"
-            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
+            echo "ALLWELL_SCOPE_BASE=$BASE" >> "$GITHUB_ENV"
           else
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
@@ -349,7 +372,7 @@ jobs:
     # work, ~10 min on a runner when it runs whole). Its own job, beside the remote lane rather than before it: run
     # one after the other in one job, the two whole lanes and their setup outgrew the 15-minute cap, and each job
     # writes ALLWELL_FULL_LANE / ALLWELL_SCOPE_BASE to the job's environment, which a second lane in the same
-    # job would also have been handed. Runs only the test files the change reaches on a pull request; runs whole on a push to main or under a full-ci label. Its cap is 25 minutes: run whole it measured
+    # job would also have been handed. Runs only the test files the change reaches, and whole when the plan job says so. Its cap is 25 minutes: run whole it measured
     # 9 min 24 s on one runner and passed 80% of the lane in 15 min on another (PR #1386), cancelled at the old
     # 15-minute cap with nothing failing.
     name: pytest (nanowell pages and data)
@@ -369,11 +392,11 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.nanowell-features }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
             echo "narrow=true" >> "$GITHUB_OUTPUT"
-            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
+            echo "ALLWELL_SCOPE_BASE=$BASE" >> "$GITHUB_ENV"
           else
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
@@ -416,7 +439,7 @@ jobs:
 
   remote:
     # The remote / HPC tests (ssh, rsync, the remote runner, batches, Slurm, bootstrap, the Remotes dialogs; ~100 s of
-    # work). Its own job for the reasons above, gated the same way on a pull request, with whole runs on main.
+    # work). Its own job for the reasons above, gated the same way.
     name: pytest (remote and HPC)
     needs: plan
     if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.remote != 'false') }}
@@ -434,11 +457,11 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.remote }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
             echo "narrow=true" >> "$GITHUB_OUTPUT"
-            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
+            echo "ALLWELL_SCOPE_BASE=$BASE" >> "$GITHUB_ENV"
           else
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
@@ -503,11 +526,11 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.public-data }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
             echo "narrow=true" >> "$GITHUB_OUTPUT"
-            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
+            echo "ALLWELL_SCOPE_BASE=$BASE" >> "$GITHUB_ENV"
           else
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"
@@ -633,11 +656,11 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN: ${{ needs.plan.outputs.gl }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           if [[ "$PLAN_RESULT" == "success" && "$PLAN" == "true" ]]; then
             echo "narrow=true" >> "$GITHUB_OUTPUT"
-            echo "ALLWELL_SCOPE_BASE=origin/$BASE_REF" >> "$GITHUB_ENV"
+            echo "ALLWELL_SCOPE_BASE=$BASE" >> "$GITHUB_ENV"
           else
             echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
             echo "the plan says '$PLAN' and its job ended '$PLAN_RESULT': the whole lane"

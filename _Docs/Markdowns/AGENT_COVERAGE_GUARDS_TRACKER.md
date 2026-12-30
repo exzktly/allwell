@@ -329,6 +329,7 @@ requests; none is built under this tracker.
 From G3 (hand-built inputs):
 
 - `review.features.image_browser.cell_browser.criteria_view` (build_cell_browser_sidebar, _SourceCombo): no request shows the cells inside a drawn scatter gate that the dataset does not count with; a gate it counts with can go in where.
+- `review.features.image_browser.cell_browser.sort_view` (add_sort_row, QComboBox and SegmentedControl): no request sorts by more than one key.
 - `review.features.image_browser.image_table.builder_view` (combo, QComboBox): no request says from which timepoint or rule one channel's nanowell fold change is taken, the page's Fold change relative to.
 - `review.features.image_browser.playground.nanowell_view` (build_nanowell_section, QLineEdit): no request finds the nanowell array in a well archive or a frame and says the run settings it implies, as the Playground's array section does.
 - `review.features.image_browser.review_image._side_views_page` (build, unlabelled): no request draws the Segmentation page's side views cut through the crosshair; batch_export draws the maximum over the field.
@@ -342,7 +343,7 @@ From G3 (hand-built inputs):
 - `analyze.remote_dialog` (__init__, SpinBox): no request sets these limits of a connection.
 - `analyze.remote_dialog` (__init__, QCheckBox): no request sets a connection's whole-node or CPU-only choice.
 - `review.features.tracking.editor_toolbar_view` (__init__, setCheckable): no request corrects tracks by hand.
-- `analyze.nanowell_preview` (__init__, QComboBox): no request counts the cells of a nanowell tile before a run, as Test detection does.
+- `analyze.nanowell_preview` (__init__, QComboBox): no request runs Test detection, which locates every nanowell of one well at one timepoint and its address before a run, with the overlap and some segmented crops.
 
 ## 6. Rulings
 

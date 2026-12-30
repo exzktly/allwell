@@ -10,10 +10,44 @@ no setting an agent needs). :func:`unbacked` checks the parts against the protoc
 
 from __future__ import annotations
 
+import ast
 import dataclasses
+from functools import lru_cache
 from typing import NamedTuple, get_args, get_type_hints
 
+from tests import _agent_settings_scan as scan
+from tests._repo_scan import parse_source, python_sources
 from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
+
+#: ``{widget's module: (spec modules, why)}``: the specs that hold what a widget shows, where their module is neither in
+#: the widget's package nor one it imports.
+ADOPTED_ELSEWHERE: dict[str, tuple[tuple[str, ...], str]] = {
+    "review.core.inspector_pages": (
+        ("review.features.barplot.controls", "review.features.batch_export.controls", "review.features.response.controls",
+         "review.features.scatter.controls"),
+        "one picker serves every page's list of ticks, and each page's specs are its own feature's, which core never imports"),
+    "allwell": (("ui.shell_controls",), "the title bar is built here and bound by the Review shell view, which imports the specs"),
+}
+
+
+@lru_cache(maxsize=None)
+def imports_of(module: str) -> frozenset[str]:
+    """Every module *module* imports, wherever in it, with each ``from m import n`` also read as ``m.n``."""
+    path = next((p for p in python_sources() if scan.module_name(p) == module), None)
+    found: set[str] = set()
+    for node in ast.walk(parse_source(path)) if path else ():
+        if isinstance(node, ast.Import):
+            found |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            up = module.split(".")[:-node.level] if node.level else []
+            base = ".".join([*up, node.module] if node.module else up)
+            found |= {base} | {f"{base}.{a.name}" for a in node.names}
+    return frozenset(found)
+
+
+def near(module: str, spec_module: str) -> bool:
+    """Whether *spec_module* is in the package of *module* or one that it imports."""
+    return spec_module.rpartition(".")[0] == module.rpartition(".")[0] or spec_module in imports_of(module)
 
 
 class Answer(NamedTuple):
@@ -48,17 +82,44 @@ def fields_of(cls) -> set[str]:
     return found
 
 
-def unbacked(entries: dict[str, Answer], methods: dict[str, type], ids: set[str]) -> list[str]:
-    """What the parts of *entries* claim that the tree does not bear out: an adopted id no spec has, or an offered name
-    that is neither a field of the requests named (*methods* maps a name to its dataclass) nor a setting id of *ids*."""
+def settings_taken(cls, specs: dict[str, set[str]]) -> set[str]:
+    """The setting ids of *specs* that the request *cls* takes by name: none unless it carries a ``settings``, ``cells``
+    or ``other`` mapping; the Analyze form's for one that runs the pipeline (it has ``other``), the rest for the others."""
+    fields = fields_of(cls)
+    if not fields & {"settings", "cells", "other"}:
+        return set()
+    return set().union(*(ids for module, ids in specs.items() if module.startswith("analyze.") == ("other" in fields)))
+
+
+def unbacked(entries: dict[str, Answer], methods: dict[str, type], specs: dict[str, set[str]]) -> list[str]:
+    """What the parts of *entries* (``{"module site": answer}``) claim that the tree does not bear out. An adopted id has to
+    be a spec of *specs* from a module near the widget's, or one ``ADOPTED_ELSEWHERE`` names for it. An offered name has to
+    be a field of a request named (*methods* maps a name to its dataclass) or a setting that one of them takes."""
     out = []
     for name, said in entries.items():
-        out += [f"{name}: {i!r} is no control spec's id" for i in said.adopted if i not in ids]
+        module = name.split(" ")[0]
+        elsewhere = ADOPTED_ELSEWHERE.get(module, ((), ""))[0]
+        for i in said.adopted:
+            owners = [m for m, ids in specs.items() if i in ids]
+            if not owners:
+                out.append(f"{name}: {i!r} is no control spec's id")
+            elif not any(near(module, m) or m in elsewhere for m in owners):
+                out.append(f"{name}: {i!r} is a spec of {', '.join(sorted(owners))}, which is not this widget's")
         if said.offered and not said.requests:
             out.append(f"{name}: offers a name by no request")
-        taken = ids.union(*(fields_of(methods[r]) for r in said.requests if r in methods))
-        out += [f"{name}: {o!r} is no field of those requests and no setting" for o in said.offered
+        asked = [methods[r] for r in said.requests if r in methods]
+        taken = set().union(*(fields_of(c) | settings_taken(c, specs) for c in asked))
+        out += [f"{name}: {o!r} is no field or setting of those requests" for o in said.offered
                 if said.requests and o not in taken]
+    return out
+
+
+def unused_exceptions(entries: dict[str, Answer], specs: dict[str, set[str]]) -> list[str]:
+    """The spec modules of ``ADOPTED_ELSEWHERE`` that no adopted id of its widget needs."""
+    out = []
+    for module, (listed, _why) in ADOPTED_ELSEWHERE.items():
+        adopted = {i for name, said in entries.items() if name.split(" ")[0] == module for i in said.adopted}
+        out += [f"{module}: {m}" for m in listed if near(module, m) or not adopted & specs.get(m, set())]
     return out
 
 
@@ -150,8 +211,10 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
         ("_add_row", "QLineEdit"): answer("a criterion's bounds", offered=("where",), by=("cell_images", "read_cells")),
     },
     "review.features.image_browser.cell_browser.sort_view": {
-        ("add_sort_row", "QComboBox"): answer(offered=("sort_by",), by=("cell_images",)),
-        ("add_sort_row", "SegmentedControl"): answer("ascending or descending", offered=("highest_first",), by=("cell_images",)),
+        ("add_sort_row", "QComboBox"): answer(offered=("sort_by",), by=("cell_images",),
+            owed="no request sorts by more than one key"),
+        ("add_sort_row", "SegmentedControl"): answer("ascending or descending", offered=("highest_first",), by=("cell_images",),
+            owed="no request sorts by more than one key"),
     },
     "review.features.image_browser.cell_browser.tab_view": {
         ("cell_browser_refresh", "QCheckBox"): answer("which channels the gallery shows", offered=("channels",), by=("cell_images",)),
@@ -345,7 +408,8 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     "analyze.nanowell_preview": {
         ("__init__", "QComboBox"):
             answer("the well and timepoint to test, and the zoom of the picture",
-                   owed="no request counts the cells of a nanowell tile before a run, as Test detection does"),
+                   owed="no request runs Test detection, which locates every nanowell of one well at one timepoint and its address "
+                        "before a run, with the overlap and some segmented crops"),
         ("__init__", "QCheckBox"): answer("draws the outlines over that window's montage, a view"),
     },
     "analyze.qc_section": {

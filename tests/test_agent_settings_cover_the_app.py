@@ -23,7 +23,7 @@ import pytest
 
 from agent.protocol import METHODS
 from tests import _agent_settings_scan as scan
-from tests._agent_inputs_roster import WITHOUT_A_SPEC, unbacked
+from tests._agent_inputs_roster import WITHOUT_A_SPEC, unbacked, unused_exceptions
 from tests._agent_settings_roster import COMMANDS, NO_REQUEST, OWED, OWED_COMMANDS
 from tests._repo_scan import parse_source, python_sources
 
@@ -297,8 +297,10 @@ def test_every_input_built_without_a_spec_says_what_an_agent_has_of_it():
     from review.features.agent._settings_extra import CONTROL_OF
 
     # One setting a member of a plot, whose id the scan can only read as wholly computed.
-    ids = {f"{CONTROL_OF}*"}.union(*scan.every_valued_spec().values())
-    assert unbacked(said, METHODS, ids) == []
+    specs = scan.every_valued_spec()
+    specs["review.features.agent._settings_extra"] |= {f"{CONTROL_OF}*"}
+    assert unbacked(said, METHODS, specs) == []
+    assert unused_exceptions(said, specs) == []
 
 
 @pytest.mark.parametrize("source", [

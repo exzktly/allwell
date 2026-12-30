@@ -8925,14 +8925,37 @@ def test_the_answer_of_an_input_is_held_to_what_it_names():
     from agent.protocol import METHODS
     from tests._agent_inputs_roster import answer, unbacked
 
-    def said(**kw):
-        return unbacked({"m": answer(**kw)}, METHODS, {"smooth"})
+    specs = {"review.features.barplot.controls": {"smooth"}, "review.features.heatmap.controls": {"cmap"},
+             "analyze.controls": {"analyze_flatfield"}}
+
+    def said(module="review.features.barplot.tab_view", **kw):
+        return unbacked({f"{module} w": answer(**kw)}, METHODS, specs)
 
     assert said(adopted=("smooth",)) == [] and said(why="the log") == [] and said(owed="nothing does it") == []
-    # A field of the request, one nested in it (CellRules under draw_plot), and a setting id.
+    # A field of the request, one nested in it (CellRules under draw_plot), and a setting it takes.
     assert said(offered=("channel", "on_cutoffs", "smooth"), by=("draw_plot",)) == []
-    assert said(adopted=("gone",)) == ["m: 'gone' is no control spec's id"]
-    # A field of another request than the one named.
-    assert said(offered=("destination",), by=("draw_plot",)) == ["m: 'destination' is no field of those requests and no setting"]
-    assert said(offered=("channel",)) == ["m: offers a name by no request"]
+    assert said(offered=("analyze_flatfield",), by=("plan_run",)) == []
+    assert said(adopted=("gone",)) == ["review.features.barplot.tab_view w: 'gone' is no control spec's id"]
+    # A spec of another page: neither in the widget's package nor imported by it, and no exception names it.
+    assert said(adopted=("cmap",)) == ["review.features.barplot.tab_view w: 'cmap' is a spec of review.features.heatmap.controls, "
+                                       "which is not this widget's"]
+    # One the widget's module imports, from another package, and one an exception names.
+    assert unbacked({"ui.phone_shell w": answer(adopted=("shell_present",))}, METHODS, {"ui.shell_controls": {"shell_present"}}) == []
+    assert unbacked({"allwell w": answer(adopted=("shell_present",))}, METHODS, {"ui.shell_controls": {"shell_present"}}) == []
+    # A field of another request than the one named, and a plot's setting offered to a run.
+    wrong = "review.features.barplot.tab_view w: {!r} is no field or setting of those requests"
+    assert said(offered=("destination",), by=("draw_plot",)) == [wrong.format("destination")]
+    assert said(offered=("cmap",), by=("plan_run",)) == [wrong.format("cmap")]
+    # A request that takes no setting by name.
+    assert said(offered=("cmap",), by=("save_groups",)) == [wrong.format("cmap")]
+    assert said(offered=("channel",)) == ["review.features.barplot.tab_view w: offers a name by no request"]
     assert answer(offered=("fov",), by=("field_image",), owed="the rest").why == "offered as fov by field_image; owed to AC1: the rest"
+
+
+def test_an_exception_for_a_spec_elsewhere_that_nothing_needs_is_named():
+    from tests._agent_inputs_roster import answer, unused_exceptions
+
+    needed = {"allwell w": answer(adopted=("shell_present",))}
+    specs = {"ui.shell_controls": {"shell_present"}}
+    assert "allwell: ui.shell_controls" not in unused_exceptions(needed, specs)
+    assert "allwell: ui.shell_controls" in unused_exceptions({}, specs)

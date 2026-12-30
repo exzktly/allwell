@@ -447,12 +447,35 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str, bi
     build_fold_change_page(ctx, parent, layout, scope=scope, binder=binder)
 
 
+def fold_change_summary(ctx, scope: str) -> str:
+    """What *scope*'s *Fold change* row shows as its value: *Off*, *Per sample*, or ``vs`` the control, the baseline or
+    both, each named as the page's own list names it (cut short by ``inspector_panels.short``). The Bar tab's *Then
+    relative to*, a second stage on the same page, is left out: the row names the two choices every plot page shares."""
+    from review.core import fold_change_specs as fcs
+    from review.core.inspector_panels import short
+
+    if fcs.per_sample_on(ctx):
+        return "Per sample"
+    chosen = []
+    if ctx.state.plot.fc_vs_control_on and ctx.state.plot.fc_control is not None:
+        chosen.append((fcs.control_options(ctx, scope), fcs.control_value(ctx)))
+    baseline = fcs.baseline_value(ctx)
+    if baseline != fcs.BASELINE_OFF:
+        chosen.append((fcs.baseline_options(ctx), baseline))
+    names = [short(next(o.label for o in options if o.value == value)) for options, value in chosen]
+    return f"vs {', '.join(names)}" if names else "Off"
+
+
 def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = "", extra=None):
     """The **Fold change** row of *band*, whose page holds specs and nothing else: built for the inspector each time
     the row is pressed and deleted when it leaves (``inspector_panels.make_spec_panel``). *extra*, when given, is the
     host's own rows below the shared ones, ``extra(panel, layout)``, rendered on the same *binder* (the Bar tab's
-    *Then relative to*). Returns the row's button; the caller adds it to the band."""
-    from review.core.inspector_panels import make_spec_panel
+    *Then relative to*). Returns the row's button; the caller adds it to the band.
+
+    The row reads :func:`fold_change_summary`. It is read again after every refresh of *binder*, which each change of
+    the shared setting runs on every tab (:func:`_sync_widgets_to_state`), and after a dataset has loaded, which
+    turns the setting off without going through that sync."""
+    from review.core import inspector_panels
 
     binder = _fold_change_binder(ctx, scope, binder)
 
@@ -462,7 +485,12 @@ def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str =
             extra(panel, layout)
             binder.refresh()
 
-    button = make_spec_panel("Fold change", band, build, ctx=ctx, tab="data")
+    button = inspector_panels.make_spec_panel(
+        "Fold change", band, build, ctx=ctx, tab="data", summary=lambda: fold_change_summary(ctx, scope))
     if tooltip:
         button.setToolTip(tooltip)
+    binder.after_refresh(lambda: inspector_panels.refresh(button))
+    # Held weakly by the bus: the button leads back to *ctx*, which owns the bus.
+    held = weakref.ref(button)
+    ctx.bus.dataset_loaded.connect(lambda _dataset: held() is not None and inspector_panels.refresh(held()))
     return button

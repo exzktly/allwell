@@ -8182,6 +8182,14 @@ through `make_fold_change_panel(extra=…)`; *within each* is a row of check box
 variable takes its first value and ticks the variables the reference bars differ on, choosing a value re-ticks them,
 and ticking keeps the rest, exactly as the hand-built row did.
 
+The row's own value is `fold_change_controls_view.fold_change_summary`: *Off*, *Per sample*, or *vs* the control and
+baseline, named from `control_options` / `baseline_options` so the row and the page cannot name one choice two ways.
+The row is read again after each refresh of its host's binder (which `_sync_widgets_to_state` runs for every registered
+scope, a restored view and a reset included) and on `bus.dataset_loaded`, since a new plate turns the setting off without
+going through the sync. The *Color & split* row's value is `group_by_controller.decoration_summary` (*No variables*,
+*Off*, or the two variables); it is read again with the followed decoration binders (`decoration_specs.refresh_followed`,
+which `view_state.restore` also calls).
+
 ### The Cell Gating tab
 
 The most control-dense tab in Review, and the one whose layout carries the most

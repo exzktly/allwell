@@ -5338,7 +5338,8 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
 A band button that ends in **›** reads its current choice under the setting's
 name — *Fold change* over `vs DMSO ›`, *Color & split* over `Dose · none ›` —
 and opens that choice's options as a
-page of the inspector. Press it again, or **‹**, to leave the page. Picking
+page of the inspector. A setting that is off reads `Off ›`, and *Color & split*
+reads `No variables ›` while the plate has no sample variable to choose. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: each item a row with its name on the left and a small tick box on the
 right, under **All** and **None**, applied as you tick.
@@ -5888,6 +5889,11 @@ Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
 - **Baseline** — pick `t0 (first timepoint)` to divide every bar / curve
   by its own value at the earliest available timepoint, so each
   member's first point becomes 1.0. **No baseline** turns this axis off.
+
+The **Fold change** row shows which of the two is in force, on every tab that
+carries it: `Off`; `vs` the control, the baseline or both, named as their lists
+name them and cut short when long (`vs DMSO, 24 h`); or `Per sample`. The Bar
+tab's *Then relative to* is not part of it.
 
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value

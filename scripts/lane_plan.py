@@ -22,10 +22,12 @@ base) means no plan.
 
 **The key does not see everything.** The content of a file marked assume-unchanged or skip-worktree, of an ignored
 file, or of the target of a symlink that points outside the tree can change without changing it. ``ALLWELL_LANE_PLAN=0``
-computes from the files as they are.
+computes from the files as they are. The selector's sources are hashed when the key is made, not when they were
+imported: one edited in between files the old code's answer under the new hash.
 
 A plan is stored only when every gate was decided, the key is the same after computing as before, and no listed file was
-written meanwhile (an edit undone before the end leaves the key as it was). It is written to a name of its own and
+written and nothing was created, removed or renamed in a directory holding one meanwhile (a change undone before the
+end leaves the key as it was). It is written to a name of its own and
 renamed into place, so two runs starting together never read half a file. A file that cannot be read as a plan for its
 key is computed again and replaced. The newest :data:`KEEP` plans are kept, and any younger than an hour.
 ``ALLWELL_LANE_PLAN=0`` neither reads nor writes. When the plan directory cannot be written, the command answers the one
@@ -59,6 +61,7 @@ SOURCES = ("scripts/lane_needed.py", "scripts/lane_plan.py", "scripts/change_sco
 KEEP = 50
 KEEP_SECONDS = 3600
 _PLAN_NAME = re.compile(r"[0-9a-f]{64}\.json")
+_PART_NAME = re.compile(r"plan-\w+\.part")                # what a save writes before it renames it
 
 
 def enabled() -> bool:
@@ -113,8 +116,9 @@ def _digest(value: object) -> str:
 
 
 def _stamps(root: Path) -> list | None:
-    """Each listed file with when it was written and how long it is, or ``None`` when they cannot be listed. Two that
-    are equal say that nothing was written in between."""
+    """Each listed file with when it was written and how long it is, and each directory above one with when an entry in
+    it last came or went; ``None`` when the files cannot be listed. Two that are equal say that nothing was written,
+    moved or briefly added in between."""
     try:
         paths = sorted({*_listing(root), *_roster(root)})
     except (OSError, subprocess.CalledProcessError):
@@ -127,6 +131,11 @@ def _stamps(root: Path) -> list | None:
             stamps.append((path, None))
         else:
             stamps.append((path, found.st_mtime_ns, found.st_ctime_ns, found.st_size))
+    for folder in sorted({parent.as_posix() for path in paths for parent in Path(path).parents}):
+        try:
+            stamps.append((f"{folder}/", os.stat(root / folder).st_mtime_ns))
+        except OSError:
+            stamps.append((f"{folder}/", None))
     return stamps
 
 
@@ -170,12 +179,17 @@ def _can_store() -> bool:
 
 
 def _prune(directory: Path) -> None:
-    """Remove the plans beyond the newest :data:`KEEP` that are older than :data:`KEEP_SECONDS`, and no other file."""
+    """Remove the plans beyond the newest :data:`KEEP` that are older than :data:`KEEP_SECONDS`, and the part files of
+    that age, which a save cut off left behind; no other file."""
     plans = []
     for path in directory.iterdir():
         if _PLAN_NAME.fullmatch(path.name):
             with contextlib.suppress(FileNotFoundError):         # another run pruned it first
                 plans.append((path.stat().st_mtime, path))
+        elif _PART_NAME.fullmatch(path.name):
+            with contextlib.suppress(FileNotFoundError):
+                if time.time() - path.stat().st_mtime > KEEP_SECONDS:
+                    path.unlink()
     for written, path in sorted(plans, reverse=True)[KEEP:]:
         if time.time() - written > KEEP_SECONDS:
             path.unlink(missing_ok=True)
@@ -207,7 +221,8 @@ def save(plan: dict) -> None:
     part = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, suffix=".part", delete=False) as out:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix="plan-", suffix=".part",
+                                         delete=False) as out:
             part = Path(out.name)
             json.dump(plan, out)
         os.replace(part, path)

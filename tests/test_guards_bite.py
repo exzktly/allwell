@@ -8876,3 +8876,33 @@ def test_roster_request_guard_clears_requests_that_back_their_sentence():
     # A name inside a longer word, such as a test file's, is no naming of the request.
     assert scan.misnamed_requests({"a": (("image_grid",), "image_grid; test_agent_image_movie holds it"), "b": ((), "a table")},
                                   {"image_grid", "image_movie"}) == []
+
+
+_NEW_BUTTON = 'B = ControlSpec(id="rebuild", kind=k.ACTION)\nH = _row("by_helper")\n' \
+    'def _row(spec_id):\n    return ControlSpec(id=spec_id, kind=k.PAGE_ROW)'
+
+
+def _command_faults(listed):
+    from tests import _agent_settings_scan as scan
+
+    ids = {i for i, valued in scan.specs_made(ast.parse(_NEW_BUTTON)).items() if not valued}
+    return scan.command_faults({"a.controls": ids}, listed)
+
+
+def test_command_button_guard_catches_a_new_button_and_an_entry_that_is_gone():
+    assert _command_faults({"a.controls": {"by_helper": 1}}) == (["a.controls: rebuild"], [])
+    assert _command_faults({}) == (["a.controls: by_helper", "a.controls: rebuild"], [])
+    assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1, "old": 1}, "b.controls": {"*": 1}}) == (
+        [], ["a.controls: old", "b.controls: *"])
+
+
+def test_command_button_guard_clears_listed_buttons_and_a_wildcard():
+    assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1}}) == ([], [])
+    assert _command_faults({"a.controls": {"*": 1}}) == ([], [])
+
+
+def test_command_button_guard_reads_a_computed_id_as_one_button_and_not_as_every_button():
+    from tests import _agent_settings_scan as scan
+
+    assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1}}) == (["a: go"], [])
+    assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1, "go": 1}}) == ([], [])

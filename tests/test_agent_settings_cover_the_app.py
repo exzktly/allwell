@@ -2,7 +2,8 @@
 
 What ``draw_plot`` takes in its ``settings`` is read off the pages' own control specs, so a control added to one of the six
 plots needs nothing here. What this file holds is the rest: every spec of the app that holds a value is offered, exempt
-with its reason, or owed to a row of the tracker; every page of the feature registry has an answer; and an input widget
+with its reason, or owed to a row of the tracker; every command button is done by a named request, says why none should,
+or is owed; every page of the feature registry has an answer; and an input widget
 built on a plot's page without a spec is known, with its reason. A new one of any of them fails until somebody decides.
 
 What it cannot see, because the source does not say it is a setting: a gesture on the figure (a right-click that hides a
@@ -21,7 +22,7 @@ import pytest
 
 from agent.protocol import METHODS
 from tests import _agent_settings_scan as scan
-from tests._agent_settings_roster import NO_REQUEST, OWED
+from tests._agent_settings_roster import COMMANDS, NO_REQUEST, OWED, OWED_COMMANDS
 from tests._repo_scan import parse_source, python_sources
 
 pytest.importorskip("PySide6")
@@ -225,6 +226,33 @@ def test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_na
     no_request = {module: (requests, why) for module, (why, _ids, requests) in NO_REQUEST.items()}
     assert scan.misnamed_requests(PAGES, METHODS) == []
     assert scan.misnamed_requests(no_request, METHODS) == []
+
+
+def _listed_commands() -> dict[str, dict]:
+    """``COMMANDS`` and ``OWED_COMMANDS`` as one ``{module: {id: ...}}``."""
+    listed: dict[str, dict] = {}
+    for table in (COMMANDS, *OWED_COMMANDS.values()):
+        for module, entries in table.items():
+            listed.setdefault(module, {}).update(entries)
+    return listed
+
+
+def test_every_command_button_is_done_by_a_request_or_says_why_none_does():
+    found = scan.every_command_spec()
+    assert sum(map(len, found.values())) > 150, "the scan is not reading what it should"
+    unlisted, gone = scan.command_faults(found, _listed_commands())
+    assert unlisted == [], (
+        "new command buttons: list each in tests/_agent_settings_roster.py::COMMANDS with the requests that do what it "
+        "does or why none should, or under OWED_COMMANDS with what an agent lacks")
+    assert gone == [], "listed and gone from the app"
+
+
+def test_each_command_entry_says_why_in_words_its_requests_back():
+    said = {f"{module}: {i}": entry for module, entries in COMMANDS.items() for i, entry in entries.items()}
+    assert scan.misnamed_requests(said, METHODS) == []
+    owed = [(module, i, why) for row in OWED_COMMANDS.values() for module, entries in row.items() for i, why in entries.items()]
+    assert [f"{m}: {i}" for m, i, why in owed if not why.strip()] == [], "owed, and does not say what is missing"
+    assert [f"{m}: {i}" for m, i, _why in owed if i in COMMANDS.get(m, {})] == [], "both listed and owed"
 
 
 def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobody_listed():

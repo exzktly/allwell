@@ -170,6 +170,14 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         ()),
 }
 
-for _package in ("analyze.tracking_env_controls", "review.features.cell_inspector", "review.features.tracking",
-                 "review.features.view_3d"):
-    _drop_absent(_package, NO_REQUEST, *OWED.values())
+#: ``{module: {id: (requests, why)}}`` of the command buttons (and page rows), which hold no value. ``requests`` are the
+#: methods of ``agent.protocol.METHODS`` that do what the button does, ``()`` where none does and none should, and ``why``
+#: says how, or why not. The id ``"*"`` stands for every button of its module, where all of them share that one reason.
+COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {}
+
+#: ``{row: {module: {id: what is missing}}}``: a button that does something an agent cannot.
+OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {}}
+
+for _package in ("analyze.tracking_controls", "analyze.tracking_env_controls", "review.features.cell_inspector",
+                 "review.features.tracking", "review.features.view_3d"):
+    _drop_absent(_package, NO_REQUEST, COMMANDS, *OWED.values(), *OWED_COMMANDS.values())

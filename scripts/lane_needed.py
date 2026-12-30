@@ -1399,7 +1399,11 @@ _WHOLE_TREE_NAMES = {"python_sources", "parsed_sources", "root_modules"}
 
 def _reads_whole_tree(tree: ast.Module) -> bool:
     """Whether *tree* imports ``tests/_repo_scan`` or uses one of its whole-tree readers — in code, not only in a
-    string, as a test that builds synthetic sources mentioning them does."""
+    string, as a test that builds synthetic sources mentioning them does.
+
+    An import of only ``REPO_ROOT`` or a parser counts too, though it reads nothing by itself. Telling those files apart
+    was built and measured: once a file may not list a folder, compute a path, start a process or use a helper that
+    does, 3 files costing 0.4 s qualify, and a looser rule left out tests that a change they depend on did not select."""
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[-1] == "_repo_scan":
             return True

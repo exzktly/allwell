@@ -4,8 +4,10 @@
 lane", so any edit to it ran all six lanes whole: a cache key in the public-data job did, beside 60 files of feature
 code, and so did adding the agent server's job. ``scripts/lane_needed.py::ci_change_reaches`` compares the workflow a
 job at a time: a lane runs whole when the job that runs ``scripts/test.sh`` with its flag
-(``tests/_lanes.py::LANE_FLAGS``) differs, when what the workflow sets outside any job does, and whenever that cannot
-be told.
+(``tests/_lanes.py::LANE_FLAGS``) differs, when what the workflow sets outside any job does, when the job that plans
+every lane does, and whenever that cannot be told. The plan job runs no lane itself, but each lane's job reads what it
+says: an edit that made it publish ``false`` would skip a lane whose own job had not changed, so no run of the branch
+would show it.
 """
 from __future__ import annotations
 
@@ -44,6 +46,11 @@ WORKFLOW = textwrap.dedent("""\
     concurrency:
       group: ci
     jobs:
+      plan:
+        outputs:
+          fast: ${{ steps.plan.outputs.fast }}
+        steps:
+          - run: python scripts/lane_plan.py --base main --json
       lint:
         steps:
           - run: ruff check .
@@ -86,9 +93,15 @@ def _reached(lane, old: str | None, new: str | None) -> set[str]:
     ("ruff check .", "scripts/test.sh --remote tests/test_x.py", {"remote"}),
     ("scripts/test.sh --remote --junitxml=r.xml", "true", {"remote"}),
     ("jobs:\n", "", EVERY),
+    ("--base main --json", "--base HEAD --json", EVERY),
+    ("fast: ${{ steps.plan.outputs.fast }}", "fast: 'false'", EVERY),
+    ("  plan:\n", "  planner:\n", EVERY),
+    ("python scripts/lane_plan.py --base main --json", "true", EVERY),
+    ("ruff check .", "python scripts/lane_plan.py", EVERY),
 ], ids=["a-comment", "a-comment-in-a-job", "a-job-that-runs-no-lane", "a-new-job", "the-remote-job", "the-nanowell-job",
         "the-features-job", "the-fast-job", "concurrency", "triggers", "the-job-renamed", "two-jobs-run-the-lane",
-        "no-job-runs-the-lane", "no-jobs-table"])
+        "no-job-runs-the-lane", "no-jobs-table", "the-plan-command", "a-plan-output", "the-plan-job-renamed",
+        "no-job-plans", "a-second-job-plans"])
 def test_a_workflow_change_reaches_the_lanes_whose_job_it_changes(lane, old, new, reached):
     assert old in WORKFLOW
     assert _reached(lane, WORKFLOW, WORKFLOW.replace(old, new, 1)) == reached
@@ -170,6 +183,15 @@ def test_the_real_command_runs_one_lane_whole_for_its_own_job(repo):
     for gate in ("nanowell-e2e", "nanowell-features", "public-data", "gl"):
         done = _asked(repo, gate)
         assert done.returncode == 3, (gate, done.stdout, done.stderr)
+
+
+def test_the_real_command_runs_every_lane_for_a_change_to_the_plan_job(repo):
+    """On the real workflow: the plan job runs no lane, so only its being compared with every job catches this."""
+    _edit(repo, 'word = "whole" if', 'word = "false" if')
+    for gate in ("fast", "nanowell-e2e", "nanowell-features", "remote", "public-data", "gl"):
+        done = _asked(repo, gate)
+        assert done.returncode == 0 and "the job that plans every lane" in done.stdout, \
+            (gate, done.stdout, done.stderr)
 
 
 def test_the_real_command_runs_every_lane_for_what_every_job_is_given(repo):

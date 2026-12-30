@@ -32424,7 +32424,8 @@ you're in before you type the command.
     parameter or by string. `.github/workflows/ci.yml` reaches it when the job
     that runs the lane differs (the one job that runs `scripts/test.sh` with the
     lane's flag, `tests/_lanes.py::LANE_FLAGS`), or what the workflow sets
-    outside any job (its triggers, its concurrency); comment lines are left out,
+    outside any job (its triggers, its concurrency), or the job that plans every
+    lane (the one that runs `scripts/lane_plan.py`); comment lines are left out,
     and a workflow that cannot be read a job at a time, or in which no one job
     runs the lane, reaches every gate (`lane_needed.ci_change_reaches`). So a
     cache key in the public-data job, a new job that runs no lane, or the lint
@@ -32472,16 +32473,29 @@ you're in before you type the command.
     reached runs nothing, and says so with an exit status of its own,
     `lane_needed.SKIP` (3): Python exits 1 when the script fails while it
     loads (a `tests/_lanes.py` that does not import), so `scripts/test.sh`,
-    `scripts/preflight.sh` and CI's gate steps read 3 as "skip" and any other
-    failure as "run the whole lane", and CI's `ruff` and fast-lane scope steps
-    read a failing `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
+    and `scripts/preflight.sh` read 3 as "skip" and any other failure as "run
+    the whole lane", and CI's `ruff` and plan jobs read a failing
+    `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
     `--remote` and `--public-data` ask the gate themselves and say on stderr how many files
     they run and why; `ALLWELL_FULL_LANE=1`, or naming test files, runs exactly
     what was asked. `scripts/preflight.sh` asks for each lane's selection once
-    and hands the files to `scripts/test.sh`. In CI each gate step asks its own
-    gate on a pull request (`ALLWELL_SCOPE_BASE` carries the base to
-    `scripts/test.sh`), and sets `ALLWELL_FULL_LANE` on a push to `main` and on
-    a pull request labelled `full-ci`.
+    and hands the files to `scripts/test.sh`.
+  - **CI asks once.** The `plan` job of `ci.yml` installs nothing, runs
+    `scripts/change_scope.py` and `scripts/lane_plan.py`, and publishes the
+    change's scope and one word per lane: `false` (nothing reached), `true` or
+    `whole`, the last for every lane on a push to `main` and on a pull request
+    labelled `full-ci`. Each lane's job `needs` it. A gated job is skipped by
+    its `if:` only when the plan job succeeded and said `false`, so it starts no
+    runner; the fast lane is a matrix, which a job-level `if:` would report once
+    under its unexpanded name, so its two jobs start and skip their steps. A
+    failed plan job, a missing output and any other word run the lane whole
+    (`ALLWELL_FULL_LANE`). The file lists are not job outputs: the plan file
+    goes to the lane jobs as the `lane-plan` artifact, restored into
+    `/tmp/allwell-lane-plans/`, where `scripts/test.sh`'s own question to
+    `lane_needed.py` finds it (`ALLWELL_SCOPE_BASE` carries the base). A job
+    that cannot restore it, or whose checkout does not match the plan's key,
+    selects for itself. `tests/test_ci_asks_the_plan_once.py` holds the shape
+    and runs the workflow's scripts.
   - **One plan answers every gate.** `scripts/lane_plan.py` computes every
     gate's answer, the fast lane's included, with the changed paths and the
     import graph built once, and stores it as one JSON file under
@@ -33887,7 +33901,7 @@ download link of each.
   network's.
   `extract(zip_path, members, dest)` extracts only the named members, never the archive. Only the files in
   `PUBLIC_DATA_FILES` call `require` (`tests/test_zstack_public_fetch.py` holds that).
-- **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
+- **CI** runs one job, `public-data`, written like the remote job: it takes its word from the `plan` job and
   runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('util/public_archives.py')`,
   the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 612 MB once

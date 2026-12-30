@@ -32457,8 +32457,26 @@ you're in before you type the command.
     (`tests/_autouse_seams.py`) and fails on a name those fixtures touch that
     has no row, on a row marked `REPLACED` for a name a fixture calls, on a
     module handed on whole (`vars(module)`, a computed `getattr`), and on a row
-    nothing uses any more. What it cannot see is an object a fixture finds at
-    run time and handles by its type's name (`_live_run_threads`).
+    nothing uses any more. A class a fixture finds on a live thread by its name
+    has no import to follow, so the reader takes it from the conftest's
+    module-level table keyed by class names (`_RUN_THREAD_OWNERS`): each
+    attribute a row's lambdas touch is a `BY_NAME` row, `Class.attribute`, under
+    the one module that defines the class. Such a row names the lanes it runs
+    whole and the member names that count. `Fetcher.cancel`,
+    `_UploadHeartbeat.stop` and the attributes the teardown reads (`_stop`,
+    `_sidecar_done`, which also count `__init__`, reached by most of
+    `Fetcher`'s methods) run the remote lane whole, where most tests that create
+    these objects are; the fast, nanowell-features and nanowell-e2e lanes hold
+    some too, and those are selected per file. A module whose rows are all
+    `BY_NAME` is otherwise a module with no row, so a change to it that cannot be
+    narrowed to names selects per file in every lane, the remote one included. A method's row does not see a
+    change to only the class's header, or to code the method reaches through
+    another object (`self._placer.cancel()`); those select per file unless they
+    also reach `__init__`, as a change to `Placer` does. The reader says what it cannot
+    read for a lambda table with an unreadable key or a spread, an assignment
+    into a table and a comparison with `type(...).__name__`; a table of named
+    functions or method names, `dict(...)`, a table inside a function and
+    `update` give nothing.
 
   - **What the lane then runs.** The reached files and no others: a test file
     is selected when it changed, when it names a changed file (or one a change

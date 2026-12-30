@@ -8806,6 +8806,51 @@ def test_autouse_seam_guard_catches_a_row_nothing_uses(monkeypatch):
     assert error is not None and "touch_unit" in str(error)
 
 
+_OWNER_CONFTEST = """
+import pytest
+
+_OWNERS = {{"Owner": (lambda o: o._stop.is_set(), {stop}){more}}}
+
+@pytest.fixture(autouse=True)
+def _reap():
+    yield _OWNERS
+"""
+_OWNER_ROSTER = {"app/owners.py": {"Owner._stop": "found by name", "Owner.cancel": "found by name"}}
+
+OWNER_VIOLATIONS = {
+    "a_new_row": (dict(more=', "Other": lambda o: o.stop()'), ["app/owners.py"], "Other.stop"),
+    "a_new_attribute": (dict(stop="lambda o: o.flush() or o.cancel()"), ["app/owners.py"], "Owner.flush"),
+    "a_name_two_modules_define": (dict(), ["app/owners.py", "app/other.py"], "cannot tell"),
+    "an_owner_handed_on": (dict(stop="lambda o: (o.cancel(), stop(o))"), ["app/owners.py"], "cannot tell"),
+}
+
+
+def _owner_guard(monkeypatch, shape: dict, files: list) -> AssertionError | None:
+    from tests import _autouse_seams
+    module = importlib.import_module("tests.test_autouse_seams_are_declared")
+    source = _OWNER_CONFTEST.format(**{"stop": "lambda o: o.cancel()", "more": "", **shape})
+    classes = lambda name: files if name == "Owner" else ["app/owners.py"]
+    monkeypatch.setattr(module, "_taken", lambda: _autouse_seams.seams_taken(source, module._resolve, classes))
+    monkeypatch.setattr(module, "_declared", lambda: _OWNER_ROSTER)
+    try:
+        module.test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used()
+    except AssertionError as exc:
+        return exc
+    return None
+
+
+@pytest.mark.parametrize("shape", sorted(OWNER_VIOLATIONS))
+def test_autouse_seam_guard_catches_a_thread_owner_the_roster_does_not_describe(monkeypatch, shape):
+    edit, files, named = OWNER_VIOLATIONS[shape]
+    error = _owner_guard(monkeypatch, edit, files)
+    assert error is not None, f"the guard passed a conftest with {shape}"
+    assert named in str(error)
+
+
+def test_autouse_seam_guard_clears_a_declared_thread_owner(monkeypatch):
+    assert _owner_guard(monkeypatch, {}, ["app/owners.py"]) is None
+
+
 def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypatch):
     for test_name in ("test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used",
                       "test_no_row_outlives_the_fixture_it_describes"):

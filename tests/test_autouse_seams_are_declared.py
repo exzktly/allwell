@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import textwrap
 from pathlib import Path
 
 import pytest
 from tests import _autouse_seams, _lanes
-from tests._repo_scan import parse_source
+from tests._repo_scan import parse_source, python_sources
+from tests._repo_scan import rel as repo_rel
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -31,12 +33,24 @@ def _resolve(name: str) -> str | None:
     return None
 
 
+def _classes(name: str, sources=None) -> list[str]:
+    """The first-party files that define a class called *name*, wherever in the file. Only a file whose text holds
+    ``class`` before the name is parsed: parsing the whole tree to find two classes takes 15 s."""
+    if sources is None:
+        text = re.compile(rf"\bclass\s+{re.escape(name)}\b")
+        sources = ((path, parse_source(path)) for path in python_sources()
+                   if text.search(path.read_text(encoding="utf-8")))
+    return sorted(repo_rel(path) for path, tree in sources
+                  if any(isinstance(node, ast.ClassDef) and node.name == name for node in ast.walk(tree)))
+
+
 def _declared() -> dict[str, dict[str, str]]:
-    return {module: {name: how for name, (how, _) in names.items()} for module, names in _lanes.AUTOUSE_SEAMS.items()}
+    return {module: {name: how for name, (how, *_) in names.items()} for module, names in _lanes.AUTOUSE_SEAMS.items()}
 
 
 def _taken() -> dict[str, dict[str, str]]:
-    return _autouse_seams.seams_taken((REPO / "tests" / "conftest.py").read_text(encoding="utf-8"), _resolve)
+    return _autouse_seams.seams_taken((REPO / "tests" / "conftest.py").read_text(encoding="utf-8"), _resolve,
+                                      _classes)
 
 
 def test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used():
@@ -71,14 +85,50 @@ def test_every_row_names_something_its_module_defines_and_says_why():
             target.id for stmt in tree.body if isinstance(stmt, (ast.Assign, ast.AnnAssign))
             for target in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])
             if isinstance(target, ast.Name)}
-        for name, (how, why) in names.items():
-            assert name in defined, f"{module} defines no {name}: the selector would never see it change"
-            assert how in (_lanes.REPLACED, _lanes.CALLED), (module, name, how)
+        for name, (how, why, *rest) in names.items():
+            if how == _lanes.BY_NAME:
+                _check_by_name_row(tree, module, name, *rest)
+            else:
+                assert name in defined, f"{module} defines no {name}: the selector would never see it change"
+                assert how in (_lanes.REPLACED, _lanes.CALLED) and not rest, (module, name, how)
             assert len(why.split()) >= 5, f"AUTOUSE_SEAMS[{module!r}][{name!r}] gives no reason"
 
 
-def test_the_roster_and_the_reader_use_the_same_two_words():
-    assert (_lanes.REPLACED, _lanes.CALLED) == (_autouse_seams.REPLACED, _autouse_seams.CALLED)
+def _check_by_name_row(tree: ast.Module, module: str, name: str, lanes: tuple, definitions: tuple) -> None:
+    """A ``Class.attribute`` row: the lanes exist, and the definitions it lists are the ones that make the attribute."""
+    cls_name, attribute = name.split(".")
+    cls = next((n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls_name), None)
+    assert cls is not None, f"{module} defines no class {cls_name}: the selector would never see it change"
+    assert lanes and set(lanes) <= set(_lanes.LANE_FLAGS), (module, name, lanes)
+    methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+    assert attribute in definitions, f"{module} {name}: a change under its own name must count, {definitions}"
+    if attribute in methods:
+        assert definitions == (attribute,), (module, name, definitions)
+    else:
+        assert "__init__" in definitions and any(
+            isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and n.attr == attribute
+            for n in ast.walk(methods["__init__"])), f"{module} {name}: __init__ does not set it"
+
+
+def test_the_roster_and_the_reader_use_the_same_three_words():
+    assert (_lanes.REPLACED, _lanes.CALLED, _lanes.BY_NAME) \
+        == (_autouse_seams.REPLACED, _autouse_seams.CALLED, _autouse_seams.BY_NAME)
+
+
+@pytest.mark.parametrize("name, lanes, definitions, message", [
+    ("Owner.gone", ("remote",), ("gone",), "__init__ does not set it"),
+    ("Owner.cancel", ("remot",), ("cancel",), "remot"),
+    ("Owner.cancel", (), ("cancel",), "cancel"),
+    ("Owner.cancel", ("remote",), ("cancel", "__init__"), "__init__"),
+    ("Owner._stop", ("remote",), ("_stop",), "__init__ does not set it"),
+    ("Owner._stop", ("remote",), ("__init__",), "own name must count"),
+    ("Other.cancel", ("remote",), ("cancel",), "no class Other"),
+], ids=["no-such-attribute", "no-such-lane", "no-lane", "method-made-wider", "attribute-without-init",
+        "definitions-without-itself", "no-such-class"])
+def test_a_by_name_row_that_describes_nothing_is_refused(name, lanes, definitions, message):
+    tree = ast.parse("class Owner:\n    def __init__(self):\n        self._stop = 1\n    def cancel(self):\n        pass\n")
+    with pytest.raises(AssertionError, match=message):
+        _check_by_name_row(tree, "m.py", name, lanes, definitions)
 
 
 # ── the reader itself, on small conftests ────────────────────────────────────
@@ -282,3 +332,197 @@ def test_a_module_with_no_row_still_runs_the_lane_whole(lane, monkeypatch, tmp_p
 def test_a_changed_autouse_fixture_runs_the_lane_whole_whatever_the_roster_says(lane, monkeypatch, tmp_path):
     found = _reach(lane, monkeypatch, tmp_path, {"tests/conftest.py": {"_leaves_the_desk"}})
     assert set(found) == {lane.ALL} and "which every test receives" in found[lane.ALL][1], found
+
+
+# ── classes the conftest finds by name on a live thread ──────────────────────
+
+def test_the_real_thread_owners_are_declared_name_for_name():
+    taken = {(module, name) for module, names in _taken().items() for name, how in names.items()
+             if how == _lanes.BY_NAME}
+    assert taken == {("services/remote_fetch.py", "Fetcher.cancel"), ("services/remote_fetch.py", "Fetcher._stop"),
+                     ("services/remote_fetch.py", "Fetcher._sidecar_done"),
+                     ("services/remote_heartbeat.py", "_UploadHeartbeat.stop"),
+                     ("services/remote_heartbeat.py", "_UploadHeartbeat._stop")}
+
+
+def _read_table(rows: str, classes=lambda name: ["app/owners.py"] if name == "Owner" else []):
+    source = ("import pytest\n\n_TABLE = {" + rows + "}\n\n@pytest.fixture(autouse=True)\ndef _guard():\n"
+              "    yield _TABLE\n")
+    return _autouse_seams.seams_taken(source, lambda _name: None, classes)
+
+
+@pytest.mark.parametrize("rows, taken", [
+    ("'Owner': (lambda o: o._stop.is_set() and o._done.is_set(), lambda o: o.cancel())",
+     {"app/owners.py": {"Owner._stop": "found by name", "Owner._done": "found by name",
+                        "Owner.cancel": "found by name"}}),
+    ("'Owner': lambda o: o.cancel()", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("'Owner': (lambda o: stop(o),)", {"app/owners.py": {"Owner.<cannot tell>": "found by name"}}),
+    ("'Owner': (lambda o: o.cancel(), stop_it)",
+     {"app/owners.py": {"Owner.cancel": "found by name", "Owner.<cannot tell>": "found by name"}}),
+    ("'Nobody': lambda o: o.cancel()", {"<cannot tell>": {"Nobody.cancel": "found by name"}}),
+    ("'Owner': ('a', 'b')", {}),
+], ids=["each-lambda", "one-lambda", "owner-handed-on", "a-function-for-a-lambda", "no-such-class", "no-lambda"])
+def test_a_class_name_table_is_read_lambda_by_lambda(rows, taken):
+    assert _read_table(rows) == taken
+
+
+def test_a_class_name_that_two_modules_define_is_not_resolved():
+    found = _read_table("'Owner': lambda o: o.cancel()", classes=lambda _name: ["app/a.py", "app/b.py"])
+    assert found == {"<cannot tell>": {"Owner.cancel": "found by name"}}
+
+
+def test_the_class_search_reads_every_module_and_every_depth():
+    sources = [(REPO / "app" / "a.py", ast.parse("class Owner:\n    pass\n")),
+               (REPO / "app" / "b.py", ast.parse("def f():\n    class Owner:\n        pass\n")),
+               (REPO / "app" / "c.py", ast.parse("class Other:\n    pass\n"))]
+    assert _classes("Owner", sources) == ["app/a.py", "app/b.py"]
+
+
+_OWNERS = """
+    class Owner:
+        def __init__(self):
+            self._stop = False
+            self._loop()
+
+        def cancel(self):
+            self._halt()
+
+        def _halt(self):
+            return 1
+
+        def _loop(self):
+            return 2
+
+        def observe(self):
+            return 3
+    """
+_NAMED = {"app/owners.py": {"Owner.cancel": (_lanes.BY_NAME, "stopped after a leak", ("g",), ("cancel",)),
+                            "Owner._stop": (_lanes.BY_NAME, "read to see a leak", ("h",), ("_stop", "__init__"))}}
+
+
+@pytest.mark.parametrize("old, new, whole", [
+    ("return 1", "return 10", {"g"}),        # what cancel calls
+    ("self._halt()", "self._halt(), 0", {"g"}),
+    ("self._stop = False", "self._stop = None", {"h"}),
+    ("return 2", "return 20", {"h"}),        # __init__ calls it
+    ("return 3", "return 30", set()),        # an undeclared method of the same class
+], ids=["called-by-cancel", "cancel", "init", "called-by-init", "undeclared"])
+def test_a_change_to_a_declared_member_runs_whole_only_the_lanes_the_row_names(lane, monkeypatch, tmp_path, old, new,
+                                                                                whole):
+    """From the two sources to the answer, so that the names are the ones the selector really reports."""
+    source = textwrap.dedent(_OWNERS)
+    assert source.count(old) == 1
+    path = tmp_path / "app" / "owners.py"
+    path.parent.mkdir()
+    path.write_text(source.replace(old, new), encoding="utf-8")
+    roster = {"test_one.py": "a lane test"}
+    monkeypatch.setattr(lane, "GATES", {"g": ((roster,), ()), "h": ((roster,), ())})
+    monkeypatch.setattr(lane._lanes, "AUTOUSE_SEAMS", _NAMED)
+    tree = lane.Tree(tmp_path, ["app/owners.py"])
+    changes = {"app/owners.py": lane.affected_names(source, source.replace(old, new))}
+    assert {gate for gate in ("g", "h") if lane.ALL in lane.reach_all(gate, changes, tree)} == whole
+
+
+_BY_NAME_ONLY = {"app/owners.py": {"Owner.cancel": _NAMED["app/owners.py"]["Owner.cancel"]}}
+_WITH_CALLED = {"app/owners.py": {**_BY_NAME_ONLY["app/owners.py"], "helper": (_lanes.CALLED, "called for every test")}}
+
+
+@pytest.mark.parametrize("seams, whole", [(_BY_NAME_ONLY, False), (_NAMED, False), (_WITH_CALLED, True), ({}, False)],
+                         ids=["one-by-name-row", "two-by-name-rows", "with-a-called-row", "no-row"])
+def test_only_an_import_row_makes_a_change_that_cannot_be_narrowed_run_whole(lane, seams, whole):
+    for gate in ("g", "h", "i"):
+        assert (lane._seam_runs_whole("app/owners.py", None, seams, gate) is not None) == whole
+
+
+@pytest.mark.parametrize("names", [{"helper"}, None], ids=["a-name", "not-narrowed"])
+def test_a_module_with_only_by_name_rows_reached_by_an_autouse_fixture_still_runs_whole(lane, monkeypatch, tmp_path,
+                                                                                        names):
+    """The by-name rows say nothing about what a fixture takes by import, so the module is as unlisted there."""
+    files = {"tests/conftest.py": "import pytest\nfrom app import owners\n\n@pytest.fixture(autouse=True)\n"
+                                  "def _guard():\n    owners.helper()\n    yield\n",
+             "app/__init__.py": "", "app/owners.py": "class Owner:\n    def cancel(self):\n        pass\n\n"
+                                                     "def helper():\n    return 1\n",
+             "tests/test_one.py": "def test_it():\n    pass\n"}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(lane, "GATES", {"i": (({"test_one.py": "a lane test"},), ())})
+    monkeypatch.setattr(lane._lanes, "AUTOUSE_SEAMS", _BY_NAME_ONLY)
+    found = lane.reach_all("i", {"app/owners.py": names}, lane.Tree(tmp_path, sorted(files)))
+    assert set(found) == {lane.ALL}, found
+
+
+@pytest.mark.parametrize("gate", ["gl", "nanowell-e2e"])
+def test_a_body_edit_in_a_module_the_heartbeat_names_for_typing_stays_per_file(lane, gate):
+    """``services/remote_heartbeat.py`` imports ``DatasetCache`` under ``TYPE_CHECKING``, which the graph cannot
+    narrow. Its rows are all by name, so that must not run a lane whole. The graph holds the files that decide it: the
+    whole repository's takes half a minute to build."""
+    path = "services/remote_upload.py"
+    source = (REPO / path).read_text(encoding="utf-8")
+    old = "        \"\"\"Run one short control command over ssh."
+    assert source.count(old) == 1
+    head = source.index(old)
+    body = source.index('\"\"\"', head + len(old)) + 4
+    new = source[:body] + "        probe_zz = 1\n" + source[body:]
+    names = lane.affected_names(source, new)
+    assert "_ssh_run" in names
+    tree = lane.Tree(REPO, [path, "services/remote_heartbeat.py", "services/remote_fetch.py", lane.CONFTEST])
+    assert tree.reaction("services/remote_heartbeat.py", path, names) is None, "the case this test is about is gone"
+    assert lane.ALL not in lane.reach_all(gate, {path: names}, tree)
+
+
+@pytest.mark.parametrize("path, member, old, new", [
+    ("services/remote_fetch.py", "Fetcher.cancel", "        self._pending.put(None)\n\n    def flush_and_join",
+     "        self._pending.put(0)\n\n    def flush_and_join"),
+    ("services/remote_heartbeat.py", "_UploadHeartbeat.stop", "thread.join(timeout=wait_s)\n        watcher",
+     "thread.join(timeout=1)\n        watcher"),
+], ids=["fetcher-cancel", "heartbeat-stop"])
+def test_a_change_to_a_real_thread_owner_s_stop_runs_only_the_remote_lane_whole(lane, path, member, old, new):
+    source = (REPO / path).read_text(encoding="utf-8")
+    assert source.count(old) == 1, member
+    names = lane.affected_names(source, source.replace(old, new))
+    whole = {gate for gate in _lanes.LANE_FLAGS
+             if lane._seam_runs_whole(path, names, _lanes.AUTOUSE_SEAMS, gate) is not None}
+    assert whole == {"remote"}
+
+
+@pytest.mark.parametrize("rows, taken", [
+    ("'Owner': lambda o: o.cancel() or os.path.sep", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("'Owner': [lambda o: o.cancel()]", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("'Owner': lambda: stop()", {"app/owners.py": {"Owner.<cannot tell>": "found by name"}}),
+], ids=["another-object-s-attribute", "a-list-of-lambdas", "a-lambda-with-no-owner"])
+def test_a_class_name_table_row_takes_only_what_its_owner_is_asked_for(rows, taken):
+    assert _read_table(rows) == taken
+
+
+_UNREADABLE = {"<cannot tell>": {"<cannot tell>.a table with a key that cannot be read": "found by name"}}
+
+
+def _read_conftest(body: str):
+    source = "import pytest\n" + body + "\n@pytest.fixture(autouse=True)\ndef _guard(x=None):\n    yield _TABLE\n"
+    return _autouse_seams.seams_taken(source, lambda _name: None,
+                                      lambda name: ["app/owners.py"] if name == "Owner" else [])
+
+
+@pytest.mark.parametrize("body, taken", [
+    ("_TABLE: dict = {'Owner': lambda o: o.cancel()}", {"app/owners.py": {"Owner.cancel": "found by name"}}),
+    ("_TABLE = {Owner.__name__: lambda o: o.cancel()}", _UNREADABLE),
+    ("_TABLE = {**_MORE, 'Owner': lambda o: o.cancel()}", _UNREADABLE),
+    ("_TABLE = {}\n_OTHER = {'Owner': lambda o: o.cancel()}", {}),
+    ("_TABLE = {'Owner': lambda o: o.cancel()}\n_TABLE['Other'] = None",
+     {"app/owners.py": {"Owner.cancel": "found by name"},
+      "<cannot tell>": {"an assignment into _TABLE": "found by name"}}),
+    ("_TABLE = {}\n_TABLE['Other'] = None", {}),
+    ("def _TABLE(o):\n    return type(o).__name__ == 'Owner'",
+     {"<cannot tell>": {"a comparison with type(...).__name__": "found by name"}}),
+    ("def _TABLE(o):\n    return 'Owner' == type(o).__name__",
+     {"<cannot tell>": {"a comparison with type(...).__name__": "found by name"}}),
+    ("def _TABLE(o):\n    return o.__name__ == 'Owner' or print(type(o).__name__)", {}),
+    ("def _TABLE(o):\n    return other(o).__name__ == 'Owner'", {}),
+    ("_LOOKUP = {'Owner': lambda o: o.cancel()}\ndef _TABLE():\n    return _LOOKUP['Owner']",
+     {"app/owners.py": {"Owner.cancel": "found by name"}}),
+], ids=["annotated", "computed-key", "spread", "a-table-no-test-receives", "assigned-into", "another-dict-assigned",
+        "type-name-compared", "type-name-compared-from-the-right", "type-name-not-compared",
+        "another-function-s-name-compared", "a-table-only-read"])
+def test_what_looks_like_a_class_lookup_and_cannot_be_read_is_said(body, taken):
+    assert _read_conftest(body) == taken

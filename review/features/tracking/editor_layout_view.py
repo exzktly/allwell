@@ -198,11 +198,16 @@ class StripBox(QWidget):
         next (rows U72, U79)."""
         return self._stacked
 
+    def aspect(self) -> float:
+        """The image's width over its height, as :meth:`set_aspect` last set it."""
+        return self._aspect
+
     def set_aspect(self, aspect: float) -> None:
         """The image's width over its height (``1.0`` with no image): the pictures take this shape."""
         aspect = aspect if aspect > 0 else 1.0
         if abs(aspect - self._aspect) > 1e-6:
             self._aspect = aspect
+            self.updateGeometry()                     # the body places a bare frame by its shape (EditorBody._place_bare)
             self._place()
 
     def aspect(self) -> float:
@@ -368,6 +373,25 @@ class EditorBody(QWidget):
             part.installEventFilter(self)
         self._placing = False
         self._middle_only = False
+        self._header: QWidget | None = None              # the editor's header, laid out here on a phone (set_header)
+
+    def set_header(self, header: QWidget | None) -> None:
+        """Lay *header* out inside the body (the middle frame alone, on a phone: :meth:`_place_bare`), or give it back
+        (``None``: the editor's own layout holds it again)."""
+        if header is self._header:
+            return
+        if self._header is not None:
+            self._header.removeEventFilter(self)
+        self._header = header
+        if header is not None:
+            header.setParent(self)
+            header.installEventFilter(self)
+            header.show()
+        self.updateGeometry()
+        self._place()
+
+    def header(self) -> QWidget | None:
+        return self._header
 
     def set_middle_only(self, on: bool) -> None:
         """Show the middle frame alone (see the module docstring), or everything again."""
@@ -385,6 +409,32 @@ class EditorBody(QWidget):
 
     def is_middle_only(self) -> bool:
         return self._middle_only
+
+    def is_side_by_side(self) -> bool:
+        """Whether the bare form puts the frame at the left at the body's full height, with the header and the frame bar in
+        a column at its right (a phone held sideways), rather than header, frame and bar one under another."""
+        if not (self._middle_only and self._header is not None):
+            return False
+        side = max(self._header.minimumSizeHint().width(), self._bar.minimumSizeHint().width())
+        return self.width() - self.height() * self._strip.aspect() - theme.Spacing.sm >= side
+
+    def _place_bare(self) -> None:
+        """The middle frame alone with the header and the frame bar (a phone). Sideways the frame is height-bound, so it
+        takes the body's full height at the left and the header and the bar stand in a column at its right, top and
+        bottom; upright they are one under another, the frame between them."""
+        w, h, gap = self.width(), self.height(), theme.Spacing.sm
+        header_h, bar_h = self._header.sizeHint().height(), self._bar.sizeHint().height()
+        if self.is_side_by_side():
+            side = max(self._header.minimumSizeHint().width(), self._bar.minimumSizeHint().width())
+            picture_w = min(round(h * self._strip.aspect()), w - side - gap)
+            x = picture_w + gap
+            self._strip.setGeometry(0, 0, picture_w, h)
+            self._header.setGeometry(x, 0, w - x, header_h)
+            self._bar.setGeometry(x, h - bar_h, w - x, bar_h)
+            return
+        self._header.setGeometry(0, 0, w, header_h)
+        self._strip.setGeometry(0, header_h + gap, w, max(h - header_h - bar_h - 2 * gap, 0))
+        self._bar.setGeometry(0, h - bar_h, w, bar_h)
 
     def _column_w(self) -> int:
         if self._column.isHidden():
@@ -405,6 +455,10 @@ class EditorBody(QWidget):
         return self._hint(self._strip.minimumSizeHint())
 
     def _hint(self, strip: QSize) -> QSize:
+        if self._middle_only and self._header is not None:      # the bare form's least: header, frame and bar stacked
+            gap = theme.Spacing.sm
+            return QSize(max(strip.width(), self._header.minimumSizeHint().width()),
+                         self._header.sizeHint().height() + gap + strip.height() + gap + self._bar.sizeHint().height())
         gap_y = theme.Spacing.xs
         width = strip.width() + self._side_w()           # the column's fold handle is the gap beside the strip
         handle = 0 if self.band_handle.isHidden() else self.band_handle.height()
@@ -430,6 +484,9 @@ class EditorBody(QWidget):
             return
         self._placing = True
         try:
+            if self._middle_only and self._header is not None:
+                self._place_bare()
+                return
             rects = body_rects(self.width(), self.height(), column_w=self._column_w(), band_h=self._band_h(),
                                bar_h=self._bar.sizeHint().height(), gap_y=theme.Spacing.xs,
                                handle_h=0 if self.band_handle.isHidden() else self.band_handle.height())

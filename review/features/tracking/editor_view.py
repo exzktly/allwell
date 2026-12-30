@@ -854,6 +854,23 @@ class TrackEditor(QWidget):
             notes.append(tools.mask_reason)
         self._set_note(" ".join(notes))
 
+    def set_bare(self, on: bool) -> None:
+        """The middle frame alone with the header and the frame bar around it (a phone: ``True``), or the whole editor.
+        Bare, the body lays the header out itself (``EditorBody.set_header``), so a phone held sideways puts the frame at
+        its full height beside the header and the bar; the header's frame chip goes, since the frame bar names the frame."""
+        on = bool(on)
+        lay = self.layout()
+        if on and self._body.header() is None:
+            lay.removeWidget(self._header)
+            self._body.set_header(self._header)
+        elif not on and self._body.header() is not None:
+            self._body.set_header(None)
+            self._header.setParent(self)
+            lay.insertWidget(0, self._header)
+            self._header.show()
+        self._body.set_middle_only(on)
+        self._header.frame_chip().setVisible(not on)
+
     def set_edit_blocked(self, reason: str | None) -> None:
         """Offer the Edit switch, or disable it with *reason* (phone layout); a block turns editing off."""
         self._edit_blocked = reason

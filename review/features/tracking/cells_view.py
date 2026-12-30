@@ -84,8 +84,7 @@ def _apply_layout(body) -> None:
     the field (the frame bar names the frame, so the header's frame chip goes)."""
     reason = _viewer_phone.editing_reason()
     body.set_edit_blocked(reason)
-    body.body().set_middle_only(reason is not None)
-    body.header().frame_chip().setVisible(reason is None)
+    body.set_bare(reason is not None)
 
 
 def _chosen(ctx, timepoint: str, label: int) -> None:

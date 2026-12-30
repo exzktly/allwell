@@ -17,6 +17,7 @@ pytest.importorskip("pytestqt")
 pytest.importorskip("tifffile")
 
 from tests._screens import pump  # noqa: E402
+from ui import theme  # noqa: E402
 from tests.test_tracking_fits_a_phone import _phone, clean_memo, phone_layout_on  # noqa: E402,F401
 
 ACTION = "Correct A01 · field 001 in All-Well…"
@@ -152,3 +153,42 @@ def test_on_a_phone_the_cells_view_is_for_looking_at_the_middle_frame_alone_and_
         assert edit.isEnabled() and not body.is_middle_only()
         assert editor.notice().isVisible() and editor.header().frame_chip().isVisible()
         qtbot.waitUntil(lambda: editor.pane(sc.NEXT).isVisible(), timeout=5000)
+
+
+def test_on_a_phone_held_sideways_the_frame_takes_the_view_s_full_height_beside_the_header_and_the_frame_bar(
+        qtbot, qapp, tmp_path, phone_layout_on):
+    """The user's ask: the picture bigger on a phone held sideways. The frame is height-bound there, so it stands at the
+    left at the body's full height and the header (the field, Edit, View) and the frame bar stand in a column at its right;
+    held upright, they are above and below it again. Leaving phone layout gives the header back to the editor's own row."""
+    from core import phone_layout
+    from review.features.tracking.state import VIEWS
+
+    def rect_in(widget, editor):
+        from PySide6.QtCore import QRect
+        return QRect(widget.mapTo(editor, widget.rect().topLeft()), widget.size())
+
+    with _phone(qtbot, qapp, tmp_path, "sideways", wells=("A01",)) as phone:
+        ctx = phone.ctx
+        ctx.widgets.get("_tr_view_bar").setCurrentIndex(VIEWS.index("cells"))
+        editor = ctx.widgets.get("_tr_editor")
+        qtbot.waitUntil(lambda: editor.mask() is not None, timeout=10000)
+        body, canvas = editor.body(), editor.canvas()
+        # The view's height on a real phone held sideways (the tour's: about 250 px of the 432 below the title bar, the
+        # page's band and the bottom bar); this harness lets the page scroll, so the body is given that size here.
+        body.resize(phone.window.width() - 2 * theme.Spacing.md, 250)
+        assert body.is_side_by_side()
+        picture, header, bar = (rect_in(w, editor) for w in (canvas, editor.header(), editor.frame_bar()))
+        assert header.left() > picture.right() and bar.left() > picture.right()     # the column at the frame's right
+        assert header.bottom() < bar.top()
+        body_h = body.height()
+        assert canvas.height() >= body_h - 4 * theme.Spacing.sm, (canvas.height(), body_h)   # about the body's full height
+        body.resize(400, 600)                                     # upright: header, frame and bar one under another
+        assert not body.is_side_by_side()
+        picture, header, bar = (rect_in(w, editor) for w in (canvas, editor.header(), editor.frame_bar()))
+        assert header.bottom() < picture.top() and picture.bottom() < bar.top()
+        assert canvas.width() <= phone.window.width() and editor.width() <= phone.window.width()
+
+        phone_layout.set_on(False)                                # the desk: the header is the editor's own top row again
+        pump(qapp, 5, 50)
+        assert editor.header().parent() is editor and not body.is_side_by_side()
+        assert rect_in(editor.header(), editor).bottom() < rect_in(body, editor).top()

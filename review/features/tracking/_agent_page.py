@@ -247,7 +247,7 @@ class AskedPage:
         view = self.st.view
         yield Source(lambda: _SPECS, _Store(self), absent=lambda spec: "" if spec.visible(SimpleNamespace(view=view)) else _of(spec),
                      why_hidden=_of)
-        if view != "table":
+        if view not in ("table", "cells"):           # neither draws a figure for the style to be of
             if self._style is None:
                 self._style = _style_source(self, "tracking")
             yield self._style

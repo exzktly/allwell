@@ -43,6 +43,10 @@ never out of sight.
 The band folds from a handle on its own top edge (:attr:`EditorBody.band_handle`, row U65), a thin strip as wide as the band
 directly above it. Folded, the band is gone and the handle stays, directly above the frame bar, where a press opens the band
 again.
+
+**The middle frame alone** (:meth:`EditorBody.set_middle_only`, the Cells view on a phone): the neighbours, the inspector
+column, the band and its handle are hidden, and the middle frame takes the whole strip, so a phone's width is the picture's.
+The body's least size is then the middle frame's own (``Metrics.editor_min_frame`` on a side) and the frame bar.
 """
 
 from __future__ import annotations
@@ -156,7 +160,19 @@ class StripBox(QWidget):
         self._extra = 0
         self._equal = False
         self._stacked = False
+        self._middle_only = False
         self._placing = False
+
+    def set_middle_only(self, on: bool) -> None:
+        """Show the middle frame alone, across the whole strip (``True``), or the three frames (``False``)."""
+        if bool(on) != self._middle_only:
+            self._middle_only = bool(on)
+            for part in (self._parts[0], self._parts[2]):
+                part.setVisible(not self._middle_only)
+            self._place()
+
+    def is_middle_only(self) -> bool:
+        return self._middle_only
 
     def set_equal(self, on: bool) -> None:
         """Lay the three frames out one size (``True``) or the middle frame large (``False``)."""
@@ -197,6 +213,9 @@ class StripBox(QWidget):
         """The smallest strip whose middle frame is ``Metrics.editor_min_frame`` on a side (row U57)."""
         line = self.fontMetrics().lineSpacing()
         extra = self._parts[1].notice_height() + line + theme.Spacing.xs
+        if self._middle_only:
+            side = theme.Metrics.editor_min_frame
+            return QSize(side, side + extra)
         return QSize(*strip_compute.minimum_strip(theme.Metrics.editor_min_frame, extra, theme.Spacing.sm))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
@@ -208,6 +227,14 @@ class StripBox(QWidget):
             return
         self._placing = True
         try:
+            if self._middle_only:
+                self._stacked = False
+                middle = self._parts[1]
+                self._extra = middle.notice_height() + middle.caption_height_for(self.width()) + theme.Spacing.xs
+                middle.set_notice_room(self, None)
+                middle.set_caption_height(middle.caption_height_for(self.width()))
+                middle.setGeometry(0, 0, self.width(), self.height())
+                return
             gap, line = theme.Spacing.sm, self.fontMetrics().lineSpacing()
             top = self._parts[1].notice_height()            # the notice over the middle frame; the neighbours leave it empty
             layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, top + line + theme.Spacing.xs,
@@ -226,7 +253,7 @@ class StripBox(QWidget):
                 part.setGeometry(*rect)
         finally:
             self._placing = False
-        self.laidOut.emit()
+            self.laidOut.emit()
 
 
 class _Slot(QWidget):
@@ -259,6 +286,7 @@ class InspectorColumn(QFrame):
         slot_lay.setSpacing(theme.Spacing.sm)
         lay.addWidget(self.slot, 1)
         self._wanted = True
+        self._suppressed = False
         self.slot.changed.connect(self.refresh)
         self.refresh()
 
@@ -273,8 +301,13 @@ class InspectorColumn(QFrame):
         self._wanted = bool(wanted)
         self.refresh()
 
+    def set_suppressed(self, on: bool) -> None:
+        """Hide the column whatever it holds (``True``: the middle frame alone), or let :meth:`refresh` decide again."""
+        self._suppressed = bool(on)
+        self.refresh()
+
     def refresh(self) -> None:
-        self.setVisible(self._wanted and self.has_content())
+        self.setVisible(self._wanted and self.has_content() and not self._suppressed)
 
 
 # ── the body: the strip's column and the inspector's (rows U39, U68) ───────────────────────────────────────────────────
@@ -325,6 +358,24 @@ class EditorBody(QWidget):
             part.setParent(self)
             part.installEventFilter(self)
         self._placing = False
+        self._middle_only = False
+
+    def set_middle_only(self, on: bool) -> None:
+        """Show the middle frame alone (see the module docstring), or everything again."""
+        on = bool(on)
+        if on == self._middle_only:
+            return
+        self._middle_only = on
+        self._strip.set_middle_only(on)
+        self._column.set_suppressed(on)
+        self.band_handle.setVisible(not on)
+        is_open = getattr(self._band, "is_open", None)
+        self._band.setVisible(not on and (is_open() if callable(is_open) else True))
+        self.updateGeometry()
+        self._place()
+
+    def is_middle_only(self) -> bool:
+        return self._middle_only
 
     def _column_w(self) -> int:
         if self._column.isHidden():
@@ -332,8 +383,8 @@ class EditorBody(QWidget):
         return max(self._column.sizeHint().width(), self._column.minimumSizeHint().width())
 
     def _side_w(self) -> int:
-        # the open column: the inspector and its fold handle
-        return theme.Metrics.cell_inspector_w + self._column.handle.width()
+        # the open column: the inspector and its fold handle (none while the middle frame is shown alone)
+        return 0 if self._middle_only else theme.Metrics.cell_inspector_w + self._column.handle.width()
 
     def _band_h(self) -> int:
         return 0 if self._band.isHidden() else self._band.height()
@@ -347,7 +398,8 @@ class EditorBody(QWidget):
     def _hint(self, strip: QSize) -> QSize:
         gap_y = theme.Spacing.xs
         width = strip.width() + self._side_w()           # the column's fold handle is the gap beside the strip
-        lower = self._bar.sizeHint().height() + gap_y + self._band_h() + self.band_handle.height()
+        handle = 0 if self.band_handle.isHidden() else self.band_handle.height()
+        lower = self._bar.sizeHint().height() + gap_y + self._band_h() + handle
         return QSize(width, strip.height() + gap_y + lower)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt naming
@@ -371,7 +423,7 @@ class EditorBody(QWidget):
         try:
             rects = body_rects(self.width(), self.height(), column_w=self._column_w(), band_h=self._band_h(),
                                bar_h=self._bar.sizeHint().height(), gap_y=theme.Spacing.xs,
-                               handle_h=self.band_handle.height())
+                               handle_h=0 if self.band_handle.isHidden() else self.band_handle.height())
             self._strip.setGeometry(*rects.strip)
             if rects.column is not None:
                 self._column.setGeometry(*rects.column)

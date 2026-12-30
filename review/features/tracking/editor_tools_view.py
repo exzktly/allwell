@@ -282,7 +282,9 @@ class EditorTools:
     # ── choosing a tool ─────────────────────────────────────────────────────────────────────────────────────
 
     def select(self, tool: str | None) -> None:
-        """Arm *tool* (``None``: none). Only one is armed at a time."""
+        """Arm *tool* (``None``: none). Only one is armed at a time, and none while editing is off."""
+        if tool is not None and not self._editor.editing():
+            return
         if tool is not None and not self._buttons[tool].isEnabled():
             self._report(self._buttons[tool].toolTip(), hc.REFUSED)
             return
@@ -376,6 +378,7 @@ class EditorTools:
         label = tc.cell_at(mask, scene.x(), scene.y())
         if label:
             self.nav.pin(tp, label)
+            self._editor.chosen(tp, label)               # the page follows the cell's track (the Cells view, row C4)
         else:
             self.nav.clear_focus()
         return True
@@ -407,8 +410,14 @@ class EditorTools:
         return True
 
     def key(self, event) -> bool:
-        """A key: ``True`` when it was this module's (a tool's key, a drawing key, undo, redo)."""
+        """A key: ``True`` when it was this module's (a tool's key, a drawing key, undo, redo). With editing off only Esc (which
+        lets a pinned cell go) and the jump keys are."""
         key, mods = event.key(), modifiers_of(event)
+        if not self._editor.editing():
+            if key == Qt.Key_Escape:
+                self.nav.clear_focus()
+                return True
+            return self.nav.key(event)
         if self._pending is not None and key not in _MODIFIER_KEYS:
             if key in (Qt.Key_Return, Qt.Key_Enter):
                 self._confirm_pending()
@@ -677,10 +686,17 @@ class EditorTools:
                 "or step to an earlier frame and click its parent there.")
 
     def neighbour_press(self, side: str, scene: QPointF) -> None:
-        """A press in the neighbouring pane *side* (a frame that is only read). Every tool but *Link* is refused and says
-        why; *Link* with a cell picked in the middle frame links the clicked cell to it: its parent in the previous pane, its
+        """A press in the neighbouring pane *side* (a frame that is only read). With no tool armed the clicked cell's frame is
+        shown with that cell chosen, as a click on it there would choose it. Every tool but *Link* is refused and says why; *Link* with a cell picked in the middle frame links the clicked cell to it: its parent in the previous pane, its
         daughter in the next (``strip_compute.link_cells``), the same operation the step-back flow writes."""
         pane = self._editor.pane(side)
+        if self.tool is None:
+            # No tool armed: the clicked cell of that frame is the one to look at next (a parent before, a daughter after).
+            mask, timepoint = pane.mask(), pane.timepoint()
+            label = 0 if mask is None or timepoint is None else tc.cell_at(mask, scene.x(), scene.y())
+            if label and self.nav.go_to(timepoint, label):
+                self._editor.chosen(timepoint, label)
+            return
         if self.tool != tc.LINK:
             self._report(strip_compute.refusal(side, self.tool), hc.REFUSED)
             return

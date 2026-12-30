@@ -220,6 +220,9 @@ def _draw_view(ctx) -> None:
     if st.view == "table":
         _draw_table(ctx, st)
         return
+    if st.view == "cells":
+        _draw_cells(ctx, st)
+        return
     if st.view == "motility":
         _draw_motility(ctx, st)
         return
@@ -227,6 +230,17 @@ def _draw_view(ctx) -> None:
         st.summary = ""                       # the other views are drawn by their own rows
         refresh_status(ctx)
 
+
+
+#: The status line on the Cells view.
+CELLS_SUMMARY = "Click a cell to follow its track on every view."
+
+
+def _draw_cells(ctx, st) -> None:
+    """The Cells view draws no figure: its field follows the page's focus (``cells_view.sync``)."""
+    _call(ctx, "_tr_cells_sync")
+    st.summary = CELLS_SUMMARY
+    refresh_status(ctx)
 
 
 def _hours_known(data: dict, wells) -> bool:
@@ -317,7 +331,12 @@ def on_frame_changed(ctx, timepoint: str) -> None:
     if st is None:
         return
     st.frame = timepoint
-    if not _page_built(ctx) or _page_deleted(ctx) or st.view != "traces":
+    if not _page_built(ctx) or _page_deleted(ctx):
+        return
+    if st.view == "cells":
+        _call(ctx, "_tr_cells_sync")             # the field follows the scrubber to the track's cell at that frame
+        return
+    if st.view != "traces":
         return
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     x = _cursor_x(st)
@@ -614,6 +633,7 @@ def tr_on_dataset_loaded(ctx) -> None:
     st = _state(ctx)
     if st is None:
         return
+    follow_app_focus(ctx)
     data_dir = ctx.state.dataset.data_dir
     track_store.clear_memo(keep=str(data_dir) if data_dir else None)
     _mask_projector.forget_other_datasets(data_dir if data_dir else None)
@@ -666,6 +686,8 @@ def set_view(ctx, view: str) -> None:
     st = _state(ctx)
     if st is None or view not in VIEWS or st.view == view:
         return
+    if st.view == "cells":
+        _call(ctx, "_tr_cells_leave")            # leaving the Cells view turns editing off (ruling 4)
     st.view = view
     _call(ctx, "_tr_refresh_controls")
     show_view(ctx, view)
@@ -673,16 +695,17 @@ def set_view(ctx, view: str) -> None:
 
 
 def show_view(ctx, view: str) -> None:
-    """Switch the page's stacked widget to the table for the Table view and to the figure's card, in its scroll area,
-    for every other."""
+    """Switch the page's stacked widget to the table for the Table view, to the field for the Cells view, and to the
+    figure's card, in its scroll area, for every other."""
     from PySide6.QtWidgets import QStackedWidget
 
     card, table = ctx.widgets.get_or_none("_tr_card_scroll"), ctx.widgets.get_or_none("_tr_table")
     if card is None or table is None or _page_deleted(ctx):
         return
+    cells = ctx.widgets.get_or_none("_tr_cells_host")
     stack = card.parentWidget()
     if isinstance(stack, QStackedWidget):
-        stack.setCurrentWidget(table if view == "table" else card)
+        stack.setCurrentWidget({"table": table, "cells": cells}.get(view) or card)
 
 
 # --- Focus, without a bus signal (decision 19) -----------------------------------------------------------------
@@ -742,6 +765,84 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
     show_viewer(ctx)
+    _write_app_focus(ctx)
+
+
+# --- One focus with the app's focused cell (the Segmentation page's, the Scatter Plot's) ------------------------
+
+#: The registry key that marks the app's focused-cell signal as connected to the page (once per window).
+APP_FOCUS_HOOK = "_tr_app_focus_hook"
+
+
+def _write_app_focus(ctx) -> None:
+    """Make the focused track's cell at the page's frame the app's focused cell, so the Segmentation page, the Scatter
+    Plot and the cell inspector mark the cell the page follows. Nothing is written at a frame the track has no cell (the
+    app's focus is a cell, and there is none to name)."""
+    from review.core.cell_focus import focused_cell as app_cell
+    from review.core.cell_focus import same_frame, set_focused_cell
+    from review.core.focus_state import FocusedCell
+
+    cell = focused_cell(ctx)
+    if cell is None or cell[3] is None or getattr(ctx.state, "focus", None) is None:
+        return
+    well, fov, timepoint, nucleus = cell
+    held = app_cell(ctx)
+    if held is not None and held.nucleus_id == nucleus and same_frame(held, well, fov, timepoint):
+        return                                       # already the app's focus: emit nothing, and so start no echo
+    set_focused_cell(ctx, FocusedCell(well=well, fov=fov, tp=timepoint, nucleus_id=nucleus))
+
+
+def on_app_focus(ctx, cell) -> None:
+    """The app's focused cell changed (a click on the Segmentation page, the Scatter Plot's cell viewer, the 3-D view):
+    when a track holds that cell it becomes the page's focus, at the cell's frame. With the page on screen this is
+    :func:`set_focus` (the figures, the Table, the track viewer and the Cells view follow); with it hidden only the focus
+    is kept, and the page draws it when it is next shown. A cell no track holds, a cleared focus and a well with no tracks
+    change nothing."""
+    st = _state(ctx)
+    if st is None or cell is None or not getattr(cell, "well", ""):
+        return
+    track = _track_of_cell(st, cell.well, (cell.fov, cell.tp, int(cell.nucleus_id)))
+    if track is None and (not st.data or st.data.get(cell.well) is None):
+        track = track_of(ctx, cell.well, cell.fov, cell.tp, cell.nucleus_id)      # the well's rows, before any collection
+    if track is None:
+        return
+    timepoint = _frame_token(st, cell.well, track, cell.tp)
+    if st.focus == (cell.well, track) and st.frame == timepoint:
+        return
+    if _page_built(ctx) and _page_visible(ctx):
+        set_focus(ctx, cell.well, track, timepoint=timepoint)
+        return
+    st.focus, st.frame, st.restored = (cell.well, track), timepoint, False
+
+
+def _frame_token(st, well: str, track_id: int, timepoint: str) -> str:
+    """*timepoint* spelled as the collected rows of track *track_id* spell it (the app's focus normalises a timepoint, and
+    ``state.frame`` is compared with the rows' own token); *timepoint* as given when the well was not collected."""
+    from domain.image_identity import normalize_tp
+
+    data = st.data.get(well) if st.data else None
+    cells = getattr(data, "cells", None)
+    if cells is None or not len(cells):
+        return timepoint
+    rows = cells[cells["track_id"] == track_id]
+    wanted = normalize_tp(timepoint)
+    for token in rows["timepoint"].astype(str):
+        if normalize_tp(token) == wanted:
+            return token
+    return timepoint
+
+
+def follow_app_focus(ctx) -> None:
+    """Connect the app's focused-cell signal to :func:`on_app_focus`, once per window: on the first dataset load and when
+    the page is built, whichever comes first."""
+    bus = getattr(ctx, "bus", None)
+    if bus is None or ctx.widgets.get_or_none(APP_FOCUS_HOOK) is not None:
+        return
+    from core.weak_slot import connect_for_window_life, weak_ctx_slot
+
+    connect_for_window_life(ctx, bus.focused_cell_changed,
+                            weak_ctx_slot(ctx, lambda live, focus, *_a: on_app_focus(live, getattr(focus, "cell", None))))
+    ctx.widgets.register(APP_FOCUS_HOOK, True)
 
 
 def _forget_missing_focus(ctx) -> None:
@@ -881,6 +982,43 @@ def _track_of_cell(st, well: str, cell: tuple) -> int | None:
     fovs = cells["fov"].astype(str).map(normalize_fov)          # the table's field is "1", an address's is "001"
     hit = cells[(fovs == normalize_fov(fov)) & (cells["timepoint"] == timepoint) & (cells["nucleus_id"] == nucleus)]
     return int(hit.iloc[0]["track_id"]) if len(hit) else None
+
+
+def focused_cell(ctx) -> tuple[str, str, str, int | None] | None:
+    """The cell the focused track has at ``state.frame``, as ``(well, fov, timepoint, nucleus_id)``: what the Cells view
+    shows and rings. At a frame the track has no cell (a gap a correction linked across, or no frame chosen) it is the
+    track's first cell's field and frame with ``nucleus_id`` ``None`` when the frame is not the track's, so the view still
+    opens the right field. ``None`` with no focus or a focus on a well that was not collected."""
+    st = _state(ctx)
+    if st is None or st.focus is None:
+        return None
+    well, track_id = st.focus
+    data = st.data.get(well) if st.data else None
+    cells = getattr(data, "cells", None)
+    if cells is None or not len(cells):
+        return None
+    rows = cells[cells["track_id"] == track_id].sort_values("index")
+    if not len(rows):
+        return None
+    at = rows[rows["timepoint"].astype(str) == str(st.frame)] if st.frame is not None else rows.iloc[0:0]
+    if len(at):
+        return well, str(at.iloc[0]["fov"]), str(st.frame), int(at.iloc[0]["nucleus_id"])
+    first = rows.iloc[0]
+    return well, str(first["fov"]), str(st.frame or first["timepoint"]), None
+
+
+def follow_cell(ctx, well: str, fov: str, timepoint: str, nucleus_id: int) -> int | None:
+    """Focus the track that holds cell ``(fov, timepoint, nucleus_id)`` of *well*, at *timepoint*: a cell chosen on the Cells
+    view. Returns the track's id, or ``None`` (and the focus unchanged) when no collected track holds the cell."""
+    st = _state(ctx)
+    if st is None:
+        return None
+    track = _track_of_cell(st, well, (fov, timepoint, int(nucleus_id)))
+    if track is None:
+        return None
+    if st.focus != (well, track) or st.frame != timepoint:
+        set_focus(ctx, well, track, timepoint=timepoint)
+    return track
 
 
 def tr_refresh_well(ctx, well: str) -> None:

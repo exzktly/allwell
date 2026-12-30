@@ -48,7 +48,7 @@ def draw_tracks(ctx, params: DrawTracks) -> dict:
     """The figure *params* asks for as ``png`` (base64), ``drawn`` and ``figure_id``, or :class:`Refused`."""
     if params.view is None:
         left_on = ctx.state.feature_slice("tracking").view
-        params = replace(params, view="traces" if left_on == "table" else left_on)
+        params = replace(params, view="traces" if left_on in ("table", "cells") else left_on)   # neither is a figure
     _check_dpi(params.dpi)
     _check_groups(params.groups)
     if params.view == "divisions" and params.track is not None:

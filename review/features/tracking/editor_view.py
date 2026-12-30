@@ -1,10 +1,16 @@
-"""The in-app editor's window: one field, one frame at a time, every cell outlined in the ink of its link state.
+"""The Tracking page's Cells view: one field, one frame at a time, every cell outlined in the ink of its link state.
 
 **The tools** (Draw, Redraw, Erase cell, Merge, Link, Cut, Remove from tracks, Swap parents, Undo, Redo) are
 :class:`~review.features.tracking.editor_tools_view.EditorTools`, built in the tool row and given the canvas's clicks and keys; this
-module is the picture, the stepping and the frame reads. It is opened by *Correct tracks in All-Well…* (:func:`open_editor`, which
-``tab_view`` hands to ``RoundTrip`` as its ``editor_opener``) and by the entry :func:`add_entry` puts in the track viewer's action
-row. It is a non-modal window, one per application, registered as ``_tr_editor``.
+module is the picture, the stepping and the frame reads. It is not a window: it is the body of the page's **Cells** view
+(``_cells_view`` puts it in the page's stack and keeps it on the page's focus), one per application, registered as
+``_tr_editor``. *Correct tracks in All-Well…* (:func:`open_editor`, which ``tab_view`` hands to ``RoundTrip`` as its
+``editor_opener``) and the entry :func:`add_entry` puts in the track viewer's action row open the Cells view with editing on.
+
+**Looking and editing.** The Cells view opens with editing off (:meth:`TrackEditor.set_editing`): the tool row, Undo, Redo, the
+save chip and the auto-advance switch are hidden, the tools' keys arm nothing, and a click on a cell pins it and emits
+``cellChosen``, which the page turns into a focus on the track that holds the cell. The toolbar's **Edit** switch turns editing on,
+and leaving the Cells view turns it off again, dropping whatever was half done.
 
 **Why a ``QGraphicsView`` and not the viewer's painting.** :class:`viewer_view.TrackViewer` paints a fixed square window
 around *one* cell into a ``QImage`` shown by a ``QLabel``: it outlines only that cell (``viewer_view._paint``), cuts the
@@ -51,9 +57,9 @@ import numpy as np
 import pandas as pd
 import shiboken6
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel,
+    QApplication, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel,
     QVBoxLayout, QWidget,
 )
 
@@ -126,6 +132,10 @@ NOTICE_LINES = 2
 IDLE_HINT = "Hover a cell to read it, click it to pin it, or pick a tool to edit."
 #: The notice while a cell is pinned with no tool armed (row U77): which cell, and how to let it go.
 PINNED_HINT = "Cell {label} is pinned. Esc or a click on empty space lets it go."
+#: The notice with editing off: what a click does, and where editing is.
+VIEW_HINT = "Click a cell to follow its track on every view of the page. Turn on Edit to correct the field."
+#: The notice with editing off while a cell is pinned.
+VIEW_PINNED_HINT = "Cell {label} is selected and its track is followed. Esc or a click on empty space lets it go."
 Z_BAR_KEY = "_tr_editor_z_bar"
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
@@ -391,19 +401,20 @@ class _RubberBand(QWidget):
         painter.end()
 
 
-class TrackEditor(QDialog):
-    """The editor window for one field of one well (see the module docstring)."""
+class TrackEditor(QWidget):
+    """The Cells view of one field of one well (see the module docstring)."""
 
     frameShown = Signal(str)                  # the timepoint now on show, once its frame has been drawn
     inspectionChanged = Signal()              # the cell being read changed (picked, hovered, focused), the frame was drawn,
     #                                           or a mask edit of the well landed (``controller._land``): its values may have moved
     legendChanged = Signal()                  # what the key to the colors names changed (color mode, peek, ghosts)
+    cellChosen = Signal(str, int)             # a person chose cell (timepoint, label) with no tool armed: the page follows it
+    editingChanged = Signal(bool)             # editing was turned on or off (set_editing)
 
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setModal(False)
-        self.setWindowTitle("Correct tracks")
+        self._editing = True                  # the tools are built shown; _build ends by turning editing off
         self.well: str | None = None
         self.fov: str | None = None
         self._timepoints: list[str] = []
@@ -440,10 +451,6 @@ class TrackEditor(QDialog):
         self._last_report: tuple[str, str] | None = None
         self._toast: Toast | None = None
         self._build()
-        screen = QGuiApplication.primaryScreen()
-        if screen is not None:
-            area = screen.availableGeometry()
-            self.resize(*strip_compute.window_size(area.width(), area.height()))
 
     # ── building ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -458,6 +465,7 @@ class TrackEditor(QDialog):
         self._header = EditorHeader(self)
         self._header.colorByTrackChanged.connect(self.set_colour_by_track)
         self._header.equalFramesChanged.connect(self.set_equal_frames)
+        self._header.editToggled.connect(self.set_editing)
         lay.addWidget(self._header)
         # The tools' clusters (editor_tools_view), built into the tool row the one toolbar holds (row U65).
         self._tool_row = QWidget(self)
@@ -560,9 +568,10 @@ class TrackEditor(QDialog):
         self._rubber.raise_()
         self._keys = EditorKeys(self)                 # the editor's keys wherever the focus is in this window (row U55)
         self.inspectionChanged.connect(self._keys.order_soon)
-        # The window opens with the keyboard on the picture, not on the first control Tab reaches (a focus ring on Draw read
+        # The view opens with the keyboard on the picture, not on the first control Tab reaches (a focus ring on Draw read
         # as a tool half armed).
         self._canvas.setFocus(Qt.OtherFocusReason)
+        self.set_editing(False)
 
     def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().showEvent(event)
@@ -646,7 +655,10 @@ class TrackEditor(QDialog):
         if not armed:
             self._prompt = ""
         pinned = 0 if armed or tools is None else tools.nav.focus_label()
-        idle = PINNED_HINT.format(label=pinned) if pinned else IDLE_HINT
+        if self._editing:
+            idle = PINNED_HINT.format(label=pinned) if pinned else IDLE_HINT
+        else:
+            idle = VIEW_PINNED_HINT.format(label=pinned) if pinned else VIEW_HINT
         self._notice.setMessage("", (self._prompt or tools._prompt()) if armed else idle)
 
     def merge_sentence(self) -> str:
@@ -795,10 +807,66 @@ class TrackEditor(QDialog):
         """The strip's column and the inspector's (``editor_layout_view.EditorBody``)."""
         return self._body
 
+    # ── looking and editing ─────────────────────────────────────────────────────────────────────────────────
+
+    def editing(self) -> bool:
+        """Whether the tools are offered (the Edit switch is on)."""
+        return self._editing
+
+    def set_editing(self, on: bool) -> None:
+        """Turn editing on or off. Off, whatever was half done is dropped, no tool is armed, and the tool row, Undo, Redo, the
+        save chip and the auto-advance switch are hidden; the jumps, the View menu, the band and the inspector stay, since
+        they only look."""
+        on = bool(on)
+        tools = getattr(self, "_tools", None)
+        if not on and tools is not None:
+            tools.select(None)
+            tools.cancel()
+            tools.nav.auto_advance_button().setChecked(False)
+        self._editing = on
+        self._header.set_editing(on)
+        self._tool_row.setVisible(on)
+        for part in (self._header.undo_button, self._header.redo_button, self._header.save_chip()):
+            part.setVisible(on)
+        if tools is not None:
+            tools.nav.auto_advance_button().setVisible(on)
+        self._show_notice()
+        self.editingChanged.emit(on)
+
+    def set_edit_blocked(self, reason: str | None) -> None:
+        """Offer the Edit switch, or disable it with *reason* (phone layout); a block turns editing off."""
+        if reason is not None and self._editing:
+            self.set_editing(False)
+        self._header.set_edit_blocked(reason)
+
+    def chosen(self, timepoint: str, label: int) -> None:
+        """A person chose cell *label* of *timepoint* with no tool armed (a click on it, or on its row of the lineage band)."""
+        self.cellChosen.emit(timepoint, int(label))
+
+    def follow(self, well: str, fov: str, timepoint: str | None, label: int | None) -> None:
+        """Show cell *label* of field *fov* of *well* at *timepoint*, pinned: the page's focus moved (a click on a figure, a
+        row of the Table, the track viewer's scrubber). Opens the field only when it is not the one on show, so the frames
+        already read and what a person was doing stay; nothing is emitted back."""
+        if self.well != well or self.fov is None or normalize_fov(self.fov) != normalize_fov(fov):
+            self.set_field(well, fov, timepoint)
+        if timepoint is None or timepoint not in self._timepoints:
+            return
+        nav = self._tools.nav
+        if label:
+            if timepoint == self.shown_timepoint():
+                nav.pin(timepoint, int(label))
+                self._show_notice()
+            else:
+                nav.arrival = (timepoint, int(label), "")
+                self.set_position(self._timepoints.index(timepoint))
+        elif timepoint != self.current_timepoint():
+            self.set_position(self._timepoints.index(timepoint))
+
     def _on_band_cell(self, timepoint: str, label: int) -> None:
         """A click on a branch of the lineage band: that frame, with that cell the focus, as a jump lands on one. No tool acts
         on it, Link included."""
-        self._tools.nav.go_to(timepoint, label, f"Cell {label} at {timepoint}, from the lineages.")
+        if self._tools.nav.go_to(timepoint, label, f"Cell {label} at {timepoint}, from the lineages.") and self._tools.tool is None:
+            self.chosen(timepoint, label)
 
     def has_picture(self) -> bool:
         """Whether a raw frame is drawn under the outlines."""
@@ -825,9 +893,25 @@ class TrackEditor(QDialog):
         self._pos = -1
         self.set_position(start if self._timepoints else -1)
 
+    def set_channel(self, chosen: str) -> None:
+        """Draw the picture in channel *chosen* (the page's Channel; another that the dataset lacks means its first): the
+        frames already read are dropped and the frame on show is read again."""
+        channels = popup_channels(self.ctx)
+        channel = chosen if chosen in channels else (channels[0] if channels else "")
+        if channel == self._channel:
+            return
+        self._channel = channel
+        if self.well is None or self.fov is None or self._pos < 0:
+            return
+        self._request += 1
+        self._frames = {}
+        self._wanted = self._pos
+        self._start_load()
+
     def dataset_changed(self) -> None:
-        """The dataset under the window was replaced: close it, and drop the field, the half-drawn shape, the undo history
-        and any frame still being read, none of which belong to the new dataset. It opens again from the new dataset's page."""
+        """The dataset under the view was replaced: drop the field, the half-drawn shape, the undo history and any frame
+        still being read, none of which belong to the new dataset, and turn editing off. The page opens a field of the new
+        dataset when the Cells view is next shown (``_cells_view``)."""
         self._request += 1
         self._tools.discard()
         self.well = self.fov = None
@@ -837,7 +921,7 @@ class TrackEditor(QDialog):
         self._timepoints = []
         self._pos = -1
         self._wanted = None
-        self.hide()
+        self.set_editing(False)
 
     def _read_links(self, well: str, fov: str) -> None:
         """The field's raw token, its timepoints and the link state of every tracked cell, from the well's effective
@@ -1378,7 +1462,7 @@ class TrackEditor(QDialog):
             self.step(-1 if event.key() == Qt.Key_Left else 1)
             event.accept()
             return
-        if event.key() == Qt.Key_Escape:          # never QDialog's: its Esc closes the window (row U53)
+        if event.key() == Qt.Key_Escape:          # Esc is the tools' (row U53), never the page's
             event.accept()
             return
         super().keyPressEvent(event)
@@ -1388,24 +1472,19 @@ class TrackEditor(QDialog):
 
 
 def open_editor(ctx, well: str, fov: str, timepoint: str | None = None) -> TrackEditor | None:
-    """Open the editor on field *fov* of *well* (at *timepoint*, else its first frame), or say why it cannot be opened.
+    """Show field *fov* of *well* (at *timepoint*, else its first frame) in the page's Cells view with editing on, or say why
+    it cannot be edited.
 
-    One window serves the application: a second call points it at another field. In phone layout nothing opens and the
-    status line gives the reason (:data:`_viewer_phone.EDITING_NEEDS_DESK`); the layout is read there and nowhere here.
+    One Cells view serves the application: a second call points it at another field. In phone layout editing is refused and
+    the status line gives the reason (:data:`_viewer_phone.EDITING_NEEDS_DESK`); the layout is read there and nowhere here.
     """
+    from review.features.tracking import cells_view
+
     reason = _viewer_phone.editing_reason()
     if reason is not None:
         ctx.notify.set_status(reason)
         return None
-    editor = ctx.widgets.get_or_none(WINDOW_KEY)
-    if editor is None or not shiboken6.isValid(editor):
-        editor = TrackEditor(ctx.window, ctx)
-        ctx.widgets.register(WINDOW_KEY, editor)
-    editor.set_field(well, fov, timepoint)
-    editor.show()
-    editor.raise_()
-    editor.activateWindow()
-    return editor
+    return cells_view.open_for_editing(ctx, well, fov, timepoint)
 
 
 def add_entry(ctx, viewer) -> QWidget:

@@ -117,11 +117,6 @@ def test_the_neighbours_take_the_middle_frame_s_scale_and_never_less_than_their_
     assert sc.fit_scale(54, 104, 100, 50) == 0.5 and sc.fit_scale(10, 10, 0, 0) == 1.0
 
 
-def test_the_window_takes_nearly_the_screen_s_width_and_height():
-    assert sc.window_size(1440, 900) == (1368, 855)                      # 0.95 and 0.95 of the available area
-    assert sc.window_size(1000, 1000) == (950, 950)
-
-
 # Worked by hand: ``int`` of each width, a picture area is the pane less ``extra`` (the caption) above it.
 
 

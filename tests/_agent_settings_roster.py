@@ -130,7 +130,7 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "cell_* cell_col cell_row",
         ("image_grid",)),
     "review.features.preview._frame_scope_controls": (
-        "which images are shown.",
+        "picks the wells, fields and timepoints that a Delete scope or a Crop scope acts on.",
         "*_*",
         ()),
     "review.features.preview.controls": (
@@ -610,78 +610,97 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     },
 }
 
-#: ``{row: {module: {id: what is missing}}}``: a button that does something an agent cannot.
-OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
+#: ``{row: {module: {id: (requests, what is missing)}}}``: a button that does something an agent cannot. ``requests`` are
+#: those the sentence names, as in ``COMMANDS``.
+OWED_COMMANDS: dict[str, dict[str, dict[str, tuple[tuple[str, ...], str]]]] = {"AC1": {
     "analyze.nanowell_controls": {
         "analyze_nanowell_preview": (
+            (),
             "no request counts the cells of a nanowell tile before a run, as Test detection does."),
     },
     "analyze.tracking_controls": {
         "analyze_track_local_setup": (
+            (),
             "no request sets up tracking on this computer, which the window downloads and tests."),
     },
     "analyze.tracking_env_controls": {
-        "loctrack_test": "no request downloads and tests the tracking environment on this computer.",
+        "loctrack_test": ((), "no request downloads and tests the tracking environment on this computer."),
     },
     "analyze.dialog_controls": {
-        "manage_add": "no request saves a new connection to a server.",
-        "manage_edit": "no request changes a saved connection.",
-        "manage_delete": "no request removes a saved connection.",
-        "manage_bootstrap": "no request installs All-Well on a saved connection's server.",
-        "remote_form_ok": "no request saves the connection the form holds.",
-        "remote_form_fetch": "no request reads the compute profiles of a server's JupyterHub configuration.",
+        "manage_add": ((), "no request saves a new connection to a server."),
+        "manage_edit": ((), "no request changes a saved connection."),
+        "manage_delete": ((), "no request removes a saved connection."),
+        "manage_bootstrap": ((), "no request installs All-Well on a saved connection's server."),
+        "remote_form_ok": ((), "no request saves the connection the form holds."),
+        "remote_form_fetch": ((), "no request reads the compute profiles of a server's JupyterHub configuration."),
     },
     "ui.dataset_tools": {
         "*": (
+            (),
             "no request copies another dataset's analysis into this one, or resets its view or its analysis, as the "
             "Dataset tools list does (its Reveal folder and Storage open the person's own windows)."),
     },
     "ui.local_storage_view": {
-        "clear": "no request clears the files All-Well keeps on this computer.",
+        "clear": ((), "no request clears the files All-Well keeps on this computer."),
     },
     "review.core.recipe_view": {
         "copy": (
+            (),
             "no request copies another dataset's groups, gates, ratios, export groups and saved plots into this one."),
     },
     "review.core.reset_scopes_view": {
-        "reset": "no request discards a dataset's saved analysis by scope.",
+        "reset": ((), "no request discards a dataset's saved analysis by scope."),
     },
     "review.features.export.controls": {
-        "save_preset": "no request saves the appearance settings as a preset.",
+        "save_preset": ((), "no request saves the appearance settings as a preset."),
     },
     "review.features.home.cell_gating.controls": {
-        "auto_threshold": "no request computes every channel's ON cutoff by Otsu on an analysed dataset and keeps it.",
+        "auto_threshold": (
+            (),
+            "no request computes every channel's ON cutoff by Otsu on an analysed dataset and keeps it."),
     },
     "review.features.home.variables.controls": {
-        "value_up": "no request sets the order of a sample variable's values.",
-        "value_down": "no request sets the order of a sample variable's values.",
-        "value_remove": "no request drops a value from a sample variable; save_groups can only take it off its wells.",
+        "value_up": ((), "no request sets the order of a sample variable's values."),
+        "value_down": ((), "no request sets the order of a sample variable's values."),
+        "value_remove": (
+            ("save_groups",),
+            "no request drops a value from a sample variable; save_groups can only take it off its wells."),
     },
     "review.features.preview._frame_scope_controls": {
-        "*_plate": "no request deletes or crops cells across the wells a scope names; only a drag on the image does.",
-        "*_reset": "no request deletes or crops cells across the frames a scope names; only a drag on the image does.",
+        "*_plate": (
+            (),
+            "no request deletes or crops cells across the wells a scope names; only a drag on the image does."),
+        "*_reset": (
+            (),
+            "no request deletes or crops cells across the frames a scope names; only a drag on the image does."),
     },
     "review.features.qc.controls": {
-        "qc_focus_curve": "no request draws the plate's distribution of focus scores.",
+        "qc_focus_curve": ((), "no request draws the plate's distribution of focus scores."),
     },
     "review.features.saved_cells.controls": {
         "view_gate": (
+            ("cell_images", "list_settings"),
             "no request lists the cells of a gate drawn on a nanowell's value; one on two cell values is two ranges "
             "of cell_images' where, with the bounds list_settings gives."),
     },
     "review.features.saved_plots.controls": {
-        "clear_all": "no request removes a plot the person saved; remove_saved_plot removes only those an agent saved.",
+        "clear_all": (
+            ("remove_saved_plot",),
+            "no request removes a plot the person saved; remove_saved_plot removes only those an agent saved."),
     },
     "review.features.nanowell._section_controls": {
         "go_to_popout": (
+            (),
             "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows."),
-        "go_to_strip": "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows.",
-        "*identity_check": "no request runs the identity check or draws its figures.",
+        "go_to_strip": (
+            (),
+            "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows."),
+        "*identity_check": ((), "no request runs the identity check or draws its figures."),
     },
     "review.features.nanowell._subset_controls": {
-        "subset_save": "no request saves a subset on the Nanowells page.",
-        "subset_rename": "no request renames a saved subset.",
-        "subset_delete": "no request deletes a saved subset.",
+        "subset_save": ((), "no request saves a subset on the Nanowells page."),
+        "subset_rename": ((), "no request renames a saved subset."),
+        "subset_delete": ((), "no request deletes a saved subset."),
     },
 }}
 

@@ -37,7 +37,7 @@ PAGES: dict[str, tuple[tuple[str, ...], str]] = {
                    "nanowell_test_design"),
                   "draw_nanowells, test_nanowells and nanowell_view take its settings, save_nanowell_settings keeps them and "
                   "nanowell_image takes its arguments; nanowell_problems, nanowell_anchor_view and set_nanowell_anchor work "
-                  "its QC view and anchors, nanowell_fiducials says where the run found each square, and nanowell_test_design "
+                  "its QC view and anchors, nanowell_fiducials reports the central square at each timepoint, and nanowell_test_design "
                   "what its Rare responders test could detect"),
     "Statistics": (("compare_groups", "list_settings"), "compare_groups takes its settings, and list_settings lists them"),
     "Cell Gating": (("save_cell_rules", "suggest_cutoff", "list_settings"),
@@ -254,11 +254,10 @@ def test_every_command_button_is_done_by_a_request_or_says_why_none_does():
 
 def test_each_command_entry_says_why_in_words_its_requests_back():
     said = {f"{module}: {i}": entry for module, entries in COMMANDS.items() for i, entry in entries.items()}
-    assert scan.misnamed_requests(said, METHODS) == []
-    owed = [(module, i, why) for row in OWED_COMMANDS.values() for module, entries in row.items() for i, why in entries.items()]
-    assert [f"{m}: {i}" for m, i, why in owed if not why.strip()] == [], "owed, and does not say what is missing"
-    assert scan.unknown_requests({f"{m}: {i}": why for m, i, why in owed}, METHODS) == []
-    assert [f"{m}: {i}" for m, i, _why in owed if i in COMMANDS.get(m, {})] == [], "both listed and owed"
+    owed = {(module, i): entry for row in OWED_COMMANDS.values() for module, entries in row.items() for i, entry in entries.items()}
+    assert scan.misnamed_requests(said | {f"{m}: {i} (owed)": entry for (m, i), entry in owed.items()}, METHODS) == []
+    assert scan.unknown_requests({f"{m}: {i}": why for (m, i), (_requests, why) in owed.items()}, METHODS) == []
+    assert [f"{m}: {i}" for m, i in owed if i in COMMANDS.get(m, {})] == [], "both listed and owed"
 
 
 def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobody_listed():

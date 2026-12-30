@@ -29388,8 +29388,8 @@ counts the characters of `tools/list`, of the tool and argument descriptions, of
 and of `INSTRUCTIONS`, and names the ten largest tools. The server read is the one on `PYTHONPATH`, so one checkout's
 script can dump another's server.
 
-`snapshot` writes the structure of a dump with no wording: no description, title or instructions, no resource text
-and no text of a prompt's messages, with each `$defs` model written once in a top-level list that the schemas name.
+`snapshot` writes the structure of a dump with no wording: no description, title, examples or instructions, no resource
+text and no text of a prompt's messages, with each `$defs` model written once in a top-level list that the schemas name.
 `tests/fixtures/agent_mcp_surface.json` is the committed one, and `test_agent_mcp_server.py` rebuilds it and compares
 the two, so a change of a tool, an argument, a default or a prompt fails that test until the file is rewritten
 (`snapshot tests/fixtures/agent_mcp_surface.json`) and shows as a diff in the pull request that makes it. A change of

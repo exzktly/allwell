@@ -80,8 +80,12 @@ the row says which section.
    `pyproject.toml`, `tests/requirements-dev.txt`, anything under `.github/`. A change there makes every later row run
    the whole test suite. If a row seems to need one, report it instead.
 5. **Run tests only through `scripts/test.sh`**, never `python -m pytest` and never a bare `pytest`. To run named
-   files: `scripts/test.sh tests/test_a.py tests/test_b.py`. To run what your change can reach:
-   `scripts/test.sh` with no arguments. Never pass `-m slow`, and never interrupt a run you started.
+   files: `scripts/test.sh tests/test_a.py tests/test_b.py`, three files at most a call, which never waits in the
+   queue. Never pass `-m slow`, and never interrupt a run you started. **A builder in the shared container does not
+   run `scripts/test.sh` with no arguments**: that selection is 12,000 to 16,000 tests and 20 to 25 minutes, heavy
+   runs go one at a time, and in round 1 the builders spent most of their time queued behind one another. The
+   coordinator runs it once for each batch, on the batch's final commit, before merging. A builder in a cloud session
+   of its own (see "Extra sessions") has the container to itself and does run it, once, after its last commit.
 6. **A fix has a test that fails without it.** For an A row, write the test first, watch it fail with an
    `AssertionError` that says what the defect is, then fix the code. For the other rows, the existing tests must stay
    green, and where you delete a branch or a function you must show that nothing reached it: `grep -rnw <name>` over
@@ -96,9 +100,11 @@ the row says which section.
    `scripts/test.sh tests/test_optional_returns_declared.py tests/test_no_unbound_names.py tests/test_no_silent_except.py
    tests/test_safe_helpers_used_right.py tests/test_architecture_contracts.py tests/test_layering.py
    tests/test_guardrails.py tests/test_complexity_ratchet.py tests/test_monolith_budgets.py
-   tests/test_stale_app_attrs.py tests/test_doc_version_sync.py tests/test_ctx_app_burndown.py`; then `scripts/test.sh`
-   with no arguments; then `python scripts/diff_mutants.py` and paste its last line. For each `SURVIVED` line, add a
-   test or write one sentence saying why losing that statement changes nothing.
+   tests/test_stale_app_attrs.py tests/test_doc_version_sync.py tests/test_ctx_app_burndown.py`; then every test file
+   that imports a module you changed (`grep -rl "<module>" tests/`), three files a call; then, for each new branch
+   of the code, break it by hand, name the test that failed, and restore it (`python scripts/diff_mutants.py` over a
+   whole row's diff does not finish; give it one commit's paths with a 20-minute limit if you use it). All of it
+   after your last commit: a figure in a report belongs to a commit.
 10. **Budgets only move down.** `tests/test_monolith_budgets.py`, `tests/test_complexity_ratchet.py` and
     `tests/test_guardrails.py` hold line counts and complexity allowlists. When your change shrinks a file or takes a
     function under the threshold, lower the number or remove the allowlist entry in the same commit. Never raise one.
@@ -122,9 +128,17 @@ the row says which section.
     also holds `.DS_Store` and a directory entry. Never only the single, even, well-formed input.
 16. **Read what earlier reviews found.** The section "What reviews have found" below lists the kinds of defect
     reviewers of this tracker's rows have already rejected work for. Check your own change for each before reporting.
-17. **Report** in this form: the row id; what you measured when you reproduced the finding; what you changed, with
+17. **A row that is one edit made at many sites is done by a script.** B1a, B1b, B1c, B2, C14, C16, C18, H1 and H2
+    are sweeps. Write a rewriting script over the syntax tree (`ast` to find and decide, exact source positions to
+    edit, so comments and layout survive), keep it in your scratch folder and out of the repository, and have it
+    print every site it changed and every site it left with the reason. Run it one package at a time, run that
+    package's tests, fix or revert what they reject, commit. The script decides only what is decidable (the object's
+    class declares the field; the import creates no cycle, checked by importing the module afterwards); what it
+    cannot decide it lists and leaves for you to read. Put the script's text in your report, since the review reads
+    the script and a sample of its edits, not every edit.
+18. **Report** in this form: the row id; what you measured when you reproduced the finding; what you changed, with
     `file:line`; the test that pins it and the failure message it gave before the fix; the output of
-    `python scripts/audit_scorecard.py` for the metric the row names; the last line of `diff_mutants.py`; every
+    `python scripts/audit_scorecard.py` for the metric the row names; each branch you broke by hand and the test that failed; every
     user-visible string you added or changed; anything you did not do, and why.
 
 A row's State is one of `open`, `in progress`, `review`, `done`, `ruling` (waiting for the user), `deferred` (with the
@@ -289,9 +303,33 @@ and what it would cost, and wait for an answer.
 Work, run and read only inside your own worktree. Change no file.
 ```
 
+The reviewer does not run `scripts/test.sh` with no arguments either; the coordinator does, once per batch at its
+final commit, and a failure there goes into the fix brief.
+
+**A sweep gets a lighter review.** For the rows rule 17 names, the reviewer reads the rewriting script, the list of
+sites it left, and a sample of the edits (every edit in three files it picks, and thirty more sites picked across
+the rest), and checks that no test was weakened to pass. Rows that change behaviour or structure (A rows, the other
+C rows, D rows) keep the full review above.
+
 A row whose review rejects it goes back to a worker with every finding in one fix brief. A row rejected twice gets its
 next fix from the reviewer that found the defects, on Opus, and a fresh reviewer checks that round
 (CLAUDE.md §6.2 #3). A row is `done` when a reviewer has accepted it and it is merged into the integration branch.
+
+## Extra sessions
+
+The shared container has four test slots, which is why three builders fit in it. A batch that depends on no
+unfinished row and owns files no other batch in flight touches can be built in a cloud session of its own, which has
+its own container and its own test queue. Such a session checks out the integration branch, builds its batch on
+`claude/quality-<batch>`, follows the same rules, runs `scripts/test.sh` with no arguments once after its last
+commit, pushes, and messages the coordinating session. Its review runs in the coordinating session, on Opus.
+
+| Batch | Rows | Files it owns | Session |
+|---|---|---|---|
+| `c-shell` | C8, C7, C6, C20, C19 | `allwell.py`, `ui/phone_shell.py`, `widgets/`, `analyze/run_dashboard.py`, `analyze/log_pane.py`, `analyze/run_window.py`, `agent/`, `allwell_agent.py` | started 2026-12-30 |
+| `c-tools` | C13, C10, C11 | `datasets/`, `services/pipeline_runner.py`, the progress and cancellation code of `analyze/` | started 2026-12-30 |
+
+These rows leave the batches of the rounds table that held them (`c-shell` in round 4; C13 from `c-datasets`; C10
+and C11 from `c9`).
 
 ## What the coordinator does
 

@@ -40,7 +40,7 @@ def snapshot_response(ctx) -> dict:
     out: dict[str, Any] = {
         "tp_selections": {str(k): bool(v)
                           for k, v in (slice_.tp_selections or {}).items()},
-        "fit_model": str(getattr(slice_, "fit_model", FIT_NONE) or FIT_NONE),
+        "fit_model": str(slice_.fit_model or FIT_NONE),
     }
     for key, attribute in (("fit_top", "fit_top"), ("fit_bottom", "fit_bottom")):
         value = getattr(slice_, attribute, None)
@@ -59,7 +59,7 @@ def snapshot_response(ctx) -> dict:
     if slice_.series_variable_ids:
         out["series_variable_ids"] = [str(v) for v in slice_.series_variable_ids]
     # The EC50 comparison's reference series, by value id; absent for none.
-    if getattr(slice_, "compare_series_id", ""):
+    if slice_.compare_series_id:
         out["compare_series_id"] = str(slice_.compare_series_id)
     # The tab's own Channel and Property, by their combo labels — the same
     # strings ``populate_metric_combo`` produces, so a restore needs no second

@@ -62,7 +62,7 @@ def selected_variable_id(ctx) -> str:
     """The variable on the x axis: the slice's, kept in step with what the plate offers by
     :func:`reconcile_x_variable`. State, not the X control, so a headless path (an export, a restore) reads it too."""
     slice_ = ctx.state.feature_slice("response")
-    return str(getattr(slice_, "x_variable_id", "") or "") if slice_ is not None else ""
+    return str(slice_.x_variable_id or "") if slice_ is not None else ""
 
 
 def x_variable_label(variable) -> str:
@@ -108,7 +108,7 @@ def selected_series_ids(ctx) -> list[str]:
     redraw.
     """
     slice_ = ctx.state.feature_slice("response")
-    ids = list(getattr(slice_, "series_variable_ids", ()) or []) if slice_ else []
+    ids = list(slice_.series_variable_ids or []) if slice_ else []
     on_x = selected_variable_id(ctx)
     offered = {v.id for v in series_variables(ctx)}
     return [vid for vid in ids if vid in offered and vid != on_x]
@@ -244,7 +244,7 @@ def response_channel_label(ctx) -> str:
     from review.core.channel_state_controller import active_channel_label
 
     slice_ = ctx.state.feature_slice("response")
-    own = str(getattr(slice_, "channel", "") or "") if slice_ else ""
+    own = str(slice_.channel or "") if slice_ else ""
     if own and own in _offered_channel_labels(ctx):
         return own
     with swallow("read the shared channel's label for the response tab"):
@@ -270,7 +270,7 @@ def response_metric_label(ctx) -> str:
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
 
     slice_ = ctx.state.feature_slice("response")
-    own = str(getattr(slice_, "metric_label", "") or "") if slice_ else ""
+    own = str(slice_.metric_label or "") if slice_ else ""
     if own:
         return own
     shared = str(ctx.state.channel.active_metric or "")
@@ -727,7 +727,7 @@ def response_shift_rows(data, shifts: dict) -> list[list[str]]:
 def compare_series_id(ctx) -> str:
     """The reference series id from this tab's slice, or ``""``."""
     slice_ = ctx.state.feature_slice("response")
-    return str(getattr(slice_, "compare_series_id", "") or "") if slice_ else ""
+    return str(slice_.compare_series_id or "") if slice_ else ""
 
 
 def response_shifts(ctx, data, fits: dict) -> dict:
@@ -811,10 +811,10 @@ def fit_settings(ctx) -> tuple[str, float | None, float | None]:
     slice_ = ctx.state.feature_slice("response")
     if slice_ is None:
         return FIT_NONE, None, None
-    model = str(getattr(slice_, "fit_model", FIT_NONE) or FIT_NONE)
+    model = str(slice_.fit_model or FIT_NONE)
     if model not in FIT_MODELS:
         model = FIT_NONE
-    return model, getattr(slice_, "fit_top", None), getattr(slice_, "fit_bottom", None)
+    return model, slice_.fit_top, slice_.fit_bottom
 
 
 def response_fits(ctx, data) -> dict:
@@ -893,7 +893,7 @@ def response_y_label(data=None, *, channel: str, metric_label: str) -> str:
     else:
         label = " ".join(part for part in (channel, (metric_label or "").lower())
                          if part)
-    suffix = getattr(data, "normalised", "") if data is not None else ""
+    suffix = data.normalised if data is not None else ""
     return f"{label} {suffix}".strip() if suffix else label
 
 

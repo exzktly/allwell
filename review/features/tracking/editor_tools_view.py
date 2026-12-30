@@ -378,7 +378,7 @@ class EditorTools:
         label = tc.cell_at(mask, scene.x(), scene.y())
         if label:
             self.nav.pin(tp, label)
-            self._editor.chosen(tp, label)               # the page follows the cell's track (the Cells view, row C4)
+            self._editor.chosen(tp, label)               # the page follows the cell's track (the Cells view)
         else:
             self.nav.clear_focus()
         return True

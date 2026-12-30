@@ -1,5 +1,5 @@
-"""The Tracking page's Cells view (``_Docs/Markdowns/CELLS_TAB_TRACKER.md`` rows C2 to C7), driven through the page's real
-builder and the view's real controls.
+"""The Tracking page's Cells view (the view tab, the Edit switch, one-click following, one focus with the Segmentation
+page), driven through the page's real builder and the view's real controls.
 
 The page is J13's tracked dataset (``tests/fixtures/tracked_dataset.py``), opened with ``tests.test_tracking_viewer._open``,
 and the Cells view is reached the way a person reaches it: its tab on the page's view bar. What is asserted is what leaves
@@ -70,7 +70,7 @@ def _tool_row(editor) -> list:
             header.save_chip()]
 
 
-# ── C2: the view is a tab of the page ───────────────────────────────────────────────────────────────────────
+# ── the view is a tab of the page ───────────────────────────────────────────────────────────────────────
 
 
 def test_the_cells_tab_shows_the_first_tracked_field_of_the_selection_with_every_cell_outlined(cells):
@@ -81,7 +81,7 @@ def test_the_cells_tab_shows_the_first_tracked_field_of_the_selection_with_every
     assert cells.editor.isVisible() and cells.st.view == "cells"
 
 
-# ── C3: the Edit switch ─────────────────────────────────────────────────────────────────────────────────────
+# ── the Edit switch ─────────────────────────────────────────────────────────────────────────────────────
 
 
 def test_the_view_opens_with_editing_off_no_tools_shown_and_the_tool_keys_arming_nothing(cells):
@@ -129,7 +129,7 @@ def test_correct_tracks_in_all_well_opens_the_cells_tab_with_editing_on(cells):
     cells.qtbot.waitUntil(lambda: body.shown_timepoint() == TP[2], timeout=10000)
 
 
-# ── C4: a click follows the cell's track ────────────────────────────────────────────────────────────────────
+# ── a click follows the cell's track ────────────────────────────────────────────────────────────────────
 
 
 def test_one_click_on_a_cell_with_editing_off_focuses_its_track_at_that_frame_and_names_the_app_s_focused_cell(cells):
@@ -184,7 +184,7 @@ def test_a_cell_no_track_holds_is_said_on_the_status_line_and_the_focus_is_uncha
     assert cells.st.focus is None
 
 
-# ── C5: the page's focus drives the view ────────────────────────────────────────────────────────────────────
+# ── the page's focus drives the view ────────────────────────────────────────────────────────────────────
 
 
 def test_a_focus_set_elsewhere_on_the_page_moves_the_view_to_the_track_s_cell_at_the_page_s_frame(cells):
@@ -198,7 +198,7 @@ def test_a_focus_set_elsewhere_on_the_page_moves_the_view_to_the_track_s_cell_at
     cells.qtbot.waitUntil(lambda: cells.editor.shown_timepoint() == TP[8], timeout=10000)
 
 
-# ── C6: one focus with the Segmentation page ────────────────────────────────────────────────────────────────
+# ── one focus with the Segmentation page ────────────────────────────────────────────────────────────────
 
 
 def test_a_cell_focused_on_the_segmentation_page_becomes_the_page_s_focus_and_the_view_follows(cells):
@@ -233,3 +233,59 @@ def test_a_segmentation_focus_on_a_cell_no_track_holds_changes_nothing(cells):
     before = (cells.st.focus, cells.st.frame)
     cell_focus.set_focused_cell(cells.ctx, FocusedCell(well="A01", fov="001", tp=TP[5], nucleus_id=99))
     assert (cells.st.focus, cells.st.frame) == before
+
+
+# ── the cases the mutation check found no test for ──────────────────────────────────────────────────────────
+
+
+def test_drawing_the_page_on_another_view_does_not_build_the_cells_view(qtbot, tmp_path):
+    """``sync`` runs on every draw of the page; on a view other than Cells it must not build the editor (a page opened on
+    Traces never pays for it)."""
+    from review.features.tracking import cells_view
+
+    ctx, st, _ds = _open(qtbot, tmp_path)
+    assert st.view != "cells"
+    cells_view.sync(ctx)
+    assert cells_view.editor(ctx) is None
+
+
+def test_with_no_focus_the_field_on_show_keeps_its_frame_while_its_well_stays_selected(cells):
+    """No focus, the well still selected: a redraw leaves the field and the frame a person stepped to alone, rather than
+    reopening the selection's first field at its first frame."""
+    from review.features.tracking import cells_view
+    from review.features.tracking import controller as trc
+
+    cells.goto(5)
+    trc.clear_focus(cells.ctx)
+    cells_view.sync(cells.ctx)
+    cells.qtbot.wait(100)
+    assert (cells.editor.well, cells.editor.fov) == ("A01", "001") and cells.editor.shown_timepoint() == TP[5]
+
+
+def test_a_click_pins_its_cell_once_and_the_page_s_echo_does_not_pin_it_again(cells, monkeypatch):
+    """The click focuses the track; the page then tells the view to follow that focus, which is the cell already pinned,
+    so the view does nothing (no second pin, no notice redrawn)."""
+    nav = cells.editor.tools().nav
+    pins = []
+    real = nav.pin
+    monkeypatch.setattr(nav, "pin", lambda *a, **k: (pins.append(a), real(*a, **k))[1])
+    cells.goto(5)
+    cells.cell(30, 12)
+    cells.qtbot.waitUntil(lambda: cells.editor.focus_label() == 4, timeout=5000)
+    cells.qtbot.wait(100)
+    assert pins == [(TP[5], 4)]
+
+
+def test_the_frame_alone_asks_for_half_the_desk_s_least_frame_and_no_room_for_a_hidden_notice(cells):
+    """The middle frame alone (a phone) is bare: its least size is half ``Metrics.editor_min_frame`` square, with no room
+    kept for the notice or the caption, which it hides."""
+    from ui import theme
+
+    strip = cells.editor.strip()
+    cells.editor.body().set_middle_only(True)
+    half = theme.Metrics.editor_min_frame // 2
+    assert (strip.minimumSizeHint().width(), strip.minimumSizeHint().height()) == (half, half)
+    middle = strip._parts[1]
+    assert middle.notice.isHidden() and middle.notice_height() == 0
+    cells.editor.body().set_middle_only(False)
+    assert not middle.notice.isHidden() and middle.notice_height() > 0

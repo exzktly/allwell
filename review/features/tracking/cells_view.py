@@ -54,13 +54,13 @@ def build_host(ctx, parent: QWidget) -> QWidget:
     return host
 
 
-def editor(ctx):
+def editor(ctx) -> TrackEditor | None:
     """The Cells view's body when it has been built and still exists, else ``None``."""
     body = ctx.widgets.get_or_none(WINDOW_KEY)
     return body if body is not None and shiboken6.isValid(body) else None
 
 
-def ensure_editor(ctx):
+def ensure_editor(ctx) -> TrackEditor | None:
     """The Cells view's body, built into the page's slot the first time it is asked for. ``None`` when the page has no slot
     (it was never built, or it has been deleted)."""
     body = editor(ctx)
@@ -123,7 +123,7 @@ def leave(ctx) -> None:
         body.set_editing(False)
 
 
-def open_for_editing(ctx, well: str, fov: str, timepoint: str | None = None):
+def open_for_editing(ctx, well: str, fov: str, timepoint: str | None = None) -> TrackEditor | None:
     """Show the Cells view on field *fov* of *well* (at *timepoint*, else its first frame) with editing on: what *Correct
     tracks ▸ … in All-Well…* and the track viewer's *Edit in All-Well…* do. ``None`` when the page has no Cells view."""
     trc.set_view(ctx, "cells")

@@ -108,9 +108,17 @@ class MiddleFrame(QWidget):
         lay.addWidget(caption)
         lay.addWidget(canvas, 1)
 
+    def set_bare(self, on: bool) -> None:
+        """Hide the notice and the caption (``True``: the middle frame alone, on a phone, where the page's status line says
+        what a click does and the frame bar names the frame), or show them again."""
+        self.notice.setVisible(not on)
+        self.caption.setVisible(not on)
+
     def notice_height(self) -> int:
         """The room the notice takes over the caption: its held height (the same whatever it says, and it always shows, row
         U69) and the gap under it."""
+        if self.notice.isHidden():
+            return 0
         return self.notice.heightForWidth(max(self.width(), 1)) + theme.Spacing.xs
 
     def caption_height_for(self, width: int) -> int:
@@ -169,6 +177,8 @@ class StripBox(QWidget):
             self._middle_only = bool(on)
             for part in (self._parts[0], self._parts[2]):
                 part.setVisible(not self._middle_only)
+            self._parts[1].set_bare(self._middle_only)
+            self.updateGeometry()
             self._place()
 
     def is_middle_only(self) -> bool:
@@ -214,8 +224,8 @@ class StripBox(QWidget):
         line = self.fontMetrics().lineSpacing()
         extra = self._parts[1].notice_height() + line + theme.Spacing.xs
         if self._middle_only:
-            side = theme.Metrics.editor_min_frame
-            return QSize(side, side + extra)
+            side = theme.Metrics.editor_min_frame // 2           # a phone: the frame alone, bare (no notice, no caption)
+            return QSize(side, side)
         return QSize(*strip_compute.minimum_strip(theme.Metrics.editor_min_frame, extra, theme.Spacing.sm))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
@@ -230,9 +240,8 @@ class StripBox(QWidget):
             if self._middle_only:
                 self._stacked = False
                 middle = self._parts[1]
-                self._extra = middle.notice_height() + middle.caption_height_for(self.width()) + theme.Spacing.xs
+                self._extra = 0                              # bare: no notice and no caption over the frame
                 middle.set_notice_room(self, None)
-                middle.set_caption_height(middle.caption_height_for(self.width()))
                 middle.setGeometry(0, 0, self.width(), self.height())
                 return
             gap, line = theme.Spacing.sm, self.fontMetrics().lineSpacing()

@@ -80,10 +80,12 @@ def ensure_editor(ctx) -> TrackEditor | None:
 
 
 def _apply_layout(body) -> None:
-    """The desk offers editing and the whole strip; a phone looks only, at the middle frame alone."""
+    """The desk offers editing and the whole strip; a phone looks only, at the middle frame alone, with the header naming
+    the field (the frame bar names the frame, so the header's frame chip goes)."""
     reason = _viewer_phone.editing_reason()
     body.set_edit_blocked(reason)
     body.body().set_middle_only(reason is not None)
+    body.header().frame_chip().setVisible(reason is None)
 
 
 def _chosen(ctx, timepoint: str, label: int) -> None:

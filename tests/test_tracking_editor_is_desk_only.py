@@ -119,6 +119,7 @@ def test_on_a_phone_the_cells_view_is_for_looking_at_the_middle_frame_alone_and_
     from core import phone_layout
     from review.features.tracking import strip_compute as sc
     from review.features.tracking.state import VIEWS
+    from ui import theme
 
     with _phone(qtbot, qapp, tmp_path, "upright", wells=("A01",)) as phone:
         ctx = phone.ctx
@@ -131,6 +132,12 @@ def test_on_a_phone_the_cells_view_is_for_looking_at_the_middle_frame_alone_and_
         assert body.is_middle_only()
         assert not editor.pane(sc.PREVIOUS).isVisible() and not editor.pane(sc.NEXT).isVisible()
         assert not editor.lineage_band().isVisible()
+        assert not editor.notice().isVisible() and not editor.header().frame_chip().isVisible()   # the status line and the
+        # frame bar say those on a phone, and they took the picture's height sideways
+        floor = round(phone_layout.TOUCH_MIN_PT * theme.touch_unit()) - 1
+        frame_bar = editor.frame_bar()
+        assert all(b.width() >= floor for b in (frame_bar.back_button, frame_bar.forward_button)), (
+            floor, [(b.width(), b.minimumWidth(), b.maximumWidth(), b.isVisible()) for b in (frame_bar.back_button, frame_bar.forward_button)])
         assert editor.canvas().isVisible() and editor.canvas().width() > 0
         assert editor.width() <= phone.window.width()             # nothing wider than the phone
         editor.set_editing(True)                                  # nor can a call turn editing on
@@ -143,4 +150,5 @@ def test_on_a_phone_the_cells_view_is_for_looking_at_the_middle_frame_alone_and_
         phone_layout.set_on(False)
         pump(qapp, 5, 50)
         assert edit.isEnabled() and not body.is_middle_only()
+        assert editor.notice().isVisible() and editor.header().frame_chip().isVisible()
         qtbot.waitUntil(lambda: editor.pane(sc.NEXT).isVisible(), timeout=5000)

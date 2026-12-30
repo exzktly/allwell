@@ -53,13 +53,9 @@ from util.aw_safe import swallowed
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _F_W = 1
 
-try:  # matplotlib is a project dependency; degrade gracefully if absent.
-    import matplotlib
-    matplotlib.use("QtAgg", force=False)
-    from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as _NavToolbar
-    _HAVE_MPL = True
-except Exception:  # pragma: no cover
-    _HAVE_MPL = False
+import matplotlib
+matplotlib.use("QtAgg", force=False)
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as _NavToolbar
 
 
 class _HoverChip(QLabel):
@@ -101,228 +97,222 @@ def _axes_have_drawn_content(axes) -> bool:
     return False
 
 
-if _HAVE_MPL:
+class MplToolbar(QWidget):
+    def __init__(self, canvas, parent=None, *, nav=None, owner=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("MplToolbar")
+        self.canvas = canvas
+        self._nav = nav if nav is not None else _NavToolbar(
+            canvas, owner or parent or self, coordinates=False)
+        try:
+            self._nav.hide()
+        except Exception:
+            swallowed()
 
-    class MplToolbar(QWidget):
-        def __init__(self, canvas, parent=None, *, nav=None, owner=None) -> None:
-            super().__init__(parent)
-            self.setObjectName("MplToolbar")
-            self.canvas = canvas
-            self._nav = nav if nav is not None else _NavToolbar(
-                canvas, owner or parent or self, coordinates=False)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(theme.Spacing.xs)
+
+        self._home = IconButton("home", tooltip="Reset view")
+        self._back = IconButton("arrow-left", tooltip="Back")
+        self._fwd = IconButton("arrow-right", tooltip="Forward")
+        self._pan = IconButton("move", tooltip="Pan", checkable=True)
+        self._zoom = IconButton("zoom-in", tooltip="Zoom to rectangle", checkable=True)
+        self._save = IconButton("download", tooltip="Save figure…")
+
+        grp = QButtonGroup(self)
+        grp.setExclusive(False)   # allow toggling both modes off
+        grp.addButton(self._pan)
+        grp.addButton(self._zoom)
+
+        self._home.clicked.connect(self.home)
+        self._back.clicked.connect(self.back)
+        self._fwd.clicked.connect(self.forward)
+        self._save.clicked.connect(self.save)
+        self._pan.toggled.connect(self._on_pan_toggled)
+        self._zoom.toggled.connect(self._on_zoom_toggled)
+
+        for w in (self._home, self._back, self._fwd):
+            lay.addWidget(w)
+        lay.addWidget(self._sep())
+        lay.addWidget(self._pan)
+        lay.addWidget(self._zoom)
+        lay.addWidget(self._sep())
+        lay.addWidget(self._save)
+        lay.addStretch(1)
+        self._home_handler = None
+
+        # Floating chip beside the cursor — lazily created on first show
+        # so headless / pre-paint construction doesn't allocate it.
+        self._chip: _HoverChip | None = None
+
+        # Store the cids so we can mpl_disconnect on destroy — without
+        # that the closures outlive the QLabel they update and emit
+        # ``RuntimeError: wrapped C/C++ object … deleted`` in stderr
+        # when the toolbar is destroyed but the canvas survives
+        # (e.g. lazy tab rebuild).
+        self._motion_cid = None
+        self._leave_cid = None
+        try:
+            self._motion_cid = self.canvas.mpl_connect(
+                "motion_notify_event", self._on_mouse_move
+            )
+            self._leave_cid = self.canvas.mpl_connect(
+                "figure_leave_event", self._on_figure_leave
+            )
+        except Exception:
+            swallowed()
+        form_registry.declare(self, "toolbar")
+
+    def closeEvent(self, event):  # Qt naming
+        self._detach_canvas()
+        try:
+            super().closeEvent(event)
+        except Exception:
+            swallowed()
+
+    def deleteLater(self):  # Qt naming
+        self._detach_canvas()
+        super().deleteLater()
+
+    def _detach_canvas(self) -> None:
+        for attr in ("_motion_cid", "_leave_cid"):
+            cid = getattr(self, attr, None)
+            if cid is None:
+                continue
+            setattr(self, attr, None)
             try:
-                self._nav.hide()
+                self.canvas.mpl_disconnect(cid)
+            except Exception:
+                swallowed()
+        chip = getattr(self, "_chip", None)
+        if chip is not None:
+            self._chip = None
+            try:
+                chip.deleteLater()
             except Exception:
                 swallowed()
 
-            lay = QHBoxLayout(self)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(theme.Spacing.xs)
+    # ── proxy the matplotlib handlers ───────────────────────────────────
+    @property
+    def nav(self):
+        return self._nav
 
-            self._home = IconButton("home", tooltip="Reset view")
-            self._back = IconButton("arrow-left", tooltip="Back")
-            self._fwd = IconButton("arrow-right", tooltip="Forward")
-            self._pan = IconButton("move", tooltip="Pan", checkable=True)
-            self._zoom = IconButton("zoom-in", tooltip="Zoom to rectangle", checkable=True)
-            self._save = IconButton("download", tooltip="Save figure…")
+    def home(self) -> None:
+        if callable(self._home_handler):
+            self._home_handler()
+            return
+        self._nav.home()
 
-            grp = QButtonGroup(self)
-            grp.setExclusive(False)   # allow toggling both modes off
-            grp.addButton(self._pan)
-            grp.addButton(self._zoom)
+    def setHomeHandler(self, fn) -> None:  # Qt naming
+        """*Reset view* calls *fn* instead of matplotlib's home; ``None`` restores it. For a figure that
+        keeps its own view region: matplotlib's home returns to the limits of its first draw, which
+        such a figure has already replaced."""
+        self._home_handler = fn
 
-            self._home.clicked.connect(self.home)
-            self._back.clicked.connect(self.back)
-            self._fwd.clicked.connect(self.forward)
-            self._save.clicked.connect(self.save)
-            self._pan.toggled.connect(self._on_pan_toggled)
-            self._zoom.toggled.connect(self._on_zoom_toggled)
+    def add_group(self, *widgets) -> QWidget:
+        """Append *widgets* after the built-in buttons (before the trailing stretch), behind a separator
+        of their own, and return their container: hiding it hides the separator too, and the built-in
+        buttons, to its left, never move."""
+        group = QWidget(self)
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.Spacing.xs)
+        row.addWidget(self._sep())
+        for widget in widgets:
+            row.addWidget(widget)
+        lay = self.layout()
+        lay.insertWidget(lay.count() - 1, group)
+        return group
 
-            for w in (self._home, self._back, self._fwd):
-                lay.addWidget(w)
-            lay.addWidget(self._sep())
-            lay.addWidget(self._pan)
-            lay.addWidget(self._zoom)
-            lay.addWidget(self._sep())
-            lay.addWidget(self._save)
-            lay.addStretch(1)
-            self._home_handler = None
+    def back(self) -> None:
+        self._nav.back()
 
-            # Floating chip beside the cursor — lazily created on first show
-            # so headless / pre-paint construction doesn't allocate it.
-            self._chip: _HoverChip | None = None
+    def forward(self) -> None:
+        self._nav.forward()
 
-            # Store the cids so we can mpl_disconnect on destroy — without
-            # that the closures outlive the QLabel they update and emit
-            # ``RuntimeError: wrapped C/C++ object … deleted`` in stderr
-            # when the toolbar is destroyed but the canvas survives
-            # (e.g. lazy tab rebuild).
-            self._motion_cid = None
-            self._leave_cid = None
-            try:
-                self._motion_cid = self.canvas.mpl_connect(
-                    "motion_notify_event", self._on_mouse_move
-                )
-                self._leave_cid = self.canvas.mpl_connect(
-                    "figure_leave_event", self._on_figure_leave
-                )
-            except Exception:
-                swallowed()
-            form_registry.declare(self, "toolbar")
+    def save(self) -> None:
+        self._nav.save_figure()
 
-        def closeEvent(self, event):  # Qt naming
-            self._detach_canvas()
-            try:
-                super().closeEvent(event)
-            except Exception:
-                swallowed()
+    # ── pan / zoom (NavigationToolbar2QT toggles these internally) ───────
+    def _on_pan_toggled(self, on: bool) -> None:
+        if on and self._zoom.isChecked():
+            self._zoom.setChecked(False)
+        if on != (getattr(self._nav, "mode", "") == "pan"):
+            self._nav.pan()
 
-        def deleteLater(self):  # Qt naming
-            self._detach_canvas()
-            super().deleteLater()
+    def _on_zoom_toggled(self, on: bool) -> None:
+        if on and self._pan.isChecked():
+            self._pan.setChecked(False)
+        if on != (getattr(self._nav, "mode", "") == "zoom rect"):
+            self._nav.zoom()
 
-        def _detach_canvas(self) -> None:
-            for attr in ("_motion_cid", "_leave_cid"):
-                cid = getattr(self, attr, None)
-                if cid is None:
-                    continue
-                setattr(self, attr, None)
-                try:
-                    self.canvas.mpl_disconnect(cid)
-                except Exception:
-                    swallowed()
-            chip = getattr(self, "_chip", None)
-            if chip is not None:
-                self._chip = None
-                try:
-                    chip.deleteLater()
-                except Exception:
-                    swallowed()
+    # ── coordinate readout ──────────────────────────────────────────────
+    # The persistent bottom-right ``x = … · y = …`` label was removed; the
+    # cursor-following hover chip below is the only coordinate readout. These
+    # remain as no-ops so the documented API doesn't break for any caller.
+    def setCoordinatesVisible(self, visible: bool) -> None:
+        pass
 
-        # ── proxy the matplotlib handlers ───────────────────────────────────
-        @property
-        def nav(self):
-            return self._nav
+    def coordinatesVisible(self) -> bool:
+        return False
 
-        def home(self) -> None:
-            if callable(self._home_handler):
-                self._home_handler()
-                return
-            self._nav.home()
-
-        def setHomeHandler(self, fn) -> None:  # Qt naming
-            """*Reset view* calls *fn* instead of matplotlib's home; ``None`` restores it. For a figure that
-            keeps its own view region: matplotlib's home returns to the limits of its first draw, which
-            such a figure has already replaced."""
-            self._home_handler = fn
-
-        def add_group(self, *widgets) -> QWidget:
-            """Append *widgets* after the built-in buttons (before the trailing stretch), behind a separator
-            of their own, and return their container: hiding it hides the separator too, and the built-in
-            buttons, to its left, never move."""
-            group = QWidget(self)
-            row = QHBoxLayout(group)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(theme.Spacing.xs)
-            row.addWidget(self._sep())
-            for widget in widgets:
-                row.addWidget(widget)
-            lay = self.layout()
-            lay.insertWidget(lay.count() - 1, group)
-            return group
-
-        def back(self) -> None:
-            self._nav.back()
-
-        def forward(self) -> None:
-            self._nav.forward()
-
-        def save(self) -> None:
-            self._nav.save_figure()
-
-        # ── pan / zoom (NavigationToolbar2QT toggles these internally) ───────
-        def _on_pan_toggled(self, on: bool) -> None:
-            if on and self._zoom.isChecked():
-                self._zoom.setChecked(False)
-            if on != (getattr(self._nav, "mode", "") == "pan"):
-                self._nav.pan()
-
-        def _on_zoom_toggled(self, on: bool) -> None:
-            if on and self._pan.isChecked():
-                self._pan.setChecked(False)
-            if on != (getattr(self._nav, "mode", "") == "zoom rect"):
-                self._nav.zoom()
-
-        # ── coordinate readout ──────────────────────────────────────────────
-        # The persistent bottom-right ``x = … · y = …`` label was removed; the
-        # cursor-following hover chip below is the only coordinate readout. These
-        # remain as no-ops so the documented API doesn't break for any caller.
-        def setCoordinatesVisible(self, visible: bool) -> None:
-            pass
-
-        def coordinatesVisible(self) -> bool:
-            return False
-
-        def _on_mouse_move(self, event) -> None:
-            ax = event.inaxes
-            if ax is None or event.xdata is None or event.ydata is None:
-                self._hide_chip()
-                return
-
-            text = f"x = {event.xdata:.3g}   ·   y = {event.ydata:.3g}"
-            # An axes may name what is under the pointer: ``ax._aw_hover_label(x, y)`` returns a string to lead the
-            # readout with, or ``None`` where there is nothing to name. The widget knows nothing of what it names.
-            label = getattr(ax, "_aw_hover_label", None)
-            if callable(label):
-                try:
-                    named = label(event.xdata, event.ydata)
-                except Exception:
-                    swallowed()
-                    named = None
-                if named:
-                    text = f"{named}   ·   {text}"
-
-            # Don't pop a hover chip on an empty axis — before data is
-            # loaded the canvas is blank and a caption on bare grid lines
-            # is just noise. Walk the figure's axes (twins / cohabiting
-            # subplots) so a stacked chart with one populated axis shows.
-            if not _axes_have_drawn_content(event.canvas.figure.axes):
-                self._hide_chip()
-                return
-
-            # QCursor.pos() is in device-independent pixels; matplotlib's
-            # event.x / event.y mix physical and logical px on HiDPI, so a
-            # manual canvas-relative mapping landed the chip way off on
-            # retina displays.
-            try:
-                if self._chip is None:
-                    self._chip = _HoverChip()
-                # +4/+2 keeps the chip directly adjacent to the cursor
-                # (the previous +14 plus the OS tooltip's internal padding
-                # was reading as ~half an inch on retina screens).
-                self._chip.show_at(QCursor.pos() + QPoint(4, 2), text)
-            except Exception:
-                swallowed()
-
-        def _on_figure_leave(self, _event) -> None:
-            """Hide the hover chip when the cursor leaves the canvas."""
+    def _on_mouse_move(self, event) -> None:
+        ax = event.inaxes
+        if ax is None or event.xdata is None or event.ydata is None:
             self._hide_chip()
+            return
 
-        def _hide_chip(self) -> None:
-            if self._chip is not None and self._chip.isVisible():
-                self._chip.hide()
+        text = f"x = {event.xdata:.3g}   ·   y = {event.ydata:.3g}"
+        # An axes may name what is under the pointer: ``ax._aw_hover_label(x, y)`` returns a string to lead the
+        # readout with, or ``None`` where there is nothing to name. The widget knows nothing of what it names.
+        label = getattr(ax, "_aw_hover_label", None)
+        if callable(label):
+            try:
+                named = label(event.xdata, event.ydata)
+            except Exception:
+                swallowed()
+                named = None
+            if named:
+                text = f"{named}   ·   {text}"
 
-        # ── chrome ──────────────────────────────────────────────────────────
-        def _sep(self) -> QFrame:
-            f = QFrame(self)
-            f.setObjectName("MplToolbarSep")
-            f.setFrameShape(QFrame.VLine)
-            f.setFixedWidth(_F_W)
-            return f
+        # Don't pop a hover chip on an empty axis — before data is
+        # loaded the canvas is blank and a caption on bare grid lines
+        # is just noise. Walk the figure's axes (twins / cohabiting
+        # subplots) so a stacked chart with one populated axis shows.
+        if not _axes_have_drawn_content(event.canvas.figure.axes):
+            self._hide_chip()
+            return
 
+        # QCursor.pos() is in device-independent pixels; matplotlib's
+        # event.x / event.y mix physical and logical px on HiDPI, so a
+        # manual canvas-relative mapping landed the chip way off on
+        # retina displays.
+        try:
+            if self._chip is None:
+                self._chip = _HoverChip()
+            # +4/+2 keeps the chip directly adjacent to the cursor
+            # (the previous +14 plus the OS tooltip's internal padding
+            # was reading as ~half an inch on retina screens).
+            self._chip.show_at(QCursor.pos() + QPoint(4, 2), text)
+        except Exception:
+            swallowed()
 
-else:  # pragma: no cover - matplotlib unavailable
-    MplToolbar = None  # type: ignore
+    def _on_figure_leave(self, _event) -> None:
+        """Hide the hover chip when the cursor leaves the canvas."""
+        self._hide_chip()
+
+    def _hide_chip(self) -> None:
+        if self._chip is not None and self._chip.isVisible():
+            self._chip.hide()
+
+    # ── chrome ──────────────────────────────────────────────────────────
+    def _sep(self) -> QFrame:
+        f = QFrame(self)
+        f.setObjectName("MplToolbarSep")
+        f.setFrameShape(QFrame.VLine)
+        f.setFixedWidth(_F_W)
+        return f
 
 
 # ── standalone visual test ──────────────────────────────────────────────────

@@ -227,7 +227,7 @@ merged: it is absent from the integration branch.
 | C17 | `review/persistence` and `review/domain` import upward; a widget in `review/data` |  | open |  |
 | C18 | Widgets and callbacks are looked up by string | B1c | open |  |
 | C19 | Agent tool parameters are declared three times |  | open |  |
-| C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | open |  |
+| C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | review | claude/quality-c-shell: both `_HAVE_MPL` guards removed (definitions identical to before apart from indentation, checked by AST). Demo blocks declined: ARCHITECTURE.md §7 documents running a widget standalone with `python widgets/foo.py`. |
 | C21 | `AggPoint` is read by position, with `0.0` for a missing field |  | open |  |
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
 | D1 | Definitions that nothing references |  | open |  |

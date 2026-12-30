@@ -61,7 +61,7 @@ def repo(tmp_path: Path) -> Path:
 
 def _pass(repo: Path, tmp_path: Path, transcripts: Path) -> str:
     env = {**os.environ, "ALLWELL_BACKUP_REPO": str(repo), "ALLWELL_BACKUP_LOG": str(tmp_path / "loop.log"),
-           "ALLWELL_BACKUP_PIDFILE": str(tmp_path / "loop.pid"), "ALLWELL_TEST_REPORTS": str(tmp_path / "none"),
+           "ALLWELL_BACKUP_PIDFILE": str(tmp_path / "loop.pid"), "ALLWELL_TEST_REPORTS": os.environ.get("ALLWELL_TEST_REPORTS_FOR_TEST", str(tmp_path / "none")),
            "ALLWELL_HANDOFF_NOTES": str(tmp_path / "notes"), "ALLWELL_AGENT_TRANSCRIPTS": str(transcripts),
            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@example.com"}
@@ -86,8 +86,8 @@ def test_each_row_of_the_batch_gets_a_hand_off_branch_and_no_other_row_does(repo
     (transcripts / "abc.output").write_text('{"line": "what the agent did"}\n')
     log = _pass(repo, tmp_path, transcripts)
     origin = tmp_path / "origin.git"
-    heads = set(_git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/wip").split())
-    assert heads == {"wip/agent-abc", "wip/quality-q1-handoff", "wip/quality-q2-handoff"}, log
+    heads = set(_git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/wip/quality-*").split())
+    assert heads == {"wip/quality-q1-handoff", "wip/quality-q2-handoff"}, log
     readme = _git(origin, "show", "wip/quality-q1-handoff:_handoff/Q1/README.md")
     assert "| Q1 | first |  | in progress |  |" in readme
     packed = subprocess.run(["git", "-C", str(origin), "show", "wip/quality-q1-handoff:_handoff/Q1/transcripts/abc.jsonl.gz"],
@@ -124,13 +124,45 @@ def test_a_transcript_holding_a_personal_address_or_a_token_is_refused_and_said_
     assert "_handoff/Q1/transcripts/abc.jsonl.gz" in names.split(), "neither a no-reply address nor a decorator is a personal address"
 
 
+def test_the_test_records_go_to_a_branch_named_for_the_session_s_own_branch(repo: Path, tmp_path: Path):
+    """Two sessions' loops run at once, each force-pushing: a shared branch would hold only the last one's records."""
+    _git(repo, "checkout", "-q", "-b", "claude/some-session-x1")
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "fast-abc-1.results").write_text("tests/test_a.py::test_one passed\n")
+    (records / "notes.txt").write_text("not a record\n")
+    os.environ["ALLWELL_TEST_REPORTS_FOR_TEST"] = str(records)
+    try:
+        log = _pass(repo, tmp_path, tmp_path / "transcripts")
+    finally:
+        del os.environ["ALLWELL_TEST_REPORTS_FOR_TEST"]
+    origin = tmp_path / "origin.git"
+    heads = set(_git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/wip/test-reports*").split())
+    assert heads == {"wip/test-reports-some-session-x1"}, log
+    assert _git(origin, "ls-tree", "--name-only", "wip/test-reports-some-session-x1").split() == ["fast-abc-1.results.gz"]
+
+
 def test_a_second_loop_stands_down_while_one_is_running(tmp_path: Path):
+    running = subprocess.Popen(["bash", "-c", "sleep 60; :", "scripts/backup_loop.sh"])
+    try:
+        pidfile = tmp_path / "loop.pid"
+        pidfile.write_text(str(running.pid))
+        env = {**os.environ, "ALLWELL_BACKUP_PIDFILE": str(pidfile), "ALLWELL_BACKUP_LOG": str(tmp_path / "log")}
+        done = subprocess.run([str(LOOP)], capture_output=True, text=True, env=env, timeout=20)
+        assert (done.returncode, done.stdout.strip()) == (0, f"backup loop already running, pid {running.pid}")
+        assert pidfile.read_text() == str(running.pid), "the running loop's pid file is left alone"
+    finally:
+        running.kill()
+        running.wait()
+
+
+def test_a_pid_file_naming_some_other_live_program_is_not_a_running_loop(tmp_path: Path):
+    """After a container restart the number in a surviving pid file belongs to another program, here this test."""
     pidfile = tmp_path / "loop.pid"
-    pidfile.write_text(str(os.getppid()))
+    pidfile.write_text(str(os.getpid()))
     env = {**os.environ, "ALLWELL_BACKUP_PIDFILE": str(pidfile), "ALLWELL_BACKUP_LOG": str(tmp_path / "log")}
-    done = subprocess.run([str(LOOP)], capture_output=True, text=True, env=env, timeout=20)
-    assert (done.returncode, done.stdout.strip()) == (0, f"backup loop already running, pid {os.getppid()}")
-    assert pidfile.read_text() == str(os.getppid()), "the running loop's pid file is left alone"
+    done = subprocess.run([str(LOOP), "--status"], capture_output=True, text=True, env=env, timeout=20)
+    assert done.returncode == 1 and done.stdout.startswith("backup loop NOT running"), done.stdout
 
 
 def test_status_fails_when_no_loop_is_running(tmp_path: Path):

@@ -270,7 +270,8 @@ they depend on, or a row in the same files, is still being built.
 H1 and H2 come last because they edit comments in nearly every file: run earlier, they would conflict with every code
 row. H3 and H4 touch two documents no code row owns and fill an otherwise idle worker in round 7.
 
-**Reviews.** Every batch is reviewed by an agent that did not build it, briefed with this, filled in:
+**Reviews.** Every batch is reviewed by an agent that did not build it, running on Opus (the user's choice,
+2026-12-30; builders run on Sonnet), briefed with this, filled in:
 
 ```
 Review rows <ids> on branch <branch> at <commit>, in your own worktree of that commit. The rows claim: <each row's
@@ -289,7 +290,7 @@ Work, run and read only inside your own worktree. Change no file.
 ```
 
 A row whose review rejects it goes back to a worker with every finding in one fix brief. A row rejected twice gets its
-next fix from the reviewer that found the defects, on the session's own model, and a fresh reviewer checks that round
+next fix from the reviewer that found the defects, on Opus, and a fresh reviewer checks that round
 (CLAUDE.md §6.2 #3). A row is `done` when a reviewer has accepted it and it is merged into the integration branch.
 
 ## What the coordinator does
@@ -308,7 +309,7 @@ a restart, or a different assistant, runs it the same way.
    reaches. Never a whole lane per row.
 4. **Keep the backup loop alive** for as long as a worker is building: every ten minutes it pushes each worktree's
    uncommitted work to `wip/<worktree>`, rebuilds each started row's hand-off branch, and pushes the last two days'
-   test-run records to `wip/test-reports`. Check that its newest pass is minutes old whenever status is reported.
+   test-run records to `wip/test-reports-practical-pasteur-2vdl78`, this session's own branch. Check that its newest pass is minutes old whenever status is reported.
 5. **One check-in an hour** while anything is in flight, which runs `python scripts/fleet_status.py` and acts on its
    verdicts; and a restart armed five and a half hours ahead for as long as the work goes on.
 6. **Status in one shape**: a line "Status at <time, Pacific>:", a table of the rows in progress or waiting and those

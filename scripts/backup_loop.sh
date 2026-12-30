@@ -17,7 +17,9 @@
 #    agent's gzipped transcript, and any notes under $ALLWELL_HANDOFF_NOTES/<row>/. Transcripts and notes already on
 #    the hand-off branch are carried forward, so an earlier agent's transcript survives a later agent's pass. A file
 #    that holds a token or a personal e-mail address is refused and the refusal is logged.
-# 3. The test-run records of the last two days go to wip/test-reports as one commit.
+# 3. The test-run records of the last two days go, as one commit, to wip/test-reports-<the main checkout's branch,
+#    without its claude/ prefix>. Each session works on a branch of its own, so sessions running at the same time
+#    never overwrite one another's records. $ALLWELL_BACKUP_REPORTS_BRANCH names another branch.
 #
 # The worktrees are found by globbing; there is no list to maintain. .claude/hooks/session-start.sh starts the loop
 # detached in every cloud session, which is how it comes back after a container restart.
@@ -31,6 +33,12 @@ REPORTS="${ALLWELL_TEST_REPORTS:-$STATE/allwell-test-reports}"
 NOTES="${ALLWELL_HANDOFF_NOTES:-$STATE/allwell-handoff-notes}"
 TRANSCRIPTS="${ALLWELL_AGENT_TRANSCRIPTS:-/tmp/claude-*/*/*/tasks}"
 EVERY="${ALLWELL_BACKUP_EVERY:-600}"
+
+reports_branch() {
+    local own
+    own=$(git -C "$REPO" branch --show-current 2>/dev/null)
+    echo "${ALLWELL_BACKUP_REPORTS_BRANCH:-wip/test-reports${own:+-${own##*/}}}"
+}
 TOKEN='ghp_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|sk-ant-[A-Za-z0-9_-]{20}|Bearer [A-Za-z0-9._-]{20}'
 # A transcript is JSON lines, where a decorator after a line break reads `\n@pytest.fixture`: an address may not
 # start right after a backslash, or every transcript that shows a test would be refused.
@@ -42,7 +50,11 @@ say() { echo "$(date -u +%FT%TZ) $*" >>"$LOG"; }
 running_pid() {
     local pid
     pid=$(cat "$PIDFILE" 2>/dev/null) || return 1
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$pid" != "$$" ] && echo "$pid"
+    # The pid must belong to a live loop, which its command line says. A pid alone is not enough: a loop that was just
+    # stopped stays in the process table until it is reaped, and after a container restart the number in a pid file
+    # that survived belongs to some other program. Either would make a new loop stand down with none running.
+    [ -n "$pid" ] && [ "$pid" != "$$" ] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'backup_loop\.sh' &&
+        echo "$pid"
 }
 
 holds_a_secret() {
@@ -169,7 +181,8 @@ handoffs() {
 
 reports() {
     [ -d "$REPORTS" ] || return 0
-    local work idx tree commit
+    local work idx tree commit target
+    target=$(reports_branch)
     work=$(mktemp -d)
     idx=$(mktemp -u)
     find "$REPORTS" -maxdepth 1 -type f \( -name '*.results' -o -name '*.collected' -o -name '*.mem' \) -mtime -2 \
@@ -178,8 +191,8 @@ reports() {
         GIT_INDEX_FILE="$idx" GIT_WORK_TREE="$work" git -C "$REPO" add -A >/dev/null 2>&1
         tree=$(GIT_INDEX_FILE="$idx" git -C "$REPO" write-tree) &&
             commit=$(git -C "$REPO" commit-tree "$tree" -m "Test-run records of the last two days") &&
-            git -C "$REPO" push -q -f origin "$commit:refs/heads/wip/test-reports" >>"$LOG" 2>&1 &&
-            say "pushed wip/test-reports"
+            git -C "$REPO" push -q -f origin "$commit:refs/heads/$target" >>"$LOG" 2>&1 &&
+            say "pushed $target"
     fi
     rm -rf "$work" "$idx"
 }

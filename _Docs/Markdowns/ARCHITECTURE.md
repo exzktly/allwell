@@ -33428,7 +33428,9 @@ help while `qtbot` still holds the app).
    row, `wip/<prefix>-<row>-handoff` as the branch head plus `_handoff/<row>/`
    (a README, the agent's gzipped transcript, notes), carrying forward the
    transcripts already on that branch; and it pushes the last two days' test-run
-   records to `wip/test-reports`. A transcript or note holding a token or a
+   records to `wip/test-reports-<the main checkout's branch, without its
+   `claude/` prefix>`, a branch per session, so that sessions running at the
+   same time never overwrite one another's records. A transcript or note holding a token or a
    personal e-mail address is refused and the refusal logged. One loop runs per
    container, held by a pid file under `$TMPDIR`: a second copy exits at once,
    `--status` says whether one is running and exits 1 when none is, and `--once`

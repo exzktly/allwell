@@ -8860,7 +8860,7 @@ def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypa
 @pytest.mark.parametrize("entry, named", [
     ((("image_grd",), "offered by the images"), "Image Table: 'image_grd' is no request"),
     ((("image_grid",), "offered by image_grid and image_movie"), "Image Table: the sentence names image_movie"),
-    (((), "offered by image_grid"), "Image Table: the sentence names image_grid"),
+    (((), "offered by image_grid, which draws it"), "Image Table: the sentence names image_grid"),
     (((), "  "), "Image Table: no sentence"),
 ])
 def test_roster_request_guard_catches_a_name_that_parts_from_its_sentence(entry, named):

@@ -96,7 +96,7 @@ def clear_cut_status(ctx) -> None:
     and shared, so clearing unconditionally would wipe whatever another part of
     the app had put there in the meantime.
     """
-    if not getattr(ctx.state.scatter, "cut_status_posted", False):
+    if not ctx.state.scatter.cut_status_posted:
         return
     ctx.state.scatter.cut_status_posted = False
     with swallow("scatter: status line unavailable to clear the cut-cells notice"):

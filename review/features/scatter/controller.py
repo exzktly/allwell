@@ -152,7 +152,7 @@ def redraw_scatter(
     # Stack one group per panel (>1 group) when Layout (``ScatterState.layout``) is "Separate axes", or whenever
     # "Color by time" is on: overlaid time-coloured clouds are noise, so each well gets a panel.
     color_by_tp = bool(ctx.state.scatter.color_by_tp)
-    _separate = str(getattr(ctx.state.scatter, "layout", "Overlay") or "").startswith("Separate")
+    _separate = str(ctx.state.scatter.layout or "").startswith("Separate")
     if len(scatter_data) > 1 and (color_by_tp or _separate):
         _render_scatter_faceted(ctx, scatter_data, col_x, col_y, tps_list)
         return

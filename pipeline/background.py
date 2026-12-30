@@ -15,7 +15,10 @@ from __future__ import annotations
 import logging
 
 import numpy as np
-from scipy.ndimage import grey_opening
+
+# scipy and scikit-image are imported where they are used, not here: this module is imported when the app
+# launches, and their ~90 compiled extensions are each a DLL load that Windows scans on every launch
+# (tests/test_launch_loads_no_analysis_library.py).
 
 from pipeline.flatfield import _FLATFIELD_SIGMA, apply_requested_flatfield
 
@@ -36,6 +39,8 @@ def apply_tophat(image: np.ndarray, radius: int) -> np.ndarray:
     difference in background-subtraction quality for typical fluorescence
     images where the background varies slowly.
     """
+    from scipy.ndimage import grey_opening
+
     img = image.astype(np.float32)
     size = 2 * radius + 1                      # side length of the square
     background = grey_opening(img, size=(size, size))   # opening = erosion→dilation

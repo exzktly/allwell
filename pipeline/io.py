@@ -38,9 +38,11 @@ from pathlib import Path
 from util.well_token import safe_well
 
 import numpy as np
-import imageio.v3 as iio
 from tifffile import imwrite
-from skimage.segmentation import find_boundaries
+
+# imageio and scikit-image are imported where they are used, not here: this module is imported when the app
+# launches, and their ~90 compiled extensions are each a DLL load that Windows scans on every launch
+# (tests/test_launch_loads_no_analysis_library.py).
 
 from util.aw_safe import swallow, swallowed
 from util.retry_io import retry_io
@@ -845,6 +847,8 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
 
     def _write(tmp: Path) -> None:
         if suffix == ".png":
+            import imageio.v3 as iio
+
             iio.imwrite(str(tmp), data)
         else:
             imwrite(str(tmp), data)
@@ -1740,6 +1744,8 @@ def _write_outline_png(grey_source: np.ndarray, outline: np.ndarray, out_path: P
 
 def save_overlay(nir_raw: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
     """Save an 8-bit RGB PNG with nucleus boundaries drawn in red."""
+    from skimage.segmentation import find_boundaries
+
     _write_outline_png(nir_raw, find_boundaries(labels, mode="outer"), out_path)
 
 

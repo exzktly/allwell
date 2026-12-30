@@ -25,7 +25,10 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
-from scipy import ndimage
+
+# scipy and scikit-image are imported where they are used, not here: this module is imported when the app
+# launches, and their ~90 compiled extensions are each a DLL load that Windows scans on every launch
+# (tests/test_launch_loads_no_analysis_library.py).
 
 from datasets.demo_data.check_compute import ANSWER_KEY_NAME, write_answer_key
 from pipeline.zstack import write_stack
@@ -83,6 +86,8 @@ def _disc(cy: int, cx: int, radius: int) -> np.ndarray:
 
 
 def dapi_stack(focus: int) -> np.ndarray:
+    from scipy import ndimage
+
     base = np.full((SIZE, SIZE), DAPI_BG)
     for cy, cx in nucleus_centres():
         base[_disc(cy, cx, NUCLEUS_RADIUS)] = DAPI_PEAK

@@ -796,6 +796,7 @@ class _RunStub(BatchRunMixin):
                  to_files=True):
         from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton
 
+        from review.core.dataset_state import DatasetState
         from review.features.batch_export.state import OutputState
 
         # The Output state the destinations are read from (the real form's controls are bound to it).
@@ -807,8 +808,9 @@ class _RunStub(BatchRunMixin):
         # No AXES rows built, which is the neutral case: ``_snapshot_axes``
         # returns an empty spec and nothing about the run's axes changes.
         self._panel_rows = {}
+        self._axes = None
         self._ctx = SimpleNamespace(
-            state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir)),
+            state=SimpleNamespace(dataset=DatasetState(data_dir=data_dir), stats_cache=None),
             notify=SimpleNamespace(set_status=self.statuses.append),
             runtime=SimpleNamespace(batch_export=SimpleNamespace(
                 active_run=None, stop_run=None)),

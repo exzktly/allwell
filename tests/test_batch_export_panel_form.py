@@ -55,6 +55,7 @@ class _FormStub:
     whole file is about.
     """
 
+    _run_dests = None        # no run in flight: the ticked boxes are read
     _axes_complaints = BatchExportPanel._axes_complaints
     _x_row_label = BatchExportPanel._x_row_label
     _figure_summary_lines = BatchExportPanel._figure_summary_lines

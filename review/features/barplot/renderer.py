@@ -1245,7 +1245,7 @@ def draw_grouped_bar_mode(
     _slice = ctx.state.feature_slice("bar")
     if (str(ctx.state.plot.bar_group_mode or "well") == "well"
             and len(target_ts) > 1
-            and not str(_slice.split_notice or "")):
+            and not str(getattr(_slice, "split_notice", "") or "")):
         # Sized per panel by the style pass that ends every redraw (and runs on
         # every Properties edit), from that panel's "Group label size".
         _xtick_axes = [ax_mean, ax_frac] + ([ax_n] if ax_n is not None else [])
@@ -1298,7 +1298,7 @@ def draw_grouped_bar_mode(
     # the brackets. User y-limits (if any) are applied last by
     # ``apply_export_style_to_current`` at the end of ``redraw_bars``.
     _rel_slice = ctx.state.feature_slice("bar")
-    if _rel_slice.rel_applied:
+    if getattr(_rel_slice, "rel_applied", False):
         # The Statistics tab's stored comparisons test raw values; bracketing
         # ratios of ratios with them would attach a p to a number it is not
         # about. The interaction p above each bar is this figure's test.
@@ -1562,7 +1562,7 @@ def _decline_relative_for_cells(ctx, ax_mean) -> None:
     read as applied to a figure it did not touch.
     """
     slice_ = ctx.state.feature_slice("bar")
-    is_on = slice_.relative_to_on
+    is_on = getattr(slice_, "relative_to_on", None)
     if not callable(is_on) or not is_on():
         return
     slice_.rel_applied = False

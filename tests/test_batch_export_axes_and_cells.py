@@ -598,6 +598,7 @@ class _SaveStub:
     _capture_group_params = BatchExportPanel._capture_group_params
     _on_gui_thread = BatchExportPanel._on_gui_thread
     _run_ctl = None          # no run in flight: the capture is read directly
+    _run_figures = None      # not collecting a report's figures
     _batch_style = BatchExportPanel._batch_style
     _figure_style = BatchExportPanel._figure_style
     _PANELS = (Panel("plot", "Plot"),)
@@ -674,6 +675,8 @@ class _RowsStub:
 
     def __init__(self, wanted=True):
         self._wanted = wanted
+        self._run_dests = None
+        self._run_ctl = None
         from review.features.batch_export.state import OutputState
 
         self._out = OutputState(to_files=True, cell_rows=wanted)

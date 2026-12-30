@@ -1,0 +1,1 @@
+{"agentType":"general-purpose","isBuiltIn":true,"launchedOnNamedModel":true,"description":"L4a: measure always-run floor","toolUseId":"toolu_01Rf16cY7BuHWc1pFMS2KXdC","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-6","finished":true}

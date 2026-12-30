@@ -108,14 +108,44 @@ def _valued(call: ast.Call) -> bool:
     return getattr(kind, "attr", getattr(kind, "id", "")) not in _NO_VALUE
 
 
-def every_valued_spec() -> dict[str, set[str]]:
-    """``{module: the id patterns of the controls it makes that hold a value}``, without the machinery of ``ui/controls``."""
+def _every_spec(valued: bool) -> dict[str, set[str]]:
+    """``{module: the id patterns of the controls it makes that hold a value, or of those that hold none}``, without the
+    machinery of ``ui/controls``."""
     out = {}
     modules = {module_name(path): parse_source(path) for path in python_sources()}
     for name, tree in modules.items():
-        if not name.startswith("ui.controls") and (ids := {i for i, valued in specs_made(tree, modules).items() if valued}):
+        if not name.startswith("ui.controls") and (ids := {i for i, v in specs_made(tree, modules).items() if v is valued}):
             out[name] = ids
     return out
+
+
+def every_valued_spec() -> dict[str, set[str]]:
+    """``{module: the id patterns of the controls it makes that hold a value}``."""
+    return _every_spec(True)
+
+
+def every_command_spec() -> dict[str, set[str]]:
+    """``{module: the id patterns of the specs it makes that hold no value}``: the command buttons and the page rows."""
+    return _every_spec(False)
+
+
+def command_faults(found: dict[str, set[str]], listed: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """``(found and not listed, listed and gone from the app)`` of the command specs *found*, against the roster *listed*
+    (``{module: {id: ...}}``). Every id is compared as it is: ``"*"`` is the id the scan reads where one is wholly
+    computed, and stands for no other."""
+    unlisted, gone = [], []
+    for module in sorted(found.keys() | listed.keys()):
+        ids, said = found.get(module, set()), set(listed.get(module, {}))
+        unlisted += [f"{module}: {i}" for i in sorted(ids - said)]
+        gone += [f"{module}: {i}" for i in sorted(said - ids)]
+    return unlisted, gone
+
+
+def unknown_requests(sentences: dict[str, str], methods) -> list[str]:
+    """What is named like a request in a sentence that has no tuple beside it, and is none: each word of two or more parts
+    joined by ``_``. *sentences* is ``{module or site: sentence}`` and *methods* the names an agent can call."""
+    return [f"{name}: {word!r} is no request" for name, why in sentences.items()
+            for word in re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", why) if word not in methods]
 
 
 def input_classes() -> frozenset[str]:

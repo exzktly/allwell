@@ -8918,3 +8918,42 @@ def test_roster_request_guard_clears_requests_that_back_their_sentence():
     # A name inside a longer word, such as a test file's, is no naming of the request.
     assert scan.misnamed_requests({"a": (("image_grid",), "Image-grid; test_agent_image_movie holds it"), "b": ((), "a table")},
                                   {"image_grid", "image_movie"}) == []
+
+
+_NEW_BUTTON = 'B = ControlSpec(id="rebuild", kind=k.ACTION)\nH = _row("by_helper")\n' \
+    'def _row(spec_id):\n    return ControlSpec(id=spec_id, kind=k.PAGE_ROW)'
+
+
+def _command_faults(listed):
+    from tests import _agent_settings_scan as scan
+
+    ids = {i for i, valued in scan.specs_made(ast.parse(_NEW_BUTTON)).items() if not valued}
+    return scan.command_faults({"a.controls": ids}, listed)
+
+
+def test_command_button_guard_catches_a_new_button_and_an_entry_that_is_gone():
+    assert _command_faults({"a.controls": {"by_helper": 1}}) == (["a.controls: rebuild"], [])
+    assert _command_faults({}) == (["a.controls: by_helper", "a.controls: rebuild"], [])
+    assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1, "old": 1}, "b.controls": {"*": 1}}) == (
+        [], ["a.controls: old", "b.controls: *"])
+
+
+def test_command_button_guard_clears_listed_buttons():
+    assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1}}) == ([], [])
+
+
+def test_command_button_guard_takes_a_star_for_one_computed_id_and_never_for_every_button():
+    from tests import _agent_settings_scan as scan
+
+    assert scan.command_faults({"ui.dataset_tools": {"reset_view", "copy"}}, {"ui.dataset_tools": {"*": 1}}) == (
+        ["ui.dataset_tools: copy", "ui.dataset_tools: reset_view"], ["ui.dataset_tools: *"])
+    assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1}}) == (["a: go"], [])
+    assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1, "go": 1}}) == ([], [])
+
+
+def test_owed_sentence_guard_catches_a_request_that_is_none_and_clears_one_that_is():
+    from tests import _agent_settings_scan as scan
+
+    assert scan.unknown_requests({"a: x": "no request does it; save_group only adds."}, {"save_groups"}) == [
+        "a: x: 'save_group' is no request"]
+    assert scan.unknown_requests({"a: x": "no request does it; save_groups only adds a group."}, {"save_groups"}) == []

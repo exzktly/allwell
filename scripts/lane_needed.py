@@ -1455,6 +1455,39 @@ def _names_one_file(node: ast.AST, rel: str, root: Path) -> bool:
             and _MAY_NAME_A_FILE.search(f'"{target}"') is not None and (root / target).is_file())
 
 
+def _doubtful_import(node: ast.Import | ast.ImportFrom) -> bool:
+    """Whether an import brings in something that lists, runs or locates files, or a path of an application module."""
+    names = [part for a in node.names for part in a.name.split(".")]
+    if isinstance(node, ast.ImportFrom) and node.module:
+        names += node.module.split(".")
+        if node.module.split(".")[-1] != "_repo_scan" and \
+                any(_A_PATH_CONSTANT.search(a.name) or a.name == "*" for a in node.names):
+            return True
+    return bool(_DOUBTFUL_NAMES.intersection(names))
+
+
+def _doubtful_call(node: ast.Call, rel: str, root: Path) -> bool:
+    """Whether a call imports by a computed name, or reads a path that is neither spelled out there nor under
+    ``tmp_path``."""
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+    if name in _IMPORTS_BY_NAME and not (node.args and isinstance(node.args[0], ast.Constant)):
+        return True
+    if isinstance(func, ast.Attribute) and name in _READS:
+        target = func.value
+    elif name in ("open", "parse_source", "parse_source_transient"):
+        target = node.args[0] if node.args else node
+    else:
+        return name == "Path" and not node.args              # the working folder
+    return not _names_one_file(target, rel, root) and \
+        not any(isinstance(n, ast.Name) and n.id in ("tmp_path", "tmp_path_factory") for n in ast.walk(target))
+
+
+def _is_a_folder(text: str, root: Path) -> bool:
+    return len(text) < 200 and "\n" not in text and not text.startswith("/") and bool(text.rstrip("/")) \
+        and (root / text).is_dir()
+
+
 def _reads_beyond_its_names(tree: ast.Module, rel: str, root: Path, seen: set[str], helper: bool = False) -> bool:
     """Whether *rel* may read a repository file that neither the import graph nor its path strings lead the selector
     to. It answers ``True`` for anything it does not recognise: a file wrongly left out goes quiet, one wrongly kept
@@ -1467,43 +1500,25 @@ def _reads_beyond_its_names(tree: ast.Module, rel: str, root: Path, seen: set[st
         if isinstance(node, ast.BinOp) and _names_one_file(node, rel, root):
             rooted.update(ast.walk(node))
     for node in ast.walk(tree):
-        names: list[str] = []
         if isinstance(node, ast.Name):
-            names = [node.id]
-            if node.id == "REPO_ROOT" and (helper or node not in rooted):
+            if node.id in _DOUBTFUL_NAMES or (node.id == "REPO_ROOT" and (helper or node not in rooted)):
                 return True
         elif isinstance(node, ast.Attribute):
-            names = [] if ast.unparse(node) == "ast.walk" else [node.attr]
-            if _A_PATH_CONSTANT.search(node.attr):
+            if _A_PATH_CONSTANT.search(node.attr) or \
+                    (node.attr in _DOUBTFUL_NAMES and ast.unparse(node) != "ast.walk"):
                 return True
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            names = [part for a in node.names for part in a.name.split(".")]
-            if isinstance(node, ast.ImportFrom) and node.module:
-                names += node.module.split(".")
-                if node.module.split(".")[-1] != "_repo_scan" and \
-                        any(_A_PATH_CONSTANT.search(a.name) or a.name == "*" for a in node.names):
-                    return True
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in rooted:
-            text = node.value
-            if len(text) < 200 and "\n" not in text and not text.startswith("/") and text.rstrip("/") \
-                    and (root / text).is_dir():
+            if _doubtful_import(node):
+                return True
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node not in rooted and _is_a_folder(node.value, root):
                 return True                                 # a folder of the repository: something may list it
-        elif isinstance(node, ast.Call):
-            func = node.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            if name in _IMPORTS_BY_NAME and not (node.args and isinstance(node.args[0], ast.Constant)):
-                return True
-            if name == "Path" and not node.args:
-                return True
-            target = func.value if isinstance(func, ast.Attribute) and name in _READS else \
-                (node.args[0] if node.args else node) if name in ("open", "parse_source",
-                                                                  "parse_source_transient") else None
-            if target is not None and not _names_one_file(target, rel, root) and \
-                    not any(isinstance(n, ast.Name) and n.id in ("tmp_path", "tmp_path_factory")
-                            for n in ast.walk(target)):
-                return True
-        if _DOUBTFUL_NAMES.intersection(names):
+        elif isinstance(node, ast.Call) and _doubtful_call(node, rel, root):
             return True
+    return _helpers_read_beyond(tree, rel, root, seen)
+
+
+def _helpers_read_beyond(tree: ast.Module, rel: str, root: Path, seen: set[str]) -> bool:
     for module in sorted(_imported_names(tree) | _relative_names(tree, rel)):
         target = _module_file(module, root)
         if target is None or target in seen or target == "tests/_repo_scan.py" \

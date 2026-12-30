@@ -318,6 +318,58 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
         ("_build", "QSlider"): answer("the frame the film shows", offered=("timepoints_h",), by=("track_images",)),
         ("_build", "RangeSlider"): answer("the film's brightness", offered=("window_low", "window_high"), by=("track_images",)),
     },
+    # ── Analyze ──
+    "analyze.bg_map": {
+        ("_bg_map_build_row", "QRadioButton"):
+            answer("which blank the next drag on the plate gives wells to; bg_map_pair goes in the run settings", offered=("other",), by=("plan_run",)),
+        ("_bg_map_rebuild_rows", "QButtonGroup"):
+            answer("which blank the next drag on the plate gives wells to; bg_map_pair goes in the run settings", offered=("other",), by=("plan_run",)),
+    },
+    "analyze.channel_rows": {
+        ("_fluor_add_row", "ValueCombo"): answer("a channel row's role", adopted=("analyze_channel_*_role",)),
+        ("_fluor_add_row", "QCheckBox"): answer("two hidden boxes that hold what the row's Role dropdown says", adopted=("analyze_channel_*_role",)),
+    },
+    "analyze.form": {
+        ("_build_data_section", "QLineEdit"): answer("shows the input folder, read only", offered=("path",), by=("plan_run",)),
+    },
+    "analyze.form_chrome": {
+        ("_entry", "QLineEdit"): answer("a factory of plain text boxes that no page calls"),
+    },
+    "analyze.granted_node_log_dialog": {
+        ("_view", "QPlainTextEdit"): answer("a kept node's log, read only"),
+    },
+    "analyze.log_pane": {
+        ("_build_log", "QTextEdit"): answer("the run's log, read only"),
+        ("_build_log", "setCheckable"): answer("shows that log"),
+    },
+    "analyze.nanowell_preview": {
+        ("__init__", "QComboBox"):
+            answer("the well and timepoint to test, and the zoom of the picture",
+                   owed="no request counts the cells of a nanowell tile before a run, as Test detection does"),
+        ("__init__", "QCheckBox"): answer("draws the outlines over that window's montage, a view"),
+    },
+    "analyze.qc_section": {
+        ("_build_image_correction_section", "ValueCombo"): answer(adopted=("analyze_flatfield", "analyze_background")),
+    },
+    "analyze.run_footer": {
+        ("_build_remote_options_section", "ValueCombo"): answer(adopted=("analyze_remote_upload_ahead",)),
+    },
+    "analyze.scheduler_test_dialog": {
+        ("__init__", "QPlainTextEdit"): answer("the test job's log, read only"),
+        ("__init__", "ResultText"): answer("the test's summary, which is only read"),
+    },
+    "analyze.seg_params": {
+        ("_build_seg_param_stack", "TextCombo"): answer(adopted=("analyze_cytoplasm",)),
+        ("_build_seg_param_stack", "ValueCombo"): answer(adopted=("analyze_cellpose_model",)),
+        ("_build_segmentation_channel_field", "TextCombo"): answer(adopted=("analyze_seg_channel",)),
+    },
+    "analyze.tracking_env_dialog": {
+        ("_build_install_card", "_CommandBox"): answer("the install commands, read only, to copy"),
+        ("_build_test_card", "QPlainTextEdit"): answer("the log of the download and test, read only"),
+    },
+    "analyze.well_scope": {
+        ("_build_run_scope_section", "ValueCombo"): answer(adopted=("analyze_existing_output",)),
+    },
 }
 
 for _package in ("review.features.tracking",):

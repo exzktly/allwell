@@ -278,6 +278,46 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
         ("__init__", "setCheckable"): answer("shows the form's remote paths"),
         ("__init__", "QPlainTextEdit"): answer("the output of installing on a server, read only"),
     },
+    # ── the rest of the Review pane ──
+    "review.features.batch_export.bar_panel": {
+        ("_build_violin_smoothing_row", "StyledSlider"): answer(adopted=("violin_smooth",)),
+    },
+    "review.features.batch_export.base_panel": {
+        ("_limit_edit_w", "QLineEdit"): answer("a probe that measures a width and is thrown away, no input"),
+    },
+    "review.features.batch_export.variable_select_panel": {
+        ("_build_variable_select_row", "QComboBox"): answer("ticks the wells that hold one value of a variable", offered=("groups",), by=("batch_export",)),
+    },
+    "review.features.preview.panel_view": {
+        ("build_colors", "ColorButton"): answer(adopted=("color_*",)),
+        ("build_review_image_panel", "QComboBox"): answer("the channel", offered=("channel",), by=("field_image",)),
+        ("build_review_image_panel", "unlabelled"): answer("the field and the timepoint", offered=("fov", "timepoint_h"), by=("field_image",)),
+        ("build_review_image_panel", "Stepper"): answer("the ON threshold", offered=("on_cutoffs",), by=("save_cell_rules",)),
+    },
+    "review.features.qc.nanowell_focus_view": {
+        ("build_row", "QCheckBox"): answer(offered=("nanowell_focus",), by=("save_cell_rules",)),
+        ("build_row", "SpinBox"): answer(offered=("nanowell_focus_percent",), by=("save_cell_rules",)),
+    },
+    "review.features.qc.size_class_view": {
+        ("build_row", "QLineEdit"): answer("a size class's name and areas", offered=("size_class_*_*",), by=("save_cell_rules",)),
+    },
+    "review.features.review_csv.tab_view": {
+        ("build_review_csv_tab", "unlabelled"): answer("the field and the timepoint of the table", offered=("fovs", "timepoints_h"), by=("read_cells",)),
+    },
+    "review.features.smfish._lut_slider": {
+        ("build_lut_slider", "RangeSlider"): answer(offered=("window_low", "window_high"), by=("smfish_image",)),
+    },
+    "review.features.stats.tab_view": {
+        ("build_stats_results_panel", "QTextEdit"):
+            answer("the full report of the last test, read only; compare_groups answers with it", by=("compare_groups",)),
+    },
+    "review.features.tracking.editor_toolbar_view": {
+        ("__init__", "setCheckable"): answer("the editor's tools, and the handle that folds a panel", owed="no request corrects tracks by hand"),
+    },
+    "review.features.tracking.viewer_view": {
+        ("_build", "QSlider"): answer("the frame the film shows", offered=("timepoints_h",), by=("track_images",)),
+        ("_build", "RangeSlider"): answer("the film's brightness", offered=("window_low", "window_high"), by=("track_images",)),
+    },
 }
 
 for _package in ("review.features.tracking",):

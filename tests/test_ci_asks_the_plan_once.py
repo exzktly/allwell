@@ -291,6 +291,22 @@ def test_a_base_that_cannot_be_compared_is_whole(repo, tmp_path):
     assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
 
 
+def test_a_git_listing_that_fails_in_the_plan_job_runs_every_lane_whole(repo, tmp_path):
+    """The real selector, with a ``git`` whose ``ls-files`` fails: it answers "could not decide" and exits 0, so it is
+    the published words, not the job's result, that have to say whole. An empty listing read as "nothing reached"
+    would skip every lane."""
+    _change(repo, "unread.py", "X = 2\n")
+    shim = tmp_path / "bin" / "git"
+    _write(tmp_path, "bin/git", '#!/bin/sh\nfor a in "$@"; do [ "$a" = ls-files ] && exit 128; done\n'
+                                f'exec {shutil.which("git")} "$@"\n')
+    shim.chmod(0o755)
+    script = f'export PATH="{shim.parent}:$PATH"\n' + _run_block(_step("plan", "Which lanes can this change reach?"))
+    done, output, _ = _bash(repo, tmp_path, script, EVENT="pull_request", FULL_CI="false", BASE_REF="main")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output == {"scope": "code", **dict.fromkeys(LANES, "whole")}
+    assert _lists(tmp_path) == {}
+
+
 @pytest.mark.parametrize("event, full_ci", [("push", "false"), ("pull_request", "true")], ids=["push", "full-ci"])
 def test_a_push_or_the_full_ci_label_is_whole_without_asking(repo, tmp_path, event, full_ci):
     (repo / "scripts" / "lane_plan.py").write_text("raise SystemExit(1)\n", encoding="utf-8")

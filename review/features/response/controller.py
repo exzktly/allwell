@@ -53,8 +53,8 @@ def numeric_variables(ctx) -> list:
     sit on a numeric x, and offering it here would produce a plot whose x order
     was the order someone happened to type the values in.
     """
-    vset = getattr(ctx.state.selection, "variables", None)
-    return [v for v in (getattr(vset, "variables", ()) or ())
+    vset = ctx.state.selection.variables
+    return [v for v in (vset.variables or ())
             if v.kind == NUMBER]
 
 
@@ -94,8 +94,8 @@ def series_variables(ctx) -> list:
     excluded by :func:`refresh_series_control`, since a series on the axis
     variable draws one curve per dose with a single point on each.
     """
-    vset = getattr(ctx.state.selection, "variables", None)
-    return list(getattr(vset, "variables", ()) or ())
+    vset = ctx.state.selection.variables
+    return list(vset.variables or ())
 
 
 def selected_series_ids(ctx) -> list[str]:
@@ -273,7 +273,7 @@ def response_metric_label(ctx) -> str:
     own = str(getattr(slice_, "metric_label", "") or "") if slice_ else ""
     if own:
         return own
-    shared = str(getattr(ctx.state.channel, "active_metric", "") or "")
+    shared = str(ctx.state.channel.active_metric or "")
     return METRIC_KEY_TO_LABEL.get(shared, "Mean Intensity")
 
 
@@ -302,7 +302,7 @@ def response_val_col(ctx) -> str:
     """
     channel = response_channel_label(ctx)
     if not channel:
-        return str(getattr(ctx.state.channel, "active_val_col", "") or "")
+        return str(ctx.state.channel.active_val_col or "")
     return col_for_scatter_axis(ctx, channel, response_metric_key(ctx))
 
 
@@ -473,7 +473,7 @@ def sync_timepoint_menu(ctx) -> None:
         slice_.tp_selections = {}
         return
     available = set(available)
-    focus = getattr(ctx.state.plot, "focus_timepoint", None)
+    focus = ctx.state.plot.focus_timepoint
     seed = f"{float(focus):g}" if focus is not None else sorted(available, key=float)[0]
     if seed not in available:
         seed = sorted(available, key=float)[0]
@@ -924,7 +924,7 @@ def _measurement_title(ctx, data) -> str:
         channel=response_channel(ctx),
         metric_label=response_metric_label(ctx),
         draws_fraction=response_draws_fraction(ctx),
-        use_sem=bool(getattr(ctx.state.plot, "use_sem", False)),
+        use_sem=bool(ctx.state.plot.use_sem),
         above_threshold=cut_applies(ctx, response_val_col(ctx)),
     )
 
@@ -1025,12 +1025,12 @@ def _uncrossed_grouping(ctx) -> str:
     """
     from review.domain.plot_members import crossed_response_sets
 
-    variable_id = str(getattr(ctx.state.plot, "group_by_variable", "") or "")
+    variable_id = str(ctx.state.plot.group_by_variable or "")
     if not variable_id or not selected_variable_id(ctx):
         return ""
     if crossed_response_sets(ctx):
         return ""
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
         return ""

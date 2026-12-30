@@ -423,7 +423,7 @@ def collect_response(ctx, variable_id: str, timepoints,
         replicate_unit as _replicate_unit,
     )
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
         return ResponseData()
@@ -449,14 +449,14 @@ def collect_response(ctx, variable_id: str, timepoints,
     # cells whose RFP intensity clears GFP's cutoff" — a plausible curve, a
     # wrong number, and nothing on the figure saying so.
     threshold = on_cutoff_for_column(ctx, column)
-    use_sem = bool(getattr(ctx.state.plot, "use_sem", True))
+    use_sem = bool(ctx.state.plot.use_sem)
     # The Display popover's "Spread: FOV" toggle, which this tab **built and
     # never read**: it always reduced across wells, so a member of one well had
     # one replicate and no spread, and the figure drew a point with no error
     # bar under a control the user had switched on. Both producers return
     # ``(mean, mean_err, frac, frac_err, ...)`` in their first four positions;
     # only what counts as a replicate differs.
-    per_fov = bool(getattr(ctx.state.plot, "use_fov_replicates", False))
+    per_fov = bool(ctx.state.plot.use_fov_replicates)
     stats_for = compute_rep_per_fov_stats if per_fov else compute_rep_stats
     # The canonical spelling, from the one rule the plots reduce by, so the
     # CSV's ``spread_unit`` cell reads the same word here as it does in the
@@ -475,7 +475,7 @@ def collect_response(ctx, variable_id: str, timepoints,
     # no replicate set defined both tabs draw one member per lit well, so they
     # agree — and a figure whose points are single wells captioned "replicates
     # pooled" states something that did not happen.
-    if not bool(getattr(ctx.state.plot, "bar_pool_replicates", True)) and any(
+    if not bool(ctx.state.plot.bar_pool_replicates) and any(
             len(getattr(rset, "wells", ()) or ()) > 1 for rset in members):
         data.pooled_notice = "replicates pooled — this tab has no per-well mode"
     targets = [float(t) for t in (timepoints or [])]

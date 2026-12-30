@@ -288,10 +288,10 @@ one that is wedged:
 
 | | Measured |
 |---|---|
-| Fast lane, local, quiet container, 4 CPUs | 4 min 13 s in parallel (13,411 tests, 874 s of worker time) |
-| Nanowell lane, local, 4 CPUs | 8 min 21 s (487 tests, 1,923 s of work) |
-| Nanowell features lane, local, 4 CPUs | 7 min 54 s (2,780 tests, 1,765 s of work) |
-| Remote lane, local, 4 CPUs | 2 min 09 s (1,785 tests) |
+| Fast lane, whole, local, 4 CPUs | 24 min 49 s (26,872 tests; a few small runs went on beside it) |
+| Nanowell lane, local, 4 CPUs | 10 min 09 s (553 tests) |
+| Nanowell features lane, local, 4 CPUs | 12 min 04 s (3,211 tests) |
+| Remote lane, local, 4 CPUs | 2 min 15 s (2,302 tests) |
 | GL lane, local | about 93 s (7 passed, 2 skipped; each test a child pytest on its own Xvfb display; measured holding two gate slots, the container not otherwise idle) |
 | Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`); the fast lane's is 25, and so is the nanowell pages and data job's (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
 | Fast lane, 2 workers (what CI's runner gets) | ~4.1 min |

@@ -23,9 +23,9 @@ from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_
 #: the widget's package nor one it imports.
 ADOPTED_ELSEWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "review.core.inspector_pages": (
-        ("review.features.barplot.controls", "review.features.batch_export.controls", "review.features.response.controls",
-         "review.features.scatter.controls"),
-        "one picker serves every page's list of ticks, and each page's specs are its own feature's, which core never imports"),
+        ("review.features.response.controls", "review.features.scatter.controls"),
+        "one picker serves every page's list of ticks, and each page's specs are its own feature's, which core never imports; "
+        "these two hold every id it adopts (Bar Plots and Batch Export make some of the same ids again)"),
     "allwell": (("ui.shell_controls",), "the title bar is built here and bound by the Review shell view, which imports the specs"),
 }
 
@@ -82,13 +82,106 @@ def fields_of(cls) -> set[str]:
     return found
 
 
-def settings_taken(cls, specs: dict[str, set[str]]) -> set[str]:
-    """The setting ids of *specs* that the request *cls* takes by name: none unless it carries a ``settings``, ``cells``
-    or ``other`` mapping; the Analyze form's for one that runs the pipeline (it has ``other``), the rest for the others."""
-    fields = fields_of(cls)
-    if not fields & {"settings", "cells", "other"}:
-        return set()
-    return set().union(*(ids for module, ids in specs.items() if module.startswith("analyze.") == ("other" in fields)))
+#: ``{request: (reader modules, spec modules besides, why)}``: for each request whose ``settings`` is a dict of setting ids,
+#: the agent code that applies them. The spec modules a reader imports or names in a string, and a reader that makes specs
+#: itself, are the pages whose ids the request takes (:func:`settings_read`); ``besides`` lists a page a reader reaches only
+#: by a name it puts together, which :func:`stale_settings_rows` still holds to the reader's package. ``list_settings``
+#: takes every page's, being the request that lists them.
+SETTINGS_READ: dict[str, tuple[tuple[str, ...], tuple[str, ...], str]] = {
+    "draw_plot": (("review.features.agent._settings_pages",), (), "page_for puts a plot's page together from those modules"),
+    **dict.fromkeys(("compare_groups", "explain_value"), (
+        ("review.features.agent._stats_page",), (), "both choose their test and value through the Statistics page")),
+    "draw_multivariate": (("review.features.agent.draw_multivariate",), (), "it builds the Multivariate form from its table"),
+    "draw_spatial": (("review.features.agent.draw_spatial",), (), "it builds the Spatial form from its table"),
+    **dict.fromkeys(("draw_tracks", "list_tracks"), (
+        ("review.features.tracking._agent_page",), (), "the Tracking page's agent half applies them")),
+    **dict.fromkeys(("draw_nanowells", "test_nanowells", "nanowell_view", "save_nanowell_settings"), (
+        ("review.features.nanowell._agent_page",), (), "the Nanowells page's agent half applies them")),
+    **dict.fromkeys(("image_grid", "image_movie"), (
+        ("review.features.agent._image_page",),
+        ("review.features.image_browser.image_table.controls", "review.features.image_browser.image_table._output_controls"),
+        "the image page names its modules from the Image Table's package, which it holds as a constant")),
+    "batch_export": (("review.features.agent._batch_page",), ("review.features.batch_export.controls",),
+                     "it builds Batch Export's own panel, by the names of that package, and reads the settings off it"),
+    "try_segmentation": (("review.features.image_browser.playground._agent_page",), (),
+                         "the Playground's agent half applies them"),
+    "list_settings": ((), (), "it lists the settings of whichever page it names, with those given in force"),
+}
+#: The reader of what a ``CellRules`` takes by name: its ``quality`` mapping, the quality filters.
+CELL_RULES_READ = "review.features.agent._quality_page"
+
+
+def _source_of(module: str):
+    return next((p for p in python_sources() if scan.module_name(p) == module), None)
+
+
+@lru_cache(maxsize=None)
+def names_in(module: str) -> frozenset[str]:
+    """What *module* imports, and every string it holds: the modules it can reach."""
+    path = _source_of(module)
+    held = {n.value for n in ast.walk(parse_source(path)) if isinstance(n, ast.Constant) and isinstance(n.value, str)} if path else set()
+    return imports_of(module) | frozenset(held)
+
+
+def _read_by(readers: tuple[str, ...], specs: dict[str, set[str]]) -> set[str]:
+    return {m for m in specs if any(m == r or m in names_in(r) for r in readers)}
+
+
+def holders(cls) -> dict[str, set]:
+    """``{field name: the types it is given}`` over *cls* and every dataclass its fields hold, however deeply."""
+    found: dict[str, set] = {}
+    todo, seen = [cls], set()
+    while todo:
+        kind = todo.pop()
+        if kind in seen or not dataclasses.is_dataclass(kind):
+            continue
+        seen.add(kind)
+        for name, hint in get_type_hints(kind).items():
+            kinds = {hint, *get_args(hint)}
+            found.setdefault(name, set()).update(kinds)
+            todo += [k for k in kinds if dataclasses.is_dataclass(k)]
+    return found
+
+
+def settings_read(name: str, cls, specs: dict[str, set[str]]) -> set[str]:
+    """The spec modules of *specs* whose ids the request *name* (dataclass *cls*) takes by name: through a dict
+    ``settings``, the pages :data:`SETTINGS_READ` says; through ``cells`` as a ``CellRules``, the quality filters; through
+    ``other`` (``RunSettings.other``), the Analyze form's. A ``settings`` of a dataclass of its own takes none."""
+    from agent.protocol import CellRules
+
+    held, out = holders(cls), set()
+    if dict in held.get("settings", ()):
+        if name == "list_settings":
+            return set().union(*(settings_read(r, cls, specs) for r in SETTINGS_READ if r != name), _read_by((CELL_RULES_READ,), specs))
+        readers, besides, _why = SETTINGS_READ.get(name, ((), (), ""))
+        out |= _read_by(readers, specs) | {m for m in besides if m in specs}
+    if CellRules in held.get("cells", ()):
+        out |= _read_by((CELL_RULES_READ,), specs)
+    if dict in held.get("other", ()):
+        out |= {m for m in specs if m.startswith("analyze.")}
+    return out
+
+
+def stale_settings_rows(methods: dict[str, type], specs: dict[str, set[str]]) -> list[str]:
+    """What is wrong between :data:`SETTINGS_READ` and the protocol and tree: a request with a dict ``settings`` it has no
+    row for, a row for one without, a reader that is gone, a reader that reads no page, and a page besides that its reader
+    does not name by its package."""
+    wanted = {n for n, c in methods.items() if dict in holders(c).get("settings", ())}
+    out = [f"{n}: takes settings, and SETTINGS_READ has no row for it" for n in sorted(wanted - set(SETTINGS_READ))]
+    out += [f"{n}: has a row in SETTINGS_READ and takes no dict of settings" for n in sorted(set(SETTINGS_READ) - wanted)]
+    for name, (readers, besides, _why) in SETTINGS_READ.items():
+        # A reader of a feature this build left out goes with its package, which is no fault of the row.
+        out += [f"{name}: its reader {r} is gone" for r in readers if _source_of(r) is None
+                and any(scan.module_name(p).startswith(r.rpartition(".")[0] + ".") for p in python_sources())]
+        if readers and not _read_by(readers, specs) and not besides:
+            out.append(f"{name}: its readers name no spec module")
+        for m in besides:
+            package = m.rpartition(".")[0]
+            if m not in specs:
+                out.append(f"{name}: {m} makes no spec")
+            elif not any(package in n or m in n for r in readers for n in names_in(r)):
+                out.append(f"{name}: no reader names {m} or its package")
+    return out
 
 
 def unbacked(entries: dict[str, Answer], methods: dict[str, type], specs: dict[str, set[str]]) -> list[str]:
@@ -107,19 +200,24 @@ def unbacked(entries: dict[str, Answer], methods: dict[str, type], specs: dict[s
                 out.append(f"{name}: {i!r} is a spec of {', '.join(sorted(owners))}, which is not this widget's")
         if said.offered and not said.requests:
             out.append(f"{name}: offers a name by no request")
-        asked = [methods[r] for r in said.requests if r in methods]
-        taken = set().union(*(fields_of(c) | settings_taken(c, specs) for c in asked))
+        taken = set().union(*(fields_of(methods[r]) | {i for m in settings_read(r, methods[r], specs) for i in specs[m]}
+                               for r in said.requests if r in methods))
         out += [f"{name}: {o!r} is no field or setting of those requests" for o in said.offered
                 if said.requests and o not in taken]
     return out
 
 
 def unused_exceptions(entries: dict[str, Answer], specs: dict[str, set[str]]) -> list[str]:
-    """The spec modules of ``ADOPTED_ELSEWHERE`` that no adopted id of its widget needs."""
+    """The spec modules of ``ADOPTED_ELSEWHERE`` that no adopted id of its widget needs: without the module, every id the
+    widget adopts still has a spec it may take, near it or by the rest of the exception."""
     out = []
     for module, (listed, _why) in ADOPTED_ELSEWHERE.items():
         adopted = {i for name, said in entries.items() if name.split(" ")[0] == module for i in said.adopted}
-        out += [f"{module}: {m}" for m in listed if near(module, m) or not adopted & specs.get(m, set())]
+
+        def backed(i: str, rest: set[str]) -> bool:
+            return any(i in ids and (near(module, m) or m in rest) for m, ids in specs.items())
+
+        out += [f"{module}: {m}" for m in listed if all(backed(i, set(listed) - {m}) for i in adopted)]
     return out
 
 

@@ -8928,7 +8928,8 @@ def test_the_answer_of_an_input_is_held_to_what_it_names():
     from agent.protocol import METHODS
     from tests._agent_inputs_roster import answer, unbacked
 
-    specs = {"review.features.barplot.controls": {"smooth"}, "review.features.heatmap.controls": {"cmap"},
+    specs = {"review.features.barplot.controls": {"smooth"}, "review.features.heatmap.controls": {"cmap", "aggregation"},
+             "review.features.tracking.controls": {"lineage"}, "review.features.agent._quality_page": {"nanowell_focus"},
              "analyze.controls": {"analyze_flatfield"}}
 
     def said(module="review.features.barplot.tab_view", **kw):
@@ -8952,6 +8953,15 @@ def test_the_answer_of_an_input_is_held_to_what_it_names():
     # A request that takes no setting by name.
     assert said(offered=("cmap",), by=("save_groups",)) == [wrong.format("cmap")]
     assert said(offered=("channel",)) == ["review.features.barplot.tab_view w: offers a name by no request"]
+    # cells as a list of addresses, settings of a dataclass of their own, cells as rules (the quality filters alone), and a
+    # dict of settings that is another page's: none takes a heat map's or a tracking page's setting.
+    assert said(offered=("aggregation",), by=("cell_images",)) == [wrong.format("aggregation")]
+    assert said(offered=("aggregation",), by=("plan_conversion",)) == [wrong.format("aggregation")]
+    assert said(offered=("aggregation",), by=("save_cell_rules",)) == [wrong.format("aggregation")]
+    assert said(offered=("nanowell_focus",), by=("save_cell_rules",)) == []
+    assert said(offered=("lineage",), by=("image_grid",)) == [wrong.format("lineage")]
+    assert said(offered=("lineage",), by=("draw_plot",)) == [wrong.format("lineage")]
+    assert said(offered=("aggregation",), by=("draw_plot",)) == []
     assert answer(offered=("fov",), by=("field_image",), owed="the rest").why == "offered as fov by field_image; owed to AC1: the rest"
 
 
@@ -8962,3 +8972,31 @@ def test_an_exception_for_a_spec_elsewhere_that_nothing_needs_is_named():
     specs = {"ui.shell_controls": {"shell_present"}}
     assert "allwell: ui.shell_controls" not in unused_exceptions(needed, specs)
     assert "allwell: ui.shell_controls" in unused_exceptions({}, specs)
+    # One of two modules that both hold the only id adopted is not needed while the other is listed.
+    from tests import _agent_inputs_roster as roster
+
+    two = {"review.core.inspector_pages w": answer(adopted=("series",))}
+    held = {"review.features.response.controls": {"series"}, "review.features.scatter.controls": {"series"}}
+    assert [u for u in roster.unused_exceptions(two, held) if u.startswith("review.core")] == ["review.core.inspector_pages: review.features.response.controls",
+                                                   "review.core.inspector_pages: review.features.scatter.controls"]
+
+
+def test_a_request_that_takes_settings_has_a_row_saying_whose():
+    import dataclasses
+
+    from tests._agent_inputs_roster import stale_settings_rows
+
+    @dataclasses.dataclass(frozen=True)
+    class Dicted:
+        settings: dict = dataclasses.field(default_factory=dict)
+
+    @dataclasses.dataclass(frozen=True)
+    class Typed:
+        settings: int = 0
+
+    wrong = stale_settings_rows({"draw_plot": Dicted, "a_new_one": Dicted}, {"review.features.barplot.controls": {"smooth"}})
+    assert "a_new_one: takes settings, and SETTINGS_READ has no row for it" in wrong
+    assert not [w for w in wrong if w.startswith("draw_plot")], wrong
+    assert "draw_plot: has a row in SETTINGS_READ and takes no dict of settings" in stale_settings_rows({"draw_plot": Typed}, {})
+    # A reader that reads no page, given nothing besides.
+    assert "draw_plot: its readers name no spec module" in stale_settings_rows({"draw_plot": Dicted}, {"x.y": {"z"}})

@@ -30,11 +30,20 @@ The counts of rows in each state are derived from the State column and are delib
   each touch hundreds of call sites or a function of several hundred lines.
 - Choice: Full, every row, chosen by the user on 2026-12-30 when the two sizes above were put side by side.
 
-Estimate: about 8 h of wall time for the smallest version and about 60 h for the full one, with three workers and one
-reviewer. The figures assume one build round and one fix round per row (CLAUDE.md §6.2), and that each worker runs its
-own fast-lane selection, never the whole lane (CLAUDE.md §6.4 #3).
+Estimate: about 60 h of wall time for the chosen, full version, with three workers and one reviewer. This figure is a
+plan, not a measurement: no row had finished when it was written. It assumes one build round and one fix round per row
+(CLAUDE.md §6.2), and that each worker runs its own fast-lane selection, never the whole lane (CLAUDE.md §6.4 #3). The
+coordinator replaces it with a range taken from the measured duration of the rounds and the measured share of rows a
+first review rejects once round 1 has been reviewed, and says so to the user whenever the expected finish moves by
+more than half again (CLAUDE.md §6.3 #8, §6.4 #6).
 
-Critical path: B1 -> C9 -> C16 -> C22 -> Z1
+Critical path: A1 -> B1a -> C9 -> C16 -> C22 -> H1 -> H2 -> Z1
+
+The critical path is about 31 h of the 60 on its own (A1 1 h, B1a 3 h, C9 6 h, C16 8 h, C22 5 h, H1 5 h, H2 2 h, Z1 1 h), and
+more workers do not shorten it: its rows touch the same files one after another. What parallel workers shorten is
+everything beside it. Two things keep the chain from being longer than it must be: B1, C16 and H1 are each split by
+package among the workers when their turn comes (see the rounds below), and a row that depends on an unfinished row is
+based on that row's branch head and merges its later changes in, so no worker waits for an acceptance (CLAUDE.md §6.2).
 
 ## Rulings that bind the rows
 
@@ -57,7 +66,7 @@ These are decisions of the user. A worker follows them and does not reopen them.
 
 ## Rules for every worker
 
-Read this section before starting any row. It replaces any need to read `CLAUDE.md` in full; where a row needs more,
+Read this section before starting any row. Follow every numbered rule in it. It replaces any need to read `CLAUDE.md` in full; where a row needs more,
 the row says which section.
 
 1. **Work only inside your own git worktree**, on a branch named `claude/quality-<row id in lower case>` based on the
@@ -99,7 +108,21 @@ the row says which section.
     `scripts/rename_sweep_check.sh <old path> <new path>`.
 12. **Commit and push to your branch; open no pull request.** One commit per coherent change, with a message in full
     sentences. Update this tracker's row (State and Evidence) in the same commit as the fix. Leave `version.py` alone.
-13. **Report** in this form: the row id; what you measured when you reproduced the finding; what you changed, with
+13. **The container is shared.** Other workers' test runs go on beside yours. `scripts/test.sh` queues runs so they
+    cannot exhaust memory, and says on stderr when yours is waiting; wait for it. Leave `ALLWELL_TEST_WORKERS` and
+    `ALLWELL_TEST_GATE` unset. Never delete anything under `/tmp/pytest-of-*` or `/tmp/aw-bt`, whatever it looks like:
+    it may be another run's. Never stop a process by a pattern (`pkill -f`, `pgrep -f`); stop only a process you
+    started, by its pid. Never rewrite a shell script that may be running: write the new file beside it and `mv` it
+    over.
+14. **Keep heavy work off the UI thread.** A change that makes a Qt slot read files, start a process or loop over
+    every well or a whole image volume is a defect, even when the tests pass.
+15. **Use inputs where right and wrong differ.** For this codebase that means, where the code under test can meet
+    them: two or more of whatever the code loops over, nothing selected, one replicate, an uneven Z cut, a strided
+    array, a missing pixel size, a `numpy.float32` where a `float` is expected, a path with a space, an archive that
+    also holds `.DS_Store` and a directory entry. Never only the single, even, well-formed input.
+16. **Read what earlier reviews found.** The section "What reviews have found" below lists the kinds of defect
+    reviewers of this tracker's rows have already rejected work for. Check your own change for each before reporting.
+17. **Report** in this form: the row id; what you measured when you reproduced the finding; what you changed, with
     `file:line`; the test that pins it and the failure message it gave before the fix; the output of
     `python scripts/audit_scorecard.py` for the metric the row names; the last line of `diff_mutants.py`; every
     user-visible string you added or changed; anything you did not do, and why.
@@ -126,7 +149,7 @@ so that `--compare` can read it.
 | `functions_over_100_lines` | 235 | C3 |
 | `functions_over_10_parameters` | 133 | C1, C2 |
 | `functions_over_complexity_40` | 9 | C3 |
-| `getattr_with_default` | 3041 | B1, C8, C9 |
+| `getattr_with_default` | 3041 | B1a, B1b, B1c, C8, C9 |
 | `hasattr_calls` | 259 | B2, C7, C8 |
 | `history_phrase_lines` | 1171 | H1, H3 |
 | `identical_function_bodies` | 12 | C12, C13, C15 |
@@ -144,6 +167,15 @@ judges them again by the same method.
 
 ## Rows
 
+Every row has a branch and a hand-off branch, named from its id in lower case. A worker builds on
+`claude/quality-<batch>`, where the batch is named in the rounds below, and the row's hand-off branch is
+`wip/quality-<id>-handoff` (for example `wip/quality-c9-handoff`). The hand-off branch exists from the moment the row
+leaves `open`; the coordinator's backup loop rebuilds it every ten minutes as the row's branch head plus one commit
+that adds `_handoff/<id>/` with a `README.md` (where the row stands, what comes next, which rulings bind it),
+`transcripts/` (the gzipped transcript of every agent that worked on the row) and `notes/` (its briefs and review
+reports). A new session, or a different assistant, can pick a row up from that branch alone. The folder is never
+merged: it is absent from the integration branch.
+
 | Id | Item | Depends | State | Evidence |
 |---|---|---|---|---|
 | A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | open |  |
@@ -156,8 +188,10 @@ judges them again by the same method.
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
-| B1 | `getattr(obj, "field", default)` on objects whose fields are declared |  | open |  |
-| B2 | `hasattr` checks that are always true | B1 | open |  |
+| B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
+| B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
+| B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
+| B2 | `hasattr` checks that are always true | B1a, B1b, B1c | open |  |
 | B3 | Handlers tagged `# was: pass` were never decided | A2 | open |  |
 | B4 | `try`/`except` around code that cannot raise | B3 | open |  |
 | C1 | The pipeline passes about forty settings as loose keyword arguments | A1 | open |  |
@@ -167,8 +201,8 @@ judges them again by the same method.
 | C5 | `state.py` files that hold logic |  | open |  |
 | C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | open |  |
 | C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | open |  |
-| C8 | `allwell.py` reaches into the panes' private attributes | B1 | open |  |
-| C9 | The Analyze mixins share state through undeclared attributes | B1 | open |  |
+| C8 | `allwell.py` reaches into the panes' private attributes |  | open |  |
+| C9 | The Analyze mixins share state through undeclared attributes | B1a | open |  |
 | C10 | `PipelineRunner` resets its per-run state field by field |  | open |  |
 | C11 | Progress events and cancellation are decided by strings |  | open |  |
 | C12 | The three importers repeat one orchestration | A9 | open |  |
@@ -177,18 +211,119 @@ judges them again by the same method.
 | C15 | `util/aw_safe.py` and `core/safe.py` are two copies; `util` imports `pipeline` |  | open |  |
 | C16 | Function-local imports that avoid no cycle | C4, C9, C17 | open |  |
 | C17 | `review/persistence` and `review/domain` import upward; a widget in `review/data` |  | open |  |
-| C18 | Widgets and callbacks are looked up by string | B1 | open |  |
+| C18 | Widgets and callbacks are looked up by string | B1c | open |  |
 | C19 | Agent tool parameters are declared three times |  | open |  |
 | C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | open |  |
 | C21 | `AggPoint` is read by position, with `0.0` for a missing field |  | open |  |
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
 | D1 | Definitions that nothing references |  | open |  |
 | D2 | Definitions that only tests reference | D1 | open |  |
-| H1 | History narration in application comments and docstrings |  | open |  |
+| H1 | History narration in application comments and docstrings | C16, C22, C18, C12, C13, B4, D2 | open |  |
 | H2 | References to tracker rows, audit items and `CLAUDE.md` sections in code | H1 | open |  |
 | H3 | History phrasing in `ARCHITECTURE.md` |  | open |  |
 | H4 | `CLAUDE.md` states figures the repository no longer has |  | open |  |
-| Z1 | Measure again and report before and after | A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, B2, B4, C3, C5, C6, C7, C8, C10, C11, C12, C13, C14, C15, C16, C18, C19, C20, C21, C22, D2, H2, H3, H4 | open |  |
+| Z1 | Measure again and report before and after | A3, A4, A6, A7, A8, A9, A10, B2, B4, C3, C5, C6, C7, C8, C10, C11, C14, C15, C17, C19, C20, C21, H2, H3, H4 | open |  |
+
+## Rounds of parallel work
+
+Three workers build at once, each in its own git worktree, and one reviewer checks each batch. Three is the number the
+container's test gate can serve: `scripts/test.sh` gives a run one slot per worker process and holds four slots, so a
+fourth builder would only queue behind the others' test runs.
+
+**What the workers share, and what makes each shared thing safe.**
+
+| Shared thing | What goes wrong | What prevents it |
+|---|---|---|
+| Source files | Two workers edit one file; the second merge conflicts, or merges cleanly and disagrees | Each round gives a file to one worker only (the table below). A worker that finds it must edit a file outside its list stops and reports. |
+| This tracker | Two workers edit the table | A worker edits only its own rows' State and Evidence cells, each row on its own line. |
+| pytest temp directories, memory | One run deletes another's files; simultaneous lanes exhaust memory | `scripts/test.sh` gives every run its own base temp and queues runs through one gate. Workers start tests no other way (worker rules 5 and 13). |
+| The harness files | A change to one makes every later row run the whole suite | No row changes them (worker rule 4). A row that needs a harness change is reported, and the change lands on `main` in a pull request of its own first (CLAUDE.md §6.4 #2). |
+| Budget and allowlist numbers in `tests/test_monolith_budgets.py`, `tests/test_complexity_ratchet.py`, `tests/test_guardrails.py` | Two rows lower the same number | Each number belongs to the row that owns its file; a merge conflict on one is resolved by taking the lower figure and re-running that test. |
+| The integration branch | A worker builds on a base that lacks a row it depends on | A dependent row is based on the branch head of the row it depends on, named in its brief, and merges that branch's later commits. |
+
+**Rounds.** A round is a set of batches that share no file. When a batch reports, the coordinator starts its review
+and, in the same turn, starts the next batch whose files are free; workers do not wait for a round to end (CLAUDE.md
+§6.1 #8). The order below puts the critical path first in every round. Rows not yet in a round wait only because a row
+they depend on, or a row in the same files, is still being built.
+
+| Round | Batch (branch `claude/quality-<batch>`) | Rows, in order | Files it owns |
+|---|---|---|---|
+| 1 | `a-pipeline` | A7, A6, A1, A3, A4 | `process_microscopy.py`, `pipeline/zstack_volume.py`, `pipeline/stardist.py`, `pipeline/region_areas.py`, `pipeline/flatfield.py`, `pipeline/background.py`, the region-area gate's readers in `review/` |
+| 1 | `a-review` | A10, A8, A2 | `review/core/load_controller.py`; for A10, the docstring line only of each function it finds |
+| 1 | `a-remote` | A5, A9 | `services/remote_*.py`, `pipeline/ome_explode.py` |
+| 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
+| 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
+| 2 | `b1c` | B1c | `review/features/` |
+| 3 | `c9` | C9, then C10, C11 | `analyze/`, `services/pipeline_runner.py` |
+| 3 | `c-pipeline` | C1, then C12, C15, C21 | `pipeline/`, `process_microscopy.py`, `util/`, `core/safe.py`, `review/data/data_loading.py`, `review/domain/fold_change.py` |
+| 3 | `c-features` | C2, C4, C5, C14 | `review/features/nanowell`, `barplot`, `image_browser`, `saved_plots`, `stats`; the bridge lines across `review/` |
+| 4 | `c-shell` | C8, C7, C6, C20, C19 | `allwell.py`, `ui/phone_shell.py`, `widgets/`, `analyze/run_dashboard.py`, `agent/`, `allwell_agent.py` |
+| 4 | `c17` | C17, B2, B4, the rest of B3 | `review/persistence`, `review/domain/stats_compute.py`, `review/data/crop_tool.py`; then the `hasattr`, `try` and tagged handlers of every package |
+| 4 | `c-datasets` | C13, C18, D1, D2 | `datasets/`; the widget lookups of `review/features`; the unused definitions of every package |
+| 5 | `c3-a`, `c3-b`, `c3-c` | C3, the functions dealt out by file so no two workers share one | The files of the functions each has |
+| 6 | `c16-a`, `c16-b`, `c16-c` | C16 by package: `review/features`; the rest of `review`; every other package | Those packages |
+| 7 | `c22` | C22 | `review/features/batch_export/` |
+| 7 | `h3` | H3, H4 | `_Docs/Markdowns/ARCHITECTURE.md`, `CLAUDE.md` |
+| 8 | `h1-a`, `h1-b`, `h1-c` | H1 then H2 by package: `review/features`; the rest of `review`; every other package | Comments and docstrings only, in those packages |
+| 9 | `z1` | Z1 | None; it measures |
+
+H1 and H2 come last because they edit comments in nearly every file: run earlier, they would conflict with every code
+row. H3 and H4 touch two documents no code row owns and fill an otherwise idle worker in round 7.
+
+**Reviews.** Every batch is reviewed by an agent that did not build it, briefed with this, filled in:
+
+```
+Review rows <ids> on branch <branch> at <commit>, in your own worktree of that commit. The rows claim: <each row's
+"Done when" and its Evidence cell>.
+Read: `git diff <merge base>..<commit>`, and the definitions that diff calls or changes. Not the rest of the feature;
+if a finding needs more, name the file and say why before opening it. Read the tracker's "Rulings that bind the rows"
+and "Rules for every worker", and hold the change to them.
+Run: `python scripts/diff_mutants.py`, instead of breaking code by hand; then the test files the diff touches; then
+`scripts/test.sh` with no arguments, which is what CI will run. Do not run the whole lane.
+Report: every finding you can support, each with file:line, the input that goes wrong and what comes out, and whether
+it blocks; every SURVIVED statement that needs a test; each behaviour the rows changed that no test would notice
+breaking; what you did not check. List them all in this one pass, the non-blocking ones too.
+Budget: 3M weighted tokens (about 30 minutes). If you reach it with work left, report what you have, say what is left
+and what it would cost, and wait for an answer.
+Work, run and read only inside your own worktree. Change no file.
+```
+
+A row whose review rejects it goes back to a worker with every finding in one fix brief. A row rejected twice gets its
+next fix from the reviewer that found the defects, on the session's own model, and a fresh reviewer checks that round
+(CLAUDE.md §6.2 #3). A row is `done` when a reviewer has accepted it and it is merged into the integration branch.
+
+## What the coordinator does
+
+These are the duties of the session that runs the workers. They are here so that a session picking the work up after
+a restart, or a different assistant, runs it the same way.
+
+1. **One integration branch, no pull request until the end.** Accepted batches are merged into
+   `claude/practical-pasteur-2vdl78` and pushed; with no pull request open, a push starts no CI run. The pull request
+   is opened once, after Z1, and from then on receives one push per verified round.
+2. **Merge, then start the next batch in the same turn.** Fetch `origin/main` and read
+   `git log origin/main -- <files the next batch owns>` before starting it, because another session may have changed
+   them.
+3. **Run the whole fast lane once, on the integration branch, before the pull request** (`ALLWELL_FULL_LANE=1
+   scripts/test.sh`, with `ALLWELL_TEST_WORKERS` unset so it takes every free slot), and the gated lanes the change
+   reaches. Never a whole lane per row.
+4. **Keep the backup loop alive** for as long as a worker is building: every ten minutes it pushes each worktree's
+   uncommitted work to `wip/<worktree>`, rebuilds each started row's hand-off branch, and pushes the last two days'
+   test-run records to `wip/test-reports`. Check that its newest pass is minutes old whenever status is reported.
+5. **One check-in an hour** while anything is in flight, which runs `python scripts/fleet_status.py` and acts on its
+   verdicts; and a restart armed five and a half hours ahead for as long as the work goes on.
+6. **Status in one shape**: a line "Status at <time, Pacific>:", a table of the rows in progress or waiting and those
+   finished since the last update (Row, Where it is, Next, Expected), a "Machine state" list (gate slots, free disk,
+   the backup loop's last pass), and one line on what a rejection would add and what moved the estimate.
+7. **Add to "What reviews have found"** after every review, and name the new kinds of finding in the next briefs.
+8. **Delete a backup branch only on a condition that was checked**: a row's hand-off branch once
+   `git merge-base --is-ancestor <row branch head> origin/main` succeeds, after copying its transcripts to the
+   long-lived transcripts branch; a `wip/<worktree>` snapshot once its agent has finished and every file it changed
+   has the same content on the row's branch or `main`.
+
+## What reviews have found
+
+Kinds of defect that reviewers of this tracker's rows have rejected work for. Each later brief names them. The list is
+empty until the first review reports.
 
 ## Row briefs
 
@@ -381,7 +516,7 @@ whose first is not. Move the string above the statement so that it is the docstr
 **Done when** the script finds none. Add that script as a test in `tests/test_guards_bite.py`'s style only if a guard
 for it does not already exist; otherwise say which guard should have caught it.
 
-### B1 — `getattr` with a default on objects whose fields are declared
+### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
 **Where.** 3,041 three-argument `getattr` calls in application code. The ones this row removes read a field that the
 object's class declares, for example `getattr(ctx.state.dataset, "pipeline_info", None) or {}` when
@@ -393,9 +528,12 @@ object's class declares, for example `getattr(ctx.state.dataset, "pipeline_info"
 attributes are optional. The defaults exist so that tests can pass a partial `SimpleNamespace` in place of the real
 object.
 
-**Change, one package per commit**, in this order: `pipeline` and `process_microscopy.py` (the `args` namespace);
-`services`; `analyze` (only the calls on objects other than `self`; C9 does `self`); `review/core`, `review/data`,
-`review/domain`, `review/persistence`; `review/features`, one feature package per commit. For each call:
+**Change, one package per commit.** The work is three rows so that three workers can do it at once without sharing a
+file: B1a is `pipeline` and `process_microscopy.py` (the `args` namespace), then `services`, then `analyze` (only the
+calls on objects other than `self`; C9 does `self`); B1b is `review/core`, `review/data`, `review/domain` and
+`review/persistence`; B1c is `review/features`, one feature package per commit. A test file that more than one of the
+three rows must change is changed by whichever row reaches it first, and the others merge that row's branch. For each
+call:
 
 1. Find the class of the object. If the field is declared on it (a dataclass field, an attribute assigned in
    `__init__`, an `argparse` flag), replace the call with plain attribute access, keeping any `or {}` only if the
@@ -409,8 +547,9 @@ object.
 Use this to list candidates: `grep -rnE "getattr\((ctx|st|state|args|self\._[a-z_]+)[a-z_.]*, *\"" --include=*.py
 <package>`.
 
-**Done when** `getattr_with_default` in the scorecard is under 900, and every remaining call in the packages above is
-on a third-party object or carries a comment saying why the attribute may be absent.
+**Done when**, for each row, every remaining three-argument `getattr` in its packages is on a third-party object or
+carries a comment saying why the attribute may be absent. With all three done, `getattr_with_default` in the
+scorecard is under 900.
 
 ### B2 — `hasattr` checks that are always true
 
@@ -420,7 +559,7 @@ comment that says the check is always true.
 
 **Change.** For each call, find whether the attribute can be absent. If not, remove the check and the dead branch.
 Keep the lazily built tab bodies' checks (`hasattr(app, "_heatmap_canvas")` and the like): a tab body that has not
-been built yet is a real absence, and `CLAUDE.md` §5 asks for that guard.
+been built yet is a real absence, and `CLAUDE.md` §5 asks for that guard. Work one package per commit, as B1a to B1c do.
 
 **Done when** every remaining `hasattr` guards a lazily built widget, a third-party object or an optional protocol
 method, and `hasattr_calls` is under 130.

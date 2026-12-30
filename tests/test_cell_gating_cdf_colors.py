@@ -27,6 +27,7 @@ class _FakeCanvas:
 
 def _make_ctx(*, fluor_data, ratio_data=None, cell_areas=None):
     from matplotlib.figure import Figure
+    from review.core.qc_state import QcState
 
     return SimpleNamespace(
         # ``CellGatingState`` carries both cutoff banks and the renderer draws
@@ -34,6 +35,7 @@ def _make_ctx(*, fluor_data, ratio_data=None, cell_areas=None):
         state=SimpleNamespace(
             cell_gating=SimpleNamespace(fluor_gates={}, thresh_frac_on={}),
             channel=SimpleNamespace(seg_channel_token=""),
+            qc=QcState(),
         ),
         runtime=SimpleNamespace(cell_gating=SimpleNamespace(
             figure=Figure(),

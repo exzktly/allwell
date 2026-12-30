@@ -81,7 +81,7 @@ def test_the_export_cover_names_the_dataset_root(split_dataset):
     from review.features.saved_plots.controller import _dataset_name
 
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=split_dataset)))
+        dataset=SimpleNamespace(data_dir=split_dataset, pipeline_info={})))
     assert _dataset_name(ctx) == "Plate7_EGFR_screen"
 
 
@@ -92,7 +92,7 @@ def test_the_home_masthead_names_the_dataset_root(split_dataset):
     from review.features.home.collect import identity
 
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=split_dataset)))
+        dataset=SimpleNamespace(data_dir=split_dataset, pipeline_info={})))
     assert identity(ctx)["name"] == "Plate7_EGFR_screen"
 
 

@@ -52,7 +52,7 @@ def _app(df):
         dataset=SimpleNamespace(well_paths={"A01": None}, cache=_AnyDf(df)),
         selection=SimpleNamespace(selected_wells=["A01"], selections=[],
                                   active_solo_wells=set()),
-        channel=SimpleNamespace(ratio_index={}),
+        channel=SimpleNamespace(ratio_index={}, active_channel=""),
         cell_gating=CellGatingState(),
     )
     from review.core.app_runtime import AppRuntime

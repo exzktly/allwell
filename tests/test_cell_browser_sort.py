@@ -32,8 +32,8 @@ def _multi_app(frames: dict):
     app._app_state = SimpleNamespace(
         dataset=SimpleNamespace(well_paths={k: None for k in frames},
                                 cache=dict(frames)),
-        selection=SimpleNamespace(selected_wells=list(frames)),
-        channel=SimpleNamespace(ratio_index={}, fluor_channels=["gfp"]),
+        selection=SimpleNamespace(selected_wells=list(frames), selections=[]),
+        channel=SimpleNamespace(ratio_index={}, fluor_channels=["gfp"], active_channel=""),
     )
     from review.core.app_runtime import AppRuntime
     app._ctx = SimpleNamespace(app=app, state=app._app_state,

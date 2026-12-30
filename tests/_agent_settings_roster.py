@@ -279,6 +279,102 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
         "keywizard_use": ((), "puts the new key's path into the server form the person is filling."),
         "keywizard_close": ((), "closes the SSH key wizard."),
     },
+    "datasets.concatenate.controls": {
+        "concat_open": (("open_dataset",), "opens the new dataset in Review; open_dataset opens a folder by its path."),
+        "concat_undo_append": (
+            ("plan_undo_addition", "start_dataset_change"),
+            "plan_undo_addition says what undoing would do and start_dataset_change does it."),
+    },
+    "datasets.core.packed_form": {
+        "packed_open": (
+            ("plan_run",),
+            "takes the new dataset to the Analyze form; plan_run takes its folder by its path."),
+    },
+    "datasets.import_loose.controls": {
+        "loose_open": (
+            ("plan_run",),
+            "takes the new dataset to the Analyze form; plan_run takes its folder by its path."),
+    },
+    "datasets.job_queue.controls": {
+        "queue_add": (
+            ("list_jobs",),
+            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); its own work joins its own "
+            "line as each request starts it."),
+        "queue_add_empty": (
+            ("list_jobs",),
+            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); its own work joins its own "
+            "line as each request starts it."),
+        "queue_clear_all": (
+            ("list_jobs",),
+            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); clearing it is not an agent's "
+            "to do."),
+        "queue_clear_completed": (
+            ("list_jobs",),
+            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); clearing it is not an agent's "
+            "to do."),
+        "queue_start": (
+            ("list_jobs",),
+            "the person's Job Queue is theirs, and an agent only reads it (list_jobs); starting and pausing it are "
+            "not an agent's to do."),
+        "queue_stop": (
+            ("stop_job",),
+            "stops the queue's running job, discarding what it has in flight; stop_job ends one the agent started, "
+            "and the person's own is theirs to stop."),
+    },
+    "datasets.merge_plates.controls": {
+        "merge_open": (("open_dataset",), "opens the new dataset in Review; open_dataset opens a folder by its path."),
+    },
+    "datasets.ome_import.controls": {
+        "ome_open": (
+            ("plan_run",),
+            "takes the new dataset to the Analyze form; plan_run takes its folder by its path."),
+    },
+    "datasets.subset.controls": {
+        "subset_open": (("open_dataset",), "opens the new dataset in Review; open_dataset opens a folder by its path."),
+    },
+    "datasets.validate.controls": {
+        "validate_apply_repairs": (
+            ("plan_repair", "start_dataset_change"),
+            "plan_repair says what can be put right and start_dataset_change does it."),
+        "validate_complete_run": (
+            ("plan_resume", "plan_run"),
+            "takes an unfinished run to the Analyze form; plan_resume answers with what going on with it would do, "
+            "and plan_run analyses what is missing."),
+    },
+    "ui.local_storage_view": {
+        "open": ((), "shows All-Well's own folder on this computer in the person's file manager."),
+        "close": ((), "closes the Storage window of this computer."),
+    },
+    "ui.mcp_window.controls": {
+        "mcp_close": ((), "closes the MCP window."),
+        "mcp_connect": (
+            (),
+            "adds All-Well to Claude Desktop's settings, which decides whether an agent can reach it at all and is "
+            "the person's to do."),
+        "mcp_certificate": ((), "explains a certificate error and the command the person runs in a terminal for it."),
+        "mcp_check": ((), "starts the connection as Claude does to test it, which a connected agent is already doing."),
+        "mcp_disconnect": (
+            (),
+            "takes All-Well out of Claude Desktop's settings, which is the person's to decide for their agent."),
+        "mcp_add_folder": ((), "widens the folders an agent may use, which only the person may do."),
+        "mcp_remove_folder": ((), "narrows the folders an agent may use, which only the person may do."),
+        "mcp_show_job": (("job_status",), "job_status with show_window opens a run's progress window."),
+        "mcp_stop_job": (("stop_job",), "stop_job ends a job the agent began."),
+        "mcp_save_note": (("save_lab_note",), "save_lab_note adds a note or puts it in the place of another."),
+        "mcp_new_note": ((), "empties the note box so that the person can write another one."),
+        "mcp_delete_note": (("save_lab_note",), "save_lab_note with remove takes a note away."),
+    },
+    "ui.shell_controls": {
+        "shell_help": ((), "opens the help drawer, whose manual an agent is sent as a resource."),
+        "shell_mcp": ((), "opens the MCP window, whose buttons are listed with ui.mcp_window.controls."),
+        "shell_refresh": (("open_dataset",), "reads the dataset again; open_dataset reads it from disk."),
+        "shell_remote": (
+            ("list_run_targets",),
+            "opens the Manage Remotes window; list_run_targets names the saved connections."),
+        "shell_share": (
+            ("draw_plot",),
+            "opens the phone's sheet for saving or copying the figure; draw_plot returns the figure to the agent."),
+    },
 }
 
 #: ``{row: {module: {id: what is missing}}}``: a button that does something an agent cannot.
@@ -301,6 +397,14 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, str]]] = {"AC1": {
         "manage_bootstrap": "no request installs All-Well on a saved connection's server.",
         "remote_form_ok": "no request saves the connection the form holds.",
         "remote_form_fetch": "no request reads the compute profiles of a server's JupyterHub configuration.",
+    },
+    "ui.dataset_tools": {
+        "*": (
+            "no request copies another dataset's analysis into this one, or resets its view or its analysis, as the "
+            "Dataset tools list does (its Reveal folder and Storage open the person's own windows)."),
+    },
+    "ui.local_storage_view": {
+        "clear": "no request clears the files All-Well keeps on this computer.",
     },
 }}
 

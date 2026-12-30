@@ -155,6 +155,7 @@ def test_the_row_names_the_baseline_the_numbers_use(qtbot, tmp_path):
     assert at_24[1:] == (_all("vs 24 h"), "24 h")
     assert ctx.state.plot.fc_baseline_tp == "6"
     assert unlisted == earliest
+    assert restored("24.0") == at_24            # the same hour, written another way
 
 
 def test_a_baseline_that_is_no_whole_hour_reads_whole(qtbot, tmp_path):

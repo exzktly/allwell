@@ -113,14 +113,16 @@ def baseline_options(ctx) -> list[Option]:
 
 
 def baseline_value(ctx) -> str:
-    """Off, a timepoint on offer, or *earliest* (each member's own first finite point)."""
+    """Off, a timepoint on offer, or *earliest* (each member's own first finite point). The stored timepoint is read as
+    the number the calculation reads, so ``"24.0"`` in a saved view is the list's ``"24"``."""
     from review.core import fold_change_controls_view as view
+    from review.domain.fold_change import parse_baseline_tp
 
-    plot = ctx.state.plot
-    if not bool(plot.fc_vs_t0_on):
+    if not bool(ctx.state.plot.fc_vs_t0_on):
         return BASELINE_OFF
-    chosen = str(getattr(plot, "fc_baseline_tp", "") or "").strip()
-    return chosen if chosen and chosen in view._available_timepoint_strs(ctx) else BASELINE_EARLIEST
+    stored = parse_baseline_tp(ctx)
+    chosen = "" if stored is None else f"{stored:.4g}"
+    return chosen if chosen in view._available_timepoint_strs(ctx) else BASELINE_EARLIEST
 
 
 def press_pairs(ctx, scope: str) -> None:

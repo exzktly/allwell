@@ -51,6 +51,7 @@ def _params(ctx):
 
     params = qc_params(ctx)
     if params is None:
+        # getattr: a context too thin to have QC state reads as no rule, as in ``qc_params``.
         qc = getattr(getattr(ctx, "state", None), "qc", None)
         params = getattr(qc, "params", None)
     return params
@@ -172,7 +173,7 @@ def apply_population_to_cache(ctx, label: str | None = None) -> list[str]:
         if df is not None and not df.empty:
             _apply(df, chosen, rule)
         return []
-    repo = getattr(ctx.state, "repo", None)
+    repo = ctx.state.repo
     held = []
     for well in list(ctx.state.dataset.well_paths or ()):
         df = repo.rows_or_none(well) if repo is not None else None
@@ -219,10 +220,10 @@ def _release(ctx, wells: list[str], exc: BaseException, chosen, rule) -> None:
             cache.pop(well, None)
     # A frame read back differs from the one dropped (the new rule against a half-applied one), so nothing
     # remembered of the old frames may be served — unlike an ordinary eviction, which brings back the same rows.
-    note = getattr(dataset, "note_rows_changed", None)
+    note = dataset.note_rows_changed
     if callable(note):
         note()
-    released = getattr(dataset, "released_wells", None)
+    released = dataset.released_wells
     if isinstance(released, list):
         released.extend(w for w in wells if w not in released)
     _logger.warning("Size classes: rewriting the class columns of %d held well(s) failed (%s: %s); they were dropped "
@@ -237,7 +238,7 @@ def unclassable_wells(ctx, wells) -> list[str]:
 
     if _chosen(ctx) is None:
         return []
-    repo = getattr(ctx.state, "repo", None)
+    repo = ctx.state.repo
     out = []
     for well in wells or ():
         df = repo.rows_or_none(well) if repo is not None else None

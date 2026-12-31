@@ -158,7 +158,7 @@ def _field_stack(ctx, cache: dict, well: str, fov, tp):
     from review.data.volume_mask import edited_stack
 
     if not cache.get((well, "__mask__", "raw")):
-        info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+        info = ctx.state.dataset.pipeline_info or {}
         load_well_channel(ctx, cache, well, str(info.get("nuclear_token") or "").strip().lower())
     ref = mask_ref(cache, well, tp, fov)
     return None if ref is None else edited_stack(ctx, ref, well, fov, tp)

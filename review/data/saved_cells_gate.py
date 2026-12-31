@@ -45,7 +45,7 @@ def apply_saved_cells_gate_to_cache(ctx, label: str | None = None) -> None:
     wells = [label] if label is not None else list(ctx.state.dataset.well_paths or ())
     for well in wells:
         if label is None:
-            repo = getattr(ctx.state, "repo", None)
+            repo = ctx.state.repo
             df = repo.rows_or_none(well) if repo is not None else None
         else:
             df = get_rows(ctx, well)

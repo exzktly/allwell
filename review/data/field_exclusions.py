@@ -43,7 +43,7 @@ def field_key(well, fov, timepoint) -> tuple[str, str, str]:
 
 def excluded_fields(ctx) -> dict[tuple[str, str, str], dict]:
     """The live exclusion map (never ``None``)."""
-    return getattr(ctx.state.dataset, "field_exclusions", None) or {}
+    return ctx.state.dataset.field_exclusions or {}
 
 
 def _verdict(df, well: str, keys: set[tuple[str, str, str]]):

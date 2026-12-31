@@ -82,8 +82,8 @@ def focus_params(ctx):
     controller, because this is the data layer and ``tests/test_layering.py``
     forbids ``data/`` importing ``features/``.
     """
-    qc = getattr(ctx.state, "qc", None)
-    return getattr(qc, "params", None)
+    qc = ctx.state.qc
+    return qc.params
 
 
 def gate_is_on(ctx) -> bool:
@@ -104,7 +104,7 @@ def _on_words(setting: dict) -> str:
 
 def _dataset_z_block(ctx) -> dict | None:
     """The dataset's ``z`` record when it states stacks (``planes_total`` above 1), else ``None``."""
-    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
+    info = ctx.state.dataset.pipeline_info
     block = info.get("z") if isinstance(info, dict) else None
     if not isinstance(block, dict) or not block.get("handling"):
         return None
@@ -304,10 +304,10 @@ def dataset_has_focus_column(ctx) -> bool | None:
 
     # Every well's columns are in its summary, held or not; a dataset opened
     # without summaries (a test seeding frames) answers from the held frames.
-    summaries = getattr(ctx.state.dataset, "summaries", None) or {}
+    summaries = ctx.state.dataset.summaries or {}
     if summaries:
         return any(FOCUS_COLUMN in s.columns for s in summaries.values())
-    cache = getattr(ctx.state.dataset, "cache", None) or {}
+    cache = ctx.state.dataset.cache or {}
     frames = [df for df in cache.values() if df is not None and len(df)]
     if not frames:
         return None
@@ -466,7 +466,7 @@ def recorded_cut_note(ctx) -> str:
     params = focus_params(ctx)
     if params is None:
         return ""
-    info = getattr(ctx.state.dataset, "pipeline_info", None)
+    info = ctx.state.dataset.pipeline_info
     recorded = _pos(((info or {}).get("qc_options") or {}).get("focus_min"))
     if recorded is None:
         return ""
@@ -571,8 +571,8 @@ def _no_well_has_focus(ctx) -> bool:
     from pipeline.field_quality_record import FOCUS_COLUMN
 
     dataset = ctx.state.dataset
-    summaries = getattr(dataset, "summaries", None) or {}
-    labels = list(getattr(dataset, "well_paths", None) or ())
+    summaries = dataset.summaries or {}
+    labels = list(dataset.well_paths or ())
     if not labels or not all(label in summaries for label in labels):
         return False
     return not any(FOCUS_COLUMN in summaries[label].columns for label in labels)

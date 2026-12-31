@@ -38,7 +38,7 @@ PROJECTION_CACHE_KEY = ("", "__projection__", "raw")
 
 def is_volume(ctx) -> bool:
     """Whether the loaded dataset was measured as a whole volume (its ``pipeline_info`` ``z`` block says so)."""
-    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     return (info.get("z") or {}).get("handling") == "volume"
 
 

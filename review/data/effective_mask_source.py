@@ -28,7 +28,7 @@ _SAID: set[str] = set()
 
 
 def _out_dir(ctx) -> Path | None:
-    data_dir = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     return Path(data_dir) if data_dir else None
 
 
@@ -78,7 +78,7 @@ def edit_frame(ctx, well, fov, tp, original: np.ndarray, plane_indices: tuple[in
     token = _archive_token(ops, str(fov), str(tp))
     if token is None:
         return original
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     result = effective_mask.effective_frame(
         out_dir, well, str(fov), token, original, schema=info.get("schema"), sep=info.get("separator"),
         plane_indices=plane_indices,

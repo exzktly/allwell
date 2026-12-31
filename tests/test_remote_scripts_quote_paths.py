@@ -20,8 +20,10 @@ import pytest
 from services import (remote_batch_resume, remote_cache_gc, remote_conda, remote_csv, remote_fetch,
                       remote_fetch_nanowells, remote_fetch_tracks, remote_hold, remote_listing, remote_runner,
                       remote_upload)
+from services.acquisition_transport import ZippedInput
 from services.remote_commands import _remote_scratch_export
-from services.remote_config import _parse_entry
+from services.remote_config import RemoteHost, _parse_entry
+from services.remote_run_state import LocalInputMode
 from services.remote_transport import _remote_join, _remote_quote, guard_script
 
 #: A folder name with a space, a command separator and a command substitution.
@@ -87,7 +89,7 @@ def test_the_upload_verification_quotes_the_dataset_folder(monkeypatch, tmp_path
     monkeypatch.setattr(remote_upload, "_stream_rsync_with_retry", lambda *a, **k: (0, 0.0, 0, 1))
     zip_path = tmp_path / "A01.zip"
     zip_path.write_bytes(b"z")
-    cache.ensure_uploaded(types.SimpleNamespace(well_zips=[zip_path]))
+    cache.ensure_uploaded(ZippedInput(tmp_path, LocalInputMode.ZIP, (zip_path,)))
     _only_quoted(ssh.scripts[-1], f"{BAD}/datasets/abc123")
     assert "/*.zip" in ssh.scripts[-1], "the pattern stays outside the quotes"
 
@@ -190,7 +192,7 @@ def test_the_hold_log_header_quotes_the_path_it_echoes():
 def test_the_checkpoint_probe_reads_a_scratch_folder_as_the_pipeline_does(configured, word):
     ssh = _Ssh(stdout="/resolved\n")
     runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
-                                   host=types.SimpleNamespace(remote_scratch_dir=configured))
+                                   host=RemoteHost(name="b", ssh_alias="box", remote_scratch_dir=configured))
     run = types.SimpleNamespace(remote_output_dir=BAD)
     remote_batch_resume.report_resumable_checkpoints(runner, run, ["A01"], scratch="", log=lambda _m: None)
     _only_quoted(ssh.scripts[0], BAD)
@@ -206,7 +208,7 @@ def test_the_checkpoint_probe_reads_a_scratch_folder_as_the_pipeline_does(config
 def test_the_checkpoint_probe_quotes_the_output_folder_it_resolved():
     ssh = _Ssh(stdout="/srv/$HOME;x\n")
     runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
-                                   host=types.SimpleNamespace(remote_scratch_dir=""))
+                                   host=RemoteHost(name="b", ssh_alias="box", remote_scratch_dir=""))
     remote_batch_resume.report_resumable_checkpoints(
         runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch="", log=lambda _m: None)
     assert ssh.scripts[1].startswith("cd -- '/srv/$HOME;x' 2>/dev/null"), "a resolved path is literal"
@@ -222,7 +224,7 @@ def test_the_checkpoint_probe_quotes_a_recorded_scratch_folder_as_it_stands(reco
     """The journal holds the folder the pipeline printed, already expanded; it wins over the host's setting."""
     ssh, said = _Ssh(stdout="/resolved\n"), []
     runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
-                                   host=types.SimpleNamespace(remote_scratch_dir=configured))
+                                   host=RemoteHost(name="b", ssh_alias="box", remote_scratch_dir=configured))
     remote_batch_resume.report_resumable_checkpoints(
         runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch=recorded, log=said.append)
     assert ssh.scripts[1].splitlines()[0] == f"cd -- {word} 2>/dev/null || exit 0"
@@ -234,7 +236,7 @@ def test_only_a_run_with_no_known_scratch_folder_may_have_used_the_node_s_disk(r
     said = []
     runner = types.SimpleNamespace(
         _cache=types.SimpleNamespace(_ssh_script=_Ssh(stdout="/resolved\n")),
-        host=types.SimpleNamespace(remote_scratch_dir=configured, compute_launcher="srun"))
+        host=RemoteHost(name="b", ssh_alias="box", remote_scratch_dir=configured, compute_launcher="srun"))
     remote_batch_resume.report_resumable_checkpoints(
         runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch=recorded, log=said.append)
     assert ("a Slurm job that used its node's own disk" in said[0]) is unseen
@@ -243,7 +245,7 @@ def test_only_a_run_with_no_known_scratch_folder_may_have_used_the_node_s_disk(r
 def test_a_scratch_value_the_launch_refuses_is_never_sent_by_the_probe():
     ssh = _Ssh(stdout="/resolved\n")
     runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
-                                   host=types.SimpleNamespace(remote_scratch_dir="$X;touch pwned"))
+                                   host=RemoteHost(name="b", ssh_alias="box", remote_scratch_dir="$X;touch pwned"))
     remote_batch_resume.report_resumable_checkpoints(
         runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch="", log=lambda _m: None)
     assert len(ssh.scripts) == 1, "only the probe that resolves the output folder"

@@ -44,6 +44,10 @@ def test_a_field_matches_however_its_tokens_are_spelled():
     assert not same_frame(cell, "B04", "F001", "24h")
 
 
+def test_a_cell_without_a_field_leaves_no_gap_in_its_name():
+    assert FocusedCell("B03", "", "24h", 187).caption == "B03 · 24h · cell 187"
+
+
 def test_segmentation_outlines_the_focused_cell_only_in_its_own_field(ctx):
     focus_cell(ctx, "A01", "F001", "0h", 2)
     assert focused_nucleus_in(ctx, "A01", "F001", "0h") == 2
@@ -57,7 +61,7 @@ def test_the_chip_names_the_cell_and_its_cross_clears_it(ctx, qtbot):
     chip = build_focus_chip(win, ctx.window)
     assert chip.isHidden()
     focus_cell(ctx, "A01", "F001", "0h", 2)
-    assert chip.text() == "A01 · F001 · 0h · #2" and not chip.isHidden()
+    assert chip.text() == "A01 · F001 · 0h · cell 2" and not chip.isHidden()
     chip._close.click()
     assert focused_cell(ctx) is None and chip.isHidden()
     focus_cell(ctx, "A01", "F001", "0h", 2)

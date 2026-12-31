@@ -99,9 +99,11 @@ def test_a_link_to_the_childs_own_parent_breaks_nothing():
 
 
 def test_a_link_of_a_cell_with_no_parent_breaks_nothing_and_a_second_daughter_is_allowed():
-    assert tc.plan_link(LINKS, ("001", "t1", 1), ("001", "t2", 6)) == tc.LinkPlan((), None, ())
-    # 5 has one daughter (5 at t2); a second one is a division, not a break
-    assert tc.plan_link(LINKS, ("001", "t1", 5), ("001", "t2", 6)).third == ()
+    # 1 and 5 at t1 each go on as one cell at t2; a second one is a division, not a break
+    for parent in (1, 5):
+        assert tc.plan_link(LINKS, ("001", "t1", parent), ("001", "t2", 6)) == tc.LinkPlan((), None, (), divides=True)
+    # 3 at t2 goes on as nothing, so a link of it to a cell at t3 is no division
+    assert not tc.plan_link(LINKS, ("001", "t2", 3), ("001", "t3", 1)).divides
 
 
 def test_a_parent_with_two_daughters_would_get_a_third_and_the_plan_names_the_two():

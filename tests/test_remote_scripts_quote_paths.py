@@ -195,7 +195,7 @@ def test_the_checkpoint_probe_reads_a_scratch_folder_as_the_pipeline_does(config
     remote_batch_resume.report_resumable_checkpoints(runner, run, ["A01"], scratch="", log=lambda _m: None)
     _only_quoted(ssh.scripts[0], BAD)
     stamp = hashlib.blake2b(b"/resolved", digest_size=6).hexdigest()
-    assert ssh.scripts[1] == (f"cd {word} 2>/dev/null || exit 0\n"
+    assert ssh.scripts[1] == (f"cd -- {word} 2>/dev/null || exit 0\n"
                               f"for d in _tmp_images_{stamp}_*; do\n"
                               f"  [ -d \"$d\" ] || continue\n"
                               f"  echo \"$d $(ls -A \"$d\" | grep -c '^\\.fov_.*\\.done$')\"\n"
@@ -209,7 +209,35 @@ def test_the_checkpoint_probe_quotes_the_output_folder_it_resolved():
                                    host=types.SimpleNamespace(remote_scratch_dir=""))
     remote_batch_resume.report_resumable_checkpoints(
         runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch="", log=lambda _m: None)
-    assert ssh.scripts[1].startswith("cd '/srv/$HOME;x' 2>/dev/null"), "a resolved path is literal"
+    assert ssh.scripts[1].startswith("cd -- '/srv/$HOME;x' 2>/dev/null"), "a resolved path is literal"
+
+
+@pytest.mark.parametrize("configured", ["", "/elsewhere/$USER"])
+@pytest.mark.parametrize("recorded, word", [
+    ("/lab/R&D/staging/runs/1/out", "'/lab/R&D/staging/runs/1/out'"),
+    ("/lab;x/out", "'/lab;x/out'"),
+    ("/lab/$x/out", "'/lab/$x/out'"),
+])
+def test_the_checkpoint_probe_quotes_a_recorded_scratch_folder_as_it_stands(recorded, word, configured):
+    """The journal holds the folder the pipeline printed, already expanded; it wins over the host's setting."""
+    ssh, said = _Ssh(stdout="/resolved\n"), []
+    runner = types.SimpleNamespace(_cache=types.SimpleNamespace(_ssh_script=ssh),
+                                   host=types.SimpleNamespace(remote_scratch_dir=configured))
+    remote_batch_resume.report_resumable_checkpoints(
+        runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch=recorded, log=said.append)
+    assert ssh.scripts[1].splitlines()[0] == f"cd -- {word} 2>/dev/null || exit 0"
+    assert said == [f"[remote] no part-way checkpoints for this plate in {recorded} — wells left part-way start again.\n"]
+
+
+@pytest.mark.parametrize("recorded, configured, unseen", [("", "", True), ("", "/c", False), ("/r", "", False)])
+def test_only_a_run_with_no_known_scratch_folder_may_have_used_the_node_s_disk(recorded, configured, unseen):
+    said = []
+    runner = types.SimpleNamespace(
+        _cache=types.SimpleNamespace(_ssh_script=_Ssh(stdout="/resolved\n")),
+        host=types.SimpleNamespace(remote_scratch_dir=configured, compute_launcher="srun"))
+    remote_batch_resume.report_resumable_checkpoints(
+        runner, types.SimpleNamespace(remote_output_dir="/o"), ["A01"], scratch=recorded, log=said.append)
+    assert ("a Slurm job that used its node's own disk" in said[0]) is unseen
 
 
 def test_a_scratch_value_the_launch_refuses_is_never_sent_by_the_probe():

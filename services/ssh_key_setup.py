@@ -33,7 +33,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from services.remote_config import alias_refusal, keepalive_options, known_hosts_options, resolve_ssh_binary
+from services.remote_config import alias_refusal, keepalive_options, known_hosts_options, require_alias, resolve_ssh_binary
 from services.subprocess_text import TEXT_UTF8
 from util.bounded_run import run_bounded
 
@@ -259,7 +259,10 @@ def build_copy_command(ssh_alias: str, key_path: Path) -> str:
     so the key starts a line of its own.
     We never execute the command ourselves, so the user's password stays out
     of AllWell's process.
+
+    Raises ``AliasRefused`` for an alias ssh would read as an option.
     """
+    require_alias(ssh_alias)
     key_path = key_path.expanduser()
     pub_path = key_path.with_suffix(key_path.suffix + ".pub")
     alias = _shell_word(ssh_alias)

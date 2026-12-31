@@ -9,6 +9,7 @@ write — verified explicitly below.
 from __future__ import annotations
 
 import contextlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,10 +17,13 @@ from services.remote_config import (
     RemoteHost,
     delete_remote,
     get_remote,
+    left_out_remotes,
     load_remotes,
     update_bandwidth,
     write_remote,
 )
+from services.remote_transport import _rsync_ssh_transport
+from services.run_spec import RunSpec, RunSpecError
 
 
 def _make_host(name: str = "bigbox", **overrides) -> RemoteHost:
@@ -397,7 +401,7 @@ def test_a_write_cut_short_leaves_the_file_whole(tmp_path, monkeypatch, write):
 # ── an ssh_alias that ssh would read as an option ──────────────────────────
 
 
-@pytest.mark.parametrize("alias", ["-oX", "  -oProxyCommand=touch pwned"])
+@pytest.mark.parametrize("alias", ["-oX", "  -oProxyCommand=touch pwned", "lab@-oX"])
 def test_write_remote_refuses_an_option_for_an_alias_and_leaves_the_file_alone(tmp_path, alias):
     cfg = tmp_path / "remotes.toml"
     write_remote(_make_host("good"), path=cfg)
@@ -413,3 +417,52 @@ def test_one_refused_alias_in_the_file_does_not_take_the_other_hosts_with_it(tmp
     cfg.write_text('[remote.bad]\nssh_alias = "-oX"\n\n[remote.good]\nssh_alias = "user@big-box"\n', encoding="utf-8")
     assert {name: host.ssh_alias for name, host in load_remotes(cfg).items()} == {"good": "user@big-box"}
     assert "'remote.bad' is left out: 'ssh_alias' must not start with '-'" in caplog.text
+
+
+LEFT_OUT = '[remote.bad]\nssh_alias = "-oX"\nremote_staging_dir = "/lab/x"\n'
+KEPT = '[remote.good]\nssh_alias = "user@big-box"\n'
+WHY = "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+
+
+@pytest.mark.parametrize("text", [LEFT_OUT + "\n" + KEPT, KEPT + "\n" + LEFT_OUT])
+def test_an_entry_left_out_is_named_and_never_replaced(tmp_path, text):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(text, encoding="utf-8")
+    assert left_out_remotes(cfg) == {"bad": WHY}
+    said = f"'remote.bad' is in {cfg} but is left out: {WHY} Correct or delete that entry there."
+    with pytest.raises(ValueError) as exc:
+        write_remote(_make_host("bad"), path=cfg)
+    assert str(exc.value) == said
+    with pytest.raises(ValueError) as exc:
+        get_remote("bad", cfg)
+    assert str(exc.value) == said
+    assert cfg.read_text(encoding="utf-8") == text
+    assert get_remote("nowhere", cfg) is None and get_remote("good", cfg).ssh_alias == "user@big-box"
+    assert write_remote(_make_host("good"), path=cfg) and write_remote(_make_host("new"), path=cfg)
+    assert LEFT_OUT.strip() in cfg.read_text(encoding="utf-8"), "saving another server lost the entry"
+
+
+def test_nothing_is_left_out_of_a_missing_file_or_a_healthy_one(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    assert left_out_remotes(cfg) == {}
+    cfg.write_text(KEPT + '\n[remote.dashes]\nssh_alias = "my-user@my-host-"\n', encoding="utf-8")
+    assert left_out_remotes(cfg) == {} and sorted(load_remotes(cfg)) == ["dashes", "good"]
+
+
+def test_a_saved_job_naming_an_entry_left_out_says_so(tmp_path, monkeypatch):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(LEFT_OUT, encoding="utf-8")
+    monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
+    with pytest.raises(RunSpecError) as exc:
+        RunSpec.resolve_remote(SimpleNamespace(remote_name="bad"))
+    assert str(exc.value) == (f"Could not load remote 'bad': 'remote.bad' is in {cfg} but is left out: {WHY} "
+                              "Correct or delete that entry there.")
+
+
+@pytest.mark.parametrize("alias", ["-oX", "lab@-oX"])
+def test_no_ssh_or_rsync_command_is_built_for_an_option(alias):
+    host = _make_host("box", ssh_alias=alias)
+    for build in (host.ssh_argv, lambda: _rsync_ssh_transport(host)):
+        with pytest.raises(OSError, match="must not start with '-'"):
+            build()
+    assert _make_host("box", ssh_alias="lab@my-host").ssh_argv()[-1] == "lab@my-host"

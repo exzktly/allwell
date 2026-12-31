@@ -613,19 +613,20 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     resolved = ((probe.stdout or "").strip().splitlines() or [""])[-1] if probe is not None else ""
     if not resolved:
         return
-    configured = (scratch or runner.host.remote_scratch_dir or "").strip()
-    base = configured or resolved
-    unseen = ("" if configured or not getattr(runner.host, "compute_launcher", "")
+    configured = (runner.host.remote_scratch_dir or "").strip()
+    base = scratch or configured or resolved
+    unseen = ("" if scratch or configured or not getattr(runner.host, "compute_launcher", "")
               else " (a Slurm job that used its node's own disk kept its checkpoints there, which cannot be seen "
                    "from here)")
     stamp = hashlib.blake2b(resolved.encode(), digest_size=6).hexdigest()
-    # A configured folder reads as the pipeline reads it (``$USER`` expands); the resolved one is a literal path.
+    # The recorded folder and the resolved one are paths the host has already expanded, so they are quoted as they
+    # stand. Only the host's setting is text a user typed, read as the pipeline reads it (``$USER`` expands).
     try:
-        where = scratch_word(configured) if configured else _remote_quote(resolved)
+        where = scratch_word(configured) if configured and not scratch else _remote_quote(base)
     except ValueError:
-        return                    # the launch refuses the same value, naming it
+        return                    # the launch refuses the same setting, naming it
     listing = runner._cache._ssh_script(
-        f"cd {where} 2>/dev/null || exit 0\n"
+        f"cd -- {where} 2>/dev/null || exit 0\n"
         f"for d in _tmp_images_{stamp}_*; do\n"
         f"  [ -d \"$d\" ] || continue\n"
         f"  echo \"$d $(ls -A \"$d\" | grep -c '^\\.fov_.*\\.done$')\"\n"

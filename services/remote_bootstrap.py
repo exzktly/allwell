@@ -423,10 +423,9 @@ def _ssh_run(
     handles that one-shot interaction.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    from services.remote_config import alias_refusal, keepalive_options, known_hosts_options
+    from services.remote_config import keepalive_options, known_hosts_options, require_alias
     from services.remote_transport import guard_script, pack_for_login_shell
-    if refused := alias_refusal(alias):
-        raise ValueError(refused)
+    require_alias(alias)
     # A script on stdin is grouped, and a command line packed, so neither runs if it arrives cut or re-parsed
     # (``remote_transport.guard_script`` / ``pack_for_login_shell``): Git for Windows' ssh.exe re-parses long command
     # lines, and a remote shell runs whatever prefix of a script reaches it.
@@ -507,6 +506,20 @@ def _load_existing_key(alias: str) -> str:
     except Exception:  # best-effort
         return ""
     return host.ssh_key_path if host is not None else ""
+
+
+def _refused_target(alias: str) -> str:
+    """Why nothing can be bootstrapped under *alias*, or ``""``: its saved entry is left out of the servers for its
+    ``ssh_alias``, or there is no saved entry and *alias* itself is one ssh would read as an option."""
+    sys.path.insert(0, str(REPO_ROOT))
+    from services.remote_config import AliasRefused, alias_refusal, get_remote
+    try:
+        saved = get_remote(alias)
+    except AliasRefused as exc:
+        return str(exc)
+    except (ValueError, OSError):  # an unreadable file is not this check's to report (``_load_existing_key``)
+        saved = None
+    return "" if saved is not None else alias_refusal(alias)
 
 
 # ── probes ─────────────────────────────────────────────────────────────────
@@ -1544,6 +1557,10 @@ def main(argv: list[str] | None = None) -> int:
             f"ERROR: required pipeline files missing locally: {missing}",
             file=sys.stderr,
         )
+        return 1
+
+    if refused := _refused_target(args.alias):
+        print(f"\nERROR: {refused}\n", file=sys.stderr)
         return 1
 
     # 0. v5.2.2: pick up any ssh_key_path the user already configured for

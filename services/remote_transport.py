@@ -35,6 +35,7 @@ from services.remote_config import (
     keepalive_options,
     known_hosts_options,
     RemoteHost,
+    require_alias,
     resolve_rsync_binary,
     resolve_ssh_for_rsync,
     to_rsync_path,
@@ -218,7 +219,11 @@ def _rsync_ssh_transport(host: RemoteHost) -> list[str]:
     This helper centralises the policy so every call site (there are
     seven as of v5.2.5: cache upload, file sync, per-well fetch, glob
     pull, optional pull, two end-of-run retries) gets the same options.
+
+    Raises ``AliasRefused`` for an alias ssh would read as an option, as
+    ``RemoteHost.ssh_argv`` does: rsync passes the host to its ssh.
     """
+    require_alias(host.ssh_alias)
     ssh_inner = [
         resolve_ssh_for_rsync(),
         *known_hosts_options(),      # the same known-hosts file as every other ssh, not rsync runtime's own

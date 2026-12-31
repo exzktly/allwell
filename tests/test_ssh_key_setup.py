@@ -482,6 +482,12 @@ def test_probe_ssh_connection_handles_timeout(monkeypatch):
     assert detail
 
 
+@pytest.mark.parametrize("alias", ["-oProxyCommand=touch pwned", "lab@-oX"])
+def test_no_copy_command_is_offered_for_an_alias_ssh_would_read_as_an_option(tmp_path, alias):
+    with pytest.raises(ValueError, match="must not start with '-'"):
+        build_copy_command(alias, tmp_path / "key")
+
+
 def test_probe_ssh_connection_refuses_an_alias_ssh_would_read_as_an_option(monkeypatch):
     def started(cmd, **_kwargs):
         raise AssertionError(f"a subprocess was started: {cmd}")

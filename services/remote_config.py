@@ -309,7 +309,11 @@ class RemoteHost:
         ``remote_transport.recover_dead_master`` sends to close one, would
         otherwise take a running batch's stream — and, through the PTY's
         SIGHUP, the batch itself — down with the heartbeat's connection.
+
+        Raises :class:`AliasRefused` for an :attr:`ssh_alias` ssh would read as
+        an option (:func:`alias_refusal`), before anything is started.
         """
+        require_alias(self.ssh_alias)
         argv = [resolve_ssh_binary(), *known_hosts_options()]
         if allocate_tty:
             argv.append("-tt")
@@ -755,7 +759,8 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
     configured. Malformed-file *is* an error and surfaces as a
     ``ValueError`` so the GUI can show it cleanly. The one exception is an entry
     whose ``ssh_alias`` is refused (:func:`alias_refusal`): it alone is left out,
-    with a warning, so the other hosts stay usable.
+    with a warning, so the other hosts stay usable. :func:`left_out_remotes` names
+    such entries for a caller that shows the list.
     """
     p = path or default_config_path()
     if not p.is_file():
@@ -776,7 +781,7 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
             raise ValueError(f"{p}: 'remote.{name}' must be a table.")
         try:
             out[name] = _parse_entry(name, entry)
-        except _AliasRefused as exc:
+        except AliasRefused as exc:
             logging.getLogger(__name__).warning("%s: 'remote.%s' is left out: %s", p, name, exc)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{p}: 'remote.{name}': {exc}") from exc
@@ -784,8 +789,34 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
 
 
 def get_remote(name: str, path: Path | None = None) -> RemoteHost | None:
-    """Convenience accessor: load + look up by name in one call."""
-    return load_remotes(path).get(name)
+    """Convenience accessor: load + look up by name in one call. ``None`` when the file has no such entry; raises
+    :class:`AliasRefused`, saying so, for one that is in the file and left out (:func:`left_out_remotes`)."""
+    host = load_remotes(path).get(name)
+    if host is None:
+        _refuse_left_out(name, path or default_config_path())
+    return host
+
+
+def left_out_remotes(path: Path | None = None) -> dict[str, str]:
+    """``{name: why}`` for the entries of remotes.toml :func:`load_remotes` leaves out. Raises ``ValueError`` when the
+    file is not TOML."""
+    p = path or default_config_path()
+    if not p.is_file():
+        return {}
+    try:
+        table = _toml.loads(p.read_text(encoding="utf-8")).get("remote")
+    except _toml.TOMLDecodeError as exc:
+        raise ValueError(f"Cannot parse {p}: {exc}") from exc
+    entries = table.items() if isinstance(table, dict) else ()
+    aliases = {name: entry.get("ssh_alias") for name, entry in entries if isinstance(entry, dict)}
+    return {name: alias_refusal(alias) for name, alias in aliases.items()
+            if isinstance(alias, str) and alias_refusal(alias)}
+
+
+def _refuse_left_out(name: str, path: Path) -> None:
+    """Raise :class:`AliasRefused` when *path* holds *name* as an entry that is left out."""
+    if why := left_out_remotes(path).get(name):
+        raise AliasRefused(f"'remote.{name}' is in {path} but is left out: {why} Correct or delete that entry there.")
 
 
 def default_remote_index(n_combo_items: int) -> int:
@@ -890,12 +921,15 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
 
     Raises ``OSError`` if the file can't be written. Callers that can't
     surface IO failures (the GUI) should catch that explicitly. Raises
-    ``ValueError``, leaving the file as it was, for an ``ssh_alias``
-    :func:`alias_refusal` refuses.
+    :class:`AliasRefused`, leaving the file as it was, for an ``ssh_alias``
+    :func:`alias_refusal` refuses, and for a name the file already holds as an
+    entry :func:`load_remotes` leaves out: the caller has not seen that entry,
+    so replacing it would lose its settings. A file that is not TOML raises
+    ``ValueError`` too: nothing written to it could be read back.
     """
-    if refused := alias_refusal(host.ssh_alias):
-        raise ValueError(refused)
+    require_alias(host.ssh_alias)
     p = path or default_config_path()
+    _refuse_left_out(host.name, p)
     p.parent.mkdir(parents=True, exist_ok=True)
     block = _format_block(host)
 
@@ -1029,22 +1063,33 @@ def update_bandwidth(name: str, mbps: float, path: Path | None = None) -> None:
 
 
 def alias_refusal(alias: str) -> str:
-    """Why *alias* cannot be a host's ``ssh_alias``, or ``""``: ssh reads an argument with a leading ``-`` as an option."""
-    if alias.strip().startswith("-"):
+    """Why *alias* cannot be a host's ``ssh_alias``, or ``""``. ssh reads an argument with a leading ``-`` as an option,
+    and rsync hands the part after ``user@`` to ssh as an argument of its own."""
+    alias = alias.strip()
+    if alias.startswith("-"):
         return "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    if "@" in alias and alias.rpartition("@")[2].startswith("-"):
+        return "The host in 'ssh_alias' must not start with '-' (ssh would read it as an option)."
     return ""
 
 
-class _AliasRefused(ValueError):
-    """An entry ``load_remotes`` leaves out, rather than fail the whole file over."""
+class AliasRefused(OSError, ValueError):
+    """An ``ssh_alias`` :func:`alias_refusal` refuses. An ``OSError`` because every caller of ssh already handles one
+    (no ssh program on this machine), and nothing was started either way; a ``ValueError`` as every other fault in
+    remotes.toml is."""
+
+
+def require_alias(alias: str) -> None:
+    """Raise :class:`AliasRefused` when :func:`alias_refusal` refuses *alias*."""
+    if refused := alias_refusal(alias):
+        raise AliasRefused(refused)
 
 
 def _parse_entry(name: str, entry: dict[str, Any]) -> RemoteHost:
     alias = entry.get("ssh_alias")
     if not isinstance(alias, str) or not alias.strip():
         raise ValueError("'ssh_alias' is required and must be a non-empty string.")
-    if refused := alias_refusal(alias):
-        raise _AliasRefused(refused)
+    require_alias(alias)
 
     extra_args = entry.get("extra_args", [])
     if not isinstance(extra_args, list) or not all(

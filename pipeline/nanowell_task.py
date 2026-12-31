@@ -1176,7 +1176,7 @@ def run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nucle
         grid = json.loads(grid_path.read_text(encoding="utf-8"))
         total = len(grid["timepoints"])
         record_nanowell_completeness(output_dir, well_label, grid, failed)
-        record_well_settings(output_dir, well_label, settings_key)
+        record_well_settings(output_dir, well_label, settings_key, whole=not incremental)     # its tables hold no-cell wells too
         seal_well_complete(output_dir, well_label, rewritten=not incremental)  # after the montage archive and tables
         # "— done." exactly as a field-mode well says it: the remote Fetcher and Analyze's progress count a well
         # finished by that marker (``services/remote_wire._RE_WELL_DONE``), and a variant fetched nothing in-stream.

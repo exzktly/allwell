@@ -1870,6 +1870,27 @@ background **tracks the illumination** — true for media autofluorescence under
 uneven excitation — and then recovers the underlying signal while mapping the
 empty well itself to ~0.
 
+That formula makes the corrected images, which are saved and measured.
+Segmentation reads some other frames (the seeded watershed's cytoplasm channel,
+Cellpose's nuclei channel), and these, like the overlay picture, are the raw
+frames divided by `B / mean(B)`, as in a run with only the flat-field set to
+`empty_well`. With the 2-D seeded watershed, the saved `*_cytoplasm_tophat.tif`
+and `*_cytoplasm_otsu_mask.tif` are made from that flat-fielded frame too.
+
+An earlier version of the app gave segmentation those frames without the
+flat-field in this mode, so running an older combined-mode plate again with the
+seeded watershed, or with a Cellpose nuclei channel, can give different cell
+outlines, different per-cell values and different cytoplasm images. Wells that
+are already finished are kept as they are unless you choose **Redo it**.
+
+Each well's `.aw_settings/<well>.json` has `segmentation_frames_rule`:
+`flatfielded_in_combined_mode` when this version measured the whole well. Without
+it, some of the well's rows may come from an earlier version; a well that
+**Fill in what's missing** added to, or created, gets it only if it had it before.
+It names the version's rule: a frame that got no flat-field is listed under
+`field_quality` → `uncorrected` (see *Background well*). **Subset**, **Merge
+plates** and **Concatenate** do not copy these files into the dataset they make.
+
 #### Background well
 
 Any `empty_well` choice (flat-field and/or background) reads its reference images
@@ -1889,6 +1910,11 @@ binning or crop), that channel's images are left as they were. The run log warns
 in each worker process, appends a `NOT CORRECTED:` sentence naming the channel and the number of field frames to the
 `Field quality: …` line (which begins `FIELD QUALITY PARTIAL:` when some wells were only partly measured), and records
 the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
+A segmentation channel that got no flat-field it was to have, in any flat-field mode, is also named in a
+`SEGMENTATION INPUT:` sentence, which says that cell outlines, and so cell counts, areas and every channel's per-cell
+values, can differ from a corrected run. With both corrections from blank wells the same goes for a channel that
+segmentation reads besides it (the seeded watershed's cytoplasm channel, Cellpose's nuclei channel). The record is under
+`uncorrected` → `segmentation_unflatfielded`.
 
 With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
 The segmentation channel is corrected twice: once for the image segmentation runs on (under seeded watershed, the image
@@ -1898,7 +1924,8 @@ from blank wells, a note under the two boxes says so.
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
 `NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and
-the number of field frames, and the record is under `uncorrected` → `segmentation_input`. The run's numbers can still
+the number of field frames, says the image was neither background-subtracted nor flat-field corrected, and the record is
+under `uncorrected` → `segmentation_input`. The run's numbers can still
 differ from those of a corrected run. Segmentation ran on an uncorrected image, so cell counts, areas and every
 channel's per-cell values can change, and the region area and focus columns are read from that uncorrected image.
 

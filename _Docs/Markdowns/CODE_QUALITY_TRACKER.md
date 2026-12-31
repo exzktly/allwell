@@ -390,6 +390,12 @@ Kinds of defect that reviewers of this tracker's rows have rejected work for. Ea
 8. **A stored record that gains a meaning needs its schema bumped** (A4), or a file written before the change reads
    as "nothing to report".
 
+9. **A fix that reports too much** (A4, second review, at `4af3435`). The fix for a silent shortfall recorded it
+   under a key that could not tell two uses of one channel apart, so a run whose saved image and numbers were
+   corrected was reported as not corrected. A false warning is the same defect as a missing one. When a fix adds
+   a record or a warning, drive it with every caller that reaches the new branch, and find the input for which it
+   would be untrue. The tests missed it because a helper hard-coded the one flag that mattered.
+
 ## Row briefs
 
 Each brief says where the code is, what is wrong with it, what to change, and how to know the row is finished. Line

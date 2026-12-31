@@ -556,13 +556,15 @@ class BarBatchExportPanel(BatchExportPanel):
                               | {w: [w] for w in grp.solo_wells}),
                 render=fc.control_render,
             )
-        _fc_suffix = _fc.fold_change_suffix(
-            fc_vs_ctrl, fc_vs_t0,
-            fc_ctrl_lbl.display_name if fc_ctrl_lbl is not None else "",
-            op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
-            # ``collect_bar_items_for_group`` takes each member against its first timepoint, whatever is chosen.
-            baseline_label="first timepoint", controls=_fc_controls,
-        ) if fc_active else ""
+        def _fc_words(fallback=None, count=True) -> str:
+            return _fc.fold_change_suffix(
+                fc_vs_ctrl, fc_vs_t0,
+                fc_ctrl_lbl.display_name if fc_ctrl_lbl is not None else "",
+                op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
+                baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
+            ) if fc_active else ""
+
+        _fc_suffix = _fc_words()
         # The mean panel's title varies by display mode; the bar path
         # below preserves the legacy "\u00b1 SD/SEM" suffix, beeswarm /
         # violin paths describe the distribution instead.
@@ -643,6 +645,13 @@ class BarBatchExportPanel(BatchExportPanel):
         )
         if not draw_items:
             return fig
+        # The titles and labels were written before the bars were collected; each panel counts its own members.
+        for ax, panel in ((ax_mean, _fc.PANEL_MEAN), (ax_frac, _fc.PANEL_FRAC), (ax_n, _fc.PANEL_EVENTS)):
+            if ax is None or not _fc_suffix:
+                continue
+            counted = _fc.baseline_fallbacks(self._ctx, _fc.bar_baselines_used(draw_items, panel))
+            for text, count in ((ax.title, True), (ax.yaxis.label, False)):
+                text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
 
         _bar_render_items(
             ax_mean=ax_mean,

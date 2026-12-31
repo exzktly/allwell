@@ -1,0 +1,216 @@
+"""A bar is the number Line Graphs draws at that timepoint: on the Bar tab, in Batch Export's figure and in its CSV.
+
+Line Graphs takes each member against its own point at the chosen **Baseline**, else its earliest, after normalising
+the points to their controls. The plate is uneven on purpose: B02 has nothing at 24 h, and the control is measured
+whole, without 24 h, with no ON cell at 24 h, with a mean of zero at 24 h, or with no ON cell at 0 h and 24 h.
+"""
+from __future__ import annotations
+
+import csv
+import math
+
+import pytest
+
+from domain.selections_format import make_selection
+from review.domain import fold_change as fc
+from review.domain.batch_models import BarGroup, ReplicateSet
+from review.domain.control_ref import ControlRef
+from review.features.barplot.collect import collect_bar_items, collect_bar_items_for_group
+from review.features.barplot.controller import ordered_bar_keys
+from review.features.lineplot.controller import collect_line_series
+from tests._minimal_shell import load_dataset, minimal_shell
+from tests.fixtures.mini_dataset import build_mini_dataset
+
+WELLS = ("A01", "A02", "B01", "B02")
+TPS = [0.0, 24.0, 48.0]
+GROUPS = [("ctl", ["A01"]), ("mix", ["A02", "B01"]), ("low", ["B02"])]
+VARIANTS = ("whole", "norows24", "off24", "mean0", "off_first")
+
+
+def _plate(dest, variant: str):
+    plate = build_mini_dataset(dest, n_fovs=2)
+    for wi, well in enumerate(WELLS):
+        path = plate / f"mini_{well}.csv"
+        with path.open(newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        kept = []
+        for row in rows:
+            tp, cell, fov = int(row["timepoint"][:-1]), int(row["nucleus_id"]), int(row["fov"])
+            row["gfp_mean_intensity"] = 10 + (wi * 7 + tp // 24 * 13 + cell * 11 + fov * 3 + cell * cell) % 61
+            if (well == "B02" and tp == 24) or (well == "A01" and variant == "norows24" and tp == 24):
+                continue
+            if well == "A01" and tp in {"off24": (24,), "mean0": (24,), "off_first": (0, 24)}.get(variant, ()):
+                row["gfp_mean_intensity"] = 0
+            kept.append(row)
+        with path.open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(kept)
+    return plate
+
+
+def _shell(qtbot, tmp_path, variant: str, grouped: bool):
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    load_dataset(ctx, _plate(tmp_path / "plate", variant))
+    # With the cutoff under every value, the zeros of ``mean0`` are ON cells whose mean is zero.
+    cut = -1.0 if variant == "mean0" else 30.0
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = cut
+    groups = GROUPS if grouped else []
+    ctx.state.selection.selections = [make_selection(name=n, wells=w) for n, w in groups]
+    ctx.state.selection.selected_wells = set(WELLS)
+    ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
+    ctx.runtime.barplot.well_display_label = lambda well: well
+    ctx.state.plot.use_sem = True
+    group = BarGroup("g", members=[ReplicateSet(n, w) for n, w in groups], solo_wells=[] if grouped else list(WELLS))
+    return ctx, group, cut
+
+
+def _csv_values(ctx, group, out, monkeypatch) -> dict:
+    """``{(member, t): (fold change, its SEM)}`` as the bar export writes them."""
+    from review.features.batch_export import BarBatchExportPanel
+
+    panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
+    jobs: dict = {}
+    monkeypatch.setattr(panel, "_groups_for_export", lambda: [group])
+    monkeypatch.setattr(panel, "_selected_tps", lambda: [f"{t:g}" for t in TPS])
+    monkeypatch.setattr(panel, "_resolve_out_dir", lambda: out)
+    monkeypatch.setattr(panel, "_export_val_col_for", lambda _cb: "gfp_mean_intensity")
+    monkeypatch.setattr(panel, "_save_figure", lambda *a, **k: None)
+    monkeypatch.setattr(panel, "_write_cell_rows_for", lambda *a, **k: None)
+    monkeypatch.setattr(panel, "_run_batch_jobs", lambda **kw: jobs.update(kw))
+    panel._run_batch()
+    out.mkdir(exist_ok=True)
+    for job in jobs["jobs"]:
+        assert jobs["run_job_fn"](job, out) is None
+    values = {}
+    for path in out.glob("*.csv"):
+        with path.open(newline="") as fh:
+            for row in csv.DictReader(fh):
+                t = next(float(v) for k, v in row.items() if k.startswith("timepoint"))
+                values[row["member"], t] = tuple(float(row[k]) if row[k] else math.nan
+                                                 for k in ("fold_change_mean", "fold_change_sem"))
+        path.unlink()
+    return values
+
+
+def _six(item) -> tuple:
+    return (item.mean, item.spread, item.frac, item.frac_spread, item.n_above, item.n_above_spread)
+
+
+def _line(ctx, cut: float) -> dict:
+    series, _band = collect_line_series(ctx, threshold=cut, use_sem=True, include_cdf=False)
+    by_field = ctx.state.plot.use_fov_replicates
+    return {(s.key, p.t): (p.mean, p.spread, p.frac, p.frac_spread,
+                           *((p.n_above_pf_mean, p.n_above_pf_spread) if by_field else (p.n_above, p.n_above_spread)))
+            for s in series for p in s.points}
+
+
+def _same(got, want, where) -> None:
+    """Values and spreads, pair by pair; an undefined value's spread says nothing."""
+    for i in range(0, len(want), 2):
+        assert got[i] == pytest.approx(want[i], nan_ok=True, abs=1e-6), (where, i)
+        if not math.isnan(want[i]):
+            assert got[i + 1] == pytest.approx(want[i + 1], nan_ok=True, abs=1e-6), (where, i + 1)
+
+
+@pytest.mark.timeout(240)
+@pytest.mark.parametrize("grouped", [True, False], ids=["sets", "wells"])
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtbot, tmp_path, monkeypatch,
+                                                                            variant, grouped):
+    ctx, group, cut = _shell(qtbot, tmp_path, variant, grouped)
+    plot = ctx.state.plot
+    plot.fc_vs_t0_on, plot.fc_control = True, ControlRef.for_well("A01")
+    for by_field, chosen, op, order, vs_control in (
+            (f, t, o, s, c) for f in (False, True) for t in ("24", "") for o in ("ratio", "subtract")
+            for s in ("ctrl_first", "t0_first") for c in (True, False)):
+        if chosen == "" and not (vs_control and order == "ctrl_first"):
+            continue
+        plot.use_fov_replicates, plot.fc_baseline_tp, plot.fc_vs_control_on = by_field, chosen, vs_control
+        plot.fc_op_ctrl = plot.fc_op_t0 = op
+        plot.fc_order = order
+        line = _line(ctx, cut)
+        tab = {(i.key, i.tp): _six(i) for i in collect_bar_items(ctx, TPS)[1]}
+        batch = {(i.key, i.tp): _six(i) for i in collect_bar_items_for_group(
+            ctx, group, TPS, val_col="gfp_mean_intensity", threshold=cut, use_sem=True, per_fov_spread=by_field,
+            fc_state=fc.fold_change_state(ctx))}
+        written = _csv_values(ctx, group, tmp_path / "out", monkeypatch)
+        assert set(tab) == set(batch) == set(written) >= set(line) and line
+        for key, want in line.items():
+            where = (key, by_field, chosen, op, order, vs_control)
+            for bar in (tab[key], batch[key]):
+                # A control with no mean at the bar's own timepoint blanks all three of its panels, where Line
+                # Graphs keeps the fraction and the events: a difference in what is drawn, not in the baseline.
+                blank = vs_control and math.isnan(bar[0]) and math.isnan(bar[2]) and math.isnan(bar[4])
+                _same(bar[:2] if blank else bar, want[:2] if blank else want, where)
+            _same(written[key], want[:2], where)
+
+
+@pytest.mark.parametrize("order, mean", [("ctrl_first", "value"), ("t0_first", "undefined")])
+def test_a_control_without_the_baseline_timepoint(qtbot, tmp_path, order, mean):
+    """*Control first* takes the earliest timepoint the control has; *Baseline first* has nothing to divide by."""
+    ctx, _group, _cut = _shell(qtbot, tmp_path, "norows24", True)
+    plot = ctx.state.plot
+    plot.fc_vs_t0_on, plot.fc_vs_control_on, plot.fc_order = True, True, order
+    plot.fc_baseline_tp, plot.fc_control = "24", ControlRef.for_well("A01")
+    bar = next(i for i in collect_bar_items(ctx, TPS)[1] if (i.key, i.tp) == ("mix", 48.0))
+    if mean == "value":
+        assert bar.baseline_ts == (0.0, 0.0, 0.0) and bar.has_mean and bar.has_frac
+    else:
+        assert not bar.has_mean and not bar.has_frac and math.isnan(bar.n_above)
+
+
+def test_a_control_with_no_value_anywhere_leaves_the_member_s_points_as_they_were():
+    points = [(0.0, 5.0), (24.0, 6.0)]
+    assert fc.where_control_divides(points, {0.0: (0.0, 0.0), 24.0: (0.0, 0.0)}, "ratio") == points
+    assert fc.where_control_divides(points, {24.0: (0.0, 0.0)}, "subtract") == points[1:]
+
+
+def test_each_exported_panel_names_the_baseline_its_own_numbers_use(qtbot, tmp_path):
+    """No ON cell in the control at 24 h: there is no mean to subtract, but a fraction and a count of zero are
+    there, so only the mean panel moves off 24 h."""
+    ctx, group, cut = _shell(qtbot, tmp_path, "off24", True)
+    plot = ctx.state.plot
+    plot.fc_vs_t0_on, plot.fc_vs_control_on = True, True
+    plot.fc_baseline_tp, plot.fc_control = "24", ControlRef.for_well("A01")
+    plot.fc_op_ctrl = plot.fc_op_t0 = "subtract"
+    from review.features.batch_export import BarBatchExportPanel
+
+    panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel._export_val_col_for = lambda _cb: "gfp_mean_intensity"
+    with panel._app_group_scope(group), panel._app_val_col_scope("gfp_mean_intensity"):
+        fig = panel._render_bar_group_figure(group, 48.0, "48", cut, True, "SEM", fc_state=panel._fc_state())
+    titles = [" ".join(ax.get_title().split()) for ax in fig.axes[:3]]
+    assert "vs first timepoint (subtraction)" in titles[0], titles
+    # B02 has nothing at 24 h at all, so it is the one of three taken against its first timepoint.
+    for title in titles[1:]:
+        assert "vs 24 h; first timepoint for 1 of 3 (subtraction)" in title, titles
+    assert "vs 24 h (subtraction)" in " ".join(fig.axes[1].get_ylabel().split())
+
+
+def test_the_export_leaves_the_raw_columns_alone(qtbot, tmp_path, monkeypatch):
+    ctx, group, _cut = _shell(qtbot, tmp_path, "off24", True)
+    plot = ctx.state.plot
+    rows = {}
+    for chosen in ("", "24"):
+        plot.fc_vs_t0_on, plot.fc_baseline_tp = True, chosen
+        from review.features.batch_export import BarBatchExportPanel
+
+        panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
+        jobs: dict = {}
+        out = tmp_path / f"out{chosen or 0}"
+        out.mkdir()
+        monkeypatch.setattr(panel, "_groups_for_export", lambda: [group])
+        monkeypatch.setattr(panel, "_selected_tps", lambda: ["48"])
+        monkeypatch.setattr(panel, "_resolve_out_dir", lambda out=out: out)
+        monkeypatch.setattr(panel, "_save_figure", lambda *a, **k: None)
+        monkeypatch.setattr(panel, "_write_cell_rows_for", lambda *a, **k: None)
+        monkeypatch.setattr(panel, "_run_batch_jobs", lambda **kw: jobs.update(kw))
+        panel._run_batch()
+        assert jobs["run_job_fn"](jobs["jobs"][0], out) is None
+        with next(out.glob("*.csv")).open(newline="") as fh:
+            rows[chosen] = list(csv.DictReader(fh))
+    assert [r["fold_change_mean"] for r in rows[""]] != [r["fold_change_mean"] for r in rows["24"]]
+    raw = [[{k: v for k, v in r.items() if not k.startswith("fold_change")} for r in rows[c]] for c in ("", "24")]
+    assert raw[0] == raw[1]

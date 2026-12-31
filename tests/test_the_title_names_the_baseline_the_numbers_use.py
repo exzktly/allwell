@@ -406,8 +406,8 @@ def test_the_exported_line_figure_counts_a_replicate_set_as_one(qtbot, tmp_path)
     assert _says(title, "vs 24 h; first timepoint for 1 of 3 (ratio)"), title
 
 
-def test_the_exported_bar_figure_says_the_first_timepoint_it_divides_by(qtbot, tmp_path):
-    """Its bars are taken against each member's first timepoint whatever is chosen, and the title says that."""
+def test_the_exported_bar_figure_takes_the_chosen_baseline_and_counts_who_cannot(qtbot, tmp_path):
+    """A01 is taken against 24 h; B01, with nothing there, against its first timepoint."""
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
     from review.core.ui_helpers import PLOTTING_BAND_KEY
@@ -432,9 +432,10 @@ def test_the_exported_bar_figure_says_the_first_timepoint_it_divides_by(qtbot, t
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
         fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state())
     heights = [p.get_height() for p in fig.axes[0].patches]
-    assert heights == pytest.approx([96.0, 96.0])     # 48 h less 0 h (2 per hour); less 24 h would be 48
-    title = fig.axes[0].get_title()
-    assert _says(title, "vs first timepoint (subtraction)"), title
+    assert heights == pytest.approx([48.0, 96.0])     # 48 h less 24 h (2 per hour), and B01 less 0 h
+    for ax in fig.axes[:3]:
+        assert _says(ax.get_title(), "vs 24 h; first timepoint for 1 of 2 (subtraction)"), ax.get_title()
+        assert _says(ax.get_ylabel(), "vs 24 h (subtraction)"), ax.get_ylabel()
 
 
 def test_the_exported_bar_figure_names_the_control_s_operation(qtbot, tmp_path):
@@ -464,4 +465,4 @@ def test_the_exported_bar_figure_names_the_control_s_operation(qtbot, tmp_path):
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
         fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state())
     title = " ".join(fig.axes[0].get_title().split())
-    assert "vs A01 (subtraction), vs first timepoint (subtraction)" in title, title
+    assert "vs A01 (subtraction), vs 24 h; first timepoint for 1 of 2 (subtraction)" in title, title

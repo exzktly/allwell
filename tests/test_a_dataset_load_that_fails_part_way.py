@@ -24,7 +24,7 @@ from review.core.channel_state_controller import set_ratio_metrics  # noqa: E402
 from review.data.data_loading import extract_well_token  # noqa: E402
 from review.data.field_exclusions import EXCLUDED_FIELD_COLUMN  # noqa: E402
 from review.data.smfish_frames import saved_thresholds  # noqa: E402
-from review.domain.gating_state import read_gating_params, read_nuclear_token  # noqa: E402
+from review.domain.gating_state import read_gating_params, read_nuclear_token, save_gating_to_pipeline_info  # noqa: E402
 from review.domain.sample_definitions import read_sample_definitions  # noqa: E402
 from review.domain.viewer_state import read_pipeline_info  # noqa: E402
 from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # noqa: E402
@@ -591,7 +591,7 @@ def test_thresholds_that_are_never_read_leave_none_of_the_last_datasets_in_force
 # ── persistence.json as a whole ──────────────────────────────────────────────
 
 _ALL_OF_THE_DOC = ("everything in persistence.json (field exclusions, triage decisions, QC thresholds, crop region, "
-                   "ratios, plot groups, layouts and the saved view)")
+                   "ratios, plot groups, Saved Plots, layouts, page settings and the saved view)")
 _UNREAD_DOC = f"{_ALL_OF_THE_DOC}, which could not be read and will be kept beside a new one"
 _FOREIGN_DOC = (f"{_ALL_OF_THE_DOC}, which was written by a different version of All-Well and is left untouched, so "
                 "changes to these made now will not be saved")
@@ -601,6 +601,7 @@ WHOLE_FILE = {
     "empty": (b"", _UNREAD_DOC),
     "truncated": (b'{"qc_params": {"min_a', _UNREAD_DOC),
     "a list": (b"[1]", _UNREAD_DOC),
+    "nested too deeply": (b"[" * 200_000, _UNREAD_DOC),
     "not UTF-8": (_NOT_UTF8, _UNREAD_DOC),
     "a folder": (None, _UNREAD_DOC),
     "permission denied": (b"{}", _UNREAD_DOC),
@@ -692,17 +693,154 @@ def test_a_legacy_sidecar_that_is_not_utf8_is_named_and_the_wells_open(shell, tm
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == "Loaded with 1 item(s) missing: QC thresholds", said[-1]
+    assert said[-1] == "Loaded with 2 item(s) missing: ratios; QC thresholds", said[-1]
 
 
-def test_a_run_record_that_is_not_utf8_does_not_stop_the_load(shell, tmp_path):
+@pytest.mark.parametrize("name, called", [("ratios.json", "ratios"), ("heatmap_layouts.json", "heat map layouts"),
+                                          ("line_order.json", "line order")])
+def test_a_legacy_sidecar_left_unread_is_named_on_every_load(shell, tmp_path, name, called):
+    """The others are absorbed into a new ``persistence.json``, beside which the unread one stays."""
     ctx, _window, said = shell
     root = build_mini_dataset(tmp_path / "mini")
-    _write(root, {"pipeline_info.json": _NOT_UTF8})
+    _write(root, {"ratios.json": [], "heatmap_layouts.json": {}, "line_order.json": {}, name: "{"})
+
+    for _ in range(2):
+        load_controller.load_directory(ctx, root)
+
+        assert said[-1] == f"Loaded with 1 item(s) missing: {called}", said[-1]
+    assert (root / _DOC).exists() and (root / name).read_text() == "{"
+
+
+_UNREAD_RUN = ("everything in pipeline_info.json (the run's record, gates, ON cutoffs, the fields of view in use, sample "
+               "definitions and sample variables), which could not be read and is left untouched, so changes to these "
+               "made now will not be saved")
+
+
+@pytest.mark.parametrize("in_parent", [False, True])
+@pytest.mark.parametrize("spoil", [
+    lambda good: good[:-1] + b', "\xff": 1}', lambda good: good[:-9], lambda good: b"[" + good + b"]",
+    lambda good: b"\xef\xbb\xbf" + good, lambda good: b"[" * 200_000,
+], ids=["not utf8", "truncated", "a list", "byte-order mark", "nested too deeply"])
+def test_an_unreadable_run_record_is_named_and_nothing_is_saved_over_it(shell, tmp_path, spoil, in_parent):
+    ctx, window, said = shell
+    root = build_mini_dataset(tmp_path / "mini" / "out")
+    record = root / "pipeline_info.json"
+    info = json.loads(record.read_text())
+    info["cell_gating"] = {"fluor_gates": {"gfp": 1e9}}
+    bad = spoil(json.dumps(info).encode())
+    if in_parent:
+        record.unlink()
+        record = root.parent / "pipeline_info.json"
+    record.write_bytes(bad)
+
+    load_controller.load_directory(ctx, root)
+
+    assert len(ctx.state.dataset.well_paths) == 4, "the wells did not open"
+    assert said[-1] == f"Loaded with 1 item(s) missing: {_UNREAD_RUN}", said[-1]
+    ctx.state.cell_gating.fluor_gates.update(gfp=5.0)
+    window._persistence.save("sample_variables")
+    save_gating_to_pipeline_info(root, {"fluor_gates": {"gfp": 5.0}})
+    window._persistence.flush_all()
+    assert record.read_bytes() == bad, "the unreadable file was replaced"
+
+
+def test_a_dataset_with_no_run_record_is_not_missing_one(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    (root / "pipeline_info.json").unlink()
 
     load_controller.load_directory(ctx, root)
 
     assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+
+
+@pytest.mark.parametrize("wrong", [5, "gfp", {"a": 1}, [5]], ids=repr)
+def test_a_run_record_with_a_value_of_the_wrong_type_still_reads(tmp_path, wrong):
+    lists = ("fluor_tokens", "smfish_tokens", "schema_fields", "available_timepoints", "available_fovs", "shape_features")
+    _write(tmp_path, {"pipeline_info.json": {"schema": "s", "fov_index": 1, "tp_index": 2, "qc_options": wrong,
+                                             **dict.fromkeys(lists, wrong)}})
+
+    _extract, fluor, smfish, info = read_pipeline_info(tmp_path)
+
+    kept = ["5"] if wrong == [5] else []
+    assert (fluor, sorted(smfish)) == (kept, kept)
+    assert {key: info[key] for key in lists} == dict.fromkeys(lists, kept)
+    assert info["qc_options"] == (wrong if isinstance(wrong, dict) else {})
+
+
+#: Each section whose loader treats a wrong type as nothing saved: a value of a wrong type, a right one, its name.
+_SECTIONS = {
+    "ratios": ({}, [], "ratios"), "plot_groups": ({}, [], "plot groups"),
+    "export_groups": ([], {}, "Batch Export groups"), "line_order": ([], {}, "line order"),
+    "heatmap_layouts": ([], {}, "heat map layouts"), "saved_plots": ({}, [], "Saved Plots"),
+    "nanowell": ([], {}, "Nanowells settings"), "multivariate": ([], {}, "Multivariate settings"),
+    "view_state": ([], {}, "saved view"),
+}
+
+
+@pytest.mark.parametrize("section", sorted(_SECTIONS))
+def test_a_malformed_section_of_a_readable_document_is_named(shell, tmp_path, section):
+    ctx, _window, said = shell
+    wrong, _right, name = _SECTIONS[section]
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {section: wrong}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: {name}", said[-1]
+
+
+def test_two_malformed_sections_are_named_once_each_and_the_others_are_not(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    right = {section: value for section, (_wrong, value, _name) in _SECTIONS.items()}
+    _write(root, {_DOC: {**right, "saved_plots": 5, "ratios": "x", "line_order": None}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 2 item(s) missing: ratios; Saved Plots", said[-1]
+
+
+def test_a_document_repaired_while_it_is_open_is_read_when_it_is_opened_again(shell, tmp_path):
+    ctx, window, said = shell
+    root = _curated(tmp_path / "x")
+    good = (root / _DOC).read_bytes()
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    assert _UNREAD_DOC in said[-1]
+    (root / _DOC).write_bytes(good)
+    assert _doc.set_section(ctx, "ratios", []) is False and (root / _DOC).read_bytes() == good
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert ctx.state.dataset.crop_region is not None and ctx.state.qc.params.min_area == 1e6
+    assert not list(root.glob("persistence.unreadable-*")), "the repaired file was set aside"
+
+
+def test_a_document_still_unreadable_is_kept_beside_the_new_one(shell, tmp_path):
+    ctx, _window, _said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    (root / _DOC).write_bytes(b'{"ratios": [')
+    load_controller.load_directory(ctx, root)
+
+    assert _doc.set_section(ctx, "ratios", []) is True
+
+    assert (root / "persistence.unreadable-1.json").read_bytes() == b'{"ratios": ['
+    assert json.loads((root / _DOC).read_text())["ratios"] == []
+
+
+def test_the_curation_files_with_a_byte_order_mark_are_read(shell, tmp_path):
+    ctx, _window, said = shell
+    root = _curated(tmp_path / "x")
+    for name in ("cell_overrides.json", "cell_sets.json"):
+        (root / name).write_bytes(b"\xef\xbb\xbf" + (root / name).read_bytes())
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    rows = ctx.state.repo.rows("A01")
+    assert (_left_out(rows, "Saved_Cells_Pass"), _left_out(rows, "Curation_Pass")) == (5, 1)
 
 
 # ── What is named, and how ───────────────────────────────────────────────────
@@ -722,6 +860,17 @@ def test_a_long_list_of_wells_is_cut_on_screen_and_whole_in_the_log(shell, tmp_p
     assert said[-1] == f"Loaded with 2 item(s) missing: {cut}…", said[-1]
     logged = [r.getMessage() for r in caplog.records if "item(s) missing" in r.getMessage()]
     assert logged == [f"Loaded with 2 item(s) missing: {cut}, A07, A08, B03."], logged
+
+
+def test_the_line_left_for_the_gating_pass_is_cut_too(shell, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    monkeypatch.setattr(load_controller, "apply_field_exclusions_to_cache", lambda _ctx: _NINE)
+    _start_a_pass(ctx, monkeypatch)
+
+    load_controller.load_directory(ctx, _gated(tmp_path, window))
+    controller._cell_gating_on_finished(ctx)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: field exclusions for A01, A02, A03, A04, A05, A06…", said[-1]
 
 
 def test_six_wells_are_all_named(shell, tmp_path, monkeypatch):
@@ -778,6 +927,18 @@ def test_a_malformed_choice_beside_the_saved_cells_is_named_and_the_sets_are_kep
     assert (state.exclude, state.highlight) == (("drop", None) if key == "highlight" else (None, "drop"))
 
 
+def test_both_choices_beside_the_saved_cells_are_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = _curated(tmp_path / "x")
+    saved = json.loads((root / "cell_sets.json").read_text())
+    _write(root, {"cell_sets.json": {**saved, "exclude": 5, "highlight": ["drop"]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 1 item(s) missing: which saved cells are left out and which saved cells are "
+                        "highlighted"), said[-1]
+
+
 def test_overrides_that_are_not_utf8_are_answered_rather_than_raised(shell, tmp_path):
     ctx, _window, _said = shell
     _write(tmp_path, {"cell_overrides.json": _NOT_UTF8})
@@ -801,10 +962,12 @@ def test_old_thresholds_that_are_not_utf8_are_answered_rather_than_raised(shell,
     (lambda root: raw_pipeline_info(SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
         data_dir=root, pipeline_info={"as": "loaded"})))), {"as": "loaded"}),
 ], ids=["gating", "nuclear token", "sample definitions", "smFISH thresholds", "run record", "run record page"])
-def test_a_run_record_that_is_not_utf8_reads_as_absent(tmp_path, read, nothing):
-    _write(tmp_path, {"pipeline_info.json": _NOT_UTF8})
+@pytest.mark.parametrize("content", [_NOT_UTF8, "[" * 200_000], ids=["not utf8", "nested too deeply"])
+def test_a_run_record_that_cannot_be_read_reads_as_absent_and_is_logged(tmp_path, caplog, read, nothing, content):
+    _write(tmp_path, {"pipeline_info.json": content})
 
     assert read(tmp_path) == nothing
+    assert any(r.levelno == logging.WARNING and "pipeline_info.json" in r.getMessage() for r in caplog.records)
 
 
 def test_the_focus_cut_dropped_for_the_last_dataset_is_forgotten(shell, tmp_path, monkeypatch):
@@ -898,6 +1061,17 @@ def test_every_kind_of_toast_can_be_held():
     assert kinds == ["success", "warn", "warning", "error", "danger"]
 
 
+@pytest.mark.parametrize("kinds", [("mystery", "warn"), ("warn", "mystery")])
+def test_a_kind_of_toast_nobody_listed_is_the_least_pressing(kinds):
+    shown: list[tuple] = []
+    notify = notifications.NotificationService(SimpleNamespace(window=SimpleNamespace(
+        _toast=lambda msg, **kw: shown.append((msg, kw["kind"])))))
+    with notify.one_toast():
+        for kind in kinds:
+            notify.toast(kind, kind=kind)
+    assert shown == [("\n".join(kinds), "warn")]
+
+
 # ── A gating pass of the dataset being closed ────────────────────────────────
 
 class _HeldPass:
@@ -972,6 +1146,24 @@ def test_a_line_already_sent_by_a_cancelled_pass_is_not_shown(shell, tmp_path, m
     qtbot.wait(100)
 
     assert said[-1] == "Loaded with 1 item(s) missing: saved cells", said[-3:]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_end_a_cancelled_pass_had_already_sent_is_not_shown(shell, tmp_path, monkeypatch, qtbot, fails):
+    ctx, _window, said = shell
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+    if fails:
+        def cannot(_df, **_config):
+            raise ValueError("no memory")
+        monkeypatch.setattr(controller, "apply_fluor_gating", cannot)
+    worker = controller.cell_gating_start_gating_worker(ctx)
+    assert worker.wait(20000) and worker.ended and bool(worker.error) is fails, "its signals wait for the event loop"
+    before = list(said)
+
+    load_controller._stop_the_outgoing_gating_pass(ctx)
+    qtbot.wait(100)
+
+    assert said == before
 
 
 def test_a_report_owed_by_a_pass_run_at_once_instead_is_said_then(shell, tmp_path, monkeypatch, qtbot):

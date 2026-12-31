@@ -7,6 +7,9 @@ import logging
 import re
 from pathlib import Path
 from collections.abc import Callable
+from typing import Any
+
+from util.json_write import JSON_READ_ERRORS
 
 
 def make_schema_extractor(sep: str, fov_idx: int, tp_idx: int):
@@ -63,6 +66,30 @@ def resolve_pipeline_info_path(out_dir: Path) -> Path:
     return parent if parent.exists() else primary
 
 
+def pipeline_info_is_unreadable(out_dir: Path) -> bool:
+    """Whether a dataset's ``pipeline_info.json`` is there and none of it can be read.
+
+    Its readers each log that and answer as if there were none, so a load asks here once, to say it on screen.
+    """
+    path = resolve_pipeline_info_path(out_dir)
+    if not path.exists():
+        return False
+    try:
+        return not isinstance(json.loads(path.read_text()), dict)
+    except JSON_READ_ERRORS:
+        return True
+
+
+def _listed(data: dict, key: str) -> list:
+    """The list *data* holds under *key*; empty when it holds none, or something that is not a list."""
+    value: Any = data.get(key)
+    if isinstance(value, list):
+        return value
+    if value is not None:
+        logging.getLogger("review").warning("pipeline_info.json: %s is not a list (%r); ignored", key, value)
+    return []
+
+
 def read_pipeline_info(
     out_dir: Path,
     *,
@@ -80,7 +107,7 @@ def read_pipeline_info(
 
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, ValueError) as exc:
+    except JSON_READ_ERRORS as exc:
         logger.warning("Could not read pipeline_info.json (%s): %s — using legacy regex", info_path, exc)
         return None, [], set(), {}
     if not isinstance(data, dict):
@@ -91,8 +118,8 @@ def read_pipeline_info(
     # when the index fields are bad — otherwise a single typo in
     # fov_index / tp_index loses every channel and the viewer falls back
     # to detecting them from CSV column names.
-    fluor_tokens = [str(t).lower() for t in data.get("fluor_tokens", []) or []]
-    smfish_tokens = set(str(t).lower() for t in data.get("smfish_tokens", []) or [])
+    fluor_tokens = [str(t).lower() for t in _listed(data, "fluor_tokens")]
+    smfish_tokens = set(str(t).lower() for t in _listed(data, "smfish_tokens"))
     sep = str(data.get("separator", "_"))
 
     def _safe_int(key: str, default: int = -1) -> int:
@@ -106,7 +133,7 @@ def read_pipeline_info(
 
     pipeline_info = {
         "schema": str(data.get("schema", "")),
-        "schema_fields": [str(f).strip() for f in data.get("schema_fields", []) or []],
+        "schema_fields": [str(f).strip() for f in _listed(data, "schema_fields")],
         "separator": sep,
         "well_index": _safe_int("well_index"),
         "channel_index": _safe_int("channel_index"),
@@ -121,12 +148,12 @@ def read_pipeline_info(
         "smfish_tokens": sorted(smfish_tokens),
         "available_timepoints": [
             str(tp).strip()
-            for tp in data.get("available_timepoints", []) or []
+            for tp in _listed(data, "available_timepoints")
             if str(tp).strip()
         ],
         "available_fovs": [
             str(fov).strip()
-            for fov in data.get("available_fovs", []) or []
+            for fov in _listed(data, "available_fovs")
             if str(fov).strip()
         ],
         # ── Feature-additive keys (backwards-compatible) ──────────────────────
@@ -142,10 +169,10 @@ def read_pipeline_info(
         "phase_token": str(data.get("phase_token", "") or "").strip().lower(),
         "shape_features": [
             str(s).strip().lower()
-            for s in data.get("shape_features", []) or []
+            for s in _listed(data, "shape_features")
             if str(s).strip()
         ],
-        "qc_options": dict(data.get("qc_options", {}) or {}),
+        "qc_options": dict(data["qc_options"]) if isinstance(data.get("qc_options"), dict) else {},
         # The nanowell run's block (scheme, settings, conventions), or None for
         # an ordinary run. ``review.domain.qc_params.is_nanowell_run`` decides
         # the image-border switch's default from it; without it here that

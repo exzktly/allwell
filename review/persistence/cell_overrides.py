@@ -26,6 +26,7 @@ import json
 import logging
 from pathlib import Path
 
+from util.json_write import JSON_READ_ERRORS
 from util.well_token import canonical_well_label
 from core.safe import swallowed
 from domain.image_identity import CellKey
@@ -145,9 +146,9 @@ def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | No
     if not path.exists():
         return {}
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
-    except (OSError, ValueError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Failed to load cell overrides from %s: %s", path, exc)
         return None
     overrides = data.get("overrides") if isinstance(data, dict) else None

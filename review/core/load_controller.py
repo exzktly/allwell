@@ -35,6 +35,7 @@ from review.data.curation import apply_curation_to_cache
 from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
+from review.domain.viewer_state import pipeline_info_is_unreadable
 from review.persistence import _doc
 from review.persistence.view_state import say_gaps
 
@@ -501,14 +502,17 @@ def _load_gap_text(gaps: list[_Gap], *, shown: int | None = 6) -> str:
 
 
 #: What ``persistence.json`` holds, as the load's report names it.
-_IN_THE_DOC = ("field exclusions, triage decisions, QC thresholds, crop region, ratios, plot groups, layouts and the "
-               "saved view")
+_IN_THE_DOC = ("field exclusions, triage decisions, QC thresholds, crop region, ratios, plot groups, Saved Plots, "
+               "layouts, page settings and the saved view")
+#: The same of ``pipeline_info.json``.
+_IN_THE_RUN_RECORD = ("the run's record, gates, ON cutoffs, the fields of view in use, sample definitions and sample "
+                      "variables")
 
 
 def _persistence_doc_gaps(ctx) -> list[_Gap]:
-    """``persistence.json`` as one missing item, when none of it can be read.
+    """``persistence.json`` as one missing item, when none of it can be read; otherwise its sections that cannot.
 
-    Its sections then all look absent to their loaders, exactly like a plate nobody has ever configured, and the natural
+    An unread document's sections then all look absent to their loaders, exactly like a plate nobody has ever configured, and the natural
     next move is to define all of it again. *Degraded*: the file cannot be parsed, and ``_doc.write`` sets it aside on
     the next save. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
     now is lost when the window closes.
@@ -524,7 +528,16 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     if ds.persistence_doc_degraded:
         return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which could not be read and will be kept beside "
                      "a new one")]
-    return []
+    return [_Gap(name) for name in _doc.unread_sections(ctx.state)]
+
+
+def _run_record_gaps(ctx) -> list[_Gap]:
+    """``pipeline_info.json`` as one missing item, when none of it can be read. Every save into it refuses then
+    (``_io.update_json_atomic``), so it stays as it is."""
+    if not pipeline_info_is_unreadable(ctx.state.dataset.data_dir):
+        return []
+    return [_Gap(f"everything in pipeline_info.json ({_IN_THE_RUN_RECORD}), which could not be read and is left "
+                 "untouched, so changes to these made now will not be saved")]
 
 
 def _report_unfinished_dataset(ctx) -> None:
@@ -774,7 +787,6 @@ def _stop_the_outgoing_gating_pass(ctx) -> None:
     worker = ctx.runtime.cell_gating.worker
     if worker is not None:
         worker.cancel()
-        worker.wait(50)          # a courtesy to the thread; the flag is what stops it
 
 
 @contextmanager
@@ -854,7 +866,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bo
     come back.
     """
     progress.phase("Restoring saved analysis")
-    gaps = _persistence_doc_gaps(ctx)
+    gaps = _persistence_doc_gaps(ctx) + _run_record_gaps(ctx)
     app._rebuild_all_timepoints_cache()
     app._rebuild_all_fovs_cache()
     build_tok_to_label(ctx)

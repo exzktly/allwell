@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from util.json_write import JSON_READ_ERRORS
 from review.persistence._io import update_json_atomic
 from review.domain.viewer_state import resolve_pipeline_info_path
 
@@ -397,7 +398,7 @@ def read_nuclear_token(out_dir: Path) -> str:
         return ""
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, ValueError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read %s: %s", info_path, exc)
         return ""
     if not isinstance(data, dict):
@@ -412,7 +413,7 @@ def read_gating_params(out_dir: Path) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, ValueError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read %s: %s", info_path, exc)
         return None
     if not isinstance(data, dict):

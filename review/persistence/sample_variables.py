@@ -32,6 +32,7 @@ import json
 import logging
 
 from core.safe import swallow
+from util.json_write import JSON_READ_ERRORS
 from review.domain.sample_variables import (
     VariableSet, from_block, to_block,
 )
@@ -148,7 +149,7 @@ def read_block(data_dir) -> dict | None:
         return None
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, ValueError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read %s for the variables block: %s",
                         info_path, exc)
         return None

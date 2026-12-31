@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from util.json_write import JSON_READ_ERRORS
 from review.persistence._io import atomic_write_json, is_suspended
 
 _logger = logging.getLogger("review")
@@ -42,6 +43,21 @@ LEGACY_SIDECARS: dict[str, str] = {
     "ratios.json": "ratios",
     "heatmap_layouts.json": "heatmap_layouts",
     "line_order.json": "line_order",
+}
+
+
+#: The sections whose loaders treat a value of the wrong type as nothing saved: the type each is saved as, and its name
+#: on screen. The other sections' loaders say so themselves (``persistence/registry.py``).
+SECTION_TYPES: dict[str, tuple[type, str]] = {
+    "ratios": (list, "ratios"),
+    "plot_groups": (list, "plot groups"),
+    "export_groups": (dict, "Batch Export groups"),
+    "line_order": (dict, "line order"),
+    "heatmap_layouts": (dict, "heat map layouts"),
+    "saved_plots": (list, "Saved Plots"),
+    "nanowell": (dict, "Nanowells settings"),
+    "multivariate": (dict, "Multivariate settings"),
+    "view_state": (dict, "saved view"),
 }
 
 
@@ -65,16 +81,8 @@ def read(state) -> dict:
     if p is None:
         return {}
     if p.exists():
-        try:
-            # ``utf-8-sig``: an editor that saves a byte-order mark has not damaged the file.
-            with open(p, "r", encoding="utf-8-sig") as fh:
-                doc = json.load(fh)
-        except (OSError, ValueError) as exc:
-            _logger.warning("Failed to read %s: %s", p, exc)
-            doc = {}
-            state.dataset.persistence_doc_degraded = True
-        if not isinstance(doc, dict):
-            _logger.warning("%s is not a JSON object; ignoring.", p)
+        doc = _parsed(p)
+        if doc is None:
             doc = {}
             state.dataset.persistence_doc_degraded = True
         sv = doc.get("schema_version")
@@ -104,6 +112,42 @@ def read(state) -> dict:
     doc.setdefault("schema_version", SCHEMA_VERSION)
     state.dataset.persistence_doc = doc
     return doc
+
+
+def _load_json(p: Path) -> Any:
+    # ``utf-8-sig``: an editor that saves a byte-order mark has not damaged the file.
+    with open(p, "r", encoding="utf-8-sig") as fh:
+        return json.load(fh)
+
+
+def _parsed(p: Path) -> dict | None:
+    """The document in *p*, or ``None``, logged, when it cannot be read."""
+    try:
+        doc = _load_json(p)
+    except JSON_READ_ERRORS as exc:
+        _logger.warning("Failed to read %s: %s", p, exc)
+        return None
+    if not isinstance(doc, dict):
+        _logger.warning("%s is not a JSON object; ignoring.", p)
+        return None
+    return doc
+
+
+def unread_sections(state) -> list[str]:
+    """The sections that are saved and did not come back, by their names on screen: one of the wrong type, or one still in
+    its legacy sidecar because that file cannot be read."""
+    doc = read(state)
+    lost = {key for key, (kind, _name) in SECTION_TYPES.items()
+            if doc.get(key) is not None and not isinstance(doc[key], kind)}
+    p = path_for(state)
+    for filename, key in LEGACY_SIDECARS.items():
+        if p is None or key in doc or not (p.parent / filename).exists():
+            continue
+        try:
+            _load_json(p.parent / filename)
+        except JSON_READ_ERRORS:
+            lost.add(key)
+    return [name for key, (_kind, name) in SECTION_TYPES.items() if key in lost]
 
 
 def _set_aside_unreadable(p) -> bool:
@@ -163,6 +207,12 @@ def write(state, doc: dict) -> bool:
         # The doc in memory is empty because the read failed, not because the
         # dataset has nothing saved. Writing it back would erase every section
         # the file still holds.
+        if p.exists() and _parsed(p) is not None:
+            # Repaired on disk since it was read. What is in memory was never read from it, so it is left as it is,
+            # and is read when the dataset is next opened.
+            _logger.warning("Not writing %s: it could not be read when this dataset was opened and now can. Open the "
+                            "dataset again to use it.", p)
+            return False
         if p.exists() and not _set_aside_unreadable(p):
             # The copy could not be made — a read-only directory, a permission
             # problem. Writing anyway would destroy the very file the rename
@@ -225,9 +275,8 @@ def _migrate_from_legacy(persistence_path: Path) -> dict:
         if not legacy.exists():
             continue
         try:
-            with open(legacy, "r", encoding="utf-8") as fh:
-                doc[section] = json.load(fh)
-        except (OSError, ValueError) as exc:
+            doc[section] = _load_json(legacy)
+        except JSON_READ_ERRORS as exc:
             _logger.warning("Skipping legacy %s during migration: %s", legacy, exc)
             continue
         migrated.append(legacy)

@@ -41,6 +41,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+#: What reading a JSON file raises when the file is there and cannot be used: an I/O failure, bytes that are not text or not
+#: JSON (both ``ValueError``), or nesting deeper than the parser goes.
+JSON_READ_ERRORS = (OSError, ValueError, RecursionError)
+
 from util.aw_safe import swallowed
 
 

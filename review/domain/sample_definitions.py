@@ -35,6 +35,7 @@ from typing import Any
 from collections.abc import Iterable
 
 from domain import selections_format as _sel_model
+from util.json_write import JSON_READ_ERRORS
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.persistence._io import defer_io, refuse_if_suspended, update_json_atomic
 
@@ -230,7 +231,7 @@ def read_sample_definitions(out_dir: Path) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, ValueError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read %s: %s", info_path, exc)
         return None
     if not isinstance(data, dict):

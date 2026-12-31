@@ -21,6 +21,11 @@ from contextlib import contextmanager
 _KINDS = ("info", "success", "warn", "warning", "error", "danger")
 
 
+def _pressing(kind: str) -> int:
+    """How pressing a toast of *kind* is; one that is not listed is the least."""
+    return _KINDS.index(kind) if kind in _KINDS else -1
+
+
 class NotificationService:
     """Status-bar + toast notifications, held on the context as ``ctx.notify``."""
 
@@ -101,7 +106,7 @@ class NotificationService:
                 messages, kinds, times = zip(*held)
                 label = getattr(self._ctx.window, "_status_lbl", None)
                 line = label.text() if label is not None else None
-                self.toast("\n".join(messages), kind=max(kinds, key=_KINDS.index), msec=max(times))
+                self.toast("\n".join(messages), kind=max(kinds, key=_pressing), msec=max(times))
                 if line is not None:
                     self._ctx.window._set_status(line)
 

@@ -16,6 +16,7 @@ import json
 import logging
 from pathlib import Path
 
+from util.json_write import JSON_READ_ERRORS
 from review.core.cell_sets_state import CellSet
 from review.persistence._io import atomic_write_json
 from review.persistence.cell_overrides import fingerprints_for_data_dir
@@ -89,8 +90,8 @@ def load_from_data_dir(ctx) -> bool | str:
     if path is None or not path.exists():
         return True
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read saved cells from %s (%s); none loaded", path, exc)
         return False
     if not isinstance(payload, dict) or not isinstance(payload.get("sets"), list):

@@ -47,7 +47,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
 | T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | done | Branch `inspector-t1` up to its last commit, `A nanowell of a well not read never opens another one's detail`: `tests/test_inspector_hosts.py` (a pick stays with its page), `tests/test_nanowell_page_on_a_phone.py` (every case of `settle_ask`'s table) and `tests/test_tracking_pick_split_view_app.py` |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | done | Head `d59f119`: `tests/test_inspector_detail_hint.py` and `tests/test_scatter_cell_popup.py`, 74 cases; every view offers the hint only while a click there fills the tab, and each new condition was broken and caught |
-| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | review | |
+| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | done | Commits `5a5bbf0` and `0d40167`: `tests/test_inspector_tab_notes.py`, 15 cases; the review drove the real app through every page and found no wrong or stale line |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | done | Commits `ab358eb`, `937b11e` and `b303e3f`: `tests/test_scatter_cell_popup.py` (the least width, the picture's shape at every width from 280 to 400 px and back, each control driven, Tab's order) |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | done | Commits `e3c97b9` and `a8fde51`: `tests/test_image_channel_lists.py` and `tests/test_tracking_image_channel.py`; a small row, reviewed by the coordinator, who found no reader of the lists' text left |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | done | Commit `a49456f`: `tests/test_cell_focus.py`, `test_scatter_cell_popup.py` and `test_tracking_viewer.py` (track 3, nucleus 7, field 001); text only, reviewed by the coordinator |
@@ -257,7 +257,8 @@ ARCHITECTURE, the paragraph that quotes the old tooltip.
 **Build.** One line at the top of a tab's first page, above the content and scrolling with it, in the `help` text role:
 
 - Data: `What this page shows, and what changes its numbers.`
-- Detail, when something is picked: `Only what you clicked. Changing the picture here does not change the figure.`
+- Detail, when something is picked: `Only what you clicked.` On Scatter Plot, the one page where it is true, also `Changing the picture here does not change the figure.`
+  (measured while building: Tracking's player moves the time cursor on Traces, and two of the nanowell detail's controls redraw the figure)
 - Appearance: no line.
 
 Give `widgets/inspector.py` a generic `setTabNote(key, text)`. It must not know the words, and the line is hidden on a pushed page

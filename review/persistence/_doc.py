@@ -111,7 +111,8 @@ def read(state) -> dict:
             # both safe, and it is what the section-by-section read should have
             # done instead of using the document anyway.
             state.dataset.persistence_doc_foreign = True
-        if not (state.dataset.persistence_doc_degraded or state.dataset.persistence_doc_foreign):
+        if not (getattr(state.dataset, "persistence_doc_degraded", False)
+                or getattr(state.dataset, "persistence_doc_foreign", False)):
             # One that could not be read when the document was made, and was repaired since. Never into a document this
             # build could not use: writing it would replace that file.
             doc = _migrate_from_legacy(p, doc)
@@ -268,9 +269,9 @@ def set_section(ctx, key: str, value: Any) -> bool:
         doc.pop(key, None)
     else:
         doc[key] = value
-    said = ctx.state.dataset.persistence_doc_reads_again
+    said = getattr(ctx.state.dataset, "persistence_doc_reads_again", False)
     written = write(ctx.state, doc)
-    if ctx.state.dataset.persistence_doc_reads_again and not said:
+    if getattr(ctx.state.dataset, "persistence_doc_reads_again", False) and not said:
         _say_reads_again(ctx)
     return written
 

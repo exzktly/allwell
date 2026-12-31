@@ -383,7 +383,7 @@ def test_a_redraw_after_closing_keeps_the_inspector_closed(desk):
 def test_on_a_phone_the_sheet_opened_on_a_page_again_holds_its_pick(desk, monkeypatch):
     from core import phone_layout
 
-    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    ctx, _win, _split, _rail, page, labels, leaf = desk
 
     class Phone:
         def open_inspector(self):
@@ -401,6 +401,7 @@ def test_on_a_phone_the_sheet_opened_on_a_page_again_holds_its_pick(desk, monkey
     _visit(ctx, leaf, "Line Graphs")
     assert svc.inspector(ctx).tabWidget("detail") is None
     _visit(ctx, leaf, "Bar Plots")
+    assert svc.inspector(ctx).tabWidget("detail") is None and _order(page) == ["a", "b", "c"], "a closed sheet took it"
     svc.fill(ctx)                                           # what the shell does as the sheet opens
     assert svc.inspector(ctx).tabWidget("detail") is labels["a"]
 

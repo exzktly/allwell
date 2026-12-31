@@ -399,3 +399,15 @@ def test_the_bootstrap_never_writes_over_an_entry_that_is_left_out(remotes):
     with pytest.raises(ValueError, match="'remote.bad' is in .* but is left out"):
         bl.write_or_update_remotes_toml("bad", probe, 5.0)
     assert remotes.read_text(encoding="utf-8") == BAD_BLOCK
+
+
+def test_the_bootstrap_still_reaches_its_probe_with_a_file_it_cannot_parse(remotes, monkeypatch):
+    remotes.write_text("[remote.x\n", encoding="utf-8")
+    probed = []
+
+    def probe(target, **_k):
+        probed.append(target)
+        raise bl.subprocess.CalledProcessError(255, ["ssh"])
+
+    monkeypatch.setattr(bl, "probe_host", probe)
+    assert bl.main(["box"]) == 2 and probed == ["box"]

@@ -15,6 +15,7 @@ import pytest
 
 from services.remote_config import (
     RemoteHost,
+    alias_refusal,
     delete_remote,
     get_remote,
     left_out_remotes,
@@ -466,3 +467,22 @@ def test_no_ssh_or_rsync_command_is_built_for_an_option(alias):
         with pytest.raises(OSError, match="must not start with '-'"):
             build()
     assert _make_host("box", ssh_alias="lab@my-host").ssh_argv()[-1] == "lab@my-host"
+
+
+@pytest.mark.parametrize("alias, refused", [("a@b@-oX", True), ("a@-b@host", False)])
+def test_the_host_is_what_follows_the_last_at_sign(alias, refused):
+    assert bool(alias_refusal(alias)) is refused
+
+
+def test_a_save_into_a_file_that_is_not_toml_names_the_file_and_leaves_it(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text("[remote.x\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Cannot parse .*remotes.toml"):
+        write_remote(_make_host("box"), path=cfg)
+    assert cfg.read_text(encoding="utf-8") == "[remote.x\n"
+
+
+def test_a_malformed_entry_does_not_stop_the_left_out_ones_being_named(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text("[remote]\nloose = 1\n\n[remote.number]\nssh_alias = 5\n\n" + LEFT_OUT, encoding="utf-8")
+    assert left_out_remotes(cfg) == {"bad": WHY}

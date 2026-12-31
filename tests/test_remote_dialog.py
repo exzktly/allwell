@@ -330,3 +330,14 @@ def test_adding_a_server_under_a_left_out_name_is_refused_on_screen(qtbot, isola
     assert said and f"'remote.bad' is in {isolated_config} but is left out" in said[0]
     assert dlg.result() != dlg.DialogCode.Accepted
     assert isolated_config.read_text(encoding="utf-8") == BAD_BLOCK
+
+
+def test_manage_remotes_opens_on_a_file_it_cannot_parse_and_reports_it_once(qtbot, isolated_config, monkeypatch):
+    isolated_config.write_text("[remote.x\n", encoding="utf-8")
+    said = []
+    for kind in ("critical", "warning"):
+        monkeypatch.setattr(f"analyze.remote_dialog.QMessageBox.{kind}", lambda _p, _t, text, *_a: said.append(text))
+    dlg = ManageRemotesDialog()
+    qtbot.addWidget(dlg)
+    assert len(said) == 1 and "Cannot parse" in said[0]
+    assert dlg._left_out_lbl.isHidden()

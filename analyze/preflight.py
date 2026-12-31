@@ -299,7 +299,7 @@ class AnalyzePreflightMixin:
                 if self._form_state.input_dir.strip():
                     scope = self.UNRESOLVED
         self.refresh_resume_banner(current_output_dir=scope)
-        if not target or getattr(self, "_running", False) or self._preflight_folder_dismissed():
+        if not target or self._running or self._preflight_folder_dismissed():
             self._render_preflight("")
             return
         headline = self._preflight_headline(Path(target))
@@ -466,7 +466,7 @@ class AnalyzePreflightMixin:
         # suppressed and no coverage line arrived yet, there is nothing in the
         # card but its buttons, and a bordered strip holding two buttons and no
         # sentence reads as a rendering fault. It comes up when the scan lands.
-        banner.setVisible(bool(text) and not getattr(self, "_running", False))
+        banner.setVisible(bool(text) and not self._running)
 
     def _z_rescale_sentence(self) -> str:
         """The sentence that says the folder's saved settings were set on another intensity scale, or ``""``.

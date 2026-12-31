@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from analyze.domain.run_progress import IdleRunner, RunProgress
+from analyze.domain.run_progress import RunProgress
 
 
 def test_a_second_run_leaves_nothing_of_the_first_but_the_ready_count(qtbot):
@@ -35,5 +35,6 @@ def test_the_run_window_has_no_output_folder_to_journal_into(tmp_path, qtbot, mo
     window.draw("begin", {"remote": False, "tracking": False})
     window.draw("well_stage", ["A01", "process", "analysed"])
 
-    assert window._runner == IdleRunner()
+    runner = window._runner
+    assert (runner.last_output_dir, runner.journal_token, runner.was_stopped) == (None, None, False)
     assert written == []

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from review.features.tracking import strip_compute as sc
 
@@ -43,6 +44,24 @@ def test_one_cell_read_alone_names_no_owner_and_none_reads_nothing():
     assert sc.highlights_of(LINKS, "001", "t4", [0], "t3", "t5") == sc.Reading()
 
 
+@pytest.mark.parametrize("cells, previous, following", [
+    ([3], True, False),       # 3 came from 2, which divides; it goes on
+    ([3, 4], True, False),    # both daughters of 2
+    ([6], False, False),      # one link either way
+    ([3, 6], False, False),   # one parent divides and one does not: neither word holds for both
+])
+def test_a_relative_is_a_parent_or_a_daughter_only_across_a_division(cells, previous, following):
+    got = sc.highlights_of(LINKS, "001", "t4", cells, "t3", "t5")
+    assert (got.divided(sc.PREVIOUS), got.divided(sc.NEXT)) == (previous, following)
+
+
+def test_the_cells_after_a_division_are_daughters_and_one_that_goes_on_is_not():
+    got = sc.highlights_of(LINKS, "001", "t3", [2], None, "t4")
+    assert got.labels(sc.NEXT) == (3, 4) and got.divided(sc.NEXT) and not got.divided(sc.PREVIOUS)
+    mixed = sc.highlights_of(LINKS, "001", "t3", [2, 1], None, "t4")        # 2 divides, 1 goes on
+    assert mixed.labels(sc.NEXT) == (3, 4, 6) and not mixed.divided(sc.NEXT)
+
+
 def test_a_swap_gives_each_parent_to_the_other_cell_and_nothing_when_it_cannot_swap():
     assert sc.swap_destinations(LINKS, "001", "t4", [8, 6], "t3") == {5: 6, 1: 8}      # 5 parented 8 and would parent 6
     assert sc.swap_destinations(LINKS, "001", "t4", [3, 4], "t3") == {}                # both daughters of 2: nothing to swap
@@ -52,10 +71,10 @@ def test_a_swap_gives_each_parent_to_the_other_cell_and_nothing_when_it_cannot_s
 
 
 def test_the_caption_and_ids_say_whose_relative_each_one_is_and_where_a_swap_would_send_it():
-    assert sc.caption(sc.PREVIOUS, "t3", (5, 1), {5: 8, 1: 6}) == "Previous · t3 · parents 5 (of 8), 1 (of 6)"
-    assert sc.caption(sc.PREVIOUS, "t3", (5, 1), {5: 8, 1: 6}, {5: 6, 1: 8}) == "Previous · t3 · parents 5 (of 8) → 6, 1 (of 6) → 8"
-    assert sc.caption(sc.NEXT, "t5", (9,), {9: 8}) == "Next · t5 · daughter 9 (of 8)"
-    assert sc.caption(sc.PREVIOUS, "t3", (2,)) == "Previous · t3 · parent 2"
+    assert sc.caption(sc.PREVIOUS, "t3", (5, 1), {5: 8, 1: 6}, divided=True) == "Previous · t3 · parents 5 (of 8), 1 (of 6)"
+    assert sc.caption(sc.PREVIOUS, "t3", (5, 1), {5: 8, 1: 6}, {5: 6, 1: 8}, divided=True) == "Previous · t3 · parents 5 (of 8) → 6, 1 (of 6) → 8"
+    assert sc.caption(sc.NEXT, "t5", (9,), {9: 8}, divided=True) == "Next · t5 · daughter 9 (of 8)"
+    assert sc.caption(sc.PREVIOUS, "t3", (2,)) == "Previous · t3 · cell 2"
     assert (sc.relative_text(5), sc.relative_text(5, 8), sc.relative_text(5, 8, 6)) == ("5", "5 (of 8)", "5 (of 8) → 6")
 
 

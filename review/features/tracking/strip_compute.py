@@ -93,6 +93,18 @@ def daughters_of(links: pd.DataFrame | None, fov: str, timepoint: str, label: in
     return sorted((str(t), int(n)) for t, n in zip(named["timepoint"], named["nucleus_id"]))
 
 
+def is_division(daughters: Sequence) -> bool:
+    """Whether a cell with these links forwards has divided: two or more, the rule
+    ``pipeline.track_tables.derive_track_columns`` starts new tracks by. One link stays on the track."""
+    return len(daughters) > 1
+
+
+def divides(links: pd.DataFrame | None, fov: str, timepoint: str, label: int) -> bool:
+    """:func:`is_division` of the cell *label* of *timepoint*: only such a cell is a *parent*, and only its links are to
+    *daughters*."""
+    return is_division(daughters_of(links, fov, timepoint, label))
+
+
 def highlights(links: pd.DataFrame | None, fov: str, timepoint: str, label: int,
                previous: str | None, following: str | None) -> Highlights:
     """The cells to outline for *label* at *timepoint*, given the timepoints of the strip's neighbours (``None``: no such
@@ -113,6 +125,12 @@ class Reading:
     previous: tuple[tuple[int, int], ...] = ()
     next: tuple[tuple[int, int], ...] = ()
     many: bool = False
+    previous_divided: bool = False    # every relative before is a parent: it divides
+    next_divided: bool = False        # every relative after is a daughter: the cell it comes from divides
+
+    def divided(self, side: str) -> bool:
+        """Whether every relative on *side* is one side of a division, so that the caption may say parent or daughter."""
+        return self.previous_divided if side == PREVIOUS else self.next_divided
 
     def labels(self, side: str) -> tuple[int, ...]:
         """The relatives on *side*, each once (a parent two picked cells share is one outlined cell)."""
@@ -139,7 +157,10 @@ def highlights_of(links: pd.DataFrame | None, fov: str, timepoint: str, labels: 
         found = highlights(links, fov, timepoint, cell, previous, following)
         before += [(r, cell) for r in found.previous]
         after += [(r, cell) for r in found.next]
-    return Reading(tuple(before), tuple(after), len(cells) > 1)
+    return Reading(
+        tuple(before), tuple(after), len(cells) > 1,
+        previous_divided=bool(before) and all(divides(links, fov, previous, relative) for relative, _cell in before),
+        next_divided=bool(after) and all(divides(links, fov, timepoint, cell) for _relative, cell in after))
 
 
 def swap_destinations(links: pd.DataFrame | None, fov: str, timepoint: str, labels: Sequence[int],
@@ -230,12 +251,13 @@ def link_cells(side: str, picked: tuple[str, str, int], clicked: tuple[str, str,
 
 
 def caption(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int | tuple[int, ...]] | None = None,
-            goes_to: dict[int, int] | None = None, pending: str = "", around: str = "") -> str:
+            goes_to: dict[int, int] | None = None, pending: str = "", around: str = "", divided: bool = False) -> str:
     """The words above a pane: which side, which timepoint and, when a cell is being read, what is outlined in it. With
     several cells read each relative names its cell (*owners*), a swap waiting adds which cell each parent would take
-    (*goes_to*), and a Link waiting (*pending*) replaces the relatives' words with its own. *around* (:func:`around_words`)
+    (*goes_to*), and a Link waiting (*pending*) replaces the relatives' words with its own. The relatives are cells unless they
+    are across a division (*divided*, :meth:`Reading.divided`): then parents before and daughters after. *around* (:func:`around_words`)
     ends it when the pane shows a region rather than the whole field (row U71)."""
-    return SEP.join(caption_parts(side, timepoint, shown, owners, goes_to, pending, around))
+    return SEP.join(caption_parts(side, timepoint, shown, owners, goes_to, pending, around, divided))
 
 
 #: What a caption's parts are joined with.
@@ -243,7 +265,8 @@ SEP = " · "
 
 
 def caption_parts(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int | tuple[int, ...]] | None = None,
-                  goes_to: dict[int, int] | None = None, pending: str = "", around: str = "") -> list[str]:
+                  goes_to: dict[int, int] | None = None, pending: str = "", around: str = "",
+                  divided: bool = False) -> list[str]:
     """:func:`caption`'s parts, in order: the side, the timepoint, the relatives (or the waiting Link), where it is centred."""
     word = SIDE_WORDS[side]
     if timepoint is None:
@@ -253,7 +276,7 @@ def caption_parts(side: str, timepoint: str | None, shown: Sequence[int], owners
         parts.append(pending)
     elif shown:
         names = ", ".join(relative_text(v, (owners or {}).get(v), (goes_to or {}).get(v)) for v in shown)
-        noun = "parent" if side == PREVIOUS else "daughter"
+        noun = ("parent" if side == PREVIOUS else "daughter") if divided else "cell"
         parts.append(f"{noun}{'s' if len(shown) > 1 else ''} {names}")
     if around:
         parts.append(around)

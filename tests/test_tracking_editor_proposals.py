@@ -80,7 +80,7 @@ def test_a_waiting_override_outlines_the_chosen_parent_as_target_and_the_parent_
     assert before.veil_at(*centre(page, 3, 1)) == 0 and before.veil_at(*centre(page, 3, 2)) == 0     # neither is dimmed
     assert before.veil_at(*centre(page, 3, 8)) > 0                     # another cell still is
     after = page.editor.pane(sc.NEXT)
-    assert shown(page, sc.NEXT) == (3,) and said(after) == f"Next · {TP[5]} · daughter 3" and after.marks() == sc.PaneMarks()
+    assert shown(page, sc.NEXT) == (3,) and said(after) == f"Next · {TP[5]} · cell 3" and after.marks() == sc.PaneMarks()
     assert page.track_ops() == []
 
 
@@ -199,7 +199,7 @@ def test_one_picked_cell_outlines_only_its_own_relatives_and_names_no_owner(page
     _swap_five_and_four(page)
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
     assert shown(page, sc.PREVIOUS) == (3,) and said(before) == f"Previous · {TP[7]} · parent 3"
-    assert shown(page, sc.NEXT) == (5,) and said(after) == f"Next · {TP[9]} · daughter 5"
+    assert shown(page, sc.NEXT) == (5,) and said(after) == f"Next · {TP[9]} · cell 5"
     assert before.id_texts() == {}                                               # read alone: the caption names it, no pill
     assert pane_ring_colour(page, sc.PREVIOUS, 3) == ACCENT
 
@@ -211,9 +211,9 @@ def test_two_picked_cells_outline_both_cells_parents_and_daughters_each_tied_to_
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
     assert shown(page, sc.PREVIOUS) == (3, 4) and shown(page, sc.NEXT) == (5, 4)
     assert before.id_texts() == {3: "3 (of 5) → 4", 4: "4 (of 4) → 5"}           # 5's parent 3 would take 4; 4's parent 4, 5
-    assert said(before) == f"Previous · {TP[7]} · parents 3 (of 5) → 4, 4 (of 4) → 5"
+    assert said(before) == f"Previous · {TP[7]} · cells 3 (of 5) → 4, 4 (of 4) → 5"   # 3 divides, 4 goes on
     assert after.id_texts() == {5: "5 (of 5)", 4: "4 (of 4)"}
-    assert said(after) == f"Next · {TP[9]} · daughters 5 (of 5), 4 (of 4)"
+    assert said(after) == f"Next · {TP[9]} · cells 5 (of 5), 4 (of 4)"
     linked = theme.Colors.track_linked.upper()
     own = {3: theme.Colors.track_division.upper(), 4: linked}                      # 3 still divides (into 6 and 4), 4 does not
     for label in (3, 4):

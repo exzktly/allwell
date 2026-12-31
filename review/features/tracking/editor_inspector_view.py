@@ -95,6 +95,7 @@ from review.features.tracking.editor_legend_view import entry_swatches, swatch
 from review.features.tracking.viewer_view import link_ink
 from ui import buttons, text_roles, theme
 from widgets.collapsible_section import GROUP, CollapsibleSection, dock_grid
+from widgets.elided_label import ElidedLabel
 from widgets.docked_panel import take_docked_look
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
@@ -417,7 +418,8 @@ class CellInspector(QWidget):
             section.setObjectName(name)
         words = self._summaries.get(title, "")
         if words:
-            preview = self._label(words, text_roles.HELP)
+            preview = ElidedLabel(words)                        # a long line is cut, never widening the column
+            preview.setProperty("textRole", text_roles.HELP)
             preview.setObjectName(SUMMARY_VALUE_NAME)
             section.setValueWidget(preview)
             preview.setVisible(not expanded)

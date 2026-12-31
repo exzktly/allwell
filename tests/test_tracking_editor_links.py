@@ -83,7 +83,7 @@ def test_a_link_over_the_childs_parent_says_what_it_would_cut_writes_nothing_and
     saved = page.track_ops()
     assert [bare(op) for op in saved] == [cut(page, 4, 3), link(page, (3, 9), (4, 3))]
     assert len({op["batch"] for op in saved}) == 1 and len({op["id"] for op in saved}) == 2     # one action, two operations
-    assert page.editor.message_text() == f"Linked cell 9 at {TP[3]} to its daughter 3 at {TP[4]}, replacing its link to cell 2 at {TP[3]}."
+    assert page.editor.message_text() == f"Linked cell 9 at {TP[3]} to cell 3 at {TP[4]}, replacing its link to cell 2 at {TP[3]}."
     assert page.tools.tool == "Link" and page.tools.link_child is None
     page.settle(4)
     wait_state(page, 3, "linked")
@@ -302,7 +302,7 @@ def test_after_a_saved_link_auto_advance_steps_on_and_picks_the_linked_cells_dau
     assert page.tools.link_child == ("001", TP[5], 3)              # 3's own continuation at the next frame
     assert page.tools.tool == "Link" and page.tools.button("Link").isChecked()
     assert page.editor.message_text() == (
-        f"Linked cell 3 at {TP[4]}. Auto-advanced to {TP[5]}: cell 3, its daughter, is picked as the next child. "
+        f"Linked cell 3 at {TP[4]}. Auto-advanced to {TP[5]}: cell 3 is picked as the next child. "
         "Click its parent in the previous frame, or press Esc to stop.")
     assert page.editor.focus_label() == 3 and shown(page, sc.PREVIOUS) == (3,)         # the strip reads the picked cell
     assert len(page.track_ops()) == 2                              # the cut and the link, nothing else
@@ -320,7 +320,7 @@ def test_auto_advance_stops_with_its_reason_when_the_cell_has_no_daughter_divide
     pane_click(page, sc.PREVIOUS, 12, 40)                          # back to its parent, cell 7 at index 4
     page.settle(5)
     assert page.tools.link_child is None
-    assert page.editor.message_text() == f"Linked cell 7 at {TP[5]}. Auto-advance stopped: cell 7 has no daughter at {TP[6]}."
+    assert page.editor.message_text() == f"Linked cell 7 at {TP[5]}. Auto-advance stopped: cell 7 is linked to no cell at {TP[6]}."
     # a division: 3 at index 7 has 5 and 6 at index 8
     at_strip(page, 7)
     page.tool("Cut")
@@ -467,3 +467,22 @@ def test_two_lost_cells_are_counted_and_named_and_a_jump_across_frames_says_only
     page.key(Qt.Key_2)
     page.qtbot.waitUntil(lambda: where(page) == (TP[3], 2), timeout=10000)
     assert page.editor.message_text().startswith(f"The next cell with no daughter is cell 2 at {TP[3]}.")      # not a lost-cells line
+
+
+def test_auto_advance_calls_the_next_child_a_daughter_when_the_linked_cell_has_divided(page):
+    assert page.tools.nav.auto_advance_button().toolTip() == (
+        "After a Link is saved, step to the next frame and pick the cell linked to the linked cell there as the next child, "
+        "if there is exactly one. Off when the window opens.")
+    pick_child(page, 6, 30, 12)                                    # cell 4 at index 6 ...
+    at_strip(page, 4)
+    page.cell(20, 12)                                              # ... is given cell 3 at index 4 as its parent,
+    page.cell(20, 12)                                              # confirmed: 3 now divides, across a gap
+    page.settle(4)
+    wait_state(page, 3, "division")
+    assert page.editor.message_text().startswith(f"Linked cell 3 at {TP[4]} to its daughter 4 at {TP[6]}")
+    _cut_three_and_arm(page)
+    pane_click(page, sc.PREVIOUS, 24, 12)                          # cell 2 is 3's parent again
+    _shown(page.qtbot, page.editor, TP[5])
+    assert page.editor.message_text() == (
+        f"Linked cell 3 at {TP[4]}. Auto-advanced to {TP[5]}: cell 3, its daughter, is picked as the next child. "
+        "Click its parent in the previous frame, or press Esc to stop.")

@@ -11,6 +11,8 @@ as the Properties panel's commands do. The cell, the frame summary and the pair 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QPushButton, QScrollArea
@@ -21,6 +23,7 @@ from tests.test_tracking_editor_inspector import CENTRE, Rig, a_real_runs_column
 from tests.test_tracking_editor_tools import clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 from widgets.collapsible_section import GROUP, CollapsibleSection
+from widgets.elided_label import ElidedLabel
 from widgets.focus_chip import FocusChip
 from widgets.overflow_row import OverflowRow
 from widgets.stepper import control_row_height
@@ -183,3 +186,39 @@ def test_copy_values_is_in_a_foot_under_the_sections_at_the_right_and_only_for_a
     hover(rig, 0, 0)
     assert isinstance(rig.ready(), ic.SummaryState) and not foot.isVisibleTo(inspector)
     assert view.COPY_NAME not in inspector.button_names()
+
+
+# ── the column's width ──────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_cells_page_fits_the_column_with_its_sections_open_folded_and_with_a_long_status(rig, qapp):
+    """A folded header as wide as its title and its preview widened the page past the viewport, and with no sideways scroll
+    the right-aligned values were cut off (an area of 25 read ``2``)."""
+    before = qapp.styleSheet()
+    qapp.setStyleSheet(theme.qss())
+    try:
+        inspector = rig.inspector
+        state = rig.pick(3, 7)
+        inspector._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)    # the narrowest the viewport gets
+        assert inspector.width() == theme.Metrics.cell_inspector_w
+
+        def over() -> int:
+            qapp.processEvents()
+            return inspector._scroll.widget().minimumSizeHint().width() - inspector._scroll.viewport().width()
+
+        assert not inspector.more_section().isExpanded() and over() <= 0
+        for section in inspector.sections():
+            section.setExpanded(False)
+        assert over() <= 0
+        previews = {s.titleText(): s.findChild(ElidedLabel, view.SUMMARY_VALUE_NAME) for s in inspector.sections()}
+        qapp.processEvents()
+        assert not previews["Links"].is_elided() and not previews[view.MORE_TITLE].is_elided()    # room enough: drawn whole
+        status = ("Created", "Track edited", "Removed from the tracks")
+        inspector.show_state(replace(state, status=status))
+        assert over() <= 0
+        (shown,) = [s for s in inspector.sections() if s.titleText() == "Status"]
+        preview = shown.findChild(ElidedLabel, view.SUMMARY_VALUE_NAME)
+        assert preview.is_elided() and preview.toolTip() == ", ".join(status)
+        assert preview.property("textRole") == "help"
+    finally:
+        qapp.setStyleSheet(before)

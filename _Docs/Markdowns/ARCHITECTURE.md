@@ -21720,7 +21720,8 @@ previous pane rings its parent and the next pane its daughters with the middle f
 pane's own zoom by `NeighbourPane.follow`), and every other cell of a neighbour has its picture darkened by a black veil over its pixels (`overlay_compute.dim_veil`,
 leaving `DIM_BRIGHTNESS` of the brightness; a z-ordered item between the picture and the outlines). Every outline in a neighbour keeps its state's full hue
 (`strip_compute.neighbour_outline`), so a cell's ink matches the middle frame's and the legend's swatch; the dimming is in the picture alone. A relative read alone
-has no id pill (the caption names it); with several cells read, an accent pill says which picked cell each relative belongs to (`strip_compute.pill_text`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
+has no id pill (the caption names it: `parent` / `daughter` when every relative on that side is across a division, `strip_compute.Reading.divided`, else `cell`;
+the division rule is `strip_compute.is_division`, shared with the Cell details panel's `relative_names` and the link and auto-advance messages); with several cells read, an accent pill says which picked cell each relative belongs to (`strip_compute.pill_text`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
 never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
 `viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` draws its frame at the middle frame's own scale (`strip_compute.pane_scale`: screen
 pixels per image pixel, never below the pane's own fit, `fit_scale`), so a cell is the same size on screen in all three frames and a neighbour beside a large
@@ -21930,9 +21931,10 @@ each read-only row as tall as a Properties row holding a field (`widgets.stepper
 panel draws its labels. Values are in the `number` text role (`VALUE_ROLE`), right-aligned at the card's inner edge (`VALUE_ALIGN`), so
 the digits of a column line up; a pair's *State* row, which is words, keeps the body role at the same edge. A folded section shows what it
 holds on its header, in the help role at the right, as a Properties section's preview does (`inspector_compute.section_summaries`:
-*track 6*, *12 values*, *4 cells*, *none*); open, the preview is hidden. A section a person folds stays folded while the page is
+*track 6*, *12 values*, *4 cells*, *none*; the per-channel
+statistics show the count alone, since their title leaves no room for the noun); open, the preview is hidden. The preview is a `widgets.elided_label.ElidedLabel`, so a long one (three status words) is cut with an ellipsis instead of widening the page past the column. A section a person folds stays folded while the page is
 rebuilt for the next cell (`CellInspector._folded`). A link to a relative is a quiet button (`ui.buttons.QUIET`); because a link names its
-frame (`5 @ 04h00m`) and two of them are wider than the field column, each *Lineage* row's label stands on a line of its own and its
+frame (`5 @ 04h00m`) and two of them are wider than the field column, each *Links* row's label stands on a line of its own and its
 links flow on one line across the card under it. *Copy values* sits in a foot under the scrolling sections, an `OverflowRow`
 at the right as the Properties panel's commands are, shown while a cell is on show. Every count in the summary is a `number` label at the
 right edge of its card (`CellInspector._count_row`, a row across the card), so the counts of *Cells by link state* and *Problems ahead*

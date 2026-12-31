@@ -55,8 +55,8 @@ JUMP_COUNTED = {
     psc.NO_DAUGHTER: ("cell with no daughter", "cells with no daughter"),
     psc.DIVISION: ("division", "divisions"),
 }
-AUTO_ADVANCE_TIP = ("After a Link is saved, step to the next frame and pick the linked cell's daughter there as the next child, "
-                    "if it has exactly one. Off when the window opens.")
+AUTO_ADVANCE_TIP = ("After a Link is saved, step to the next frame and pick the cell linked to the linked cell there as the next "
+                    "child, if there is exactly one. Off when the window opens.")
 
 
 def jump_tip(kind: str, count: int) -> str:

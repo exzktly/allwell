@@ -171,7 +171,7 @@ def test_a_folded_section_shows_what_it_holds_on_its_header_and_an_open_one_does
     assert preview.isVisibleTo(lineage) and preview.text() == f"track {state.track_id}"
     more = sections[view.MORE_TITLE]                                   # folded from the start
     more_preview = more.findChild(QLabel, view.SUMMARY_VALUE_NAME)
-    assert more_preview.isVisibleTo(more) and more_preview.text() == f"{len(state.more)} values"
+    assert more_preview.isVisibleTo(more) and more_preview.text() == str(len(state.more))
     assert ic.section_summaries(state)["Measurements"] == f"{len(state.measures)} values"
 
 

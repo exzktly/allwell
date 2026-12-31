@@ -226,6 +226,15 @@ def test_a_link_across_a_gap_does_not_call_the_linked_frame_the_next_or_the_prev
     assert (after.parent_name, after.parent) == ("Earlier frame", ic.Chip("1 @ t1", "t1", 1))
 
 
+def test_one_frame_on_is_the_next_in_acquisition_order_whatever_the_times_are_apart_or_sort_like():
+    times = ["1h", "5h", "24h"]                                   # unevenly spaced, and as text "24h" sorts before "5h"
+    links = pd.DataFrame([(FOV, "1h", 1, None, None, 1), (FOV, "5h", 1, "1h", 1, 1), (FOV, "24h", 1, "5h", 1, 1)],
+                         columns=["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id", "track_id"])
+    links["track_edited"] = False
+    cell = ic.build_cell(1, "5h", times, FOV, links, states.NEITHER, {}, None, ())
+    assert (cell.parent_name, cell.daughters_name) == ("Previous frame", "Next frame")
+
+
 def test_a_cell_whose_rows_are_still_being_read_says_so_and_shows_what_it_already_knows():
     cell = _cell(3, "t2", rows=None)
     assert cell.reading and cell.measures == () and cell.notes == (ic.READING,) and cell.parent == ic.Chip("2 @ t1", "t1", 2)

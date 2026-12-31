@@ -406,9 +406,8 @@ def relative_names(links: pd.DataFrame | None, fov: str, timepoints: Sequence[st
                    parent: tuple[str, int] | None, daughters: Sequence[tuple[str, int]]) -> tuple[str, str]:
     """What the cell's link backwards (to *parent*) and its links forwards (to *daughters*) are called, by what they are.
 
-    A cell linked to from a cell with two or more links forwards is a division (the rule
-    ``pipeline.track_tables.derive_track_columns`` starts new tracks by): :data:`PARENT` backwards, :data:`DAUGHTERS`
-    forwards. A single link stays on the track, so it names a frame: the neighbouring one of *timepoints*, or an earlier or
+    Across a division (:func:`.strip_compute.is_division`, the rule the strip's captions and the editor's messages share)
+    the words are :data:`PARENT` backwards and :data:`DAUGHTERS` forwards. A single link stays on the track, so it names a frame: the neighbouring one of *timepoints*, or an earlier or
     later one when the link reaches across a gap. With no link the neighbouring frame is named."""
     order = {str(t): i for i, t in enumerate(timepoints)}
 
@@ -417,11 +416,11 @@ def relative_names(links: pd.DataFrame | None, fov: str, timepoints: Sequence[st
 
     before, after = PREVIOUS_FRAME, NEXT_FRAME
     if parent is not None:
-        if len(strip_compute.daughters_of(links, fov, *parent)) > 1:
+        if strip_compute.divides(links, fov, *parent):
             before = PARENT
         elif frames_apart(parent[0]) > 1:
             before = EARLIER_FRAME
-    if len(daughters) > 1:
+    if strip_compute.is_division(daughters):
         after = DAUGHTERS
     elif daughters and frames_apart(daughters[0][0]) > 1:
         after = LATER_FRAME
@@ -595,7 +594,7 @@ def section_summaries(state: InspectorState) -> dict[str, str]:
                "Status": ", ".join(state.status) if state.status else "Original",
                "Edits to this cell": _plural(len(state.edits), "edit") if state.edits else "none"}
         if state.more:
-            out[MORE_TITLE] = _plural(len(state.more), "value")
+            out[MORE_TITLE] = str(len(state.more))      # the count alone: its title leaves no room for the noun
         return out
     if isinstance(state, SummaryState):
         return {"Cells by link state": _plural(state.cells, "cell"),

@@ -84,8 +84,8 @@ def test_hovering_a_cell_rings_its_parent_before_and_its_continuation_after_in_t
     assert pane_ring_colour(page, sc.PREVIOUS, 2) == ACCENT        # ringed outside its edge, as the middle frame rings a pick
     assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT
     assert pane_ring_colour(page, sc.PREVIOUS, 1) != ACCENT        # cell 1 is no relative
-    assert said(before) == f"Previous · {TP[3]} · parent 2"
-    assert said(after) == f"Next · {TP[5]} · daughter 3"
+    assert said(before) == f"Previous · {TP[3]} · parent 2"       # 2 divides into 3 and 4
+    assert said(after) == f"Next · {TP[5]} · cell 3"              # 3 goes on: the same track, no daughter
     assert page.editor.outline_ink_at(0, 0) is None
     hover(page, 0, 0)                                              # background: nothing is read
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((), ())
@@ -112,7 +112,10 @@ def test_a_picked_cell_outlines_its_daughters_and_keeps_doing_so_while_the_point
     assert page.editor.pane(sc.NEXT).id_texts() == {}
     assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT and pane_ring_colour(page, sc.NEXT, 4) == ACCENT
     assert said(page.editor.pane(sc.NEXT)) == f"Next · {TP[4]} · daughters 3, 4"
-    assert said(page.editor.pane(sc.PREVIOUS)) == f"Previous · {TP[2]} · parent 2"
+    assert said(page.editor.pane(sc.PREVIOUS)) == f"Previous · {TP[2]} · cell 2"      # before it divides
+    page.editor.set_colour_by_track(True)                          # redraws the outlines; the words stay
+    assert said(page.editor.pane(sc.NEXT)) == f"Next · {TP[4]} · daughters 3, 4"
+    page.editor.set_colour_by_track(False)
     hover(page, 8, 14)                                             # cell 1: the pick still wins over the pointer
     assert shown(page, sc.NEXT) == (3, 4)
 

@@ -145,7 +145,7 @@ judges them again by the same method.
 | Id | Item | Depends | State | Evidence |
 |---|---|---|---|---|
 | A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | open |  |
-| A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | review | Confirmed: a failing `load("cell_overrides")` left saved cells, field exclusions and triage unread with nothing on screen. `_load_curation_layers` guards those four plus QC and crop separately, logs at WARNING, and the status line ends `Restored with N setting(s) missing: <layers>`. Pinned by `tests/test_a_dataset_load_that_fails_part_way.py`. |
+| A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | review | Confirmed: a failing `load("cell_overrides")` left saved cells, field exclusions and triage unread with nothing on screen, and a corrupt file never raised at all because each loader caught its own read error. Loaders now answer `False` for a file or section that is there and unreadable; the previous dataset's QC thresholds and saved cells are reset before the wells open; one `Restored with N setting(s) missing: …` line and toast covers curation and saved-view gaps and is posted again after the load's gating pass; a load that raises hides its bar and says so. Pinned by `tests/test_a_dataset_load_that_fails_part_way.py` with real corrupt files; each new branch was broken by hand and a test died. |
 | A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
 | A5 | Remote shell scripts interpolate paths without quoting |  | open |  |

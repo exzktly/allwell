@@ -1,7 +1,7 @@
 """The converters' timepoint picker, driven on the real pages.
 
 Behaviour, not layout: every test ticks or unticks a timepoint the way the
-picker's menu does (``_set_checked`` is what each menu checkbox calls) and
+picker's menu does (``setCheckedData``, the call a page makes) and
 asserts what reached the params a run uses, the readout, the Run gate, or the
 archives the run wrote. Asserting the picker is *offered* would pass against a
 dropdown wired to nothing (CLAUDE.md §7.6).
@@ -20,6 +20,12 @@ import tifffile
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
+def _tick(picker, index, on):
+    """Tick or untick row *index* of a multi-select, through the same selection call a page uses."""
+    ticked = picker.checkedData()
+    picker.setCheckedData([d for j, d in enumerate(picker._data) if (on if j == index else d in ticked)])
+
+
 def _settle(page, timeout_s: float = 20.0):
     deadline = time.monotonic() + timeout_s
     while page.is_scanning() and time.monotonic() < deadline:
@@ -32,7 +38,7 @@ def _settle(page, timeout_s: float = 20.0):
 
 def _untick(picker, token):
     """What unticking that row of the picker's menu does."""
-    picker._set_checked(list(picker._data).index(token), False)
+    _tick(picker, list(picker._data).index(token), False)
 
 
 # ── the widget's own meaning ─────────────────────────────────────────────────
@@ -49,7 +55,7 @@ def test_everything_ticked_is_no_selection_and_nothing_ticked_is_none(qapp):
         _untick(picker, "t1")
         assert picker.subset() == ("t0", "t2")
 
-        picker._set_checked(1, True)
+        _tick(picker, 1, True)
         assert picker.subset() == (), "re-ticking the last one is 'all' again"
 
         picker._set_all(False)

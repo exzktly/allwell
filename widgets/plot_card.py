@@ -783,27 +783,6 @@ class PlotCard(QFrame):
         self._title_lbl.setText(str(text))
         self._title_lbl.setVisible(bool(text))
 
-    def setThemeToggleVisible(self, visible: bool) -> None:
-        """Hide the in-header ``Publication ↔ Screen`` toggle (and the
-        'preview only' chip). ``setPlotTheme`` still works programmatically.
-
-        The choice is remembered rather than applied once, because
-        :meth:`_sync_theme_ui` runs again on every ``setPlotTheme`` call and
-        would otherwise put the 'preview only' chip back the first time the
-        card switched to the screen theme — leaving a card that was asked
-        to hide its theme UI showing half of it.
-        """
-        self._theme_toggle_visible = bool(visible)
-        if self._header is None:
-            return
-        self._sync_theme_ui()
-
-    def setHeaderVisible(self, visible: bool) -> None:
-        """Show or hide the card header."""
-        if self._header is None:
-            return
-        self._header.setVisible(bool(visible))
-
     def setLeftHeaderWidget(self, widget) -> None:
         """Mount *widget* at the far left of the header (e.g. a per-card
         view-switcher ``SegmentedControl``). Pass ``None`` to clear."""
@@ -888,10 +867,9 @@ class PlotCard(QFrame):
     def _sync_theme_ui(self) -> None:
         if self._header is None:
             return
-        show_toggle = getattr(self, "_theme_toggle_visible", True)
-        self._preview_chip.setVisible(show_toggle and self._plot_theme == "screen")
+        self._preview_chip.setVisible(self._plot_theme == "screen")
         if getattr(self, "_theme_sc", None) is not None:
-            self._theme_sc.setVisible(show_toggle)
+            self._theme_sc.setVisible(True)
             try:
                 self._theme_sc.blockSignals(True)
                 self._theme_sc.setCurrentByData(self._plot_theme)

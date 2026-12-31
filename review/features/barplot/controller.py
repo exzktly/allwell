@@ -1,43 +1,37 @@
-"""Bar-plot group-state serialization helpers."""
+"""The Bar Plots page's orchestration: :func:`redraw_bars`, and what the page's controls do.
+
+``redraw_bars`` reads the state, refreshes the controls and dispatches to ``_grouped_bars`` or ``_per_cell_draw``,
+which hand the values to ``renderer`` to draw.
+"""
 
 from __future__ import annotations
 
+from review.core.channel_state_controller import on_cutoff_for_column
+from review.core.empty_state_copy import NO_DATASET_MESSAGE
 from review.core.multi_pickers import refresh_face, set_ticks
-from review.core.plot_annotations import value_label_settings
-from review.features.barplot._annotations import (
-    annotate_bar_values,
-    mark_undefined_spread as _mark_undefined_spread, say_which_panels_are_empty,
-    annotate_decorations,
-)
-from review.features.barplot._axis_fit import fit_bar_panels
-from review.features.barplot import _per_cell_mode as pcm
-from review.domain.numeric import is_number
-from review.domain.plot_members import plot_replicate_sets
-from review.domain.viewer_state import parse_rc
-
-import logging
-import math
-
-from review.domain.batch_models import ReplicateSet
-from review.domain.fold_change_pairing import (
-    tick_labels as _tick_labels,
-)
+from review.core.plot_orchestrator import refresh_order_lists
+from review.core.plot_style import apply_ax_style, forget_renderer_marks, mark_time_rescale
 from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
-
-_logger = logging.getLogger(__name__)
-
-
-
-# The data-collection cluster lives in ``barplot/collect.py``; this module
-# imports what it calls, and every other caller imports from there.
-from review.features.barplot.collect import (
-    BarItem,
-    _bar_debug,
-    bar_err_settings, bar_geometry_settings, bar_layout,
-    drop_redundant_cluster_keys,
+from review.data.metric_labels import (
+    spread_label, timepoint_title,
 )
-from review.core.plot_style import own_xtick_angle
-from ui import theme
+from review.domain.batch_models import ReplicateSet
+from review.domain.fold_change_scopes import plots_held
+from review.domain.plot_members import plot_replicate_sets
+from review.domain.time_rescale import format_scaled as _rescale_tp
+from review.domain.time_rescale import rescale_for as _time_rescale_for
+from review.domain.viewer_state import parse_rc
+from review.features.barplot import _observations as _nw_bars
+from review.features.barplot import _per_cell_mode as pcm
+from review.features.barplot import renderer as _draw
+from review.features.barplot._bar_panels import threshold_words
+from review.features.barplot._grouped_bars import draw_grouped_bar_mode, style_bar_figure
+from review.features.barplot._per_cell_draw import (
+    decline_relative_for_cells,
+    draw_per_cell_bar_mode,
+    per_cell_mode_name,
+)
+from review.features.barplot.collect import resolve_bar_timepoints
 
 
 def ordered_bar_keys(ctx) -> list:
@@ -63,208 +57,6 @@ def ordered_bar_keys(ctx) -> list:
     ordered.extend(k for k in keys if k not in seen)
     return ordered
 
-
-def render_bar_items(
-    *,
-    ax_mean,
-    ax_frac,
-    use_groups: bool,
-    items: list[BarItem],
-    threshold: float,
-    warn_color: str,
-    border_color: str,
-    placeholder_color: str,
-    disabled_well_color: str,
-    err_bar_color: str,
-    ax_n=None,
-    fc_active: bool = False,
-    n_axis_integer: bool | None = None,
-    bar_color: str | None = None,
-    value_labels: tuple[bool, str] | None = None,
-    bar_geometry=None,
-    fc_op: str | None = None,
-    ctx=None,
-) -> None:
-    """Draw mean / fraction / events-above-threshold bar panels.
-
-    Consumes ``BarItem`` records emitted by :func:`collect_bar_items`. All
-    per-bar state (display label, colour, value, spread, has-flags) lives on
-    the item, so the renderer doesn't second-guess what to draw. ``use_groups``
-    only picks the automatic width; *bar_geometry* (Properties → Bars) overrides
-    it and spaces timepoint groups — read off *ctx* unless Batch Export passes it.
-
-    *bar_color* is the Properties → Colours mode resolved by the caller
-    (``domain.bar_colors.mono_bar_color``): a colour string paints every bar
-    that one ink, ``None`` keeps each item's own plate-rank colour. Passed in
-    rather than read off ``ctx`` here because the Batch Export panel renders
-    these panels with ``ctx=None`` on purpose — it does not want this
-    function's other ctx-derived behaviour — and a mode the tab honours and
-    the batch figures silently dropped is exactly the kind of divergence the
-    two surfaces exist to avoid.
-
-    *value_labels* is the ``(enabled, fmt)`` value-label state, resolved by the
-    caller for the same reason and defaulting to whatever *ctx* says (nothing,
-    when there is no ctx). It reaches both the annotation pass and the y-fit,
-    which has to reserve the room the text needs.
-    """
-    n = len(items)
-    # Drop cluster headers that would only duplicate a single bar's own tick
-    # label (e.g. one pooled group per a single timepoint) before laying out —
-    # otherwise a redundant bold label renders atop the Mean panel, overlapping
-    # the figure title.
-    drop_redundant_cluster_keys(items)
-    # The denominators' sign (``÷`` / ``−``): the fold change's own operator, read off
-    # *ctx* unless the caller (Batch Export passes ``ctx=None``) hands it over.
-    if fc_op is None:
-        from review.domain.fold_change import parse_fc_op_ctrl
-        fc_op = parse_fc_op_ctrl(ctx) if ctx is not None else "ratio"
-    xlabels = _tick_labels(items, op=fc_op)
-    keys = [item.key for item in items]
-    _bar_debug(
-        f"render_bar_items use_groups={use_groups} n={n} keys={keys!r} xlabels={xlabels!r}"
-    )
-
-    bar_w, xs = bar_layout(items, use_groups, bar_geometry or bar_geometry_settings(ctx))
-    # Stash the real positions (aligned to the key order) so the drag-reorder
-    # hit-test maps clicks to the right column when clusters insert gaps.
-    if ctx is not None:
-        ctx.runtime.barplot.xs = list(xs)
-        ctx.runtime.barplot.xs_keys = list(keys)
-    # Error-bar appearance from the Properties → Statistics controls.
-    err_kind, ci_scale, draw_err = bar_err_settings(ctx)
-    # Opt-in diagnostic: with review_bar_debug on, dump per-item spreads so a
-    # single desktop retest tells us whether the Fraction/Events panels are
-    # blank because their spreads arrive zero (legitimate / data) vs a draw-gate
-    # bug. ``draw_err`` is shared across all three panels — if Mean draws error
-    # bars but the lower two don't, the lower spreads are zero here.
-    _bar_debug(
-        f"render_bar_items draw_err={draw_err} err_kind={err_kind} "
-        f"ci_scale={ci_scale} spreads="
-        + repr([(it.key, round(it.spread, 4), round(it.frac_spread, 4),
-                 round(it.n_above_spread, 4)) for it in items])
-    )
-    # Headers when the layout clustered the bars — or when *Split by* banded
-    # them, gaps or not: one band holding one bar (what *Then relative to*
-    # leaves on a 2×2) has no gap to detect, and its headers are the only thing
-    # on the figure saying which condition the bar is.
-    has_clusters = _draws_headers(ctx, items, xs)
-    for i, item in enumerate(items):
-        x = xs[i] if i < len(xs) else i
-        # The placeholder / undefined-spread marks below deliberately keep
-        # their own colours: the mode restyles the data ink, not the marks
-        # that say a value is missing.
-        color = bar_color if bar_color is not None else item.color
-        # Mean panel.
-        if item.has_mean and not math.isnan(item.mean):
-            ax_mean.bar(x, item.mean, width=bar_w, color=color, alpha=0.85,
-                        zorder=3, linewidth=0)
-            if draw_err and item.spread > 0:
-                ax_mean.errorbar(x, item.mean, yerr=item.spread * ci_scale,
-                                 fmt="none", ecolor=err_bar_color, elinewidth=1.4,
-                                 capsize=4, zorder=4)
-            elif draw_err and math.isnan(item.spread):
-                # The spread was never computed (one replicate, or FOV labels
-                # that don't identify the fields). Drawing nothing here is what
-                # made a bar with no computable error look exactly like a bar
-                # whose error bars were switched off — the reader has no way to
-                # tell "n=1" from "the replicates agreed".
-                _mark_undefined_spread(ax_mean, x, item.mean, err_bar_color)
-        else:
-            ax_mean.bar(x, 0, width=bar_w, color=placeholder_color,
-                        linewidth=1, edgecolor=disabled_well_color,
-                        linestyle="--", zorder=3)
-        # Fraction panel.
-        if item.has_frac and not math.isnan(item.frac):
-            ax_frac.bar(x, item.frac, width=bar_w, color=color, alpha=0.85,
-                        zorder=3, linewidth=0)
-            if draw_err and item.frac_spread > 0:
-                ax_frac.errorbar(x, item.frac, yerr=item.frac_spread * ci_scale,
-                                 fmt="none", ecolor=err_bar_color,
-                                 elinewidth=1.4, capsize=4, zorder=4)
-            elif draw_err and math.isnan(item.frac_spread):
-                _mark_undefined_spread(ax_frac, x, item.frac, err_bar_color)
-        else:
-            ax_frac.bar(x, 0, width=bar_w, color=placeholder_color,
-                        linewidth=1, edgecolor=disabled_well_color,
-                        linestyle="--", zorder=3)
-        # Events-above-threshold panel (optional).
-        if ax_n is not None:
-            # ``n_above > 0`` conflated two different facts: a set that
-            # genuinely counted zero events above threshold, and one whose
-            # count could not be computed. Both drew the dashed placeholder.
-            # Zero is a measurement — it gets a real (zero-height) bar, and the
-            # placeholder is kept for the undefined case.
-            #
-            # **Not gated on ``has_mean``**, which was the same conflation one
-            # step removed: ``_aggregate_arrays`` sets ``mean = nan`` exactly
-            # when nothing passed the threshold, so requiring a mean here threw
-            # the placeholder over the commonest measured zero there is. The
-            # count answers its own question — the mean is the average intensity
-            # *of the cells above threshold*, undefined when there are none,
-            # while the count of those cells is 0 and known. This is the same
-            # separation ``has_frac`` needed in the collector.
-            _n_above_known = is_number(item.n_above)
-            if _n_above_known:
-                ax_n.bar(x, item.n_above, width=bar_w, color=color,
-                         alpha=0.85, zorder=3, linewidth=0)
-                if draw_err and item.n_above_spread > 0:
-                    ax_n.errorbar(x, item.n_above, yerr=item.n_above_spread * ci_scale,
-                                  fmt="none", ecolor=err_bar_color,
-                                  elinewidth=1.4, capsize=4, zorder=4)
-                elif draw_err and math.isnan(item.n_above_spread):
-                    _mark_undefined_spread(ax_n, x, item.n_above, err_bar_color)
-            else:
-                ax_n.bar(x, 0, width=bar_w, color=placeholder_color,
-                         linewidth=1, edgecolor=disabled_well_color,
-                         linestyle="--", zorder=3)
-
-    if ctx is not None and getattr(ctx.state.plot, "show_threshold_line", False):
-        ax_frac.axhline(0.5, color=border_color, lw=0.8, ls="--", alpha=0.5, zorder=1)
-        # Add threshold context label to fraction axis
-        ax_frac.text(0.02, 0.98, f"threshold={threshold:.2f}", transform=ax_frac.transAxes,
-                     fontsize=theme.PlotType.small, va="top", ha="left", color=warn_color, alpha=0.7)
-
-    axes_to_label = [ax_mean, ax_frac]
-    if ax_n is not None:
-        axes_to_label.append(ax_n)
-    rot = 45 if n > 8 else 0
-    ha = "right" if n > 8 else "center"
-    xlim_lo = (min(xs) - 0.6) if xs else -0.6
-    xlim_hi = (max(xs) + 0.6) if xs else 0.4
-    for ax in axes_to_label:
-        ax.set_xticks(xs)
-        ax.set_xticklabels(xlabels, rotation=rot, ha=ha, fontsize=theme.PlotType.caption)
-        own_xtick_angle(ax, rot, ha)
-        ax.set_xlim(xlim_lo, xlim_hi)
-        # Mark categorical x-axis so downstream styling does not reset tick formatters.
-        setattr(ax, "_categorical_xaxis", True)
-    annotate_decorations(ctx, items, xs, ax_mean, headers=has_clusters,
-                         header_axes=(ax_frac, ax_n))
-    # Value labels (Properties → Overlays). Drawn before the y-fit below so the
-    # fit can widen the headroom that keeps them inside the panel.
-    _labels = value_labels if value_labels is not None else value_label_settings(ctx)
-    annotate_bar_values(_labels, items, xs, ax_mean=ax_mean, ax_frac=ax_frac,
-                        ax_n=ax_n, ci_scale=ci_scale, draw_err=draw_err, ctx=ctx)
-
-    # ── Auto-fit y-limits ────────────────────────────────────────────────────
-    # Honest 0 baseline; trim top to tallest bar + error + ~8% headroom so the
-    # error caps aren't clipped. User-entered y-limits (Properties sidebar) are
-    # applied last, per-panel, by ``apply_export_style_to_current`` at the end
-    # of ``redraw_bars``. The arithmetic and the events-axis tick rule live in
-    # ``_axis_fit``; both are decisions this codebase has got wrong by copying a
-    # sibling's rule without checking it applied, and the reasoning is written
-    # out there.
-    fit_bar_panels(ax_mean, ax_frac, ax_n, items,
-        fc_active=fc_active,
-        n_axis_integer=n_axis_integer,
-        value_labels=_labels[0],
-        draw_err=draw_err,
-        per_fov=bool(
-            getattr(getattr(ctx, "state", None), "plot", None)
-            and ctx.state.plot.use_fov_replicates
-        ),
-    )
-    say_which_panels_are_empty(items, threshold, ax_mean, ax_frac, ax_n)
 
 # ── Drag-and-drop reordering ─────────────────────────────────────────────────
 #
@@ -351,7 +143,6 @@ def rep_sets_active(ctx) -> list[ReplicateSet]:
 
 def set_bar_group_mode(ctx, mode) -> None:
     """Cluster the bar-tab x axis by *mode* (``"well"`` or ``"timepoint"``) and redraw; nothing when it already is."""
-    from review.features.barplot.renderer import redraw_bars
     if mode not in ("well", "timepoint") or ctx.state.plot.bar_group_mode == mode:
         return
     ctx.state.plot.toggle_bar_group_mode()
@@ -361,7 +152,6 @@ def set_bar_group_mode(ctx, mode) -> None:
 
 def set_bar_pool_replicates(ctx, pooled: bool) -> None:
     """Whether replicate-set wells collapse to a single column; nothing when it already is so."""
-    from review.features.barplot.renderer import redraw_bars
     if bool(ctx.state.plot.bar_pool_replicates) == bool(pooled):
         return
     ctx.state.plot.toggle_bar_pool_replicates()
@@ -397,8 +187,6 @@ def sync_hidden_bar_tp_combo(ctx) -> None:
 
 def apply_bar_timepoints(ctx, chosen) -> None:
     """A Timepoints change: ticks, legacy combo and face, one repaint (All and None arrive once, not per timepoint)."""
-    from review.features.barplot.renderer import redraw_bars
-
     set_ticks(ctx.state.bar.tp_selections, chosen)
     sync_hidden_bar_tp_combo(ctx)
     update_bar_tp_selection_display(ctx)
@@ -447,12 +235,169 @@ def refresh_bar_layout_btn_state(ctx) -> None:
     refresh_controls(ctx)
 
 
-def _draws_headers(ctx, items, xs) -> bool:
-    """Whether the band headers go on: the layout clustered the bars, or
-    *Split by* banded them — a band of one bar has no gap to detect."""
-    if not xs:
-        return False
-    if any(x != i for i, x in enumerate(xs)) or any(it.subgroup_key for it in items):
-        return True
-    plot = getattr(getattr(ctx, "state", None), "plot", None)
-    return bool(getattr(plot, "split_by_variable", "") or "")
+#: Written onto an otherwise-empty figure so an *exported* copy states its own
+#: shortfall. Never read on screen: the shared EmptyState placeholder is in front
+#: of this canvas whenever it is drawn.
+EMPTY_SELECTION_EXPORT_NOTE = "No wells selected — nothing to plot."
+
+
+def draw_bar_empty_state(ctx, ax_mean, ax_frac, message: str, *, ax_n=None,
+                         message_on_first_only: bool = False) -> None:
+    _draw.draw_empty_state(ax_mean, ax_frac, message, ax_n=ax_n, message_on_first_only=message_on_first_only)
+    ctx.runtime.barplot.canvas.draw_idle()
+
+
+def redraw_bars(ctx) -> None:
+    """Top-level bar plot redraw (drives the Bar Plots tab)."""
+    if plots_held(ctx):  # a load draws the visible tab once, at its end (core/plot_hold.py)
+        return
+    if not ctx.widgets.has("_ax_bar_mean"):
+        return
+    ax_mean = ctx.widgets.get_or_none("_ax_bar_mean")
+    ax_frac = ctx.widgets.get_or_none("_ax_bar_frac")
+    ax_n = ctx.widgets.get_or_none("_ax_bar_n")
+    for _ax in (ax_mean, ax_frac, ax_n):
+        if _ax is not None:
+            _ax.cla()
+            forget_renderer_marks(_ax)
+
+    use_sem = ctx.state.plot.use_sem
+    band_lbl = spread_label(use_sem)
+    # The ON cutoff follows the value column: shapes keep every cell, spot
+    # counts read ThreshCountOn, intensities read ThreshFracOn.
+    threshold = on_cutoff_for_column(
+        ctx, ctx.state.channel.active_val_col,
+        channel=ctx.state.channel.active_channel)
+    from review.core.channel_state_controller import on_cut_not_set
+    from review.core.threshold_note import blank_for_unset_cut
+    # A cutoff nobody set that cuts nothing draws a 1.0 / N panel for every well;
+    # it is replaced by a sentence saying so, after the panels are drawn.
+    cut_not_set = on_cut_not_set(ctx, ctx.state.channel.active_val_col,
+                                 channel=ctx.state.channel.active_channel)
+
+    active_rsets = plot_replicate_sets(ctx)
+    # Keep the Display-popover toggles (notably "Pool Replicates", hidden until
+    # replicate sets exist) in sync on every redraw — covers the case where the
+    # user just created a replicate set, which otherwise never refreshed the
+    # button's visibility.
+    refresh_bar_layout_btn_state(ctx)
+    refresh_order_lists(ctx, ctx.runtime.barplot.fig)
+
+    _ch = ctx.state.channel.active_channel.upper()
+    from review.data.metric_labels import (
+        METRIC_KEY_TO_LABEL as _MLB,
+        fraction_title,
+        events_per_fov_title, events_total_title,
+    )
+    from review.domain import fold_change as _fc
+    _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
+    _metric_key = ctx.state.channel.active_metric
+    _thr_q = threshold_words(ctx)
+    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar")
+    apply_ax_style(ax_mean,
+                   f"{_ch} {_metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}",
+                   f"{_ch} {_metric_label}{_fc_suffix}")
+    apply_ax_style(ax_frac, f"{fraction_title(_metric_key)}{_fc_suffix}", "Fraction" + _fc_suffix)
+    if ax_n is not None:
+        fov_active = ctx.state.plot.use_fov_replicates
+        if fov_active:
+            apply_ax_style(
+                ax_n,
+                f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix}",
+                "N(above)/FOV",
+            )
+        else:
+            apply_ax_style(
+                ax_n, f"{events_total_title(_metric_key)}{_fc_suffix}",
+                "N(above)",
+            )
+    # Under a fold change the panel is left to autoscale.
+    if not _fc.fold_change_state(ctx).active:
+        _draw.clamp_fraction_axis(ax_frac)
+    mark_time_rescale(ax_mean, ax_frac, ax_n,
+                      rescale=_time_rescale_for(ctx.state.plot))
+
+    if not ctx.state.dataset.well_paths:
+        draw_bar_empty_state(ctx, ax_mean, ax_frac, NO_DATASET_MESSAGE, ax_n=ax_n)
+        return
+    from review.core.selection_controller import has_plottable_selection
+    # One answer to "is there anything to draw?", in core, next to the state
+    # it reads: the four renderers each spelled the condition out and could
+    # therefore disagree with the placeholder drawn over them.
+    if not has_plottable_selection(ctx):
+        # One line, where this used to paint the same sentence onto all three
+        # panels. On screen it is invisible — the tab's shared placeholder covers
+        # this canvas and says it properly — but the figure is what Export,
+        # Save figure, Copy and Save-to-gallery write, and those carry no
+        # placeholder with them. A blank rectangle in the gallery is degraded
+        # output that does not say so, which is the rule this branch is about.
+        draw_bar_empty_state(ctx, ax_mean, ax_frac, EMPTY_SELECTION_EXPORT_NOTE,
+                             ax_n=ax_n, message_on_first_only=True)
+        return
+
+    tp_list = resolve_bar_timepoints(ctx)
+    if not tp_list:
+        draw_bar_empty_state(ctx, ax_mean, ax_frac, "Select a timepoint above", ax_n=ax_n)
+        return
+    target_ts = [t for t, _ in tp_list]
+    # The panel titles ("t = … h") are read off the same figure as the tick
+    # labels, so they follow the rescale factor too — the selection keys these
+    # come from stay in the hours the pipeline parsed.
+    _tp_rescale = _time_rescale_for(ctx.state.plot)
+    tp_strs = [_rescale_tp(t, _tp_rescale) for t in target_ts]
+    tp_str_combined = ", ".join(tp_strs)
+
+    if _nw_bars.draw(ctx, ax_mean, ax_frac, ax_n, target_ts, timepoint_title(target_ts, tp_str_combined)):
+        style_bar_figure(ctx)
+        return
+    if draw_per_cell_bar_mode(
+        ctx,
+        ax_mean=ax_mean,
+        ax_frac=ax_frac,
+        ax_n=ax_n,
+        active_rsets=active_rsets,
+        target_ts=target_ts,
+        tp_str=tp_str_combined,
+        threshold=threshold,
+    ):
+        # The seventh way the brackets go missing, and the only one
+        # ``draw_significance_brackets`` cannot report on, because the per-cell
+        # path returns here without ever calling it. Violin, Beeswarm and
+        # Properties → Statistics → "Show: All points" all route through
+        # ``draw_per_cell_bar_mode``, and none of them draws a bar: there is no
+        # bar top for a bracket to sit on and no bar for a compared group to
+        # resolve to. So the comparison is withheld — correctly — and, like
+        # every other withheld comparison, it says so rather than leaving the
+        # user to notice the asterisks are gone.
+        #
+        # "All points" is the one that reads as a bug rather than a mode: it is
+        # a Properties-sidebar setting rather than a visible mode switch, so the
+        # asterisks disappear from what still looks like the same plot.
+        if ctx.state.plot.show_significance:
+            _draw.say_no_significance(ax_mean,
+                f"{per_cell_mode_name(ctx)} draws each column's cells rather "
+                f"than one bar, and the brackets need bars to sit on.")
+        decline_relative_for_cells(ctx, ax_mean)
+        if cut_not_set:
+            blank_for_unset_cut(ax_frac, ax_n)
+        from review.core.observation_band import stamp_cells_footer
+        stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+        style_bar_figure(ctx)
+        return
+    draw_grouped_bar_mode(
+        ctx,
+        ax_mean=ax_mean,
+        ax_frac=ax_frac,
+        ax_n=ax_n,
+        active_rsets=active_rsets,
+        target_ts=target_ts,
+        tp_str=tp_str_combined,
+        threshold=threshold,
+        band_lbl=band_lbl,
+        use_sem=use_sem,
+    )
+    if cut_not_set:
+        blank_for_unset_cut(ax_frac, ax_n)
+    from review.core.observation_band import stamp_cells_footer
+    stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+    style_bar_figure(ctx)

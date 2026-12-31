@@ -44,7 +44,7 @@ from .describe import _gates, _notices, _quality_filters
 
 _SEGMENTATION = "review.features.image_browser.review_image"
 _decode_frame, _why_undecodable, _zframe = lazy_names(
-    f"{_SEGMENTATION}.renderer", "_decode_frame", "_why_undecodable", "ZFrame")
+    f"{_SEGMENTATION}.display_view", "_decode_frame", "_why_undecodable", "ZFrame")
 _decode_mask = lazy(f"{_SEGMENTATION}.volume_view", "decode_mask")
 _reasons, _frame_rows = lazy_names(f"{_SEGMENTATION}.collect", "review_build_exclusion_reasons", "_frame_rows")
 

@@ -214,7 +214,7 @@ def _activate_segmentation(ctx) -> None:
         sync_preview_well_for_image_tabs,
     )
     from review.features.preview.preview_view import refresh_preview_picker
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         refresh_review_image_ctx, update_preview_ctx,
     )
     sync_preview_well_for_image_tabs(ctx)
@@ -475,8 +475,7 @@ def _activate_saved_plots(ctx) -> None:
 
 
 def _activate_bar_plots(ctx) -> None:
-    from review.features.barplot.controller import update_bar_tp_menu
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars, update_bar_tp_menu
     update_bar_tp_menu(ctx)
     redraw_bars(ctx)
 
@@ -748,14 +747,14 @@ def _svc_cell_gating_start_worker():
 
 
 def _svc_review_image_refresh():
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         refresh_review_image_ctx,
     )
     return refresh_review_image_ctx
 
 
 def _svc_review_image_update_preview():
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         update_preview_ctx,
     )
     return update_preview_ctx
@@ -818,7 +817,7 @@ def _svc_groups_map_refresh():
 
 
 def _redraw_bar_plots():
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
     return redraw_bars
 
 
@@ -995,7 +994,7 @@ def _loaded_playground(ctx) -> None:
 
 def _sel_bar_plots(ctx) -> None:
     app = ctx.window  # transitional bridge (A3)
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
     app._update_bar_tp_menu()
     redraw_bars(ctx)
 
@@ -1148,7 +1147,7 @@ def _channel_scatter(ctx) -> None:
 
 def _fold_change_scope_bar():
     from review.domain.fold_change_scopes import FoldChangeScope
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
     return FoldChangeScope(
         name="bar",
         ctrl_combo_attr="_fc_ctrl_combo_bar",

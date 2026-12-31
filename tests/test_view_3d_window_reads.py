@@ -52,9 +52,9 @@ def _ramp():
 
 
 def _patch_field(monkeypatch, build):
-    from review.features.image_browser.review_image import collect, renderer
+    from review.features.image_browser.review_image import collect, display_view
 
-    for module in (collect, renderer):
+    for module in (collect, display_view):
         monkeypatch.setattr(module, "flatfield_field_async", build)
 
 

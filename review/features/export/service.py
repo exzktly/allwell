@@ -31,7 +31,7 @@ _scatter_axis_metric_key = _lazy("review.features.scatter.controller", "scatter_
 _scatter_axis_channel = _lazy("review.features.scatter.controller", "scatter_axis_channel")
 _scatter_col_for_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
 _scatter_agg_stats = _lazy("review.features.scatter.controller", "scatter_agg_stats")
-resolve_bar_timepoints = _lazy("review.features.barplot.renderer", "resolve_bar_timepoints")
+resolve_bar_timepoints = _lazy("review.features.barplot.collect", "resolve_bar_timepoints")
 _collect_bar_items_for_app = _lazy("review.features.barplot.collect", "collect_bar_items_for_app")
 # The Line tab's own collector, for the same reason the bar one is bound here:
 # the export writes what the tab draws, and the tab stays deletable.

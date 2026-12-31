@@ -2,7 +2,7 @@
 
 ``BarPlotState`` keeps the mode as three exclusive flags (``swarm``, ``violin``, ``histogram``; all off = Bars), the
 shape saved views have always had. :func:`per_cell_mode` is the one reading of them: every site that asks "is a
-per-cell mode on, and which" — the renderer's dispatch, its declines, the cell-scope note — asks it, so a fourth mode
+per-cell mode on, and which" — the draw dispatch, its declines, the cell-scope note — asks it, so a fourth mode
 cannot be forgotten by one of them. :func:`set_per_cell_mode` is the one writer, and :func:`sync_controls` puts the
 popover's controls back in step with the state through the page's binder (**Show**, **Smooth**, **Bins**); ``redraw_bars`` calls it
 through ``refresh_bar_layout_btn_state`` so a restored view, a reset or a toggle all leave the controls telling the
@@ -51,7 +51,7 @@ def set_flags(bar, mode: str) -> None:
 
 def set_per_cell_mode(ctx, mode: str, redraw=None) -> None:
     """The Show selector's handler: *mode* on, the others off, controls synced, then *redraw(ctx)* — the tab's
-    ``redraw_bars``, handed in because the renderer imports this module."""
+    ``redraw_bars``, handed in because the controller imports this module."""
     if mode not in MODE_KEYS:
         return
     set_flags(ctx.state.bar, mode)

@@ -11,7 +11,7 @@ from review.domain.viewer_state import parse_rc
 from review.features.agent._draw_values import READERS
 from review.features.barplot._drag_reorder import bar_reset_order
 from review.features.barplot.controller import ordered_bar_keys, rep_sets_active
-from review.features.barplot.renderer import redraw_bars
+from review.features.barplot.controller import redraw_bars
 from review.features.export.style import style_sidebar
 from tests._minimal_shell import build_page
 from tests.fixtures.mini_dataset import build_mini_dataset

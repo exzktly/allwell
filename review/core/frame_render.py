@@ -4,7 +4,7 @@
 binary options into an (H, W, 3) uint8 RGB. It reuses
 ``ui_helpers.lut_colormap_to_rgb`` for the LUT+colormap math and the same
 padded-diff boundary trick the Image Table and Review Image renderers use; the
-binary branch mirrors ``review_image.renderer.draw_review_image`` (labelled cells
+binary branch mirrors ``review_image.display_view.draw_review_image`` (labelled cells
 white).
 
 It lives in ``core`` rather than in the Playground package that grew it because
@@ -13,7 +13,7 @@ the Playground is a *removable* feature (``profiles/full.toml``): nothing outsid
 might ever render a frame with has to sit outside it.
 
 Qt-free: pure numpy in, numpy out. The blit that puts the result on screen is
-``playground.renderer.render_playground_display``.
+``playground.canvas_view.render_playground_display``.
 """
 
 from __future__ import annotations

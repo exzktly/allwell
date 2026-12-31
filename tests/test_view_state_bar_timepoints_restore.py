@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from review.features.barplot.renderer import resolve_bar_timepoints
+from review.features.barplot.collect import resolve_bar_timepoints
 
 pytestmark = pytest.mark.qt
 

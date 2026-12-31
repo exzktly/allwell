@@ -391,7 +391,7 @@ class _World:
     def __init__(self, qtbot, tmp_path, *, kept=(0, 1, 2, 3, 4)):
         from review.core.ui_helpers import set_combo_values
         from review.data import image_discovery as D
-        from review.features.image_browser.review_image import renderer as R
+        from review.features.image_browser.review_image import display_view as R
         from review.features.preview.panel_view import build_review_image_panel
         from tests._minimal_shell import minimal_shell
 

@@ -233,7 +233,7 @@ def test_bar_renderer_marks_a_bar_whose_spread_is_undefined():
     from matplotlib.figure import Figure
 
     from review.features.barplot.collect import BarItem
-    from review.features.barplot.controller import render_bar_items
+    from review.features.barplot._bar_panels import render_bar_items
 
     fig = Figure()
     ax_mean, ax_frac = fig.subplots(2)

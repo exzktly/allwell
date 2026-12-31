@@ -125,7 +125,7 @@ def test_the_batch_bar_agrees_with_the_tab(op_ctrl, op_t0, order, vs_t0):
 # draw; nothing rescued this one.
 
 def test_the_unscaled_events_panel_is_not_labelled_a_fold_change(qapp):
-    from review.features.barplot.renderer import draw_per_well_n_bars
+    from review.features.barplot._per_cell_draw import draw_per_well_n_bars
     app = _two_set_app()
     fig, ax = plt.subplots()
     try:

@@ -2212,7 +2212,7 @@ class AllWellApp(QMainWindow):
             except Exception:
                 swallowed()  # was: pass (silent except)
         try:
-            from review.features.barplot.renderer import redraw_bars
+            from review.features.barplot.controller import redraw_bars
             redraw_bars(self._review)
         except Exception:
             swallowed()  # was: pass (silent except)

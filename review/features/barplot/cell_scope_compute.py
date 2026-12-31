@@ -11,7 +11,7 @@ gate channel was missing.
 The violin and beeswarm overlays are the reason the exported set is wider than
 the aggregation's. They draw from the inclusion mask, a timepoint match and a
 finite value — **no ``area_px`` check and no per-channel cutoffs**
-(``renderer.py:213``, ``:380``) — which is exactly the population this module
+(``_pooled.column_cells``) — which is exactly the population this module
 exports. So the file holds what the overlay draws, and ``plot_in_population``
 marks the narrower set the bars were computed from.
 
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from review.core.channel_state_controller import on_cutoff_for_column
 from review.features.barplot._per_cell_mode import per_cell_mode
-from review.features.barplot.renderer import resolve_bar_timepoints
+from review.features.barplot.collect import resolve_bar_timepoints
 from review.domain.stats_compute import _thresh_on_col
 from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 

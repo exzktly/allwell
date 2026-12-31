@@ -6,7 +6,7 @@ row cache, resolve image refs + flat-field fields, and the row-key / timepoint /
 row-loading helpers. Split out of ``review_image/controller.py`` (T4) so the
 controller keeps the Qt event handlers + table/canvas wiring while this module
 owns the data. ``review_image/controller`` re-exports these names, and the
-matplotlib drawing stays in ``review_image/renderer``.
+the Qt painting stays in ``review_image/display_view``.
 """
 
 from __future__ import annotations

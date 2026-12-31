@@ -2,7 +2,7 @@
 
 ``PlotState.swarm_spacing`` is a multiple of one dot's width, or 0.0 for Auto.
 Two figures read it: the Bar plot's Beeswarm / All points dots (through
-``barplot.renderer.swarm_pitch`` → ``_beeswarm_jitter(pitch=…)``) and the
+``barplot._per_cell_draw.swarm_pitch`` → ``_beeswarm_jitter(pitch=…)``) and the
 Nanowells Distribution view (through ``nanowell.controller.draw_view`` →
 ``render_distribution(spacing=…)``).
 
@@ -61,13 +61,13 @@ def _ax():
 
 
 def test_swarm_pitch_is_none_on_auto():
-    from review.features.barplot.renderer import swarm_pitch
+    from review.features.barplot._per_cell_draw import swarm_pitch
 
     assert swarm_pitch(_ctx(0.0), _ax(), 3.2) is None
 
 
 def test_swarm_pitch_is_the_spacing_times_the_marker_width_in_data_units(monkeypatch):
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
 
     monkeypatch.setattr(rnd, "figure_prefs", lambda _ctx, _fig: {"marker_size": 4.0})
     ax = _ax()
@@ -79,18 +79,19 @@ def test_swarm_pitch_is_the_spacing_times_the_marker_width_in_data_units(monkeyp
 
 def test_the_beeswarm_renderer_hands_the_pitch_to_the_packing(stub_ctx, monkeypatch):
     """At the boundary: what ``draw_beeswarm`` passes the packing, and where the dots it draws are."""
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
+    from review.features.barplot import renderer
     from tests.test_bar_color_mode_per_cell import _PLATE, _WELLS, _axes
 
     seen: list = []
-    real = rnd._beeswarm_jitter
+    real = renderer._beeswarm_jitter
 
     def _spy(values, **kw):
         out = real(values, **kw)
         seen.append((kw.get("pitch"), np.asarray(out[0]) - kw["x_center"]))
         return out
 
-    monkeypatch.setattr(rnd, "_beeswarm_jitter", _spy)
+    monkeypatch.setattr(renderer, "_beeswarm_jitter", _spy)
     monkeypatch.setattr(rnd, "swarm_pitch", lambda ctx, ax, span: 0.002 if ctx.state.plot.swarm_spacing else None)
 
     def _drawn(spacing):
@@ -115,27 +116,49 @@ def test_the_beeswarm_renderer_hands_the_pitch_to_the_packing(stub_ctx, monkeypa
 
 
 def test_a_set_spacing_holds_on_screen_in_a_tight_column_and_a_spread_one(stub_ctx, monkeypatch):
+    """A set spacing keeps neighbouring dots a whole dot apart on screen, over the fixture's two columns."""
+    from review.features.barplot import _per_cell_draw as rnd
+    from tests.test_bar_color_mode_per_cell import _PLATE, _WELLS, _axes
+
+    stub_ctx.state.plot.swarm_spacing = 1.0
+    axm, axf, _ = _axes()
+    rnd.draw_beeswarm(stub_ctx, axm, axf, _WELLS, list(_PLATE), list(_WELLS), [0.0, 0.0], "0", 10.0)
+    dot_px = 5.0 * axm.figure.dpi / 72.0          # the stub has no style store: the default 5 pt marker
+    dots = [c for c in axm.collections if getattr(c, "_aw_marker_collection", False)]
+    assert len(dots) == 2
+    closest = []
+    for c in dots:
+        px = axm.transData.transform(np.asarray(c.get_offsets()))
+        gaps = np.sqrt(((px[:, None] - px[None]) ** 2).sum(-1))
+        np.fill_diagonal(gaps, np.inf)
+        closest.append(round(float(gaps.min() / dot_px), 2))
+    assert min(closest) >= 0.99, closest
+
+
+def test_a_set_spacing_holds_on_screen_in_a_tight_column_and_a_spread_one_of_unlike_ranges(stub_ctx, monkeypatch):
     """At spacing 1.0 no two dots of a column overlap on the page, whatever the column's own range.
 
-    The packing used to measure a dot's height as 1/40 of *each column's own* value range, and only its width in
-    page units. A column whose cells sit in a narrow band of the shared axis was then packed as though its cells
-    were spread over the whole height, and drawn as a narrow swarm of dots piled onto each other. The fixture gives
-    the two columns ranges five times apart, so a per-column height cannot be right for both.
+    A dot's height and width are both measured on the page, so a column whose cells sit in a narrow band of the shared
+    axis is not packed as though they were spread over the whole height. The fixture gives the two columns ranges five
+    times apart, so one height worked out from a column's own range cannot be right for both. The cells are few enough to fit their
+    column: a swarm wider than its slot is squeezed sideways, and its dots then overlap by design.
     """
     import pandas as pd
 
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
+    from review.features.barplot import _pooled
     from tests.test_bar_color_mode_per_cell import _PLATE, _VAL_COL, _WELLS, _axes
 
     spreads = {"A01": 20.0, "A02": 4.0}
 
     def _frame(_ctx, well):
         rng = np.random.default_rng(1)
-        n = 60
+        n = 42
         return pd.DataFrame({"timepoint_hours": np.zeros(n), _VAL_COL: rng.normal(50.0, spreads[well], n),
                              "fov": np.repeat(["f1", "f2", "f3"], n // 3), "area_px": np.full(n, 200.0)})
 
-    monkeypatch.setattr(rnd, "get_rows", _frame)
+    monkeypatch.setattr(_pooled, "narrow_rows", lambda ctx, well, _want: _frame(ctx, well))
+    monkeypatch.setattr(_pooled, "get_rows", _frame)
     stub_ctx.state.plot.swarm_spacing = 1.0
     axm, axf, _ = _axes()
     rnd.draw_beeswarm(stub_ctx, axm, axf, _WELLS, list(_PLATE), list(_WELLS), [0.0, 0.0], "0", 10.0)

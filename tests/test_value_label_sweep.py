@@ -42,16 +42,16 @@ def _close_figures():
 
 
 from tests._repo_scan import REPO_ROOT, parse_source, python_sources  # noqa: E402
-from review.features.barplot import renderer  # noqa: E402
+from review.features.barplot import _per_cell_draw  # noqa: E402
 
 _BAR_CALL_NAMES = {"render_bar_items", "_render_bar_items", "_bar_render_items"}
 _LINE_CALL_NAMES = {"render_line_series", "_render_line_series"}
-_BAR_DEFINITION = "review/features/barplot/controller.py"
+_BAR_DEFINITION = "review/features/barplot/_bar_panels.py"
 #: The line renderer lives in the same module as the tab's own call to it, so
 #: unlike the bar side there is nothing to exclude — ``ast.Call`` never matches
 #: the ``def`` itself.
 _LINE_DEFINITION = ""
-_RENDERER_MODULE = "review/features/barplot/renderer.py"
+_PER_CELL_MODULE = "review/features/barplot/_per_cell_draw.py"
 
 
 def rel(path) -> str:
@@ -204,7 +204,7 @@ def test_the_guard_can_see_every_known_call_site():
     which is §7.5 #3 — the guard measuring nothing and reporting success."""
     bar = _call_sites(_BAR_CALL_NAMES, _BAR_DEFINITION)
     line = _call_sites(_LINE_CALL_NAMES, _LINE_DEFINITION)
-    assert {"review/features/barplot/renderer.py",
+    assert {"review/features/barplot/_grouped_bars.py",
             "review/features/batch_export/bar_panel.py"} <= bar, sorted(bar)
     assert {"review/features/batch_export/base_panel.py",
             "review/features/lineplot/controller.py"} <= line, sorted(line)
@@ -213,10 +213,10 @@ def test_the_guard_can_see_every_known_call_site():
 def test_the_per_cell_events_panel_reads_the_overlay():
     """The AST half of the per-cell path: it takes a ctx, so it resolves the
     overlay itself rather than being handed it, and must actually ask."""
-    tree = parse_source(REPO_ROOT / _RENDERER_MODULE)
+    tree = parse_source(REPO_ROOT / _PER_CELL_MODULE)
     fn = next((n for n in ast.walk(tree)
                if isinstance(n, ast.FunctionDef) and n.name == "draw_per_well_n_bars"), None)
-    assert fn is not None, f"draw_per_well_n_bars is gone from {_RENDERER_MODULE}"
+    assert fn is not None, f"draw_per_well_n_bars is gone from {_PER_CELL_MODULE}"
     asks = any(isinstance(n, ast.Call) and _is_settings_call(n) for n in ast.walk(fn))
     labels = any(isinstance(n, ast.Call) and _call_name(n) == "label_bar"
                  for n in ast.walk(fn))
@@ -246,11 +246,11 @@ def _percell_ctx(*, labels: bool, fmt: str = ""):
 def _draw_percell(ctx, monkeypatch):
     # AggPoint: 0 = timepoint, 4 = total n_above, 7 = per-FOV mean, 8 = spread.
     pt = (0.0, 0.0, 0.0, 0.0, 40.0, 0.0, 0.0, 10.0, 2.0, 0.0)
-    monkeypatch.setattr(renderer, "get_all_fluor_gates", lambda _c: {})
+    monkeypatch.setattr(_per_cell_draw, "get_all_fluor_gates", lambda _c: {})
     monkeypatch.setattr("review.domain.stats_compute.aggregate_group",
                         lambda *a, **k: [pt])
     fig, ax = plt.subplots()
-    renderer.draw_per_well_n_bars(ctx, ax, ["A01"], ["#888888"], ["A01"], 0.0, 0.0,
+    _per_cell_draw.draw_per_well_n_bars(ctx, ax, ["A01"], ["#888888"], ["A01"], 0.0, 0.0,
                                   pool_groups={"A01": ["A01"]})
     texts = [t.get_text() for t in ax.texts]
     ylim = ax.get_ylim()

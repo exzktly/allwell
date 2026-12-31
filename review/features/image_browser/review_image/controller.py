@@ -9,10 +9,10 @@ import logging
 
 from PySide6.QtWidgets import QTableWidgetItem
 
-from review.features.image_browser.review_image.renderer import refresh_review_image_ctx
-from review.features.image_browser.review_image.renderer import render_review_image_display
-from review.features.image_browser.review_image.renderer import update_preview_ctx
-from review.features.image_browser.review_image.renderer import (
+from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
+from review.features.image_browser.review_image.display_view import render_review_image_display
+from review.features.image_browser.review_image.display_view import update_preview_ctx
+from review.features.image_browser.review_image.display_view import (
     review_image_get_color, review_image_set_color,
     zoom_review_image_to_selected_nucleus,
     zoom_review_image_to_selected_nucleus_ctx,  # noqa: F401  (re-export)

@@ -56,7 +56,7 @@ def stub_ctx(monkeypatch):
     """
     from review.data import data_loading as dl
     from review.domain import stats_compute as sc
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
 
     rng = np.random.default_rng(0)
 
@@ -80,8 +80,8 @@ def stub_ctx(monkeypatch):
             "area_px": rng.uniform(80.0, 400.0, n),
         })
 
-    for module in (rnd, sc, dl):
-        monkeypatch.setattr(module, "get_rows", _frame, raising=False)
+    for module in (sc, dl):
+        monkeypatch.setattr(module, "get_rows", _frame)
     monkeypatch.setattr(rnd, "get_all_fluor_gates", lambda _c: {})
 
     channel = ChannelState()
@@ -150,7 +150,7 @@ def _inks(*axes) -> set[str]:
 
 
 def _draw(ctx, name, axm, axf, axn, threshold: float = 10.0):
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
 
     if name == "violin":
         rnd.draw_violin(ctx, axm, axf, _WELLS, list(_PLATE), list(_WELLS),

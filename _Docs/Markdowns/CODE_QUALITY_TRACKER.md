@@ -307,7 +307,7 @@ merged: it is absent from the integration branch.
 | C1 | The pipeline passes about forty settings as loose keyword arguments | A1 | open |  |
 | C2 | `_compose_view` takes 44 parameters |  | open |  |
 | C3 | Twenty-four functions sit at or above the complexity threshold | C1, C2 | open |  |
-| C4 | `renderer.py` files that read `ctx` and Qt; the barplot import cycle |  | open |  |
+| C4 | `renderer.py` files that read `ctx` and Qt; the barplot import cycle |  | done | `barplot/renderer.py` is pure and the cycle is gone, the two Qt painters are `display_view.py` and `canvas_view.py`, and `test_a_renderer_imports_no_qt_and_no_controller` holds the rule. `renderer_ctx_references` 637 → 54 (327 + 12 of the drop is the rename); 27 of the 54 and the two listed controller imports are `cell_gating/renderer.py`. Those two imports are left to C17. Accepted at `d2eee2ced`: 351 files of a real window equal on both sides. `allwell.py` keeps its direct `redraw_bars` call: the fan-out would also redraw or mark every other scope. |
 | C5 | `state.py` files that hold logic |  | open |  |
 | C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | done | claude/quality-c-shell: widget moved to `analyze/run_dashboard.py`, per-well state to the Qt-free `analyze/domain/run_wells.py` (`Well`, `RunWells`, `Reanchor`, `Tone`); `tests/test_run_wells.py`, two new cases in `tests/test_run_dashboard.py`. Not done: sharing the identical `set_wells` of the Concatenate and Import Loose dashboards (`datasets/` belongs to batch c-tools), and three docstrings in `datasets/` and `analyze/progress.py` still name `widgets.run_dashboard`. |
 | C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | done | claude/quality-c-shell: the shell has no `hasattr` and no `isinstance` against an app widget (guard `widget_probes` in `tests/test_phone_mode_stays_in_views.py`); `ControlBand` declares `declare_sheet_form`; `set_flow_spacing`, `RailNav.rowWidget`; one `_form_host`. Not done: `_handles_own_drag` still walks the MRO for `mouseMoveEvent`, because replacing it needs `declare_drag_owner` in three `review/features` widgets outside this batch. |
@@ -478,12 +478,13 @@ lane, 293 in the nanowell lane, and the nanowell features lane passed; no test f
 lane, 56 in the nanowell lane and 1,700 in the nanowell features lane, all passed.
 `a-report` (A32, A33) and `c9` (C9), accepted at `adf2e7355` after one rejection of A33 and at `5951ca10a`, and tested
 merged together at `9586baa4c`: 18,974 in the resumed selection, 210 in the remote lane, 57 in the nanowell lane and
-1,778 in the nanowell features lane, all passed.
+1,778 in the nanowell features lane, all passed. `c4` (C4) followed:
+16,633 passed in the fast lane, 12 in the remote, 56 in the nanowell and 1,607 in the nanowell features lane; the one
+failure, a test that parsed a source file for itself, was corrected and passes.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; the fix waits for a builder slot | none |
-| `c4` | `claude/quality-c4` `b42651fb2`, with the integration branch merged in | C4, on its first review | none | going on at `b42651fb2` |
 | `c17` | `claude/quality-c17`, on top of `a18` | none yet | C17, being built | none |
 | `a22` | `claude/quality-a22`, on top of the integration branch | none yet | A22 and A28, being built | none |
 

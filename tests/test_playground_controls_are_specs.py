@@ -181,7 +181,7 @@ def test_a_frame_that_cannot_load_is_said_on_the_canvas_and_timepoints_read_in_h
 
     # A resize, a zoom or a pan re-blits the canvas with no frame; each kept clearing the message, so the canvas went
     # blank again the moment the window moved — the symptom the message is there to end.
-    from review.features.image_browser.playground.renderer import render_playground_display
+    from review.features.image_browser.playground.canvas_view import render_playground_display
 
     window._playground_image_canvas.resize(window._playground_image_canvas.width() + 40,
                                            window._playground_image_canvas.height())

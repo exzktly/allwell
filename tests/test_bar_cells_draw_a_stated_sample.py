@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from review.data import data_loading as dl  # noqa: E402
 from review.domain.fold_change import CellScaleSpec, apply_cell_scale  # noqa: E402
 from review.features.barplot import _pooled  # noqa: E402
-from review.features.barplot import renderer  # noqa: E402
+from review.features.barplot import _per_cell_draw as per_cell  # noqa: E402
 
 pytest.importorskip("pyarrow.parquet")
 
@@ -124,7 +124,7 @@ def test_above_the_cap_the_column_states_every_cell(ctx, monkeypatch, spec):
 def _draw(ctx, name):
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
     kw = {"bw": 0.5} if name == "draw_violin" else {}
-    getattr(renderer, name)(ctx, ax_mean, ax_frac, wells=["pooled"], colors=["#4488cc"], xlabels=["pooled"],
+    getattr(per_cell, name)(ctx, ax_mean, ax_frac, wells=["pooled"], colors=["#4488cc"], xlabels=["pooled"],
                             target_t=6.0, tp_str="6", threshold=THRESHOLD, pool_groups=GROUP, **kw)
     return fig, ax_mean, ax_frac
 
@@ -249,7 +249,7 @@ def test_one_columns_pool_is_held_at_a_time(ctx, monkeypatch, name):
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
     kw = {"bw": 0.5} if name == "draw_violin" else {}
     try:
-        getattr(renderer, name)(ctx, ax_mean, ax_frac, wells=wells, colors=["#4488cc"] * 3, xlabels=wells,
+        getattr(per_cell, name)(ctx, ax_mean, ax_frac, wells=wells, colors=["#4488cc"] * 3, xlabels=wells,
                                 target_t=6.0, tp_str="6", threshold=THRESHOLD, pool_groups=None, **kw)
         assert len(made) == 3 and live_at_open == [0, 0, 0], live_at_open
         assert _notes(ax_mean) == ["Columns over 400 cells draw a sample of 400 (3 of 3); "

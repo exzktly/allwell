@@ -1,7 +1,7 @@
 """Segmentation's Brightness applies a change to one bound with the other left open (#1385 review row B2).
 
 The image's range is resolved a bound at a time — a blank or "auto" field falls back to the data's own min or max
-(``renderer.review_image_resolve_lut``) — so typing only a maximum applied it before the range page arrived. The
+(``display_view.review_image_resolve_lut``) — so typing only a maximum applied it before the range page arrived. The
 range page speaks only for a whole range, and on its own a one-sided edit emitted nothing: the field showed a value
 the image was not drawn with. Driven through the real panel's fields.
 """
@@ -14,7 +14,7 @@ pytest.importorskip("PySide6")
 
 
 def _build(qtbot, monkeypatch, *, stub_apply: bool):
-    """The Segmentation panel in the minimal shell with its Brightness page open. With *stub_apply* the renderer's apply
+    """The Segmentation panel in the minimal shell with its Brightness page open. With *stub_apply* the view's apply
     entry points record what they are given; without it the real ones run (the redraw alone is stubbed)."""
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -43,9 +43,9 @@ def _build(qtbot, monkeypatch, *, stub_apply: bool):
         monkeypatch.setattr(controls, "review_image_set_lut", lambda c, lo, hi: committed.append((lo, hi)))
         monkeypatch.setattr(controls, "review_image_auto_lut", lambda c: committed.append("auto"))
     else:
-        from review.features.image_browser.review_image import renderer
+        from review.features.image_browser.review_image import display_view
 
-        monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: None)
+        monkeypatch.setattr(display_view, "refresh_review_image_ctx", lambda c: None)
     panel_view.build_review_image_panel(ctx, frame)
     assert inspector_panels.press(ctx.widgets.get("_review_lut_btn")), "the Brightness row did not open"
     return ctx, committed

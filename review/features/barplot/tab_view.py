@@ -23,14 +23,14 @@ from review.core.ui_helpers import (
 )
 from widgets.separator import build_hline_separator
 from review.features.barplot import controls
-from review.features.barplot.controller import open_bar_timepoint_selector
+from review.features.barplot.controller import open_bar_timepoint_selector, redraw_bars
 from review.features.barplot import _per_cell_mode as _pcm
 from review.features.barplot._drag_reorder import (
     on_bar_drag_motion,
     on_bar_drag_press,
     on_bar_drag_release,
 )
-from review.features.barplot.renderer import BAR_FIGURE_MARGINS, redraw_bars
+from review.features.barplot.renderer import BAR_FIGURE_MARGINS
 from review.features.barplot.ratio_baseline_view import build_relative_to_row
 from functools import partial
 from review.features.export.service import (

@@ -765,7 +765,7 @@ def _draw_tab(ctx):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from review.features.barplot.renderer import draw_grouped_bar_mode
+    from review.features.barplot._grouped_bars import draw_grouped_bar_mode
 
     ctx.widgets = SimpleNamespace(get_or_none=lambda _name: None)
     ctx.state.plot.bar_group_mode = "well"
@@ -1438,11 +1438,11 @@ def test_the_per_cell_figures_name_their_clusters_over_every_panel():
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from review.features.barplot.renderer import _annotate_group_key_headers
+    from review.features.barplot.renderer import annotate_group_key_headers
 
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
     try:
-        pad = _annotate_group_key_headers((ax_mean, ax_frac), [0.0, 1.0, 3.0],
+        pad = annotate_group_key_headers((ax_mean, ax_frac), [0.0, 1.0, 3.0],
                                           ["0 h", "0 h", "24 h"])
         drawn = [sorted((t.get_text(), round(t.get_position()[0], 2)) for t in ax.texts)
                  for ax in (ax_mean, ax_frac)]

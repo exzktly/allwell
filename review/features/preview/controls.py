@@ -20,7 +20,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
 # Bound lazily: this module is only ever imported by the Segmentation panel, which keeps ``image_browser`` deletable.
-_RI_RENDER = "review.features.image_browser.review_image.renderer"
+_RI_RENDER = "review.features.image_browser.review_image.display_view"
 set_review_image_source = _lazy(_RI_RENDER, "set_review_image_source")
 refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
 review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")

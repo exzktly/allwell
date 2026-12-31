@@ -55,7 +55,7 @@ def ctx_without_stats(qapp, monkeypatch):
 def test_the_bar_renderer_draws_with_statistics_disabled(ctx_without_stats):
     """The reported crash. The toggle is on, the feature is gone, and the
     significance overlay simply does not draw."""
-    from review.features.barplot.renderer import draw_significance_brackets
+    from review.features.barplot._significance import draw_significance_brackets
 
     ctx = ctx_without_stats
     ctx.state.plot.show_significance = True
@@ -70,7 +70,7 @@ def test_the_bar_renderer_draws_with_statistics_disabled(ctx_without_stats):
 def test_the_toggle_being_off_is_still_the_first_gate(ctx_without_stats):
     """Order matters: the cheap check stays in front of the slice lookup, so a
     build *with* Statistics does no extra work when the overlay is off."""
-    from review.features.barplot.renderer import draw_significance_brackets
+    from review.features.barplot._significance import draw_significance_brackets
 
     ctx = ctx_without_stats
     ctx.state.plot.show_significance = False

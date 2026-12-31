@@ -72,7 +72,7 @@ def test_loading_the_plate_leaves_the_window_the_size_it_was_given(app):
 
 
 def test_the_cell_fills_a_good_part_of_the_canvas_and_sits_in_its_middle(app, qtbot):
-    from review.features.image_browser.review_image.renderer import _MAX_PIXMAP_SIDE
+    from review.features.image_browser.review_image.display_view import _MAX_PIXMAP_SIDE
 
     ctx = _show(app, qtbot, 1)
     extent, (cx, cy), (w, h) = _on_screen(ctx, 1)

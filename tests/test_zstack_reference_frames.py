@@ -480,9 +480,9 @@ def test_the_renderer_asks_for_the_field_off_the_gui_thread():
     """The Segmentation page's redraw calls the asynchronous builder and does not cache the frame it drew without the field."""
     import inspect
 
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
-    src = inspect.getsource(renderer)
+    src = inspect.getsource(display_view)
     assert "flatfield_field_async(" in src and "flatfield_field_for(" not in src
     assert "if not flatfield_pending:" in src
 

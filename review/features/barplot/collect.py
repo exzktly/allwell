@@ -1569,3 +1569,35 @@ def bar_well_display_label(ctx, lbl: str) -> str:
     if source == LABEL_FROM_CUSTOM and re.match(r"^\s*\d+\s*$", disp):
         return _extract_well_token(lbl) or disp
     return disp
+
+
+def resolve_bar_timepoints(ctx) -> list[tuple]:
+    """Return the list of ``(float, str)`` timepoints currently selected.
+
+    ``BarPlotState.tp_selections`` is authoritative once populated: an
+    empty selection there means "show nothing", regardless of what the
+    hidden ``_bar_tp_cb`` combo still carries. We only fall back to the
+    combo before the popup has been populated at all (e.g. very early
+    after construction, before ``update_bar_tp_menu`` ran), so the
+    legacy single-tp shape still works on a fresh ctx.
+    """
+    sels = ctx.state.bar.tp_selections if hasattr(ctx, "state") else None
+    if isinstance(sels, dict) and sels:
+        out: list[tuple] = []
+        for tp_str, on in sels.items():
+            if not on:
+                continue
+            try:
+                out.append((float(tp_str), tp_str))
+            except (TypeError, ValueError):
+                continue
+        out.sort(key=lambda p: p[0])
+        return out
+    # Fallback: derive from the hidden combo (popup not yet populated).
+    tp_str = ctx.runtime.barplot.tp_var.currentText() if (ctx.runtime.barplot.tp_var is not None) else ""
+    if tp_str in ("—", ""):
+        return []
+    try:
+        return [(float(tp_str), tp_str)]
+    except ValueError:
+        return []

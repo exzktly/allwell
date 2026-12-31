@@ -18,7 +18,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.features.image_browser.review_image import renderer as rr  # noqa: E402
+from review.features.image_browser.review_image import display_view as rr  # noqa: E402
 
 
 @pytest.fixture

@@ -134,7 +134,7 @@ def test_a_saved_edit_changes_a_pages_values_and_its_notice_with_no_reload_and_t
 
 def test_the_segmentation_status_line_updates_when_the_edit_is_saved_and_when_it_is_withdrawn(qtbot, world):
     """An image page that is open says so without being drawn again by the test. Not refreshing it leaves the old status."""
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
     from review.features.tracking import controller as trc
 
     ctx = _page(qtbot, world)

@@ -208,7 +208,7 @@ class PlotState:
     # edge, less overlaps, more leaves a gap), or 0.0 for Auto. Auto is each
     # plot's own layout: the Bar plot's Beeswarm / All points dots stretch to
     # fill their column, the Nanowells Distribution view's sit edge to edge.
-    # Read by ``barplot.renderer.swarm_pitch`` and
+    # Read by ``barplot._per_cell_draw.swarm_pitch`` and
     # ``nanowell.controller.swarm_spacing_of``, so the Batch Export figures of
     # both draw at the same spacing. A preference, so a new dataset keeps it.
     swarm_spacing: float = 0.0

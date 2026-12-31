@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 import pytest  # noqa: E402
 
-from review.features.barplot import renderer  # noqa: E402
+from review.features.barplot import _per_cell_draw as per_cell  # noqa: E402
 
 
 @pytest.fixture
@@ -50,13 +50,13 @@ def _draw(ctx, monkeypatch):
     # AggPoint: index 0 = timepoint, 4 = total n_above, 7 = per-FOV mean,
     # 8 = its spread. Ten fields is what the real collector emits.
     pt = (0.0, 0.0, 0.0, 0.0, 40.0, 0.0, 0.0, 10.0, 2.0, 0.0)
-    monkeypatch.setattr(renderer, "get_all_fluor_gates", lambda _c: {})
+    monkeypatch.setattr(per_cell, "get_all_fluor_gates", lambda _c: {})
     monkeypatch.setattr(
         "review.domain.stats_compute.aggregate_group",
         lambda *a, **k: [pt],
     )
     fig, ax = plt.subplots()
-    renderer.draw_per_well_n_bars(
+    per_cell.draw_per_well_n_bars(
         ctx, ax, ["A01"], ["#888888"], ["A01"], 0.0, 0.0,
         pool_groups={"A01": ["A01"]},
     )

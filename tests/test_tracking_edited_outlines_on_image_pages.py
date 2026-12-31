@@ -107,7 +107,7 @@ def seg_ctx(qtbot, ds):
 
 def _segmentation_mask(ctx) -> np.ndarray:
     """The label array Segmentation's painter receives for field 001 at the last frame of nucleus 2."""
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
 
     from domain.image_identity import normalize_tp
 

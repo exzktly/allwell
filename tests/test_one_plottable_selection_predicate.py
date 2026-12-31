@@ -27,7 +27,7 @@ from tests._real_state import app_state, real, viewer_ctx
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _RENDERERS = [
-    "review/features/barplot/renderer.py",
+    "review/features/barplot/controller.py",
     "review/features/lineplot/controller.py",
     "review/features/scatter/controller.py",
 ]

@@ -1226,7 +1226,7 @@ class PipelineRunner:
     #: Suspend exits 0 on purpose, and it is neither a completion nor a failure.
     _CONTROL_KINDS = frozenset({"done", "suspended", "error", "finished"})
 
-    def _enqueue(self, event: tuple[str, object], *, activity: bool = True, early: bool = False) -> None:
+    def _enqueue(self, event: tuple[str, object] | ProgressEvent, *, activity: bool = True, early: bool = False) -> None:
         """Non-blocking enqueue for a log line; drops it on overflow rather
         than blocking the reader thread — unless the run's state depends on it.
         *early* marks a line from the scheduler job asked for before staging

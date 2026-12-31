@@ -92,7 +92,7 @@ class SubsetController(DestinationToolController):
                 message = ("This dataset holds an interrupted in-place edit whose record can't be read; nothing was "
                            "run.")
                 self.page.append_log(f"✗ {message}")
-                self.jobFinished.emit(False, message, "")
+                self._emit_job_finished(False, message, "")
                 return
             marker = self.page.interrupted_edit()
             filt, in_place = recorded, True
@@ -171,7 +171,7 @@ class SubsetController(DestinationToolController):
             self.page.append_log(f"✗ {refusal}")
             self.page.dashboard.set_headline(refusal)
             self.page.dashboard.setVisible(True)
-            self.jobFinished.emit(False, refusal, "")
+            self._emit_job_finished(False, refusal, "")
             return
         shortfall = missing_from_source(
             wells=spec.get("wells"),
@@ -193,7 +193,7 @@ class SubsetController(DestinationToolController):
             self.page.append_log(f"✗ {message}")
             self.page.dashboard.set_headline(message)
             self.page.dashboard.setVisible(True)
-            self.jobFinished.emit(False, message, "")
+            self._emit_job_finished(False, message, "")
             return
         self._launch()
 

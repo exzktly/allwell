@@ -23,10 +23,10 @@ from datasets.validate.validate_compute import (
 from datasets.validate.dashboard import SHORT_STACK
 from datasets.validate.view import ValidatePage
 from datasets.validate.worker import ValidateWorker
-from datasets.core.tool_controller import DatasetToolController
+from datasets.core.tool_controller import QueueingToolController
 
 
-class ValidateController(DatasetToolController):
+class ValidateController(QueueingToolController):
     """Behaviour for the Validate & Repair Dataset feature."""
 
     _shutdown_label = "validate"

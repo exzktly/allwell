@@ -29,7 +29,7 @@ from PySide6.QtCore import QObject, QThread, Signal
 
 from datasets.core.cancellation import CancelledText, is_cancelled
 from datasets.core.watched_source import WatchedSourceError, resolve_source
-from datasets.core.tool_controller import DatasetToolController
+from datasets.core.tool_controller import QueueingToolController
 from util.aw_safe import swallowed
 
 
@@ -179,7 +179,7 @@ class PackedConverterWorker(QThread):
             self.succeeded.emit(str(Path(self._dest)), summary)
 
 
-class PackedConverterController(DatasetToolController):
+class PackedConverterController(QueueingToolController):
     #: A line for the job's queue row and its recipe journal — here, which
     #: file a conversion handed a watched folder chose
     #: (``QueueBridge._on_status_text``).

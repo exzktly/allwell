@@ -35,13 +35,14 @@ import importlib
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 
 from datasets.core.tool_controller import (  # noqa: E402
-    DatasetToolController, DestinationToolController,
+    DatasetToolController, DestinationToolController, QueueingToolController,
 )
 from datasets.core.cancellation import CancelledText
 
@@ -160,6 +161,7 @@ def test_the_per_tool_handlers_stay_per_tool(member):
     for real reasons, so finding them on the base means someone merged
     distinct behaviours behind a flag."""
     assert member not in vars(DatasetToolController)
+    assert member not in vars(QueueingToolController)
     assert member not in vars(DestinationToolController)
 
 
@@ -306,7 +308,7 @@ def test_pending_inputs_reach_the_page(qapp, kind):
 class _SignalWorker(QObject):
     logLine = Signal(str)
     succeeded = Signal(str, str)
-    failed = Signal(str)
+    failed = Signal(object)
     finished = Signal()
 
 
@@ -329,10 +331,11 @@ def test_wiring_a_worker_connects_each_signal_to_its_own_handler(qapp):
     tool._wire_worker(worker)
     worker.logLine.emit("line")
     worker.succeeded.emit("/d", "done")
-    worker.failed.emit("no")
+    worker.failed.emit(CancelledText("no"))
     worker.finished.emit()
     assert tool.page.calls == [("append_log", "line")]
     assert seen == [("succeeded", "/d", "done"), ("failed", "no"), ("finished",)]
+    assert type(seen[1][1]) is CancelledText
 
 
 def test_a_slot_that_raises_on_job_finished_does_not_stop_the_caller(qapp):
@@ -346,3 +349,54 @@ def test_a_slot_that_raises_on_job_finished_does_not_stop_the_caller(qapp):
     host = SimpleNamespace(jobFinished=_Raising(), _shutdown_label="probe")
     DatasetToolController._emit_job_finished(host, True, "m", "/d")
     assert got == [(True, "m", "/d")]
+
+
+def test_a_tool_that_cannot_be_queued_offers_no_queueing():
+    from datasets.demo_data.controller import DemoDataController
+
+    assert issubclass(DemoDataController, DatasetToolController)
+    for member in ("_queue_kind", "_on_queue_requested", "start_from_queue"):
+        assert not hasattr(DemoDataController, member), member
+    assert [k for k in ALL if not issubclass(_controllers()[k], QueueingToolController)] == []
+
+
+class _Raising:
+    def __init__(self):
+        self.got = []
+
+    def emit(self, *args):
+        self.got.append(args)
+        raise RuntimeError("slot")
+
+
+def _subset_with_a_raising_slot(page):
+    cls = _controllers()["subset"]
+    inst = cls.__new__(cls)
+    inst.page = page
+    inst._worker = None
+    inst.jobFinished = _Raising()
+    inst.show_job = lambda spec: None
+    return inst
+
+
+@pytest.mark.parametrize("case", ["plane_refusal", "shortfall", "unreadable_record"])
+def test_a_slot_that_raises_does_not_stop_a_subset_that_ran_nothing(qapp, monkeypatch, case):
+    from datasets.subset import controller as module
+
+    page = MagicMock()
+    page.plane_refusal.return_value = "No planes here." if case == "plane_refusal" else ""
+    page.interrupted_filter.return_value = None
+    inst = _subset_with_a_raising_slot(page)
+    if case == "unreadable_record":
+        page.interrupted_edit.return_value = {"marker": 1}
+        inst._launch()
+        said = "This dataset holds an interrupted in-place edit whose record can't be read; nothing was run."
+    else:
+        monkeypatch.setattr(module, "missing_from_source", lambda **k: ["well B02", "FOV 3"])
+        monkeypatch.setattr(module, "preview_wells", lambda path: [])
+        inst.start_from_queue({"plane_indices": [1]} if case == "plane_refusal" else {})
+        said = ("No planes here." if case == "plane_refusal" else
+                "The source doesn't hold everything this job keeps — no well B02; FOV 3. Nothing was copied; "
+                "edit the job to choose from what the source holds.")
+
+    assert inst.jobFinished.got == [(False, said, "")]

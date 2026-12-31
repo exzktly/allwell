@@ -114,9 +114,8 @@ _OUTCOME_TONES = {
 def _without_state_prefix(message: str, word: str) -> str:
     """Drop a leading ``"<word> — "`` from *message*, so it isn't said twice.
 
-    Every Datasets worker announces a stopped run as ``"Cancelled — <why>"``
-    (`datasets/job_queue/controller.py` matches on that prefix), and the caller
-    then hands the whole string to a setter that prefixes it again. A separator
+    A Datasets worker words a stopped run as ``"Cancelled — <why>"``, and the
+    caller then hands the whole string to a setter that prefixes it again. A separator
     is required, not merely the word: a real failure often *begins* with its
     state — "Failed to open …" is a sentence, not a prefix, and must survive
     whole.

@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from datasets.core.tool_controller import DatasetToolController
+from datasets.core.tool_controller import QueueingToolController
 from datasets.watch_folder.view import WatchFolderPage
 from datasets.watch_folder.watch_folder_compute import (
     DEFAULT_POLL_SECONDS,
@@ -33,7 +33,7 @@ def _epoch(value: object) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
-class WatchFolderController(DatasetToolController):
+class WatchFolderController(QueueingToolController):
     """Behaviour for the Watch folder feature."""
 
     _shutdown_label = "watch folder"

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -118,17 +119,70 @@ def test_a_stop_is_recognised_from_the_exception_and_never_from_its_words():
     assert not is_cancelled(str(STOP))
 
 
-def test_every_datasets_message_that_words_a_stop_carries_the_type():
+#: The words that say a run ended early by someone's choice.
+_STOP_WORDS = re.compile(r"\b(cancelled|stopped|aborted)\b", re.IGNORECASE)
+
+#: Calls whose arguments carry a stop as a type: the message type itself, and the agent's ``Stopped`` exception.
+_TYPED_CALLS = ("CancelledText", "Stopped")
+
+#: Words that name a stop without reporting one as a message, each by file and the start of the text.
+_NOT_A_STOP_MESSAGE = {
+    ("datasets/concatenate/agent_in_place.py", "Every image dataset 1 holds now"): "a plan's description",
+    ("datasets/concatenate/in_place.py", "it was cancelled"): "the undo failed, so the run is a failure",
+    ("datasets/concatenate/in_place.py", "Adding in place stopped because"): "the undo failed, so the run is a failure",
+    ("datasets/import_loose/zipper.py", "stopping the zipper after"): "a log label for a swallowed error",
+    ("datasets/job_queue/controls.py", "Remove every finished job"): "a button's tooltip",
+    ("datasets/job_queue/row.py", "Cancelled"): "the word a job row puts before a stored message",
+    ("datasets/subset/agent_in_place.py", "If the work is stopped"): "a plan's description",
+    ("datasets/watch_folder/worker.py", "Watching stopped on an error"): "a failure",
+}
+
+
+def _bare_stop_messages(tree: ast.Module) -> list[ast.Constant]:
+    """The string constants in *tree* that word a stop outside a typed call. Docstrings and the one-word state key
+    ``"cancelled"`` are not messages."""
+    skipped = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+    skipped |= {id(n) for call in ast.walk(tree)
+                if isinstance(call, ast.Call) and getattr(call.func, "id", "") in _TYPED_CALLS
+                for n in ast.walk(call)}
+    return [n for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skipped
+            and n.value != "cancelled" and _STOP_WORDS.search(n.value)]
+
+
+def _datasets_stop_messages():
     """``demo_data`` has an exception class of its own for this, so it is not asked."""
-    bare: list[str] = []
     for path in sorted((REPO_ROOT / "datasets").rglob("*.py")):
-        if "demo_data" in path.parts:
-            continue
-        tree = parse_source(path)
-        typed = {id(n) for call in ast.walk(tree)
-                 if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "CancelledText"
-                 for n in ast.walk(call)}
-        bare += [f"{path.relative_to(REPO_ROOT)}:{n.lineno}" for n in ast.walk(tree)
-                 if isinstance(n, ast.Constant) and isinstance(n.value, str)
-                 and n.value.startswith(("Cancelled —", "Cancelled.")) and id(n) not in typed]
+        if "demo_data" not in path.parts:
+            relative = path.relative_to(REPO_ROOT).as_posix()
+            yield from ((relative, n) for n in _bare_stop_messages(parse_source(path)))
+
+
+def _is_listed(relative: str, text: str) -> bool:
+    return any(relative == file and text.startswith(start) for file, start in _NOT_A_STOP_MESSAGE)
+
+
+def test_every_datasets_message_that_words_a_stop_carries_the_type():
+    bare = [f"{relative}:{n.lineno} {n.value!r}" for relative, n in _datasets_stop_messages()
+            if not _is_listed(relative, n.value)]
     assert bare == []
+
+
+def test_every_listed_exception_still_names_a_message():
+    found = [(relative, n.value) for relative, n in _datasets_stop_messages()]
+    stale = [(file, start) for file, start in _NOT_A_STOP_MESSAGE
+             if not any(relative == file and text.startswith(start) for relative, text in found)]
+    assert stale == []
+
+
+@pytest.mark.parametrize("source, flagged", [
+    ('raise E("Stopped.")', True),
+    ('raise E("the run was ABORTED by the user")', True),
+    ('say(f"cancelled after {n} wells")', True),
+    ('raise E(CancelledText("Stopped."))', False),
+    ('raise Stopped("It was stopped.")', False),
+    ('state = "cancelled"', False),
+    ('def f():\n    """Stopped early."""', False),
+])
+def test_the_stop_wording_check_bites(source, flagged):
+    assert bool(_bare_stop_messages(ast.parse(source))) is flagged

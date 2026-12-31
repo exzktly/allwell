@@ -14,14 +14,14 @@ from datasets.core.dataset_paths import shorten_headline
 from datasets.import_loose.view import ImportLoosePage
 from datasets.import_loose.import_loose_compute import unreadable_sentence
 from datasets.import_loose.worker import ImageCheck, ImportLooseWorker
-from datasets.core.tool_controller import DatasetToolController
+from datasets.core.tool_controller import QueueingToolController
 
 
 #: How long the folder and the schema must have been still before the images are opened: a schema is typed.
 _SETTLE_MS = 400
 
 
-class ImportLooseController(DatasetToolController):
+class ImportLooseController(QueueingToolController):
     """Behaviour for the Import Loose Folder feature."""
 
     _shutdown_label = "import-loose"

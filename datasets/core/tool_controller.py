@@ -8,10 +8,10 @@ a swallowed teardown error is logged under — so they lived as six copies of on
 decision, which is the shape §6b describes the log furniture having before
 ``LogPanelMixin``.
 
-**What is shared and what is not.** The queue request, the wiring of the four signals every run worker has, the
-emit of ``jobFinished``, a queued start and the failed-run report are one body each, with the differing value
-(``_queue_kind``) as a class attribute; a tool whose page shows a failure elsewhere, or starts a queued job differently,
-overrides the method. ``_on_run``, ``_on_succeeded`` and ``_on_finished`` look like siblings and are not: measured
+**What is shared and what is not.** The wiring of the four signals every run worker has, the emit of
+``jobFinished`` and the failed-run report are one body each; the queue request and a queued start are one body each on
+:class:`QueueingToolController`, with the differing value (``_queue_kind``) as a class attribute; a tool whose page
+shows a failure elsewhere, or starts a queued job differently, overrides the method. ``_on_run``, ``_on_succeeded`` and ``_on_finished`` look like siblings and are not: measured
 across the tools by hashing each one's normalised body, ``_on_finished`` differs tool to tool (what it re-reads before
 it emits), and ``_on_succeeded``'s signature diverges outright (Validate's takes a ``DatasetReport``). The three
 copy-into-a-destination tools also share a run-and-confirm-restart cluster (:class:`DestinationToolController`).
@@ -48,8 +48,6 @@ class DatasetToolController(QObject):
 
     #: Named in the DEBUG breadcrumb if the teardown race raises.
     _shutdown_label = "datasets tool"
-    #: The Job Queue's name for this tool's jobs.
-    _queue_kind = ""
 
     def _request_worker_stop(self, worker) -> None:
         """Ask *worker* to stop. Qt's cooperative flag, unless overridden.
@@ -130,16 +128,6 @@ class DatasetToolController(QObject):
             self.page.dashboard.set_failed(message)
         self._last_result = (False, message, "")
 
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue(self._queue_kind, self.collect_spec())
-
-    def start_from_queue(self, spec: dict) -> None:
-        """Run a queued job. A queued run is unattended, so nothing here asks a question: a destination holding an
-        interrupted attempt is rebuilt, and an in-place run goes ahead without its confirmation."""
-        self.show_job(spec)
-        self._launch()
-
     def stop(self) -> None:
         """QueueableController hook: cancel the run in flight, if any."""
         if self._worker is not None and self._worker.isRunning():
@@ -191,7 +179,29 @@ class DatasetToolController(QObject):
             swallowed(f"{self._shutdown_label} worker shutdown")
 
 
-class DestinationToolController(DatasetToolController):
+class QueueingToolController(DatasetToolController):
+    """A tool the Job Queue can run.
+
+    A subclass defines ``show_job(spec)``, ``collect_spec()`` and ``_launch()``, and keeps the queue's ``add`` call in
+    ``self._on_add_to_queue``. A tool with no queued form (Sample Data) stays on :class:`DatasetToolController`, which
+    offers none of this.
+    """
+
+    #: The Job Queue's name for this tool's jobs.
+    _queue_kind = ""
+
+    def _on_queue_requested(self) -> None:
+        if self._on_add_to_queue is not None:
+            self._on_add_to_queue(self._queue_kind, self.collect_spec())
+
+    def start_from_queue(self, spec: dict) -> None:
+        """Run a queued job. A queued run is unattended, so nothing here asks a question: a destination holding an
+        interrupted attempt is rebuilt, and an in-place run goes ahead without its confirmation."""
+        self.show_job(spec)
+        self._launch()
+
+
+class DestinationToolController(QueueingToolController):
     """A tool that copies a dataset into a destination folder the user names.
 
     Subset, Merge Plates and Concatenate share more than the worker lifecycle:

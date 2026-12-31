@@ -96,7 +96,8 @@ class Concatenate(Copy):
 
     def notes(self) -> list[str]:
         plan = self.plan
-        said = [plan.gap_warning, plan.scale_warning, *plan.z_warnings, plan.format_warning, *plan.column_warnings]
+        said = [plan.gap_warning, plan.scale_warning, *plan.z_warnings, plan.format_warning, *plan.column_warnings,
+                plan.field_quality_warning]
         if plan.ds2_blocks_dropped:
             said.append(f"Dataset 2's {', '.join(plan.ds2_blocks_dropped)} are not carried over: dataset 1's are used for the "
                         "whole new dataset.")

@@ -846,6 +846,8 @@ def execute_plan(
         emit(f"Note: {plan.format_warning}")
     for warning in plan.column_warnings:
         emit(f"Note: {warning}")
+    if plan.field_quality_warning:
+        emit(f"Note: {plan.field_quality_warning}")
     if plan.ds2_raw:
         emit("Dataset 2 is raw: dataset 1's measurements and QC images are kept as "
              "they are, and dataset 2's images are added for an incremental Analyze "
@@ -1010,7 +1012,8 @@ def execute_plan(
                       offset_hours=plan.offset_hours, gap_hours=plan.gap_hours,
                       gap_source=plan.gap_source)
 
+    quality = f" {plan.field_quality_warning}" if plan.field_quality_warning else ""
     return (
         f"Concatenated {len(all_wells)} well(s) into {plan.dest.root} "
-        f"(dataset 2 shifted +{hours_label(plan.offset_hours)}).{_analyze_next(plan)}"
+        f"(dataset 2 shifted +{hours_label(plan.offset_hours)}).{_analyze_next(plan)}{quality}"
     )

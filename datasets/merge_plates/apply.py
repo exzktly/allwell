@@ -492,6 +492,8 @@ def execute_plan(
         emit(f"Note: {plan.blocks_warning}")
         # Also carried into the run's summary below, which is what reaches the
         # dashboard and the Job Queue row.
+    if plan.field_quality_warning:
+        emit(f"Note: {plan.field_quality_warning}")
     emit(
         f"Wells: {len(plan.wells_ds1)} from dataset 1, {len(plan.wells_ds2)} from "
         "dataset 2 (after remap)."
@@ -611,4 +613,6 @@ def execute_plan(
         # would announce it only where nobody looks. The summary is what the
         # dashboard headline shows and what the Job Queue records for the run.
         summary = f"{summary} {plan.blocks_warning}"
+    if plan.field_quality_warning:
+        summary = f"{summary} {plan.field_quality_warning}"
     return summary

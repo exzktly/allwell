@@ -40,6 +40,9 @@ _MERGEABLE = {
     # None yet. Every block the pipeline declares so far is a per-plate
     # measurement or decision; the first genuinely combinable one goes here
     # with the argument for why written beside it.
+    "field_quality": (
+        "Combined record by record under the wells' new labels (`pipeline.field_quality_record.combine_blocks`), a "
+        "plate with no record named in the block, so no plate's copy is kept over the other's."),
     "tracking": (
         "What a plate was tracked with, which a merge carries with the tracks themselves and not through the "
         "sidecar's generic copy of plate 1: `datasets.merge_plates.apply._carry_plate_tracks` keeps the block of the "

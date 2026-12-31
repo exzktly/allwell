@@ -38,6 +38,7 @@ from datetime import datetime
 from pathlib import Path
 
 from util.aw_safe import swallow
+from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, combine_blocks, relabel_block, shortfall_warning
 from pipeline.sidecar import without_per_run_blocks
 from util.acquisition_record import AcquisitionRecordError, pixel_size_difference, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
@@ -786,7 +787,8 @@ def _ordered_union(first, second) -> list:
     return merged
 
 
-def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: TimepointFormat) -> dict:
+def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: TimepointFormat,
+               names: tuple[str, str] = ("dataset 1", "dataset 2")) -> dict:
     """Build the merged sidecar.
 
     Structural fields and the user-side blocks (``cell_gating``,
@@ -796,7 +798,9 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     unioned. Dataset 1's run report and completeness record
     (``pipeline.sidecar.PER_RUN_BLOCKS``) are not carried: they describe one
     run of dataset 1's input, not the concatenation, which holds dataset 2's
-    timepoints too.
+    timepoints too. The field-quality block is both datasets' blocks combined
+    (:func:`pipeline.field_quality_record.combine_blocks`), dataset 2's fields
+    on their new timepoints; *names* are what its notes call the two.
     """
     merged = without_per_run_blocks(info1)
 
@@ -816,6 +820,17 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     block = merge_z_blocks(info1.get("z"), info2.get("z"))
     if block is not None:
         merged["z"] = block
+
+    def relabel(token: str) -> str:
+        hours = parse_hours(token)
+        if hours is None or not math.isfinite(hours):
+            return token            # the image keeps its name too
+        return render_timepoint(hours + offset_hours, tp_format)
+
+    quality = combine_blocks([(names[0], info1.get(FIELD_QUALITY_BLOCK)), (names[1], relabel_block(
+        info2.get(FIELD_QUALITY_BLOCK), timepoint=relabel))])
+    if quality is not None:
+        merged[FIELD_QUALITY_BLOCK] = quality
     return merged
 
 
@@ -937,6 +952,10 @@ class MergePlan:
     #: non-empty, so a plate's replicate sets, groups, notes and ratios simply
     #: were not in the merged dataset with nothing saying they had been left.
     ds2_blocks_dropped: tuple[str, ...] = ()
+    #: What the merged field-quality record says beyond a clean plate's (frames not corrected, a dataset with no
+    #: record), shown as a note and in the run's summary. Only for two analysed datasets: the other kinds carry
+    #: dataset 1's record as it is or none.
+    field_quality_warning: str | None = None
     #: Dataset 2's images are appended to dataset 1's own archives rather than
     #: copied with dataset 1 into a new folder: ``dest`` *is* dataset 1. See
     #: :mod:`datasets.concatenate.in_place`.
@@ -1049,7 +1068,8 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
     # Dataset 2's inferred sidecar is a reading of filenames, not an analysis:
     # nothing of it (channel tokens, say) belongs in dataset 1's sidecar.
     merged_info = (without_per_run_blocks(info1) if ds2_raw
-                   else merge_info(info1, info2, offset_hours=offset, tp_format=tp_format))
+                   else merge_info(info1, info2, offset_hours=offset, tp_format=tp_format,
+                                   names=(f"dataset 1 ({ds1.root.name})", f"dataset 2 ({ds2.root.name})")))
     if "nanowell" in merged_info:
         merged_info["nanowell"] = carried_nanowell_block(merged_info["nanowell"])
     nanowell_link = None
@@ -1090,6 +1110,8 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
         wells_ds1_only=tuple(sorted(wells1 - wells2)),
         wells_ds2_only=tuple(sorted(wells2 - wells1)),
         ds2_blocks_dropped=ds2_blocks_dropped,
+        field_quality_warning=(shortfall_warning(merged_info.get(FIELD_QUALITY_BLOCK))
+                               if kind == KIND_ANALYSED else None),
         wells_both=wells_both,
         raw=raw,
         ds2_raw=ds2_raw,

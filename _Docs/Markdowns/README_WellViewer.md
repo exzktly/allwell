@@ -12473,6 +12473,12 @@ What it does to the data:
   failed or left missing is not carried, since it says nothing of dataset 2's
   timepoints: Home says the new dataset has no completeness record until you
   run **Validate & Repair** on it (or analyse it).
+  When both datasets are analysed, their field-quality records are added
+  together, including the counts of frames whose requested flat-field or
+  background correction was not applied. If only one has a record, the merged
+  record says which dataset it does not cover (`NOT RECORDED: …`): its frames are
+  unknown, not clean. When there is anything to report, the log and the summary
+  line end with that `Field quality: …` text.
 - **Carried-over cell-inclusion overrides are re-stamped against the copy.**
   Each override records a fingerprint of the segmentation it was made on, so a
   later re-run of the pipeline drops overrides that would otherwise re-attach to
@@ -13026,7 +13032,11 @@ Concatenate); sample definitions from both datasets are merged, with dataset
 happen to share a name with one of dataset 1's. Neither plate's record of what
 its run failed or left missing is carried, since each describes one plate only:
 Home says the merged plate has no completeness record until you run
-**Validate & Repair** on it.
+**Validate & Repair** on it. Both plates' field-quality records are added
+together under the wells' new positions, counts of uncorrected frames included;
+a plate with no record is named in the merged one (`NOT RECORDED: …`), and the
+log and summary line end with the `Field quality: …` text whenever it reports
+anything.
 
 It refuses when the two datasets weren't analysed the same way (same checks
 Concatenate applies), when a remap target isn't a valid 96-well position, when a

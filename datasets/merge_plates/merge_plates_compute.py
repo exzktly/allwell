@@ -36,6 +36,7 @@ from pathlib import Path
 from util.acquisition_record import (
     AcquisitionRecordError, merge_plate_records, read_record, records_pixel_size_difference, z_record_differences,
 )
+from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, combine_blocks, relabel_block, shortfall_warning
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.well_token import canonical_well_label
@@ -248,10 +249,6 @@ _UNMERGEABLE_BLOCKS: tuple[tuple[str, str], ...] = (
     ("ratios", "ratio metrics"),
     ("qc_options", "QC parameters"),
     ("smfish_thresholds", "smFISH thresholds"),
-    # Per-field image-quality metrics. Worse than merely unmergeable: merging
-    # also remaps well labels, so plate 1's block would be keyed on the labels
-    # it had before the remap and would mis-attribute the half it kept.
-    ("field_quality", "field quality"),
 )
 
 
@@ -320,6 +317,8 @@ class PlateMergePlan:
     #: merge goes ahead and the merged record states neither depth. ``None`` when the records agree or one is silent.
     z_warning: str | None = None
     scale_warning: str = ""                 # the two plates were imaged at different pixel sizes
+    #: What the merged field-quality record says beyond a clean plate's (frames not corrected, a plate with no record).
+    field_quality_warning: str | None = None
 
 
 def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) -> None:
@@ -569,6 +568,11 @@ def build_plate_merge_plan(
     if nanowells:
         blocks_warning = f"{blocks_warning} {nanowells}" if blocks_warning else nanowells
     _merge_z_block(merged_info, info1, info2, resolved_map)
+    quality = combine_blocks([(ds1.root.name, info1.get(FIELD_QUALITY_BLOCK)), (ds2.root.name, relabel_block(
+        info2.get(FIELD_QUALITY_BLOCK),
+        well=lambda w: resolved_map.get(w) or resolved_map.get(canonical_well_label(w), w)))])
+    if quality is not None:
+        merged_info[FIELD_QUALITY_BLOCK] = quality
     # The acquisition records are merged at execute; anything that refuses them refuses the plan, so the preview
     # never shows as fine a merge that then fails (two plates' clocks for one timepoint, say; roll-up review X18).
     scale_warning, z_differences = _check_records_merge(ds1, ds2, resolved_map)
@@ -586,6 +590,7 @@ def build_plate_merge_plan(
         blocks_warning=blocks_warning,
         z_warning=" ".join(z_differences) or None,
         scale_warning=scale_warning,
+        field_quality_warning=shortfall_warning(quality),
     )
 
 

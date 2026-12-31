@@ -25848,6 +25848,17 @@ wells, and a merged plate's well labels are remapped besides. Merge plates' `_UN
 list them, and `tests/test_sidecar_blocks_are_merge_rostered.py` counts a per-run block as covered;
 `tests/test_per_run_blocks_are_dropped.py` holds both tools to it.
 
+**The field-quality block of two datasets is both of theirs.** `pipeline.field_quality_record.combine_blocks` adds them:
+wells by label (a well both hold keeps both sets of fields, `measured_of` added, a field both hold counted once), and
+`uncorrected` re-totalled from the per-field entries, so it covers every kind. `merge_info` puts dataset 2's fields on
+their new timepoints first and Merge plates puts dataset 2's wells under their new labels (`relabel_block`). A source
+with no block, or with one whose totals its per-field entries do not account for, is named in the block's
+`record_notes`, sentences `summarize` appends and every rebuild of a block carries (`finalize_field_quality`,
+`merge_fetched_field_quality`): an unrecorded frame is unknown, not clean. Both tools put `shortfall_warning(block)`
+(the summary, when it reports uncorrected frames, a partly measured well or a note) in the log, the run's summary and
+the agent's notes (`field_quality_warning` on the plan). An in-place addition leaves dataset 1's block as it is, as
+dataset 2's images there are not measured yet.
+
 **Zero rows has three causes and `_verify` names the one it can see.** One
 message — "check that the filter actually matches data in the source dataset" —
 is right for exactly one of them and actively misleading for the other two. A

@@ -8,13 +8,14 @@ here (or module) writes a list of tab titles.
 
 from __future__ import annotations
 
-import types
 
 import pytest
 
 from review.core.z_note import measured_on_line
 from pipeline.zstack_record import z_block_for_run
 from review.domain.z_view import measured_on_sentence
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 Z_MAX = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}
 
@@ -66,8 +67,8 @@ def test_the_line_reuses_pipeline_infos_words():
 
 def _ctx(z, data_dir=None):
     info = {} if z is None else {"z": z}
-    return types.SimpleNamespace(state=types.SimpleNamespace(
-        dataset=types.SimpleNamespace(data_dir=data_dir, pipeline_info=info, well_paths={"A01": "x"})))
+    return viewer_ctx(state=app_state(
+        dataset=real(DatasetState, data_dir=data_dir, pipeline_info=info, well_paths={"A01": "x"})))
 
 
 def test_measured_on_line_is_read_off_the_loaded_dataset():

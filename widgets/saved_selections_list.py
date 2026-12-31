@@ -689,9 +689,6 @@ class SavedSelectionsList(QWidget):
             if not self._selections:
                 self._rebuild()
 
-    def emptyText(self) -> str:
-        return self._empty_text
-
     def setComposable(self, on: bool) -> None:
         on = bool(on)
         if on != self._composable:

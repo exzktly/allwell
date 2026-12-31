@@ -72,8 +72,8 @@ def nanowell_dir(data_dir) -> Path | None:
 
 def _params(ctx):
     """The loaded dataset's :class:`~review.domain.qc_params.QCParams`, read straight off typed state."""
-    qc = getattr(ctx.state, "qc", None)
-    return getattr(qc, "params", None)
+    qc = ctx.state.qc
+    return qc.params
 
 
 def gate_is_on(ctx) -> bool:
@@ -161,7 +161,7 @@ def _judged_site_table(path: str, mtime_ns: int, size: int, well: str, rule_key:
 def flagged_sites(ctx, well: str, rule) -> pd.DataFrame | None:
     """*well*'s addressed nanowell-timepoints judged by *rule*, or ``None`` with no table. Cached per file version
     and rule (module docstring); the frame returned is shared, so a caller must not change it."""
-    folder = nanowell_dir(getattr(ctx.state.dataset, "data_dir", None))
+    folder = nanowell_dir(ctx.state.dataset.data_dir)
     if folder is None:
         return None
     path = folder / f"{well}.csv"
@@ -219,7 +219,7 @@ def plate_tally(ctx, rule) -> FocusTally | None:
     """What *rule* does across every nanowell table of the dataset, or ``None`` when it has none.
 
     Counted from the site tables, not the cells, so it says what ticking the box *would* do before it is ticked."""
-    folder = nanowell_dir(getattr(ctx.state.dataset, "data_dir", None))
+    folder = nanowell_dir(ctx.state.dataset.data_dir)
     if folder is None:
         return None
     frames = [t for t in (flagged_sites(ctx, path.stem, rule) for path in sorted(folder.glob("*.csv")))

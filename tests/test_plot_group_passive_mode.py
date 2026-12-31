@@ -12,6 +12,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from review.core.saved_selections import _wells_for_new_plot_group
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(*, selected=(), selections=(), solo=(), loaded=None):
@@ -22,15 +25,15 @@ def _ctx(*, selected=(), selections=(), solo=(), loaded=None):
     # which is the mode every case below is about.
     if loaded is None:
         loaded = {f"{r}{c:02d}": None for r in "AB" for c in range(1, 4)}
-    state = SimpleNamespace(
-        selection=SimpleNamespace(
+    state = app_state(
+        selection=real(SelectionState,
             selected_wells=set(selected),
             selections=list(selections),
             active_solo_wells=set(solo),
         ),
-        dataset=SimpleNamespace(well_paths=loaded),
+        dataset=real(DatasetState, well_paths=loaded),
     )
-    return SimpleNamespace(state=state)
+    return viewer_ctx(state=state)
 
 
 def test_active_plate_uses_raw_selection():

@@ -80,9 +80,6 @@ class LabeledComboBox(QComboBox):
         self.updateGeometry()
         self.update()
 
-    def fitsWidest(self) -> bool:
-        return self._fits_widest
-
     def _painted_text(self, text: str | None = None) -> str:
         # Before a caller populates the combo (or an empty dataset leaves it
         # with no items), currentText() is "" — paint the bare label rather

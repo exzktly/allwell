@@ -47,6 +47,7 @@ HOLD_GATING = "gating"
 
 def _plot(ctx):
     """The context's ``PlotState``, or ``None`` for a context too thin to have one."""
+    # getattr: written for a caller that passes no context, or a partial one.
     return getattr(getattr(ctx, "state", None), "plot", None)
 
 

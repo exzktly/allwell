@@ -124,9 +124,8 @@ _build_saved_plots = _lazy_build("review.features.saved_plots.tab_view", "build_
 _build_batch_export = _lazy_build("review.features.batch_export.tab_view", "build_batch_export_tab")
 
 
-# Review CSV's builder is already ctx-native (``build_review_csv_tab(ctx, parent)``
-# — the app's ``_build_review_csv_tab`` was only a ``self._ctx`` shim), so it joins
-# the uniform declarative lazy descriptors instead of reaching through the app.
+# Review CSV's builder is ctx-native (``build_review_csv_tab(ctx, parent)``), so it
+# is one of the uniform declarative lazy descriptors.
 _build_review_csv = _lazy_build("review.features.review_csv.tab_view", "build_review_csv_tab")
 _build_home = _lazy_build("review.features.home.tab_view", "build_home_tab")
 

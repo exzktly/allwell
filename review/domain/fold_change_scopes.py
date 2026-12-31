@@ -145,22 +145,6 @@ def visible_scope_names(app) -> set[str]:
     return {s.name for s in registered_scopes() if tabs.intersection(s.tab_names)}
 
 
-def current_scope_name(app) -> str | None:
-    """Name of a registered scope whose tab is currently visible (or ``None``).
-
-    Retained for callers/tests that want a single scope; Split-View-aware
-    fan-out uses :func:`visible_scope_names` instead.
-    """
-    names = visible_scope_names(app)
-    if not names:
-        return None
-    # Deterministic pick: registry order, so single-tab behaviour is stable.
-    for scope in registered_scopes():
-        if scope.name in names:
-            return scope.name
-    return None
-
-
 def _call_redraw(app, scope: FoldChangeScope) -> None:
     """Invoke the scope's redraw callable.
 

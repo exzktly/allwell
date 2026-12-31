@@ -25,12 +25,7 @@ import ast
 from tests._repo_scan import parse_source, python_sources, rel
 
 #: ``"path::function.Class"`` -> why the shape is safe there.
-EXEMPT: dict[str, str] = {
-    "review/core/ui_helpers.py::_themed_nav_toolbar_class._ThemedNavToolbar": (
-        "built once per process and cached in the module global "
-        "_THEMED_NAV_CLS; its methods close over nothing app-specific — the "
-        "function exists only to defer the matplotlib Qt backend import"),
-}
+EXEMPT: dict[str, str] = {}
 
 
 def _qt_names(tree: ast.AST) -> set[str]:

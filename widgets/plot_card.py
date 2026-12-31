@@ -777,38 +777,11 @@ class PlotCard(QFrame):
     # there is no header widget to reach into. They stay callable rather
     # than raising so a caller does not have to branch on how the card was
     # constructed.
-    def hasHeader(self) -> bool:
-        return self._header is not None
-
     def setFigureTitle(self, text: str) -> None:
         if self._header is None:
             return
         self._title_lbl.setText(str(text))
         self._title_lbl.setVisible(bool(text))
-
-    def setThemeToggleVisible(self, visible: bool) -> None:
-        """Hide the in-header ``Publication ↔ Screen`` toggle (and the
-        'preview only' chip). ``setPlotTheme`` still works programmatically.
-
-        The choice is remembered rather than applied once, because
-        :meth:`_sync_theme_ui` runs again on every ``setPlotTheme`` call and
-        would otherwise put the 'preview only' chip back the first time the
-        card switched to the screen theme — leaving a card that was asked
-        to hide its theme UI showing half of it.
-        """
-        self._theme_toggle_visible = bool(visible)
-        if self._header is None:
-            return
-        self._sync_theme_ui()
-
-    def headerWidget(self) -> QWidget | None:
-        return self._header
-
-    def setHeaderVisible(self, visible: bool) -> None:
-        """Show or hide the card header."""
-        if self._header is None:
-            return
-        self._header.setVisible(bool(visible))
 
     def setLeftHeaderWidget(self, widget) -> None:
         """Mount *widget* at the far left of the header (e.g. a per-card
@@ -825,9 +798,6 @@ class PlotCard(QFrame):
             lay.addWidget(widget)
         self._left_holder.setVisible(widget is not None)
 
-    def leftHeaderWidget(self) -> QWidget | None:
-        return getattr(self, "_left_holder", None)
-
     def setControlsWidget(self, widget) -> None:
         """Mount *widget* in the controls row beneath the header (e.g. the
         error-band / replicates-vs-FOV ``SegmentedControl``s). ``None`` clears."""
@@ -841,9 +811,6 @@ class PlotCard(QFrame):
             lay.addWidget(widget)
             lay.addStretch(1)
         self._controls_row.setVisible(widget is not None)
-
-    def controlsWidget(self) -> QWidget:
-        return self._controls_row
 
     def _build_controls_row(self) -> QWidget:
         self._controls_row = QWidget(self)
@@ -900,10 +867,9 @@ class PlotCard(QFrame):
     def _sync_theme_ui(self) -> None:
         if self._header is None:
             return
-        show_toggle = getattr(self, "_theme_toggle_visible", True)
-        self._preview_chip.setVisible(show_toggle and self._plot_theme == "screen")
+        self._preview_chip.setVisible(self._plot_theme == "screen")
         if getattr(self, "_theme_sc", None) is not None:
-            self._theme_sc.setVisible(show_toggle)
+            self._theme_sc.setVisible(True)
             try:
                 self._theme_sc.blockSignals(True)
                 self._theme_sc.setCurrentByData(self._plot_theme)
@@ -912,9 +878,6 @@ class PlotCard(QFrame):
 
     def statistic(self) -> str:
         return self._stat
-
-    def errorBand(self) -> str:
-        return self._error
 
     # ── plot theme ───────────────────────────────────────────────────
     def plotTheme(self) -> str:

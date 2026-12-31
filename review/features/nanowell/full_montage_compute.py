@@ -392,18 +392,6 @@ def zoom_region(region, factor: float, at_um: tuple[float, float]):
     return (x - (x - left) * factor, y - (y - top) * factor, x + (right - x) * factor, y + (bottom - y) * factor)
 
 
-def to_well(region, width: int, height: int, px: float, py: float) -> tuple[float, float]:
-    """The well-frame point under view pixel ``(px, py)`` (continuous; pixel *i* covers ``[i, i + 1)``)."""
-    left, top, right, bottom = region
-    return left + px * (right - left) / width, top + py * (bottom - top) / height
-
-
-def to_view(region, width: int, height: int, x_um: float, y_um: float) -> tuple[float, float]:
-    """The view pixel position of the well-frame point ``(x_um, y_um)``; the inverse of :func:`to_well`."""
-    left, top, right, bottom = region
-    return (x_um - left) * width / (right - left), (y_um - top) * height / (bottom - top)
-
-
 # ── the anchor ──────────────────────────────────────────────────────────────
 def anchors_file(data) -> Path | None:
     """The dataset's anchors file (``util.nanowell_anchors``), or ``None`` without an ``in/`` folder to keep it in."""

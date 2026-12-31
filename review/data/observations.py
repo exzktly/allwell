@@ -25,11 +25,12 @@ def is_nanowell_dataset(ctx) -> bool:
     """Whether the loaded dataset was written by a nanowell run."""
     from review.domain.qc_params import is_nanowell_run
 
-    return is_nanowell_run(getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None))
+    return is_nanowell_run(ctx.state.dataset.pipeline_info)
 
 
 def nanowell_views_available(ctx) -> bool:
     """Whether this build has a supplier of nanowell observations (the Nanowells feature)."""
+    # getattr: written for a caller that passes no context, or a partial one.
     features = getattr(ctx, "features", None)
     return features is not None and features.service(NANOWELL_SERVICE) is not None
 
@@ -72,7 +73,7 @@ def nanowell_metric_for_token(ctx, token) -> ObservationMetric | None:
     label = metric_label(token)
     if label is None:
         return None
-    wells = list(getattr(getattr(ctx.state, "dataset", None), "well_paths", {}) or {})
+    wells = list(ctx.state.dataset.well_paths or {})
     specs = nanowell_metric_specs(ctx, wells) or ()
     return next((m for m in specs if m.label.lower() == label.lower() or m.key.lower() == label.lower()), None)
 
@@ -108,7 +109,7 @@ def _occupied_in(ctx, well: str, path) -> int | None:
     from review.data.data_loading import get_rows
     from review.data.parquet_cache import cached_column_names, read_cached
 
-    cache = getattr(ctx.state.dataset, "cache", None)
+    cache = ctx.state.dataset.cache
     held = cache.get(well) if cache is not None else None
     if held is not None:
         return _count_occupied(held)
@@ -279,7 +280,7 @@ def nanowell_gate_values(ctx, gates) -> pd.DataFrame | None:
     keys = sorted(c[len(NANOWELL_CELL_PREFIX):] for c in columns if is_nanowell_cell_column(c))
     if not keys or not is_nanowell_dataset(ctx):
         return None
-    wells = sorted(getattr(ctx.state.dataset, "well_paths", {}) or {})
+    wells = sorted(ctx.state.dataset.well_paths or {})
     table = ctx.features.query("observations.nanowell", ctx, wells, default=None, scatter_gates=False)
     if table is None:
         return None

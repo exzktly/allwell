@@ -7,7 +7,6 @@ a title under every cell.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +16,7 @@ from review.features.image_browser.image_table import facet_view as F
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 
 def _cell(well, chan, tp, fov="1"):
@@ -26,7 +26,7 @@ def _cell(well, chan, tp, fov="1"):
 def _ctx(row_dims, col_dims, well_labels=None):
     st = real(ImageTableState, row_dims=row_dims, col_dims=col_dims)
     ds = real(DatasetState, well_labels=dict(well_labels or {}))
-    return SimpleNamespace(state=SimpleNamespace(image_table=st, dataset=ds))
+    return viewer_ctx(state=app_state(image_table=st, dataset=ds))
 
 
 def test_facet_well_axis_shows_label_when_defined():

@@ -29,6 +29,7 @@ def qc_params(ctx) -> QCParams | None:
     parameters are not yet seeded reads its saved choice; ``None`` in a build without the QC layer or on a context
     with no QC state — every reader of the size classes then sees no rule, so a footer or a channel list never fails
     a plot over it."""
+    # getattr: written for a caller that passes no context, or a partial one.
     if getattr(getattr(ctx, "state", None), "qc", None) is None:
         return None
     features = getattr(ctx, "features", None)
@@ -69,7 +70,7 @@ def population_line(ctx) -> str:
             f"{', '.join(others)} and cells in neither class left out)")
     from review.data.population_gate import unclassable_wells
 
-    wells = getattr(getattr(ctx.state, "selection", None), "selected_wells", None) or ()
+    wells = ctx.state.selection.selected_wells or ()
     missing = unclassable_wells(ctx, sorted(wells))
     if missing:
         line += (f" · {len(missing)} well(s) have no cell-area column, so none of their cells could be classed "

@@ -275,11 +275,6 @@ def _z_of_record(record: dict | None, unreadable: bool) -> tuple[int | None, flo
             imported if imported in ("kept", "max_projection") else None, False, kept, subset)
 
 
-def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool, tuple[int, ...] | None, bool]:
-    """:func:`_z_of_record` of the record in *input_dir*'s dataset."""
-    return _z_of_record(*_dataset_record(input_dir))
-
-
 def _archive_depth(archive: Path) -> tuple[int | None, bool]:
     """``(depth, partly_unread)`` for *archive*: the deepest of one image per channel, as the run counts it
     (:func:`pipeline.zstack_record.probe_first_member`: the first image by name of each channel, never the order the

@@ -40,6 +40,7 @@ from review.features.image_browser.image_table import (  # noqa: E402
     image_compose as IC,
 )
 from tests._repo_scan import parse_source
+from tests._real_state import app_state, viewer_ctx
 
 OVERLAY = IC.OVERLAY_CHAN
 
@@ -72,13 +73,13 @@ def _ctx(*, channel_opts=None, cells=None, shared=None, raw_fallbacks=(),
         channel_opts=dict(channel_opts or {}), auto_lut_by_channel={},
         cells=list(cells or []), image_cache={},
     )
-    state = SimpleNamespace(
+    state = app_state(
         image_table=st,
         image_view=_ImageView(shared or {}),
         channel=ChannelState(ratio_metrics=list(ratio_metrics)),
         dataset=DatasetState(well_paths={"A01": "A01.csv"}),     # the real state, so a field a reader adds is there
     )
-    return SimpleNamespace(state=state, runtime=SimpleNamespace(image_table=st))
+    return viewer_ctx(state=state, runtime=SimpleNamespace(image_table=st))
 
 
 def _cell(well="A01", chan="GFP", tp="0", fov="1"):

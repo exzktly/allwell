@@ -222,9 +222,9 @@ def _well_extra(ctx, lbl, target_t, threshold, val_col, fluor_gates, ratios,
     without a statistics cache, a version or a repository (the pure-logic test
     backends) computes from :func:`_safe_rows` directly, as before.
     """
-    store = getattr(ctx.state, "stats_cache", None)
-    version = getattr(ctx.state.dataset, "rows_version", None)
-    if store is None or version is None or getattr(ctx.state, "repo", None) is None:
+    store = ctx.state.stats_cache
+    version = ctx.state.dataset.rows_version
+    if store is None or version is None or ctx.state.repo is None:
         return _raw_extra(_safe_rows(ctx, lbl), target_t, threshold, val_col,
                           fluor_gates, ratios, on_col)
     key = ("well_extra", lbl, val_col, threshold,
@@ -312,7 +312,7 @@ def _fov_verdict(ctx, label: str, df):
     has nothing to name at load time. Fixing that belongs with the load path,
     not here.)
     """
-    store = getattr(ctx.state.dataset, "fov_integrity", None)
+    store = ctx.state.dataset.fov_integrity
     if store is None:
         return check_fov_labels(df)
     cached = store.get(label)
@@ -668,7 +668,7 @@ def aggregate_well_cached(
             tp_col=tp_col,
         ) or ())
 
-    store = getattr(ctx.state, "stats_cache", None)
+    store = ctx.state.stats_cache
     if store is None:  # a context too thin to cache with: compute, don't guess
         return tuple(aggregate_well(
             ctx, label, threshold=threshold, use_sem=use_sem, val_col=val_col,
@@ -704,8 +704,8 @@ def aggregate_well_cached(
 
 def _population_store(ctx) -> PopulationStore | None:
     """The byte-bounded population store, or ``None`` for a context without one."""
-    store = getattr(getattr(ctx.state, "stats_cache", None), "populations", None)
-    if store is None or getattr(ctx.state, "repo", None) is None:
+    store = ctx.state.stats_cache.populations
+    if store is None or ctx.state.repo is None:
         return None
     return store
 
@@ -747,7 +747,7 @@ def prefetch_populations(ctx, labels, *, val_col: str, fluor_gates,
     FOV-replicate draw read every well twice.
     """
     store = _population_store(ctx)
-    if store is None or getattr(ctx.state.dataset, "read_listener", None) is not None:
+    if store is None or ctx.state.dataset.read_listener is not None:
         return 0
     if callable(ctx.runtime.aggregate.well):
         return 0
@@ -883,7 +883,7 @@ def cdf_values_cached(ctx, label: str, *, val_col: str,
     read of the whole frame for those was 16 of the 165 full reads one open of
     an 8-well plate of 1.5M-cell wells made (``REREAD_TRACKER.md``, R4).
     """
-    store = getattr(ctx.state, "stats_cache", None)
+    store = ctx.state.stats_cache
     if store is None:
         return compute(_cdf_rows(ctx, label, val_col, fluor_gates, compute), val_col=val_col,
                        fluor_gates=fluor_gates, ratios=ctx.state.channel.ratio_index)

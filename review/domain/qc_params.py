@@ -78,6 +78,7 @@ def dataset_size_unit(ctx) -> str:
     """The unit the size bound and the size classes are judged in on the loaded dataset: ``µm³`` or ``voxels`` when its
     tables carry a volume column (a whole-volume run), else ``px`` — read from the channel list the load filled, which
     holds every shape column the tables have (``data_loading.detect_shape_features``)."""
+    # getattr: written for a caller that passes no context, or a partial one.
     channel = getattr(getattr(ctx, "state", None), "channel", None)
     return size_unit(size_column(getattr(channel, "shape_features", None) or ()))
 

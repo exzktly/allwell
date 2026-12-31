@@ -278,12 +278,12 @@ def test_a_sidecar_from_the_earlier_rules_reads_not_checked_and_says_why(partial
 NOT_RULES = frozenset({
     "IDENTITY_VERSION", "log", "NOT_GOOD", "FROZEN_SENTINEL", "read_sidecar", "verdicts", "verdict_in", "exclusions",
     "_stale_reason", "check_after_run", "stage_check_after_run", "summary_lines", "_effective", "wells_in",
-    "NUMBER_COLUMNS", "_WHY", "number_rows", "audit_argv", "main"})
+    "NUMBER_COLUMNS", "_WHY", "number_rows", "main"})
 #: ``IDENTITY_VERSION -> digest of the rules`` (:func:`_rules_digest`). When this test fails, the rules changed: if
 #: the change can alter any verdict, reason or exclusion a sidecar records, raise ``IDENTITY_VERSION`` and pin the
 #: new digest under the new number, so every sidecar the old rules wrote reads not checked; if it truly cannot (a
 #: rename, a refactor shown to change no output), re-pin under the current number and say why in the commit.
-RULES = {3: "3762a80e2ba65c67079660b33326062a"}
+RULES = {3: "7e5cb782150363370c777ea85d42ec5e"}
 
 
 def _rules_digest() -> str:

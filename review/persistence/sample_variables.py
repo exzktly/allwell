@@ -62,7 +62,7 @@ def save_to_data_dir(ctx) -> None:
     from review.domain.viewer_state import resolve_pipeline_info_path
     from review.persistence._io import defer_io, update_json_atomic
 
-    vset = getattr(ctx.state.selection, "variables", None) or VariableSet()
+    vset = ctx.state.selection.variables or VariableSet()
     block = to_block(vset)
 
     def _mutate(existing: dict) -> dict:

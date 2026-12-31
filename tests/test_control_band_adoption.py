@@ -124,21 +124,6 @@ def test_adopted_modules_have_no_bespoke_control_row():
         )
 
 
-def test_adopted_modules_set_no_plot_card_headers():
-    """The plot-card header is created and then hidden in eight tabs. A module
-    on the band has no reason to build one."""
-    for rel in ADOPTED:
-        for call in _calls(_tree(rel)):
-            fn = call.func
-            if isinstance(fn, ast.Attribute) and fn.attr == "setHeaderVisible":
-                arg = call.args[0] if call.args else None
-                is_false = isinstance(arg, ast.Constant) and arg.value is False
-                assert not is_false, (
-                    f"{rel}:{call.lineno} builds a plot-card header only to hide "
-                    "it; drop the header instead."
-                )
-
-
 def test_adoption_list_only_grows():
     """Every ADOPTED entry still exists and still uses the band.
 

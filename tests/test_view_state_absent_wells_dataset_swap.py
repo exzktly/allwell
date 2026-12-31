@@ -26,6 +26,11 @@ import pytest
 from review.core.plot_state import PlotState
 from review.core.widget_registry import WidgetRegistry
 from review.persistence import _doc, view_state
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.export_prefs_state import ExportPrefsState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 @pytest.fixture(autouse=True)
@@ -45,22 +50,22 @@ def _seams(monkeypatch):
 
 def _make_ctx(data_dir: str, well_paths: dict):
     app = SimpleNamespace(
-        _app_state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir))
+        _app_state=app_state(dataset=real(DatasetState, data_dir=data_dir))
     )
-    return SimpleNamespace(
+    return viewer_ctx(
         window=app,
         notify=SimpleNamespace(set_status=lambda message: None),
         widgets=WidgetRegistry(SimpleNamespace()),
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(well_paths=dict(well_paths)),
-            selection=SimpleNamespace(
+        state=app_state(
+            dataset=real(DatasetState, well_paths=dict(well_paths)),
+            selection=real(SelectionState,
                 selections=[], active_solo_wells=set(), selected_wells=set(),
             ),
             plot=PlotState(),
-            channel=SimpleNamespace(
+            channel=real(ChannelState,
                 active_channel="", active_val_col="", active_metric="", sync_val_col=lambda: None,
             ),
-            export_prefs=SimpleNamespace(style_prefs=None, axis_prefs={}),
+            export_prefs=real(ExportPrefsState, style_prefs=None, axis_prefs={}),
         ),
         runtime=SimpleNamespace(
             view_state=SimpleNamespace(

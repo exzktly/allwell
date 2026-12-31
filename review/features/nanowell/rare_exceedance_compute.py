@@ -35,7 +35,6 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-import pandas as pd
 from scipy import optimize, stats
 from scipy.special import betaln, expit, gammaln, logit
 
@@ -347,10 +346,3 @@ def rate_statistic(percentile: float, fixed: float | None):
         k, n, _per = count(well, threshold_of(pooled, percentile, fixed))
         return k / n if n else math.nan
     return statistic
-
-
-def counts_frame(result: ExceedanceResult) -> pd.DataFrame:
-    """One row per well: its count, rate, and (treatment wells) empirical p."""
-    return pd.DataFrame([{"well_key": c.key, "plate_id": c.plate, "condition": c.condition, "treated": c.treated,
-                          "percentile": result.percentile, "k": c.k, "n": c.n, "rate": c.rate,
-                          "empirical_p": c.empirical_p} for c in result.counts])

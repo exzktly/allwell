@@ -27,6 +27,12 @@ from review.core.channel_state_controller import (
     set_on_cutoff,
     set_thresh_frac_on,
 )
+from review.core.channel_state_controller import get_thresh_frac_on
+from review.core.channel_state_controller import set_thresh_frac_on
+from tests._real_state import viewer_ctx
+from review.core.channel_state import ChannelState
+from tests._real_state import real
+from review.core.dataset_state import DatasetState
 
 
 # ── controller layer (fakes only for the Qt widgets) ─────────────────────────
@@ -120,18 +126,6 @@ class _FakeLabel:
         self._text = str(t)
 
 
-class _FakeChannel:
-    active_channel = "gfp"
-    active_metric = "mean_intensity"
-    threshold = 50.0
-    # Only "gfp" carries a spot-count column here, matching the count edit bank.
-    smfish_channels = frozenset({"gfp"})
-
-
-class _FakeDataset:
-    data_dir = "/tmp/somewhere"
-
-
 class _FakeSignal:
     def emit(self, *args) -> None:
         pass
@@ -145,8 +139,10 @@ class _FakeState:
     def __init__(self) -> None:
         from types import SimpleNamespace
         from review.core.cell_gating_state import CellGatingState
-        self.channel = _FakeChannel()
-        self.dataset = _FakeDataset()
+        # Only "gfp" carries a spot-count column here, matching the count edit bank.
+        self.channel = real(ChannelState, active_channel="gfp", active_metric="mean_intensity",
+                            smfish_channels={"gfp"})
+        self.dataset = real(DatasetState, data_dir="/tmp/somewhere")
         # Doubles as the plot_options_changed emit payload AND the source the
         # ctx-native invalidate_stats_cache → refresh_fov_btn_state reads.
         self.plot = SimpleNamespace(use_fov_replicates=False)
@@ -167,7 +163,6 @@ class _FakeApp:
     """A SimpleNamespace-ish app exposing exactly what the controller touches."""
 
     def __init__(self) -> None:
-        from types import SimpleNamespace
         self._app_state = _FakeState()
         self._cell_gating_thresh_frac_edits = {
             "gfp": _FakeEdit("50.0"),
@@ -198,7 +193,7 @@ class _FakeApp:
         # silently stop short of the handler, which is the half these tests are
         # about.
         from review.features.registry import build_feature_registry
-        self._ctx = SimpleNamespace(
+        self._ctx = viewer_ctx(
             state=self._app_state, app=self, bus=self._event_bus,
             runtime=AppRuntime(self), widgets=WidgetRegistry(self),
             features=build_feature_registry(),
@@ -396,7 +391,7 @@ def test_ctxbar_on_cutoff_row_exists(loaded_app):
 def test_on_cutoff_edit_writes_through_to_cell_gating(loaded_app):
     # Simulate a user nudge: setValue emits valueChanged → the binder → set_on_cutoff.
     _open_on_cutoff(loaded_app).setValue(123.0)
-    assert loaded_app._get_thresh_frac_on("gfp") == 123.0
+    assert get_thresh_frac_on(loaded_app._ctx, "gfp") == 123.0
     # The Cell Gating tab was force-built and its field is the source of truth.
     edit = loaded_app._cell_gating_thresh_frac_edits.get("gfp")
     assert edit is not None and float(edit.text()) == 123.0
@@ -405,8 +400,8 @@ def test_on_cutoff_edit_writes_through_to_cell_gating(loaded_app):
 def test_on_cutoff_follows_channel_switch(loaded_app):
     from review.core.channel_state_controller import set_active_channel
 
-    loaded_app._set_thresh_frac_on(123.0, "gfp")
-    loaded_app._set_thresh_frac_on(77.0, "mcherry")
+    set_thresh_frac_on(loaded_app._ctx, 123.0, "gfp")
+    set_thresh_frac_on(loaded_app._ctx, 77.0, "mcherry")
     box = _open_on_cutoff(loaded_app)
     # The page stays open across the switches: the box on it follows the channel.
     set_active_channel(loaded_app._ctx, "mcherry")

@@ -29,6 +29,9 @@ pytest.importorskip("scipy")
 import numpy as np  # noqa: E402
 
 from review.domain.spatial_compute import radial_profile, ripley_l  # noqa: E402
+from review.core.channel_state import ChannelState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 # ── spatial statistics ──────────────────────────────────────────────────────
@@ -82,7 +85,6 @@ def test_ripley_still_computes_for_a_real_frame():
 
 def _n_panel_bars(monkeypatch, pts_by_well):
     """Render ``draw_per_well_n_bars``; report "data" or "placeholder" per bar."""
-    import types
 
     import matplotlib
     matplotlib.use("Agg")
@@ -92,11 +94,11 @@ def _n_panel_bars(monkeypatch, pts_by_well):
     from ui import theme
     from review.features.barplot import renderer
 
-    ctx = types.SimpleNamespace(state=types.SimpleNamespace(
-        channel=types.SimpleNamespace(active_val_col="Nuclear_Mean",
+    ctx = viewer_ctx(state=app_state(
+        channel=real(ChannelState, active_val_col="Nuclear_Mean",
                                       active_metric="mean_intensity",
                                       active_channel="gfp"),
-        plot=types.SimpleNamespace(use_fov_replicates=False, use_sem=False,
+        plot=real(PlotState, use_fov_replicates=False, use_sem=False,
                                    time_scale=1.0, show_threshold_line=False),
     ))
     wells = list(pts_by_well)

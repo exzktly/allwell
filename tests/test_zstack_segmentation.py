@@ -25,6 +25,7 @@ from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 _app = QApplication.instance() or QApplication([])
 
@@ -144,7 +145,7 @@ def test_no_bare_projection_label():
 def _chip_ctx(block, view=ZView.MEASURED):
     image_view = ImageViewState()
     image_view.set_z_view(view)
-    return SimpleNamespace(state=SimpleNamespace(image_view=image_view,
+    return viewer_ctx(state=app_state(image_view=image_view,
                                                  dataset=real(DatasetState, pipeline_info={"z": block} if block else {})))
 
 
@@ -171,8 +172,8 @@ def test_update_chip_sets_the_words_and_hides_the_chip_for_a_2d_dataset():
 # ── the identity label ───────────────────────────────────────────────────────────────────────────────────────────
 
 def _label_ctx(block=None):
-    return SimpleNamespace(
-        state=SimpleNamespace(dataset=real(DatasetState, pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
+    return viewer_ctx(
+        state=app_state(dataset=real(DatasetState, pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
                               image_table=real(ImageTableState), image_view=ImageViewState()),
     )
 
@@ -225,7 +226,7 @@ class _Widgets:
 
 
 def _render_ctx(*, binary=False, widgets=None):
-    state = SimpleNamespace(
+    state = app_state(
         preview=SimpleNamespace(selected_well="A01", fluor={}, tophat_fluor={}, overlay={}, mask={}),
         review_image=SimpleNamespace(
             show_exclusion_layers=False,
@@ -244,7 +245,7 @@ def _render_ctx(*, binary=False, widgets=None):
         label=None, canvas=None, base_rgb=None, scale=None, color_swatches={}))
     status = _Status()
     named = {"_review_image_status": status, **(widgets or {})}
-    return SimpleNamespace(state=state, runtime=runtime, widgets=_Widgets(**named), window=SimpleNamespace(),
+    return viewer_ctx(state=state, runtime=runtime, widgets=_Widgets(**named), window=SimpleNamespace(),
                            notify=SimpleNamespace(set_status=lambda *_a, **_k: None))
 
 
@@ -324,7 +325,7 @@ def test_binary_is_not_drawn_while_look_only():
 def _hover_ctx(view):
     image_view = ImageViewState()
     image_view.set_z_view(view)
-    return SimpleNamespace(state=SimpleNamespace(
+    return viewer_ctx(state=app_state(
         image_view=image_view, review_image=SimpleNamespace(last_fluor_arr=None, mfi_by_nid={}, exclusion_reasons_by_nid=None)))
 
 

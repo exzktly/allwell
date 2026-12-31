@@ -31,6 +31,10 @@ from review.persistence.cell_gating import (
     load_from_pipeline_info,
     save_to_pipeline_info,
 )
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(tmp_path, cg):
@@ -38,21 +42,20 @@ def _ctx(tmp_path, cg):
     data dir, and a 'tab already built' shim (empty edit maps) so the lazy-build
     seam returns immediately without any Qt tab."""
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path),
-        channel=SimpleNamespace(
+    app._app_state = app_state(
+        dataset=real(DatasetState, data_dir=tmp_path),
+        channel=real(ChannelState,
             fluor_channels=["gfp", "mcherry"],
             active_channel="gfp",
-            threshold=50.0,
-        ),
+            ),
         cell_gating=cg,
-        plot=SimpleNamespace(),
+        plot=real(PlotState),
     )
     # 'Tab built' shim: ensure_cell_gating_tab_built sees these → returns True
     # without force-building a real Qt tab. Empty ⇒ the widget mirror no-ops.
     app._cell_gating_fluor_gate_edits = {}
     app._cell_gating_thresh_frac_edits = {}
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         app=app,
         state=app._app_state,
         runtime=AppRuntime(app),

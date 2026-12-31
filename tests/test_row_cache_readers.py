@@ -119,7 +119,6 @@ _HELD_ONLY_READERS: dict[str, str] = {
     "review/data/well_summary.py::well_summaries": (
         "Summarises a held frame for a well that has no stored summary — a supplement to the summaries, which "
         "cover every opened well, never a substitute for them."),
-    "review/runtime_app.py::_invalidate_dataset_cache": "Clears the cache.",
 }
 
 

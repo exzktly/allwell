@@ -32,7 +32,7 @@ from review.domain.z_view import is_volume_block
 def dataset_is_volume(ctx) -> bool:
     """Whether the open dataset is a whole-volume run: its ``z`` block says so (:func:`review.domain.z_view.is_volume_block`).
     Its cells are 3-D objects, so a count of smFISH voxels or spots is of the whole cell and is not a 2-D run's pixel count."""
-    return is_volume_block((getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z"))
+    return is_volume_block((ctx.state.dataset.pipeline_info or {}).get("z"))
 
 
 def channel_options(ctx) -> list[str]:
@@ -104,6 +104,7 @@ def channel_options(ctx) -> list[str]:
 
 
 def _nanowell_frames_in_build(ctx) -> bool:
+    # getattr: written for a caller that passes no context, or a partial one.
     features = getattr(ctx, "features", None)
     return features is not None and features.service("image_table.nanowell_frame") is not None
 
@@ -126,7 +127,7 @@ def _nanowell_metric_maps(ctx) -> list[str]:
     from review.data.nanowell_images import metric_token
     from review.data.observations import nanowell_metric_specs
 
-    specs = nanowell_metric_specs(ctx, list(getattr(ctx.state.dataset, "well_paths", {}) or {})) or ()
+    specs = nanowell_metric_specs(ctx, list(ctx.state.dataset.well_paths or {})) or ()
     return [metric_token(m.label) for m in specs]
 
 
@@ -189,6 +190,7 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     The record is the dataset's loaded copy (``DatasetState.acquisition_record``, read once by ``begin_load``): this runs on the
     GUI thread and opens no file.
     """
+    # getattr: the flat-field preview's worker snapshot (review_image/collect.py) carries no acquisition_record.
     return planes_of_record(getattr(ctx.state.dataset, "acquisition_record", None))
 
 
@@ -227,9 +229,9 @@ def dataset_scale(ctx) -> tuple[float | None, float | None]:
     dataset's loaded copy (:func:`source_planes`)."""
     from util.acquisition_record import effective_z_step, um_per_plane_index
 
-    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     z_block = info.get("z") or {}
-    record = getattr(ctx.state.dataset, "acquisition_record", None)
+    record = ctx.state.dataset.acquisition_record
     entered = z_block.get("z_step_um")
     entered = float(entered) if isinstance(entered, (int, float)) and not isinstance(entered, bool) and entered > 0 else None
     per_index = um_per_plane_index(record, entered)
@@ -253,6 +255,7 @@ def source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | Non
     plane count, ``(None, None)`` when the file's own numbering is the acquisition's. The acquisition record is read once per
     dataset (``ReviewImageState.source_planes``), so the Segmentation frame, its chip and the image table's identity label
     ask the one question the one way."""
+    # getattr: written for a caller that passes no context, or a partial one.
     ri = getattr(getattr(ctx, "state", None), "review_image", None)
     cached = getattr(ri, "source_planes", None)
     if cached is None:
@@ -352,7 +355,7 @@ def _first_image_depth(ctx) -> int:
     from review.data.image_discovery import find_plain_well_zips_in_dir
     from review.data.image_repository import ImageRepository
 
-    in_dir = getattr(ctx.state.dataset, "in_dir", None)
+    in_dir = ctx.state.dataset.in_dir
     wells = well_options(ctx)
     if in_dir and Path(in_dir).is_dir() and wells:
         archives = find_plain_well_zips_in_dir(Path(in_dir), extract_well_token(wells[0]) or wells[0])

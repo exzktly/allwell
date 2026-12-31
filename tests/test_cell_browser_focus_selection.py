@@ -12,6 +12,7 @@ These tests print the exact before/enabled/echoed/after values so the precise
 mismatch is confirmed empirically, then assert the selection is preserved.
 """
 from __future__ import annotations
+from review.core.selection_controller import sel_add
 
 
 
@@ -45,7 +46,7 @@ def test_focusing_cell_browser_preserves_selection(loaded_app):
 
     _enter_scatter_cellbrowser_split(app)
     # Groups defined → the Scatter plate runs in rep-mode while Scatter is focused.
-    app._sel_add(name="g1", wells=g_wells)
+    sel_add(app._ctx, name="g1", wells=g_wells)
     app._app_state.selection.selected_wells = set(user_sel)
 
     _focus(app, "Plotting")          # focus the Scatter pane
@@ -69,7 +70,7 @@ def test_focus_after_gate_preserves_selection(loaded_app):
     wells = list(app._app_state.dataset.well_paths.keys())
     assert len(wells) >= 2
     _enter_scatter_cellbrowser_split(app)
-    app._sel_add(name="g1", wells=wells[:1])
+    sel_add(app._ctx, name="g1", wells=wells[:1])
     user_sel = set(wells[:2])
     app._app_state.selection.selected_wells = set(user_sel)
 

@@ -42,6 +42,8 @@ from review.domain import image_frames as IF
 from review.features.image_browser.image_table import export as E
 from review.features.image_browser.image_table import image_compose as IC
 from review.features.image_browser.image_table._frames import FrameCollector
+from review.core.channel_state import ChannelState
+from tests._real_state import app_state, real, viewer_ctx
 
 _NS = {
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
@@ -87,12 +89,12 @@ def _export_ctx(cells, *, bar_um=0.0, pixel_um=0.0, label_mode="identity"):
     st.scale_bar_img_corner = "br"
     st.scale_bar_color = "white"
     st.scale_bar_thickness_px = 4
-    return SimpleNamespace(
+    return viewer_ctx(
         window=None,
-        state=SimpleNamespace(
+        state=app_state(
             image_table=st,
             dataset=DatasetState(),
-            channel=SimpleNamespace(ratio_metrics=[]),
+            channel=real(ChannelState, ratio_metrics=[]),
         ),
         runtime=SimpleNamespace(
             image_table=SimpleNamespace(cells=cells, crop_tool=None)),
@@ -502,8 +504,8 @@ def test_deleting_a_grid_takes_its_frame_plan_with_it(tmp_path):
     """Otherwise the dataset folder keeps plans nothing can name."""
     from review.features.saved_plots.state import SavedPlot, SavedPlotsStore
 
-    ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path)))
+    ctx = viewer_ctx(state=app_state(
+        dataset=real(DatasetState, data_dir=tmp_path)))
     store = SavedPlotsStore()
     store._persist = lambda _ctx: None            # no persistence.json here
     rec = SavedPlot(id="g1", created_at="2026-01-01T00:00:00", tab="Image Table",
@@ -526,20 +528,20 @@ def test_a_plan_that_cannot_be_written_clears_the_name_it_would_have_had(
     """
     from review.features.saved_plots.state import SavedPlot, SavedPlotsStore
 
-    ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path)))
+    ctx = viewer_ctx(state=app_state(
+        dataset=real(DatasetState, data_dir=tmp_path)))
     store = SavedPlotsStore()
     store._persist = lambda _ctx: None
     rec = SavedPlot(id="g1", created_at="2026-01-01T00:00:00", tab="Image Table",
                     title="grid", png_filename="g1.png",
                     frames_filename="g1.frames.zip", params={})
 
-    real = type(tmp_path).write_bytes
+    write = type(tmp_path).write_bytes
 
     def _fail(self, data):
         if self.name.endswith(".frames.zip"):
             raise OSError("disk full")
-        return real(self, data)
+        return write(self, data)
 
     monkeypatch.setattr(type(tmp_path), "write_bytes", _fail)
     assert store.add(ctx, rec, _flat_png(), b"", b"a-plan")

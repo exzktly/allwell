@@ -8,10 +8,12 @@ that differ from each other and from the defaults, so a site that read the wrong
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 from review.core.cell_gating_state import CellGatingState
 from review.domain.gating_state import CUTOFF_BANKS, count_cutoff_values
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def test_the_summary_prints_every_banks_cutoff_under_the_banks_own_label():
@@ -30,8 +32,8 @@ def test_the_gating_snapshot_carries_each_count_banks_own_row():
     cg = CellGatingState()
     cg.thresh_count_on["gfp"] = 4.0
     cg.thresh_spots3d_on["gfp"] = 2.0
-    ctx = SimpleNamespace(state=SimpleNamespace(cell_gating=cg, channel=SimpleNamespace(
-        fluor_channels=["gfp"], seg_channel="", nuclear_channel=""), dataset=SimpleNamespace(data_dir="")))
+    ctx = viewer_ctx(state=app_state(cell_gating=cg, channel=real(ChannelState,
+        fluor_channels=["gfp"]), dataset=real(DatasetState, data_dir="")))
     assert count_cutoff_values(cg) == {"thresh_count_on": {"gfp": 4.0}, "thresh_spots3d_on": {"gfp": 2.0}}
     block = _capture_gating_block(ctx)
     assert block.get("thresh_count_on") == {"gfp": 4.0}

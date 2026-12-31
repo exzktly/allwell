@@ -32,6 +32,9 @@ from review.domain.time_rescale import TimeRescale, figure_timepoints_label
 from tests.test_response_figure_title import _one_dose_plate
 from tests.test_response_tab import tab  # noqa: F401 — the fixture is the point
 from tests._repo_scan import parse_source
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 RESPONSE = Path(__file__).resolve().parent.parent / "review" / "features" / "response"
 
@@ -246,9 +249,9 @@ def test_the_batch_export_title_reads_the_same_correction():
     from review.features.batch_export.response_panel import ResponseBatchExportPanel
 
     panel = ResponseBatchExportPanel.__new__(ResponseBatchExportPanel)
-    panel._ctx = SimpleNamespace(
-        state=SimpleNamespace(plot=SimpleNamespace(time_scale=4.0, time_offset=0.0), cell_gating=CellGatingState(),
-                              dataset=SimpleNamespace(pipeline_info={})))
+    panel._ctx = viewer_ctx(
+        state=app_state(plot=real(PlotState, time_scale=4.0, time_offset=0.0), cell_gating=CellGatingState(),
+                              dataset=real(DatasetState, pipeline_info={})))
     panel._export_val_col_for = lambda _combo: "gfp_mean_intensity"
     title = ResponseBatchExportPanel._figure_title(
         panel, SimpleNamespace(name="Drug A"), SimpleNamespace(),

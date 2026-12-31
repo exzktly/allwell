@@ -189,9 +189,6 @@ class AnalyzeChannelRowsMixin:
     def _fluor_tokens_list(self) -> list[str]:
         return self._form_state.fluor_tokens()
 
-    def _smfish_tokens_list(self) -> list[str]:
-        return self._form_state.smfish_tokens()
-
     def _phase_token(self) -> str:
         """The single channel token flagged as the phase/brightfield image (or '')."""
         return self._form_state.phase_token()

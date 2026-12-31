@@ -164,9 +164,6 @@ class ValidatePage(LogPanelMixin, QWidget):
         self._dataset_field.set_path(path)
         self._on_dataset_changed()
 
-    def clear_findings(self) -> None:
-        self._hide_findings()
-
     def show_failure(self, message: str) -> None:
         """Replace the findings with why the check failed, and withdraw the
         offer to complete a run.

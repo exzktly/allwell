@@ -33,7 +33,7 @@ from services.remote_config import (
     launcher_time_seconds,
     scale_launcher_time,
 )
-from util.channel_roles import LABELFREE_METHODS, quantified_channel_tokens
+from util.channel_roles import quantified_channel_tokens
 from util.aw_safe import swallow, swallowed
 from services.remote_finished_wells import csv_prefix_from_argv
 from services.remote_registration import named_registration, send_registration
@@ -66,7 +66,6 @@ from services.remote_run_id import (
     _compute_run_id,
     _forced_from_argv,
     _local_input_dir_from_argv,
-    _parse_argv_flags,
     legacy_argv_digests,
     pipeline_argv_digest,
     remote_run_dir,
@@ -306,69 +305,22 @@ class _RemoteProcess:
 
 
 def _auto_threshold_args_from_argv(argv):
-    """Reconstruct enough of the pipeline's parsed args to re-run its threshold
-    pass locally after a batched remote run. Rebuilding the arg object rather
-    than re-implementing the pass keeps the local and remote answers identical
-    when either gains a mode — this path once thresholded only the first channel.
-    ``no_auto_threshold`` is forced False: the flag in *argv* is the batching
-    suppression, not the user's choice, so honouring it would mean a batched run
-    never got thresholds at all.
-
-    *argv* is what the GUI built, so it is **pre-remap**: for a label-free method
-    ``process_microscopy.main`` moves ``--phase_token`` onto the nuclear slot, and
-    the threshold pass asks ``_segmentation_tokens`` which channel was segmented.
-    Applying the same remap here keeps that answer right — without it the pass
-    zeroes the channel the form happened to name and leaves the channel actually
-    segmented with a threshold derived from a brightfield image. ``input_dir`` is
-    the local input folder: a referenced phase channel is read from its archives.
-
-    The namespace also carries the four Z options (``z_handling``, ``z_plane_index``, ``z_range_index``,
-    ``z_step_every``) and a whole-volume run's four (``z_volume_method``, ``smfish_filter_z``, ``z_step_um``, ``pixel_size_um``), ``None`` when
-    the argv has none: the pass reads the plane the host measured, not page 0.
+    """The pipeline's own options for *argv*, to run its threshold pass here after a remote run. They come from the
+    pipeline's parser and normalisation (``pipeline.cli_args.flag_options_from_argv``), so no flag is left out: the
+    label-free remap, a nanowell run's pinned method and phase channel, and the Z options. What a run derives from its
+    images (a volume run's scale and seeding) is not among them: the pass does not use it, and reading it needs the
+    input folder, which may be an unplugged drive by the end of a run.
+    ``no_auto_threshold`` is forced False: the flag in *argv* is the batching suppression, not the user's choice, so
+    honouring it would mean a batched run never got thresholds at all. *argv* carries this computer's ``--input_dir``,
+    which a referenced phase channel is read from. ``ValueError`` when the pipeline would refuse the options.
     """
-    from types import SimpleNamespace
+    from pipeline.cli_args import flag_options_from_argv
 
-    def _optional_int(value):
-        return int(value) if value not in (None, "") else None
-
-    flags = _parse_argv_flags(
-        argv,
-        multi={"--fluor_tokens"},
-        single={
-            "--nuclear_token", "--cytoplasm_token", "--segmentation_method", "--csv_prefix",
-            "--filename_schema", "--filename_sep", "--pos_control_well", "--neg_control_well",
-            "--phase_token", "--input_dir", "--phase_output",
-            "--z_handling", "--z_plane_index", "--z_range_index", "--z_step_every",
-            "--z_volume_method", "--smfish_filter_z", "--z_step_um", "--pixel_size_um",
-        },
-    )
-    nuclear_token = flags.get("--nuclear_token", "")
-    phase_token = str(flags.get("--phase_token", "") or "").strip()
-    if phase_token and flags.get("--segmentation_method", "") in LABELFREE_METHODS:
-        nuclear_token = phase_token
-    return SimpleNamespace(
-        no_auto_threshold=False,
-        fluor_tokens=flags.get("--fluor_tokens", []),
-        nuclear_token=nuclear_token,
-        phase_token=phase_token,
-        cytoplasm_token=flags.get("--cytoplasm_token", ""),
-        segmentation_method=flags.get("--segmentation_method", ""),
-        csv_prefix=flags.get("--csv_prefix", "measurements"),
-        filename_schema=flags.get("--filename_schema", ""),
-        filename_sep=flags.get("--filename_sep", "_"),
-        pos_control_well=flags.get("--pos_control_well", ""),
-        neg_control_well=flags.get("--neg_control_well", ""),
-        input_dir=flags.get("--input_dir") or None,
-        phase_output=flags.get("--phase_output") or None,
-        z_handling=flags.get("--z_handling") or None,
-        z_plane_index=_optional_int(flags.get("--z_plane_index")),
-        z_range_index=flags.get("--z_range_index") or None,
-        z_step_every=_optional_int(flags.get("--z_step_every")),
-        z_volume_method=flags.get("--z_volume_method") or None,
-        smfish_filter_z=flags.get("--smfish_filter_z") or None,
-        z_step_um=float(flags["--z_step_um"]) if flags.get("--z_step_um") else None,
-        pixel_size_um=float(flags["--pixel_size_um"]) if flags.get("--pixel_size_um") else None,
-    )
+    args = flag_options_from_argv(argv)
+    if args is None:
+        raise ValueError("this run's settings could not be read from its arguments")
+    args.no_auto_threshold = False
+    return args
 
 
 class _BatchedRemoteProcess:

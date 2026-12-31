@@ -364,13 +364,6 @@ def on_response_metric_changed(ctx, label: str) -> None:
     redraw_response(ctx)
 
 
-def refresh_response_metric_combo(ctx) -> None:
-    """Reshape the Property list for the chosen channel, fraction included: the Property control's options follow
-    the channel (``controls.ResponseStore.metric_options``, through the shared ``metric_options`` with
-    ``include_fraction=True`` — the same rules the aggregate Scatter tab's lists follow), so this is a re-read."""
-    refresh_controls(ctx)
-
-
 def reconcile_x_variable(ctx) -> None:
     """Keep the user's pick of X where it survives, else the first Number variable, else none.
 

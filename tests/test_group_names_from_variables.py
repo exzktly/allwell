@@ -44,6 +44,7 @@ from review.features.home.groups.controller import (
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -219,7 +220,7 @@ def _ctx(wells, vset=None, *, size=2, pair_dir="row", iter_order="row"):
     selection = SelectionState()
     if vset is not None:
         selection.variables = vset
-    state = SimpleNamespace(
+    state = app_state(
         dataset=real(DatasetState, well_paths={w: w for w in wells},
                                 well_labels={}),
         selection=selection,
@@ -227,7 +228,7 @@ def _ctx(wells, vset=None, *, size=2, pair_dir="row", iter_order="row"):
     )
     runtime = AppRuntime(store={})
     runtime.groups.pair_dir, runtime.groups.iter_order, runtime.groups.rep_size = pair_dir, iter_order, size
-    return SimpleNamespace(
+    return viewer_ctx(
         state=state,
         runtime=runtime,
         coordinator=_Coordinator(),
@@ -254,13 +255,8 @@ def test_a_plate_with_no_variables_keeps_the_well_tokens():
     assert [s.name_is_verbatim for s in sets] == [False, False]
 
 
-def test_a_context_with_no_variables_field_at_all_is_survivable():
-    """A headless context carries only the slices its path reads.
-
-    Built by hand rather than through :func:`_ctx`, which now uses the real
-    ``SelectionState`` and therefore always has the field.
-    """
-    ctx = SimpleNamespace(state=SimpleNamespace(
+def test_a_dataset_without_variables_keeps_the_well_names():
+    ctx = viewer_ctx(state=app_state(
         selection=real(SelectionState, selections=[])))
     sets = make_replicate_pairs(["A01", "A02"], 2)
     name_sets_from_variables(ctx, sets)
@@ -308,7 +304,7 @@ def test_a_group_spanning_two_doses_is_not_named_as_one_of_them():
 # ── the flag has to survive to the axis, or the name does not ───────────────
 
 def _label_ctx(wells):
-    return SimpleNamespace(state=SimpleNamespace(
+    return viewer_ctx(state=app_state(
         dataset=real(DatasetState, well_paths={w: w for w in wells},
                                 well_labels={})))
 

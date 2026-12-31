@@ -23,6 +23,11 @@ from types import SimpleNamespace
 import pytest
 
 from review.persistence import view_state
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.export_prefs_state import ExportPrefsState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _RefusesUseSem:
@@ -58,18 +63,18 @@ def _make_ctx(plot=None):
     # test below into a test of the wrong gap.
     from review.core.widget_registry import WidgetRegistry
 
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         notify=notify,
         activated=activated,
         widgets=WidgetRegistry(SimpleNamespace()),
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(well_paths={}),
-            selection=SimpleNamespace(selections=[], active_solo_wells=set()),
+        state=app_state(
+            dataset=real(DatasetState, well_paths={}),
+            selection=real(SelectionState, selections=[], active_solo_wells=set()),
             plot=plot if plot is not None else SimpleNamespace(),
-            channel=SimpleNamespace(
+            channel=real(ChannelState,
                 active_channel="", active_metric="", sync_val_col=lambda: None,
             ),
-            export_prefs=SimpleNamespace(style_prefs=None, axis_prefs={}),
+            export_prefs=real(ExportPrefsState, style_prefs=None, axis_prefs={}),
         ),
         runtime=SimpleNamespace(
             view_state=SimpleNamespace(absent_wells=set(), absent_solo=set(), pending={}),

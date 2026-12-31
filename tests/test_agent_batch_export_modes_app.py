@@ -30,6 +30,7 @@ from tests.test_agent_draw_plot_app import GROUPS, _assert_same, _files, _give_d
 from tests.test_agent_nanowells import CONTROL, COUNTS, DRUG
 from tests.test_nanowell_page import _write_nanowell_dataset
 from widgets.outcome import Outcome
+from review.core.selection_controller import sel_add
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]
 
@@ -214,7 +215,7 @@ def test_nanowells_are_those_of_the_page_and_the_requests_rules_leave_out_more(p
     # A dataset whose page draws every nanowell, with a window, a cut and a way to draw them of its own.
     assert st.subset == ss.Subset()
     for name, wells in (("Drug", DRUG), ("Untreated", CONTROL)):
-        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+        sel_add(ctx, name=name, wells=wells, replicates=None, source="user", make_current=True)
     st.moving, st.view, st.thresholds, st.dist_style = 3, "statistics", {"n": 7.0}, "violin"
     _let_saves_run_out()
     held, before, files = dataclasses.asdict(st), _live(ctx), _files(folder)

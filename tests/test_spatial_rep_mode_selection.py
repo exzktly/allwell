@@ -12,21 +12,23 @@ Multivariate are wired into the rep-mode mirror set.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 from review.features.spatial import controller as spc
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 _WP = {"A01": 1, "A02": 1, "B01": 1, "B02": 1}
 
 
 def _ctx(*, selections, selected=(), solo=()):
-    return SimpleNamespace(state=SimpleNamespace(
-        selection=SimpleNamespace(
+    return viewer_ctx(state=app_state(
+        selection=real(SelectionState,
             selections=list(selections),
             selected_wells=set(selected),
             active_solo_wells=set(solo),
         ),
-        dataset=SimpleNamespace(well_paths=_WP),
+        dataset=real(DatasetState, well_paths=_WP),
     ))
 
 

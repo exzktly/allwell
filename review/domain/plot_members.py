@@ -89,8 +89,8 @@ def plot_replicate_sets(ctx):
 
 def hidden_values(ctx) -> frozenset[str]:
     """The value ids of the Group-by variable that the user has hidden."""
-    plot = getattr(ctx.state, "plot", None)
-    return frozenset(getattr(plot, "group_by_hidden_values", None) or ())
+    plot = ctx.state.plot
+    return frozenset(plot.group_by_hidden_values or ())
 
 
 def solo_well_sets(ctx, rsets) -> list:
@@ -105,12 +105,12 @@ def solo_well_sets(ctx, rsets) -> list:
     from review.domain.batch_models import ReplicateSet
 
     sel = ctx.state.selection
-    if not getattr(sel, "selections", None):
+    if not sel.selections:
         return []
     well_paths = ctx.state.dataset.well_paths or {}
     taken_wells = {w for r in rsets for w in r.wells}
     taken_names = {r.name for r in rsets}
-    solo = sorted((w for w in (getattr(sel, "active_solo_wells", None) or ())
+    solo = sorted((w for w in (sel.active_solo_wells or ())
                    if w in well_paths and w not in taken_wells
                    and w not in taken_names), key=parse_rc)
     return [ReplicateSet(w, [w], solo=True) for w in solo]
@@ -137,16 +137,8 @@ def plot_replicate_sets_loaded(ctx):
 
 
 def _group_by_variable(ctx) -> str:
-    """The chosen grouping variable, tolerating a context with no plot slice.
-
-    ``ctx.state.plot`` is absent on the headless export and CSV paths, which
-    build a context holding only the slices they read. A missing slice means
-    "no grouping chosen"; ``tests/test_group_by_variable.py`` pins that the real
-    ``PlotState`` always carries the field, so the tolerance cannot hide a
-    production context that silently stopped honouring it.
-    """
-    return str(getattr(getattr(ctx.state, "plot", None),
-                       "group_by_variable", "") or "")
+    """The id of the chosen grouping variable, ``""`` for none."""
+    return str(ctx.state.plot.group_by_variable or "")
 
 
 def bar_member_keys(ctx) -> list[str]:
@@ -162,7 +154,7 @@ def bar_member_keys(ctx) -> list[str]:
     """
     well_paths = ctx.state.dataset.well_paths or {}
     active_rsets = plot_replicate_sets(ctx)
-    pool_reps = bool(getattr(ctx.state.plot, "bar_pool_replicates", True))
+    pool_reps = bool(ctx.state.plot.bar_pool_replicates)
     ordered_keys = list(ctx.runtime.barplot.current_keys() or [])
 
     if active_rsets and pool_reps:
@@ -219,6 +211,7 @@ def _response_slice(ctx):
     the accessor, so the tolerance cannot hide a production context that
     quietly stopped answering.
     """
+    # getattr: written for a caller that passes no context, or a partial one.
     getter = getattr(getattr(ctx, "state", None), "feature_slice", None)
     return getter("response") if callable(getter) else None
 
@@ -396,7 +389,7 @@ def _keys_are_replicate_sets(ctx, scope: str) -> bool:
     if not plot_replicate_sets(ctx):
         return False
     if scope == "bar":
-        return bool(getattr(ctx.state.plot, "bar_pool_replicates", True))
+        return bool(ctx.state.plot.bar_pool_replicates)
     return scope in _ALWAYS_POOLED_SCOPES
 
 
@@ -448,7 +441,7 @@ def variable_replicate_sets(ctx, variable_id: str):
     """
     from review.domain.batch_models import ReplicateSet
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
         return []
@@ -497,7 +490,7 @@ def crossed_replicate_sets(ctx, variable_ids):
 
     from review.domain.batch_models import ReplicateSet
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variables = [vset.by_id(vid) for vid in variable_ids] if vset is not None else []
     variables = [v for v in variables if v is not None]
     if not variables:
@@ -564,7 +557,7 @@ def member_variable_values(ctx, scope: str, variable_id: str) -> dict:
     a mistake the user can fix while the other is not.
     """
     return variable_values_for(
-        getattr(ctx.state.selection, "variables", None), variable_id,
+        ctx.state.selection.variables, variable_id,
         member_wells(ctx, scope))
 
 
@@ -588,7 +581,7 @@ def wells_the_grouping_adds(ctx, variable_id: str) -> list[str]:
     """
     from review.domain.selections_model import active_replicate_sets
 
-    selected = set(getattr(ctx.state.selection, "selected_wells", None) or ())
+    selected = set(ctx.state.selection.selected_wells or ())
     if not selected:
         return []
     if active_replicate_sets(ctx.state.selection.selections,
@@ -639,7 +632,7 @@ def wells_without_variable(ctx, variable_id: str) -> list[str]:
     """The dataset's wells that :func:`variable_replicate_sets` leaves out."""
     from review.domain.sample_variables import unassigned_wells
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     if vset is None or vset.by_id(variable_id) is None:
         return []
     return unassigned_wells(vset, variable_id,

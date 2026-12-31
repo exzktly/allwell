@@ -99,13 +99,6 @@ def prepare_ctc(sample_id: str, archive: str | Path, dest: str | Path, convert_l
     return dest
 
 
-def prepare_cho(archive: str | Path, dest: str | Path, convert_loose: Callable, *,
-                log: Callable[[str], None] | None = None,
-                cancelled: Callable[[], bool] | None = None) -> Path:
-    """All 92 timepoints of both CHO sequences as the two fields of well A01 in *dest*, with their scale."""
-    return prepare_ctc("cho", archive, dest, convert_loose, log=log, cancelled=cancelled)
-
-
 def prepare_bbbc050(archive: str | Path, dest: str | Path, convert_loose: Callable, *,
                     log: Callable[[str], None] | None = None,
                     cancelled: Callable[[], bool] | None = None) -> Path:

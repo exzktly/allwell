@@ -14,6 +14,8 @@ import matplotlib
 import matplotlib.pyplot as plt
 
 from review.core import plot_orchestrator as po
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real
 
 
 def test_save_restores_rcparams_when_savefig_raises(monkeypatch):
@@ -36,8 +38,8 @@ def test_save_restores_rcparams_when_savefig_raises(monkeypatch):
     app = types.SimpleNamespace(
         _set_status=lambda *_a, **_k: None,
         _FIG_FILETYPES=[("SVG", "*.svg")],
-        _app_state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(data_dir=None)),
+        _app_state=app_state(
+            dataset=real(DatasetState, data_dir=None)),
     )
     app.window = app
     po.save_matplotlib_fig(app, fig, "plot", plot_bg="#000000")
@@ -58,8 +60,8 @@ def test_save_restores_rcparams_on_success(monkeypatch, tmp_path):
     app = types.SimpleNamespace(
         _set_status=lambda *_a, **_k: None,
         _FIG_FILETYPES=[("SVG", "*.svg")],
-        _app_state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(data_dir=None)),
+        _app_state=app_state(
+            dataset=real(DatasetState, data_dir=None)),
     )
     app.window = app
     po.save_matplotlib_fig(app, fig, "plot", plot_bg="#000000")

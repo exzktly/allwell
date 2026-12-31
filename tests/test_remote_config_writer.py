@@ -633,3 +633,77 @@ def test_a_new_host_is_still_added_beside_an_inline_entry(tmp_path):
     cfg.write_text('[remote]\nold = { ssh_alias = "old" }\n', encoding="utf-8")
     assert write_remote(_make_host("newbox"), path=cfg)
     assert set(load_remotes(cfg)) == {"old", "newbox"}
+
+
+# ── delete_remote: an entry with no section of its own ─────────────────────
+
+NO_SECTION = {
+    "inline table": 'remote = { bigbox = { ssh_alias = "bigbox" }, good = { ssh_alias = "g" } }\n',
+    "inline under [remote]": '[remote]\nbigbox = { ssh_alias = "bigbox" }\n',
+    "dotted keys": 'remote.bigbox.ssh_alias = "bigbox"\n',
+    "dotted under [remote]": '[remote]\nbigbox.ssh_alias = "bigbox"\n',
+}
+
+
+@pytest.mark.parametrize("text", NO_SECTION.values(), ids=NO_SECTION.keys())
+def test_delete_says_it_cannot_remove_an_entry_with_no_section(tmp_path, text):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(text, encoding="utf-8")
+    assert "bigbox" in load_remotes(cfg)
+    with pytest.raises(ValueError) as said:
+        delete_remote("bigbox", path=cfg)
+    assert str(said.value) == (
+        f"'remote.bigbox' cannot be deleted: {cfg} writes it in a form that has no [remote.<name>] section to remove "
+        "(an inline table, or dotted keys). Delete it in that file, or write each entry there as a [remote.<name>] "
+        "section.")
+    assert cfg.read_text(encoding="utf-8") == text
+    assert delete_remote("nowhere", path=cfg) is False
+
+
+def test_delete_of_a_file_that_is_not_toml_and_has_no_such_section_says_so(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text("remote = {", encoding="utf-8")
+    with pytest.raises(ValueError, match="^Cannot parse "):
+        delete_remote("bigbox", path=cfg)
+
+
+# ── a '~user' staging or code folder ───────────────────────────────────────
+
+def _folder_refused(key, path):
+    return (f"'{key}' cannot be '{path}': '~' followed by a user name is not expanded. Write it as '~/…' (in your own "
+            "home folder) or as an absolute path.")
+
+
+@pytest.mark.parametrize("key, path", [("remote_project_dir", "~bo/allwell"), ("remote_staging_dir", "~bo"),
+                                       ("remote_staging_dir", "~$USER/s")])
+def test_a_tilde_user_folder_leaves_that_entry_out_and_no_other(tmp_path, key, path):
+    cfg = tmp_path / "remotes.toml"
+    text = f'[remote.bad]\nssh_alias = "b"\n{key} = "{path}"\n\n' + KEPT
+    cfg.write_text(text, encoding="utf-8")
+    assert sorted(load_remotes(cfg)) == ["good"]
+    why = _folder_refused(key, path)
+    assert left_out_remotes(cfg) == {"bad": why}
+    for call in (lambda: get_remote("bad", cfg), lambda: write_remote(_make_host("bad"), path=cfg)):
+        with pytest.raises(OSError) as said:
+            call()
+        assert str(said.value) == f"'remote.bad' is in {cfg} but is left out: {why} Correct or delete that entry there."
+    assert cfg.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("path", ["~", "~/runs", "/home/bo/runs", "runs/~bo", ""])
+def test_the_folders_that_work_are_kept(tmp_path, path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(f'[remote.a]\nssh_alias = "b"\nremote_project_dir = "{path}"\nremote_staging_dir = "{path}"\n',
+                   encoding="utf-8")
+    assert load_remotes(cfg)["a"].remote_staging_dir == path and left_out_remotes(cfg) == {}
+
+
+def test_bootstrap_refuses_a_saved_entry_left_out_for_its_folder(tmp_path, monkeypatch):
+    from services.remote_bootstrap import _refused_target
+
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text('[remote.box]\nssh_alias = "box"\nremote_staging_dir = "~bo/s"\n', encoding="utf-8")
+    monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
+    assert _refused_target("box") == (f"'remote.box' is in {cfg} but is left out: "
+                                      f"{_folder_refused('remote_staging_dir', '~bo/s')} Correct or delete that entry "
+                                      "there.")

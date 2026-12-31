@@ -1108,6 +1108,23 @@ def apply_labelfree_preset(args) -> bool:
     return True
 
 
+def flag_options_from_argv(argv) -> argparse.Namespace | None:
+    """What :func:`run_options_from_argv` returns before it reads the input folder: the options as the flags alone give
+    them, or ``None`` when *argv* cannot be parsed or would be refused. For a caller that needs neither the settings key
+    nor what the run derives from its images, and must work when the folder is gone."""
+    def refuse(message: str) -> None:
+        raise ValueError(message)
+
+    try:
+        args = build_parser().parse_known_args([str(a) for a in argv])[0]
+        apply_labelfree_preset(args)
+        nanowell_options_from_args(args, refuse)
+        z_options_from_args(args, refuse)
+    except (SystemExit, ValueError):
+        return None
+    return args
+
+
 def run_options_from_argv(argv) -> argparse.Namespace | None:
     """The parsed options of a run given *argv* (its flags, from the first), normalised the way ``process_microscopy.main``
     normalises them before it takes the run's settings key, or ``None`` when *argv* cannot be parsed or would be refused, or its input folder cannot be read.
@@ -1119,15 +1136,8 @@ def run_options_from_argv(argv) -> argparse.Namespace | None:
     the pipeline records and not one over the flags as typed."""
     import logging
 
-    def refuse(message: str) -> None:
-        raise ValueError(message)
-
-    try:
-        args = build_parser().parse_known_args([str(a) for a in argv])[0]
-        apply_labelfree_preset(args)
-        nanowell_options_from_args(args, refuse)
-        z_options_from_args(args, refuse)
-    except (SystemExit, ValueError):
+    args = flag_options_from_argv(argv)
+    if args is None:
         return None
     from pipeline.zstack_volume import derive_run_settings
 

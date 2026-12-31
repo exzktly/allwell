@@ -16,7 +16,6 @@ def test_defaults():
     sel = SelectionState()
     assert sel.selected_wells == set()
     assert sel.rep_mode is False
-    assert sel.current_selection() is None
 
 
 def test_rep_mode_tracks_selections():
@@ -24,22 +23,6 @@ def test_rep_mode_tracks_selections():
     assert sel.rep_mode is False
     sel.selections = [{"id": "a", "name": "G1"}]
     assert sel.rep_mode is True
-
-
-def test_current_selection_lookup():
-    sel = SelectionState(
-        selections=[{"id": "x", "name": "A"}, {"id": "y", "name": "B"}],
-        current_selection_id="y",
-    )
-    assert sel.current_selection()["name"] == "B"
-
-
-def test_current_selection_none_when_stale():
-    sel = SelectionState(
-        selections=[{"id": "x", "name": "A"}],
-        current_selection_id="missing",
-    )
-    assert sel.current_selection() is None
 
 
 def test_validate_repairs_and_sets_current_id():

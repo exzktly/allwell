@@ -149,10 +149,10 @@ def controls_for_scope(ctx, scope: str):
     plot = ctx.state.plot
     return build_per_member_controls(
         ctx, _members.plotted_member_keys(ctx, scope),
-        dict(getattr(plot, "fc_control_map", {}) or {}),
+        dict(plot.fc_control_map or {}),
         member_wells=_members.member_wells(ctx, scope),
         member_rsets=_members.member_replicate_sets(ctx),
-        render=str(getattr(plot, "fc_control_render", "self") or "self"),
+        render=str(plot.fc_control_render or "self"),
     )
 
 
@@ -262,6 +262,7 @@ def _reset_bar_ylim_edits(ctx) -> None:
     no-op when nothing is stored yet."""
     from review.core.plot_style import drop_axis_limits
 
+    # getattr: written for a caller that passes no context, or a partial one.
     export_prefs = getattr(getattr(ctx, "state", None), "export_prefs", None)
     axis_prefs = getattr(export_prefs, "axis_prefs", None)
     if not isinstance(axis_prefs, dict):
@@ -430,21 +431,6 @@ def _fold_change_binder(ctx, scope: str, binder):
         binder = Binder(fcs.FoldChangeStore(ctx))
     ctx.widgets.register(f"_fc_binder_{scope}", binder)
     return binder
-
-
-def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str, binder=None) -> None:
-    """Build the Fold change controls into a panel the caller owns.
-
-    **No page uses this.** Line Graphs, Response Curves and Bar Plots all declare their Fold change page with
-    :func:`make_fold_change_panel`, which builds it for the inspector each time the row opens; this stays for the
-    tests that need the controls without a band and an inspector (``tests/test_fold_change_editor_opens.py``'s stand-in
-    page, ``tests/test_response_tab.py``). *scope* is "bar", "line" or "response", naming the per-tab registry entries;
-    the controls write through to the shared ``ctx.state.plot`` so the tabs stay in lockstep.
-
-    *binder* is the host page's own, whose store resolves the ``fc.<scope>.<field>`` paths; a page without one gets a
-    binder of just these."""
-    binder = _fold_change_binder(ctx, scope, binder)
-    build_fold_change_page(ctx, parent, layout, scope=scope, binder=binder)
 
 
 def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = "", extra=None):

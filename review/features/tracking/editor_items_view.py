@@ -194,10 +194,3 @@ class DashedOutline(QGraphicsPathItem):
 
     def set_region(self, region: QPainterPath | None) -> None:
         self.setPath(QPainterPath() if region is None else region)
-
-    def dash_pattern(self) -> list[float]:
-        """The pen's dash and gap lengths, in multiples of its width (what Qt draws: a dash and a gap that is half of it)."""
-        return list(self.pen().dashPattern())
-
-    def pen_width(self) -> float:
-        return self.pen().widthF()

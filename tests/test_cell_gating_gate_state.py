@@ -24,26 +24,30 @@ from PySide6.QtWidgets import QLineEdit
 from review.core.app_runtime import AppRuntime
 from review.core.widget_registry import WidgetRegistry
 from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _app(fluor=(), thresh=(), *, state=None, with_edits=True):
     """Fake app: real QLineEdits + the typed slice (+ handler stubs)."""
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
+    app._app_state = app_state(
         cell_gating=state if state is not None else CellGatingState(),
         # The post-D-thresh change-handler mirrors the value onto the ctxbar
         # quick-edit via refresh_thresh_frac_quick_edit → get_thresh_frac_on,
         # which reads the active channel + its 50.0 threshold default off the
         # channel slice (no steppers registered here → the mirror is a no-op).
-        channel=SimpleNamespace(active_channel="gfp", threshold=50.0,
+        channel=real(ChannelState, active_channel="gfp",
                                 active_metric="mean_intensity",
                                 active_val_col="gfp_mean_intensity",
                                 smfish_channels=set()),
-        plot=SimpleNamespace(),
+        plot=real(PlotState),
         # The thresh change-handler persists via cell_gating.save_to_pipeline_info
         # (now ctx-native); with no data dir it returns early, so the pure-logic
         # fan-out test never touches disk / the god-object save method.
-        dataset=SimpleNamespace(data_dir=None),
+        dataset=real(DatasetState, data_dir=None),
     )
     if with_edits:
         app._cell_gating_fluor_gate_edits = {k: QLineEdit(v) for k, v in fluor}
@@ -56,7 +60,7 @@ def _app(fluor=(), thresh=(), *, state=None, with_edits=True):
         plot_options_changed=SimpleNamespace(emit=lambda s: app._calls.append("emit")))
     # The gate accessors + handlers read the slice / live handles via ctx
     # (post-R6 pure state; runtime stamps back onto app._cell_gating_*).
-    app._ctx = SimpleNamespace(
+    app._ctx = viewer_ctx(
         state=app._app_state, app=app, runtime=AppRuntime(app),
         widgets=WidgetRegistry(app),
         bus=app._event_bus, notify=SimpleNamespace(set_status=lambda m: None),

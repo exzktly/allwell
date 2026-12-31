@@ -41,6 +41,7 @@ from review.features.heatmap.state import HeatmapState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real, runtime_with  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 _VAL = "gfp_mean_intensity"
 _TP = 0.0
@@ -66,8 +67,8 @@ def _stats_ctx(*, use_sem: bool = True, err_kind: str = "sem"):
         return [(_TP, num / den, 0.0, n_above / den, n_above, den,
                  0.0, 0.0, 0.0, 0.0)]
 
-    return types.SimpleNamespace(
-        state=types.SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
             dataset=real(DatasetState, well_paths={"A01": "a", "A02": "b"}),
             channel=real(ChannelState, ratio_index={}, active_val_col=_VAL),
             plot=real(PlotState,
@@ -160,9 +161,9 @@ def drawn(monkeypatch):
             "_heatmap_canvas": types.SimpleNamespace(draw_idle=lambda: None),
             "_heatmap_cax": None,
         }
-        ctx = types.SimpleNamespace(
+        ctx = viewer_ctx(
             window=None,
-            state=types.SimpleNamespace(
+            state=app_state(
                 dataset=real(DatasetState,
                     well_paths=dict.fromkeys(["A01", "A02", "B01"], "p")),
                 channel=real(ChannelState,

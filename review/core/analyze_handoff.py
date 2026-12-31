@@ -60,7 +60,7 @@ def recorded_settings(ctx) -> dict:
     """
     from review.domain.viewer_state import resolve_pipeline_info_path
 
-    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return {}
     try:
@@ -86,9 +86,9 @@ def dataset_root(ctx) -> str:
     which has no parent to prefer and is not a dataset those tools can read
     anyway.
     """
-    dataset = getattr(ctx.state, "dataset", None)
-    in_dir = getattr(dataset, "in_dir", None)
+    dataset = ctx.state.dataset
+    in_dir = dataset.in_dir
     if in_dir is not None:
         return str(Path(in_dir).parent)
-    data_dir = getattr(dataset, "data_dir", None)
+    data_dir = dataset.data_dir
     return str(data_dir) if data_dir else ""

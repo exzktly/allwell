@@ -1,15 +1,10 @@
 """Client-side incremental split for remote runs.
 
-NOTE: ``_filter_new_fovs_in_staging`` is no longer what a real run uses —
-``_plan_staging`` is (see its docstring). These tests still pin the older
-shape's behaviour; a change to the incremental split has to land in
-``_plan_staging`` as well, or it will not reach a run at all.
-
-``_filter_new_fovs_in_staging`` is the "split" half of the remote incremental
-design: the client rewrites each staged well zip to upload only the new-FOV
-members and drops wells whose local output already covers every input FOV, so
-the remote does pure compute on genuinely-new files and the partial outputs are
-merged back locally on fetch. Stdlib-only, so it runs without the imaging stack.
+``_plan_staging`` is the "split" half of the remote incremental design: the client
+plans an upload of only the new-FOV members of each well zip and drops wells whose
+local output already covers every input FOV, so the remote does pure compute on
+genuinely-new files and the partial outputs are merged back locally on fetch.
+Stdlib-only, so it runs without the imaging stack.
 """
 
 import csv
@@ -18,7 +13,7 @@ from pathlib import Path
 
 import json
 
-from services.remote_staging import _filter_new_fovs_in_staging
+from services.remote_staging import _plan_staging
 from tests._fake_remote import real_run
 from services.remote_fetch import refresh_pipeline_info_available_from_outputs
 
@@ -41,6 +36,14 @@ def _prior_csv(path: Path, fov_tp_pairs: list[tuple[str, str]]) -> None:
                         "timepoint": tp, "nucleus_id": i})
 
 
+def _split(zips, out):
+    """The incremental split of *zips* against *out*: ``({name: kept members or None}, up-to-date wells)``."""
+    plans, up_to_date, _zero = _plan_staging(
+        tuple(sorted(zips)), keep_tokens=None, incremental=True, prior_output_dir=out,
+        csv_prefix="measurements", filename_schema=SCHEMA, filename_sep=SEP)
+    return {p.src.name: p.keep for p in plans}, up_to_date
+
+
 def test_split_keeps_only_new_fovs_and_drops_uptodate(tmp_path):
     staging = tmp_path / "stage"
     staging.mkdir()
@@ -58,25 +61,10 @@ def test_split_keeps_only_new_fovs_and_drops_uptodate(tmp_path):
     # C03: no prior CSV → new well, upload in full.
     _zip(staging / "C03.zip", ["e_w1_C03_1_T01.tif", "e_w1_C03_2_T01.tif"])
 
-    well_zips = tuple(sorted(staging.glob("*.zip")))
-    survivors, up_to_date = _filter_new_fovs_in_staging(
-        well_zips,
-        prior_output_dir=out,
-        csv_prefix="measurements",
-        filename_schema=SCHEMA,
-        filename_sep=SEP,
-    )
+    plans, up_to_date = _split(staging.glob("*.zip"), out)
 
-    surviving_names = {p.name for p in survivors}
-    assert surviving_names == {"A01.zip", "C03.zip"}
-    assert up_to_date == ("B02",)
-    assert not (staging / "B02.zip").exists()          # dropped from upload
-
-    # A01 rewritten to only the new FOV-2 member.
-    assert set(zipfile.ZipFile(staging / "A01.zip").namelist()) == {"e_w1_A01_2_T01.tif"}
-    # C03 (new well) uploaded in full.
-    assert set(zipfile.ZipFile(staging / "C03.zip").namelist()) == {
-        "e_w1_C03_1_T01.tif", "e_w1_C03_2_T01.tif"}
+    assert plans == {"A01.zip": ("e_w1_A01_2_T01.tif",), "C03.zip": None}
+    assert up_to_date == ["B02"]
 
 
 def test_split_recovers_done_set_from_out_zip_when_csv_missing(tmp_path):
@@ -94,15 +82,11 @@ def test_split_recovers_done_set_from_out_zip_when_csv_missing(tmp_path):
     _zip(out / "A01_out.zip", [
         "e_w1_A01_1_T01_overlay.png", "e_w1_A01_1_T01_labels.tif"])
 
-    survivors, up_to_date = _filter_new_fovs_in_staging(
-        tuple(staging.glob("*.zip")),
-        prior_output_dir=out, csv_prefix="measurements",
-        filename_schema=SCHEMA, filename_sep=SEP)
+    plans, up_to_date = _split(staging.glob("*.zip"), out)
 
-    assert {p.name for p in survivors} == {"A01.zip"}
-    assert up_to_date == ()
     # Only the genuinely-new FOV-2 member survives the upload split.
-    assert set(zipfile.ZipFile(staging / "A01.zip").namelist()) == {"e_w1_A01_2_T01.tif"}
+    assert plans == {"A01.zip": ("e_w1_A01_2_T01.tif",)}
+    assert up_to_date == []
 
 
 def test_split_no_prior_outputs_is_passthrough(tmp_path):
@@ -111,15 +95,12 @@ def test_split_no_prior_outputs_is_passthrough(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     _zip(staging / "A01.zip", ["e_w1_A01_1_T01.tif"])
-    well_zips = tuple(staging.glob("*.zip"))
 
-    survivors, up_to_date = _filter_new_fovs_in_staging(
-        well_zips, prior_output_dir=out, csv_prefix="measurements",
-        filename_schema=SCHEMA, filename_sep=SEP)
+    plans, up_to_date = _split(staging.glob("*.zip"), out)
 
-    assert {p.name for p in survivors} == {"A01.zip"}
-    assert up_to_date == ()
-    assert set(zipfile.ZipFile(staging / "A01.zip").namelist()) == {"e_w1_A01_1_T01.tif"}
+    assert plans == {"A01.zip": None}
+    assert up_to_date == []
+
 
 
 def _out_zip(path, members):

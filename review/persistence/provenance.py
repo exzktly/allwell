@@ -170,7 +170,7 @@ def record_event(ctx, event: str, *, source: str, detail: dict) -> bool:
     one level above Review's data directory — the loader's own resolution
     decides it, so every writer on the Review side lands in the same file.
     """
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return False
     from review.domain.viewer_state import resolve_pipeline_info_path

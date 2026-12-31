@@ -21,10 +21,16 @@ from tests.test_zstack_converter_form import (  # noqa: E402
 )
 
 
+def _tick(picker, index, on):
+    """Tick or untick row *index* of a multi-select, through the same selection call a page uses."""
+    ticked = picker.checkedData()
+    picker.setCheckedData([d for j, d in enumerate(picker._data) if (on if j == index else d in ticked)])
+
+
 def _tick_label(picker, label: str, on: bool) -> None:
     """What ticking the menu row *label* does."""
     texts = [text for _data, text in picker.items()]
-    picker._set_checked(texts.index(label), on)
+    _tick(picker, texts.index(label), on)
 
 
 # ── the widget's own meaning ─────────────────────────────────────────────────

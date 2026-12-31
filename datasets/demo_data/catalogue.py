@@ -150,7 +150,7 @@ def _preset(**changes) -> dict:
 #: The synthetic plate's answers need the maximum projection and no flat field (``synthetic_compute.REQUIRES``); the
 #: top-hat is off so the measured intensity is the raw one.
 SYNTHETIC_PRESET = _preset(nuclear_token="DAPI", fluor_tokens=["GFP"], no_tophat_nir=True, no_tophat_fluor=True)
-#: The Z step (1.0 um) and pixel size (0.202 um) come from the record ``prepare_cho`` stamps, so neither is typed.
+#: The Z step (1.0 um) and pixel size (0.202 um) come from the record ``prepare_ctc`` stamps, so neither is typed.
 CHO_PRESET = _preset(nuclear_token="nuc", fluor_tokens=["nuc"], z_handling="volume", z_volume_method="3d",
                      expected_nucleus_um=10.0, track="greedy", track_model="ctc", track_interval_min="9.5")
 #: The two 2-D samples (HeLa, GOWT1) state no Z handling: the form sends none for an input of single planes, and a preset

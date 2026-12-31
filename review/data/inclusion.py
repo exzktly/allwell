@@ -144,7 +144,7 @@ def _rows_for_inclusion(ctx, well: str):
     """
     from review.data.narrow_rows import narrow_rows
 
-    if getattr(ctx.state, "repo", None) is None:
+    if ctx.state.repo is None:
         return get_rows(ctx, well)
     return narrow_rows(ctx, well, ())
 
@@ -172,8 +172,8 @@ def excluded_nids_by_frame(ctx, well: str) -> Mapping[tuple[str, str], frozenset
         _logger.debug("inclusion: well %r is not in this dataset", well)
         return {}
     version = _inclusion_version(ctx)
-    store = getattr(getattr(ctx.state, "stats_cache", None), "populations", None)
-    rows_version = getattr(ctx.state.dataset, "rows_version", None)
+    store = ctx.state.stats_cache.populations
+    rows_version = ctx.state.dataset.rows_version
     memo_key = None
     if store is not None and version is not None and rows_version is not None:
         # Remembered by the context, not on the frame, so a well the row cache

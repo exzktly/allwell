@@ -28,7 +28,7 @@ from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QPushButton, QRubberBand, QToolButton, QWidget
+from PySide6.QtWidgets import QLabel, QRubberBand, QToolButton, QWidget
 
 try:
     import numpy as _np
@@ -37,7 +37,6 @@ except Exception:  # pragma: no cover
     _np = None  # type: ignore[assignment]
     _NP_AVAILABLE = False
 
-from review.core.ui_helpers import btn_secondary
 from ui import buttons
 
 _logger = logging.getLogger(__name__)
@@ -75,7 +74,7 @@ class CropTool:
         Called with no arguments whenever the crop state changes
         (mode toggled, crop set, crop cleared). Typically the consumer's
         redraw entry point.
-    button_label, reset_label, idle_status:
+    button_label, idle_status:
         Customisable user-facing strings.
     """
 
@@ -84,12 +83,10 @@ class CropTool:
         on_change: Callable[[], None] | None = None,
         *,
         button_label: str = "Crop",
-        reset_label: str = "Reset Crop",
         idle_status: str = "(full FOV)",
     ) -> None:
         self._on_change = on_change
         self._button_label = button_label
-        self._reset_label = reset_label
         self._idle_status = idle_status
 
         self._crop: CropRect | None = None
@@ -104,8 +101,6 @@ class CropTool:
         self._drag: dict[str, Any] | None = None
 
         self._button: QToolButton | None = None
-        self._reset_button: QPushButton | None = None
-        self._status_label: QLabel | None = None
         self._status_target = None
         self._status_template = "{status}"
 
@@ -118,10 +113,6 @@ class CropTool:
     @property
     def mode(self) -> bool:
         return self._mode
-
-    @property
-    def is_dragging(self) -> bool:
-        return self._drag is not None
 
     def set_crop(self, crop: CropRect | None, *, notify: bool = True) -> None:
         self._crop = crop
@@ -152,17 +143,6 @@ class CropTool:
         btn.clicked.connect(lambda _=False: self.toggle_mode())
         self._button = btn
         return btn
-
-    def make_reset_button(self, parent: QWidget) -> QPushButton:
-        btn = btn_secondary(parent, self._reset_label, self.clear)
-        self._reset_button = btn
-        return btn
-
-    def make_status_label(self, parent: QWidget) -> QLabel:
-        lbl = QLabel(self._idle_status, parent)
-        lbl.setProperty("textRole", "help")
-        self._status_label = lbl
-        return lbl
 
     def status_text(self) -> str:
         """The crop state as one short phrase — ``(full FOV)`` or the region.
@@ -376,10 +356,6 @@ class CropTool:
             on = self._mode
             btn.setChecked(on)    # pressed in while armed: its look says so, its label stays the tool's name
             btn.setToolTip(self._tooltip_for(on))
-        lbl = self._status_label
-        if lbl is not None:
-            lbl.setText(self._idle_status if self._crop is None
-                        else f"Crop: {self.status_text()}")
         target = self._status_target
         if target is not None:
             target.setText(self._status_template.format(status=self.status_text()))

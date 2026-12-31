@@ -18,6 +18,7 @@ never overlap, cancel applies nothing) are ``tests/test_progress_jobs.py``.
 
 from __future__ import annotations
 
+from core.worker_bridge import stop_runtime_callable
 import threading
 
 import pytest
@@ -67,9 +68,8 @@ def panel(qtbot, tmp_path, monkeypatch):
     # ``parent`` is held by this frame until the test ends: the widget registry
     # keeps only weak handles, and the tab dies with its parent.
     yield ctx, shown
-    from review.core import progress_jobs
     wait_for_panel_jobs(qtbot, ctx)
-    progress_jobs.stop_jobs(ctx)
+    stop_runtime_callable(ctx.runtime, "jobs", "stop")
 
 
 def _record_thread(monkeypatch, module, name, threads, *, result=None, call_through=True):

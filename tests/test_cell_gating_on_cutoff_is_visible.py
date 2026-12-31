@@ -17,7 +17,6 @@ from __future__ import annotations
 import ast
 import inspect
 import textwrap
-from types import SimpleNamespace
 
 import pytest
 
@@ -30,12 +29,15 @@ matplotlib.use("Agg")
 from review.features.home.cell_gating.renderer import (  # noqa: E402
     _effective_thresh_frac_on,
 )
+from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(*, stored=None, seg=""):
-    return SimpleNamespace(state=SimpleNamespace(
-        cell_gating=SimpleNamespace(thresh_frac_on=dict(stored or {})),
-        channel=SimpleNamespace(seg_channel_token=seg),
+    return viewer_ctx(state=app_state(
+        cell_gating=real(CellGatingState, thresh_frac_on=dict(stored or {})),
+        channel=real(ChannelState, seg_channel_token=seg),
     ))
 
 

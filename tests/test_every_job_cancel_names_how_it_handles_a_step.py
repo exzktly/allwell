@@ -37,6 +37,9 @@ ROSTER: dict[str, str] = {
         "Cancels nothing itself: it releases through cancel_script and, when the host did not confirm the cancel, "
         "words a message telling the user to `scancel` the hold job, which is still queued and so has no step. "
         "tests/test_a_long_queue_wait_survives_a_host_that_does_not_answer.py.",
+    "services/remote_hold.py::_how_to_end":
+        "Cancels nothing: words the message telling the user to `scancel` the hold job of a request whose answer was "
+        "not a job id. That job was never granted to this app, so it has no step. tests/test_remote_hold_request.py.",
     "services/remote_hold.py::cancel_script":
         "The one place a granted node is cancelled on purpose (Release, quitting, an abandoned request), behind "
         "`_only_my_job`. tests/test_remote_hold_request.py.",

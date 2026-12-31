@@ -124,14 +124,14 @@ def test_every_reader_agrees_with_dataset_z(tmp_path, name):
     from pipeline.zstack_record import recorded_plane_kept, recorded_planes_differ
     from review.data.dataset_dims import source_planes
     from review.features.nanowell.collect import _z_record_and_kept
-    from services.input_resolution_service import _record_z
+    from services.input_resolution_service import _dataset_record, _z_of_record
 
     timepoints, kept, differs, depth = CASES[name]
     root = _dataset(tmp_path, timepoints)
     assert recorded_plane_kept(root / "in") == kept
     assert recorded_planes_differ(root / "in") is differs
     assert _z_record_and_kept(root)[1] == kept
-    planes_kept, planes_subset = _record_z(root / "in")[4:]
+    planes_kept, planes_subset = _z_of_record(*_dataset_record(root / "in"))[4:]
     assert planes_kept == kept and planes_subset is (kept is not None or differs)
     assert source_planes(_ctx(root))[0] == kept
     if timepoints != ({},):

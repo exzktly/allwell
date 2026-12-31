@@ -170,12 +170,6 @@ def mesh_of(mask: np.ndarray, um_per_px: float | None, um_per_plane: float | Non
     return Mesh(verts - np.array(spacing), faces, step, known)
 
 
-def mesh_extent(mesh: Mesh) -> tuple[float, float, float]:
-    """The ``(z, y, x)`` extent of the mesh, in the units of its vertices."""
-    span = mesh.verts.max(axis=0) - mesh.verts.min(axis=0)
-    return float(span[0]), float(span[1]), float(span[2])
-
-
 def scale_bar_um(extent_um: float) -> int:
     """The surface's bar: the longest round length (``review.domain.scale_bar``, the rule the Tracking film's bar follows) that
     is at most half of *extent_um*, the shortest when none is."""

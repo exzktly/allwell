@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from review.core.selection_controller import sel_add
 
 pytest.importorskip("PySide6")
 
@@ -40,7 +41,7 @@ def test_the_command_draws_the_gallery_and_changes_nothing(loaded_app, mini_data
     # report's write suspension is defence in depth that this run does not
     # exercise — ``tests/test_headless_report.py`` pins the suspension itself.
     # What this test pins is the outcome: the dataset is byte-identical.
-    assert app._sel_add(name="ReportProbe", wells=["A01", "A02"], source="user")
+    assert sel_add(app._ctx, name="ReportProbe", wells=["A01", "A02"], source="user")
     app._notebook.setCurrentByName("Bar Plots")
     card = ctx.runtime.saved_plots.cards_by_tab["Bar Plots"]
     card.saveFigureToGallery()

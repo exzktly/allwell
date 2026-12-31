@@ -18,6 +18,11 @@ from types import SimpleNamespace
 import pandas as pd
 
 from review.features.scatter.controller import collect_scatter_data
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _df(*, w3cy5_counts, w4gfp_counts, w3cy5_mfi=None):
@@ -42,14 +47,14 @@ def _make_app(label_to_df):
     the no-rep-set / individual-wells path."""
     from review.core.app_runtime import AppRuntime
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths=dict.fromkeys(label_to_df),
+    app._app_state = app_state(
+        dataset=real(DatasetState, well_paths=dict.fromkeys(label_to_df),
                                 well_labels={}, cache=dict(label_to_df)),
-        channel=SimpleNamespace(ratio_index={}),
-        selection=SimpleNamespace(selected_wells=list(label_to_df), selections=[]),
-        plot=SimpleNamespace(line_order_wells=[], line_order_rsets=[]),
+        channel=real(ChannelState, ratio_index={}),
+        selection=real(SelectionState, selected_wells=list(label_to_df), selections=[]),
+        plot=real(PlotState, line_order_wells=[], line_order_rsets=[]),
     )
-    app._ctx = SimpleNamespace(
+    app._ctx = viewer_ctx(
         app=app, state=app._app_state, runtime=AppRuntime(app),
         widgets=SimpleNamespace(get_or_none=lambda n: getattr(app, n, None)),
     )

@@ -122,9 +122,9 @@ def fill_group_by_combo(ctx, combo) -> bool:
     cleared from the state as well, or the next redraw reads a variable no
     combo offers.
     """
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variables = list(getattr(vset, "variables", ()) or ())
-    keep = str(getattr(ctx.state.plot, "group_by_variable", "") or "")
+    keep = str(ctx.state.plot.group_by_variable or "")
 
     combo.blockSignals(True)
     combo.clear()
@@ -153,19 +153,19 @@ NO_VARIABLES_NOTE = ("No sample variables are defined yet. Define them on "
 
 
 def have_variables(ctx) -> bool:
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     return bool(getattr(vset, "variables", ()) or ())
 
 
 def decoration_summary(ctx) -> str:
     """What the *Colour & split* row shows as its value: the variable the plot
     is coloured by and the one it is split by, or that there are none to use."""
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     names = {v.id: v.name for v in (getattr(vset, "variables", ()) or ())}
     if not names:
         return ""           # nothing to read out; the page itself says why
-    colour = names.get(str(getattr(ctx.state.plot, "colour_by_variable", "") or ""))
-    split = names.get(str(getattr(ctx.state.plot, "split_by_variable", "") or ""))
+    colour = names.get(str(ctx.state.plot.colour_by_variable or ""))
+    split = names.get(str(ctx.state.plot.split_by_variable or ""))
     return f"{colour or 'none'} · {split or 'none'}"
 
 
@@ -314,7 +314,7 @@ def _unpooled_clause(ctx, pooled) -> str:
     """
     if not pooled:
         return ""
-    if getattr(getattr(ctx.state, "plot", None), "bar_pool_replicates", True):
+    if ctx.state.plot.bar_pool_replicates:
         return ""
     # ``barplot.controller.toggle_bar_pool_replicates`` repaints the readouts
     # for this reason: it is the only control that can make one tab disagree
@@ -328,10 +328,10 @@ def _plural_groups(count: int, lead: str, suffix: str = ".") -> str:
 
 
 def _chosen_variable(ctx) -> object | None:
-    variable_id = str(getattr(ctx.state.plot, "group_by_variable", "") or "")
+    variable_id = str(ctx.state.plot.group_by_variable or "")
     if not variable_id:
         return None
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     return vset.by_id(variable_id) if vset is not None else None
 
 
@@ -367,10 +367,10 @@ def group_by_shortfall(ctx) -> str:
         wells_without_variable,
     )
 
-    variable_id = str(getattr(ctx.state.plot, "group_by_variable", "") or "")
+    variable_id = str(ctx.state.plot.group_by_variable or "")
     if not variable_id:
         return ""
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
         return ""

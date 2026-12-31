@@ -569,11 +569,6 @@ def ratio_drift(ratio: float | None, earliest: float | None) -> float | None:
     return abs(math.log(ratio / earliest))
 
 
-def template_drift(template: Template, earliest: Template) -> float | None:
-    """:func:`ratio_drift` of two template objects."""
-    return ratio_drift(floor_ratio(template), floor_ratio(earliest))
-
-
 # ── C2: the rim-suppressed tile ──────────────────────────────────────────────
 def _template_floor(template: Template) -> float:
     level = float(np.median(template.array[_disk(template.half, template.half * 0.6)]))

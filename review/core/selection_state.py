@@ -97,17 +97,6 @@ class SelectionState(ThreadScoped):
         """True when saved selections exist — plots draw groups, not raw wells."""
         return bool(self.selections)
 
-    def current_selection(self) -> dict | None:
-        """The saved selection matching ``current_selection_id`` — None when the
-        id is unset or stale."""
-        if not self.current_selection_id:
-            return None
-        return next(
-            (s for s in self.selections
-             if s.get("id") == self.current_selection_id),
-            None,
-        )
-
     def validate(self) -> None:
         """Repair the saved-selections list in place (re-mint ids, resolve
         name / colour collisions, default missing keys) via ``selections_format``,

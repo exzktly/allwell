@@ -104,13 +104,11 @@ def _set_method(tab, value: str) -> None:
 # ── image_identity: Role.PHASE ───────────────────────────────────────────────
 
 def test_role_phase_catalog():
-    from domain.image_identity import Role, ROLE_CATALOG, role_for_kind
+    from domain.image_identity import Role, ROLE_CATALOG
     assert Role.PHASE.value == "phase"
     assert Role.PHASE in ROLE_CATALOG
     spec = ROLE_CATALOG[Role.PHASE]
     assert spec.suffix == "_phase" and spec.is_channel_scoped
-    assert role_for_kind("phase") is Role.PHASE
-    assert role_for_kind("smfish") is Role.SMFISH
 
 
 # ── segmenters ───────────────────────────────────────────────────────────────

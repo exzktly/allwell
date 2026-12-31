@@ -65,6 +65,7 @@ def show_redraw_failed(ctx, titles: Iterable[str], exc: BaseException) -> int:
 
 
 def _tab_frames(ctx) -> dict:
+    # getattr: written for a caller that passes no context, or a partial one.
     widgets = getattr(ctx, "widgets", None)
     get = getattr(widgets, "get_or_none", None)
     frames = get("_tab_frames") if callable(get) else None

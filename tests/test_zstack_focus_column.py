@@ -22,6 +22,10 @@ from review.data.focus_gate import (
 )
 from review.domain.qc_params import QCParams
 from tests._analyze_tab import tab  # noqa: F401
+from tests._real_state import app_state, real, viewer_ctx
+from review.core.dataset_state import DatasetState
+from review.core.qc_state import QcState
+from review.features.image_browser.playground.state import PlaygroundState
 
 
 def _frame(values):
@@ -33,13 +37,9 @@ def _frame(values):
 class _Ctx:
     def __init__(self, info, params, cache=None):
         cache = cache if cache is not None else {"A01": _frame([0.30, 0.02, 0.25])}
-        self.state = type("S", (), {})()
-        self.state.dataset = type("D", (), {})()
-        self.state.dataset.cache = cache
-        self.state.dataset.well_paths = dict.fromkeys(cache)
-        self.state.dataset.pipeline_info = info
-        self.state.qc = type("Q", (), {})()
-        self.state.qc.params = params
+        self.state = app_state(dataset=real(DatasetState, cache=cache, well_paths=dict.fromkeys(cache),
+                                            pipeline_info=info),
+                               qc=real(QcState, params=params))
 
 
 def _z(handling, depth=5, **more):
@@ -122,13 +122,12 @@ def test_the_track_inspector_names_what_edge_focus_was_measured_on():
 
 
 def test_the_playground_says_the_cut_applies_to_the_runs_setting():
-    from types import SimpleNamespace
 
     from review.features.image_browser.playground.controller import _focus_caveats
 
     def ctx(info):
         c = _Ctx(info, CUT)
-        c.state.playground = SimpleNamespace(channel="", )
+        c.state.playground = real(PlaygroundState, channel="")
         c.state.dataset.pipeline_info = info
         return c
 
@@ -268,8 +267,8 @@ def test_opening_a_dataset_whose_cut_is_for_another_setting_shows_the_reset_noti
     def opened(info):
         qc = SimpleNamespace(focus_cut_reset_from="unset", params="unset")
         dataset = SimpleNamespace(data_dir="/d", pipeline_info=info)
-        state = SimpleNamespace(dataset=dataset, qc=qc)
-        ctx = SimpleNamespace(state=state, window=SimpleNamespace(_app_state=state))
+        state = app_state(dataset=dataset, qc=qc)
+        ctx = viewer_ctx(state=state, window=SimpleNamespace(_app_state=state))
         monkeypatch.setattr(mod._doc, "get_section", lambda c, name: None)
         monkeypatch.setattr(mod, "_absorb_legacy_sidecar", lambda app: None)
         mod.load_from_data_dir(ctx)

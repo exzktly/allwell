@@ -112,6 +112,7 @@ def test_any_other_line_is_not_a_specs_line():
 def _run_remote(monkeypatch, tmp_path, *, launcher: str):
     import services.pipeline_runner as pr
     from services.pipeline_service import build_pipeline_args
+    from services.remote_run_state import _RemoteRun
     from services.remote_runner import LocalInputMode, ZippedInput
 
     zipped = ZippedInput(zip_dir=tmp_path, mode=LocalInputMode.ZIP,
@@ -140,13 +141,16 @@ def _run_remote(monkeypatch, tmp_path, *, launcher: str):
             order.append("wait")
             return 0
 
+    submitted = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="~/r/in", remote_output_dir="~/r/out",
+                           remote_pidfile="~/r/run.pid", local_output_dir=tmp_path / "out", local_input_mode=LocalInputMode.ZIP,
+                           owns_remote_job=True)
     remote = types.SimpleNamespace(
         claim_granted_node=lambda **k: None,  # no granted node on this host
         host=types.SimpleNamespace(compute_launcher=launcher),
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=lambda *a, **k: _Proc(), verify_and_cleanup=lambda ok, **k: True,
         close_remote_job=lambda **k: None, cancel=lambda proc: None,
-        can_request_suspend=False, run=types.SimpleNamespace(remote_pidfile="~/r/run.pid"))
+        can_request_suspend=False, run=submitted)
     r = pr.PipelineRunner()
     r._run.remote = types.SimpleNamespace(name="h")
     r._run.remote_runner = remote

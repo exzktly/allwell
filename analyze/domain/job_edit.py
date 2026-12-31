@@ -51,6 +51,7 @@ from __future__ import annotations
 
 from core.safe import swallowed
 from pipeline.background import LEGACY_BACKGROUND_METHOD
+from services.remote_config import why_unusable
 
 
 def _opts_as_pinfo_keys(opts: dict) -> dict:
@@ -227,6 +228,10 @@ class AnalyzeJobEditMixin:
             idx = remote.findData(wanted)
             if idx >= 0:
                 remote.setCurrentIndex(idx)
+            elif why := why_unusable(wanted):
+                self._form_state.remote_name = wanted       # the job keeps its server; the form does not start it
+                self._form_binder.refresh()
+                problems.append(f"This job runs on “{wanted}”, which cannot be used: {why}")
             elif wanted:
                 # The remote was deleted from remotes.toml, or renamed. Falling
                 # through silently would leave whatever was selected and save

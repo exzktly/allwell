@@ -253,24 +253,17 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         Called after every add / edit / delete in the Manage Remotes dialog —
         and after a *failed* bootstrap, which emits ``remotes_changed`` too.
 
-        The target on screen is what is kept. A named remote that still exists
-        is re-selected; "Local", and a remote that has just been deleted, both
-        land on Local — which is what this method's own docstring has always
-        promised and did not do.
+        The target on screen is what is kept: "Local", a remote that can be used,
+        and one whose entry cannot be used now (``why_unusable``; the line under
+        Run says why, and it does not start). A deleted remote lands on Local.
 
-        **The default is a build-time decision and is not re-applied here.**
-        ``default_remote_index`` picks the first configured remote when the form
-        is built, which is a sensible opening state; a rebuild is not an opening
-        state. Re-applying it meant ``None`` — the userData of the ``Local``
-        item — was read as "nothing chosen yet" rather than as the target on
-        screen, so *any* Manage-Remotes change moved a local run onto an SSH
-        host: adding a remote, deleting a different one, or a bootstrap that
-        failed, all of which emit ``remotes_changed``. It happened under
-        ``blockSignals(True)``, so nothing was emitted and nothing was logged,
-        and the next Run rsync'd the whole plate to the cluster.
+        **The default is a build-time decision and is not re-applied here**
+        (``opening_remote``). ``None`` — the userData of the ``Local`` item — is
+        the target on screen, not "nothing chosen yet": applying a default over it
+        would move a local run onto an SSH host on any ``remotes_changed``.
         """
         try:
-            from services.remote_config import load_remotes
+            from services.remote_config import load_remotes, why_unusable
             names = list(load_remotes())
         except (ValueError, OSError) as exc:
             names = []
@@ -280,7 +273,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
             ))
         state = self._form_state
         state.remotes = names
-        if state.remote_name not in names:
+        if state.remote_name not in names and not why_unusable(state.remote_name):
             state.remote_name = None            # a deleted remote falls back to Local, in the state as on screen
         self._form_binder.refresh()             # the pop-up lists the new remotes and shows the chosen one
         self._refresh_remote_controls()

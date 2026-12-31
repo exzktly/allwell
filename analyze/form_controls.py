@@ -136,8 +136,12 @@ def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="
 
 
 def remote_options(store) -> list[Option]:
-    """*Run on*: Local first, then the configured remotes, as the form state holds them."""
-    return [Option(None, "Local"), *(Option(name, name) for name in store.read("analyze.remotes") or ())]
+    """*Run on*: Local first, then the configured remotes, as the form state holds them. A chosen one that is not among them
+    (it cannot be used now) is listed too, so the pop-up goes on showing the choice."""
+    names, chosen = list(store.read("analyze.remotes") or ()), store.read("analyze.remote_name")
+    if chosen and chosen not in names:
+        names.append(chosen)
+    return [Option(None, "Local"), *(Option(name, name) for name in names)]
 
 
 RUN_ON = ControlSpec(

@@ -814,10 +814,58 @@ def left_out_remotes(path: Path | None = None) -> dict[str, str]:
     return {name: str(refused) for name, refused in refusals.items() if refused}
 
 
+def left_out_refusal(name: str, path: Path | None = None) -> str:
+    """The sentence that refuses *name*, an entry remotes.toml holds and :func:`load_remotes` leaves out, or ``""``."""
+    p = path or default_config_path()
+    why = left_out_remotes(p).get(name)
+    return f"'remote.{name}' is in {p} but is left out: {why} Correct or delete that entry there." if why else ""
+
+
 def _refuse_left_out(name: str, path: Path) -> None:
     """Raise :class:`EntryRefused` when *path* holds *name* as an entry that is left out."""
-    if why := left_out_remotes(path).get(name):
-        raise EntryRefused(f"'remote.{name}' is in {path} but is left out: {why} Correct or delete that entry there.")
+    if refused := left_out_refusal(name, path):
+        raise EntryRefused(refused)
+
+
+#: ``{path: (stamp, {name: refusal}, why the file cannot be read)}``, for :func:`why_unusable`.
+_UNUSABLE: dict[Path, tuple] = {}
+
+
+def why_unusable(name: str | None, path: Path | None = None) -> str:
+    """Why a run cannot use the saved server *name*: its entry is left out, or remotes.toml cannot be read. ``""`` for a
+    server that can be used, for a name the file does not hold, and for none. The file is read again only when its
+    stamp changes, so a form may ask on a timer."""
+    if not name:
+        return ""
+    p = path or default_config_path()
+    try:
+        stat = p.stat()
+    except OSError:
+        return ""
+    stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    held = _UNUSABLE.get(p)
+    if held is None or held[0] != stamp:
+        try:
+            load_remotes(p)                      # refuses a fault that makes the whole file unusable
+            held = (stamp, {left: left_out_refusal(left, p) for left in left_out_remotes(p)}, "")
+        except (ValueError, OSError) as exc:
+            held = (stamp, {}, str(exc))
+        _UNUSABLE[p] = held
+    _stamp, refusals, unreadable = held
+    return f"Could not load remote {name!r}: {unreadable}" if unreadable else refusals.get(name, "")
+
+
+def opening_remote(names: list[str]) -> str | None:
+    """The server a run goes to when none is named, of *names*, those that can be used: the first
+    (:func:`default_remote_index`). With none, the first left out, so that the run is refused and not started on this
+    computer. ``None`` when remotes.toml holds no server, or cannot be read."""
+    chosen = default_remote_index(len(names) + 1)
+    if chosen:
+        return names[chosen - 1]
+    try:
+        return next(iter(left_out_remotes()), None)
+    except (ValueError, OSError):
+        return None
 
 
 def default_remote_index(n_combo_items: int) -> int:

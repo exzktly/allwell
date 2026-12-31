@@ -54,7 +54,7 @@ class _Proc:
 
 
 def _runner(tmp_path, monkeypatch, *, lines, rc, launcher="srun -p gpu", stop=False, spawn_says=(),
-            press=None):
+            press=None, submitted=True):
     import services.pipeline_runner as pr
     from services import run_journal
     from services.remote_config import RemoteHost
@@ -76,7 +76,7 @@ def _runner(tmp_path, monkeypatch, *, lines, rc, launcher="srun -p gpu", stop=Fa
                                  remote_pidfile=PIDFILE, local_output_dir=out, local_input_mode=LocalInputMode.ZIP)
         # The real spawn marks the job as this run's once its ssh is launched (review E1); only an owned
         # job is cancelled at teardown.
-        remote._run.owns_remote_job = True
+        remote._run.owns_remote_job = submitted
         for said in spawn_says:              # what the real spawn logs before there is a stream
             k["log_fn"](said)
         if stop:
@@ -422,3 +422,21 @@ def test_the_first_failure_is_the_one_kept_and_a_stop_keeps_none(tmp_path, monke
             r._run.stop_requested.set()
         r._close_journal()
         assert run_journal.read_journal(out).message == kept
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_a_launch_that_was_refused_says_nothing_of_a_job(qtbot, tmp_path, monkeypatch, host, stop):
+    """Nothing was submitted, so there is no job to call closed or unknown, and no host to ask about one."""
+    import services.pipeline_runner as pr
+
+    def refused(runner):
+        raise OSError("another session is running this dataset")
+
+    asked = []
+    monkeypatch.setattr(pr, "probe", lambda *a, **k: asked.append(a))
+    runner, _out = _runner(tmp_path, monkeypatch, lines=[], rc=1, submitted=False, press=refused, stop=stop)
+    _tab, told, lines = _drain_into_tab(qtbot, runner)
+    texts = [t for t, _tag in lines]
+    assert not [t for t in texts if "scheduler: job" in t], texts
+    assert asked == [] and told == []
+    assert any("another session is running this dataset" in t for t in texts), texts

@@ -543,9 +543,10 @@ def remote(look: Section, given: Given) -> None:
 
 
 def _sign_in(item: Item, given: Given) -> None:
-    from services.remote_config import load_remotes
+    from services.remote_config import left_out_remotes, load_remotes
 
-    need(given.remote, list(load_remotes()), "saved connection")
+    # A left-out one passes on to the test, which refuses it and says why.
+    need(given.remote, [*load_remotes(), *left_out_remotes()], "saved connection")
     told = _ask(None, "test_connection", TestConnection(run_on=given.remote, test="ssh"))
     kind = told["run_on"]["kind"]
     item.judge(not told["passed"], ("The remote let All-Well in." if told["passed"] else "The remote did not let All-Well in.")

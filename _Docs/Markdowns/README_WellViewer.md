@@ -2494,7 +2494,8 @@ app's own folder (`~/.allwell/remotes.toml` on macOS and Linux,
 `%LOCALAPPDATA%\allwell\remotes.toml` on Windows; the `ALLWELL_REMOTES`
 environment variable overrides it). A `remotes.toml` an earlier version kept in
 `~/.config/allwell` or `%APPDATA%\allwell` is moved there the first time the
-app starts, so your hosts carry over. It defaults to the first configured remote when there is one.
+app starts, so your hosts carry over. It defaults to the first configured remote when there is one; when the only
+ones in the file are left out (below), it opens on the first of those, so that nothing runs on this computer unasked.
 Picking a remote changes nothing
 about the form above it — the same schema, channels, folders and options are
 sent — only where the segmentation runs. Results come back into the same output
@@ -2518,7 +2519,17 @@ report is left out.
 running a bootstrap, successful or not — rebuilds the dropdown from the file,
 and the rebuild keeps the target that is on screen. A remote you have selected
 that still exists stays selected; one you have just deleted drops back to
-`Local`. The "first configured remote" default above decides the *opening*
+`Local`.
+
+**A server that cannot be used is never swapped for Local.** When the entry of
+the server chosen under **Run on** is left out of the servers (below), or
+`remotes.toml` can no longer be read, the choice stays as it is, the line under
+**Run** names the server and says what is wrong, and Run, **+ Queue**, a queued
+job and **Resume** do not start on it. This is said as soon as the file changes,
+also while the app is open. Correct the entry, or pick `Local` yourself. A saved
+job that names such a server opens with it chosen and says the same.
+
+The "first configured remote" default above decides the *opening*
 state only, when the pane is built. It is never re-applied afterwards, so
 opening **Manage…** to set a cluster up for later cannot move today's run onto
 it.
@@ -2556,14 +2567,15 @@ and its error. Press Bootstrap; if it then says everything is installed and the
 same error comes back, remove the environment on the host (`conda env remove -n
 allwell`) and Bootstrap again, since the installer leaves a package that is at
 the right version alone even when it is broken. A malformed `remotes.toml` never blocks the app —
-the run log carries a warning and the dropdown stays on `Local`. Inside the
+the run log carries a warning, and a form opened on such a file starts on `Local`. Inside the
 dialog, a file that cannot be read or parsed is reported in a message naming the
 error rather than leaving Edit…, Test and the list silently doing nothing. An entry
 whose `ssh_alias`, or the host after its `user@`, starts with `-` is left out of
 the servers, because ssh would read it as an option; so is one with a space or an
 invisible character in it, or with nothing before or after the `@`. *Manage Remotes* names each
 such entry under the list and says why. A saved job or a bootstrap that names it
-stops with the same explanation, and nothing All-Well saves replaces it: correct
+stops with the same explanation, as do an agent's request and `allwell-remote`,
+which also prints it when it lists the servers, and nothing All-Well saves replaces it: correct
 or delete it in `remotes.toml` itself.
 
 The staging folder and the code folder on a host may hold spaces, quotes and
@@ -14285,7 +14297,8 @@ the dataset stays open until another one is opened or Claude is closed.
 ### Where Claude's analyses run
 
 An analysis Claude starts goes to your first saved connection, the one **Run on** opens with on the Analyze page, unless you say otherwise: *"run it on
-this computer"*, or the name of another connection. With none saved it runs on this computer. The [MCP window](#the-mcp-window) sets another usual place. The form you approve names the place.
+this computer"*, or the name of another connection. With none saved it runs on this computer. A connection whose entry in `remotes.toml`
+cannot be used is refused with the reason: a run meant for it does not start on this computer instead. The [MCP window](#the-mcp-window) sets another usual place. The form you approve names the place.
 
 ### Naming your cell populations
 

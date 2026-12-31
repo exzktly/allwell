@@ -26,7 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from services.remote_config import load_remotes, resolve_ssh_binary  # noqa: E402
+from services.remote_config import (left_out_refusal, left_out_remotes, load_remotes,  # noqa: E402
+                                    resolve_ssh_binary)
 from services.remote_run_id import remote_run_dir  # noqa: E402
 from services.remote_transport import _remote_join  # noqa: E402
 from services.subprocess_text import TEXT_UTF8  # noqa: E402
@@ -91,9 +92,15 @@ def shape_probe(host, operands: int = 170) -> str:
 
 
 def main(argv: list[str]) -> int:
-    hosts = load_remotes()
+    hosts, left_out = load_remotes(), list(left_out_remotes())
     if len(argv) != 2 or argv[1] not in hosts:
-        print(f"usage: python {Path(argv[0]).name} <host>   (hosts: {', '.join(hosts) or 'none configured'})")
+        if len(argv) == 2 and (refused := left_out_refusal(argv[1])):
+            print(refused)
+            return 2
+        none = "none can be used" if left_out else "none configured"
+        print(f"usage: python {Path(argv[0]).name} <host>   (hosts: {', '.join(hosts) or none})")
+        for name in left_out:
+            print(left_out_refusal(name))
         return 2
     host = hosts[argv[1]]
     print(f"ssh: {resolve_ssh_binary()}   host: {host.name} ({host.ssh_alias})   python: {sys.version.split()[0]} "

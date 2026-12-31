@@ -31,7 +31,9 @@ The counts of rows in each state are derived from the State column and are delib
 - Choice: Full, every row, chosen by the user on 2026-12-30 when the two sizes above were put side by side.
 
 Estimate: about 60 h of wall time for the chosen, full version, with three workers and one reviewer. This figure is a
-plan, not a measurement: no row had finished when it was written. It assumes one build round and one fix round per row
+plan, not a measurement: no row had finished when it was written. (At 2026-12-31 01:20 UTC, about seven hours in,
+no batch has merged, eleven rows are accepted by review and five have been rejected at least once, two of them twice;
+the plan's one build round and one fix round per row is already too low. The measured range is still owed.) It assumes one build round and one fix round per row
 (CLAUDE.md §6.2), and that each worker runs its own fast-lane selection, never the whole lane (CLAUDE.md §6.4 #3). The
 coordinator replaces it with a range taken from the measured duration of the rounds and the measured share of rows a
 first review rejects once round 1 has been reviewed, and says so to the user whenever the expected finish moves by
@@ -203,6 +205,9 @@ merged: it is absent from the integration branch.
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
 | A11 | A remote folder is passed to rsync unquoted, and rsync older than 3.2.4 lets the remote shell split it | A5 | open | Found by the second review of A5, by reading; not run (no rsync in the review container). |
+| A12 | The per-channel "Disable" boxes are hidden when background is `empty_well`, and a box ticked earlier still applies | A4 | open | Found by the second review of A4, by reading `analyze/qc_controls.py` and `analyze/domain/run_options.py`; the form was not driven. |
+| A13 | `tests/test_home_plate_colors.py` builds a widget with no `QApplication`, so it aborts its worker when it runs first |  | open | Reported by the B1c builder: run alone on `0ba8742` it gave 5 failed, 12 passed, from repeated worker crashes. |
+| A14 | `test_the_rail_reaches_n_of_n` fails with "OverflowRow already deleted" after two other files in the same process |  | open | Reported by the c-shell review: `tests/test_dashboard_legends.py tests/test_qc_triage.py tests/test_upload_rail_counts_wells.py` in one call failed 3 of 3 on `7261e406d` and 2 of 3 on its base; the last file alone passes. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
@@ -267,6 +272,9 @@ they depend on, or a row in the same files, is still being built.
 | 1 | `a-review` | A10, A8, A2 | `review/core/load_controller.py`; for A10, the docstring line only of each function it finds |
 | 1 | `a-remote` | A5, A9 | `services/remote_*.py`, `pipeline/ome_explode.py` |
 | 2 | `a11` | A11 | The lines that build an rsync argument list in `services/remote_upload.py`, `remote_code_sync.py`, `remote_plate_grids.py`, `remote_transport.py`, `remote_fetch.py`, `remote_fetch_tracks.py`, `remote_fetch_nanowells.py`; it starts when `a-remote` has merged, and `b1a` leaves those lines alone |
+| 2 | `a12` | A12 | `analyze/qc_controls.py`, `analyze/domain/run_options.py`; it starts when `a-pipeline` has merged |
+| 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
+| 2 | `c8` | C8, from the partial work on `claude/quality-c-shell` | `allwell.py`, `review/runtime_app.py`, `analyze/tab.py`; it starts when the batches touching those two files have merged, as one worker, in the coordinating session's container (the user's instruction, 2026-12-30) |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
 | 2 | `b1c` | B1c | `review/features/` |
@@ -316,6 +324,23 @@ C rows, D rows) keep the full review above.
 A row whose review rejects it goes back to a worker with every finding in one fix brief. A row rejected twice gets its
 next fix from the reviewer that found the defects, on Opus, and a fresh reviewer checks that round
 (CLAUDE.md §6.2 #3). A row is `done` when a reviewer has accepted it and it is merged into the integration branch.
+
+## Batches in flight
+
+This table is the coordinator's, and it is the only place on the integration branch that says where a batch stands
+before it merges: a builder sets its rows' State on its own branch, so the Rows table above reads `open` for a row
+until its batch is merged. Rewritten whenever a batch changes step; the commit that merges a batch removes its line.
+
+Written 2026-12-31 01:20 UTC.
+
+| Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
+|---|---|---|---|---|
+| `a-pipeline` | `claude/quality-a-pipeline` `4af3435`; third fix on `claude/quality-a-pipeline-r3` | A7, A6, A1, A3 | A4: rejected twice (first for a silent case in combined mode, then for reporting a corrected channel as uncorrected); third fix by the Opus reviewer in progress, then a fresh review | 19,488 passed, 43 skipped at `4af3435`; to be repeated for what the third fix reaches |
+| `a-remote` | `claude/quality-a-remote` `dfefe34`; third fix on `claude/quality-a-remote-r3` | A9 | A5: rejected twice (second time: the Fetch button unguarded, a recorded scratch folder treated as a typed one, the guard not covering the script builders); third fix by the Opus reviewer in progress | 12,655 passed, 44 skipped at `16e6aca`, one tracker-only commit before `dfefe34` |
+| `a-review` | `claude/quality-a-review` `276a8f0` | A10, A8 | A2: rejected once (a corrupt file not reported, the message overwritten by gating progress, the previous dataset's values left in force); first fix by the builder in progress | 16,254 passed, 44 skipped, one test-only amend before `fdd73c6`; to be run on the fix |
+| `b1c` | `claude/quality-b1c` `d7d82ef` | none yet | B1c, partial: 589 of 1,396 calls in `review/features` converted, 807 left; review of the script in progress | running on `d7d82ef` |
+| `c-shell` | `claude/quality-c-shell` `7261e406d` | C7, C6, C20, and the part of C8 that was built | C19: rejected once (five tool defaults still typed out; the guard could not see them and passed a drifted default); fix by a builder in progress. C8 continues later as batch `c8` | 19,413 passed, 1 failed, 43 skipped at `aee715bbd`; the failure fixed and 5,364 passed on resume at `7261e406d`; to be run on the fix |
+| `c-tools` | `claude/quality-c-tools` `20a7776` | none yet | C13, C10, C11 built; review in progress | whole fast lane 26,879 passed, 58 skipped, 1 failed at `83a45be`; the failure (a tracker format check) fixed and 8,536 passed on resume |
 
 ## Extra sessions
 
@@ -656,6 +681,65 @@ real `ssh`.
 **Done when** every site goes through the one builder, the guard holds it, the behaviour on an old and a new rsync
 is measured and written in the Evidence, and the README's remote section says what characters a staging folder may
 hold if any are still refused.
+
+### A12 — hidden "Disable" boxes that still apply
+
+**Where.** `analyze/qc_controls.py` (`radius_wanted`, about lines 71-74 and 141-146) hides the per-channel "Disable"
+boxes of the background step when the background method is `empty_well`. `analyze/domain/run_options.py` (about lines
+70-71) still passes `no_tophat_nir` / `no_tophat_fluor` from the boxes' state. So a box ticked under another method,
+or restored from a saved job, still applies under `empty_well`, where the user cannot see it. In combined
+`empty_well` mode that channel then gets neither background subtraction nor flat-field (row A4 records and warns
+about it; it does not prevent it).
+
+**Reproduce first**, by driving the real form through its builder, not by reading: tick a Disable box under a method
+that shows it, switch background to `empty_well`, collect the run spec (`analyze.run_spec._collect_run_spec`) and
+print the flags; then the same with a saved job that carries the flag. If the flag is not passed, the row is
+`declined` with the output.
+
+**Change.** This needs the user's ruling before it is built, because two readings are defensible: (a) a hidden box
+does not apply (the flag is passed only when its control is shown), or (b) the boxes stay visible under `empty_well`
+so the user can see and clear them. Ask, with what each computes, before writing code. Whichever is chosen, the
+restore of a saved job follows the same rule, and the pre-flight strip says when a channel will be left uncorrected.
+
+**Test.** Through the real form: the sequence above, asserting the exact flags in the run spec for each channel, for
+a fresh form and for a restored job; and that the visible state of the boxes always matches what is passed.
+
+**Done when** no run can carry a disable flag the form does not show.
+
+### A13 — a test that needs an application object and does not ask for one
+
+**Where.** `tests/test_home_plate_colors.py::test_the_legend_swatch_shows_what_the_plate_paints` builds a widget
+without the `QApplication` fixture. When no earlier test in the same worker has made one, the worker aborts; the
+rest of the file then fails from repeated worker crashes.
+
+**Reproduce first**: `scripts/test.sh tests/test_home_plate_colors.py` alone, three times, on the integration branch.
+
+**Change.** Give the test (and any other in the file that builds a widget) the fixture the suite uses for an
+application object. Then search `tests/` for the same shape, a test that constructs a `QWidget` subclass and takes
+no fixture that provides the application, and fix each; report the count. A guard is worth adding only if the shape
+is decidable from the syntax tree without false positives; say which you chose and why.
+
+**Done when** the file passes alone three times in a row, and the count of other such tests found is in the Evidence.
+
+### A14 — a test that fails after two other files
+
+**Where.** `scripts/test.sh tests/test_dashboard_legends.py tests/test_qc_triage.py
+tests/test_upload_rail_counts_wells.py` fails `test_the_rail_reaches_n_of_n` with `Internal C++ object (OverflowRow)
+already deleted`; the last file alone passes. It was seen once in a whole run by the c-shell builder.
+
+**Reproduce first**, with exactly that command, five times, and record how often it fails. Then bisect which of the
+first two files, and which test in it, leaves the state behind.
+
+**Change.** Find what holds a Python wrapper to an `OverflowRow` whose C++ object has been deleted: a module-level
+or class-level cache, a registry keyed by something that outlives the widget, or a `QLayoutItem` wrapper (CLAUDE.md
+§7.10 #7). If the stale reference is in application code, it is an application defect a user can reach by rebuilding
+that widget: fix it there, and say how a user gets to it. If it is only the test's, fix the test. Do not fix it by
+reordering files, by `gc.collect()`, or by catching the `RuntimeError`.
+
+**Test.** The three-file command passes ten times in a row; and, if the cause was in the application, a test that
+builds the widget, deletes it, builds it again and uses the second one, seen failing before the fix.
+
+**Done when** the cause is named in the Evidence with the reference that was stale.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

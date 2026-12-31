@@ -327,7 +327,7 @@ they depend on, or a row in the same files, is still being built.
 | 3 | `c-features` | C2, C4, C5, C14 | `review/features/nanowell`, `barplot`, `image_browser`, `saved_plots`, `stats`; the bridge lines across `review/` |
 | 4 | `c-shell` | C8, C7, C6, C20, C19 | `allwell.py`, `ui/phone_shell.py`, `widgets/`, `analyze/run_dashboard.py`, `agent/`, `allwell_agent.py` |
 | 4 | `c17` | C17, B2, B4, the rest of B3 | `review/persistence`, `review/domain/stats_compute.py`, `review/data/crop_tool.py`; then the `hasattr`, `try` and tagged handlers of every package |
-| 4 | `c-datasets` | C13, C18, D1, D2 | `datasets/`; the widget lookups of `review/features`; the unused definitions of every package |
+| 4 | `c-datasets` | C18 | `datasets/`; the widget lookups of `review/features` |
 | 5 | `c3-a`, `c3-b`, `c3-c` | C3, the functions dealt out by file so no two workers share one | The files of the functions each has |
 | 6 | `c16-a`, `c16-b`, `c16-c` | C16 by package: `review/features`; the rest of `review`; every other package | Those packages |
 | 7 | `c22` | C22 | `review/features/batch_export/` |
@@ -404,9 +404,10 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a11` | `claude/quality-a11` `1b00a991c` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | to be run once `a-gating-2` has merged |
+| `a11` | `claude/quality-a11` `dd8d2d889` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | running on the head, which holds the integration branch |
 | `a-curation` | `claude/quality-a-curation` | none | A26 and A20's reporting half: being built; A18: being reproduced, its change waits for the user | to be run on the accepted head |
-| `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
+| `b1a` | `claude/quality-b1a` `9fcebd00b` | none | B1a: built, PARTIAL (159 calls converted), under its first review | to be run on the accepted head |
+| `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
 
 ## Extra sessions
 

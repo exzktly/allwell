@@ -208,7 +208,7 @@ def test_a_cell_that_is_no_longer_in_the_segmentation_is_named_and_nothing_is_dr
     assert card.figure.axes
     card = _open(world, FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=99))
     _until(world, lambda: not card.figure.axes, "the old picture was cleared")
-    assert card.message.text() == "Cell #99 of A01, field F001, t 0 is no longer in the segmentation"   # rules out a stale picture
+    assert card.message.text() == "Cell 99 of A01, field F001, t 0 is no longer in the segmentation"   # rules out a stale picture
 
 
 def test_the_read_runs_off_the_gui_thread(world, monkeypatch):
@@ -456,7 +456,7 @@ def test_the_headless_report_draws_a_saved_inspector_and_names_a_cell_that_is_go
     allwell_report._draw_all(world.ctx, again, out)
     gone = again.plots[0]
     assert gone.status == "not_drawn" and not gone.png                        # rules out the stored picture reported as drawn
-    assert gone.reason == "cell #1 of A01, field F001, t 0 is no longer in the segmentation"
+    assert gone.reason == "cell 1 of A01, field F001, t 0 is no longer in the segmentation"
 
 
 def test_on_a_phone_the_card_declares_its_form_and_the_sheet_scrolls_it_with_touch_sized_buttons(world, monkeypatch):

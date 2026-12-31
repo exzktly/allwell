@@ -32,7 +32,7 @@ class FocusedCell:
 
     @property
     def caption(self) -> str:
-        return " · ".join(p for p in (self.well, self.fov, self.tp, f"#{self.nucleus_id}") if p)
+        return " · ".join(p for p in (self.well, self.fov, self.tp, f"cell {self.nucleus_id}") if p)
 
 
 @dataclass

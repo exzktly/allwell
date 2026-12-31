@@ -144,25 +144,6 @@ _ALL_KNOWN_EXTS: tuple[str, ...] = tuple(sorted(
 ))
 
 
-def role_for_kind(kind: str) -> Role | None:
-    """Map legacy ``kind`` strings (``"fluor_raw"``, ``"fluor_processed"``,
-    ``"tophat"``, …) to ``Role``. Returns ``None`` if not recognised."""
-    if not kind:
-        return None
-    aliases = {
-        "fluor": Role.FLUOR_RAW,
-        "fluor_raw": Role.FLUOR_RAW,
-        "fluor_processed": Role.FLUOR_TOPHAT,
-        "tophat": Role.FLUOR_TOPHAT,
-        "mask": Role.MASK,
-        "overlay": Role.OVERLAY,
-        "smfish": Role.SMFISH,
-        "phase": Role.PHASE,
-        "montage": Role.MONTAGE,
-    }
-    return aliases.get(str(kind).strip().lower())
-
-
 def role_output_filename(
     base_stem: str, role: Role, *, channel: str = "", ext: str = "",
 ) -> str:

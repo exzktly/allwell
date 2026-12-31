@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import types
 
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 from review.features.heatmap.layout_view import (
     _CELL_TOKEN_ROLE, _cell_display, _cell_token, _on_drop_event,
 )

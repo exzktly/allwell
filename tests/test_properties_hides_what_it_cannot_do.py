@@ -43,7 +43,7 @@ from review.core.plot_style import (
     apply_export_style_prefs,
 )
 from review.features.heatmap import controller as HM
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 from review.features.scatter.state import ScatterState
 from review.features.registry import build_feature_registry
 from review.core.channel_state import ChannelState  # noqa: E402

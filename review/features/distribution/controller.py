@@ -342,7 +342,8 @@ def shown_timepoint(ctx) -> float | None:
     """The timepoint the page draws: the loaded timepoint nearest the shared focus timepoint (N5), or the first when
     none is set — what its Timepoint control shows (``controls.DistributionStore``), the export writes and the cell
     export scopes. ``None`` with no timepoint loaded. Offered from ``tp_options`` (``refresh_timepoints``)."""
-    from review.core.timepoint_sync import current_focus_tp, nearest_index
+    from review.core.timepoint_sync import current_focus_tp
+    from review.domain.numeric import nearest_index
 
     tps = list(ctx.state.distribution.tp_options or ())
     if not tps:

@@ -349,7 +349,7 @@ def test_gates_as_another_version_wrote_them_are_left_alone(opened, plate):
 def test_nothing_a_request_has_in_force_for_itself_can_be_saved(opened, plate):
     """Whatever the app would write while one request's rules are on its state, it does not."""
     from review.features.agent._cell_rules import for_this_request
-    from review.persistence.registry import build_persistence_registry
+    from review.core.persistence_domains import build_persistence_registry
 
     ctx = opened(plate)
     object.__setattr__(ctx, "persistence", build_persistence_registry(ctx))

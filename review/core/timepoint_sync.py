@@ -17,8 +17,6 @@ Qt-free: stdlib only.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Sequence
 
 from core.safe import swallowed
 
@@ -83,22 +81,3 @@ def set_focus_tp(ctx, tp, *, emit: bool = True) -> None:
         except Exception:
             swallowed()
 
-
-def nearest_index(tps: Sequence[float], tp) -> int | None:
-    """Index of the timepoint in *tps* closest to *tp*, or ``None`` when *tps*
-    is empty / *tp* is unset. Tolerates float drift between tabs."""
-    if not tps or tp is None:
-        return None
-    try:
-        target = float(tp)
-    except (TypeError, ValueError):
-        return None
-    best_i, best_d = 0, math.inf
-    for i, t in enumerate(tps):
-        try:
-            d = abs(float(t) - target)
-        except (TypeError, ValueError):
-            continue
-        if d < best_d:
-            best_i, best_d = i, d
-    return best_i

@@ -1593,6 +1593,9 @@ def _features() -> list[FeatureDescriptor]:
                 "heatmap.refresh_layout_panel":
                     _svc_heatmap_refresh_layout_panel,
                 "heatmap.well_dropped": _svc_heatmap_well_dropped,
+                "heatmap.show_loaded": lambda: _import_attr("review.features.heatmap.saved_settings", "show_loaded"),
+                "heatmap.sync_widgets": lambda: _import_attr(
+                    "review.features.heatmap.saved_settings", "sync_widgets_to_slice"),
                 # The grid the page draws, which a saved plot of it carries (``saved_plots.collect``).
                 "heatmap.drawn_grid": lambda: _import_attr("review.features.heatmap.view_state_io", "drawn_grid"),
                 # The timepoint the page draws, for the export that writes it (``export.service``).

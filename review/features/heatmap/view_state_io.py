@@ -8,7 +8,7 @@ A profiled-out Heat Map isn't in the registry, so this module is never imported.
 The display settings (colormap, Auto/Fixed scale + vmin/vmax, rep-set-average and
 log-scale toggles, the shown timepoint) are (de)serialized by the SAME pair
 the dataset-level layout sidecar uses (``persistence.heatmap_layouts._collect_settings``
-/ ``apply_persisted_settings``), so nothing new is invented. Beside them the block carries what is the view's and not the
+/ ``saved_settings.apply_persisted_settings``), so nothing new is invented. Beside them the block carries what is the view's and not the
 dataset's: the aggregation, the active layout's name, and the grid itself when it is not the one the dataset's own layouts
 hold (``HeatmapState.restored_layout``). A saved plot of this page always carries its grid (:func:`drawn_grid`), because
 the user goes on editing the one they have.
@@ -24,7 +24,7 @@ import logging
 from review.domain.heatmap_metrics import METRIC_MEAN, METRIC_OPTIONS
 from review.features.heatmap.controller import active_layout
 from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 
 _logger = logging.getLogger("review")
 
@@ -95,7 +95,7 @@ def apply_heatmap(ctx, state: dict) -> None:
     if settings:
         hm.persisted_settings = settings
     try:
-        from review.persistence.heatmap_layouts import apply_persisted_settings
+        from review.features.heatmap.saved_settings import apply_persisted_settings
         apply_persisted_settings(ctx)
         refresh_heatmap_layout_panel(ctx)
     except Exception:

@@ -33,7 +33,7 @@ from review.features.home.pipeline_info.pipeline_info_compute import raw_pipelin
 from review.persistence import _doc, cell_overrides, qc_params, view_state  # noqa: E402
 from review.persistence.cell_gating import CANNOT_BE_READ
 from review.core.cell_gating_controller import save_to_pipeline_info as save_cell_gating  # noqa: E402
-from review.persistence.registry import build_persistence_registry  # noqa: E402
+from review.core.persistence_domains import build_persistence_registry  # noqa: E402
 from tests._minimal_shell import minimal_shell  # noqa: E402
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset  # noqa: E402
 

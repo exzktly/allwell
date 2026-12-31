@@ -103,7 +103,7 @@ def test_heat_map_is_not_gated_on_the_selection(loaded_app):
     is named for never ran.
     """
     from review.features.heatmap.controller import active_layout, heatmap_empty_reason
-    from review.features.heatmap.models import make_plate_layout
+    from review.domain.heatmap_layout import make_plate_layout
 
     app = loaded_app
     ctx = app._ctx

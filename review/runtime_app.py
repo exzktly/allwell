@@ -56,7 +56,7 @@ from review.core.app_runtime import AppRuntime
 from review.features.registry import attach_feature_state, build_feature_registry
 from review.core.event_bus import EventBus
 from review.core.bus_wiring import wire_event_bus
-from review.persistence.registry import build_persistence_registry
+from review.core.persistence_domains import build_persistence_registry
 from review.viewer_context import ViewerContext
 from review.core.widget_registry import WidgetRegistry
 

@@ -811,8 +811,7 @@ def test_a_plate_with_no_saved_heatmap_layouts_clears_the_previous_plate_s():
     )
     ctx = types.SimpleNamespace(
         window=app, runtime=types.SimpleNamespace(heatmap=runtime_heatmap))
-    with mock.patch.object(hl._doc, "get_section", lambda _c, _k: None), \
-            mock.patch.object(hl, "apply_persisted_settings", lambda _c: None):
+    with mock.patch.object(hl._doc, "get_section", lambda _c, _k: None):
         hl.load_from_data_dir(ctx)
     assert runtime_heatmap.layouts == [], (
         "plate A's heat-map layouts survived the switch to plate B")

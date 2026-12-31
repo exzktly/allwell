@@ -44,13 +44,13 @@ def _registry_domain_names() -> set[str]:
             names.add(name)
             super().register(name, save=save, load=load)
 
-    import review.persistence.registry as registry_mod
-    real = registry_mod.PersistenceRegistry
-    registry_mod.PersistenceRegistry = _Recorder
+    import review.core.persistence_domains as domains_mod
+    real = domains_mod.PersistenceRegistry
+    domains_mod.PersistenceRegistry = _Recorder
     try:
-        registry_mod.build_persistence_registry(object())
+        domains_mod.build_persistence_registry(object())
     finally:
-        registry_mod.PersistenceRegistry = real
+        domains_mod.PersistenceRegistry = real
     return names
 
 

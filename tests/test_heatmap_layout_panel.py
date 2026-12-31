@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QPushButton, QSplitter, QStackedWidget, QVBoxLayou
 from review.core import inspector_service as svc
 from review.core.dnd import WELL_MIME
 from review.features.heatmap import layout_view as LV
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 from tests._minimal_shell import minimal_shell
 
 

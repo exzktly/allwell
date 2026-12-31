@@ -409,9 +409,8 @@ def reset_view(ctx) -> None:
         # It matters in both directions now — ``label_from_sample_map``
         # defaults to True, so without this a reset turns the sample-map tick
         # labels back on while their box stays unchecked.
-        from review.persistence.heatmap_layouts import sync_widgets_to_slice
         with _swallow("sync the heat-map controls to the reset defaults"):
-            sync_widgets_to_slice(ctx)
+            ctx.features.call("heatmap.sync_widgets", ctx)
     _save(ctx, "heatmap_layouts")
 
     mv = ctx.state.feature_slice("multivariate")

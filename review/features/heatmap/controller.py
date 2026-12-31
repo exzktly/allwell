@@ -27,7 +27,7 @@ from matplotlib import patches as mpatches
 from matplotlib import colormaps as mpl_colormaps
 
 
-from review.features.heatmap.models import (
+from review.domain.heatmap_layout import (
     PLATE_DEFAULT_NAME,
     HeatmapLayout,
     make_plate_layout,
@@ -45,7 +45,8 @@ from review.core.plot_state import error_bar_settings, spread_kind_label
 from review.core.channel_state_controller import active_channel_label
 from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.threshold_note import cut_applies
-from review.core.timepoint_sync import current_focus_tp, nearest_index
+from review.core.timepoint_sync import current_focus_tp
+from review.domain.numeric import nearest_index
 from domain.tp_match import tp_close
 
 

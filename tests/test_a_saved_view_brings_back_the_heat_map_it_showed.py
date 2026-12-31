@@ -13,7 +13,7 @@ from domain.selections_format import make_selection
 from review.domain.heatmap_metrics import METRIC_COUNT, METRIC_MEAN, METRIC_MEAN_ALL
 from review.features.heatmap import controller as hc
 from review.features.heatmap.layout_view import grid_summary
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 from review.features.saved_plots._describe import read
 from review.features.saved_plots.collect import capture_params
 from review.features.saved_plots.controller import absent_wells, restore_saved_plot, save_plot_from_card

@@ -16,7 +16,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.persistence.registry import build_persistence_registry
+from review.core.persistence_domains import build_persistence_registry
 
 
 def test_thin_profile_skips_feature_owned_domains(monkeypatch):

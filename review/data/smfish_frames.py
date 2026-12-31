@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from util.json_write import JSON_READ_ERRORS
 from review.data.image_discovery import ImgRef as SmfishImgRef
 from review.data.image_resolver import output_suffixes_for_kind
 from review.data.zip_members import classify_member, scan_zip_members
@@ -57,7 +58,7 @@ def saved_thresholds(out_dir: Path) -> dict[str, float]:
         return {}
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except JSON_READ_ERRORS as exc:
         logger.warning("Could not read %s: %s", info_path, exc)
         return {}
     block = data.get(SMFISH_THRESHOLDS_KEY) if isinstance(data, dict) else None

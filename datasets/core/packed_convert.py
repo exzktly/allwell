@@ -180,17 +180,17 @@ class PackedConverterWorker(QThread):
 
 
 class PackedConverterController(QueueingToolController):
-    #: A line for the job's queue row and its recipe journal — here, which
-    #: file a conversion handed a watched folder chose
-    #: (``QueueBridge._on_status_text``).
-    statusText = Signal(str)
-
     """Wires a converter page to its background worker.
 
     A subclass supplies a :class:`ConverterSpec` and builds its page; every
     method below is shared. Kept separate from the view so each page stays a
     pure Qt builder (CLAUDE.md §3).
     """
+
+    #: A line for the job's queue row and its recipe journal — here, which
+    #: file a conversion handed a watched folder chose
+    #: (``QueueBridge._on_status_text``).
+    statusText = Signal(str)
 
     #: Set by the subclass before ``super().__init__``.
     spec: ConverterSpec

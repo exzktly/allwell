@@ -440,9 +440,9 @@ def test_the_classical_seed_picker_is_a_spec_on_the_classical_page_and_reaches_t
 
 
 def test_the_nucleus_diameter_is_a_spec_on_the_classical_page_and_reaches_the_run(tab):
-    from analyze.tab import _numeric_option_errors
     """The Nucleus diameter box: shown with the classical method only, ships 10, is sent for a classical run and no other, is
     refused when it is not a length above zero, and is restored from a recorded run."""
+    from analyze.tab import _numeric_option_errors
     from pathlib import Path
 
     from services.pipeline_service import build_pipeline_args

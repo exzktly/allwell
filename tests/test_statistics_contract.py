@@ -131,12 +131,12 @@ def test_the_zero_baseline_fallback_is_announced(caplog):
 # ── 3. a numpy float is a number ─────────────────────────────────────────────
 
 def test_numpy_floats_are_numbers():
-    from review.domain.fold_change import _as_finite
-
     """``isinstance(x, float)`` is False for ``numpy.float32``, so the spelling
     it replaced answered "not a number" — silently, in the most numerically
     sensitive module in the app, turning a real spread into a vanished error
     bar rather than an exception."""
+    from review.domain.fold_change import _as_finite
+
     assert _as_finite(np.float32(2.5)) == pytest.approx(2.5)
     assert _as_finite(np.float64(2.5)) == pytest.approx(2.5)
     assert _as_finite(np.nan) is None

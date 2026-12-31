@@ -64,12 +64,12 @@ CHANGES_NO_RESULT = frozenset({
     "analyze_remote_batch_size", "analyze_remote_upload_ahead", "analyze_cleanup_remote", "analyze_dry_run_cleanup"})
 #: What a control is called where its label says it only beside the card or the box it stands in.
 CALLED = {
-    "analyze_no_tophat_nir": "No background subtraction in the segmentation channel",
-    "analyze_no_tophat_fluor": "No background subtraction in the other channels",
+    "analyze_no_tophat_nir": "No background subtraction in the image segmentation runs on",
+    "analyze_no_tophat_fluor": "No background subtraction in the saved and measured images (every channel)",
     "analyze_tophat_radius_nir": "Background radius, segmentation channel (px)",
-    "analyze_tophat_radius_fluor": "Background radius, other channels (px)",
+    "analyze_tophat_radius_fluor": "Background radius, saved and measured images, every channel (px)",
     "analyze_fft_small_nir": "Small-structure cutoff, segmentation channel (px)",
-    "analyze_fft_small_fluor": "Small-structure cutoff, other channels (px)",
+    "analyze_fft_small_fluor": "Small-structure cutoff, saved and measured images, every channel (px)",
     "analyze_qc_min_area": "Smallest cell kept (px)", "analyze_qc_max_area": "Largest cell kept (px)",
     "analyze_qc_min_solidity": "Lowest solidity kept (0-1)", "analyze_stardist_tile_px": "Largest StarDist tile (px)",
     "analyze_cellpose_model": "Cellpose model", "analyze_track_model": "Tracking model",

@@ -8992,3 +8992,31 @@ def test_remote_text_quote_guard_clears_quoted_paths(tmp_path, monkeypatch):
                   "def g(cache, script):\n    return cache._ssh_script(script)\n")
     assert _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
                      "test_every_remote_script_quotes_its_paths", [good]) is None
+
+
+# ── docstrings below a statement ─────────────────────────────────────────────
+
+DISPLACED_DOCSTRINGS = {
+    "function": 'def f(ctx):\n    app = ctx.window\n    """Docs."""\n    return app\n',
+    "class": 'class C:\n    changed = Signal(str)\n\n    """Docs."""\n',
+    "async": 'async def f():\n    x = 1\n    """Docs."""\n',
+    "method": 'class C:\n    """Docs."""\n\n    def f(self):\n        app = self.window\n        """Docs."""\n',
+}
+
+
+@pytest.mark.parametrize("shape", sorted(DISPLACED_DOCSTRINGS))
+def test_docstring_guard_catches_a_string_below_a_statement(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_docstring.py", DISPLACED_DOCSTRINGS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_a_docstring_comes_first",
+                    "test_no_docstring_sits_below_a_statement", [bad])
+    assert exc is not None, f"the displaced {shape} docstring went uncaught"
+    assert "bad_docstring.py" in str(exc)
+
+
+def test_docstring_guard_clears_a_docstring_that_comes_first(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_docstring_first.py",
+                  'def f(ctx):\n    """Docs."""\n    app = ctx.window\n    return app\n\n\n'
+                  'class C:\n    """Docs."""\n\n    x = 1\n    """About x."""\n\n\n'
+                  'def g():\n    """Docs."""\n    """A second string."""\n')
+    assert _run_scan(monkeypatch, "tests.test_a_docstring_comes_first",
+                     "test_no_docstring_sits_below_a_statement", [good]) is None

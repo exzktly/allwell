@@ -1752,10 +1752,11 @@ def save_overlay(nir_raw: np.ndarray, labels: np.ndarray, out_path: Path) -> Non
 def save_volume_overlay(nir_raw_stack: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
     """Save the overlay of a whole-volume field as the one 8-bit RGB PNG a 2-D run writes.
 
-    The grey image is the maximum projection of the raw nuclear stack (*nir_raw_stack*, ``ZYX``). The red outlines are
-    :func:`pipeline.zstack_cells.footprint_outlines` of *labels* (``ZYX``): the union of each cell's footprint boundary, so two
-    cells stacked one above the other in Z, whose footprints overlap, are both outlined, which a boundary drawn from the
-    maximum-projected labels would not do.
+    The grey image is the maximum projection of the nuclear stack before background subtraction (*nir_raw_stack*, ``ZYX``;
+    flat-fielded when the run asked for a flat-field). The red outlines are
+    :func:`pipeline.zstack_cells.footprint_outlines` of *labels* (``ZYX``): the union of each cell's footprint boundary, so
+    two cells stacked one above the other in Z, whose footprints overlap, are both outlined, which a boundary drawn from
+    the maximum-projected labels would not do.
     """
     from pipeline.zstack_cells import footprint_outlines
 

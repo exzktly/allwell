@@ -241,6 +241,10 @@ _COUNT_HEADER_TIPS = {
 
 
 # ── Per-well fluorescence gating (GatingWorker core) ─────────────────────────
+#: The columns :func:`apply_fluor_gating` writes.
+GATING_COLUMNS = ("Included", "Gate_Pass", "Gate_On")
+
+
 def apply_fluor_gating(
     df,
     *,

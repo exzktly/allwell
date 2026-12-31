@@ -109,6 +109,7 @@ class AnalyzeChannelRowsMixin:
                     if _p is not this_cb:
                         _p.setChecked(False)
             self._refresh_segmentation_hints()
+            self._sync_uncorrected_sentence()
 
         def _on_smfish_toggled(checked: bool, this_ph=phase_cb) -> None:
             if checked:
@@ -171,6 +172,7 @@ class AnalyzeChannelRowsMixin:
         self._refresh_schema_preview()
         self._refresh_seg_channel_options()
         self._refresh_segmentation_hints()
+        self._sync_uncorrected_sentence()
 
     def _refresh_storage_rows(self) -> None:
         """"Reference the phase input image" is about the Phase channel, so it is

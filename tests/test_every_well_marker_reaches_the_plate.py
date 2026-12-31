@@ -155,6 +155,8 @@ ROSTER: dict[str, list[tuple]] = {
     "Well %s: field %s not tracked (%s).": [((W, "1", "too large to track"), "W", "note", "")],
     "Well %s: removing stale tmp dir %s": [((W, ".tmp"), "W", "note", "")],
     "Well %s: resuming from %d FOV checkpoint(s) in %s": [((W, 3, ".s"), "I", "note", "")],
+    ("Well %s: not using %d FOV checkpoint(s) that an earlier version of All-Well wrote or that cannot be read; they are "
+     "measured again."): [((W, 3), "I", "note", "")],
     "Well %s — keeping its %d FOV checkpoint(s) for the resume.": [((W, 3), "I", "note", "")],
     "Well %s — merging %d new FOV(s).": [((W, 3), "I", "note", "")],                       # incremental, computing
     "Well %s — no prior CSV; recovered %d done FOV-group(s) from processed outputs.": [((W, 3), "I", "note", "")],

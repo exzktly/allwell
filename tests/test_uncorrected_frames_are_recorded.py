@@ -63,10 +63,10 @@ def _group(tmp_path, flatfields, backgrounds, *, fov, flatfield_mode="empty_well
 _BOTH = {"dapi": {_POOLED_TP: _FIELD}, "gfp": {_POOLED_TP: _FIELD}}
 _MEASURED = "Field quality: 4 field(s) measured across 1 well(s)."
 _SEGMENTATION_SENTENCE = (
-    " SEGMENTATION INPUT: segmentation used an image of DAPI that was not flat-field corrected, on 4 field frame(s). Cell "
-    "outlines, and so cell counts, areas and every channel's per-cell values, can differ from a corrected run; region area "
-    "and focus are read from that image. The saved image of DAPI is corrected unless DAPI is also named in a NOT CORRECTED "
-    "sentence.")
+    " SEGMENTATION INPUT: segmentation used an image of DAPI that was neither background-subtracted nor flat-field "
+    "corrected, on 4 field frame(s). Cell outlines, and so cell counts, areas and every channel's per-cell values, can differ "
+    "from a corrected run; region area and focus are read from that image. The saved image of DAPI is corrected unless DAPI "
+    "is also named in a NOT CORRECTED sentence.")
 
 
 def _channel_sentence(channel):
@@ -133,7 +133,8 @@ def test_the_nuclear_frame_is_recorded_under_its_own_channel():
             background_models=None, smfish_tokens=[], mesh_ratio=3.0, mesh_sigma=3.0, schema=None, sep="_")
         return [], {}
 
-    assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["DAPI"]}}
+    assert correction_shortfall.recording(run)[1] == {
+        "uncorrected": {"flatfield": ["DAPI"], "segmentation_unflatfielded": ["DAPI"]}}
 
 
 def test_a_partly_measured_plate_still_says_what_was_not_corrected():
@@ -171,13 +172,14 @@ def test_a_disabled_top_hat_in_combined_mode_leaves_the_flatfield_unapplied_and_
 
 def test_with_no_models_a_disabled_channel_is_named_beside_the_others(tmp_path):
     record = _group(tmp_path, {}, {}, fov="F001", background_method="empty_well", gfp_tophat=False)
-    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI", "GFP"]}
+    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI", "GFP"],
+                                     "segmentation_unflatfielded": ["DAPI"]}
 
 
 def test_a_disabled_phase_channel_is_not_recorded(tmp_path):
     record = _group(tmp_path, {}, {}, fov="F001", background_method="empty_well", gfp_tophat=False,
                     phase_token="GFP")
-    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI"]}
+    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI"], "segmentation_unflatfielded": ["DAPI"]}
 
 
 def test_a_disabled_top_hat_without_the_combined_step_still_gets_its_flatfield(tmp_path):
@@ -237,6 +239,7 @@ def test_a_disabled_segmentation_copy_is_not_reported_as_an_uncorrected_channel(
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1 and warnings[0].startswith("Segmentation input (DAPI):"), warnings
     assert "the frame is NOT flat-field corrected" not in warnings[0], warnings
+    assert "was neither background-subtracted nor flat-field corrected" in warnings[0], warnings
     assert "every channel's per-cell values, can differ" in warnings[0], warnings
     assert "region area and focus are read from that image" in warnings[0], warnings
 
@@ -271,7 +274,7 @@ def test_a_missing_field_counts_a_twice_corrected_channel_once_per_field_frame(t
     only_gfp = {"gfp": {_POOLED_TP: _FIELD}}
     block = _block(*[_group(tmp_path, only_gfp, only_gfp, fov=fov, timepoint=tp, background_method=background_method)
                      for fov in ("F001", "F002") for tp in ("0h", "4h")])
-    expected = {"flatfield": {"DAPI": 4}} | ({"background": {"DAPI": 4}} if background_method == "empty_well" else {})
+    expected = {"flatfield": {"DAPI": 4}, "segmentation_unflatfielded": {"DAPI": 4}} | ({"background": {"DAPI": 4}} if background_method == "empty_well" else {})
     assert block["uncorrected"] == expected
 
 

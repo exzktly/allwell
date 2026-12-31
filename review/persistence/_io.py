@@ -31,6 +31,7 @@ from typing import Any
 
 from core.safe import swallowed
 from util.csv_gz import is_gz_csv_name, plain_name
+from util.json_write import JSON_READ_ERRORS
 from review.persistence import provenance as _provenance
 
 _logger = logging.getLogger("review")
@@ -455,7 +456,7 @@ def _update_json_now(
         else:
             try:
                 doc = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            except JSON_READ_ERRORS as exc:
                 _logger.warning("Could not parse %s: %s", path, exc)
                 return False
             if not isinstance(doc, dict):

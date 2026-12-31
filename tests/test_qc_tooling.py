@@ -548,15 +548,16 @@ def test_analyze_qc_section_present_and_gated():
     assert not row.isHidden()
     tab._flatfield_cb.setValue("empty_well")
 
-    # Radius rows show only for the radius-based methods, and the whole row —
-    # the "Nuclear radius"/"Fluor radius" *labels* included — hides for the
-    # others (regression: hiding only the entry cell stranded the labels).
+    # The radius boxes show only for the radius-based methods. The rows hold the Disable boxes too, so they stay for
+    # every method with a background step, worded without "radius", and the whole row (labels included) hides only
+    # for none (hiding only the entry cell would strand the labels).
     radius_labels = {"Segmentation-channel radius", "Other channels' radius"}
     tab._background_cb.setValue("top_hat")
     assert all(not r.isHidden() for r in tab._bg_radius_rows)
     for method in ("none", "fov_median", "empty_well"):
         tab._background_cb.setValue(method)
-        assert all(r.isHidden() for r in tab._bg_radius_rows), method
+        assert all(r.isHidden() == (method == "none") for r in tab._bg_radius_rows), method
+        assert tab._tophat_radius_nir_edit.isHidden() and tab._tophat_radius_fluor_edit.isHidden(), method
         shown = {l.text() for r in tab._bg_radius_rows
                  for l in r.findChildren(QLabel) if not r.isHidden()}
         assert not (radius_labels & shown), f"labels stranded for {method}"

@@ -16,6 +16,7 @@ against a synthetic dataset.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -169,7 +170,8 @@ def test_load_returns_none_on_schema_mismatch(tmp_path):
 
 def test_what_was_left_uncorrected_survives_the_round_trip(tmp_path):
     """A resumed field is not measured again, so its checkpoint is the only place this is still written."""
-    uncorrected = {"flatfield": ["DAPI", "GFP"], "background": ["GFP"], "segmentation_input": ["DAPI"]}
+    uncorrected = {"flatfield": ["DAPI", "GFP"], "background": ["GFP"], "segmentation_unflatfielded": ["GFP"],
+                   "segmentation_input": ["DAPI"]}
     _save_fov_checkpoint(tmp_path, "F001", [{"x": 1}], quality={"fov": "F001", "uncorrected": uncorrected})
     loaded = _load_fov_checkpoint(tmp_path, "F001")
     assert loaded is not None
@@ -275,3 +277,23 @@ def test_full_well_records_assembly_after_resume(tmp_path):
     # from scratch" outcome.
     expected = f1 + f2 + f3
     assert assembled == expected
+
+
+@pytest.mark.parametrize("current, old", [(2, 1), (0, 1), (2, 0)])
+def test_the_resume_line_counts_only_the_checkpoints_that_will_be_used(tmp_path, caplog, current, old):
+    from pipeline import fov_checkpoint
+
+    for n in range(current + old):
+        fov_checkpoint._save_fov_checkpoint(tmp_path, f"f{n}", [], "key")
+    for n in range(current, current + old):
+        records_file = fov_checkpoint._checkpoint_paths(tmp_path, f"f{n}")[0]
+        payload = json.loads(records_file.read_text())
+        records_file.write_text(json.dumps({**payload, "schema": fov_checkpoint._FOV_CHECKPOINT_SCHEMA - 1}))
+    with caplog.at_level(logging.INFO, logger=fov_checkpoint.log.name):
+        fov_checkpoint.prepare_staging_dir(tmp_path, "A01")
+    said = [r.getMessage() for r in caplog.records]
+    expected = ([f"Well A01: resuming from {current} FOV checkpoint(s) in {tmp_path.name}"] if current else []) + (
+        [f"Well A01: not using {old} FOV checkpoint(s) that an earlier version of All-Well wrote or that cannot be read; "
+         "they are measured again."] if old else [])
+    assert said == expected
+    assert tmp_path.is_dir()

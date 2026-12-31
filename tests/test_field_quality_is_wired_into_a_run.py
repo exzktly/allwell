@@ -448,5 +448,5 @@ def test_each_wells_own_file_carries_its_record_to_the_collected_block(tmp_path,
 
     block = collect_field_quality(out)
     assert {w: r["fields"][0].get("uncorrected") for w, r in block["wells"].items()} == {
-        "A01": {"flatfield": ["GFP"]}, "B02": {"flatfield": ["DAPI"]}}
-    assert block["uncorrected"] == {"flatfield": {"DAPI": 1, "GFP": 1}}
+        "A01": {"flatfield": ["GFP"]}, "B02": {"flatfield": ["DAPI"], "segmentation_unflatfielded": ["DAPI"]}}
+    assert block["uncorrected"] == {"flatfield": {"DAPI": 1, "GFP": 1}, "segmentation_unflatfielded": {"DAPI": 1}}

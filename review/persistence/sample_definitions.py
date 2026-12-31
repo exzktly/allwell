@@ -19,13 +19,13 @@ _logger = logging.getLogger("review")
 
 
 def save_notes(ctx) -> None:
-    app = ctx.window  # transitional bridge (B4)
     """Debounced-autosave entry for the Notes sub-tab.
 
     Registered as the ``notes`` persistence domain. Tolerates a missing
     ``pipeline_info.json`` — the Notes text stays in memory
     (``app._app_state.selection.notes_text``) until a dataset that has one is loaded.
     """
+    app = ctx.window  # transitional bridge (B4)
     try:
         save_to_pipeline_info(app)
     except FileNotFoundError:
@@ -87,7 +87,6 @@ def _labels_to_write(ds, *, keep_absent: bool) -> dict[str, str]:
 
 
 def autosave_to_pipeline_info(ctx, *, keep_absent_labels: bool = True) -> None:
-    app = ctx.window  # transitional bridge (B4)
     """Debounced-autosave variant of :func:`save_to_pipeline_info`.
 
     Writes the sample-definitions block silently — no dialogs, no status toast —
@@ -100,6 +99,7 @@ def autosave_to_pipeline_info(ctx, *, keep_absent_labels: bool = True) -> None:
     hold back into the block (see :func:`_labels_to_write`). Only the reset
     scope passes ``False``, through :func:`autosave_forgetting_absent_labels`.
     """
+    app = ctx.window  # transitional bridge (B4)
     from review.domain.sample_definitions import (
         build_sample_definitions_v2,
         save_to_pipeline_info as _write_block,

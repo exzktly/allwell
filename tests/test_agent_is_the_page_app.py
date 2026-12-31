@@ -133,9 +133,21 @@ def _hold(found: dict[str, tuple]) -> None:
 
 @pytest.fixture
 def worker(viewer_app):
-    import allwell_agent
+    """An agent's worker around the test's own window, which is still there after the test.
 
-    return allwell_agent.Worker(build=lambda: viewer_app)
+    pytest-qt asks for the window's deletion as a test ends, and the next test's first ``settle`` carries out every
+    deletion asked for in the process. Deleting a whole ``ReviewApp`` that way sometimes crashed the interpreter inside
+    shiboken, in the next test. A worker outside the tests has one window and never deletes it, so neither does this.
+    """
+    import allwell_agent
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from review.core.headless_session import _pump
+
+    yield allwell_agent.Worker(build=lambda: viewer_app)
+    QCoreApplication.removePostedEvents(viewer_app, QEvent.Type.DeferredDelete.value)
+    _pump()
+    assert shiboken6.isValid(viewer_app), "the next test's first open would have deleted this test's whole window"
 
 
 def test_every_plot_and_every_test_is_the_pages(worker, tmp_path):

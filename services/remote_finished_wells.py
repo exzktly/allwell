@@ -531,7 +531,7 @@ def pull_again_after_a_stop(pull):
     return pull_bookkeeping_file
 
 
-def pull_settings_marker(pull, host, remote_path: str, dest: Path, **kwargs) -> bool:
+def pull_settings_marker(pull, host, remote_path: str, dest: Path, *, merging: bool = False, **kwargs) -> bool:
     """Bring a well's ``.aw_settings`` marker back beside its freshly fetched output with *pull*
     (``remote_transport.pull_small_file``, passed in by the caller so a test's stand-in for it is the one used).
 
@@ -539,10 +539,36 @@ def pull_settings_marker(pull, host, remote_path: str, dest: Path, **kwargs) -> 
     *previous* output here — and a missing one reads as "made before the record existed", which is reused. Either
     way the new output would be judged by settings it was not made under, and ``finished_here`` would then skip it
     as current for those. So a failed pull writes :data:`UNKNOWN_SETTINGS` instead: the well is recomputed by the
-    next run that asks, never mistaken for one made under its settings."""
+    next run that asks, never mistaken for one made under its settings.
+
+    *merging* says the fetched rows were added to rows already here. The host saw only its own and names
+    ``settings_record.FRAMES_RULE`` for them, so that is kept only when the local record named it too. Otherwise the
+    host's record is pulled beside *dest* and put in place without the rule: installed first and corrected after, a
+    full disk or a killed process between the two would leave the rule named for good."""
+    import json
+    import os
+
+    from pipeline.settings_record import FRAMES_RULE_KEY, names_frames_rule
+    from util.aw_safe import swallow
     from util.json_write import write_json_atomic
 
-    if pull(host, remote_path, dest, **kwargs):
+    if merging and not names_frames_rule(dest):
+        staged = dest.with_name(f".{dest.name}.fetched")
+        installed = False
+        with swallow(f"installing the settings record fetched for {dest.stem}"):
+            if pull(host, remote_path, staged, **kwargs):
+                if names_frames_rule(staged):
+                    record = json.loads(staged.read_text(encoding="utf-8"))
+                    del record[FRAMES_RULE_KEY]
+                    write_json_atomic(dest, record)
+                else:
+                    os.replace(staged, dest)
+                installed = True
+        with swallow(f"removing {staged}"):
+            staged.unlink(missing_ok=True)
+        if installed:
+            return True
+    elif pull(host, remote_path, dest, **kwargs):
         return True
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)

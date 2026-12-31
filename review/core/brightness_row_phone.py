@@ -3,7 +3,7 @@
 The Controls sheet shows about 225 px there. The row at the touch size is 136 px, so under the row the picture could be
 some 80 px at most: too small to judge a brightness by. Beside it the picture is as tall as the sheet allows. The sheet
 is "sideways" when the scroll area the viewer is in shows more width than height, so this follows the phone turning, the
-inspector being pinned and phone layout being left.
+inspector being pinned and phone layout being left. An upright phone's sheet is sideways too while it is half open.
 
 The picture must offer ``hold(side) -> height``: take *side* px of width, or its own sizes again for ``None``.
 """

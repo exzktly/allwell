@@ -9163,7 +9163,7 @@ figure** off to choose (on a phone, tap the greyed list to read it). A channel w
 leaves the picture on the channel it was last on in this session, and the tooltip says so; a Saved Plot made on a shape
 feature does not bring a picture channel back. A measured channel whose images are missing says so where the picture would be. A Saved Plot keeps the
 switch. The brightness controls are directly under the picture and its outline legend (on a
-phone, under the scrubber and its side views; on a phone held sideways, to the right of the picture, so both are in
+phone, under the scrubber and its side views; while the open sheet shows more width than height, as on a phone held sideways or with the sheet half open, to the right of the picture, so both are in
 sight at once, as for a clicked cell's picture; the narrower picture's corner then names the timepoint without the hours). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. The line over the
 slider reads *the range you set* after either. Only typing counts: tabbing through a box changes nothing, and a new
@@ -9507,7 +9507,7 @@ layout, which has no Review CSV page). It opens on the page's channel and **Stag
 you can choose another in the viewer until the next click or change on the page. On the **Flat-field** Stage it shows
 the raw cell, and *Image source* reads **Raw (not Flat-field)**. The brightness is the channel's shared window, so a
 change on either side shows on both, and **Auto** there does what the page's **Auto** does for the page's channel (for
-another channel it forgets that channel's window). On a phone held sideways the brightness stands to the right of
+another channel it forgets that channel's window). On a phone, while the open sheet shows more width than height (held sideways, or the sheet half open), the brightness stands to the right of
 the picture. Another nucleus replaces it, a click on
 background empties the tab, and changing the well, field or timepoint takes the cell off it (it is there again when the
 frame it was clicked on is back on show with the cell still focused). A cell picked on another page is outlined here but

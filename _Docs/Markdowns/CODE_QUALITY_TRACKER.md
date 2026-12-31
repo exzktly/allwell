@@ -234,6 +234,8 @@ merged: it is absent from the integration branch.
 | A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | open | Reproduced by the A23 review at `c7f05a2e2`: with the old pass held in A01, a recompute under a gate every cell passes returns True with 18 cells included in A01, and 0 once the old pass finishes. Wrong numbers with nothing said, so it is built first once its batch is free. |
 | A25 | Quitting while a gating pass is still inside a well aborts the process | A23 | open | Reproduced by the A23 review in a child process, at `c7f05a2e2` and at `9d57c1843` alike: exit code -6, `QThread: Destroyed while thread is still running`. The application's own `sys.exit` path was read, not run. |
 | A26 | A refused save is announced on the very reopen that repairs it, or over another dataset | A19 | open | Reproduced by the A19 review at `c7f05a2e2`: nothing is lost, but the notice tells the user to do what they have just done, or says "this dataset" of the one they left. |
+| A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | open | Reproduced by the A24 review at `10c231bf8` and identically at `08c770df5`: with dataset X's finishing pass held in its last step and dataset Y opened, Y's A02 went from 0 to 5 cells with `Curation_Pass == 0`, and a new pass leaves them. |
+| A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -307,6 +309,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
 | 2 | `a-curation` | A18, A20, A26 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
 | 2 | `a-gating` | A24, A25 | `review/features/home/cell_gating/controller.py`, the quit path in `allwell.py`; it starts when `a-review` has merged |
+| 2 | `a-gating-2` | A27, then A28 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`; for A28 `datasets/core/tool_controller.py` and the close path in `allwell.py`; it starts when `a-gating` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -392,7 +395,7 @@ passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_remov
 | `a12` | `claude/quality-a12` `699ec0d55` | A12, accepted at `1323e3e59` after one rejection; the head adds the reviewer's wording | none | running on the head |
 | `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
 | `a21` | `claude/quality-a21` `177d23907` | none | A21 (a full-app test's stub still returns a string) and C23 (its list of remaining sites is incomplete, a corrupt queue file is untested); fix queued | to be run on the accepted head |
-| `a-gating` | `claude/quality-a-gating`, from `claude/quality-merge-three` | none | A24, A25: being built | to be run on the accepted head |
+| `a-gating` | `claude/quality-a-gating` `10c231bf8` | A24, A25, accepted on their first review; its follow-ups are rows A27 and A28 | none | to be run once the three batches above it have merged |
 
 ## Extra sessions
 
@@ -1086,6 +1089,51 @@ to be lost.
 `null` beside a repaired legacy file: `section in doc` in place of `doc.get(section) is not None` kills no test today.
 
 **Done when** the notice is true, and names the right dataset, each time it is shown.
+
+### A27 — a cancelled gating pass writes hand exclusions onto another dataset
+
+**Where.** `GatingWorker` in `review/features/home/cell_gating/controller.py` (~342) ends by calling
+`review/data/curation.py::apply_curation_to_cache` outside the lock of row A24. That function (~98-120) takes the
+override map once, then looks each well's frame up through the live context, which by then may be another dataset's.
+
+**Reproduce first**: exclude cells by hand in two wells of dataset X, hold its finishing pass inside the last step,
+open dataset Y with the same well names, run `cell_gating_recompute_now`, let the old pass go, and read
+`Curation_Pass` in Y. Then the same with `reset_scopes.clear_curation` during that step, which was found by reading.
+
+**Change.** Each well's projection goes through `_write_unless_cancelled`, one well at a time, so the interface waits
+for one well at most. Other callers of `apply_curation_to_cache` keep their behaviour. Correct ARCHITECTURE's sentence
+that curation is "the same under any gates", which leaves out a change of dataset, and move its passage on quitting out
+of the `load_controller.py` row to the text on `core/worker_bridge.py`.
+
+**Also here, behaviours the A24 and A25 reviews could break without a test failing.** `_gate_well` committing without
+the lock (cancel during its own write, for example through a frame whose `__setitem__` blocks after `Included`); an
+already cancelled pass recording `applied_gating`; 5 s allowed per thread instead of in all; `exit_status[0]` always 0
+in `allwell.main` (a non-zero code through the real `main`); `arm_exit_past_running_threads(1)` made 0;
+`logging.shutdown()` removed. `test_an_ordinary_quit_waits_for_nothing` accepts a wait of 3 s: tighten it. A frame with
+no rows keeps its dtypes (`if not df.empty` before the commit).
+
+**Test.** The two sequences above, asserting every well's `Curation_Pass`, and one test per behaviour listed.
+
+**Done when** a cancelled pass writes no column of any frame, and each listed change makes a test fail.
+
+### A28 — closing the window while a Datasets tool runs
+
+**Where.** `datasets/core/tool_controller.py::shutdown` asks its worker to stop, waits 2 s, and logs that a crash may
+follow. The workers: `SampleWorker`, `WatchFolderWorker`, `ImageCheck`, `ImportLooseWorker`, `SubsetWorker`,
+`MergePlatesWorker`, `ValidateWorker`, `PackedConverterWorker`, `ConcatenateWorker`, `UndoAppendWorker`. Several write
+plate files. `_confirm_close_in_phone_layout` asks before closing in phone layout only.
+
+**Reproduce first** through the application's own close, in a child process, for one worker that writes and one that
+does not: the exit code, and what is left on disk.
+
+**Question for the user, before building.** Recommended: closing the window while a Datasets job runs asks first, on
+the desk too, naming the job; if the user goes on, the job is asked to stop, and past the limit of row A25 the process
+ends without an abort. The alternative is no question, ending the same way.
+
+**Test.** For each worker that writes: what a stop part way leaves behind is either complete or marked as unfinished
+by a file the tool already recognises, never a dataset that looks whole. Exit code 0 in each case.
+
+**Done when** no Datasets job running at quit can abort the process or leave output that looks complete and is not.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

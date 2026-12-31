@@ -5899,9 +5899,11 @@ Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
   one fold-change axis. Picking it opens the editor described below; once
   active the dropdown reads `Per-sample control (22/24)`, counting the
   samples whose control actually resolved.
-- **Baseline** — pick `t0 (first timepoint)` to divide every bar / curve
-  by its own value at the earliest available timepoint, so each
-  member's first point becomes 1.0. **No baseline** turns this axis off.
+- **Baseline** — pick `earliest` to divide every bar / curve by its own value
+  at its first measured timepoint, so each member's first point becomes 1.0,
+  or pick a timepoint to divide by its value there. The list holds the
+  timepoints at which the loaded run has measurements. **No baseline** turns
+  this axis off.
 
 The **Fold change** row shows what is in force, on every tab that carries it:
 
@@ -5910,8 +5912,24 @@ The **Fold change** row shows what is in force, on every tab that carries it:
 - `Per sample`, followed by the baseline when one is on (`Per sample, 24 h`);
 - `(missing)` after a control that is deleted or has no loaded well: `vs DMSO (missing)`.
 
-The baseline is the one the numbers use: when the timepoint a saved view names is not in this dataset, they use each
-member's earliest one, and the row and the page's *Baseline* list say so.
+The row, the list and the figure titles name the baseline the numbers use. A member with nothing measured at the
+chosen timepoint is taken against its own first measured one instead, and:
+
+- when no well of the run has measurements at the timepoint (a saved view from another dataset, or a time the run
+  lists and never imaged), the row and the *Baseline* list read `earliest` and the titles `vs first timepoint`. The
+  choice is kept, and applies again on a dataset that has the timepoint;
+- when only some of the plotted members lack it, the titles keep the timepoint and count them, for example
+  `vs 72 h; first timepoint for 2 of 6`. Each panel counts its own members, so one panel can count more than another.
+  The axis labels name the timepoint without the count;
+- when every plotted member lacks it, titles and axis labels read `vs first timepoint` and name no timepoint;
+- when every plotted member has it, they name the timepoint alone.
+
+Bar Plots, Line Graphs, Response Curves, a Batch Export line or response figure and Saved Plots restored from them say
+this the same way. A Batch Export **bar** figure divides every bar by its member's first measured timepoint whatever
+is chosen, and its title says `vs first timepoint`. Response Curves takes a baseline among the timepoints it draws, so
+there the words are `first ticked timepoint`, and a chosen timepoint that is not ticked reads
+`vs first ticked timepoint`. When a run's timepoint labels hold no number, they are drawn, and offered as baselines,
+at their positions in alphabetical order (`0 h`, `1 h`, …).
 
 A long control name is cut short, more so when a baseline or `(missing)` stands beside it. In the inspector at its
 narrowest, a missing control beside a baseline does not fit and loses its end, and so can a name in wide capitals; at

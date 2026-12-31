@@ -65,8 +65,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
-| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | building | |
-| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | open | |
+| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | done | Commits `138c7af`, `10e1b61`, `087101f`, `1f4e7a5`, `f2dfcd6` and `2091344`: `tests/test_the_title_names_the_baseline_the_numbers_use.py`, 48 cases; the first review drew its own plate 1,520 ways and found no number changed |
+| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | building | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23 | open | |
 
 ## Running the rows in parallel
@@ -125,6 +125,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T11 | `.claude/worktrees/t11`, `inspector-t11` | `wip/inspector-t11-handoff` |
 | T13 | `.claude/worktrees/t13`, `inspector-t13` | `wip/inspector-t13-handoff` |
 | T22 | `.claude/worktrees/t22`, `inspector-t22` | `wip/inspector-t22-handoff` |
+| T23 | `.claude/worktrees/t23`, `inspector-t23` | `wip/inspector-t23-handoff` |
 | T2 | `.claude/worktrees/t2`, `inspector-t2` (from T1's unmerged head) | `wip/inspector-t2-handoff` |
 | T4 | `.claude/worktrees/t4`, `inspector-t4` (from T1's unmerged head) | `wip/inspector-t4-handoff` |
 | T12 | `.claude/worktrees/t12`, `inspector-t12` (from the integration branch: it shares one file with T2, in another place) | `wip/inspector-t12-handoff` |

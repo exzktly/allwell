@@ -287,6 +287,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     frac_vals: list[float] = []
     shapes: list[tuple] = []        # (x, colour, values drawn, median of every cell)
     of: list[dict] = []             # what each shape is of, for ``column_histogram.note_counts``
+    used: list[tuple] = []          # (column, its baseline's timepoint) for each column drawn under a fold change
 
     columns: list[ColumnCells] = []
     try:
@@ -320,6 +321,8 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
                     continue
                 vals = _fc.apply_cell_scale(vals, spec)
                 vals = vals[np.isfinite(vals)]
+                if vals.size:
+                    used.append((lbl, spec.baseline_t))
 
             xi = xs[i] if i < len(xs) else i
             if vals.size < 3 or (shape != "histogram" and np.ptp(vals) == 0):
@@ -376,12 +379,14 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     from review.data.metric_labels import METRIC_KEY_TO_LABEL as _MLB, fraction_title
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
-    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar") if cell_scale else ""
+    counted = _fc.baseline_fallbacks(ctx, used)
+    _fc_suffix, _fc_label = (_fc.fold_change_suffix_for(ctx, "bar", fallback=counted, count=count) if cell_scale else ""
+                             for count in (True, False))
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} distribution ({label}){_fc_suffix}  —  {_tp_suffix}",
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -560,6 +565,7 @@ def draw_beeswarm(
     pitch = swarm_pitch(ctx, ax_mean, xlim_hi - xlim_lo)
     columns: list[ColumnCells] = []
     swarms: list = []          # (dots, column centre) — packed again on the page once the y range is known
+    used: list[tuple] = []     # (column, its baseline's timepoint) for each column drawn under a fold change
 
     try:
         for i, (lbl, color) in enumerate(zip(wells, colors)):
@@ -584,6 +590,8 @@ def draw_beeswarm(
                 elif cell_vals.size:
                     cell_vals = _fc.apply_cell_scale(cell_vals, spec)
                     cell_vals = cell_vals[np.isfinite(cell_vals)]
+                    if cell_vals.size:
+                        used.append((lbl, spec.baseline_t))
 
             if skipped_scale:
                 ax_mean.scatter([xi], [0], c=theme.Colors.text_disabled, s=16,
@@ -644,12 +652,14 @@ def draw_beeswarm(
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _thr_q = _threshold_words(ctx)
-    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar") if cell_scale else ""
+    counted = _fc.baseline_fallbacks(ctx, used)
+    _fc_suffix, _fc_label = (_fc.fold_change_suffix_for(ctx, "bar", fallback=counted, count=count) if cell_scale else ""
+                             for count in (True, False))
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} per cell{_thr_q}{_fc_suffix}  —  {_tp_suffix}",
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -1263,8 +1273,13 @@ def draw_grouped_bar_mode(
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
     _thr_q = _threshold_words(ctx)
-    _fc_suffix = (_fc.fold_change_suffix_for(ctx, "bar")
-                  + _rel_suffix(ctx))
+    # One set of words per panel: each panel's baseline is resolved on its own.
+    _fc_suffix, _fc_suffix_frac, _fc_suffix_n = (
+        _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, panel)))
+        + _rel_suffix(ctx) for panel in (_fc.PANEL_MEAN, _fc.PANEL_FRAC, _fc.PANEL_EVENTS))
+    _fc_label = _fc.fold_change_suffix_for(
+        ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, _fc.PANEL_MEAN)),
+        count=False) + _rel_suffix(ctx)
     _tp_suffix = timepoint_title(target_ts, tp_str)
     # Cluster headers (annotate_cluster_headers) sit at y≈1.02 over every panel;
     # when any survive normalization, push each panel's title up so it clears
@@ -1276,19 +1291,19 @@ def draw_grouped_bar_mode(
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
-    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     ax_frac.set_title(
-        f"{fraction_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}",
+        f"{fraction_title(_metric_key)}{_fc_suffix_frac}  —  {_tp_suffix}",
         color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
     if ax_n is not None:
         fov_active = ctx.state.plot.use_fov_replicates
         if fov_active:
-            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)/FOV"
         else:
-            n_title = f"{events_total_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_total_title(_metric_key)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)"
         ax_n.set_title(
             n_title, color=tokens_for(ax_n)[1], fontsize=theme.PlotType.body, fontweight="bold",

@@ -172,7 +172,11 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
         make_style_button, wrap_with_empty_state,
     )
     from widgets.plot_card import PlotCard
+    from review.core import inspector_service
 
+    inspector_service.set_detail_hint("Nanowells",
+                                      "No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.",
+                                      when=nwc.offers_pick)
     st = ctx.state.feature_slice("nanowell")
     reg = ctx.widgets
     plot_area, plot_layout = make_plot_area(parent)

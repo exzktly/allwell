@@ -151,6 +151,7 @@ def test_the_row_ends_in_the_tab_group_with_share_at_its_end(name, qtbot, mini_d
     assert tuple(group.segment(k).isEnabled() for k in group.keys()) == tabs
     for k, on in zip(group.keys(), tabs):
         tip = group.segment(k).toolTip()
-        assert ("no " in tip) != on, f"{name}: the {k} tab's tooltip does not say why it is greyed: {tip!r}"
+        why = "Nothing on this page opens in Detail." if k == "detail" else f"This page has no {k.title()} settings."
+        assert (tip == why) != on, f"{name}: the {k} tab's tooltip does not say why it is greyed: {tip!r}"
     assert shares[0].isEnabled() == share_works and bool(shares[0].property(fixed.PLACEHOLDER_PROPERTY)) != share_works
     assert group.current() is None, "a segment is lit while the inspector is closed"

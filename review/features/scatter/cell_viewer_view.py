@@ -374,12 +374,13 @@ class ScatterCellViewer(QWidget):
         inspector_service.forget_detail(self.ctx, self)
 
     def pick_is_current(self) -> bool:
-        """Whether the cell on show is the app's focused cell, the one the plot rings: the page gets the viewer back only
-        then (``inspector_service``)."""
+        """Whether the cell on show is the app's focused cell, the one the plot rings, on a plot that has cells to ring: the
+        page shows the viewer only then (``inspector_service``)."""
         from review.core.cell_focus import focused_nucleus_in
+        from review.features.scatter._cell_rings import plot_marks_cells, plot_rings_focus
 
         a = self.address
-        return a is not None and focused_nucleus_in(self.ctx, a.well, a.fov, a.tp) == a.nucleus_id
+        return a is not None and plot_marks_cells(self.ctx) and plot_rings_focus(self.ctx) and focused_nucleus_in(self.ctx, a.well, a.fov, a.tp) == a.nucleus_id
 
     # ── loading ─────────────────────────────────────────────────────────────
 

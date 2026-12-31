@@ -1881,7 +1881,7 @@ The segmentation channel is corrected twice: once for the image cells are segmen
 saved and whose intensities are measured. The segmentation channel's **Disable** setting covers the first, the other
 channels' setting covers the second. The form does not show either setting when the background comes from blank wells, but
 one that was ticked under another background method, or that came with the settings of a loaded dataset, still applies. To
-clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose the blank-well method again.
+clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose **From blank well(s)** again.
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
 `NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and the number of field frames, and the

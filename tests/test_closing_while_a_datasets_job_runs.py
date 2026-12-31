@@ -146,3 +146,10 @@ def test_the_note_is_said_of_a_folder_being_zipped_where_it_stands(tmp_path):
     assert unfinished_dataset_note(tmp_path) == unfinished_note(tmp_path) != ""
     assert unfinished_dataset_note(tmp_path / "in") == unfinished_note(tmp_path)
     assert unfinished_dataset_note(None) == ""
+
+
+def test_zipping_in_place_stops_between_wells_when_the_close_asks_it_to(tmp_path):
+    child, work = _close(tmp_path, "zip_in_place", 1.5)
+
+    assert "did not stop" not in child.stderr
+    assert unfinished_note(work / "plate") and list((work / "plate").rglob("*.tif")), "it did not run on to the end"

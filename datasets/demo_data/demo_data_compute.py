@@ -206,8 +206,6 @@ def _new_dataset(dest: Path, asked: Callable[[], bool]) -> Iterator[Path]:
         yield source
         marker.unlink()
     except BaseException as exc:
-        with swallow("removing the mark of an unfinished sample"):
-            marker.unlink(missing_ok=True)
         _take_back(dest, existed)
         if isinstance(exc, Exception) and asked():   # the converters raise their own words for a cancel
             raise PrepareCancelled("Cancelled.") from exc

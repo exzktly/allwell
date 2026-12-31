@@ -154,3 +154,20 @@ def test_at_the_desk_an_analysis_alone_is_not_asked_about_and_a_datasets_job_is(
     assert allwell.AllWellApp._confirm_close(win) is False
     assert asked == [("Stop the running jobs?",
                       "Merge Plates and an analysis are running. Closing All-Well stops them.\n\nClose anyway?")]
+
+
+def test_the_window_s_place_is_on_disk_before_the_close_goes_on(qapp_or_none, tmp_path):
+    """A close over a job that does not stop ends the process, with no later moment at which Qt would write it."""
+    import types
+
+    import allwell
+    from PySide6.QtCore import QByteArray, QSettings
+
+    path = tmp_path / "settings.ini"
+    held = QSettings(str(path), QSettings.IniFormat)     # kept alive: destroying it would write it
+    win = types.SimpleNamespace(screen=lambda: None, _qsettings=lambda: held, _review=None,
+                                saveGeometry=lambda: QByteArray(b"g"), saveState=lambda: QByteArray(b"s"))
+
+    allwell.AllWellApp._save_window_state(win)
+
+    assert "geometry" in path.read_text()

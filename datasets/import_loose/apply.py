@@ -452,6 +452,13 @@ def _plan_well_folders(
     return plans, missing_planes(merged, schema, sep), base
 
 
+def _stop_if_asked(is_cancelled: Callable[[], bool] | None) -> None:
+    """Raise the cancellation of an in-place run, between two wells, when it has been asked to stop."""
+    if (is_cancelled or _null_cancelled)():
+        raise ValueError(CancelledText("Cancelled — the wells not yet zipped were left as they are; run Zip Loose "
+                                       "Folder on this folder again to finish."))
+
+
 def _zip_well_folders(
     folder: Path,
     *,
@@ -533,9 +540,7 @@ def _zip_well_folders(
             WellFraction(report_fraction, well, _SLICES_PER_WELL).finish()
             report(well, "done")
             continue
-        if (is_cancelled or _null_cancelled)():
-            raise ValueError(CancelledText("Cancelled — the wells not yet zipped were left as they are; run Zip Loose "
-                                           "Folder on this folder again to finish."))
+        _stop_if_asked(is_cancelled)
         tifs = sorted(
             f for f in p.iterdir()
             if f.is_file() and f.suffix.lower() in (".tif", ".tiff")

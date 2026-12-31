@@ -766,8 +766,8 @@ class DatasetsTab(QWidget):
 
     def running_jobs(self) -> list[str]:
         """The pages whose job closing the window would stop, a queued one included: the queue runs it on its page."""
-        return list(dict.fromkeys(name for name, controller in self._page_controllers
-                                  if getattr(controller, "has_running_job", lambda: False)()))
+        return [name for name, controller in self._page_controllers
+                if getattr(controller, "has_running_job", lambda: False)()]
 
     def shutdown(self) -> None:
         """Stop any running feature workers (called on app close)."""

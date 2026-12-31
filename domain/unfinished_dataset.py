@@ -20,7 +20,7 @@ COPIES = {".aw_concat_in_progress": "Concatenate Datasets", ".aw_subset_in_progr
           ".aw_merge_in_progress": "Merge Plates"}
 _CONVERTERS = {".aw_czi_in_progress": "Convert CZI", ".aw_nd2_in_progress": "Convert ND2",
                ".aw_ome_in_progress": "Convert OME-TIFF", ".aw_import_loose_in_progress": "Zip Loose Folder"}
-_WRITERS = {**COPIES, **_CONVERTERS, SAMPLE: "Sample Data"}
+_WRITERS = {**COPIES, **_CONVERTERS}
 
 
 def marker_of(root: Path | str) -> Path | None:

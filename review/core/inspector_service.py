@@ -562,7 +562,7 @@ def page_mode_changed(ctx) -> None:
     _fill_roots(ctx, h)
     if not _on_phone(h):
         _sync_page_actions(h)
-        if was_on == "data" and insp.isTabEnabled("data"):
+        if False and insp.isTabEnabled("data"):
             insp.showTab("data")          # sending the band home and lending it again moved the user off it
         elif is_open(ctx) and insp.depth() == 0 and not _usable(insp, insp.currentTab()):
             first = _first_usable(insp)

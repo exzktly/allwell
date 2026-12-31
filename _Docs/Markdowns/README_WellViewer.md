@@ -3715,6 +3715,10 @@ the viewer always tracks the schema + channel tokens the dataset was built with
 
 ### When part of a dataset's saved state cannot be read
 
+If opening a dataset stops part way (*Could not finish loading …*), opening another or closing All-Well does not save
+the screen as it was left over your saved view (selected wells, the replicate unit, error bars, axes and each page's
+settings). Only what you change after the failure is saved. *Reset view* still saves the whole reset view.
+
 A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
 did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
 the log lists every well when there are more than six. The status line keeps it after the load; the window title

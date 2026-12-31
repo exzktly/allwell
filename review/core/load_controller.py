@@ -37,7 +37,7 @@ from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
-from review.persistence import _doc
+from review.persistence import _doc, failed_load
 from review.persistence.cell_gating import unusable_entries
 from review.persistence.view_state import default_replicate_unit, say_gaps
 
@@ -701,6 +701,58 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
+    n = len(csvs)
+    # ``allow_user_input=False`` on both pumps below: this loop empties the
+    # caches first and refills them one CSV at a time, so a click dispatched
+    # between two files reaches the sidebar, commit and tab handlers while the
+    # dataset is half-built. The repaint is still wanted — a plate of CSVs on a
+    # network share takes long enough that a frozen window reads as a hang.
+    try:
+        _clear_the_last_dataset(ctx, app)
+        _show_progress(ctx, n, f"Loading {n} CSV file(s)…", allow_user_input=False)
+        _opening_set_phase(ctx, f"Loading {n} well CSV(s)…", value=0, maximum=n)
+        _open_wells(ctx, app, csvs)
+        app._hide_progress()
+        # From here the load reads wells for its own purposes, not one per CSV, so
+        # the CSV count is finished while much of the work is still ahead. Each
+        # phase names itself, and counts the wells it reads from disk.
+        from review.core.load_progress import LoadProgress
+        # Everything the load has to say in a toast goes in one: two would cover each other.
+        with ctx.notify.one_toast():
+            with LoadProgress(ctx, n) as progress:
+                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
+            loaded = _say_loaded(ctx, app, n, display, gating_started)
+            if gaps:
+                # After the load's last status line, which would otherwise replace it.
+                say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
+                         toast=_brief_gap_text(gaps))
+            _say_left(ctx, left, _after(_status_gap_text(gaps), left))
+        label = getattr(app, "_status_lbl", None)
+        if label is not None and label.text() != loaded:
+            app._app_state.dataset.reported_for = d
+    except Exception:
+        # The status line must not go on naming a phase that will never end.
+        logging.getLogger("review").exception("Loading %s failed", d)
+        app._hide_progress()
+        failed = f"Could not finish loading {label or d} — see the log."
+        app._set_status(failed)
+        app._app_state.dataset.reported_for = d
+        _say_left(ctx, left, _after(failed, left))
+        # The load may have reset the plot state before it failed; the controls have to show what it holds now.
+        # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
+        # preference to carry to another; after that it is this dataset's own. Either way the saved view is kept: a
+        # later save writes only what is set from here (``persistence/failed_load.py``).
+        with swallow("refresh the controls after a load that failed"):
+            if not app._app_state.dataset.view_restored:
+                default_replicate_unit(ctx)
+            refresh_inclusion_controls(ctx)
+        with swallow("keep the saved view of the dataset that did not finish loading"):
+            failed_load.hold(ctx)
+        raise
+
+
+def _clear_the_last_dataset(ctx, app) -> None:
+    """Drop what the screen and the state hold of the dataset being left, before the new one's is read."""
     # Let this dataset speak for itself about a missing ``area_px``. The
     # warning is deduplicated per entry point so it is one line rather than one
     # per redraw, and a set never cleared makes the *second* dataset a session
@@ -772,50 +824,6 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             smfish_cancel.set()
         except Exception:
             swallowed()  # was: pass (silent except)
-    n = len(csvs)
-    # ``allow_user_input=False`` on both pumps below: this loop empties the
-    # caches first and refills them one CSV at a time, so a click dispatched
-    # between two files reaches the sidebar, commit and tab handlers while the
-    # dataset is half-built. The repaint is still wanted — a plate of CSVs on a
-    # network share takes long enough that a frozen window reads as a hang.
-    try:
-        _show_progress(ctx, n, f"Loading {n} CSV file(s)…", allow_user_input=False)
-        _opening_set_phase(ctx, f"Loading {n} well CSV(s)…", value=0, maximum=n)
-        _open_wells(ctx, app, csvs)
-        app._hide_progress()
-        # From here the load reads wells for its own purposes, not one per CSV, so
-        # the CSV count is finished while much of the work is still ahead. Each
-        # phase names itself, and counts the wells it reads from disk.
-        from review.core.load_progress import LoadProgress
-        # Everything the load has to say in a toast goes in one: two would cover each other.
-        with ctx.notify.one_toast():
-            with LoadProgress(ctx, n) as progress:
-                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
-            loaded = _say_loaded(ctx, app, n, display, gating_started)
-            if gaps:
-                # After the load's last status line, which would otherwise replace it.
-                say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
-                         toast=_brief_gap_text(gaps))
-            _say_left(ctx, left, _after(_status_gap_text(gaps), left))
-        label = getattr(app, "_status_lbl", None)
-        if label is not None and label.text() != loaded:
-            app._app_state.dataset.reported_for = d
-    except Exception:
-        # The status line must not go on naming a phase that will never end.
-        logging.getLogger("review").exception("Loading %s failed", d)
-        app._hide_progress()
-        failed = f"Could not finish loading {label or d} — see the log."
-        app._set_status(failed)
-        app._app_state.dataset.reported_for = d
-        _say_left(ctx, left, _after(failed, left))
-        # The load may have reset the plot state before it failed; the controls have to show what it holds now.
-        # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
-        # preference to carry to another; after that it is this dataset's own, and the next save writes it.
-        with swallow("refresh the controls after a load that failed"):
-            if not app._app_state.dataset.view_restored:
-                default_replicate_unit(ctx)
-            refresh_inclusion_controls(ctx)
-        raise
 
 
 def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:

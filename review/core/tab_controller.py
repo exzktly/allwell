@@ -264,6 +264,9 @@ def on_tab_change(ctx, _e=None) -> None:
         from review.persistence import view_state as _vs
         if _vs.apply_pending_tab_state(ctx, tab):
             redraw_after_restore(ctx, tab)
+    if ctx.state.dataset.view_at_failed_load is not None:
+        from review.persistence import failed_load
+        failed_load.note_page_opened(ctx, tab)
 
 
 #: Tabs that own a view-state block and are deliberately **not** repainted when

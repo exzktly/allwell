@@ -9133,6 +9133,13 @@ raised first (`load_controller._say_left`). A load that raises also refreshes th
 (`refresh_inclusion_controls`) and, when its saved view was not restored yet (`DatasetState.view_restored`), puts the
 replicate unit back to wells (`default_replicate_unit`).
 
+**A dataset whose load failed is not saved over.** The screen then holds only part of its saved view, and for the rest
+defaults or the previous dataset's choices. `load_directory`'s failure handler calls `persistence/failed_load.hold`,
+which takes the view as the failure left it into `DatasetState.view_at_failed_load`. From then on
+`view_state.save_to_data_dir` writes over the saved view only what differs from that, key by key, and writes nothing
+when nothing does (`only_what_was_set`). A page's block counts from how the page first opens (`note_page_opened`,
+from `on_tab_change`); a page nobody opened keeps its saved block. *Reset view* saves the whole view.
+
 
 Every "save state into the dataset folder" path lives under
 `review/persistence/`. One module per JSON file:

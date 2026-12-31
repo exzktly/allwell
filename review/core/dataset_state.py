@@ -131,6 +131,9 @@ class DatasetState:
     reported_for: Path | None = None
     #: The load has restored this dataset's saved view, so the view on screen is this dataset's.
     view_restored: bool = False
+    #: ``None`` unless this dataset's load failed. The view as the failure left it: a save of the view writes only what
+    #: differs from it (``persistence/failed_load.py``), and nothing while it is empty.
+    view_at_failed_load: dict | None = None
     persistence_doc_leaving: bool = False
     # Fields the user excluded by hand from QC triage, keyed ``(well, fov,
     # timepoint)`` -> ``{"reason", "at"}`` (``data/field_exclusions.py``,
@@ -205,6 +208,7 @@ class DatasetState:
         self.data_dir = data_dir
         self.reported_for = None
         self.view_restored = False
+        self.view_at_failed_load = None
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)
         self.load_generation += 1
         self.persistence_doc = None

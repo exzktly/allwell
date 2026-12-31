@@ -866,10 +866,13 @@ WALK_EXEMPT = {
                                      "tests/test_home_controls_are_specs.py presses both through the real Overview",
     "review.features.home.ratios.controls": "two action specs and no value; tests/test_ratios_controls_are_specs.py "
                                             "holds Remove selected's reason through the real panel",
-    "review.features.tracking.viewer_view": "the track viewer's Image channel, Image source and display-range specs are built "
+    "review.features.tracking.viewer_view": "the track viewer's Image channel and Image source specs are built "
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
-                                            "set_focus and the real viewer (choices, typed range, bad text)",
+                                            "set_focus and the real viewer (choices)",
+    "review.core.brightness_row": "the two display-range specs of an inspector viewer's brightness row are built "
+                                  "unbound, their values told to the row by its viewer; "
+                                  "tests/test_brightness_row.py types into both with real keys",
     "review.features.cell_inspector.controls": "the inspector card's Channel and Show neighbours, built with the card, "
                                                "which appears on the Detail tab only once a cell is inspected; "
                                                "tests/test_cell_inspector_app.py chooses a channel through the real "

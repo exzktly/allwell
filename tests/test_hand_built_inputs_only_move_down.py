@@ -112,7 +112,7 @@ BUDGET: dict[str, dict[str, int]] = {
     "datasets/core/log_panel.py": {"QCheckBox": 1},
     "datasets/czi_import/view.py": {"QCheckBox": 1},
     "datasets/subset/view.py": {"QCheckBox": 1},
-    "review/core/cell_viewer_view.py": {"QComboBox": 2, "QLineEdit": 2},
+    "review/core/cell_viewer_view.py": {"QComboBox": 2},
     "review/core/fold_change_pairing_view.py": {"QComboBox": 1},
     "review/core/fold_change_variable_pairing_view.py": {"QCheckBox": 1, "QComboBox": 2},
     "review/core/saved_selections.py": {"QLineEdit": 1},

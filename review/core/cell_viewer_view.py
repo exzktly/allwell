@@ -44,20 +44,18 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from review.data.mask_source import mask_signature
+from review.core.brightness_row import BrightnessRow
 from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
 from ui import theme
 from ui import buttons
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
-from widgets.range_slider import RangeSlider
 
 _logger = logging.getLogger(__name__)
 
@@ -244,44 +242,18 @@ class CellViewer(QWidget):
         self._img_label = _Picture(self)
         layout.addWidget(self._img_label, 1)
 
-        self._window_note = QLabel("", self)
-        self._window_note.setProperty("textRole", "help")
-        self._window_note.setWordWrap(True)
-        # A reason under it may name a file: a word with no spaces must not hold the viewer wide.
-        policy = self._window_note.sizePolicy()
-        policy.setHorizontalPolicy(QSizePolicy.Ignored)
-        self._window_note.setSizePolicy(policy)
-        layout.addWidget(self._window_note)
-
-        # The window as two handles along this cell's own pixels: a drag previews it, letting go makes it the channel's
-        # shared window, as typing does (design tracker P3). On a line of its own; its two ends and Auto flow under it.
-        self._lut_slider = RangeSlider(self)
-        self._lut_slider.setToolTip("Drag either end to set this channel's brightness; letting go shares it")
-        self._lut_slider.rangeChanged.connect(self._on_lut_dragged)
-        self._lut_slider.rangeCommitted.connect(self._on_lut_dropped)
+        # The window as a sentence, two handles along this cell's own pixels and two boxes: a drag previews it, and letting
+        # go or typing makes it the channel's shared window (design tracker P3).
+        self._brightness = BrightnessRow(
+            self, decimals=1, slider_tip="Drag either end to set this channel's brightness; letting go shares it",
+            auto_tip=self._auto_tip or "Forget this channel's shared brightness and stretch each cell to its own "
+                                       "1st–99th percentile")
+        self._brightness.dragged.connect(self._on_lut_dragged)
+        self._brightness.committed.connect(self._on_lut_committed)
+        self._brightness.refused.connect(self._on_lut_refused)
+        self._brightness.auto.connect(self._auto_lut)
         self._preview_window = None
-        layout.addWidget(self._lut_slider)
-
-        lut_host = QWidget(self)
-        lut = FlowLayout(lut_host, 0, theme.Spacing.sm, theme.Spacing.xs)
-        lo_pair, lo_row = self._pair("min", lut_host)
-        self._lut_min_edit = QLineEdit("", lo_pair)
-        theme.hold_desk_ceiling(self._lut_min_edit, theme.Metrics.num_field_w)
-        self._lut_min_edit.editingFinished.connect(self._on_lut_typed)
-        lo_row.addWidget(self._lut_min_edit)
-        lut.addWidget(lo_pair)
-        hi_pair, hi_row = self._pair("max", lut_host)
-        self._lut_max_edit = QLineEdit("", hi_pair)
-        theme.hold_desk_ceiling(self._lut_max_edit, theme.Metrics.num_field_w)
-        self._lut_max_edit.editingFinished.connect(self._on_lut_typed)
-        hi_row.addWidget(self._lut_max_edit)
-        lut.addWidget(hi_pair)
-        self._auto_btn = buttons.default("Auto", lut_host)
-        self._auto_btn.setToolTip(self._auto_tip or "Forget this channel's shared brightness and stretch each cell "
-                                  "to its own 1st–99th percentile")
-        self._auto_btn.clicked.connect(self._auto_lut)
-        lut.addWidget(self._auto_btn)
-        layout.addWidget(lut_host)
+        layout.addWidget(self._brightness)
 
         jump = OverflowRow(self)
         self._show_in_seg_btn = None
@@ -514,15 +486,7 @@ class CellViewer(QWidget):
     def _show_no_picture(self, text: str, note: str) -> None:
         """*text* in the picture's place, *note* under it, and no brightness to read or set."""
         self._img_label.show_message(text)
-        self._window_note.setText(note)
-        self._lut_min_edit.clear()
-        self._lut_max_edit.clear()
-        self._lut_slider.setExtent(None, None)
-        self._set_window_enabled(False)
-
-    def _set_window_enabled(self, on: bool) -> None:
-        for widget in (self._lut_min_edit, self._lut_max_edit, self._auto_btn):
-            widget.setEnabled(on)
+        self._brightness.clear(note)
 
     # ── drawing ─────────────────────────────────────────────────────────────
 
@@ -536,15 +500,12 @@ class CellViewer(QWidget):
             return
         crop = crops.crops[channel]
         window, rule = display_window(crop, self._shared_window(channel))
-        self._set_window_enabled(True)
         if self._preview_window is not None:          # a handle is being dragged: show what letting go would share
             window = self._preview_window
-        self._lut_min_edit.setText(f"{window[0]:.1f}")
-        self._lut_max_edit.setText(f"{window[1]:.1f}")
         finite = np.asarray(crop, dtype="float64")
         finite = finite[np.isfinite(finite)]
-        self._lut_slider.setExtent(*((float(finite.min()), float(finite.max())) if finite.size else (None, None)))
-        self._lut_slider.setValues(*window)
+        self._brightness.set_extent((float(finite.min()), float(finite.max())) if finite.size else None)
+        self._brightness.show_range(window)
         chip = self._chips.get(channel, "")
         note = window_sentence(rule, channel)
         missing = [f"{c}: {why}" for c, why in crops.missing.items()]
@@ -553,25 +514,11 @@ class CellViewer(QWidget):
         # On a stack dataset the first line says which image this is (the run's own), as every viewer's chip does.
         if crops.note:
             note = f"{crops.note}\n{note}"
-        self._window_note.setText(f"{chip}\n{note}" if chip else note)
+        self._brightness.say(f"{chip}\n{note}" if chip else note)
         rgb = np.ascontiguousarray(grey_with_outline(crop, window, crops.outline, theme.Colors.cell_outline))
         h, w, _ = rgb.shape
         qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self._img_label.show_picture(QPixmap.fromImage(qimg))
-
-    def _on_lut_typed(self) -> None:
-        """A typed window becomes the channel's shared one."""
-        channel = image_channel(self._channel_dropdown)
-        try:
-            lo, hi = float(self._lut_min_edit.text()), float(self._lut_max_edit.text())
-        except ValueError:
-            self._display_current_image()     # put the window in force back in the boxes
-            return
-        if not channel or hi <= lo:
-            self._display_current_image()
-            return
-        self.ctx.state.image_view.set_lut(channel, lo, hi)
-        self._window_shared()
 
     def _window_shared(self) -> None:
         self._display_current_image()
@@ -579,17 +526,22 @@ class CellViewer(QWidget):
             self._on_window_changed()
 
     def _on_lut_dragged(self, lo: float, hi: float) -> None:
-        if hi > lo:
-            self._preview_window = (lo, hi)
-            self._display_current_image()
+        self._preview_window = (lo, hi)
+        self._display_current_image()
 
-    def _on_lut_dropped(self, lo: float, hi: float) -> None:
-        """Letting go of a handle shares the window, exactly as typing it does."""
+    def _on_lut_committed(self, lo: float, hi: float) -> None:
+        """A range typed, or a handle let go, becomes the channel's shared window."""
         self._preview_window = None
         channel = image_channel(self._channel_dropdown)
-        if channel and hi > lo:
-            self.ctx.state.image_view.set_lut(channel, lo, hi)
+        if not channel:
+            return
+        self.ctx.state.image_view.set_lut(channel, lo, hi)
         self._window_shared()
+
+    def _on_lut_refused(self) -> None:
+        """Nothing is shared: the window in force is drawn again."""
+        self._preview_window = None
+        self._display_current_image()
 
     def _auto_lut(self) -> None:
         """Forget the channel's shared window; each crop stretches to itself."""

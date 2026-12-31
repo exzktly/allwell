@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.worker_bridge import run_off_thread
+from review.core.brightness_row import BrightnessRow
 from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_phone_show
 from review.data.cell_crop import normalise, outline
@@ -70,7 +71,6 @@ from ui.controls import spec as control
 from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
-from widgets.range_slider import RangeSlider
 from widgets.control_band_form import HEADING_PROPERTY
 
 log = logging.getLogger(__name__)
@@ -111,8 +111,6 @@ _PLACE = control.card("Track viewer")
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
 _CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Image channel", place=_PLACE, options=[])
 _SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Image source", place=_PLACE, options=[])
-_LOW = control.ControlSpec(id="tracking.viewer.low", bind="viewer.low", kind=control.TEXT, label="Display minimum", place=_PLACE)
-_HIGH = control.ControlSpec(id="tracking.viewer.high", bind="viewer.high", kind=control.TEXT, label="Display maximum", place=_PLACE)
 SOURCES = ("Raw", "Corrected")
 
 _GAP_SENTENCE = "This field has no frame at this timepoint. The track continues after it."
@@ -658,41 +656,15 @@ class TrackViewer(QWidget):
         goto.addWidget(actions)
         self._sections["goto"] = goto
 
-        bright = QWidget(self)
-        bvl = QVBoxLayout(bright)
-        bvl.setContentsMargins(0, 0, 0, 0)
-        self._brightness = QLabel("", bright)
-        self._brightness.setWordWrap(True)
-        self._brightness.setProperty("textRole", "help")
-        bvl.addWidget(self._brightness)
-        # The range as two handles along the track's own pixels: a drag redraws the thumbnails as it goes; the fields
-        # below take an exact number (design tracker P3).
-        self._range = RangeSlider(bright)
-        self._range.setToolTip("Drag either end to set the brightness range for the whole track")
-        self._range.rangeChanged.connect(self._on_dragged)
-        bvl.addWidget(self._range)
-        # The two limits and Auto are a flow, as Channel and Source are: the row that did not fit the unfolded Duo's
-        # 374 px sheet moves Auto to a second line instead of scrolling the whole sheet sideways.
-        brow_host = QWidget(bright)
-        brow = FlowLayout(brow_host, 0, theme.Spacing.sm, theme.Spacing.xs)
-        lo_pair, lo_row = self._pair("min", brow_host)
-        self._lo_edit, _ = build_control(_LOW, lo_pair)
-        self._lo_edit.setMaximumWidth(theme.Metrics.num_field_w)
-        self._lo_edit.editingFinished.connect(self._on_typed)
-        lo_row.addWidget(self._lo_edit)
-        brow.addWidget(lo_pair)
-        hi_pair, hi_row = self._pair("max", brow_host)
-        self._hi_edit, _ = build_control(_HIGH, hi_pair)
-        self._hi_edit.setMaximumWidth(theme.Metrics.num_field_w)
-        self._hi_edit.editingFinished.connect(self._on_typed)
-        hi_row.addWidget(self._hi_edit)
-        brow.addWidget(hi_pair)
-        self._auto_btn = buttons.default("Auto", brow_host)
-        self._auto_btn.setToolTip("Go back to one range for the whole track")
-        self._auto_btn.clicked.connect(self._auto_range)
-        brow.addWidget(self._auto_btn)
-        bvl.addWidget(brow_host)
-        self._sections["brightness"] = bright
+        # A sentence, the range as two handles along the track's own pixels and two boxes: a drag redraws the thumbnails as
+        # it goes; the boxes take an exact number (design tracker P3).
+        self._brightness = BrightnessRow(self, decimals=0,
+                                         slider_tip="Drag either end to set the brightness range for the whole track",
+                                         auto_tip="Go back to one range for the whole track")
+        self._brightness.dragged.connect(self._on_dragged)
+        self._brightness.committed.connect(self._on_committed)
+        self._brightness.auto.connect(self._auto_range)
+        self._sections["brightness"] = self._brightness
 
         self._pad = QWidget(self)
         self._pad.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
@@ -1348,21 +1320,14 @@ class TrackViewer(QWidget):
         loaded = [v for v in self._loaded.values() if v.crop is not None]
         return film_compute.track_window([v.crop for v in loaded], [v.valid for v in loaded])
 
-    def _on_typed(self) -> None:
-        try:
-            lo, hi = float(self._lo_edit.text()), float(self._hi_edit.text())
-        except ValueError:
-            lo = hi = 0.0
-        if hi > lo:
-            self._override = (lo, hi)
-        else:
-            self._fill_edits(self._window())          # what was typed is no range: the fields show the one in force
+    def _on_dragged(self, lo: float, hi: float) -> None:
+        self._override = (lo, hi)
         self._paint_loaded(everything=True)
 
-    def _on_dragged(self, lo: float, hi: float) -> None:
-        if hi > lo:
-            self._override = (lo, hi)
-            self._paint_loaded(everything=True)
+    def _on_committed(self, lo: float, hi: float) -> None:
+        """A range typed, or a handle let go: a drag has drawn that one already."""
+        if self._override != (lo, hi):
+            self._on_dragged(lo, hi)
 
     def _auto_range(self) -> None:
         self._override = None
@@ -1371,33 +1336,22 @@ class TrackViewer(QWidget):
     def _brightness_text(self) -> None:
         window = self._window()
         loaded = [v for v in self._loaded.values() if v.crop is not None]
-        self._range.setExtent(*(film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded])
-                                or (None, None)))
-        if window is not None:
-            self._range.setValues(*window)
+        self._brightness.set_extent(film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded]))
+        self._brightness.show_range(window, keep_typing=True)
         if window is None:
             if self._missing or self._complete():
-                self._brightness.setText("Brightness: no frames to read.")
+                self._brightness.say("Brightness: no frames to read.")
             else:
-                self._brightness.setText("Brightness: reading the track…")
+                self._brightness.say("Brightness: reading the track…")
             return
         lo, hi = f"{round(window[0]):,}", f"{round(window[1]):,}"
         if self._override is not None:
-            self._brightness.setText(f"Brightness: the range you typed ({lo} to {hi}) for the whole track.")
+            self._brightness.say(f"Brightness: the range you typed ({lo} to {hi}) for the whole track.")
         elif self._complete():
-            self._brightness.setText(f"Brightness: one range for the whole track ({lo} to {hi}), "
+            self._brightness.say(f"Brightness: one range for the whole track ({lo} to {hi}), "
                                      f"so a brighter frame is a brighter cell.")
         else:
-            self._brightness.setText("Brightness: reading the track…")
-        self._fill_edits(window, keep_typing=True)
-
-    def _fill_edits(self, window, *, keep_typing: bool = False) -> None:
-        """Show *window* in the two fields; a field being typed in is left alone when *keep_typing*."""
-        if window is None:
-            return
-        for edit, value in ((self._lo_edit, window[0]), (self._hi_edit, window[1])):
-            if not (keep_typing and edit.hasFocus()):
-                edit.setText(f"{value:.0f}")
+            self._brightness.say("Brightness: reading the track…")
 
     # ── loading ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1585,7 +1539,7 @@ class TrackViewer(QWidget):
         self._facts.setText("")
         self._note.setText("")
         self._position.setText("")
-        self._brightness.setText("")
+        self._brightness.say("")
         self._frame.set_message("")
 
     def _show_frame(self) -> None:

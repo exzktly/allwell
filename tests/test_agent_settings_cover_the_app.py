@@ -81,8 +81,8 @@ WITHOUT_A_SPEC = {
     "review.features.heatmap.tab_view": {("build_heatmap_tab", "LutSelector"): "adopted: cmap",
                                          ("build_heatmap_tab", "QComboBox"): "never shown: kept for older readers"},
     "review.features.lineplot.tab_view": {("build_line_graphs_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.core.cell_viewer_view": {("_build_ui", name): "the window that shows one clicked cell"
-                                                 for name in ("QComboBox", "QLineEdit", "RangeSlider")},
+    "review.core.cell_viewer_view": {("_build_ui", "QComboBox"): "the window that shows one clicked cell"},
+    "review.core.brightness_row": {("__init__", "RangeSlider"): "how one picture is shown, in an inspector's viewer"},
     "review.features.scatter.cells_tab_view": {("build_scatter_cells_tab", "QComboBox"): "never shown: kept for older readers"},
 }
 _PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in

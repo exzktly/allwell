@@ -91,8 +91,8 @@ def test_brightness_follows_the_shared_window_and_typing_writes_it(qtbot, plate_
     channel = viewer._channel_dropdown.currentData()
     # No shared window yet: the crop's own percentile window, said so.
     auto, _ = display_window(viewer._crops.crops[channel], None)
-    assert viewer._lut_max_edit.text() == f"{auto[1]:.1f}"
-    assert viewer._window_note.text().startswith("Brightness: automatic for this cell")
+    assert viewer._brightness.high.text() == f"{auto[1]:.1f}"
+    assert viewer._brightness.sentence().startswith("Brightness: automatic for this cell")
 
     # Through the boxes and the button themselves: each one's connection is what is under test.
     def type_into(box, text):
@@ -100,14 +100,14 @@ def test_brightness_follows_the_shared_window_and_typing_writes_it(qtbot, plate_
         qtbot.keyClicks(box, text)
         qtbot.keyClick(box, Qt.Key_Return)
 
-    low = viewer._lut_min_edit.text()
-    type_into(viewer._lut_max_edit, "2000")
+    low = viewer._brightness.low.text()
+    type_into(viewer._brightness.high, "2000")
     assert plate_ctx.state.image_view.get_lut(channel) == (float(low), 2000.0)
-    type_into(viewer._lut_min_edit, "7")
+    type_into(viewer._brightness.low, "7")
     assert plate_ctx.state.image_view.get_lut(channel) == (7.0, 2000.0)
-    assert viewer._window_note.text().startswith(f"Brightness: the shared {channel} window")
+    assert viewer._brightness.sentence().startswith(f"Brightness: the shared {channel} window")
 
-    qtbot.mouseClick(viewer._auto_btn, Qt.LeftButton)
+    qtbot.mouseClick(viewer._brightness.auto_button, Qt.LeftButton)
     assert plate_ctx.state.image_view.get_lut(channel) is None
 
     before = viewer._request
@@ -307,7 +307,7 @@ def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot,
     viewer = _open(qtbot, plate_ctx, "A01", 2)
     viewer._channel_dropdown.setCurrentIndex(viewer._channel_dropdown.findData("gfp"))
     channel = viewer._channel_dropdown.currentData()
-    slider = viewer._lut_slider
+    slider = viewer._brightness.slider
     crop = viewer._crops.crops[channel]
     assert slider.isEnabled() and slider.extent() == (float(crop.min()), float(crop.max()))
 
@@ -334,11 +334,11 @@ def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot,
     dragged = slider.values()
     assert dragged[1] < float(crop.max()), dragged                         # the high handle really moved
     assert plate_ctx.state.image_view.get_lut(channel) is None            # nothing shared while dragging
-    assert viewer._lut_max_edit.text() == f"{dragged[1]:.1f}"
+    assert viewer._brightness.high.text() == f"{dragged[1]:.1f}"
     assert drawn and drawn[-1] == dragged                                  # the cell was redrawn with the drag
     qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.7 * (right - left)), y))
     assert plate_ctx.state.image_view.get_lut(channel) == dragged
-    assert viewer._window_note.text().startswith(f"Brightness: the shared {channel} window")
+    assert viewer._brightness.sentence().startswith(f"Brightness: the shared {channel} window")
 
 
 # ── the viewer fits the inspector it is in (tracker T4) ─────────────────────────────────────────────────────
@@ -384,8 +384,8 @@ def page(qtbot, tmp_path, qapp):
 def _parts(viewer):
     """Every part of the viewer that is read or pressed, by name."""
     return {"title": viewer._title_label, "channel": viewer._channel_dropdown, "source": viewer._source_dropdown,
-            "picture": viewer._img_label, "note": viewer._window_note, "slider": viewer._lut_slider,
-            "min": viewer._lut_min_edit, "max": viewer._lut_max_edit, "auto": viewer._auto_btn,
+            "picture": viewer._img_label, "note": viewer._brightness.note, "slider": viewer._brightness.slider,
+            "min": viewer._brightness.low, "max": viewer._brightness.high, "auto": viewer._brightness.auto_button,
             "show in segmentation": viewer._show_in_seg_btn}
 
 
@@ -453,18 +453,18 @@ def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(
         # As tall as the crop is at this width, so a narrow inspector keeps the brightness close under the picture.
         assert viewer._img_label.height() == _picture_height(viewer), (width, viewer._img_label.size())
         # A ceiling, not a fixed width: a number box gives way in a row too narrow for it.
-        for box in (viewer._lut_min_edit, viewer._lut_max_edit):
+        for box in (viewer._brightness.low, viewer._brightness.high):
             assert box.minimumWidth() < box.maximumWidth()
         # The slider has a line of its own, at full width, and each caption keeps to its control's line.
-        assert viewer._lut_slider.width() == viewer._img_label.width()
-        fields = (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit)
+        assert viewer._brightness.slider.width() == viewer._img_label.width()
+        fields = (viewer._channel_dropdown, viewer._source_dropdown, viewer._brightness.low, viewer._brightness.high)
         for field, words in zip(fields, ("Image channel", "Image source", "min", "max")):
             caption = field.parentWidget().layout().itemAt(0).widget()
             assert caption.text() == words and caption.parentWidget() is field.parentWidget()
             assert caption.width() >= caption.sizeHint().width(), (width, words)        # whole, not squeezed
             assert abs(caption.geometry().center().y() - field.geometry().center().y()) <= 2
         # A caption that starts a line starts where the picture does.
-        for field in (viewer._channel_dropdown, viewer._lut_min_edit):
+        for field in (viewer._channel_dropdown, viewer._brightness.low):
             caption = field.parentWidget().layout().itemAt(0).widget()
             assert caption.mapTo(viewer, QPoint(0, 0)).x() == viewer._img_label.x()
         # No part lies over another: each one has its own place in the layout.
@@ -513,8 +513,8 @@ def _tab_follows_sight(viewer) -> list[str]:
     control on show, taken from the top line down and along each line."""
     from PySide6.QtCore import QPoint, Qt
 
-    controls = {"channel": viewer._channel_dropdown, "source": viewer._source_dropdown, "slider": viewer._lut_slider,
-                "min": viewer._lut_min_edit, "max": viewer._lut_max_edit, "auto": viewer._auto_btn,
+    controls = {"channel": viewer._channel_dropdown, "source": viewer._source_dropdown, "slider": viewer._brightness.slider,
+                "min": viewer._brightness.low, "max": viewer._brightness.high, "auto": viewer._brightness.auto_button,
                 "segmentation": viewer._show_in_seg_btn, "track": viewer._show_track_btn}
     names = {w: n for n, w in controls.items()}
     reached, w = [], viewer._channel_dropdown
@@ -573,19 +573,19 @@ def test_show_track_is_in_sight_at_the_narrowest_inspector_beside_its_scroll_bar
 
 def test_with_no_picture_there_is_no_brightness_to_read_or_set(qtbot, plate_ctx):
     viewer = _open(qtbot, plate_ctx, "A01", 2)
-    boxes = (viewer._lut_min_edit, viewer._lut_max_edit, viewer._auto_btn, viewer._lut_slider)
-    assert all(w.isEnabledTo(viewer) for w in boxes) and viewer._lut_max_edit.text()
+    boxes = (viewer._brightness.low, viewer._brightness.high, viewer._brightness.auto_button, viewer._brightness.slider)
+    assert all(w.isEnabledTo(viewer) for w in boxes) and viewer._brightness.high.text()
 
     viewer._show_problem("The cell could not be loaded: the archive is unreadable.")
-    assert viewer._window_note.text() == "Brightness: no image to read."
-    assert viewer._lut_min_edit.text() == "" and viewer._lut_max_edit.text() == ""
+    assert viewer._brightness.sentence() == "Brightness: no image to read."
+    assert viewer._brightness.low.text() == "" and viewer._brightness.high.text() == ""
     assert not any(w.isEnabledTo(viewer) for w in boxes)
 
     viewer.reload()                                            # while it loads: nothing to set, and no verdict yet
-    assert viewer._img_label.text() == "Loading…" and viewer._window_note.text() == ""
+    assert viewer._img_label.text() == "Loading…" and viewer._brightness.sentence() == ""
     assert not any(w.isEnabledTo(viewer) for w in boxes)
     qtbot.waitUntil(lambda: viewer._img_label.text() != "Loading…", timeout=10000)
-    assert all(w.isEnabledTo(viewer) for w in boxes) and viewer._lut_max_edit.text()
+    assert all(w.isEnabledTo(viewer) for w in boxes) and viewer._brightness.high.text()
 
 
 def _show_crop(viewer, qapp, rows, cols):
@@ -609,7 +609,7 @@ def test_the_pictures_box_takes_the_crops_shape(page, qapp, shape):
     assert label.height() == {"(60, 60)": 300, "(40, 60)": round(label.width() * 40 / 60), "(90, 30)": 300,
                               "(3, 200)": 120}[str(shape)]
     _picture_fits(viewer)
-    assert viewer._lut_slider.y() < label.geometry().bottom() + 80
+    assert viewer._brightness.slider.mapTo(viewer, viewer._brightness.slider.rect().topLeft()).y() < label.geometry().bottom() + 80
 
 
 @pytest.mark.parametrize("window_h", (420, 600, 640, 900))
@@ -710,7 +710,7 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
                 assert not [a for a in sheet.holder.findChildren(QAbstractScrollArea)
                             if a.isVisibleTo(sheet.holder) and a.horizontalScrollBar().maximum() > 0]
                 # A field at the touch type still shows its number, which a desk-pixel ceiling would cut.
-                for edit in (viewer._lut_min_edit, viewer._lut_max_edit):
+                for edit in (viewer._brightness.low, viewer._brightness.high):
                     need = edit.fontMetrics().horizontalAdvance(edit.text())
                     assert edit.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
                     assert edit.width() >= need, (edit.width(), need, edit.text())
@@ -729,7 +729,7 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
         phone_layout.set_on(False)
     _settle(qapp)
     assert window.isAncestorOf(viewer) and not sheet.holder.isAncestorOf(viewer)
-    assert viewer._lut_min_edit.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
+    assert viewer._brightness.low.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
     assert not _outside(viewer), _outside(viewer)
     _picture_fits(viewer)
 

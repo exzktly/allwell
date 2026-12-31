@@ -200,7 +200,7 @@ def test_the_picture_is_the_pages_own_viewers(qtbot, plate, monkeypatch):
     image, caption, bar = films[0]
     assert image == viewer._frame._image and (caption, bar) == (viewer._frame._caption, viewer._frame._bar)
     assert drawn["in_words"] == viewer._facts.text() and drawn["channel"] == viewer._channel_name()
-    assert drawn["brightness"]["in_words"] == viewer._brightness.text()
+    assert drawn["brightness"]["in_words"] == viewer._brightness.sentence()
     assert st.focus == ("A01", 2) and viewer.focused_track() == ("A01", 2)
 
 

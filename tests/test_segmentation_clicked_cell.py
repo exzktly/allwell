@@ -305,17 +305,17 @@ def test_setting_or_clearing_a_brightness_redraws_the_picture_beside_it(page):
     dropdown = page.viewer._channel_dropdown
     dropdown.setCurrentIndex(dropdown.findData("gfp"))       # the channel the picture shows
     before = page.ctx.runtime.review_image.base_rgb.copy()
-    page.viewer._lut_min_edit.setText("0")
-    page.viewer._lut_max_edit.setText("60000")
-    page.viewer._lut_max_edit.editingFinished.emit()
-    assert (page.viewer._lut_min_edit.text(), page.viewer._lut_max_edit.text()) == ("0.0", "60000.0")
+    page.viewer._brightness.low.setText("0")
+    page.viewer._brightness.high.setText("60000")
+    page.viewer._brightness.high.editingFinished.emit()
+    assert (page.viewer._brightness.low.text(), page.viewer._brightness.high.text()) == ("0.0", "60000.0")
     assert not np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
-    QTest.mouseClick(page.viewer._auto_btn, Qt.LeftButton)
+    QTest.mouseClick(page.viewer._brightness.auto_button, Qt.LeftButton)
     assert np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
-    page.viewer._lut_slider.rangeCommitted.emit(0.0, 60000.0)          # letting go of a handle
+    page.viewer._brightness.slider.rangeCommitted.emit(0.0, 60000.0)          # letting go of a handle
     assert not np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
-    assert (page.viewer._lut_min_edit.text(), page.viewer._lut_max_edit.text()) == ("0.0", "60000.0")
-    assert "shared gfp window" in page.viewer._window_note.text()
+    assert (page.viewer._brightness.low.text(), page.viewer._brightness.high.text()) == ("0.0", "60000.0")
+    assert "shared gfp window" in page.viewer._brightness.sentence()
 
 
 # ── the viewer agrees with the page ────────────────────────────────────────────────────────────────────────────────
@@ -344,7 +344,7 @@ def _channel(page, name: str) -> None:
 
 
 def _window(page) -> tuple[str, str]:
-    return page.viewer._lut_min_edit.text(), page.viewer._lut_max_edit.text()
+    return page.viewer._brightness.low.text(), page.viewer._brightness.high.text()
 
 
 def test_a_click_takes_the_page_s_channel_and_stage_and_follows_their_changes(page, monkeypatch):
@@ -388,8 +388,8 @@ def test_the_page_s_own_brightness_reaches_the_viewer_so_a_typed_end_keeps_the_o
     _wait(page)
     R.review_image_set_lut(page.ctx, 50.0, 300.0)            # the page's own box
     assert _window(page) == ("50.0", "300.0")
-    page.viewer._lut_min_edit.setText("60")
-    page.viewer._lut_min_edit.editingFinished.emit()
+    page.viewer._brightness.low.setText("60")
+    page.viewer._brightness.low.editingFinished.emit()
     assert page.ctx.state.image_view.get_lut("gfp") == (60.0, 300.0) and _window(page) == ("60.0", "300.0")
 
 
@@ -398,17 +398,17 @@ def test_auto_in_the_viewer_is_the_page_s_auto_and_says_what_drew_it(page):
     page.click(4)
     _wait(page)
     R.review_image_set_lut(page.ctx, 50.0, 300.0)
-    QTest.mouseClick(page.viewer._auto_btn, Qt.LeftButton)
+    QTest.mouseClick(page.viewer._brightness.auto_button, Qt.LeftButton)
     arr = np.asarray(page.ctx.state.review_image.last_fluor_arr, dtype=np.float32)
     assert page.ctx.state.image_view.get_lut("gfp") == (float(arr.min()), float(arr.max()))
     assert _window(page) == (f"{arr.min():.1f}", f"{arr.max():.1f}")
-    assert "Brightness: the shared gfp window" in page.viewer._window_note.text()
-    assert page.viewer._auto_btn.toolTip() == _cell_detail.AUTO_TIP
+    assert "Brightness: the shared gfp window" in page.viewer._brightness.sentence()
+    assert page.viewer._brightness.auto_button.toolTip() == _cell_detail.AUTO_TIP
     page.viewer._channel_dropdown.setCurrentIndex(page.viewer._channel_dropdown.findData("dapi"))
     page.ctx.state.image_view.set_lut("dapi", 1.0, 2.0)
-    QTest.mouseClick(page.viewer._auto_btn, Qt.LeftButton)   # not the page's channel: the window is forgotten
+    QTest.mouseClick(page.viewer._brightness.auto_button, Qt.LeftButton)   # not the page's channel: the window is forgotten
     assert page.ctx.state.image_view.get_lut("dapi") is None
-    assert "automatic for this cell" in page.viewer._window_note.text()
+    assert "automatic for this cell" in page.viewer._brightness.sentence()
     assert page.ctx.state.image_view.get_lut("gfp") == (float(arr.min()), float(arr.max()))
 
 
@@ -495,8 +495,8 @@ def test_a_click_keeps_zoom_and_pan_and_so_does_a_brightness_set_in_the_viewer(p
     page.click(4)
     assert page.viewer.address.nucleus_id == 4 and (ri.zoom, ri.pan_x, ri.pan_y) == (3.0, 20.0, 10.0)
     _wait(page)
-    page.viewer._lut_min_edit.setText("3")
-    page.viewer._lut_min_edit.editingFinished.emit()
+    page.viewer._brightness.low.setText("3")
+    page.viewer._brightness.low.editingFinished.emit()
     assert (ri.zoom, ri.pan_x, ri.pan_y) == (3.0, 20.0, 10.0)
 
 
@@ -529,9 +529,9 @@ def test_a_failed_load_of_the_first_click_does_not_replace_the_second(page, monk
     page.click(4)
     page.click(2)
     pending[1][1](pending[1][0]())
-    note = page.viewer._window_note.text()
+    note = page.viewer._brightness.sentence()
     pending[0][2]("disk went away")
-    assert page.viewer._window_note.text() == note and not page.viewer._img_label.text()
+    assert page.viewer._brightness.sentence() == note and not page.viewer._img_label.text()
     assert page.viewer._crops.crops["gfp"].shape == _crop_shape("1", 2)
 
 

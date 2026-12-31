@@ -8288,7 +8288,10 @@ next commit would put it into this one's file (`tests/test_cell_gating_fields_fo
    is also held in `CellGatingState.notice_after_pass` and posted again when every pass ends
    (`_cell_gating_on_finished` / `_cell_gating_on_failed`) until a save lands or the dataset is reset.
    `save_to_pipeline_info` and `_cell_gating_persist_params` return whether the save was refused, and the handlers that
-   would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. Writing the stale slice back would have made the run's
+   would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. A sidecar
+   that is there and refuses the write (unreadable, unwritable) is not such a refusal: `save_to_pipeline_info` answers
+   `False`, the edit stays in force, and `registry.say_not_saved`, the warning a failed background write shows, is put
+   on the status line, in a toast and in `notice_after_pass`. A missing sidecar says nothing. Writing the stale slice back would have made the run's
    automatic thresholds the user's and hidden Home's Z-setting notice.
    A restored saved plot puts its own drawn gates in the slice, and the dataset's others wait in `CellGatingState.own_gates_aside`
    (`persistence/cell_gating.set_own_gates_aside`), so that the figure is drawn with the plot's alone. The next save takes them back into the

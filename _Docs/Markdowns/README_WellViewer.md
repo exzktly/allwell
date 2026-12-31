@@ -3722,7 +3722,9 @@ repair that copy and rename it to `persistence.json`, in place of the new one. I
 while the dataset is open, because you repaired it or because only the first reading failed, Review does not write over
 it: a notice says that changes made now are not being saved. Open the dataset again to use the file, then make those
 changes again. An unreadable `pipeline_info.json`
-is never written to, so changes to your gates or sample definitions are not saved until it is repaired.
+is never written to, so changes to your gates or sample definitions are not saved until it is repaired. Each change
+of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning that it
+could not be saved to disk; it stays in force until you close the dataset.
 
 ### Opening a plate larger than memory
 

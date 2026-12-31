@@ -57,7 +57,6 @@ def _is_well_editing_tab(ctx, tab_name: str) -> bool:
 
 
 def _plate_passive_in_group_mode(ctx) -> bool:
-    app = ctx.window  # transitional bridge (A3)
     """Whether the sidebar plate runs in passive (group-visibility) mode.
 
     Passive in rep-set (group) mode unless a *well-editing* pane (Home /
@@ -69,6 +68,7 @@ def _plate_passive_in_group_mode(ctx) -> bool:
 
     Outside Split View ``visible_centre_tabs`` collapses to the current leaf, so
     a single plotting tab in group mode stays passive exactly as before."""
+    app = ctx.window  # transitional bridge (A3)
     if not app._app_state.selection.selections and not _grouping_variable(ctx):
         return False
     try:
@@ -102,12 +102,12 @@ def _active_tab(ctx) -> str:
 
 
 def _visible_tabs(ctx) -> list[str]:
-    app = ctx.window  # transitional bridge (A3)
     """Leaf names of every centre tab on screen (Split View shows two).
 
     Prefers ``app._visible_centre_tabs``; falls back to the single active tab
     so the non-split path is unchanged.
     """
+    app = ctx.window  # transitional bridge (A3)
     getter = getattr(app, "_visible_centre_tabs", None)
     if callable(getter):
         try:
@@ -121,7 +121,6 @@ def _visible_tabs(ctx) -> list[str]:
 
 
 def _refresh_tab_view(ctx, tab: str, *, redrew: bool) -> bool:
-    app = ctx.window  # transitional bridge (A3)
     """Refresh one visible tab's view after a selection change.
 
     ``redrew`` carries whether the generic line/distribution/heat-map redraw
@@ -129,6 +128,7 @@ def _refresh_tab_view(ctx, tab: str, *, redrew: bool) -> bool:
     generic-redraw panes split side-by-side don't redraw the shared figures
     twice. Non-generic branches return ``redrew`` unchanged.
     """
+    app = ctx.window  # transitional bridge (A3)
     # Per-tab selection refresh is dispatched through the feature registry's
     # ``on_selection_changed`` hooks (bodies relocated from this ladder, see
     # ``features/registry.py``). A hook returns without a generic redraw (the
@@ -250,9 +250,9 @@ def _well_rc(ctx, w):
 
 
 def _set_groups_hidden(ctx, sels, *, target=None) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Set ``hidden`` on each of *sels*. ``target`` None ⇒ toggle: hide them all
     if any is currently visible, else show them all."""
+    app = ctx.window  # transitional bridge (A3)
     sels = [s for s in sels if isinstance(s, dict)]
     if not sels:
         return
@@ -547,7 +547,6 @@ def on_sidebar_plate_drag_finished(ctx) -> None:
 
 
 def on_sidebar_plate_corner_toggled(ctx, select_all_target: bool) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Plate corner all/none toggle while the plate is passive (group mode).
 
     In group mode the plate doesn't own per-well selection, so the corner acts
@@ -555,6 +554,7 @@ def on_sidebar_plate_corner_toggled(ctx, select_all_target: bool) -> None:
     otherwise show them all. (Falls back to the plain select/clear when no
     groups are defined, though the corner only emits this in passive mode.)
     """
+    app = ctx.window  # transitional bridge (A3)
     sels = app._app_state.selection.selections
     if _grouping_variable(ctx):
         hidden = set(getattr(ctx.state.plot, "group_by_hidden_values", None) or ())
@@ -1149,7 +1149,6 @@ def _plate_colors(ctx, rep_mode: bool, grouping: str) -> dict[str, object]:
 
 
 def refresh_sidebar_map_now(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Push current selection / rep-set state onto the sidebar plate widget.
 
     Rep-set mode: each set's wells take that set's color (muted when the
@@ -1159,6 +1158,7 @@ def refresh_sidebar_map_now(ctx) -> None:
     loaded data are disabled. The count / group-hint labels are updated
     exactly as before.
     """
+    app = ctx.window  # transitional bridge (A3)
     plate = getattr(app, "_sidebar_plate", None)
     if plate is None:
         app._sidebar_map_refresh_pending = False
@@ -1464,7 +1464,6 @@ def enforce_well_exclusivity(ctx) -> None:
 
 
 def rebuild_all(ctx, *, invalidate: bool = True) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """
     Single authoritative refresh called after ANY data change.
     Always synchronous — no debounce — because it is only called on
@@ -1477,6 +1476,7 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
     need is the plate's statistics thrown away. See
     :func:`note_group_visibility_changed`, which measured that.
     """
+    app = ctx.window  # transitional bridge (A3)
     if invalidate:
         app._invalidate_stats_cache()
     else:

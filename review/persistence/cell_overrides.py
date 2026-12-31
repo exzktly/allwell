@@ -26,6 +26,7 @@ import json
 import logging
 from pathlib import Path
 
+from util.json_write import JSON_READ_ERRORS
 from util.well_token import canonical_well_label
 from core.safe import swallowed
 from domain.image_identity import CellKey
@@ -125,6 +126,11 @@ def fingerprints_for_data_dir(data_dir: Path) -> dict[str, str]:
 
 
 def load_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str]:
+    """The include-map of *data_dir* (see :func:`_read_overrides`); ``{}`` when there is none or it cannot be read."""
+    return _read_overrides(data_dir) or {}
+
+
+def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | None:
     """Read ``<data_dir>/cell_overrides.json`` into a ``CellKey.as_tuple()``
     keyed include-map, applying the same staleness/legacy rules
     :func:`load_from_data_dir` does — extracted as a pure function (no
@@ -132,21 +138,23 @@ def load_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str]:
     can call directly on a plain path, rather than driving a four-attribute
     app stub to exercise the same logic.
 
-    Returns ``{}`` on a missing/corrupt/empty file — the caller decides
-    whether that means "nothing to load" or "don't touch existing state".
+    Returns ``{}`` on a missing or empty file — the caller decides
+    whether that means "nothing to load" or "don't touch existing state" —
+    and ``None`` on a file that is there and cannot be read.
     """
     path = Path(data_dir) / "cell_overrides.json"
     if not path.exists():
         return {}
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
-    except (OSError, json.JSONDecodeError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Failed to load cell overrides from %s: %s", path, exc)
-        return {}
+        return None
     overrides = data.get("overrides") if isinstance(data, dict) else None
     if not isinstance(overrides, list):
-        return {}
+        _logger.warning("Failed to load cell overrides from %s: it holds no list of overrides", path)
+        return None
     file_version = 1
     try:
         file_version = int(data.get("version", 1))
@@ -230,14 +238,17 @@ def load_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str]:
     return new_map
 
 
-def load_from_data_dir(ctx) -> None:
+def load_from_data_dir(ctx) -> bool:
+    """Hydrate the override map. ``False`` when the file is there and cannot be read."""
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
-        return
-    new_map = load_overrides(data_dir)
+        return True
+    new_map = _read_overrides(data_dir)
+    if new_map is None:
+        return False
     if not new_map:
         # Refuse to wipe a populated in-memory state with a no-op load.
-        return
+        return True
     ctx.runtime.review.included_overrides.clear()
     ctx.runtime.review.included_overrides.update(new_map)
     # Bump the include-map version so Review Image recomputes; skipped when
@@ -245,3 +256,4 @@ def load_from_data_dir(ctx) -> None:
     _review_image = ctx.state.feature_slice("review_image")
     if _review_image is not None:
         _review_image.override_version += 1
+    return True

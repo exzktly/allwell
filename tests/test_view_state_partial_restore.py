@@ -137,16 +137,14 @@ def test_the_gap_reaches_the_app_log_too(caplog):
     )
 
 
-def test_the_prefer_home_exit_reports_too():
-    """``restore`` returns early on the dataset-arrival path; that exit was the
-    one most likely to skip the report, since it does not fall through the end
-    of the function."""
+def test_the_prefer_home_exit_hands_its_gaps_to_the_loader(monkeypatch):
+    """A dataset that is arriving is reported by the loader, in one line with its other gaps
+    (``tests/test_a_dataset_load_that_fails_part_way.py`` reads that line). So this exit, the one that does not fall
+    through the end of the function, must hand every gap back and not say a line the loader's would repeat."""
     ctx = _make_ctx(plot=_RefusesUseSem())
-    view_state._has_home = lambda _ctx: True
-    try:
-        failed = view_state.restore(ctx, {"use_sem": True}, prefer_home=True)
-    finally:
-        del view_state._has_home
+    monkeypatch.setattr(view_state, "_has_home", lambda _ctx: True)
+
+    failed = view_state.restore(ctx, {"use_sem": True}, prefer_home=True)
 
     assert failed == ["error-bar mode"]
-    assert ctx.notify.messages and "error-bar mode" in ctx.notify.messages[-1]
+    assert ctx.notify.messages == []

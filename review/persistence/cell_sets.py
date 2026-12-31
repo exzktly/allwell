@@ -16,6 +16,7 @@ import json
 import logging
 from pathlib import Path
 
+from util.json_write import JSON_READ_ERRORS
 from review.core.cell_sets_state import CellSet
 from review.persistence._io import atomic_write_json
 from review.persistence.cell_overrides import fingerprints_for_data_dir
@@ -24,6 +25,8 @@ _logger = logging.getLogger("review")
 
 FILENAME = "cell_sets.json"
 _SCHEMA_VERSION = 1
+#: The two choices saved beside the sets, by key, as a load names one it could not read.
+_CHOICES = (("exclude", "which saved cells are left out"), ("highlight", "which saved cells are highlighted"))
 
 
 def path_for(ctx) -> Path | None:
@@ -64,7 +67,7 @@ def from_payload(payload: dict, current_prints: dict) -> tuple[list, dict, str |
             stale[cell_set.name] = per_well
     names = {s.name for s in sets}
     exclude = (payload or {}).get("exclude")
-    return sets, stale, (exclude if exclude in names else None)
+    return sets, stale, (exclude if isinstance(exclude, str) and exclude in names else None)
 
 
 def save_to_data_dir(ctx) -> None:
@@ -77,19 +80,28 @@ def save_to_data_dir(ctx) -> None:
         _logger.warning("Failed to save saved cells to %s: %s", path, exc)
 
 
-def load_from_data_dir(ctx) -> None:
+def load_from_data_dir(ctx) -> bool | str:
+    """Hydrate the saved cells. ``False`` when the file is there and cannot be read; the name of the choice that was
+    lost when the sets were read and the choice of which one is left out, or highlighted, was not."""
     state = ctx.state.cell_sets
     state.sets, state.stale, state.exclude = [], {}, None
     state.highlight = state.missing_highlight = state.browsing = None
     path = path_for(ctx)
     if path is None or not path.exists():
-        return
+        return True
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read saved cells from %s (%s); none loaded", path, exc)
-        return
+        return False
+    if not isinstance(payload, dict) or not isinstance(payload.get("sets"), list):
+        _logger.warning("Could not read saved cells from %s (it holds no list of sets); none loaded", path)
+        return False
     state.sets, state.stale, state.exclude = from_payload(
         payload, fingerprints_for_data_dir(ctx.state.dataset.data_dir))
-    highlight = payload.get("highlight") if isinstance(payload, dict) else None
-    state.highlight = highlight if highlight in {s.name for s in state.sets} else None
+    highlight = payload.get("highlight")
+    state.highlight = highlight if isinstance(highlight, str) and highlight in {s.name for s in state.sets} else None
+    lost = [name for key, name in _CHOICES if not isinstance(payload.get(key), (str, type(None)))]
+    if lost:
+        _logger.warning("Could not read %s from %s", " and ".join(lost), path)
+    return " and ".join(lost) or True

@@ -1158,13 +1158,13 @@ def apply_theme(ctx) -> None:
 
 
 def toast(ctx, msg: str, *, kind: str = "info", msec: int = 3500, action=None) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Show a transient v2 Toast over the main window.
 
     ``kind`` matches widgets.toast.Toast: 'info' / 'success' / 'warn' /
     'danger'. *action*: ``(text, callback)``, one button on the toast (an Undo). Falls back to _set_status if anything goes wrong so the
     message is never silently lost.
     """
+    app = ctx.window  # transitional bridge (A3)
     try:
         from widgets.toast import Toast
         Toast.show_message(app, msg, kind=kind, msec=msec, action=action)
@@ -1198,8 +1198,8 @@ def _pump(*, allow_user_input: bool) -> None:
 
 def show_progress(ctx, maximum: int, msg: str = "", *,
                   allow_user_input: bool = True) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Display the progress bar and set its maximum value."""
+    app = ctx.window  # transitional bridge (A3)
     app._progress_bar.setValue(0)
     app._progress_bar.setMaximum(max(1, maximum))
     app._progress_bar.setVisible(True)
@@ -1210,8 +1210,8 @@ def show_progress(ctx, maximum: int, msg: str = "", *,
 
 def step_progress(ctx, value: int, msg: str = "", *,
                   allow_user_input: bool = True) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Advance the progress bar to *value* and repaint immediately."""
+    app = ctx.window  # transitional bridge (A3)
     app._progress_bar.setValue(value)
     if msg:
         app._set_status(msg)

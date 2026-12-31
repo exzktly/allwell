@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
 
 from review.persistence import qc_params
 from review.features.qc.params import QCParams
@@ -70,3 +71,11 @@ def test_no_persisted_state_clears_then_controller_seeds(tmp_path):
     assert seeded.enabled and seeded.min_area == 15
     # seeding alone doesn't write a file
     assert not (tmp_path / "qc_params.json").exists()
+
+
+@pytest.mark.parametrize("typed", ["inf", "1e400", float("inf")])
+@pytest.mark.parametrize("bound", ["min_area", "max_area"])
+def test_infinity_is_no_bound(bound, typed):
+    """The loader refuses ``Infinity``, and as a minimum it would exclude every cell."""
+    assert getattr(QCParams().with_updates(**{bound: "12.5"}), bound) == 12.5
+    assert getattr(QCParams().with_updates(**{bound: typed}), bound) is None

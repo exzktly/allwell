@@ -265,6 +265,8 @@ def write(state, doc: dict) -> bool:
     except OSError as exc:
         _logger.warning("Failed to write %s: %s", p, exc)
         return False
+    # The document holds every edit of the session, the ones an earlier save was refused for included.
+    state.dataset.persistence_doc_reads_again = state.dataset.persistence_doc_edit_lost = False
     # A deferred write has not landed yet, so this is the optimistic half: the
     # cache takes the doc the user's edit produced, and a write that later
     # fails is reported by the writer rather than by rolling the cache back.
@@ -303,14 +305,14 @@ def set_section(ctx, key: str, value: Any) -> bool:
 def notice_on_leaving(state, incoming: Path) -> str:
     """What the load of *incoming* has to say about saves refused to the dataset still open; ``""`` for nothing.
 
-    Reopening that dataset is what :data:`READS_AGAIN_NOTICE` asks for, so it says nothing unless an edit was lost."""
+    Nothing unless an edit was lost: a refused save of the view alone lost nothing the user asked to keep."""
     ds = state.dataset
-    if not ds.persistence_doc_reads_again:
+    if not (ds.persistence_doc_reads_again and ds.persistence_doc_edit_lost):
         return ""
     name = dataset_display_name(ds.data_dir)
     if Path(incoming).resolve() != Path(ds.data_dir).resolve():
         return LEFT_NOTICE.format(name=name)
-    return REOPENED_NOTICE.format(name=name) if ds.persistence_doc_edit_lost else ""
+    return REOPENED_NOTICE.format(name=name)
 
 
 def _say_reads_again(ctx) -> None:

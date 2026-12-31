@@ -1455,7 +1455,7 @@ def test_the_refused_save_is_said_only_where_it_is_true(shell, tmp_path, same, e
     load_controller.load_directory(ctx, opened)
 
     loaded = f"Loaded 4 well(s) — {opened}"
-    notice = (_reopened_notice("first") if edit else "") if same else _left_notice("first")
+    notice = "" if edit is None else _reopened_notice("first") if same else _left_notice("first")
     assert not any(_READS_AGAIN in line for line in said), said
     assert toasts == ([(notice, "error", 12000)] if notice else []), toasts
     assert said[-1] == (notice or loaded), said[-3:]
@@ -1468,8 +1468,36 @@ def test_the_refused_save_is_said_only_where_it_is_true(shell, tmp_path, same, e
     assert (said[-1], toasts) == (loaded, []), "said again on the next load"
 
 
+def test_reopening_through_a_symbolic_link_is_not_leaving(shell, tmp_path):
+    ctx, window, said, toasts, root, _other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    link = tmp_path / "link"
+    link.symlink_to(root, target_is_directory=True)
+    toasts.clear()
+
+    load_controller.load_directory(ctx, link)
+
+    assert toasts == [(_reopened_notice("first"), "error", 12000)], toasts
+
+
+def test_a_refused_save_that_a_later_one_made_good_is_not_said(shell, tmp_path):
+    ctx, window, said, toasts, root, other = _repaired_after_opening(shell, tmp_path)
+    good = (root / _DOC).read_bytes()
+    window._persistence.save("line_order")
+    (root / _DOC).write_bytes(good[:-5])
+    window._persistence.save("line_order")
+    assert "line_order" in json.loads((root / _DOC).read_text()), "the second save did not land"
+    toasts.clear()
+
+    load_controller.load_directory(ctx, other)
+
+    assert toasts == [], toasts
+
+
 def test_the_refused_save_and_the_new_plates_missing_items_are_both_said_after_its_gating_pass(shell, tmp_path, monkeypatch):
     ctx, window, said, toasts, _root, other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    said.clear(), toasts.clear()
     _start_a_pass(ctx, monkeypatch)
     window._cell_gating_fluor_gate_edits = {}
     window._load_gating_from_pipeline_info = lambda: window._app_state.cell_gating.fluor_gates.update(GFP=5.0)
@@ -1487,6 +1515,8 @@ def test_the_refused_save_and_the_new_plates_missing_items_are_both_said_after_i
 
 def test_the_refused_save_is_said_when_the_next_plate_fails_to_load(shell, tmp_path, monkeypatch):
     ctx, window, said, toasts, _root, other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    said.clear(), toasts.clear()
     _fail_the_load_of(monkeypatch, window._persistence, "sample_variables")
 
     with pytest.raises(OSError):

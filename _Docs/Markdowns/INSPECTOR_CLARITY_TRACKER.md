@@ -61,7 +61,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | done | Commits `f7572a7`, `a89d36f` and `0411d8a`: `tests/test_tracking_inspector_compute.py::test_a_link_is_named_for_what_it_is_a_frame_of_the_same_track_or_a_division`, `tests/test_tracking_strip_proposal_compute.py::test_a_relative_is_a_parent_or_a_daughter_only_across_a_division`, `::test_a_waiting_link_that_cuts_nothing_names_parents_only_at_a_division` and `tests/test_tracking_editor_inspector_look.py::test_a_cells_page_fits_the_column_with_its_sections_open_folded_and_with_a_long_status` |
 | T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | review | |
 | T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | building | |
-| T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |
+| T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | building | |
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
@@ -130,6 +130,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T3 | `.claude/worktrees/t3`, `inspector-t3` (from T2's unmerged head) | `wip/inspector-t3-handoff` |
 | T15 | `.claude/worktrees/t15`, `inspector-t15` (with T3's unmerged head) | `wip/inspector-t15-handoff` |
 | T16 | `.claude/worktrees/t16`, `inspector-t16` | `wip/inspector-t16-handoff` |
+| T17 | `.claude/worktrees/t17`, `inspector-t17` (with T15's and T16's unmerged heads) | `wip/inspector-t17-handoff` |
 | T6 | `.claude/worktrees/t6`, `inspector-t6` | `wip/inspector-t6-handoff` |
 | T5 | `.claude/worktrees/t5`, `inspector-t5` (from T2's unmerged head) | `wip/inspector-t5-handoff` |
 | T4 | `.claude/worktrees/t4`, `inspector-t4` (from T1's unmerged head) | `wip/inspector-t4-handoff` |

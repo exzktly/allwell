@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QApplication, QComboBox, QLabel, QPushButton, QSpinBox, QToolButton, QWidget,
 )
 
+from widgets.list_row import text_width
 from widgets.control_band import ControlBand
 from widgets.control_band_form import section_of_action, split_labelled_text
 from widgets.icon_button import IconButton
@@ -116,9 +117,11 @@ def test_every_scope_control_is_a_row_with_its_label_in_one_column(qtbot):
         "Channel", "Property", "Timepoints", "Fold change", "Fit", "ON threshold"]
     for row, item in rows:
         assert row.minimumHeight() == ROW_H
-        assert [lb.width() for lb in row.findChildren(QLabel) if lb.isVisible()
-                and lb.parentWidget() is row] == [LABEL_W]
-    lefts = {item.mapTo(band, item.rect().topLeft()).x() for _r, item in rows}
+        [cap] = [lb for lb in row.findChildren(QLabel) if lb.isVisible() and lb.parentWidget() is row]
+        # A panel row's name takes its own width, its value being drawn at the right edge; every other holds the column.
+        panel = item in (w["fold"], w["fit"])
+        assert cap.width() == (min(LABEL_W, text_width(cap.font(), cap.text())) if panel else LABEL_W), cap.text()
+    lefts = {item.mapTo(band, item.rect().topLeft()).x() for _r, item in rows if item not in (w["fold"], w["fit"])}
     rights = {item.mapTo(band, item.rect().topRight()).x() for _r, item in rows}
     assert len(lefts) == 1 and len(rights) == 1, (lefts, rights)
     # The label left the control: the combo paints only its value, the

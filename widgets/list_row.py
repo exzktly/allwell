@@ -55,6 +55,12 @@ class ListRowPainter(QObject):
         caption, value = summary_of(button)
         return (caption if self._caption else ""), value
 
+    def value_cut(self, button: QAbstractButton) -> bool:
+        """Whether the row is too narrow for its whole value, which it then draws with an ellipsis. For a row whose
+        caption the host draws (``caption=False``)."""
+        value = self.parts(button)[1]
+        return bool(value) and text_width(button.font(), value) > _room(button, button.fontMetrics()).width()
+
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming
         if not isinstance(ev, QEvent) or ev.type() != QEvent.Paint or not isinstance(obj, QAbstractButton):
             return False
@@ -66,7 +72,6 @@ class ListRowPainter(QObject):
         caption, value = self.parts(button)
         enabled = button.isEnabled()
         rect = button.rect()
-        ringed = _rings_itself(button)
         p = QPainter(button)
         p.setRenderHint(QPainter.Antialiasing, False)
         if enabled and (button.underMouse() or button.isDown()):
@@ -83,12 +88,12 @@ class ListRowPainter(QObject):
         # 53 px under phone layout's touch sizes while the painter drew it wider, so the caption was cut to "Laye…" in
         # a 406 px row.
         metrics = p.fontMetrics()
-        inner = rect.adjusted(s.xs if ringed else 0, 0, -s.xs, 0)       # a ringed row's text stands clear of the ring
+        inner = _inner(button)
         chevron_w = metrics.horizontalAdvance(CHEVRON)
         p.setPen(QColor(c.text_secondary if enabled else c.text_disabled))
         p.drawText(QRect(inner.right() - chevron_w + 1, inner.top(), chevron_w, inner.height()),
                    int(Qt.AlignVCenter | Qt.AlignRight), CHEVRON)
-        room = inner.adjusted(0, 0, -(chevron_w + s.sm), 0)
+        room = _room(button, metrics)
         if caption:
             keep, shown = caption_fit(p.font(), caption, value, room.width(), s.md)
             p.setPen(QColor(c.text_primary if enabled else c.text_disabled))
@@ -101,6 +106,17 @@ class ListRowPainter(QObject):
         if _rings_itself(button):
             _focus_edge(p, rect)
         p.end()
+
+
+def _inner(button: QAbstractButton) -> QRect:
+    """Where a list row's text stands: a ringed row's text stands clear of the ring."""
+    s = theme.Spacing
+    return button.rect().adjusted(s.xs if _rings_itself(button) else 0, 0, -s.xs, 0)
+
+
+def _room(button: QAbstractButton, metrics: QFontMetrics) -> QRect:
+    """What is left of :func:`_inner` for the caption and the value, the › and its gap taken off."""
+    return _inner(button).adjusted(0, 0, -(metrics.horizontalAdvance(CHEVRON) + theme.Spacing.sm), 0)
 
 
 #: Property a button carries while the ring of its focus is drawn round its whole row (:func:`ring_the_row`).
@@ -139,9 +155,11 @@ class _RowRing(QWidget):
         button.setProperty(_ROW_RINGED, True)
 
     def release(self) -> None:
-        """Let go of the button, which outlives the row; the row and this go with their host."""
+        """Let go of the button, which outlives the row, and go: the button may also leave a row that stays, and its
+        focus, lost as it moves, has given the row's margins back."""
         self._button.removeEventFilter(self)
         self._button.setProperty(_ROW_RINGED, None)
+        self.deleteLater()
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming
         if obj is self._button and ev.type() in (QEvent.FocusIn, QEvent.FocusOut):

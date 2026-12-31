@@ -865,8 +865,13 @@ class GrantedNode:
                                 f"{(submitted.stderr or submitted.stdout or '').strip() or 'no reason given'}")
             answer = submitted.stdout.strip()
             if not _JOB_ID.fullmatch(answer):          # every later look would refuse it, and the wait would not end
+                said = f"the scheduler's answer to the request is not a job id: {answer!r}"
+                if any(_JOB_ID.fullmatch(line.strip()) for line in answer.splitlines()):
+                    # A notice printed beside the id: the record is all that says which job was submitted.
+                    raise HoldError(f"{said}. A line of it is a number, so a job may be queued; its record is kept "
+                                    f"on the host (the file {self.paths.job}).")
                 self._forget_answer()                  # or every later request is refused over the record of it
-                raise HoldError(f"the scheduler's answer to the request is not a job id: {answer!r}")
+                raise HoldError(said)
             self.job_id = answer
             self.transcript.add(f"{sent}  →  job {self.job_id}")
             self._log(f"[remote] granted node: asked the scheduler for a node (job {self.job_id}, "

@@ -25,7 +25,11 @@ ESCAPED = {
     "/data/runs/r1/A01_out.zip": "/data/runs/r1/A01_out.zip",
     "~/.allwell-staging/errors/": "~/.allwell-staging/errors/",
     "~": "~",
-    "~bo/plates_2/a@b%c+d=e:f,g~h": "~bo/plates_2/a@b%c+d=e:f,g~h",
+    "~bo/plates_2/a@b%c+d=e:f,g": "~bo/plates_2/a@b%c+d=e:f,g",
+    "/s/g~h": "/s/g\\~h",
+    "a=~": "a=\\~",
+    "x=~/y z": "x=\\~/y\\ z",
+    ":colon": "./:colon",
     "/données/é": "/données/é",
     "/s/my plate": "/s/my\\ plate",
     "~/my plate/x": "~/my\\ plate/x",
@@ -43,7 +47,8 @@ ESCAPED = {
     "~my plate": "\\~my\\ plate",
     "-runs/x": "./-runs/x",
 }
-PLAIN = [p for p, text in ESCAPED.items() if p == text]
+HOMES = [p for p, text in ESCAPED.items() if p == text and p.startswith("~")]
+PLAIN = [p for p, text in ESCAPED.items() if p == text and p not in HOMES]
 
 
 def _at(monkeypatch, version):
@@ -61,9 +66,68 @@ def test_a_path_the_shell_would_act_on_is_escaped(monkeypatch, version, flags, p
 @pytest.mark.parametrize("version", [OLD, BETWEEN, NEW, NONE])
 def test_a_plain_path_is_passed_as_it_is_with_no_option(monkeypatch, version):
     _at(monkeypatch, version)
-    assert len(PLAIN) == 5
+    assert len(PLAIN) == 2
     for path in PLAIN:
         assert remote_transport.rsync_remote("box", path) == [f"box:{path}"]
+
+
+@pytest.mark.parametrize("version, flags", [(OLD, []), (BETWEEN, ["--no-s"]), (NEW, ["--old-args"]), (NONE, [])])
+def test_a_home_path_is_unchanged_and_takes_the_option(monkeypatch, version, flags):
+    """``RSYNC_PROTECT_ARGS`` keeps the remote shell from expanding ``~``, the default staging folder included."""
+    _at(monkeypatch, version)
+    assert len(HOMES) == 3
+    for path in HOMES:
+        assert remote_transport.rsync_remote("box", path) == [*flags, f"box:{path}"]
+    assert remote_transport.rsync_remote("box", "/o/x", "~/y") == [*flags, "box:/o/x", "box:~/y"]
+
+
+def _answers(monkeypatch, *answers):
+    """``rsync --version`` answering each of *answers* in turn: ``(exit, first line)`` or an exception to raise."""
+    asked = []
+
+    def run(argv, **kw):
+        answer = answers[len(asked)]
+        asked.append(argv)
+        if isinstance(answer, BaseException):
+            raise answer
+        return subprocess.CompletedProcess(argv, answer[0], stdout=f"{answer[1]}\n", stderr="")
+
+    monkeypatch.setattr(remote_transport, "run_bounded", run)
+    return asked
+
+
+NEWEST = (0, "rsync  version 3.2.4  protocol version 31")
+
+
+@pytest.mark.parametrize("answer, flags, asks", [
+    (subprocess.TimeoutExpired("rsync", 5), ["--old-args"], 2),
+    (OSError("no rsync"), ["--old-args"], 2),
+    ((1, "rsync  version 3.2.3  protocol version 31"), ["--old-args"], 2),
+    ((0, "openrsync: protocol version 29"), [], 1),
+    ((0, "rsync  version 3.2.3  protocol version 31"), ["--no-s"], 1),
+    (NEWEST, ["--old-args"], 1),
+], ids=["timeout", "missing", "non-zero", "openrsync", "3.2.3", "3.2.4"])
+def test_what_is_sent_for_each_answer_to_version(monkeypatch, answer, flags, asks):
+    """A failed probe is asked again at the next transfer; an answer is kept."""
+    remote_transport._rsync_version.cache_clear()
+    asked = _answers(monkeypatch, answer, NEWEST)
+    try:
+        assert remote_transport.rsync_remote("box", "/s/my plate") == [*flags, "box:/s/my\\ plate"]
+        remote_transport.rsync_remote("box", "/s/my plate")
+        assert len(asked) == asks
+    finally:
+        remote_transport._rsync_version.cache_clear()
+
+
+def test_a_home_path_of_an_rsync_that_could_not_be_asked_takes_no_option(monkeypatch):
+    remote_transport._rsync_version.cache_clear()
+    _answers(monkeypatch, (1, ""), (1, ""), (1, ""))
+    try:
+        assert remote_transport.rsync_remote("box", "~/staging/") == ["box:~/staging/"]
+        assert not remote_transport._rsync_supports_info_flag()
+        assert not remote_transport._rsync_supports_append_verify()
+    finally:
+        remote_transport._rsync_version.cache_clear()
 
 
 def test_several_paths_share_one_option_that_comes_first(monkeypatch):
@@ -142,6 +206,8 @@ _NOT_A_TRANSFER = {
 }
 #: How many places name a remote path: each is one ``rsync_remote`` call.
 _REMOTE_SITES = 13
+#: What ``*flags, target = rsync_remote(...)`` gives a name: options and the remote side, both this function's.
+_FROM_RSYNC_REMOTE = ast.Constant("-rsync_remote")
 
 
 def _name(node) -> str:
@@ -215,6 +281,11 @@ def _rsync_findings(path) -> tuple[list[str], int]:
         for n in nodes:
             if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
                 given.setdefault(n.targets[0].id, []).append(n.value)
+            elif isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Tuple) and _name(n.value) == "rsync_remote":
+                sites += 1
+                for target in n.targets[0].elts:
+                    name = target.value if isinstance(target, ast.Starred) else target
+                    given.setdefault(name.id, []).append(_FROM_RSYNC_REMOTE)
         lists = [n for n in nodes if isinstance(n, ast.List) and any(e in calls for e in n.elts)]
         for call in calls:
             if _name(call) != "_upload_rsync_cmd" and not any(call in found.elts for found in lists):
@@ -286,13 +357,23 @@ def test_an_upload_names_its_folder_escaped(monkeypatch, tmp_path):
     sent = []
     monkeypatch.setattr(remote_upload, "_upload_rsync_cmd", lambda host: ["rsync", "-aH"])
     monkeypatch.setattr(remote_upload, "_stream_rsync_with_retry",
-                        lambda cmd, **kw: sent.append(cmd) or (0, 0.0, 1, 1))
+                        lambda cmd, **kw: sent.append(cmd) or (0, 0.0, 0, 1))
     wells = [tmp_path / "A01.zip", tmp_path / "B02.zip"]
     for well in wells:
         well.write_bytes(b"z")
     cache = remote_upload.DatasetCache(RemoteHost(name="b", ssh_alias="box"))
     cache.upload_subset(wells, "/s/my plate/run")
-    assert sent == [["rsync", "-aH", str(wells[0]), str(wells[1]), "--old-args", "box:/s/my\\ plate/run/"]]
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(remote_upload.DatasetCache, "cache_key", staticmethod(lambda zipped: "k"))
+    monkeypatch.setattr(remote_upload.DatasetCache, "_ssh_run",
+                        lambda self, argv, *, check: SimpleNamespace(returncode=0, stdout=""))
+    monkeypatch.setattr(remote_upload.DatasetCache, "_ssh_script",
+                        lambda self, script, *, check: SimpleNamespace(returncode=0, stdout="2\n", stderr=""))
+    monkeypatch.setattr(remote_upload, "update_bandwidth", lambda *a: None)
+    monkeypatch.setattr(remote_upload.DatasetCache, "remote_dataset_dir", lambda self, key: "/s/my plate/run")
+    cache.ensure_uploaded(SimpleNamespace(well_zips=wells, extra_upload_files=()))
+    assert sent == [["rsync", "-aH", "--old-args", str(wells[0]), str(wells[1]), "box:/s/my\\ plate/run/"]] * 2
 
 
 @pytest.mark.parametrize("prefix, name", [("measurements", "measurements_A01.csv"), ("a b;$(touch x)/d", "*_A01.csv"),
@@ -302,3 +383,111 @@ def test_a_csv_prefix_that_holds_a_folder_is_not_put_into_a_script(prefix, name)
     from services.remote_csv import run_csv_name
 
     assert run_csv_name(prefix, "A01") == name
+
+
+@pytest.mark.usefixtures("offline_transport")
+def test_a_reanchored_well_is_pulled_by_its_real_csv_name(monkeypatch, tmp_path):
+    """Wrong implementation: handing ``run_csv_name``'s ``*_A01.csv`` pattern to a pull, which names no file once the
+    ``*`` is escaped, so the copy here keeps its numbers from before the re-anchoring."""
+    import functools
+    import json
+    import threading
+    from types import SimpleNamespace
+
+    from services import remote_fetch
+    from services.remote_fetch_nanowells import pull_nanowell_results
+
+    _at(monkeypatch, NEW)
+    sent = []
+    monkeypatch.setattr(remote_fetch, "resolve_rsync_binary", lambda: "rsync")
+    monkeypatch.setattr(remote_fetch, "_rsync_ssh_transport", lambda host: ["-e", "ssh"])
+    monkeypatch.setattr(remote_fetch, "_rsync_with_retry",
+                        lambda cmd, **kw: sent.append(cmd[-3:-1]) or subprocess.CompletedProcess(cmd, 0))
+    nanowells = tmp_path / "nanowells"
+    nanowells.mkdir()
+    for well in ("A01", "B02"):
+        (nanowells / f"{well}_grid.json").write_text(json.dumps(
+            {"well": well, "timepoints": {"0h": {"status": "ok", "origin_method": "plate_rigid"}}}))
+    run = SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/o/my run", nanowell=True,
+                          nanowell_released=set(), csv_prefix="my plate", fetched_wells={"A01", "B02"})
+    verifier = SimpleNamespace(_run=run, host=RemoteHost(name="b", ssh_alias="box"), _cancelled=threading.Event())
+    verifier._rsync_optional = functools.partial(remote_fetch.FetchedOutputVerifier._rsync_optional, verifier)
+
+    assert pull_nanowell_results(verifier, log=lambda _m: None) == []
+    assert [words for words in sent if words[-1].endswith(".csv.gz")] == [
+        ["--old-args", "box:/o/my\\ run/my\\ plate_A01.csv.gz"],
+        ["--old-args", "box:/o/my\\ run/my\\ plate_B02.csv.gz"]]
+
+
+def test_a_code_sync_names_the_folder_with_its_slash_and_puts_the_option_first(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from services import remote_code_sync
+
+    _at(monkeypatch, NEW)
+    sent = []
+    monkeypatch.setattr(remote_code_sync, "resolve_rsync_binary", lambda: "rsync")
+    monkeypatch.setattr(remote_code_sync, "_rsync_ssh_transport", lambda host: ["-e", "ssh"])
+    monkeypatch.setattr(remote_code_sync, "_rsync_supports_info_flag", lambda: False)
+    monkeypatch.setattr(remote_code_sync, "_rsync_with_retry",
+                        lambda cmd, **kw: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    for name in ("a.py", "b.py"):
+        (tmp_path / name).write_text("x")
+    host = RemoteHost(name="b", ssh_alias="box", remote_project_dir="~/my code")
+    remote_code_sync.sync_pipeline_code(host, SimpleNamespace(_ssh_run=lambda *a, **k: None), tmp_path,
+                                        ["a.py", "b.py"], versioned=False)
+    assert sent == [["rsync", "-e", "ssh", "-aR", "--old-args", "a.py", "b.py", "box:~/my\\ code/"]]
+
+
+@pytest.mark.usefixtures("offline_transport")
+def test_the_errors_folder_is_pulled_by_its_alias_with_its_slash(monkeypatch, tmp_path):
+    """Without the slash rsync copies the folder into itself, as ``errors/errors``."""
+    from types import SimpleNamespace
+
+    from services import remote_fetch
+    from services.remote_run_state import LocalInputMode, _RemoteRun
+
+    run = _RemoteRun(run_id="r1", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
+                     remote_pidfile="/r/pid", local_output_dir=tmp_path, local_input_mode=LocalInputMode.ZIP)
+    cache = SimpleNamespace(_ssh_script=lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""))
+    verifier = remote_fetch.FetchedOutputVerifier(RemoteHost(name="t", ssh_alias="cluster"), run, cache, None)
+    pulled = []
+    monkeypatch.setattr(verifier, "_rsync_optional", lambda src, dest, **kw: pulled.append((src, dest)) or False)
+    monkeypatch.setattr(remote_fetch, "pull_nanowell_results", lambda *a, **k: ())
+    verifier.verify(True, log=lambda _m: None)
+    assert [p for p in pulled if "errors" in p[0]] == [("cluster:/r/out/errors/", tmp_path / "errors")]
+
+
+def test_the_bandwidth_probe_names_its_host(monkeypatch):
+    from services import remote_bootstrap
+
+    sent = []
+    monkeypatch.setattr(remote_bootstrap, "_rsync_binary", lambda: "rsync.exe")
+    monkeypatch.setattr(remote_bootstrap, "_ssh_run", lambda *a, **k: None)
+    monkeypatch.setattr("subprocess.run",
+                        lambda cmd, *a, **k: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    remote_bootstrap.measure_bandwidth("lobby")
+    (cmd,) = [c for c in sent if c[0] == "rsync.exe"]
+    assert cmd[-1] == "lobby:/tmp/allwell-bw-probe"
+
+
+def test_the_plate_s_records_are_sent_with_the_option_before_the_sources(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from services import remote_config, remote_plate_grids
+
+    _at(monkeypatch, NEW)
+    sent = []
+    monkeypatch.setattr(remote_config, "resolve_rsync_binary", lambda: "rsync")
+    monkeypatch.setattr(remote_transport, "_rsync_ssh_transport", lambda host: ["-e", "ssh"])
+    monkeypatch.setattr(remote_transport, "_rsync_with_retry",
+                        lambda cmd, **kw: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    record, folder = tmp_path / "B02_grid.json", tmp_path / "reference"
+    monkeypatch.setattr(remote_plate_grids, "plate_grid_records", lambda *a: [record])
+    monkeypatch.setattr(remote_plate_grids, "confluence_reference_to_send", lambda *a: folder)
+    cache = SimpleNamespace(host=RemoteHost(name="b", ssh_alias="box"), _ssh_run=lambda *a, **k: None)
+    run = SimpleNamespace(nanowell=True, local_output_dir=tmp_path, remote_output_dir="/o/my run")
+    assert remote_plate_grids.seed_plate_grids(cache, run, ["A01"], lambda _m: None) == 1
+    assert remote_plate_grids.seed_confluence_reference(cache, run, ["A01"], lambda _m: None)
+    assert sent == [["rsync", "-e", "ssh", "-a", "--update", "--old-args", str(source), "box:/o/my\\ run/nanowells/"]
+                    for source in (record, folder)]

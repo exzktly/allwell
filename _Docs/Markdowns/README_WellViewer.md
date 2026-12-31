@@ -2528,7 +2528,7 @@ or delete it in `remotes.toml` itself.
 
 The staging folder and the code folder on a host may hold spaces, quotes and
 other characters a shell acts on; each is taken as written, so a `$VARIABLE` in
-one is not expanded, while a leading `~` is. A save is refused, and the file left
+one is not expanded, while a leading `~/` is (a `~user` one is not). A save is refused, and the file left
 as it was, when `remotes.toml` writes an entry as an inline table
 (`name = { … }`) or as dotted keys and the change cannot be added to it: write
 that entry as a `[remote.<name>]` section.

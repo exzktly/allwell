@@ -81,8 +81,9 @@ def seed_plate_grids(cache, run, run_wells: Iterable[str], log: Callable[[str], 
         cache._ssh_run(["mkdir", "-p", dest_dir], check=True)
         # ``--update``: a record already on the host and newer (a re-attached directory an earlier attempt of
         # this run wrote) is kept rather than replaced by the older local copy.
-        cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(cache.host), "-a", "--update",
-               *(to_rsync_path(p) for p in files), *rsync_remote(cache.host.ssh_alias, f"{dest_dir}/")]
+        *flags, target = rsync_remote(cache.host.ssh_alias, f"{dest_dir}/")
+        cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(cache.host), "-a", "--update", *flags,
+               *(to_rsync_path(p) for p in files), target]
         result = _rsync_with_retry(cmd, log_fn=log, timeout=120)
         if result.returncode == 0:
             sent = len(files)
@@ -126,8 +127,9 @@ def seed_confluence_reference(cache, run, run_wells: Iterable[str], log: Callabl
     sent = False
     with swallow("copy the plate's confluence reference to the remote"):
         cache._ssh_run(["mkdir", "-p", dest_dir], check=True)
-        cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(cache.host), "-a", "--update",
-               to_rsync_path(folder), *rsync_remote(cache.host.ssh_alias, f"{dest_dir}/")]
+        *flags, target = rsync_remote(cache.host.ssh_alias, f"{dest_dir}/")
+        cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(cache.host), "-a", "--update", *flags,
+               to_rsync_path(folder), target]
         sent = _rsync_with_retry(cmd, log_fn=log, timeout=120).returncode == 0
     if sent:
         log("[remote] nanowell: sent the plate's empty confluence reference, so the wells of this run read their "

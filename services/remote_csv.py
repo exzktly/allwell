@@ -89,7 +89,8 @@ def run_csv_name(csv_prefix: str, well: str) -> str:
     twin). A prefix the delete guard would refuse as a file name (a space, a quote: ``remote_delete.refusal``) would
     make the whole delete list refuse, and the guard looks only at the last part of a path, so a prefix holding
     ``/`` would reach a listing script unquoted. Either is spelled ``*`` instead, the pattern every remote path here used before
-    the prefix was named; the run directory holds only this run's CSVs, so the pattern reaches no other run's."""
+    the prefix was named; the run directory holds only this run's CSVs, so the pattern reaches no other run's. It is for a delete list or a
+    listing: a pull takes a real name (``rsync_remote`` escapes a ``*``)."""
     ok = not refusal("/r", f"/r/{csv_prefix}_{well}.csv.gz") and "*" not in csv_prefix and "/" not in csv_prefix
     return f"{csv_prefix if ok else '*'}_{well}.csv"
 

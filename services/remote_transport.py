@@ -118,25 +118,31 @@ def _remote_join(remote_argv: list[str]) -> str:
 
 @lru_cache(maxsize=1)
 def _rsync_version() -> tuple[int, int, int]:
-    """Parsed ``(major, minor, patch)`` of the local rsync, or ``(0, 0, 0)`` if
-    rsync is missing / unparseable. Cached for the process lifetime.
+    """Parsed ``(major, minor, patch)`` of the local rsync, or ``(0, 0, 0)`` if it
+    answered without one (macOS's openrsync). An answer is cached for the process
+    lifetime; when rsync could not be asked this raises ``OSError`` or
+    ``subprocess.SubprocessError``, which nothing caches, so the next call asks again.
     Shared by ``_rsync_supports_info_flag`` (≥ 3.1),
     ``_rsync_supports_append_verify`` (≥ 3.0) and :func:`rsync_remote`
     (≥ 3.2.4) so we don't fork+exec ``rsync --version`` for each."""
-    try:
-        result = run_bounded(
-            [resolve_rsync_binary(), "--version"],
-            capture_output=True, timeout=5, **TEXT_UTF8,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return (0, 0, 0)
+    result = run_bounded(
+        [resolve_rsync_binary(), "--version"],
+        capture_output=True, timeout=5, **TEXT_UTF8,
+    )
     if result.returncode != 0:
-        return (0, 0, 0)
+        raise subprocess.CalledProcessError(result.returncode, "rsync --version")
     first_line = (result.stdout or "").splitlines()[0] if result.stdout else ""
     match = re.search(r"version\s+v?(\d+)\.(\d+)(?:\.(\d+))?", first_line)
     if not match:
         return (0, 0, 0)
     return int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
+
+def _asked_rsync_version() -> tuple[int, int, int] | None:
+    """:func:`_rsync_version`, or ``None`` when rsync could not be asked."""
+    try:
+        return _rsync_version()
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 def _rsync_supports_info_flag() -> bool:
     """Whether the local rsync accepts ``--info=...``.
@@ -152,7 +158,7 @@ def _rsync_supports_info_flag() -> bool:
     Returns False on any error so the caller defaults to the
     safer "omit --info" path.
     """
-    return _rsync_version() >= (3, 1)
+    return (_asked_rsync_version() or (0, 0, 0)) >= (3, 1)
 
 def _rsync_progress_flags() -> list[str]:
     """Flags that make rsync narrate a transfer, for whatever rsync is here.
@@ -185,7 +191,7 @@ def _rsync_supports_append_verify() -> bool:
     on macOS). On legacy rsync we drop the flag entirely; ``--partial``
     alone is still enough to resume an interrupted transfer (just
     without the tail-checksum verification step)."""
-    return _rsync_version() >= (3, 0)
+    return (_asked_rsync_version() or (0, 0, 0)) >= (3, 0)
 
 def _rsync_ssh_transport(host: RemoteHost) -> list[str]:
     """Build the ``-e "ssh …"`` argument every rsync in this module
@@ -241,20 +247,20 @@ def _rsync_ssh_transport(host: RemoteHost) -> list[str]:
     return ["-e", " ".join(shlex.quote(a) for a in ssh_inner)]
 
 #: What an rsync argument carries as it is. Anything else of ASCII is given a backslash; text beyond ASCII means
-#: nothing to a shell and stays. A ``~`` at the start is handled apart.
-_RSYNC_ESCAPED = re.compile(r"[^A-Za-z0-9_./@%+=:,~\x80-\U0010ffff-]")
+#: nothing to a shell and stays. A ``~`` is escaped too (bash expands one after ``=``), the leading home apart.
+_RSYNC_ESCAPED = re.compile(r"[^A-Za-z0-9_./@%+=:,\x80-\U0010ffff-]")
 #: ``~`` or ``~user`` at the start, which the remote shell has to go on expanding.
 _RSYNC_HOME = re.compile(r"~[A-Za-z0-9_.-]*(?=/|$)")
 
 
 def _rsync_escape(path: str) -> str:
     """*path* as the remote shell has to be given it, so that it reads *path* back."""
-    if path.startswith("-"):
-        path = f"./{path}"                  # a relative folder that would read as an option of the remote rsync
+    if path.startswith(("-", ":")):
+        path = f"./{path}"    # or a relative folder reads as an option of the remote rsync, or as a daemon's ``::``
     home = _RSYNC_HOME.match(path)
     head = home.group() if home else ""
     rest = _RSYNC_ESCAPED.sub(lambda m: "'\n'" if m.group() == "\n" else "\\" + m.group(), path[len(head):])
-    return f"\\{rest}" if not head and rest.startswith("~") else head + rest
+    return head + rest
 
 
 def rsync_remote(alias: str, *paths: str) -> list[str]:
@@ -263,25 +269,33 @@ def rsync_remote(alias: str, *paths: str) -> list[str]:
 
     The remote shell reads a remote path, so a space splits it and ``;`` or ``$(...)`` runs. Each character a shell
     would act on is given a backslash, a leading ``~`` or ``~user`` excepted, which the shell must still expand. A
-    newline is quoted instead, since a shell drops a backslash-newline. A glob character is escaped like the rest:
-    no caller passes a pattern (a glob is listed first and the names it matched are passed).
+    newline is quoted instead, since a shell drops a backslash-newline. A glob character is escaped like the rest, so
+    each path is a real name: a caller never passes a pattern (a glob is listed first and the matched names passed).
 
     From 3.2.4 rsync escapes remote arguments itself, but leaves backticks, newlines and glob characters for the
     shell, and what it does with a backslash already there differs between releases. ``--old-args`` turns that off,
     so every rsync sends the text written here. Below 3.2.4, ``--no-s`` (3.0 and later) keeps a
-    ``RSYNC_PROTECT_ARGS`` in the environment from sending the backslashes as part of the name. A version of
-    ``(0, 0, 0)`` (no rsync, or one whose ``--version`` does not give a number, as macOS's openrsync) gets the escaped
-    path and no option: an rsync that old hands the text to the shell as it is, and it may not know either option.
+    ``RSYNC_PROTECT_ARGS`` in the environment from sending the backslashes, or a ``~``, as part of the name, so a path
+    that starts with ``~`` takes the same option. An rsync that answers ``--version`` with no number (macOS's
+    openrsync) gets the escaped path and no option: it may not know either one. An rsync that could not be asked gets
+    ``--old-args`` with an escaped path: a new one needs it, and an old one refuses it, where leaving it out would have
+    a new one write to a different folder and report success.
 
     ``--secluded-args`` (``-s``) is not used: with it ``~`` is not expanded and 2.6.9 does not have it. A path that
-    needs no backslash is passed as it is, with no option. An IPv6 address is put in brackets, which rsync needs to
-    find the colon before the path.
+    needs no backslash and no home is passed as it is, with no option. An IPv6 address is put in brackets, which rsync
+    needs to find the colon before the path.
+
+    The options come first, then the targets. A caller with local sources puts the options before them
+    (``*flags, target = rsync_remote(...)``): under ``POSIXLY_CORRECT`` an option after a source is read as a file.
     """
     escaped = [_rsync_escape(p) for p in paths]
     flags: list[str] = []
-    if escaped != list(paths):
-        version = _rsync_version()
-        if version >= (3, 2, 4):
+    changed = escaped != list(paths)
+    if changed or any(p.startswith("~") for p in paths):
+        version = _asked_rsync_version()
+        if version is None:
+            flags = ["--old-args"] if changed else []
+        elif version >= (3, 2, 4):
             flags = ["--old-args"]
         elif version >= (3, 0):
             flags = ["--no-s"]

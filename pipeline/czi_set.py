@@ -902,7 +902,7 @@ def peek_wells(source: Path | str, *,
     peek_jobs = [(path, from_filename) for path in paths]
     # A peek has no cache hook of its own: the parsed document it wants is
     # remembered under the file, and asking for it is how it gets remembered.
-    # What a hit would save is the read, which ``peek_scene_wells`` skips by
+    # What a hit would save is the read, which ``plate_metadata_for`` skips by
     # itself when the parent already holds the document — and in a worker
     # process there is nothing to hold.
     peeked = _per_file(

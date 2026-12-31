@@ -797,29 +797,6 @@ class ScenePeek:
     bytes_read: int = 0
 
 
-def peek_scene_wells(path: Path | str, *,
-                     from_filename: bool = True) -> ScenePeek:
-    """Read *path*'s scene-to-well mapping from its header alone.
-
-    Reads the file header and the metadata segment it points at, and **never**
-    the subblock directory. So it cannot say whether the file is sound, how
-    many tiles it holds, or what its pixel format is — only what its metadata
-    claims about its scenes. :func:`read_czi_layout` answers the rest, and a
-    caller that needs an answer it can convert against has to ask it.
-
-    The document is read and parsed once per file and then remembered against
-    that file's size and modification time, because the plate is read more
-    than once before a single archive is written — the page peeks, then reads
-    in full, and the run reads again — and a split-scene export puts the whole
-    plate's document in every one of its files. *from_filename* is applied
-    after the cache rather than baked into it, since it changes what the
-    scenes are *called* and not what the document says.
-    """
-    path = Path(path)
-    return peek_from_metadata(path, plate_metadata_for(path),
-                              from_filename=from_filename)
-
-
 def plate_metadata_for(path: Path) -> _PlateMetadata:
     """*path*'s parsed plate document, read only if it is not already known."""
     meta = cached_plate_metadata(path)

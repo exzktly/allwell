@@ -1193,29 +1193,6 @@ def merge_records_into_gz_csv(
     return len(to_add)
 
 
-def write_csvs_per_well(
-    all_records: list[dict],
-    output_dir: Path,
-    csv_prefix: str,
-) -> None:
-    """Write one CSV per well, partitioned by the 'well' metadata field."""
-    if not all_records:
-        log.warning("No records to write; no per-well CSVs produced.")
-        return
-
-    from collections import defaultdict
-    by_well: dict[str, list[dict]] = defaultdict(list)
-    for rec in all_records:
-        well = rec.get("well") or "unknown_well"
-        by_well[well].append(rec)
-
-    for well, records in sorted(by_well.items()):
-        safe_well = _safe_well(well)
-        out_path  = output_dir / f"{csv_prefix}_{safe_well}.csv"
-        write_well_csv(records, out_path)
-        log.info("Well %-12s -> %s  (%d rows)", well, out_path.name, len(records))
-
-
 # ---------------------------------------------------------------------------
 # Incremental (FOV-level) merge helpers
 #

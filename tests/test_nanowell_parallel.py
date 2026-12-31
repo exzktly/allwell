@@ -262,13 +262,13 @@ def test_timepoints_located_at_once_are_limited_by_the_threads_share_of_memory(m
     per_tp = 30 * 2048 * 2048 * 4 * nr.LOCATE_TILE_COPIES + nr.MONTAGE_WORK_BYTES
     # The budget is shared with the tile cache: the threads plan on (1 - CACHE_SHARE) of it.
     monkeypatch.setattr(par, "worker_memory_budget", lambda: int(2.5 * per_tp / (1 - CACHE_SHARE)))
-    assert nr._locate_threads(_record(30), "A01", ["0h", "24h"], threads=7) == 2
+    assert nr._locate_threads_why(_record(30), "A01", ["0h", "24h"], 7)[0] == 2
     monkeypatch.setattr(par, "worker_memory_budget", lambda: int(2.5 * per_tp))      # all of it would allow 2; half, 1
-    assert nr._locate_threads(_record(30), "A01", ["0h", "24h"], threads=7) == 1
+    assert nr._locate_threads_why(_record(30), "A01", ["0h", "24h"], 7)[0] == 1
     monkeypatch.setattr(par, "worker_memory_budget", lambda: per_tp // 3)
-    assert nr._locate_threads(_record(30), "A01", ["0h", "24h"], threads=7) == 1     # never none
+    assert nr._locate_threads_why(_record(30), "A01", ["0h", "24h"], 7)[0] == 1     # never none
     monkeypatch.setattr(par, "worker_memory_budget", lambda: None)                   # not Linux: not limited
-    assert nr._locate_threads(_record(30), "A01", ["0h", "24h"], threads=7) == 7
+    assert nr._locate_threads_why(_record(30), "A01", ["0h", "24h"], 7)[0] == 7
 
 
 def test_a_small_well_s_estimate_carries_the_montage_s_fixed_cost(monkeypatch):
@@ -278,7 +278,7 @@ def test_a_small_well_s_estimate_carries_the_montage_s_fixed_cost(monkeypatch):
 
     four_tiles = 4 * 2048 * 2048 * 4 * nr.LOCATE_TILE_COPIES
     monkeypatch.setattr(par, "worker_memory_budget", lambda: int(4 * four_tiles / (1 - CACHE_SHARE)))
-    assert nr._locate_threads(_record(4), "A01", ["0h", "24h"], threads=7) == 1      # not 4: the montage counts
+    assert nr._locate_threads_why(_record(4), "A01", ["0h", "24h"], 7)[0] == 1      # not 4: the montage counts
 
 
 def _prepared(cellpose: bool, tiles: int = 4, px: int = 2048):
@@ -319,7 +319,7 @@ def test_a_record_without_tile_sizes_is_not_limited(monkeypatch):
     record = _record(30)
     for meta in record["timepoints"].values():
         meta.pop("tile_size_px")
-    assert nr._locate_threads(record, "A01", ["0h", "24h"], threads=5) == 5
+    assert nr._locate_threads_why(record, "A01", ["0h", "24h"], 5)[0] == 5
 
 
 def test_each_limit_names_itself(monkeypatch):

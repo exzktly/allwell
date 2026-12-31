@@ -170,6 +170,11 @@ def _one_file(tmp_path, xml, name="plate.czi"):
                      xml=xml)
 
 
+def _peek(path, **kwargs):
+    """The wells a file's header claims, through the document cache."""
+    return czi_read.peek_from_metadata(path, czi_read.plate_metadata_for(path), **kwargs)
+
+
 def test_four_passes_over_a_plate_parse_its_document_once(tmp_path, parses):
     """A plate is read four times before an archive is written: the page
     peeks, the page reads in full, the worker reads again to validate, and
@@ -179,7 +184,7 @@ def test_four_passes_over_a_plate_parse_its_document_once(tmp_path, parses):
     """
     path = _one_file(tmp_path, _plate_xml(n_scenes=8, tiles_per_scene=20))
 
-    first = czi_read.peek_scene_wells(path)
+    first = _peek(path)
     layouts = [czi_read.read_czi_layout(path) for _ in range(3)]
 
     assert parses["n"] == 1, (
@@ -202,7 +207,7 @@ def test_a_file_rewritten_under_the_cache_is_read_again(tmp_path, parses):
     """
     before = _plate_xml(n_scenes=2, tiles_per_scene=3)
     path = _one_file(tmp_path, before)
-    assert czi_read.peek_scene_wells(path).wells == ["A01", "A02"]
+    assert _peek(path).wells == ["A01", "A02"]
     parses["n"] = 0
 
     # Same document shape, different wells, byte-for-byte the same length.
@@ -216,7 +221,7 @@ def test_a_file_rewritten_under_the_cache_is_read_again(tmp_path, parses):
         "the rewrite changed the file's length, so the size alone would "
         "notice it and this test would not be measuring the timestamp")
 
-    assert czi_read.peek_scene_wells(path).wells == ["G09", "G08"]
+    assert _peek(path).wells == ["G09", "G08"]
     assert parses["n"] == 1, "the rewritten file was served from the cache"
 
 
@@ -230,8 +235,8 @@ def test_the_filename_fallback_is_applied_after_the_cache(tmp_path, parses):
            "</Scenes></ImageDocument>")
     path = _one_file(tmp_path, xml, name="D06.czi")
 
-    named = czi_read.peek_scene_wells(path, from_filename=True)
-    unnamed = czi_read.peek_scene_wells(path, from_filename=False)
+    named = _peek(path, from_filename=True)
+    unnamed = _peek(path, from_filename=False)
 
     assert parses["n"] == 1
     assert named.wells == ["D06"], named.wells

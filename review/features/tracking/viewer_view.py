@@ -67,6 +67,8 @@ from review.features.tracking._page_reads import chosen
 from review.features.tracking._frame_masks import popup_channels
 from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ, follow_z_view, measured_z_note, track_z
 from ui import buttons, theme
+from ui.controls import reason_tap
+from ui.controls.binding import REASON_PROPERTY
 from ui.dash_mask import look_only_dash_mask
 from ui.controls import spec as control
 from ui.controls.build import build_control
@@ -113,13 +115,13 @@ _PLACE = control.card("Track viewer")
 _CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Image channel", place=_PLACE, options=[])
 _SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Image source", place=_PLACE, options=[])
 # A setting (``TrackingState.viewer_match_channel``), which the viewer reads and writes itself, as it does the two lists.
-# A CHECKBOX is drawn as the sliding switch too; the SWITCH kind is for an inspector row only.
+# A CHECKBOX built as an inspector row is the sliding switch, caption on its left (a SWITCH spec must be placed in one).
 _MATCH = control.ControlSpec(id="tracking.viewer.match", bind="viewer.match", kind=control.CHECKBOX, label="Match figure", place=_PLACE)
 SOURCES = ("Raw", "Corrected")
 
 #: The *Image channel* list's tooltip while *Match figure* is on: the figure's channel has an image, or has none.
 MATCH_TIP = "Follows the Data tab's channel. Turn off Match figure to choose."
-NO_IMAGE_TIP = "The figure's channel has no image."
+NO_IMAGE_TIP = "The figure's channel has no image. Turn off Match figure to choose."
 
 _GAP_SENTENCE = "This field has no frame at this timepoint. The track continues after it."
 _TABLES_ONLY = "The figures still work; they need only the tables."
@@ -571,7 +573,7 @@ class TrackViewer(QWidget):
         self._channel.currentIndexChanged.connect(self._on_choice)
         channel_row.addWidget(self._channel)
         crow.addWidget(channel_pair)
-        self._match, _ = build_control(_MATCH, combos)
+        self._match, _ = build_control(_MATCH, combos, inspector_row=True)
         self._match.clicked.connect(self._on_match)      # a press, never the viewer setting what the state says
         crow.addWidget(self._match)
         source_pair, source_row = self._pair("Image source", combos)
@@ -1362,10 +1364,15 @@ class TrackViewer(QWidget):
         return self.ctx.state.feature_slice("tracking").viewer_match_channel
 
     def _show_match(self, match: bool, figure: str) -> None:
-        """The switch as the state has it, and the list disabled while it is on, saying why."""
+        """The switch as the state has it, and the list disabled while it is on, saying why on hover and, on a phone, on
+        a tap (``ui/controls/reason_tap``)."""
         self._match.setChecked(match)
         self._channel.setEnabled(not match)
-        self._channel.setToolTip(IMAGE_CHANNEL_TIP if not match else MATCH_TIP if figure else NO_IMAGE_TIP)
+        reason = "" if not match else MATCH_TIP if figure else NO_IMAGE_TIP
+        self._channel.setProperty(REASON_PROPERTY, reason)
+        self._channel.setToolTip(reason or IMAGE_CHANNEL_TIP)
+        if match:
+            reason_tap.watch(self._channel)
 
     def follow_figure(self) -> None:
         """The page's Channel, the dataset's channels or the switch may have changed. A picture that moves to another

@@ -413,7 +413,7 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 |---|---|---|---|---|
 | `a-curation` | `claude/quality-a-curation` | A26 and A20's reporting half, accepted on their first review at `079ad347b`; four small follow-ups made after it | A18: reproduced (an edit destroys an unreadable `cell_overrides.json` or `cell_sets.json`), its change waits for the user | to be run with `b1a` |
 | `a29` | `claude/quality-a29`, on top of `b1a` | none | A29, A31: being built | to be run on the accepted head |
-| `a30` | `claude/quality-a30` `c6f71d3c5` | none | A30: built, under its first review | to be run on the accepted head |
+| `a30` | `claude/quality-a30` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | to be run once `b1a` has merged |
 | `b1a` | `claude/quality-b1a` `f5a2c9b05`, which holds `a-curation` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | running, for both batches |
 | `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
 
@@ -1245,6 +1245,11 @@ the status line for no time at all; the toast shows it for 12 seconds. Their tes
 **Change.** When the load has something to report, the line keeps it; when it has not, the line reads as it does today.
 Read, not run: a load that starts a gating pass shows the report again when the pass ends. Check that.
 
+**Also here.** A load that raises while it opens the wells has already reset the plot state, and nothing refreshes the
+controls: the Statistics switches go on showing the closed dataset's choice beside "Could not finish loading". Call
+`selection_controller.refresh_inclusion_controls` there, and take the words "when it succeeds" out of the sentence in
+ARCHITECTURE that describes it.
+
 **Test.** The real `AllWellApp`, in a full-app test: a load with a damaged curation file, a clean load, and a load that
 fails, each asserted on the label's own text.
 
@@ -1763,7 +1768,13 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
 8. Two full-app tests in `tests/test_agent_worker_app.py` fail on the integration branch, and did before batch
    `a-review`: `test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows`, and
    `test_the_saved_gates_are_applied_before_the_open_is_answered`, whose last assertion meets an extra `metrics` key in
-   the nanowells reply. Run both on `origin/main` first, say what each is meant to hold, and fix the side that is wrong.
+   the nanowells reply. Both are out of date (the A30 review ran them on two commits): the first expects two draws to
+   return the same file name, the second a reply without `metrics`. Both stop there, so their later checks hold nothing
+   today (that a plate map leaves the dataset as it was, that nothing is written, that a choice does not travel to the
+   next dataset). Correct the two assertions and see those later checks run. A third is out of date too:
+   `tests/test_thresh_frac_quick_edit.py::test_channel_and_property_are_labelled_outside_their_boxes` looks for the
+   labels in `scope_host`, which is an empty hidden widget now; they stand beside their boxes in the control sheet's
+   rows.
 
 9. `test_a_refused_redo_is_said_and_leaves_the_save_chip_as_it_was` (`tests/test_tracking_editor_header.py`) starts from
    a neutral chip, so clearing `_refused` on a refused Redo passes. Refuse an edit before that Redo.

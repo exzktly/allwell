@@ -215,6 +215,11 @@ merged: it is absent from the integration branch.
 | A15 | Concatenate drops or misreports the uncorrected-frames record (`field_quality`) of the second dataset | A4 | open | Found by the third review of A4, by running `merge_info` on two small sidecars at `5058f1a`: a block only in dataset 2 is absent from the result, and a clean dataset 1 with an uncorrected dataset 2 reads "Field quality: 1 field(s) measured across 1 well(s)." with no shortfall. |
 | A16 | Subset copies the source plate's `field_quality` totals without narrowing them to the wells it keeps | A4 | open | Found by the third fixer and the third review of A4, by reading; not run. |
 | A17 | With flat-field and background both `empty_well` and nothing disabled, the fluorescence frames given to the seeded watershed and to Cellpose are raw, and nothing records it | A4 | open | Found by the third review of A4 at `5058f1a`: the frame returned in `fluor_raws` equalled the raw input and nothing was recorded, while flat-field `empty_well` with background `none` returns it flat-fielded. The frame was confirmed; a full StarDist or Cellpose run was not made. |
+| A18 | After a curation file fails to load, a later save can overwrite the unreadable file with the new, nearly empty state | A2 | open | Named by the A2 fixer at `8dc79b98e` for `cell_overrides.json` and `cell_sets.json`, by reading; not reproduced. The fresh review of A2 was asked to drive the real save path. |
+| A19 | A `persistence.json` that is not UTF-8 may abort the whole dataset load | A2 | open | Named by the A2 fixer, by reading: `_doc.read` does not catch `UnicodeDecodeError`, and the `sample_variables` load is unguarded. Not reproduced. |
+| A20 | A single bad record or value inside a readable curation file is dropped without being named | A2 | open | Named by the A2 fixer: a dropped row, or `"min_area": "large"` becoming unset; only whole files and sections are reported. |
+| A21 | "Save to Saved Plots" shows a failed save as a success toast | C11 | open | Reproduced by the second review of the c-tools batch at `b7d79e7c6`, offscreen: with no dataset the toast reads "Save failed: load a dataset first" in the success colour, and with an unwritable `saved_plots` folder "Save failed: could not write image" likewise. Whether the full app lets a user open those pages before loading was not checked. |
+| A22 | Four messages are untrue for a server left out of `remotes.toml` | A5 | open | Named by the A5 fixer at `2b5aeb2`, by reading and by its driven runs; none is a crash. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
@@ -243,6 +248,8 @@ merged: it is absent from the integration branch.
 | C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | review | claude/quality-c-shell: both `_HAVE_MPL` guards removed (definitions identical to before apart from indentation, checked by AST). Demo blocks declined: ARCHITECTURE.md §7 documents running a widget standalone with `python widgets/foo.py`. |
 | C21 | `AggPoint` is read by position, with `0.0` for a missing field |  | open |  |
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
+| C23 | The tracking editor decides a refused save by `startswith("Not saved")` | C11 | open | Listed by the C11 fixer at `b7d79e7c6`: `review/features/tracking/editor_header_compute.py::is_refusal`, used by `editor_tools_view.py::_report`. |
+| C24 | Gaps the reviews left in new guards and tests | C11, C19, A5 | open | Each gap is a mutation or an evasion a reviewer saw survive: listed in the brief. |
 | D1 | Definitions that nothing references |  | open |  |
 | D2 | Definitions that only tests reference | D1 | open |  |
 | H1 | History narration in application comments and docstrings | C16, C22, C18, C12, C13, B4, D2 | open |  |
@@ -283,6 +290,10 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
 | 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
 | 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
+| 2 | `a-curation` | A18, A19, A20 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
+| 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
+| 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
+| 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
 | 2 | `c8` | C8, from the partial work on `claude/quality-c-shell` | `allwell.py`, `review/runtime_app.py`, `analyze/tab.py`; it starts when the batches touching those two files have merged, as one worker, in the coordinating session's container (the user's instruction, 2026-12-30) |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
@@ -838,6 +849,109 @@ the masks are identical between the modes. The new sidecar key, written and abse
 **Done when** combined mode and flat-field-only mode segment on the same image, the saved image is unchanged, and
 the measured mask difference from the reproduction is in the Evidence.
 
+### A18 — a save after a failed load can destroy the file that failed
+
+**Where.** `review/persistence/cell_overrides.py` and `cell_sets.py` (and check the other four layers:
+`field_exclusions.py`, `triage_decisions.py`, `crop_region.py`, `qc_params.py`). Row A2 makes a load report an
+unreadable file. The layer's state is then empty, and the next save of that layer writes that state over the file.
+
+**Reproduce first**, for each of the six layers: write a file with real content, corrupt it the way a crash would
+(truncate it mid-record), load the dataset through the real load path, make the one edit that persists that layer
+(and separately: close the dataset, switch dataset), and diff the file on disk before and after. Record which
+layers lose the file. Run the same on the commit before A2 to say whether A2 changed it.
+
+**Change.** A layer whose file existed and could not be read is marked unreadable for that dataset, and a save of
+that layer does not replace the file silently. The recommended reading, to confirm with the user before building
+because it decides what happens to a person's curation: before the first save over an unreadable file, the file is
+kept beside it under a name that says what it is (`cell_overrides.unreadable-<date>.json`), once, and the status
+line says so. Never delete or rewrite the kept copy. A file that was merely absent is saved as today.
+
+**Test.** Through the real load and save paths, per layer: the unreadable bytes still exist on disk, unchanged,
+after an edit, after a close and after a dataset switch; a second failed load does not overwrite the first kept
+copy; an absent file is written normally; the exact status line.
+
+**Done when** no sequence of opening a dataset and editing it destroys a curation file the app could not read.
+
+### A19 — a `persistence.json` that is not UTF-8
+
+**Where.** `review/persistence/_doc.py::read` catches JSON errors and not `UnicodeDecodeError` (a `ValueError`),
+and the `sample_variables` load in `review/core/load_controller.py` is not guarded as the curation layers are.
+
+**Reproduce first**: write a `persistence.json` holding bytes that are not UTF-8 (and separately one with a UTF-8
+byte-order mark, which must load), load the dataset through the real path and report what the user sees. If the load
+completes and names the file, the row is `declined` with the output.
+
+**Change.** An undecodable file is an unreadable file: reported by A2's line, and every block read from it treated
+as unreadable (so A18's rule covers a later save). Search for the sibling: every other reader of a JSON sidecar in
+`review/` that opens text without handling a decode error.
+
+**Test.** Through the real load: the status line names what could not be read, the wells still open, nothing is
+written; the byte-order-mark file loads with its content.
+
+**Done when** no malformed sidecar aborts a dataset load.
+
+### A20 — one bad record inside a readable curation file
+
+**Where.** The six loaders drop a record or a value they cannot use and report nothing: a row with a bad well id, a
+`"min_area": "large"` that becomes unset.
+
+**Reproduce first**, per layer, with one bad record among good ones and with one value of the wrong type; record
+what loads and what is said.
+
+**Change.** Each loader counts what it dropped, and A2's line names the layer with the count
+("cell overrides: 2 of 40 records unreadable"). The good records load. A later save must not silently finalise the
+loss: A18's kept copy applies when anything was dropped. A threshold of the wrong type is reported as unreadable
+and left unset; it is never coerced.
+
+**Test.** Real files, per layer: the good records present, the exact count in the line, two layers at once, a file
+with nothing dropped says nothing.
+
+**Done when** a load that used less than the file holds says how much less.
+
+### A21 — a failed save shown as a success
+
+**Where.** `review/features/saved_plots/controller.py::save_figure_to_gallery` returns the text
+`"Save failed: load a dataset first"` or `"Save failed: could not write image"`.
+`widgets/plot_card.py::_dispatch_saved_png` treats only a raised exception as a failure, so the toast is shown in
+the success colour. The Image Table's own save writes the same string to the status bar.
+
+**Reproduce first**, through the real card: the hover save button and Share, "Save to Saved Plots", with no dataset
+loaded and with a `saved_plots` folder that cannot be written; record the toast's text and tone. Then check in the
+full app (one full-app test) whether a user can reach a plot page with no dataset loaded.
+
+**Change.** The save returns a typed result, as the copy does since row C11 (`CopyResult` in
+`widgets/fig_clipboard.py`: reuse or generalise it; do not add a third prefix check). Convert every consumer of the
+save handler, found by searching for the handler's callers and for `"Save failed"`, not only the two named.
+
+**Test.** Each consumer through its real control, failing and succeeding, asserting the toast's text and its tone;
+a success whose message begins "Save failed" is not read as a failure.
+
+**Done when** no saved-plot failure is drawn as a success, and no consumer decides by the message's text.
+
+### A22 — messages untrue for a server left out of `remotes.toml`
+
+**Where.** Row A5 leaves an entry out of the loaded servers when it is malformed or its alias reads as an ssh
+option. Four places then speak as if it did not exist: the agent's `Unknown saved connection '<name>'. Available: …`
+(`agent/protocol.py`) and `analyze/agent_run.py::_where` ("there is no such connection any more"); Analyze's
+*Run on* (`analyze/tab.py`), which falls back to Local with no line when the chosen server becomes left out;
+`allwell-remote` with no `--remote` and `scripts/ssh_command_line_probe.py`, which say none is configured when the
+only entry is left out; and, with a scheduler, a refused launch logging
+`job closed — the scheduler no longer lists it` although no job existed.
+
+**Reproduce first**, each of the four with a `remotes.toml` holding one good and one left-out entry, in both
+orders, and record the text.
+
+**Change.** Each place asks `services.remote_config.left_out_remotes` and says that the server is in the file and
+left out, with the reason, using A5's sentence. *Run on* says in the run log and on the form why it fell back,
+rather than running locally in silence: a run the user meant for a cluster must not start on their own machine
+without a line saying so; confirm with the user whether it should start at all. The "job closed" line is logged
+only when a job was submitted.
+
+**Test.** Each place driven through its real entry, asserting the exact text and that no ssh or rsync is started
+(`offline_transport`).
+
+**Done when** no message says a left-out server does not exist, and no remote run falls back to Local silently.
+
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
 **Where.** 3,041 three-argument `getattr` calls in application code. The ones this row removes read a field that the
@@ -1289,6 +1403,47 @@ names no subclass attribute.
 
 **Done when** the class is under 1,200 lines, `tests/test_monolith_budgets.py` holds the new figure, and
 `files_over_2000_lines` has fallen.
+
+### C23 — a refused track save decided by its message
+
+**Where.** `review/features/tracking/editor_header_compute.py::is_refusal` is `startswith("Not saved")`, and
+`editor_tools_view.py::_report` uses it to mark the save chip.
+
+**Change.** The save returns a typed result (the one row A21 settles on). Convert `is_refusal`'s callers; search for
+other status strings that decide an outcome by `startswith`, `in` or `==` in `review/`, `analyze/` and `datasets/`
+and convert or list each. `datasets/job_queue/controller.py` (~136, `startswith("interrupted by an app restart")`)
+picks jobs to journal: decide it by the job's stored state.
+
+**Test.** The tracking editor driven through its real save control, refused and accepted, asserting the chip; a
+message that merely begins "Not saved" is not a refusal.
+
+**Done when** `grep` finds no outcome decided by a message prefix in those packages, or each remaining one is a row
+in the Evidence with its reason.
+
+### C24 — gaps left in new guards and tests
+
+Each item is a mutation or an evasion a reviewer saw survive. Close each with a test seen failing under it.
+
+1. `tests/test_stop_signals_are_declared_object.py` reads only `ast.Assign`: `failed: Signal = Signal(str)` passes.
+   Accept `ast.AnnAssign`, with a bite case.
+2. `widgets/fig_clipboard.py` (~560, ~580): changing `ok=True` to `False` on both macOS success returns kills no
+   test. Add tests of `copy_figure_to_clipboard` with a stubbed pasteboard that succeeds, on the `darwin` branch.
+3. `analyze/progress.py::_on_remote_xfer`: dropping `TypeError` from its `except` kills no test. Call it with a
+   malformed payload.
+4. `tests/test_agent_tool_defaults.py`: a default read from the wrong request (`protocol.StopJob.force` on
+   `plan_subset.in_place`) or held in a module constant passes; require the expression to name
+   `protocol.<a request the tool sends>.<this parameter>`, allowing the `int(protocol.…)` and settings-model
+   constructor defaults. A wrapper built with `functools.partial`, a lambda, an alias, or `ask(method="…")` is not
+   seen: follow those or fail on them. Correct C19's Evidence sentence to what the guard finds.
+5. The run-wells logic (`RunWells.set_stage`): dropping `and s.reanchoring is None` from the `refetch` clear kills
+   no test. Record a download that arrives while a well is re-anchored a second time.
+6. The wording check for untyped stop messages does not match "Canceled", "Interrupted", "stop requested" or a
+   message that is exactly `"cancelled"`.
+7. `agent/detach.py`'s docstring: "A process the caller waits for is not detached" is not true of
+   `agent/check/run.py` (~246), which waits and uses `child_kwargs()`. Make the sentence true.
+
+**Done when** each of the seven has a test (or, for 7, a true sentence) and the Evidence names the mutation each
+test was seen to fail under.
 
 ### D1 — definitions nothing references
 

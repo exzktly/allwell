@@ -50,6 +50,7 @@ from services.remote_run_id import (
     legacy_argv_digests,
     pipeline_argv_digest,
 )
+from services.remote_config import require_alias
 from services.remote_finished_wells import csv_prefix_from_argv, finished_on_remote, list_remote_outputs
 from services.remote_run_state import LocalInputMode, OutputFilter, _RemoteRun
 from services.remote_scratch import source_fingerprint
@@ -113,6 +114,9 @@ def recover_finished_outputs(
     # reads every archive's metadata on the plate.
     if run_journal.read_journal(local_output_dir) is None:
         return Recovery()
+    # No listing can be asked of an alias ssh would read as an option, and "retry once the host answers" would be
+    # untrue of one: the refusal ends the run and gives its reason.
+    require_alias(runner.host.ssh_alias)
     stop = stop_event or threading.Event()
     on_remote: set[str] = set()
     pulled: set[str] = set()

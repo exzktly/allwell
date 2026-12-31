@@ -5325,7 +5325,11 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   with no display options of its own (Line Graphs, Response Curves) shows its
   figure's style alone.
 - **Detail** — the one thing you last picked: the cell behind a point on the
-  Scatter plot, for instance. Picking another updates it in place. Each page keeps
+  Scatter plot, for instance. Picking another updates it in place. On the Scatter
+  Plot a line above the cell reads *Only what you clicked. Changing the picture
+  here does not change the figure.* It is not shown on a phone, nor where what you
+  do in **Detail** can redraw the figure: on Tracking, on Nanowells and on the
+  card that **Inspect cell** opens. Each page keeps
   its own: go to another page and back, or close the inspector and open it, and
   **Detail** holds it again. It holds only what the page marks: it shows no pick while
   the focused cell is another one than the Scatter Plot's, when the track followed
@@ -5352,7 +5356,8 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   one cell inspector: it stays with the page you last used it on and shows the focused
   cell. A cell clicked on another page changes what **Detail** holds but never opens
   the inspector or takes you off the tab you are on.
-- **Data** — what is plotted, and the choices that change its numbers: which
+- **Data** — what is plotted, and the choices that change its numbers (at a desk a
+  line at the top says so: *What this page shows, and what changes its numbers.*): which
   wells and cells are counted (subsets, gates, exclusions), how replicates are
   pooled and summarised (**Statistics**: the error band's SEM / SD and whether
   its spread is per well or per FOV), and which image is read. It is the page's

@@ -81,6 +81,10 @@ class CellInspectorCard(QWidget):
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
         self.ctx = ctx
+        # Stepping along the track focuses another cell, which moves the figure's ring: no "does not change the figure".
+        from review.core import inspector_service
+
+        self.setProperty(inspector_service.NO_DETAIL_NOTE, True)
         self.cell: FocusedCell | None = None
         self._loaded: worker.Loaded | None = None
         self._drawn: dict | None = None

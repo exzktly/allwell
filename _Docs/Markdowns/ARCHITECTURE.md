@@ -677,6 +677,17 @@ counts its vertical scroll bar in its least height, and a touch-sized bar (121 p
 taller than a short page needed (46 px). The inspector's own stack is a `LeastOfCurrentPageStack`, so a tall tab does
 not hold a short one up either.
 
+A tab's first page may have a line above it, `Inspector.setTabNote(key, text)`: a word-wrapped plain-text label in the
+`help` role at the top of the tab's slot, so it scrolls with the page, `contentHeight` counts it, and no pushed page
+carries it. It shows only while the tab has a widget. The words are the service's (`_settle_notes`, run on the
+inspector's `tabWidgetChanged`): `DATA_NOTE` on Data, and `DETAIL_NOTE` on Detail while something picked is on it
+(`picked_detail`, so never beside the hint below). Appearance has none, and in phone layout both are empty. The Detail
+line says the picture there leaves the figure as it is, so only the pages named in `_DETAIL_NOTE_PAGES` show it: the
+Scatter Plot, whose cell viewer's channel, source and brightness change the picture alone. Tracking's scrubber moves the
+Traces view's time cursor, and the Nanowells detail's **Cells** box and crop channel redraw the figure, so neither page
+has it. A widget that can change the figure from a named page sets the property `NO_DETAIL_NOTE`, as the Cell
+Inspector's card does (stepping along its track focuses another cell, which moves the Scatter Plot's ring).
+
 The inspector has two hosts and features never ask which is in use
 (`review/core/inspector_service.py`, the only thing a feature calls: `push`,
 `open_tab` / `toggle_tab`, `show_detail` / `forget_detail`, `set_detail_hint` / `sync_hint`,

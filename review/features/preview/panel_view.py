@@ -78,6 +78,7 @@ review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")
 toggle_selected_review_cell = _lazy(_RI_RENDER, "toggle_selected_review_cell")
 set_on_cutoff = _lazy("review.core.channel_state_controller", "set_on_cutoff")
 build_side_views = _lazy("review.features.image_browser.review_image._side_views_page", "build")
+declare_detail_hint = _lazy("review.features.image_browser.review_image._cell_detail", "declare_hint")
 
 
 def build_review_image_panel(ctx, parent: QWidget) -> None:
@@ -87,6 +88,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # need (buttons, canvas, label, swatch dict) go through
     # ``ctx.runtime.review_image`` (1:1 with the legacy ``app._review_image_*``
     # stamps). No god-object is named here.
+    declare_detail_hint()
     reg = ctx.widgets
     rt = ctx.runtime.review_image
     layout = parent.layout()

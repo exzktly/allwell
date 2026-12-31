@@ -67,6 +67,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     layout.setContentsMargins(0, 0, 0, 0)
 
     ctx.runtime.cell_browser.state = CellBrowserState()
+    ctl.declare_detail_hint()
 
     # ── controls row ────────────────────────────────────────────────────────
     ctrl = ControlBand(parent)

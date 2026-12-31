@@ -7,6 +7,7 @@ current while the plot rings the focused cell.
 from __future__ import annotations
 
 from review.core.cell_viewer_view import CellAddress, CellViewer
+from review.features.scatter._cell_rings import plot_marks_cells, plot_rings_focus
 from review.data.data_loading import get_rows
 
 
@@ -43,7 +44,6 @@ def address_from_row(ctx, well: str, row_idx: int, nuclear_id: str) -> tuple[Cel
 def _is_current(viewer: CellViewer) -> bool:
     """Whether the cell on show is the app's focused cell, the one the plot rings, on a plot that has cells to ring."""
     from review.core.cell_focus import focused_nucleus_in
-    from review.features.scatter._cell_rings import plot_marks_cells, plot_rings_focus
 
     ctx, a = viewer.ctx, viewer.address
     return a is not None and plot_marks_cells(ctx) and plot_rings_focus(ctx) and focused_nucleus_in(ctx, a.well, a.fov, a.tp) == a.nucleus_id
@@ -80,5 +80,5 @@ def open_scatter_cell_viewer(ctx, well_label: str, filename: str, nuclear_id: st
         viewer.hide()
         ctx.runtime.scatter.cell_viewer = viewer
     show_point(viewer, well_label, row_idx, nuclear_id)
-    inspector_service.show_detail(ctx, viewer, viewer._title_label.text(),
+    inspector_service.show_detail(ctx, viewer, viewer.title,
                                   anchor=ctx.widgets.get_or_none("_scatter_canvas"))

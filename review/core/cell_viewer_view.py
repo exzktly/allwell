@@ -34,7 +34,7 @@ load that finishes after another point was clicked is dropped.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -164,12 +164,19 @@ class _Picture(QLabel):
 class CellViewer(QWidget):
     """The Detail tab's content: title, image channel and source, the picture, its brightness, the ways on from the cell."""
 
-    def __init__(self, parent, ctx, *, is_current: Callable[[CellViewer], bool], note_page: str | None = None) -> None:
+    def __init__(self, parent, ctx, *, is_current: Callable[[CellViewer], bool], note_page: str | None = None,
+                 offer_segmentation: bool = True, on_window_changed: Callable[[], None] | None = None,
+                 actions: Sequence[tuple[str, str, Callable[[CellViewer], None]]] = ()) -> None:
         """*is_current(viewer)* answers :meth:`pick_is_current`. *note_page* names the page whose figure no control here
-        changes, which its Detail line then says."""
+        changes, which its Detail line then says. *offer_segmentation* is off on Segmentation itself. *on_window_changed*
+        is called when the channel's shared brightness is set or cleared here, for a picture beside the viewer drawn with
+        it. *actions* are the page's own ways on from the cell, each ``(label, tooltip, pressed(viewer))``."""
         super().__init__(parent)
         self.ctx = ctx
         self._is_current = is_current
+        self._offer_segmentation = offer_segmentation
+        self._on_window_changed = on_window_changed
+        self._actions = tuple(actions)
         self.address: CellAddress | None = None
         self._crops = None
         self._chips: dict[str, str] = {}
@@ -269,14 +276,25 @@ class CellViewer(QWidget):
         layout.addWidget(lut_host)
 
         jump = OverflowRow(self)
-        self._show_in_seg_btn = buttons.default("Show in Segmentation")
-        self._show_in_seg_btn.setToolTip("Open this cell's field in Image Browser → Segmentation, "
-                                         "with the cell outlined")
-        self._show_in_seg_btn.clicked.connect(self._show_in_segmentation)
-        self._show_in_seg_btn.setEnabled(False)
+        self._show_in_seg_btn = None
+        first: list = []
+        if self._offer_segmentation:
+            self._show_in_seg_btn = buttons.default("Show in Segmentation")
+            self._show_in_seg_btn.setToolTip("Open this cell's field in Image Browser → Segmentation, "
+                                             "with the cell outlined")
+            self._show_in_seg_btn.clicked.connect(self._show_in_segmentation)
+            first.append(self._show_in_seg_btn)
+        for label, tip, pressed in self._actions:
+            button = buttons.default(label)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _checked=False, run=pressed: run(self))
+            first.append(button)
         # On a line of its own where it does not fit beside the ⋯: at a phone's touch sizes its label alone is most of
         # the unfolded Duo's sheet, and held to the one line it kept the viewer wider than that sheet.
-        jump.add(self._show_in_seg_btn, keep=True, own_line=True)
+        for button in first:
+            button.setEnabled(False)
+            jump.add(button, keep=True, own_line=True)
+        self._cell_buttons = first       # enabled while there is a cell to act on
         # Across to the Tracking page: built only where that page's service exists (it is removable), and shown only for
         # a cell that is in a track (:meth:`_refresh_show_track`). Reached by service name; Scatter imports no feature.
         self._show_track_btn = None
@@ -297,7 +315,7 @@ class CellViewer(QWidget):
         layout.addWidget(jump)
         self._jump_row = jump
         # The row moves *Show in Segmentation* under the others where it has to: Tab follows where each button is.
-        self._jump_buttons = [b for b in (self._show_in_seg_btn, self._show_track_btn, self._inspect_btn) if b is not None]
+        self._jump_buttons = [b for b in (*first, self._show_track_btn, self._inspect_btn) if b is not None]
         for button in self._jump_buttons:
             button.installEventFilter(self)
 
@@ -354,6 +372,11 @@ class CellViewer(QWidget):
         from review.core import inspector_service
         inspector_service.forget_detail(self.ctx, self)
 
+    @property
+    def title(self) -> str:
+        """The heading of the cell on show."""
+        return self._title_label.text()
+
     def pick_is_current(self) -> bool:
         """Whether the cell on show is the one its page marks: the page shows the viewer only then
         (``inspector_service``)."""
@@ -364,7 +387,8 @@ class CellViewer(QWidget):
     def show_cell(self, address: CellAddress | None, *, well: str = "", problem: str = "") -> None:
         """Show the cell at *address*, which becomes the focused cell; with no address, say *problem* for *well*."""
         self.address = address
-        self._show_in_seg_btn.setEnabled(address is not None)
+        for button in self._cell_buttons:
+            button.setEnabled(address is not None)
         self._refresh_show_track()
         self._refresh_inspect()
         self._title_label.setText(address.caption if address else f"Cell · {well}")
@@ -488,7 +512,12 @@ class CellViewer(QWidget):
             self._display_current_image()
             return
         self.ctx.state.image_view.set_lut(channel, lo, hi)
+        self._window_shared()
+
+    def _window_shared(self) -> None:
         self._display_current_image()
+        if self._on_window_changed is not None:
+            self._on_window_changed()
 
     def _on_lut_dragged(self, lo: float, hi: float) -> None:
         if hi > lo:
@@ -501,11 +530,11 @@ class CellViewer(QWidget):
         channel = image_channel(self._channel_dropdown)
         if channel and hi > lo:
             self.ctx.state.image_view.set_lut(channel, lo, hi)
-        self._display_current_image()
+        self._window_shared()
 
     def _auto_lut(self) -> None:
         """Forget the channel's shared window; each crop stretches to itself."""
         channel = image_channel(self._channel_dropdown)
         if channel:
             self.ctx.state.image_view.lut_by_channel.pop(channel.strip().lower(), None)
-        self._display_current_image()
+        self._window_shared()

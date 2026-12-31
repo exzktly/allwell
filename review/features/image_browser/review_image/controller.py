@@ -32,7 +32,7 @@ from review.core.ui_helpers import norm_timepoint, set_combo_values as _set_comb
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
 from review.data.volume_mask import look_only
-from review.features.image_browser.review_image import _navigate, volume_view
+from review.features.image_browser.review_image import _navigate, _cell_detail, volume_view
 import numpy as _np
 
 from core.safe import swallowed
@@ -134,10 +134,10 @@ def on_review_image_click(ctx, event, logger) -> None:
         off_y = max(0, (label.height() - pm.height()) // 2)
     x = int((event.position().x() - off_x) / scale)
     y = int((event.position().y() - off_y) / scale)
-    if y < 0 or x < 0 or y >= mask_arr.shape[0] or x >= mask_arr.shape[1]:
-        return
-    nid = int(mask_arr[y, x])
+    inside = 0 <= y < mask_arr.shape[0] and 0 <= x < mask_arr.shape[1]
+    nid = int(mask_arr[y, x]) if inside else 0
     if nid <= 0:
+        _cell_detail.clicked_nothing(ctx)
         return
     fov, tp = _navigate.shown_field(ctx)
     if ctx.state.review_image.include_edit_mode:
@@ -150,7 +150,8 @@ def on_review_image_click(ctx, event, logger) -> None:
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
-    select_review_csv_row_for_cell(ctx, fov, tp, str(nid), logger)
+    if not _cell_detail.show_clicked(ctx, nid, select_review_csv_row_for_cell, logger):
+        select_review_csv_row_for_cell(ctx, fov, tp, str(nid), logger)
 
 
 def select_review_csv_row_for_cell(ctx, fov: str, tp: str, nucleus_id: str, logger) -> None:

@@ -305,3 +305,20 @@ def test_a_plane_or_projection_of_a_whole_volume_is_chosen_for_this_request_alon
     assert "Plane 3 of 5" in seen["opened"][1] and "Plane 4 of 5" in seen["plane 4"][1] and "max" in seen["max"][1].lower()
     assert "plane" in refused(ctx, "track_images", track={"well": "A01", "track_id": 3}, plane=6)
     assert ctx.state.image_view.z_view == view
+
+
+def test_the_pictures_follow_the_figure_when_the_page_says_so_and_no_channel_is_asked_for(ctx, monkeypatch):
+    from review.features.tracking import _film_load
+
+    ctx.state.channel.fluor_channels = ["gfp", "dapi"]
+    st = ctx.state.feature_slice("tracking")
+    st.channel, st.viewer_match_channel = "DAPI", True
+    asked: list[str] = []
+    real = _film_load.load_frames
+    monkeypatch.setattr(_film_load, "load_frames", lambda c, cache, well, frames, channel, *a, **k: (
+        asked.append(channel), real(c, cache, well, frames, channel, *a, **k))[1])
+    _picture, drawn = pictures(ctx, window_low=100, window_high=2100)
+    assert set(asked) == {"dapi"} and drawn["channel"] == "dapi"
+    del asked[:]
+    _picture, drawn = pictures(ctx, channel="gfp", window_low=100, window_high=2100)
+    assert set(asked) == {"gfp"} and drawn["channel"] == "gfp" and st.viewer_match_channel is True

@@ -53,6 +53,8 @@ class TrackingStore(TrackingReads):
         if path == "lineage_field":                   # a field is kept as its largest lineage (``state.lineage``)
             path, value = "lineage", lineage_of_field(self.ctx, value)
         setattr(self.st, path, value)
+        if path == "channel":
+            trc.viewer_follows_figure(self.ctx)          # at once: the figure's channel waits for its collection
         (trc.tr_recompute if path in _RECOLLECT else trc.tr_redraw)(self.ctx)
 
     def _write_editor(self, value: Any) -> None:

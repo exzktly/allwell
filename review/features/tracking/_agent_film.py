@@ -116,6 +116,8 @@ def _choose_z(page: ap.AskedPage, params: TrackImages) -> None:
 
 
 def _shown(ctx, page: ap.AskedPage, film: _Film, params: TrackImages) -> dict:
+    if params.channel:
+        page.st.viewer_match_channel = False            # a channel asked for is shown, whatever the page's switch says
     channel = params.channel or film._channel_name()
     names = {c.lower(): c for c in popup_channels(page)}
     channel = names[need(channel.lower(), list(names), "channel")]

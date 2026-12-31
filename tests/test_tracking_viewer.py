@@ -1401,7 +1401,7 @@ def _expected_stops(ctx, viewer, *, on_a_phone: bool) -> list:
     cards, thumbs = viewer.relative_cards(), list(viewer._thumbs)
     entry = ctx.widgets.get("_tr_viewer_edit_btn")
     frames, relatives, goto = [viewer._sections[n].header() for n in ("frames", "relatives", "goto")]
-    choices = [viewer._channel, viewer._source]
+    choices = [viewer._channel, viewer._match, viewer._source]
     picture = [viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider]
     bright = [viewer._brightness.slider, viewer._brightness.low, viewer._brightness.high, viewer._brightness.auto_button]
     actions = _actions_on_show(viewer)

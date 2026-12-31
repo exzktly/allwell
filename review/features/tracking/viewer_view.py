@@ -112,7 +112,14 @@ _PLACE = control.card("Track viewer")
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
 _CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Image channel", place=_PLACE, options=[])
 _SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Image source", place=_PLACE, options=[])
+# A setting (``TrackingState.viewer_match_channel``), which the viewer reads and writes itself, as it does the two lists.
+# A CHECKBOX is drawn as the sliding switch too; the SWITCH kind is for an inspector row only.
+_MATCH = control.ControlSpec(id="tracking.viewer.match", bind="viewer.match", kind=control.CHECKBOX, label="Match figure", place=_PLACE)
 SOURCES = ("Raw", "Corrected")
+
+#: The *Image channel* list's tooltip while *Match figure* is on: the figure's channel has an image, or has none.
+MATCH_TIP = "Follows the Data tab's channel. Turn off Match figure to choose."
+NO_IMAGE_TIP = "The figure's channel has no image."
 
 _GAP_SENTENCE = "This field has no frame at this timepoint. The track continues after it."
 _TABLES_ONLY = "The figures still work; they need only the tables."
@@ -564,6 +571,9 @@ class TrackViewer(QWidget):
         self._channel.currentIndexChanged.connect(self._on_choice)
         channel_row.addWidget(self._channel)
         crow.addWidget(channel_pair)
+        self._match, _ = build_control(_MATCH, combos)
+        self._match.clicked.connect(self._on_match)      # a press, never the viewer setting what the state says
+        crow.addWidget(self._match)
         source_pair, source_row = self._pair("Image source", combos)
         self._source, _ = build_control(_SOURCE, source_pair)
         for name in SOURCES:
@@ -1334,14 +1344,40 @@ class TrackViewer(QWidget):
     # ── channel, source and brightness ──────────────────────────────────────────────────────────────────────
 
     def _refresh_channels(self) -> None:
-        """The *Image channel* list, keeping the choice made here when it is still offered and else the page's own."""
+        """The *Image channel* list. With *Match figure* on it is on the page's Channel where that has an image. Otherwise
+        it keeps the choice made here when it is still offered, and else takes the page's own."""
         offered = popup_channels(self.ctx)
         keep = image_channel(self._channel)
-        if [self._channel.itemData(i) for i in range(self._channel.count())] == offered and keep:
+        figure = chosen(self.ctx).channel.lower()
+        figure = next((c for c in offered if c.lower() == figure), "")
+        match = self._matching()
+        self._show_match(match, figure)
+        listed = [self._channel.itemData(i) for i in range(self._channel.count())] == offered
+        if listed and keep and not (match and figure):
             return
-        want = keep if keep in offered else next(
-            (c for c in offered if c.lower() == chosen(self.ctx).channel.lower()), "")
+        want = figure if (match and figure) or keep not in offered else keep
         fill_image_channels(self._channel, offered, want)
+
+    def _matching(self) -> bool:
+        return self.ctx.state.feature_slice("tracking").viewer_match_channel
+
+    def _show_match(self, match: bool, figure: str) -> None:
+        """The switch as the state has it, and the list disabled while it is on, saying why."""
+        self._match.setChecked(match)
+        self._channel.setEnabled(not match)
+        self._channel.setToolTip(IMAGE_CHANNEL_TIP if not match else MATCH_TIP if figure else NO_IMAGE_TIP)
+
+    def follow_figure(self) -> None:
+        """The page's Channel, the dataset's channels or the switch may have changed. A picture that moves to another
+        channel is read again, once; one that stays is left alone."""
+        before = self._channel_name()
+        self._refresh_channels()
+        if self._channel_name() != before:
+            self._on_choice()
+
+    def _on_match(self, on: bool) -> None:
+        self.ctx.state.feature_slice("tracking").viewer_match_channel = on
+        self.follow_figure()
 
     def _on_choice(self, *_args) -> None:
         """Image channel or Image source changed: what was loading is abandoned and the track's frames are read again."""

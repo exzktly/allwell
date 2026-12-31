@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from review.data.mask_source import mask_signature
 from review.core.brightness_row import BrightnessRow
@@ -170,6 +171,12 @@ class _Picture(QLabel):
             self.setPixmap(picture)
 
 
+def _spelled_as(wanted: str, names) -> str:
+    """*wanted* as *names* spells it: itself where it is one of them (two channels may differ in case alone), else the
+    first that differs in case; ``""`` for none."""
+    return wanted if wanted in names else next((name for name in names if name.lower() == wanted.lower()), "")
+
+
 class CellViewer(QWidget):
     """The Detail tab's content: title, image channel and source, the picture, its brightness, the ways on from the cell."""
 
@@ -278,7 +285,7 @@ class CellViewer(QWidget):
         for label, tip, pressed in self._actions:
             button = buttons.default(label)
             button.setToolTip(tip)
-            button.clicked.connect(lambda _checked=False, run=pressed: run(self))
+            button.clicked.connect(lambda _checked=False, act=pressed: act(self))
             self._action_buttons[label] = button
             first.append(button)
         # On a line of its own where it does not fit beside the ⋯: at a phone's touch sizes its label alone is most of
@@ -383,7 +390,7 @@ class CellViewer(QWidget):
         if not always and (channel, source) == self._page_image:
             return
         self._page_image = (channel, source)
-        self._wanted_channel = channel.lower()
+        self._wanted_channel = channel
         listed = self._listed(self._wanted_channel)
         if listed >= 0:
             blocked = self._channel_dropdown.blockSignals(True)
@@ -409,12 +416,12 @@ class CellViewer(QWidget):
         return self._source_dropdown.currentData(), mask_signature(self.ctx, address.well)
 
     def _listed(self, channel: str) -> int:
-        """The channel list's row for *channel*, however it is spelled; ``-1`` for none."""
+        """The channel list's row for *channel* (:func:`_spelled_as`); ``-1`` for none."""
         box = self._channel_dropdown
-        return next((i for i in range(box.count()) if str(box.itemData(i)).lower() == channel), -1)
+        return box.findData(_spelled_as(channel, [str(box.itemData(i)) for i in range(box.count())]))
 
     def _on_channel_chosen(self, *_args) -> None:
-        self._wanted_channel = image_channel(self._channel_dropdown).lower()
+        self._wanted_channel = image_channel(self._channel_dropdown)
         self._display_current_image()
 
     def pick_is_current(self) -> bool:
@@ -465,12 +472,12 @@ class CellViewer(QWidget):
             return crops, measured_chips(ctx, address, list(crops.crops), cache)
 
         def _done(loaded, _request=request):
-            if _request != self._request:
-                return            # another point was clicked while this one loaded
+            if not isValid(self) or _request != self._request:
+                return            # the viewer is gone, or another point was clicked while this one loaded
             self._on_loaded(*loaded)
 
         def _failed(message, _request=request):
-            if _request != self._request:
+            if not isValid(self) or _request != self._request:
                 return
             _logger.debug("cell load failed: %s", message)
             self._show_problem(f"The cell could not be loaded: {message}")
@@ -483,7 +490,7 @@ class CellViewer(QWidget):
         if crops.problem:
             self._show_problem(crops.problem)
             return
-        keep = next((c for c in crops.crops if c.lower() == self._wanted_channel), image_channel(self._channel_dropdown))
+        keep = _spelled_as(self._wanted_channel, crops.crops) or image_channel(self._channel_dropdown)
         fill_image_channels(self._channel_dropdown, list(crops.crops), keep)
         if not crops.crops:
             reasons = [r.rstrip(".")[:1].lower() + r.rstrip(".")[1:] for r in crops.missing.values()]

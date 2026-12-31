@@ -237,10 +237,11 @@ merged: it is absent from the integration branch.
 | A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | review | Reproduced before the fix: with X's pass held in its last step and Y opened and re-gated, Y's A02 had 5 cells with `Curation_Pass == 0` (expected 0); with the exclusions cleared during the step, A02 and B02 each kept 5. The step now takes and writes each well's frame under the pass's lock and reads each override after taking the frame; on two 3,000,000-row wells with 400,000 exclusions the longest hold was 11.1 ms of a 16.2 s step. `tests/test_a_cancelled_gating_pass_writes_no_curation.py`, `tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`. Data checked: 2026-12-31, two synthetic datasets with the same well names, five cells excluded by hand in each of the first one's two wells and none in the second. |
 | A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
 | A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | done | Reproduced at `f5a2c9b05` with the real functions and rsync reported as 2.6.9: one command with four remote sources; `delete_remote` returned False for dotted keys and for an inline table, the file unchanged; a `~bo/s` staging folder loaded and was quoted `'~bo/s'`; `Submitted batch job 4002` lost its record. Now one command per file below 3.0 (the only rsync command in `services/` with several remote sources: the uploads, the code sync and the record copies name several local ones), a refusal for each form of Delete, `~user` refused by the form and the entry left out of the file's servers, and the record kept for any whole number with `scancel N` only for `sbatch`'s own line or a number that nothing else in the answer competes with (the first review found four answers that named a wrong one). Pinned in `tests/test_track_remote_fetch.py`, `tests/test_remote_config_writer.py`, `tests/test_remote_dialog.py`, `tests/test_remote_hold_request.py`. |
-| A30 | A gating pass changes widgets from its worker thread | A27 | open | Confirmed by the A27 review: in one ordinary pass through the real `allwell.main`, the worker thread made 81 `setEnabled`, 156 `setProperty`, 84 `setToolTip`, 8 `update`, 2 `QLabel.setText`, 1 `setVisible` and 6 combo-box calls. No fault was seen in that run. |
+| A30 | A gating pass changes widgets from its worker thread | A27 | review | `GatingWorker` calls `drop_cached_statistics`; `refresh_inclusion_controls` runs on the interface thread when a pass ends, and raises anywhere else. Measured on the mini dataset with every page built: one pass made 269 widget calls off the interface thread before, 0 after; no other worker pass measured made any. Pinned by `tests/test_a_gating_pass_touches_no_widget.py` and `tests/test_a_curation_write_goes_to_the_frame_it_read.py`. |
 | A31 | A batched remote nanowell run writes a cutoff of 0 for the wrong channel | B1a | done | Reproduced at `f5a2c9b05` on a nanowell run made by `main` from the form's argv: single shot wrote `{'phase': 0.0}`, the pass after batches warned of no usable image pairs; with `GFP` as the form's nuclear channel and also a fluorescence channel it wrote `{'gfp': 0.0}` and Review counted 1 of 1 cells ON (0 of 1 at the default 50). Now built by `flag_options_from_argv`, which needs no input folder: thresholds and lines match the single shot. Well-plate runs (Otsu, control wells, switched off, seeded watershed): the same before and after. `--nanowell_format` is the flag the pass had not been given. No other pipeline settings are built by hand from an argv in `services/`. Pinned in `tests/test_zstack_remote.py`. |
 | A32 | The main window replaces the load report on its status line at once | A20 | open | Confirmed in the real `AllWellApp` by the A20 review, the same at `7a2d30e2f` and `079ad347b`: after a load with one bad override and one bad threshold the line read `Loaded: d1`; only the 12-second toast carried the report. |
 | A33 | Bad gates and cutoffs vanish without a word, and a gating reload says what is not true | A20 | open | Confirmed by the A20 review at `079ad347b`: gates `"high"`, `"5"` and `true` load as nothing, 5.0 and 1.0; when `pipeline_info.json` becomes unreadable during a session, gates of 500 and a cutoff of 12 become empty and the screen says "Review now shows the saved values". |
+| A34 | The Tracking editor does not say what a deleted cell took out of the tracks | D2 | open | Found by the D1/D2 review: `review/data/track_store.py::removal_notes` words it and nothing calls it. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | review | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -272,8 +273,9 @@ merged: it is absent from the integration branch.
 | C23 | The tracking editor decides a refused save by `startswith("Not saved")` | C11 | review | `is_refusal` is gone: `EditorTools._report` marks the save chip for an `Outcome` that is not `ok`, at the four sites that refused or failed a save; a Redo that is written clears it, and a refused Redo leaves it as it was (`tests/test_tracking_editor_header.py`). The queue journals the jobs `JobQueue._repair_after_load` found stored as *running* (`interrupted_by_restart`; `tests/test_recipe_journal.py`). Also converted: the montage frame's note about missing tiles (`MontageSource.tiles_without_image`), the Cell Inspector's *no longer in the segmentation* (`cell_crop.NotInMaskText`), the omnibus left out under three groups (`Omnibus.too_few_groups`), and both readers of the scheduler's *allocation granted* line (`ALLOCATION_GRANTED`); `tests/test_outcomes_are_not_read_from_sentences.py`, `tests/test_cell_inspector_app.py`, `tests/test_stats_report_blocks.py`, `tests/test_agent_connection.py`. Still read from a sentence, none of them a save: `analyze/run_problems.py::_numeric_section` (`startswith` on the field label picks the form section; the messages come from six builders in `analyze/domain/fields.py`, each of which would have to return its section with its text); `review/features/nanowell/_array_key.py` (`'baseline: '` / `'baseline '` on an exclusion reason), `distribution_compute.py` (the same, and `'Fixed cohort'` in the figure's alerts), `identity_compute.py` (`'fewer than two'`), `qc_compute.py::_addresses_agree` and `full_montage_compute.py` (`'The anchor set by hand'`), the last three reading reasons the pipeline stored as text in `pipeline_info.json`; `array_compute.py` (the tone of lines the same function builds), `controller.py` (`_STATS_NOTES`), `rare_export_compute.py` (`'p capped'`, `'it needs '`, `'beta-binomial'`, the undefined-statistic reason); `review/domain/plate_map.py` (`named_by.startswith('the title above')`, a description the same module wrote); `review/domain/z_view.py` (`used.startswith('all ')`, the words of the recorded plane count); `datasets/job_queue/row.py` (a prefix only to avoid writing *Failed* or *Cancelled* twice); `review/features/agent/compare.py` (`endswith(NOT_ON)`, its own constant), `suggest_cutoff.py` (capitalisation only); `review/features/scatter/collect.py` (axis titles); `analyze/z_volume_rule.py` (`UNEVEN_KEPT_PLANES`, a reason from `util/acquisition_record.py`) and `analyze/domain/run_wells.py` (the note it wrote itself). Prefixes of codes, ids, column names, file names and paths are not listed. |
 | C24 | Gaps the reviews left in new guards and tests | C11, C19, A5 | open | Each gap is a mutation or an evasion a reviewer saw survive: listed in the brief. |
 | C25 | Widgets that keep themselves alive: reference cycles and never-freed widgets | A14 | open | Found by the A14 review at `4148a1a1b`; sites and measurements in the brief. |
-| D1 | Definitions that nothing references |  | open |  |
-| D2 | Definitions that only tests reference | D1 | open |  |
+| D1 | Definitions that nothing references |  | review | Built on `claude/quality-d`. 68 of the 75 names deleted with the helpers, constants and state only they used; the scorecard reads 75 → 7. Kept six that Qt or matplotlib calls (`createMimeDataFromSelection`, `mimeTypes`, `startDrag`, `hitButton`, `expandingDirections`, `create_artists`) and `ModeBar.setFillHeight`, which ARCHITECTURE says the mode bar uses and nothing calls (a forgotten caller, reported). `RUNTIME_APP_LINE_BUDGET` 829 → 776 with D2. |
+| D2 | Definitions that only tests reference | D1 | review | Built on `claude/quality-d`. Of the 189: 71 functions deleted with the tests of those functions (tests of a live function through one of them now call the live one); 101 observation accessors kept; 17 kept for another reason: four MCP resources and forms read by registration or roster (`sent_picture`, `user_manual`, `user_manual_section`, `step_question`), two Qt virtuals (`contextMenuEvent`, `dragLeaveEvent`), five seams only a test can use to observe or set up (`forget_plate_metadata`, `wait_for_reads`, `set_budget`, `setDelay`, `has_glyph`), five that look like a missing caller (`place_from_pattern`, `removal_notes`, `reshaped_notice`, `_on_picker_live`, `_on_picker_committed`), and `all_domains` in `review/persistence/`, left for that batch. The `pipeline/flatfield.py` aliases only tests used are gone. The scorecard reads 189 → 119, the one new name being `flow_break`, whose only application caller was deleted under D1. |
+| D3 | What D1 and D2 left without a user | D2, B1b | open | Listed by the D1/D2 review at `c25f9420e`. |
 | H1 | History narration in application comments and docstrings | C16, C22, C18, C12, C13, B4, D2 | open |  |
 | H2 | References to tracker rows, audit items and `CLAUDE.md` sections in code | H1 | open |  |
 | H3 | History phrasing in `ARCHITECTURE.md` |  | open |  |
@@ -412,9 +414,12 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-curation` | `claude/quality-a-curation` | A26 and A20's reporting half, accepted on their first review at `079ad347b`; four small follow-ups made after it | A18: reproduced (an edit destroys an unreadable `cell_overrides.json` or `cell_sets.json`), its change waits for the user | to be run with `b1a` |
-| `a30` | `claude/quality-a30` | none | A30: being built | to be run on the accepted head |
-| `b1a` | `claude/quality-b1a` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | to be run once `a11` has merged |
-| `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
+| `a29` | `claude/quality-a29` `340706401`, on top of `b1a` | none | A29, A31: built, under their first review | to be run on the accepted head |
+| `a-report` | `claude/quality-a-report`, on top of `a30` | none | A32, A33: being built | to be run on the accepted head |
+| `a30` | `claude/quality-a30` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | to be run once `b1a` has merged |
+| `b1a` | `claude/quality-b1a` `f5a2c9b05`, which holds `a-curation` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | running, for both batches |
+| `d` | `claude/quality-d` `c25f9420e` | D1, D2 (first review) | none | to be run together with `a30` and `a29` |
+| `b1b` | `claude/quality-b1b`, on top of `a30` and `d` | none | B1b: being built | to be run on the accepted head |
 
 ## Extra sessions
 
@@ -1244,6 +1249,11 @@ the status line for no time at all; the toast shows it for 12 seconds. Their tes
 **Change.** When the load has something to report, the line keeps it; when it has not, the line reads as it does today.
 Read, not run: a load that starts a gating pass shows the report again when the pass ends. Check that.
 
+**Also here.** A load that raises while it opens the wells has already reset the plot state, and nothing refreshes the
+controls: the Statistics switches go on showing the closed dataset's choice beside "Could not finish loading". Call
+`selection_controller.refresh_inclusion_controls` there, and take the words "when it succeeds" out of the sentence in
+ARCHITECTURE that describes it.
+
 **Test.** The real `AllWellApp`, in a full-app test: a load with a damaged curation file, a clean load, and a load that
 fails, each asserted on the label's own text.
 
@@ -1269,6 +1279,22 @@ that are on screen and say that the file cannot be read.
 session, asserted on the gates and on the sentence.
 
 **Done when** no entry is lost without being named, and no message says something else than what happened.
+
+### A34 — what a deleted cell took out of the tracks
+
+**Where.** `review/data/track_store.py::removal_notes`, which nothing calls; the Tracking editor's delete.
+
+**What is wrong.** Deleting a cell in the Tracking editor also takes it out of its track, and each cell that followed
+it starts a track of its own. The sentences that say how many of each were written and are never shown.
+
+**Change.** Show them where the editor already reports an edit, once per edit and only for what that edit did, not for
+every earlier one. Decide `review/domain/z_view.py::reshaped_notice` in the same row: if a cell of a whole-volume
+dataset can be reshaped in the Tracking editor now, say its sentence after the re-measure; if it cannot, delete it.
+
+**Test.** Delete, through the real editor, a cell with two daughters, and assert the text on the status line; delete a
+second cell and assert that the first is not reported again.
+
+**Done when** neither function is without a caller.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
@@ -1762,7 +1788,13 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
 8. Two full-app tests in `tests/test_agent_worker_app.py` fail on the integration branch, and did before batch
    `a-review`: `test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows`, and
    `test_the_saved_gates_are_applied_before_the_open_is_answered`, whose last assertion meets an extra `metrics` key in
-   the nanowells reply. Run both on `origin/main` first, say what each is meant to hold, and fix the side that is wrong.
+   the nanowells reply. Both are out of date (the A30 review ran them on two commits): the first expects two draws to
+   return the same file name, the second a reply without `metrics`. Both stop there, so their later checks hold nothing
+   today (that a plate map leaves the dataset as it was, that nothing is written, that a choice does not travel to the
+   next dataset). Correct the two assertions and see those later checks run. A third is out of date too:
+   `tests/test_thresh_frac_quick_edit.py::test_channel_and_property_are_labelled_outside_their_boxes` looks for the
+   labels in `scope_host`, which is an empty hidden widget now; they stand beside their boxes in the control sheet's
+   rows.
 
 9. `test_a_refused_redo_is_said_and_leaves_the_save_chip_as_it_was` (`tests/test_tracking_editor_header.py`) starts from
    a neutral chip, so clearing `_refused` on a refused Redo passes. Refuse an edit before that Redo.
@@ -1874,6 +1906,27 @@ point the test at the real name and delete the alias.
 **Change.** Classify each name, apply the ruling, and write the kept accessors' count in the Evidence.
 
 **Done when** every remaining name is a view accessor used by a test that asserts on what it returns.
+
+### D3 — what D1 and D2 left without a user
+
+**Where and change.** Delete each, with the tests that hold only it and the sentences that describe it:
+
+1. `per_well_selection` on `FeatureDescriptor` (`review/core/feature_registry.py`), set by seven descriptors in
+   `review/features/registry.py` and read by nothing. The comment at the top of `review/core/selection_controller.py`,
+   and the ARCHITECTURE passages that name the flag or `_PER_WELL_TAB_NAMES`, describe a rule the application does not
+   have; the plate's rule is `_WELL_EDITING_TAB_NAMES`.
+2. `flow_break` and `FLOW_BREAK` (`widgets/flow_layout.py`, and the branch in `widgets/control_band_form.py`).
+3. `ModeBar.setFillHeight` (`widgets/mode_bar.py`), with the comment in `allwell.py` and the ARCHITECTURE sentence
+   about a mode bar that fills the header.
+4. `place_from_pattern` (`pipeline/tile_grid.py`). ARCHITECTURE names it as how data with no record is placed; that is
+   `scan_cells` in `pipeline/nanowell_pattern_record.py` and then `place_from_record`.
+5. The Custom tile of `ColorSwatchRow` (`allow_custom`, `_on_picker_live`, `_on_picker_committed`), which only the
+   file's own demonstration switches on.
+
+**Also.** `tests/test_nanowell_rare_*`: the page's own panel draws the grey control band (gid `rare-exceed-band`) and
+no test asserts it; add the assertion.
+
+**Done when** `git grep` finds none of these names, and the scorecard's two counts of unused definitions have not risen.
 
 ### H1 — history narration in comments and docstrings
 

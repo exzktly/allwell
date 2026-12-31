@@ -8371,6 +8371,20 @@ frames as they stand, and the status line says it failed. The routes:
 | Auto-threshold | `cell_gating_auto_threshold` | `_AutoThresholdWorker`, cancellable |
 | Optimize (its window) | `cell_gating_optimize_thresh_frac_on` | the well reads and the scan; cancellable |
 
+**A worker thread changes no widget.** `core/selection_controller.py` splits
+`invalidate_stats_cache` in two: `drop_cached_statistics` (the statistics cache
+and the Review Image include-map version; any thread) and
+`refresh_inclusion_controls` (the controls synced from plot state and the Image
+Table's stale cue; interface thread only, and `note_group_visibility_changed`
+raises `RuntimeError` anywhere else). `GatingWorker` calls only the first. The
+second half runs on the interface thread when the pass reports its end through
+its queued signals (`_cell_gating_on_finished`, `_cell_gating_on_failed`) or
+when the synchronous `cell_gating_recompute_now` returns. A cancelled pass
+reports nothing: the pass that replaced it refreshes, and when a dataset load
+cancelled it, the load sets the controls itself when it succeeds.
+`tests/test_a_gating_pass_touches_no_widget.py` runs each worker in the whole
+application and records the widget methods whose names say that they change something (`_CHANGING`) called off the interface thread.
+
 `qc.controller.recompute_qc_all` is the two halves run in a row on the calling
 thread — `reproject_verdicts` (data, no widget) then `finish_qc_recompute`
 (`report_verdict_failures`, the statistics cache, `ctx.runtime.qc.changed_cb`) —

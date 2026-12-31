@@ -1614,8 +1614,19 @@ def sel_set_composition(ctx, sid, wells=None, replicates=None) -> None:
 
 
 
+def _require_interface_thread() -> None:
+    """Raise when this is not the thread the widgets belong to: Qt allows them to be changed from no other."""
+    from PySide6.QtCore import QCoreApplication, QThread
+
+    app = QCoreApplication.instance()
+    if app is not None and QThread.currentThread() != app.thread():
+        raise RuntimeError(
+            "Controls were refreshed off the interface thread. A worker calls drop_cached_statistics(); "
+            "the interface thread calls refresh_inclusion_controls() when the worker reports its end.")
+
+
 def note_group_visibility_changed(ctx) -> None:
-    """A group was shown or hidden. Nothing computed has changed.
+    """A group was shown or hidden. Nothing computed has changed. Interface thread only: it changes widgets.
 
     Showing and hiding groups used to go through :func:`invalidate_stats_cache`,
     which throws away every cached statistic on the plate. It never needed to.
@@ -1638,6 +1649,7 @@ def note_group_visibility_changed(ctx) -> None:
     and cueing the Image Table as stale — both describe a change in *inclusion*,
     and a visibility toggle does not change which cells are included.
     """
+    _require_interface_thread()
     from review.core.plot_toggles import refresh_fov_btn_state
     refresh_fov_btn_state(ctx)
     # The Plotting band's Z line counts the wells the figure draws, and a hidden group is not drawn.
@@ -1648,7 +1660,10 @@ def note_group_visibility_changed(ctx) -> None:
 
 
 def invalidate_stats_cache(ctx) -> None:
-    """Discard cached group statistics. Call whenever group definitions change.
+    """Discard cached group statistics. Call whenever group definitions change. Interface thread only.
+
+    A worker thread calls :func:`drop_cached_statistics` instead, and the interface thread calls
+    :func:`refresh_inclusion_controls` when the worker reports its end.
 
     For a change in group *visibility* rather than definition, call
     :func:`note_group_visibility_changed` — it costs nothing and keeps the
@@ -1659,19 +1674,41 @@ def invalidate_stats_cache(ctx) -> None:
     # The per-FOV toggle's label and variant are synced from plot state here so
     # every path that disturbs the groups leaves the button bank consistent.
     note_group_visibility_changed(ctx)
+    _bump_override_version(ctx)
+    _cue_image_table_stale(ctx)
+
+
+def drop_cached_statistics(ctx) -> None:
+    """The half of :func:`invalidate_stats_cache` that touches no widget, so any thread may call it: the cached
+    statistics are dropped and the Review Image include map is marked out of date."""
+    ctx.state.stats_cache.invalidate()
+    _bump_override_version(ctx)
+
+
+def refresh_inclusion_controls(ctx) -> None:
+    """The half of :func:`invalidate_stats_cache` that changes widgets: the controls synced from plot state, and the
+    Image Table's cue that its grid is out of date. Interface thread only; drops nothing."""
+    note_group_visibility_changed(ctx)
+    _cue_image_table_stale(ctx)
+
+
+def _bump_override_version(ctx) -> None:
     # Cell gating writes new ``Included`` flags onto cached rows, which the
     # Review Image include map mirrors. This is a CACHE KEY, not a repaint cue:
     # ``data/inclusion.py`` memoises the per-well excluded-nucleus map on this
-    # version, and names this function as its bump site. Bumping forces the next
-    # refresh to recompute the include map (cheap) while reusing the cached
-    # image arrays and boundary mask (expensive). Anything that moves or drops
-    # this bump makes that map outlive the edit it describes.
+    # version, and names ``invalidate_stats_cache`` as its bump site. Bumping
+    # forces the next refresh to recompute the include map (cheap) while reusing
+    # the cached image arrays and boundary mask (expensive). Anything that moves
+    # or drops this bump makes that map outlive the edit it describes.
     # No-op when Image Browser is disabled (no review_image slice).
     _review_image = ctx.state.feature_slice("review_image")
     if _review_image is not None:
         _review_image.override_version += 1
+
+
+def _cue_image_table_stale(ctx) -> None:
     # The Image Table draws only the cells the analysis counts, but it draws
-    # them once — an already-rendered grid would keep the outlines of cells this
+    # them once — an already-rendered grid would keep the outlines of cells an
     # edit just dropped, agreeing with the plots only if the user happened to
     # press Generate. The stamp cues that instead; re-rendering a plate-wide
     # grid here would be seconds of decoding per edit. Unstamped means the lazy
@@ -1682,7 +1719,6 @@ def invalidate_stats_cache(ctx) -> None:
             _mark_stale()
         except Exception:
             swallowed()  # a failed cue must not abort the edit that caused it
-
 
 
 def invalidate_threshold_results(ctx) -> None:
@@ -1709,12 +1745,7 @@ def invalidate_threshold_results(ctx) -> None:
     """
     ctx.state.stats_cache.invalidate(keep_populations=True)
     note_group_visibility_changed(ctx)
-    _mark_stale = ctx.runtime.image_table.inclusion_changed_cb
-    if _mark_stale is not None:
-        try:
-            _mark_stale()
-        except Exception:
-            swallowed()  # a failed cue must not abort the edit that caused it
+    _cue_image_table_stale(ctx)
 
 
 def sel_clear_all(ctx) -> None:

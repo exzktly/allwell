@@ -56,8 +56,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | review | |
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | done | Commit `efe0340`: `tests/test_timepoints_is_a_list_row.py`, 16 cases on the four pages; all fail with the property removed |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
-| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | open | |
-| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | review | |
+| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | building | |
+| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | building | |
 | T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | open | |
 | T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | open | |
 | T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |
@@ -121,6 +121,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T9 | `.claude/worktrees/t9`, `inspector-t9` | `wip/inspector-t9-handoff` |
 | T10 | `.claude/worktrees/t10`, `inspector-t10` | `wip/inspector-t10-handoff` |
 | T11 | `.claude/worktrees/t11`, `inspector-t11` | `wip/inspector-t11-handoff` |
+| T13 | `.claude/worktrees/t13`, `inspector-t13` | `wip/inspector-t13-handoff` |
 | T14 | `.claude/worktrees/t14`, `inspector-t14` | `wip/inspector-t14-handoff` |
 
 ## Handing out a row
@@ -438,6 +439,10 @@ nothing else in the pane: its subtitle already names the track and the frame.
 
 **Done when.** Four cells are asserted: mid-track; the frame before a division; the first frame after a division; an unlinked cell. Editing mode, which
 uses the same pane, still names links correctly after a link is added and removed. If the saved state of folded sections is keyed by title, keep the user's choice for the renamed one.
+
+**Second round, after an accepting review of `f7572a7` (2026-12-31).** The contradiction was still on the same screen, so the row also covers: the captions over the side pictures (`strip_compute.caption_parts`)
+and the messages after a link (`link_words`, `_advance`), which say "daughter" only at a division, by the rule the panel uses; and the panel's values, cut off at the right because its content
+needs 298 px in a 270 px viewport.
 
 ### T15 — Segmentation's clicked cell opens in Detail
 

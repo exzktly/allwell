@@ -53,7 +53,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | done | Commits `2fb836b` and `43fa854`: `tests/test_tracking_editor.py::test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_frame_on_show`; and, at a frame where the track has a gap, which used to open the field's first frame, `tests/test_tracking_viewer.py::test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show` |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | done | Commits `d62b02a` and `af44062`: `tests/test_tracking_viewer.py::test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone`, `::test_tab_order_follows_what_is_seen_at_a_desk_and_on_a_phone` and `tests/test_zstack_tracking_film_side_views.py::test_the_z_bar_and_side_views_fall_under_the_scrubber_for_the_eye_and_for_tab` |
-| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | review | |
+| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | done | Commits up to `aa7bbfc`: `tests/test_a_row_that_is_off_says_so.py`, among them `::test_the_row_names_the_baseline_the_numbers_use` and `::test_what_the_row_of_the_narrowest_inspector_shows_whole`; `tests/test_control_band_form.py::test_a_panel_row_s_long_value_asks_for_no_width` |
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | done | Commit `efe0340`: `tests/test_timepoints_is_a_list_row.py`, 16 cases on the four pages; all fail with the property removed |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
 | T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | building | |
@@ -64,7 +64,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
-| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | open | |
+| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | building | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22 | open | |
 
 ## Running the rows in parallel
@@ -122,6 +122,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T10 | `.claude/worktrees/t10`, `inspector-t10` | `wip/inspector-t10-handoff` |
 | T11 | `.claude/worktrees/t11`, `inspector-t11` | `wip/inspector-t11-handoff` |
 | T13 | `.claude/worktrees/t13`, `inspector-t13` | `wip/inspector-t13-handoff` |
+| T22 | `.claude/worktrees/t22`, `inspector-t22` | `wip/inspector-t22-handoff` |
 | T14 | `.claude/worktrees/t14`, `inspector-t14` | `wip/inspector-t14-handoff` |
 
 ## Handing out a row
@@ -361,7 +362,7 @@ the user cannot tell off from broken.
 - `make_fold_change_panel` in `review/core/fold_change_controls_view.py` passes no `summary` to `make_spec_panel`. Pass one:
   `Off` with neither a control nor a baseline; `vs <control>`; `vs <baseline>`; `vs <control>, <baseline>` with both; `Per sample`
   in per-sample mode, or `Per sample, <baseline>` when a baseline is on too. The earliest baseline reads `earliest`; a control that
-  resolves to nothing reads `vs <control> (missing)`; with two parts the control is cut to 8 characters, so the baseline always shows. Take the names from the option labels the page's own lists show (`control_options`, `baseline_options` in
+  resolves to nothing reads `vs <control> (missing)`; with two parts the control is cut to 6 characters (8 did not fit at 280 px), so the baseline always shows. Take the names from the option labels the page's own lists show (`control_options`, `baseline_options` in
   `review/core/fold_change_specs.py`), so the row and the page agree. Shorten a long name with `inspector_panels.short`. The Bar tab has an
   extra *Then relative to* choice on the same page: leave it out of the summary, and say so in the docstring.
 - The row must update when the setting changes from its page, from another tab (the setting is shared by Bar Plots, Line Graphs and Response

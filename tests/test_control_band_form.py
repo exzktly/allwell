@@ -266,6 +266,25 @@ def test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_headin
     assert box.isVisible() and box.y() == 0, box.y()
 
 
+def test_a_panel_row_s_long_value_asks_for_no_width(qtbot):
+    """The row cuts its value short itself. A button's least width is its text's, so a long value held the form wider
+    than the inspector and pushed the end of every row past its edge. The band's own row takes it back."""
+    band, _parts, w = _band(qtbot)
+    fold = w["fold"]
+    before = fold.minimumWidth()
+    band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
+    _settle()
+    row = fold.parentWidget()
+    least = row.minimumSizeHint().width()
+    fold.setText("Fold change: vs " + "a very long control name " * 8 + "›")
+    _settle()
+    assert fold.minimumSizeHint().width() > 400        # the fixture: a value no 400 px sheet holds
+    assert row.minimumSizeHint().width() == least
+    band.setForm(False)
+    _settle()
+    assert fold.minimumWidth() == before
+
+
 def test_leaving_the_form_puts_the_row_back_as_it_was(qtbot):
     band, parts, w = _band(qtbot)
     scope_before = [band._scope.itemAt(i).widget() for i in range(band.scope_count())]

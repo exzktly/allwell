@@ -159,13 +159,16 @@ def have_variables(ctx) -> bool:
 
 def decoration_summary(ctx) -> str:
     """What the *Colour & split* row shows as its value: the variable the plot
-    is coloured by and the one it is split by, or that there are none to use."""
+    is coloured by and the one it is split by, *Off* when it is neither, and
+    *No variables* when the plate has none to choose from."""
     vset = getattr(ctx.state.selection, "variables", None)
     names = {v.id: v.name for v in (getattr(vset, "variables", ()) or ())}
     if not names:
-        return ""           # nothing to read out; the page itself says why
+        return "No variables"           # the page says where to define them
     colour = names.get(str(getattr(ctx.state.plot, "colour_by_variable", "") or ""))
     split = names.get(str(getattr(ctx.state.plot, "split_by_variable", "") or ""))
+    if colour is None and split is None:
+        return "Off"
     return f"{colour or 'none'} · {split or 'none'}"
 
 

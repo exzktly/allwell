@@ -5343,7 +5343,8 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
 A band button that ends in **›** reads its current choice under the setting's
 name — *Fold change* over `vs DMSO ›`, *Color & split* over `Dose · none ›` —
 and opens that choice's options as a
-page of the inspector. Press it again, or **‹**, to leave the page. Picking
+page of the inspector. A setting that is off reads `Off ›`, and *Color & split*
+reads `No variables ›` while the plate has no sample variable to choose. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: each item a row with its name on the left and a small tick box on the
 right, under **All** and **None**, applied as you tick.
@@ -5893,6 +5894,20 @@ Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
 - **Baseline** — pick `t0 (first timepoint)` to divide every bar / curve
   by its own value at the earliest available timepoint, so each
   member's first point becomes 1.0. **No baseline** turns this axis off.
+
+The **Fold change** row shows what is in force, on every tab that carries it:
+
+- `Off`;
+- `vs` the control, the baseline or both: `vs DMSO`, `vs 24 h`, `vs earliest`, `vs DMSO, earliest`;
+- `Per sample`, followed by the baseline when one is on (`Per sample, 24 h`);
+- `(missing)` after a control that is deleted or has no loaded well: `vs DMSO (missing)`.
+
+The baseline is the one the numbers use: when the timepoint a saved view names is not in this dataset, they use each
+member's earliest one, and the row and the page's *Baseline* list say so.
+
+A long control name is cut short, more so when a baseline or `(missing)` stands beside it. In the inspector at its
+narrowest, a missing control beside a baseline does not fit and loses its end, and so can a name in wide capitals; at
+the inspector's usual width ordinary names are whole. The Bar tab's *Then relative to* is not part of the row.
 
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value

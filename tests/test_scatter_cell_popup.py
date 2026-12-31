@@ -213,6 +213,9 @@ def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbo
         leaf["name"] = name
         svc.sync(plate_ctx)
 
+    # The plot the point was clicked on: points drawn at a timepoint (the viewer is current only while it rings one).
+    plate_ctx.runtime.scatter.tp_selections = {"0.0": True}
+    plate_ctx.runtime.scatter.interaction_cache = {"points": [object()]}
     viewer = _open(qtbot, plate_ctx, "A01", 2)
     insp, a = svc.inspector(plate_ctx), viewer.address
     held = FocusedCell(well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id)

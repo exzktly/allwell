@@ -29,7 +29,7 @@ import numpy as np
 from core.safe import swallowed
 from review.core.cell_picking import RING_GID, PlottedCells, clear_rings, draw_ring, focused_indices
 
-__all__ = ["RING_GID", "SET_GID", "paint_focus_ring", "plotted_cells_for",
+__all__ = ["RING_GID", "SET_GID", "paint_focus_ring", "plot_marks_cells", "plotted_cells_for",
            "store_interaction_points"]
 
 #: The highlighted set's artist and note.
@@ -186,6 +186,18 @@ def paint_saved_cells(ctx, cells_on_axes) -> int:
         ha="left", va="bottom", fontsize=theme.PlotType.caption, color=tokens_for(ax0)[2], zorder=6, clip_on=False,
         gid=NOTE_GID), muted=True)
     return shown
+
+
+def plot_marks_cells(ctx) -> bool:
+    """Whether the Scatter Plot shows points that are cells: not in One per well mode, where a point is a well, nor under
+    Observations: Nanowells, where it opens the Nanowells page, nor with no timepoint on or no point drawn."""
+    from review.core.observation_band import effective_observations
+    from review.domain.observation import NANOWELLS
+
+    return (bool(ctx.state.dataset.data_dir) and (ctx.state.scatter.mode or "cells") == "cells"
+            and effective_observations(ctx, "Scatter Plot") != NANOWELLS
+            and any((ctx.runtime.scatter.tp_selections or {}).values())
+            and bool((ctx.runtime.scatter.interaction_cache or {}).get("points")))
 
 
 def store_interaction_points(ctx, cache: dict) -> None:

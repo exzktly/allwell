@@ -13,8 +13,7 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
-from review.core.ui_helpers import set_combo_values as _set_combo_values
-from review.core.ui_helpers import multiselect_button_text
+from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
 from review.core.selection_controller import has_plottable_selection
 from review.core.channel_state_controller import (
     col_for_scatter_axis, get_fluor_gate,
@@ -23,6 +22,7 @@ from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current, figure_prefs, style_legend
+from review.core import inspector_service
 from review.core.cell_focus import focus_cell
 from review.domain.fold_change_scopes import plots_held
 from review.features.scatter._cell_rings import paint_focus_ring, store_interaction_points
@@ -388,19 +388,7 @@ def redraw_scatter_orchestrate(ctx) -> None:
     if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
         binder.refresh()        # the page's spec controls (``controls.SPECS``) follow every state change
     _redraw_cells(ctx)
-    from review.core import inspector_service
     inspector_service.sync_hint(ctx)      # what there is to click, and what the plot marks, may have changed
-
-
-def plot_marks_cells(ctx) -> bool:
-    """Whether the Scatter Plot shows points that are cells: not in One per well mode, where a point is a well, nor under
-    Observations: Nanowells, where it opens the Nanowells page, nor with no point drawn."""
-    from review.core.observation_band import effective_observations
-    from review.domain.observation import NANOWELLS
-
-    return (bool(ctx.state.dataset.data_dir) and (ctx.state.scatter.mode or "cells") == "cells"
-            and effective_observations(ctx, "Scatter Plot") != NANOWELLS
-            and bool((ctx.runtime.scatter.interaction_cache or {}).get("points")))
 
 
 def _redraw_cells(ctx) -> None:
@@ -417,7 +405,6 @@ def _redraw_cells(ctx) -> None:
     scatter_canvas = ctx.widgets.get_or_none("_scatter_canvas")
     tp_selections = ctx.runtime.scatter.tp_selections
     if not tp_selections:
-        ctx.runtime.scatter.interaction_cache = {"points": []}
         if ax_scatter is not None:
             ax_scatter.clear()
             ax_scatter.text(
@@ -439,7 +426,6 @@ def _redraw_cells(ctx) -> None:
         except (TypeError, ValueError):
             continue
     if not tps_h:
-        ctx.runtime.scatter.interaction_cache = {"points": []}
         if ax_scatter is not None:
             ax_scatter.clear()
             ax_scatter.text(

@@ -29,7 +29,7 @@ from widgets.page_stack import NamedPageStack
 from review.features.scatter.agg_tab_view import build_scatter_agg_tab
 from review.features.scatter.cells_tab_view import build_scatter_cells_tab
 from review.features.scatter.controller import redraw_scatter_agg_orchestrate
-from review.features.scatter.controller import plot_marks_cells
+from review.features.scatter._cell_rings import plot_marks_cells
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.controller import update_scatter_menus
 from core.safe import swallowed

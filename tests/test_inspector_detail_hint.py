@@ -435,7 +435,7 @@ def test_nanowells_qc_view_offers_no_hint_over_tables_no_nanowell_can_be_read_fr
     st.view = "qc"
     assert nwc.offers_pick(ctx)
     if "data" in unusable:
-        monkeypatch.setattr(st, "data", type("Unusable", (), {"available": []})())
+        monkeypatch.setattr(st.data, "available", [])
     else:
         st.load_error = unusable["load_error"]
     assert nwc.nanowell_empty_reason(ctx) is None and not nwc.offers_pick(ctx)

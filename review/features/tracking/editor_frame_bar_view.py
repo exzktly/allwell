@@ -50,7 +50,9 @@ FRAME_BAR_NAME = "TrackEditorFrameBar"
 #: lives in the bar's own store and is read by the ``Navigator`` through the switch itself.
 AUTO_ADVANCE = control_spec.ControlSpec(id="track_editor_auto_advance", kind=control_spec.SWITCH,
                                         label="Auto-advance after link", place=control_spec.Placement(control_spec.DETAIL),
-                                        bind="auto_advance")
+                                        bind="auto_advance",
+                                        tooltip="After a Link is saved, step to the next frame and pick the cell it continues "
+                                                "as there, if there is exactly one. Off when the window opens.")
 #: The one line of the auto-advance switch and the jumps (an ``OverflowRow``), placed by the editor's body.
 JUMP_ROW_NAME = "TrackEditorJumpRow"
 

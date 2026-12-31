@@ -163,7 +163,7 @@ def test_with_the_inspector_folded_the_key_is_a_caption_line_on_the_band_s_head_
 def test_a_folded_section_shows_what_it_holds_on_its_header_and_an_open_one_does_not(rig):
     state = rig.pick(3, 7)
     sections = {s.titleText(): s for s in rig.inspector.sections()}
-    lineage = sections["Lineage"]
+    lineage = sections["Links"]
     preview = lineage.findChild(QLabel, view.SUMMARY_VALUE_NAME)
     assert preview is not None, "a folded section carries no summary on its header"
     assert not preview.isVisibleTo(lineage)
@@ -171,7 +171,7 @@ def test_a_folded_section_shows_what_it_holds_on_its_header_and_an_open_one_does
     assert preview.isVisibleTo(lineage) and preview.text() == f"track {state.track_id}"
     more = sections[view.MORE_TITLE]                                   # folded from the start
     more_preview = more.findChild(QLabel, view.SUMMARY_VALUE_NAME)
-    assert more_preview.isVisibleTo(more) and more_preview.text() == f"{len(state.more)} values"
+    assert more_preview.isVisibleTo(more) and more_preview.text() == str(len(state.more))
     assert ic.section_summaries(state)["Measurements"] == f"{len(state.measures)} values"
 
 
@@ -209,7 +209,7 @@ def test_relatives_are_quiet_buttons_on_one_line_under_their_label(rig):
     rig.qtbot.waitUntil(placed, timeout=2000)
     assert daughters[0].mapTo(host, QPoint(0, 0)).y() == daughters[1].mapTo(host, QPoint(0, 0)).y()
     assert daughters[0].mapTo(host, QPoint(0, 0)).x() < daughters[1].mapTo(host, QPoint(0, 0)).x()
-    lineage = [s for s in rig.inspector.sections() if s.titleText() == "Lineage"][0]
+    lineage = [s for s in rig.inspector.sections() if s.titleText() == "Links"][0]
     (caption,) = [lab for lab in lineage.body().findChildren(QLabel) if lab.text() == "Daughters"]
     assert caption.mapTo(host, QPoint(0, caption.height())).y() <= daughters[0].mapTo(host, QPoint(0, 0)).y()   # above them
     assert caption.mapTo(host, QPoint(0, 0)).x() <= daughters[0].mapTo(host, QPoint(0, 0)).x()

@@ -243,7 +243,7 @@ def test_clicking_a_ghost_with_a_child_picked_saves_the_link_the_previous_pane_c
     assert {k: v for k, v in op.items() if k != "frames"} == {
         "op": "link", "parent": ["001", TP[3], 9], "child": ["001", TP[4], 8], "source": "all-well"}
     assert set(op["frames"]) == {TP[3], TP[4]}
-    assert page.editor.message_text() == f"Linked cell 9 at {TP[3]} to its daughter 8 at {TP[4]}."
+    assert page.editor.message_text() == f"Linked cell 9 at {TP[3]} to cell 8 at {TP[4]}."
     page.settle(4)
     page.qtbot.waitUntil(lambda: page.editor.cell_states().get(8) == "linked", timeout=10000)
     assert page.editor.ghost_labels() == [8]                       # 9 has a daughter now; 8 of 01h30m is still lost

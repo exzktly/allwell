@@ -54,7 +54,8 @@ from ui.controls.spec import Option
 from core.safe import swallow, swallowed
 from core.weak_slot import weak_ctx_slot
 from core.worker_bridge import keep_until_finished
-from review.core.selection_controller import invalidate_stats_cache, invalidate_threshold_results
+from review.core.selection_controller import (drop_cached_statistics, invalidate_stats_cache,
+                                              invalidate_threshold_results, refresh_inclusion_controls)
 from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import held_wells_note, resolve_value_series
 from review.data.plate_scan import per_well
@@ -156,8 +157,9 @@ class GatingWorker(QThread):
     """Apply cell-gating thresholds to every cached well row off the GUI thread.
 
     Emits ``progress`` after each well is processed so the status bar advances
-    incrementally (1/N → 2/N → …). On clean completion, invalidates the stats
-    cache and emits ``finished_ok``.
+    incrementally (1/N → 2/N → …). On clean completion, drops the cached
+    statistics and emits ``finished_ok``. Its thread touches no widget: the
+    controls are refreshed by whoever hears the pass end.
 
     The cancellation flag is checked between wells, and again as each thing is written: once
     :meth:`cancel` has returned, the pass writes no column of any frame and no gate configuration.
@@ -287,8 +289,10 @@ class GatingWorker(QThread):
                 # already moved, but the stats cache was only ever cleared on the
                 # success path below — so a cancelled scan used to leave group
                 # statistics computed from the pre-gating rows. Clear them here
-                # too: a half-applied gating is still an applied gating.
-                invalidate_stats_cache(self._ctx)
+                # too: a half-applied gating is still an applied gating. The
+                # controls are the window's: whatever replaced this pass
+                # refreshes them.
+                drop_cached_statistics(self._ctx)
                 return
 
             # Only the wells the row cache holds are gated here. A well it does
@@ -348,7 +352,7 @@ class GatingWorker(QThread):
             # CRITICAL: Only invalidate stats cache, NOT _refresh_review_csv_rows.
             # That call deep-copies every cached row across every well and
             # blows up memory by orders of magnitude.
-            invalidate_stats_cache(self._ctx)
+            drop_cached_statistics(self._ctx)
             if debug:
                 logger.info(
                     "GatingWorker finished: wells=%d included=%d excluded=%d",
@@ -2184,6 +2188,8 @@ def _recompute_now_on_this_thread(ctx) -> bool:
         worker._run_inner()
     except Exception:
         logger.exception("gating: synchronous recompute failed")
+        # A pass this one cancelled left the controls to it.
+        refresh_inclusion_controls(ctx)
         return False
     finally:
         if replaced:
@@ -2255,6 +2261,8 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
     # gates were never applied.
     from review.core.plot_hold import release_after_gating
     release_after_gating(ctx)
+    # A pass this one replaced left the controls to it.
+    refresh_inclusion_controls(ctx)
     _pay_owed_reading_if_shown(ctx)
     # Mark the counts as describing settings that were never applied, rather
     # than leaving a confident-looking number behind a failed pass.

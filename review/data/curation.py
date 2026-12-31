@@ -101,7 +101,9 @@ def apply_curation_to_cache(ctx, label: str | None = None, *, note_change: bool 
     *guarded(step)* runs each step that takes or writes a well's frame and says whether it ran; once it says no, the
     projection stops. A gating pass passes its check for a cancel (``GatingWorker._write_unless_cancelled``), so a
     cancelled pass writes nothing, and one well's columns are all a cancel can wait for: the matching of rows to
-    overrides runs between the two steps.
+    overrides runs between the two steps. The verdicts are written to the frame that was taken, by its row labels,
+    so a well read again in between gets none from here. A frame the row cache holds is never sorted or extended in
+    place, which is what keeps those labels naming the same cells.
 
     A no-op when the map is empty, which is also why it never *un-writes* a 0:
     clearing curation goes through ``persistence.reset_scopes.clear_curation``,

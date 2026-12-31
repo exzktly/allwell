@@ -64,7 +64,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
-| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | review | |
+| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | building | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22 | open | |
 
 ## Running the rows in parallel
@@ -561,6 +561,8 @@ For the coordinator, not a worker. Check each finding against the running app an
 4. Read README *The inspector* and ARCHITECTURE's inspector section from top to bottom as one text: nine rows edited them separately.
 5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
    nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
-   Distribution in the pane not in use only changes pane; Batch Export's bar figure may ignore the chosen baseline (T22's review measures it).
+   Distribution in the pane not in use only changes pane; Batch Export's bar figure and CSV ignore the chosen
+   baseline (measured by T22's review: baseline 24 h, bars at 48 h, a well reads 1.28 on the Bar tab and 1.80 exported; two lines in `collect_bar_items_for_group` correct the numbers); and Bar
+   Plots, with a control that has nothing at the baseline timepoint, divides the baseline by nothing (the control reads 0.0068 at its own first timepoint where Line Graphs reads 1.0).
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

@@ -527,3 +527,74 @@ def test_a_reason_above_the_buttons_is_counted_at_the_row_s_width(qtbot):
     expected = line + row._column.spacing() + 16 + m.top() + m.bottom()
     assert row.sizeHint().height() == expected
     assert row.height() >= row.minimumSizeHint().height()
+
+
+def test_an_item_shown_again_by_a_fit_of_a_hidden_row_is_laid_out_in_its_place(qtbot):
+    """Qt lays nothing out for a hidden row. A fit that brings an item back must, or the item keeps the place it had when it
+    left the row (a track viewer hidden by a switch of layout showed *Pop out* under its least width)."""
+    row, buttons, _ = _row(qtbot, 360)
+    assert buttons["Delete"] in row.hidden_items()
+    row.hide()
+    row.resize(700, 40)
+    row.fit()
+    ordered = list(buttons.values())
+    assert [b.x() for b in ordered] == [k * (100 + row._gap) for k in range(len(ordered))]
+
+
+def _fits_while_hidden(qtbot, monkeypatch, hide) -> int:
+    """How many times rows fit themselves in the 200 ms after *hide* has hidden one with a fit still queued."""
+    fits = []
+    fit = OverflowRow._fit
+    monkeypatch.setattr(OverflowRow, "_fit", lambda self: (fits.append(self), fit(self))[1])
+    hide()
+    qtbot.wait(200)
+    return len(fits)
+
+
+@pytest.mark.parametrize("kind", ["leading", "short text"])
+def test_a_hidden_row_settles_after_a_fit_that_changes_what_it_shows(qtbot, monkeypatch, kind):
+    """The fit shows an item again, which lays the hidden row out; that must not queue fit after fit until it is shown."""
+    from PySide6.QtWidgets import QLabel
+
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    if kind == "leading":
+        row.set_leading(QLabel("Why"))
+    first, last = QPushButton("First button"), QPushButton("Last button")
+    row.add(first, **({} if kind == "leading" else {"hold": True, "short_text": lambda: "First"}))
+    row.add(last)
+    row.resize(150, 40)
+    row.show()
+    qtbot.wait(50)
+    assert row.hidden_items() == [last]
+
+    def hide():
+        row.hide()
+        row.resize(700, 40)
+        row._queue_fit()
+
+    assert 1 <= _fits_while_hidden(qtbot, monkeypatch, hide) <= 3
+    assert not row.isVisible() and row.hidden_items() == []
+
+
+def test_an_action_row_shown_and_hidden_in_one_turn_of_the_event_loop_settles(qtbot, monkeypatch):
+    """Showing the row queues a fit, which then runs with the page hidden again."""
+    from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+
+    from ui.page_chrome import ActionRow
+
+    pages, page, run = QStackedWidget(), QWidget(), QPushButton("Run")
+    qtbot.addWidget(pages)
+    run.setEnabled(False)
+    row = ActionRow(run, page, others=(QPushButton("Reset"),))
+    row.setDisabledReason("Choose a folder first.")
+    QVBoxLayout(page).addWidget(row)
+    pages.addWidget(page)
+    pages.addWidget(QWidget())
+    pages.resize(500, 300)
+    pages.setCurrentIndex(1)
+    pages.show()
+    qtbot.wait(50)
+
+    assert 1 <= _fits_while_hidden(qtbot, monkeypatch, lambda: (pages.setCurrentIndex(0), pages.setCurrentIndex(1))) <= 3
+    assert not row.isVisible() and row.reason() == "Choose a folder first."

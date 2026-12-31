@@ -22,6 +22,7 @@ from review.core.frame_scope import (
     ScopeSpec, describe_scope, refresh_scope_button,
 )
 from core.safe import swallowed
+from review.core import inspector_service
 from review.data.cache_projectors import project_verdict_column
 from review.data.data_loading import held_wells_note
 
@@ -377,6 +378,7 @@ def set_crop_edit_mode(ctx, enabled: bool) -> None:
     btn = ctx.runtime.review_image.crop_btn
     if btn is not None:
         btn.setChecked(enabled)
+    inspector_service.sync_hint(ctx)        # a click on the picture finds no cell while it draws a crop
     if enabled:
         # Name the armed scope rather than a fixed "all FOVs/wells": with the
         # Crop scope narrowed, that sentence would be describing a crop the user

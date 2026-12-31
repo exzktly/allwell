@@ -662,6 +662,8 @@ def on_central_pane_changed(ctx, idx: int) -> None:
     apply_sidebar_visibility(ctx)
     if mode == "review":
         _resync_record_on_return(ctx)
+        from review.core import inspector_service
+        inspector_service.sync(ctx)            # the page is back with no page change: its tab group is brought up to date
     app.modeChanged.emit(mode)
 
 

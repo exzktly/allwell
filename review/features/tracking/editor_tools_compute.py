@@ -201,6 +201,7 @@ class LinkPlan:
     cuts: tuple[Cell, ...] = ()
     former: Cell | None = None
     third: tuple[Cell, ...] = ()
+    divides: bool = False      # the parent has divided once the link is made
 
 
 def plan_link(links: pd.DataFrame | None, parent: Cell, child: Cell) -> LinkPlan:
@@ -210,7 +211,7 @@ def plan_link(links: pd.DataFrame | None, parent: Cell, child: Cell) -> LinkPlan
     former = None if found is None else (fov, found[0], found[1])
     cuts = (child,) if former is not None and former != parent else ()
     others = [(fov, t, n) for t, n in strip_compute.daughters_of(links, parent[0], parent[1], parent[2]) if (fov, t, n) != child]
-    return LinkPlan(cuts, former, tuple(others) if len(others) >= 2 else ())
+    return LinkPlan(cuts, former, tuple(others) if len(others) >= 2 else (), strip_compute.is_division([*others, child]))
 
 
 #: How every question waiting in the editor's notice ends: the notice's one button confirms, and so does Enter (row U45).
@@ -237,9 +238,11 @@ def third_daughter_refusal(parent: Cell, child: Cell, daughters: Sequence[Cell])
             "make a third, and a cell divides into two at most.")
 
 
-def link_words(parent: Cell, child: Cell, former: Cell | None) -> str:
-    """The sentence for a saved link; one that replaced a link says which."""
-    text = f"Linked cell {parent[2]} at {parent[1]} to its daughter {child[2]} at {child[1]}"
+def link_words(parent: Cell, child: Cell, former: Cell | None, divides: bool = False) -> str:
+    """The sentence for a saved link; one that replaced a link says which. *child* is called a daughter only when the link
+    leaves *parent* divided (:attr:`LinkPlan.divides`)."""
+    other = "its daughter" if divides else "cell"
+    text = f"Linked cell {parent[2]} at {parent[1]} to {other} {child[2]} at {child[1]}"
     return text + (f", replacing its link to {_name(former)}." if former is not None else ".")
 
 

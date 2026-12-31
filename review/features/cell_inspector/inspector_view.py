@@ -294,12 +294,19 @@ class CellInspectorCard(QWidget):
 
         return self.ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(self.ctx).tabWidget("detail") is self
 
+    def pick_is_current(self) -> bool:
+        """Whether a page gets the card back (``inspector_service``): while a cell is focused, which is the cell it shows."""
+        from review.core.cell_focus import focused_cell
+
+        return focused_cell(self.ctx) is not None
+
     def _on_focus(self, cell: FocusedCell | None) -> None:
-        """Remember the focused cell and read it a turn later, when the pick that focused it has finished with the Detail tab."""
+        """Remember the focused cell and read it a turn later, when the pick that focused it has finished with the Detail tab.
+        A card off the tab remembers it too, and reads it when it is shown there again (:meth:`showEvent`)."""
         from review.data.volume_mask import is_volume
 
         self._pending = None                # the newest focus decides: an older one still waiting is not read
-        if cell is None or cell == self.cell or not self.on_show() or not is_volume(self.ctx):
+        if cell is None or cell == self.cell or not is_volume(self.ctx):
             return
         self._pending = cell
         QTimer.singleShot(0, self, self._read_pending)
@@ -315,8 +322,6 @@ class CellInspectorCard(QWidget):
 
     def _on_dataset(self) -> None:
         """A dataset was opened: nothing of the last one is shown, and the channel list is the new one's."""
-        from review.data.volume_mask import is_volume
-
         self.st.request += 1                                    # a read still on its way is for the last dataset: dropped
         self.cell, self._loaded, self._drawn, self._track, self._gap, self._asked = None, None, None, None, "", None
         self._raw, self._pending = None, None
@@ -326,9 +331,8 @@ class CellInspectorCard(QWidget):
         self._fill_channels()
         self._track_row.setVisible(False)
         self._refresh_commands()
-        said = "" if not self.on_show() or is_volume(self.ctx) else collect.NOT_VOLUME
-        self.message.setText(said)
-        self.message.setVisible(bool(said))
+        self.message.setText("")
+        self.message.setVisible(False)
 
     def apply_view(self, view: dict) -> None:
         """Take a saved record's channel, angle and *Show neighbours* (Saved Plots' *Restore*)."""

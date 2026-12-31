@@ -236,10 +236,12 @@ def test_fold_change_suffix_for_uses_resolved_baseline():
             fc_vs_control_on=False, fc_vs_t0_on=True, fc_control=None,
             fc_op_ctrl="ratio", fc_op_t0="subtract", fc_baseline_tp=baseline_tp,
         )
-        return SimpleNamespace(state=SimpleNamespace(plot=plot))
+        dataset = SimpleNamespace(measured_timepoints_cache=[0.0, 24.0])
+        return SimpleNamespace(state=SimpleNamespace(plot=plot, dataset=dataset))
 
     assert "vs 24 h (subtraction)" in fold_change_suffix_for(_app("24"))
-    # Empty baseline → each member's earliest point.
+    # A timepoint nothing was measured at, and an empty baseline → each member's earliest point.
+    assert "vs first timepoint (subtraction)" in fold_change_suffix_for(_app("48"))
     assert "vs first timepoint (subtraction)" in fold_change_suffix_for(_app(""))
 
 
@@ -361,11 +363,11 @@ def test_build_cell_scaling_t0_only(mock_app):
 
 
 def test_build_cell_scaling_both(mock_app):
-    # control_mean (100) then t0_mean (100), both ratio: 10000 / 100 / 100 = 1.0.
+    # The bars' formula, both ratio: (10000 / C(1)=100) / (B01(0)=100 / C(0)=100) = 100.
     resolver = build_cell_scaling(
         mock_app._ctx, ["B01"], fc_state=(True, "CTRL", True), **_kw(),
     )
-    assert math.isclose(_apply_one(resolver, "B01", 1.0, 10000.0), 1.0)
+    assert math.isclose(_apply_one(resolver, "B01", 1.0, 10000.0), 100.0)
 
 
 def test_build_cell_scaling_control_missing_is_blank(mock_app):
@@ -406,14 +408,14 @@ def test_propagate_spread_no_denom_error_matches_simple_divide():
     # With denom_rel_err_sq=0, the propagated spread equals |spread/factor|
     # — the legacy behaviour. new_mean = 50, mean = 100, spread = 10
     # → simple divide: 10/2 = 5; quadrature: 50 * |10/100| = 5. Match.
-    assert math.isclose(_propagate_spread(50.0, 100.0, 10.0, 0.0), 5.0)
+    assert math.isclose(_propagate_spread(50.0, 100.0, 10.0, 0.0, 2.0), 5.0)
 
 
 def test_propagate_spread_with_denom_error():
     # X/C = 100/2 = 50. σ_X/X = 0.1, σ_C/C = 0.2.
     # σ_Y/Y = sqrt(0.01 + 0.04) = sqrt(0.05) ≈ 0.2236
     # σ_Y = 50 * 0.2236 ≈ 11.18
-    out = _propagate_spread(50.0, 100.0, 10.0, 0.04)
+    out = _propagate_spread(50.0, 100.0, 10.0, 0.04, 2.0)
     assert math.isclose(out, 50.0 * math.sqrt(0.05))
 
 

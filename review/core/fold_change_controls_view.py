@@ -41,6 +41,7 @@ from review.domain.fold_change_scopes import (
     registered_scopes,
 )
 from core.safe import swallow
+from util.timepoint import label as timepoint_label
 from review.domain.control_ref import KIND_LEGACY
 from ui import theme
 
@@ -51,6 +52,12 @@ _OP_CTRL_COMBO_MIN_W = 110
 _OP_T0_COMBO_MIN_W = 110
 _ORDER_COMBO_MIN_W = 130
 _RENDER_COMBO_MIN_W = 170
+
+#: The characters a control's name keeps in the *Fold change* row's value when something stands after it: a baseline or
+#: *(missing)*. With either one an ordinary name then shows whole in the inspector at its least width (280 px); a name in
+#: wide capitals can still lose the end of the value there, and so does a missing control beside a baseline, which is
+#: whole at the inspector's own width (360 px).
+_CONTROL_CHARS_BESIDE_MORE = 6
 
 # Disambiguation suffix appended to a well-token combo entry when there is
 # a replicate set with the same name. Without this, picking the entry
@@ -198,10 +205,10 @@ def _upgrade_saved_control(ctx):
 
 
 def _available_timepoint_strs(ctx) -> list[str]:
-    """Return the dataset's timepoints formatted as the bar tp-strings
-    (``f"{t:.4g}"``), so the baseline picker matches the rest of the UI."""
+    """Return the timepoints the loaded wells have rows at, formatted as the bar
+    tp-strings (``f"{t:.4g}"``), so the baseline picker matches the rest of the UI."""
     try:
-        tps = sorted(ctx.state.dataset.all_timepoints_cache or [])
+        tps = sorted(ctx.state.dataset.measured_timepoints_cache or [])
     except Exception:
         return []
     return [f"{float(t):.4g}" for t in tps]
@@ -433,12 +440,44 @@ def _fold_change_binder(ctx, scope: str, binder):
     return binder
 
 
+def fold_change_summary(ctx, scope: str) -> str:
+    """What *scope*'s *Fold change* row shows as its value: *Off*, or ``vs`` the control, the baseline or both, and in
+    per-sample mode *Per sample* with the baseline when one is on.
+
+    It states what the numbers are taken against. The baseline is ``fold_change_specs.baseline_value``, which the page's
+    own list shows: a stored timepoint no well of this dataset has rows at reads ``earliest``, the point the calculation
+    then falls back to. A control that resolves to nothing reads ``(missing)``. The Bar tab's *Then relative to*, a second
+    stage on the same page, is left out: the row names the two choices every plot page shares."""
+    from review.core import fold_change_specs as fcs
+    from review.core.inspector_panels import short
+    from review.domain.fold_change import resolve_control
+
+    plot = ctx.state.plot
+    chosen = fcs.baseline_value(ctx)
+    baseline = {fcs.BASELINE_OFF: "", fcs.BASELINE_EARLIEST: "earliest"}.get(chosen, timepoint_label(chosen))
+    if fcs.per_sample_on(ctx):
+        return f"Per sample, {baseline}" if baseline else "Per sample"
+    control = ""
+    if plot.fc_vs_control_on and plot.fc_control is not None:
+        name = plot.fc_control.display_name
+        missing = not resolve_control(ctx, plot.fc_control)[0]
+        control = short(name, _CONTROL_CHARS_BESIDE_MORE) if baseline or missing else short(name)
+        if missing:
+            control += " (missing)"
+    parts = ", ".join(part for part in (control, baseline) if part)
+    return f"vs {parts}" if parts else "Off"
+
+
 def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = "", extra=None):
     """The **Fold change** row of *band*, whose page holds specs and nothing else: built for the inspector each time
     the row is pressed and deleted when it leaves (``inspector_panels.make_spec_panel``). *extra*, when given, is the
     host's own rows below the shared ones, ``extra(panel, layout)``, rendered on the same *binder* (the Bar tab's
-    *Then relative to*). Returns the row's button; the caller adds it to the band."""
-    from review.core.inspector_panels import make_spec_panel
+    *Then relative to*). Returns the row's button; the caller adds it to the band.
+
+    The row reads :func:`fold_change_summary`. It is read again after every refresh of *binder*, which each change of
+    the shared setting runs on every tab (:func:`_sync_widgets_to_state`), and after a dataset has loaded, which
+    turns the setting off without going through that sync."""
+    from review.core import inspector_panels
 
     binder = _fold_change_binder(ctx, scope, binder)
 
@@ -448,7 +487,12 @@ def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str =
             extra(panel, layout)
             binder.refresh()
 
-    button = make_spec_panel("Fold change", band, build, ctx=ctx, tab="data")
+    button = inspector_panels.make_spec_panel(
+        "Fold change", band, build, ctx=ctx, tab="data", summary=lambda: fold_change_summary(ctx, scope))
     if tooltip:
         button.setToolTip(tooltip)
+    binder.after_refresh(lambda: inspector_panels.refresh(button))
+    # Held weakly by the bus: the button leads back to *ctx*, which owns the bus.
+    held = weakref.ref(button)
+    ctx.bus.dataset_loaded.connect(lambda _dataset: held() is not None and inspector_panels.refresh(held()))
     return button

@@ -100,7 +100,7 @@ def tab(qtbot, monkeypatch):
                           _response_series_btn=series_btn),
         notify=SimpleNamespace(set_status=statuses.append),
         state=app_state(
-            dataset=real(DatasetState, well_paths={}),
+            dataset=real(DatasetState, well_paths={}, measured_timepoints_cache=[6.0, 12.0, 24.0, 48.0]),
             selection=real(SelectionState, selections=[], selected_wells=set(),
                                       variables=sv.VariableSet()),
             # The fold-change fields are the real ``PlotState``'s, spelled out

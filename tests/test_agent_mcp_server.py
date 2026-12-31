@@ -2387,6 +2387,13 @@ def test_what_look_only_refuses_is_what_is_marked_as_changing_something():
 SURFACE = REPO / "scripts" / "agent_mcp_surface.py"
 
 
+def _surface_script():
+    spec = importlib.util.spec_from_file_location("agent_mcp_surface", SURFACE)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
 def _surface(*args, seed: str = "0") -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(SURFACE), *map(str, args)], capture_output=True, text=True, timeout=120,
                           env={**os.environ, "PYTHONPATH": str(REPO), "PYTHONHASHSEED": seed})
@@ -2680,10 +2687,116 @@ TOOL_SURFACE_BUDGET = 251_592
 
 
 def test_the_tool_surface_stays_within_its_budget(dumped):
-    spec = importlib.util.spec_from_file_location("agent_mcp_surface", SURFACE)
-    surface_script = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(surface_script)
-    size = surface_script.measure(json.loads(dumped))["tools_list"]
+    size = _surface_script().measure(json.loads(dumped))["tools_list"]
     assert size <= TOOL_SURFACE_BUDGET, (
         f"tools/list is {size:,} characters, over its budget of {TOOL_SURFACE_BUDGET:,}: shorten descriptions "
         f"elsewhere rather than raising it")
+
+
+# The structure of what a client is sent, committed, so that a change of it is a diff in the pull request that makes it.
+SNAPSHOT = REPO / "tests" / "fixtures" / "agent_mcp_surface.json"
+REWRITE = ("PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py snapshot "
+           "tests/fixtures/agent_mcp_surface.json")
+
+
+def test_what_a_client_is_sent_is_the_committed_snapshot(dumped):
+    script = _surface_script()
+    old, new = json.loads(SNAPSHOT.read_text(encoding="utf-8")), script.snapshot(json.loads(dumped))
+    found = script.differences(old, new)
+    assert not found, _failure(found, old, new)
+
+
+def _failure(found: list[str], old: dict, new: dict) -> str:
+    """The differences, the tools that use each model that differs, and how to rewrite the snapshot."""
+    before, after = ({d["name"]: json.dumps(d["model"]) for d in one["$defs"]} for one in (old, new))
+    used = []
+    for name in sorted(before.keys() | after.keys()):
+        if before.get(name) == after.get(name):
+            continue
+        tools = {tool["name"] for one in (old, new) for tool in [*one["tools"], *one["install_tools"]]
+                 for key in ("parameters", "output_schema") if name in tool.get(key, {}).get("$defs", [])}
+        used.append(f"$defs {name} is used by: {', '.join(sorted(tools))}")
+    return "\n\n".join([*found, *used]) + (
+        f"\n\nif this change is meant, rewrite the snapshot and say in the pull request what an agent now sees "
+        f"differently, in an environment built from requirements-agent.txt (another mcp version fails this test by "
+        f"itself):\n    {REWRITE}")
+
+
+def test_the_snapshot_command_writes_the_snapshot_of_a_dump(tmp_path, dumped):
+    got = _surface("snapshot", tmp_path / "new" / "s.json", seed="1")
+    assert got.returncode == 0, got.stderr
+    script = _surface_script()
+    assert (tmp_path / "new" / "s.json").read_bytes() == script.as_text(script.snapshot(json.loads(dumped))).encode()
+
+
+def _surface_of(**models) -> dict:
+    """A dump of one tool for each name given, each defining the model ``M`` as given."""
+    tools = [{"name": name, "parameters": {"type": "object", "$defs": {"M": model}}} for name, model in models.items()]
+    return {"tools": tools, "install_tools": [], "prompts": [], "install_prompts": [], "resource_contents": [],
+            "install_resource_contents": [], "INSTALL_INSTRUCTIONS": "words"}
+
+
+@pytest.mark.parametrize("changed", [{"type": "integer"}, {"type": "zzz"}], ids=["sorts-first", "sorts-last"])
+def test_a_model_changed_in_the_first_tool_that_uses_it_names_that_tool_and_no_other(changed):
+    script = _surface_script()
+    same = {"type": "string"}
+    old = script.snapshot(_surface_of(a=same, b=same, c=same))
+    new = script.snapshot(_surface_of(a=changed, b=same, c=same))
+    found = script.differences(old, new)
+    assert [line.splitlines()[0] for line in found if line.startswith("== tools")] == ["== tools: a differs"]
+    message = _failure(found, old, new)
+    assert "$defs M (2) is used by: a\n" in message and "$defs M is used by" not in message
+    assert "requirements-agent.txt" in message and REWRITE in message
+
+
+def test_a_model_that_differs_is_reported_with_every_tool_that_uses_it():
+    script = _surface_script()
+    old, new = (script.snapshot(_surface_of(b={"type": kind}, a={"type": kind})) for kind in ("string", "integer"))
+    assert "$defs M is used by: a, b\n" in _failure(script.differences(old, new), old, new)
+
+
+def test_variants_that_as_many_tools_use_are_named_by_their_text_and_not_by_tool_order():
+    made = _surface_script().snapshot(_surface_of(a={"type": "string"}, b={"type": "integer"}))
+    assert [d["model"]["type"] for d in made["$defs"]] == ["integer", "string"]
+    assert [t["parameters"]["$defs"] for t in made["tools"]] == [["M (2)"], ["M"]]
+
+
+def test_examples_do_not_reach_the_snapshot():
+    script = _surface_script()
+    bare = {"type": "object", "properties": {"examples": {"type": "string", "default": {"examples": 1}}}}
+    given = json.loads(json.dumps(bare))
+    given["examples"] = ["one"]
+    given["properties"]["examples"]["examples"] = ["two"]
+    assert script.snapshot(_surface_of(a=given)) == script.snapshot(_surface_of(a=bare))
+    assert script.snapshot(_surface_of(a=bare))["$defs"] == [{"name": "M", "model": bare}]
+    assert script.without_text(_surface_of(a=given)) != script.without_text(_surface_of(a=bare))
+
+
+def test_a_snapshot_keeps_the_structure_and_no_wording():
+    def tool(name: str, kind: str) -> dict:
+        schema = {"type": "object", "description": "words", "$defs": {"M": {"type": kind, "title": "words"}}}
+        return {"name": name, "description": "words", "parameters": schema, "output_schema": schema, "meta": None}
+
+    message = {"role": "user", "content": {"type": "text", "text": "words"}}
+    surface = {
+        "tools": [tool("a", "string"), tool("b", "string"), tool("c", "integer"), tool("d", "number")],
+        "install_tools": [{"name": "e", "parameters": {"type": "object"}}],
+        "prompts": [{"name": "p", "description": "words", "arguments": [{"name": "x"}], "messages": [message]}],
+        "install_prompts": [],
+        "resource_contents": [{"uri": "u", "text": "words"}], "install_resource_contents": [],
+        "INSTRUCTIONS": "words", "INSTALL_INSTRUCTIONS": "words",
+    }
+
+    def sent(name: str, model: str) -> dict:
+        schema = {"type": "object", "$defs": [model]}
+        return {"name": name, "parameters": schema, "output_schema": schema, "meta": None}
+
+    assert _surface_script().snapshot(surface) == {
+        "tools": [sent("a", "M"), sent("b", "M"), sent("c", "M (2)"), sent("d", "M (3)")],
+        "install_tools": [{"name": "e", "parameters": {"type": "object"}}],
+        "prompts": [{"name": "p", "arguments": [{"name": "x"}],
+                     "messages": [{"role": "user", "content": {"type": "text"}}]}],
+        "install_prompts": [],
+        "$defs": [{"name": "M", "model": {"type": "string"}}, {"name": "M (2)", "model": {"type": "integer"}},
+                  {"name": "M (3)", "model": {"type": "number"}}],
+    }

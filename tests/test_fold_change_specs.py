@@ -104,7 +104,7 @@ def test_the_baseline_choice_lists_the_dataset_s_timepoints_when_its_popup_opens
     ctx, _parent = installed
     combo = _combo(ctx, "_fc_baseline_combo_bar")
     assert _entries(combo)[0] == "No baseline" and len(_entries(combo)) == 2
-    ctx.state.dataset.all_timepoints_cache = [0.0, 24.0]
+    ctx.state.dataset.measured_timepoints_cache = [0.0, 24.0]
     combo.popupAboutToShow.emit()
     assert _entries(combo)[2:] == ["0 h", "24 h"]
     combo.setCurrentIndex(_entries(combo).index("24 h"))

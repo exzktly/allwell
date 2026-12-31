@@ -101,18 +101,20 @@ def _tracking_page(qtbot, tmp_path):
 def _tracking_views(ctx):
     """One view per entry of ``state.VIEWS`` (the Traces view offers the controls, the others none yet), and the Traces
     view again over a dataset with no shape features: the walk writes each Channel's last entry, and for a shape
-    feature the Property is greyed, so it is only offered where the last entry is a real channel."""
+    feature the Property is greyed, so it is only offered where the last entry is a real channel. The Lineage view is
+    shown in both its modes, each of which offers a list the other hides."""
     from review.features.tracking.state import VIEWS
 
     st = ctx.state.feature_slice("tracking")
     shapes = list(ctx.state.channel.shape_features)
 
-    def show(view, with_shapes=True):
-        st.view, st.channel, st.metric = view, "", ""
+    def show(view, with_shapes=True, lineages="one"):
+        st.view, st.channel, st.metric, st.lineage_show = view, "", "", lineages
         ctx.state.channel.shape_features = list(shapes) if with_shapes else []
         ctx.widgets.get("_tr_refresh_controls")()
     return [(view, (lambda v=view: show(v))) for view in VIEWS] + [
-        ("traces, no shape features", lambda: show("traces", with_shapes=False))]
+        ("traces, no shape features", lambda: show("traces", with_shapes=False)),
+        ("lineage, all in field", lambda: show("lineage", lineages="field"))]
 
 
 def _tracking_quiet(monkeypatch):
@@ -864,10 +866,13 @@ WALK_EXEMPT = {
                                      "tests/test_home_controls_are_specs.py presses both through the real Overview",
     "review.features.home.ratios.controls": "two action specs and no value; tests/test_ratios_controls_are_specs.py "
                                             "holds Remove selected's reason through the real panel",
-    "review.features.tracking.viewer_view": "the track viewer's Channel, Source and display-range specs are built "
+    "review.features.tracking.viewer_view": "the track viewer's Image channel and Image source specs are built "
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
-                                            "set_focus and the real viewer (choices, typed range, bad text)",
+                                            "set_focus and the real viewer (choices)",
+    "review.core.brightness_row": "the two display-range specs of an inspector viewer's brightness row are built "
+                                  "unbound, their values told to the row by its viewer; "
+                                  "tests/test_brightness_row.py types into both with real keys",
     "review.features.cell_inspector.controls": "the inspector card's Channel and Show neighbours, built with the card, "
                                                "which appears on the Detail tab only once a cell is inspected; "
                                                "tests/test_cell_inspector_app.py chooses a channel through the real "

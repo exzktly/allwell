@@ -9,7 +9,7 @@ control back in the row, in its order, and shows the band again. ``inspector_ser
 lending the band's tab group to the inspector's cap: the band's own buttons are lent first (``lendActions`` refuses a
 band that is already a form) and taken back last.
 
-A page's **Data page** (``inspector_panels.make_data_page``, Nanowells' *Settings*) was the Data tab's first page at
+A page's **Data page** (``inspector_panels.make_data_page``, Nanowells' *Subset & baseline*) was the Data tab's first page at
 the desk when the band stayed in its row. With the band in the Data tab, that page is reached the way a phone reaches
 it: its button, which the desk otherwise never shows, is a row of the form, and pressing it opens the page.
 

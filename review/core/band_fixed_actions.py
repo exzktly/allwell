@@ -45,6 +45,7 @@ SOURCE_ROLES: tuple[str, ...] = ("appearance", "style", "share")
 #: Property marking a Share :func:`finish_band` added for a page with nothing to share.
 PLACEHOLDER_PROPERTY = "bandPlaceholder"
 _NOTHING_TO_SHARE = "This page has nothing to save or copy."
+_NOTHING_FOR_DETAIL = "Nothing on this page opens in Detail."
 
 #: Every band :func:`finish_band` has ended, weakly.
 _finished: weakref.WeakSet = weakref.WeakSet()
@@ -193,7 +194,11 @@ def _available(ctx, key: str) -> bool:
         return appearance_tab.available(ctx)
     if key == "data":
         return inspector_panels.has_data_page(ctx) or inspector_service.has_data_band(ctx)
-    return inspector_service.inspector(ctx).tabWidget(key) is not None
+    # Detail: what is on the tab, or the pick or hint that opening the inspector puts there (it was closed meanwhile).
+    leaf = inspector_service.current_leaf(ctx)
+    return (inspector_service.inspector(ctx).tabWidget(key) is not None
+            or inspector_service.remembered_pick(ctx, leaf) is not None
+            or inspector_service.hint_for(ctx, leaf) is not None)
 
 
 def refresh(ctx) -> None:
@@ -218,7 +223,7 @@ def refresh(ctx) -> None:
                 # A greyed tab says why (a disabled widget still shows its tooltip).
                 group.segment(key).setToolTip(
                     f"Open the inspector on its {title} tab; press again to close it." if on
-                    else f"This page has no {title} settings.")
+                    else _NOTHING_FOR_DETAIL if key == "detail" else f"This page has no {title} settings.")
 
 
 def is_group(widget: QWidget) -> bool:

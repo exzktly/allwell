@@ -18,6 +18,7 @@ from domain.tp_match import tp_close, tp_close_mask
 from review.core.channel_state_controller import get_all_fluor_gates, get_fluor_gate, on_cut_not_set, on_cutoff_for_column
 from review.core.lazy import lazy, lazy_names
 from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY
+from review.domain.fold_change import PANEL_MEAN, bar_baselines_used, baseline_fallbacks, line_baselines_used
 from review.domain.heatmap_metrics import METRIC_EVENTS, METRIC_FRACTION
 from review.domain.plate_layout import WELL_COLORS
 from review.domain.plot_members import member_wells, plot_replicate_sets, response_members
@@ -85,11 +86,11 @@ def _drawn_members(ctx, scope: str) -> list[tuple[str, list[str]]]:
     return list(member_wells(ctx, scope).items())
 
 
-def _means(ctx, kind: str, col: str, scope: str = "", **words) -> dict:
+def _means(ctx, kind: str, col: str, scope: str = "", fallback: tuple[int, int] | None = None, **words) -> dict:
     """What every figure of replicate means says of its numbers."""
     channel, metric = channel_and_metric(col)
     return {"channel": channel, "metric": metric, "replicate_unit": unit(ctx), "spread": spread(ctx, kind)[0],
-            "normalization": normalization(ctx, scope) if scope else None, "value_is": value_is(ctx, kind, col, **words)}
+            "normalization": normalization(ctx, scope, fallback) if scope else None, "value_is": value_is(ctx, kind, col, **words)}
 
 
 class _Replicates:
@@ -155,7 +156,8 @@ def bars(ctx) -> Shown:
         for tp in tps:
             item = next((i for i in items if i.key == name and tp_close(i.tp, tp)), None)
             rows.append(reps.row(name, wells, tp, item))
-    said = _means(ctx, "Bar Plots", reps.col, "bar")
+    said = _means(ctx, "Bar Plots", reps.col, "bar",
+                  fallback=baseline_fallbacks(ctx, bar_baselines_used(items, PANEL_MEAN)))
     if cells := next((words for name, words in _CELL_BARS.items() if getattr(ctx.state.bar, name)), ""):
         said["value_is"] = f"{cells}. The rows give, for the same cells, {said['value_is']}"
     return Shown(timepoints=tps, groups=members, values=rows, **said)
@@ -177,7 +179,9 @@ def lines(ctx) -> Shown:
         points = drawn[name].points if name in drawn else []
         for tp in tps:
             rows.append(reps.row(name, wells, tp, next((p for p in points if tp_close(p.t, tp)), None)))
-    return Shown(timepoints=tps, groups=members, values=rows, **_means(ctx, "Line Graphs", reps.col, "line"))
+    used = line_baselines_used(series, PANEL_MEAN, per_fov=bool(ctx.state.plot.use_fov_replicates))
+    said = _means(ctx, "Line Graphs", reps.col, "line", fallback=baseline_fallbacks(ctx, used))
+    return Shown(timepoints=tps, groups=members, values=rows, **said)
 
 
 def distribution(ctx) -> Shown:
@@ -311,7 +315,7 @@ def response(ctx) -> Shown:
         extra["not_drawn"] = [{"group": m, "why": why} for m, why in data.omitted] + [
             {"group": m, "why": f"its {data.variable_name} is not a number"} for m in data.non_numeric]
     what = {FRACTION_METRIC_KEY: METRIC_FRACTION, EVENTS_METRIC_KEY: METRIC_EVENTS}.get(_response_metric(ctx), "")
-    said = _means(ctx, "Response Curves", reps.col, "response", what=what) | {
+    said = _means(ctx, "Response Curves", reps.col, "response", fallback=data.baseline_fallback, what=what) | {
         "replicate_unit": {"fov": "field"}.get(data.replicate_unit, data.replicate_unit)}
     if what:
         said["metric"] = _response_metric(ctx)

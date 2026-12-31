@@ -7,7 +7,7 @@ second lineage, root 2, is five tracks, 2 -> (6, 7) and 6 -> (8, 9), with the le
 track 6 (timepoint indices 4 to 7) reads 143, 153, 163, 173. The page tests build through
 ``tests/_minimal_shell.py::build_page`` and read back the figure: the artists' ``gid``, their data and the label text.
 
-The test that a focused track's rails are drawn in the Lineage view (the artist ``focus:A01:6``) lands with the row that
+The test that a focused track's outline is drawn in the Lineage view (the artist ``focus:A01:6``) lands with the row that
 finishes J10, beside the click that reaches it.
 """
 
@@ -154,9 +154,9 @@ def test_lineages_are_listed_largest_first_ties_by_well_order_then_root(qtbot, t
     data = _collected(ctx, ("A01", "B01"))
     entries = lineage_compute.lineage_entries(data, ["A01", "B01"])
     assert [lineage_compute.entry_label(e) for e in entries] == [
-        "2 in A01 (5 tracks)", "2 in B01 (5 tracks)",
-        "1 in A01 (1 track)", "3 in A01 (1 track)", "4 in A01 (1 track)", "5 in A01 (1 track)",
-        "1 in B01 (1 track)", "3 in B01 (1 track)", "4 in B01 (1 track)", "5 in B01 (1 track)"]
+        "Lineage 2 · A01 · field 001 · 5 tracks", "Lineage 2 · B01 · field 001 · 5 tracks",
+        *(f"Lineage {root} · {well} · field 001 · 1 track" for well in ("A01", "B01") for root in (1, 3, 4, 5))]
+    assert [e.root for e in entries if e.divides] == [2, 2]
     assert lineage_compute.lineage_entries(data, ["B01", "A01"])[0].well == "B01"
 
 
@@ -214,10 +214,10 @@ def test_the_status_line_says_whose_lineage_it_is():
     from review.features.tracking import lineage_compute
 
     entry = lineage_compute.LineageEntry("A01", 2, 5)
-    assert lineage_compute.lineage_status(entry, of_focus=True) == (
-        "The lineage of the focused track · Click a branch to open that track")
-    assert lineage_compute.lineage_status(entry, of_focus=False) == (
-        "Lineage 2 in A01 · Click a branch to open that track")
+    assert lineage_compute.lineage_status(entry, of_focus=True, place=3, total=26) == (
+        "The lineage of the focused track (3 of 26, largest first) · Click a branch to open that track")
+    assert lineage_compute.lineage_status(entry, of_focus=False, place=1, total=26) == (
+        "Lineage 2 in A01 (1 of 26, largest first) · Click a branch to open that track")
 
 
 def test_the_figure_is_never_compressed_it_grows_with_the_leaves():
@@ -236,7 +236,7 @@ def test_with_no_focus_the_view_draws_the_largest_lineage_one_artist_per_branch(
     assert sorted(_branches(ctx)) == [f"branch:A01:{t}" for t in (2, 6, 7, 8, 9)]
     assert _caption(ctx) == CAPTION
     assert _fig(ctx).axes[0].get_title(loc="left") == "Lineage 2 · A01 · field 001"
-    assert ctx.widgets.get("_tr_status").text() == "Lineage 2 in A01 · Click a branch to open that track"
+    assert ctx.widgets.get("_tr_status").text() == "Lineage 2 in A01 (1 of 5, largest first) · Click a branch to open that track"
     assert _fig(ctx).axes[0].get_xlabel() == "Time (h)"
     hit = next(h for h in st.hits if h.key == ("A01", 6))
     assert hit.xy_data.tolist() == [[2.0, 0.5], [2.5, 0.5], [3.0, 0.5], [3.5, 0.5]]
@@ -244,41 +244,54 @@ def test_with_no_focus_the_view_draws_the_largest_lineage_one_artist_per_branch(
     assert sorted(h.key[1] for h in st.hits) == [2, 6, 7, 8, 9]
 
 
-def test_the_focused_track_chooses_its_lineage_until_one_is_chosen_from_the_list(qtbot, tmp_path, clean_memo):
+def test_the_last_of_focusing_a_track_and_choosing_a_lineage_decides_what_is_drawn(qtbot, tmp_path, clean_memo):
     from review.features.tracking import controller
 
     ctx, st = _lineage_page(qtbot, tmp_path)
     controller.set_focus(ctx, "A01", 1)
     assert sorted(_branches(ctx)) == ["branch:A01:1"]
-    assert ctx.widgets.get("_tr_status").text() == "The lineage of the focused track · Click a branch to open that track"
+    assert ctx.widgets.get("_tr_status").text() == "The lineage of the focused track (2 of 5, largest first) · Click a branch to open that track"
     ctx.widgets.get("_tr_binder").write("lineage", "A01:3")
     assert sorted(_branches(ctx)) == ["branch:A01:3"] and st.lineage == ("A01", 3)
-    assert ctx.widgets.get("_tr_status").text() == "Lineage 3 in A01 · Click a branch to open that track"
-    ctx.widgets.get("_tr_binder").write("lineage", "focus")
-    assert st.lineage is None and sorted(_branches(ctx)) == ["branch:A01:1"]
+    assert ctx.widgets.get("_tr_status").text() == "Lineage 3 in A01 (3 of 5, largest first) · Click a branch to open that track"
+    controller.set_focus(ctx, "A01", 7)                              # focused after the choice: its family, not lineage 3
+    assert st.lineage is None and sorted(_branches(ctx)) == [f"branch:A01:{t}" for t in (2, 6, 7, 8, 9)]
+    controller.set_focus(ctx, "A01", 1)
+    controller.clear_focus(ctx)                                      # letting the track go does not leave its lineage
+    assert st.focus is None and sorted(_branches(ctx)) == ["branch:A01:1"]
 
 
 def test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
     ctx, st = _lineage_page(qtbot, tmp_path)
     combo = ctx.widgets.get("_tr_lineage_cb")
     assert [combo.itemText(i) for i in range(combo.count())] == [
-        "Of the focused track", "2 in A01 (5 tracks)", "1 in A01 (1 track)", "3 in A01 (1 track)",
-        "4 in A01 (1 track)", "5 in A01 (1 track)"]
-    assert combo.currentText() == "Of the focused track"
-    combo.setCurrentIndex(3)                                 # the user's choice
+        "Lineage 2 · A01 · field 001 · 5 tracks", *(f"Lineage {r} · A01 · field 001 · 1 track" for r in (1, 3, 4, 5))]
+    assert combo.currentText() == "Lineage 2 · A01 · field 001 · 5 tracks"      # nothing is focused: it names what is drawn
+    combo.setCurrentIndex(2)                                 # the user's choice
     assert st.lineage == ("A01", 3) and sorted(_branches(ctx)) == ["branch:A01:3"]
-    assert combo.currentText() == "3 in A01 (1 track)"
+    assert combo.currentText() == "Lineage 3 · A01 · field 001 · 1 track"
+    controller.set_focus(ctx, "A01", 1)                      # a focus made elsewhere reaches the list too
+    assert combo.currentText() == "Lineage 1 · A01 · field 001 · 1 track"
 
 
-def test_the_band_of_the_lineage_view_holds_its_four_controls_and_the_traces_ones_are_hidden(qtbot, tmp_path, clean_memo):
+def test_the_controls_that_choose_a_lineage_are_in_the_row_and_the_others_in_the_band(qtbot, tmp_path, clean_memo):
     from ui.controls import spec as k
 
     from review.features.tracking import controls
 
     ctx, _st = _lineage_page(qtbot, tmp_path)
     store = controls.TrackingStore(ctx)
-    shown = [s.label_for(store) for s in controls.SPECS if s.place.home == k.BAND and s.visible(store)]
-    assert shown == ["Lineage", "Channel", "Property", "Color by"]          # in the order the spec gives
+
+    def shown(row):
+        return [s.label_for(store) for s in controls.SPECS
+                if s.place.home == k.BAND and (s.place.group == controls.LINEAGE_ROW) is row and s.visible(store)]
+
+    assert shown(False) == ["Channel", "Property", "Color by"]
+    assert shown(True) == ["Show", "Lineage"]
+    ctx.widgets.get("_tr_binder").write("lineage_show", "field")
+    assert shown(True) == ["Show", "Field", "Only lineages that divide"]
 
 
 def test_colored_branches_run_over_the_lineages_percentiles_with_a_color_bar_that_properties_can_set(qtbot, tmp_path,
@@ -463,15 +476,16 @@ def test_the_default_dataset_s_second_field_draws_a_lineage_that_ends_before_its
     assert "Before a gap" in labels
     assert sorted(h.key[1] for h in st.hits) == sorted(
         int(g.rsplit(":", 1)[1]) for g in _branches(ctx))
-    assert ctx.widgets.get("_tr_status").text() == "Lineage 11 in A01 · Click a branch to open that track"
+    assert ctx.widgets.get("_tr_status").text() == "Lineage 11 in A01 (2 of 13, largest first) · Click a branch to open that track"
 
 
 def test_the_focus_is_drawn_only_in_its_own_well_s_lineage(qtbot, tmp_path, clean_memo):
     from review.features.tracking import controller
 
     ctx = _page(qtbot, tmp_path, wells=("A01", "B01"))
-    st = _show(qtbot, ctx, "A01", "B01", min_steps=0, view="lineage", lineage=("A01", 2))
+    st = _show(qtbot, ctx, "A01", "B01", min_steps=0, view="lineage")
     controller.set_focus(ctx, "B01", 6)                                 # track 6 exists in both wells
+    ctx.widgets.get("_tr_binder").write("lineage", "A01:2")
     assert sorted(_branches(ctx)) == [f"branch:A01:{t}" for t in (2, 6, 7, 8, 9)]
     assert not [c for ax in _fig(ctx).axes for c in ax.collections if (c.get_gid() or "").startswith("focus")]
     labels = [t.get_text() for leg in _fig(ctx).legends for t in leg.get_texts()]
@@ -576,3 +590,209 @@ def test_the_legend_and_the_color_bar_stay_inside_a_432_pixel_figure():
     for name, box in boxes.items():
         assert 0 <= box.x0 and box.x1 <= wide, (name, box.x0, box.x1)
     assert legend._ncols < 5                                              # it wrapped rather than ran off both sides
+
+
+# ── the row over the figure ──────────────────────────────────────────────────────────────────────────────
+
+
+def _row(ctx):
+    return ctx.widgets.get("_tr_lineage_row")
+
+
+def test_the_arrows_step_the_list_and_stop_at_its_ends(qtbot, tmp_path, clean_memo):
+    from PySide6.QtCore import Qt
+
+    ctx, st = _lineage_page(qtbot, tmp_path)
+    row = _row(ctx)
+    press = lambda button: qtbot.mouseClick(button, Qt.LeftButton)      # noqa: E731
+    assert row.isVisible() and row.count.text() == "1 of 5"
+    assert (row.previous.isEnabled(), row.following.isEnabled()) == (False, True)
+    assert row.following.toolTip() == "Next lineage"
+    press(row.following)
+    assert sorted(_branches(ctx)) == ["branch:A01:1"] and row.count.text() == "2 of 5"
+    assert (row.previous.isEnabled(), row.following.isEnabled()) == (True, True)
+    for _ in range(3):
+        press(row.following)
+    assert sorted(_branches(ctx)) == ["branch:A01:5"] and row.count.text() == "5 of 5"
+    assert (row.previous.isEnabled(), row.following.isEnabled()) == (True, False)
+    press(row.previous)
+    assert st.lineage == ("A01", 4)
+
+
+def test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector(qtbot, tmp_path, clean_memo):
+    """What was reported: a focused track turns the inspector to Detail, and the only way to another lineage was in Data."""
+    from review.core import inspector_service
+    from review.features.tracking import controller
+
+    ctx, _st = _lineage_page(qtbot, tmp_path)
+    controller.set_focus(ctx, "A01", 6)
+    assert inspector_service.inspector(ctx).currentTab() == "detail"
+    assert _row(ctx).isVisible() and ctx.widgets.get("_tr_lineage_cb").isVisible()
+    _row(ctx).following.click()
+    assert sorted(_branches(ctx)) == ["branch:A01:1"]
+
+
+def test_the_row_is_shown_on_the_lineage_view_alone_and_not_with_nothing_drawn(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, _st = _lineage_page(qtbot, tmp_path)
+    for view in ("traces", "cells", "divisions", "motility", "table"):
+        controller.set_view(ctx, view)
+        assert _row(ctx).isHidden(), view
+    controller.set_view(ctx, "lineage")
+    assert not _row(ctx).isHidden()
+    ctx.state.selection.selected_wells = set()
+    controller.tr_on_selection_changed(ctx)
+    assert _row(ctx).isHidden()
+
+
+# ── all in field ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _field_page(qtbot, tmp_path, *wells, dividing=True, **dataset):
+    """The Lineage view of *wells* with *All in field* pressed, two blocks of cells a well unless said otherwise."""
+    wells = wells or ("A01",)
+    dataset.setdefault("copies", {"A01": 2})
+    ctx = _page(qtbot, tmp_path, wells=wells, **dataset)
+    st = _show(qtbot, ctx, *wells, min_steps=0, view="lineage")
+    ctx.widgets.get("_tr_lineage_show_seg").setCurrentIndex(1)
+    if not dividing:
+        ctx.widgets.get("_tr_lineage_dividing_cb").click()
+    return ctx, st
+
+
+def _roots_named(ctx) -> list[str]:
+    from matplotlib.text import Annotation
+
+    return [t.get_text() for t in _fig(ctx).axes[0].texts if isinstance(t, Annotation)]
+
+
+def test_all_in_field_stacks_every_dividing_lineage_and_says_how_many_it_leaves_out(qtbot, tmp_path, clean_memo):
+    ctx, st = _field_page(qtbot, tmp_path)
+    table = st.data["A01"].table
+    sizes = table.groupby("root_track_id").size()
+    dividing = [int(r) for r in sizes[sizes == 5].index]
+    assert len(dividing) == 2 and len(sizes) == 10
+    drawn = {int(g.rsplit(":", 1)[1]) for g in _branches(ctx)}
+    assert drawn == set(table[table["root_track_id"].isin(dividing)]["track_id"].astype(int)) and len(drawn) == 10
+    assert _roots_named(ctx) == [f"#{r}" for r in dividing]                   # only the roots are named
+    rows = {h.key[1]: h.xy_data[0][1] for h in st.hits}
+    first, second = (sorted(y for t, y in rows.items() if t in set(table[table["root_track_id"] == r]["track_id"]))
+                     for r in dividing)
+    assert (first[0], first[-1]) == (0.0, 2.0) and (second[0], second[-1]) == pytest.approx((3.6, 5.6))   # never interleaved
+    assert _fig(ctx).axes[0].get_title(loc="left") == "A01 · field 001 · 2 of 10 lineages"
+    assert _caption(ctx) == "Field 001 of A01: 2 of 10 lineages drawn, largest first. 8 that never divide are left out."
+    assert _caption(ctx, 1) == "Drawn: 10 tracks, 4 divisions. Ends: 6 present at end, 0 lost, 0 left the field."
+    assert _caption(ctx, 3) == "Color runs over the 2nd to 98th percentile of these lineages' values."
+    assert ctx.widgets.get("_tr_status").text() == (
+        "A01 · field 001 · 2 of 10 lineages drawn · Click a branch to open that track")
+    norms = {id(c.norm) for c in _branches(ctx).values()}
+    assert len(norms) == 1                                                  # one color scale over every tree
+
+
+def test_unticking_only_lineages_that_divide_draws_them_all(qtbot, tmp_path, clean_memo):
+    ctx, st = _field_page(qtbot, tmp_path, dividing=False)
+    assert st.lineage_dividing is False
+    assert {int(g.rsplit(":", 1)[1]) for g in _branches(ctx)} == set(st.data["A01"].table["track_id"].astype(int))
+    assert _caption(ctx) == "Field 001 of A01: 10 of 10 lineages drawn, largest first."
+
+
+def test_stepping_and_choosing_a_field_go_through_the_wells_fields_and_one_lineage_stays_in_the_field(
+        qtbot, tmp_path, clean_memo):
+    ctx, st = _field_page(qtbot, tmp_path, "A01", "B01", fovs=("001", "002"))
+    combo, row = ctx.widgets.get("_tr_lineage_field_cb"), _row(ctx)
+    assert [combo.itemText(i) for i in range(combo.count())] == [
+        f"{w} · field {f} · {combo.itemText(i).rsplit(' · ', 1)[1]}"
+        for i, (w, f) in enumerate([("A01", "001"), ("A01", "002"), ("B01", "001"), ("B01", "002")])]
+    assert combo.itemText(0) == "A01 · field 001 · 10 lineages"
+    assert row.count.text() == "1 of 4" and row.following.toolTip() == "Next field"
+    row.following.click()
+    assert _fig(ctx).axes[0].get_title(loc="left").startswith("A01 · field 002 · ")
+    combo.setCurrentIndex(3)
+    assert _fig(ctx).axes[0].get_title(loc="left").startswith("B01 · field 002 · ") and row.count.text() == "4 of 4"
+    ctx.widgets.get("_tr_lineage_show_seg").setCurrentIndex(0)
+    assert _fig(ctx).axes[0].get_title(loc="left").endswith(" · B01 · field 002")       # the field's largest lineage
+
+
+def test_a_click_in_all_in_field_focuses_that_track_and_one_lineage_then_shows_its_family(qtbot, tmp_path, clean_memo):
+    from types import SimpleNamespace
+
+    from review.features.tracking import controller
+
+    ctx, st = _field_page(qtbot, tmp_path)
+    table = st.data["A01"].table
+    second = [int(r) for r, n in table.groupby("root_track_id").size().items() if n == 5][1]
+    leaf = int(table[table["root_track_id"] == second]["track_id"].max())
+    hit = next(h for h in st.hits if h.key == ("A01", leaf))
+    x, y = hit.ax.transData.transform(hit.xy_data[1])
+    controller.on_press(ctx, SimpleNamespace(button=1, x=x, y=y, canvas=None, inaxes=hit.ax))
+    assert st.focus == ("A01", leaf)
+    gids = [c.get_gid() for c in _fig(ctx).axes[0].collections]
+    assert f"focus:A01:{leaf}" in gids and len(_branches(ctx)) == 10         # still every tree, that branch marked
+    assert [t.get_text() for t in _fig(ctx).legends[0].get_texts()][-1] == f"Focused track · #{leaf}"
+    ctx.widgets.get("_tr_lineage_show_seg").setCurrentIndex(0)
+    assert _fig(ctx).axes[0].get_title(loc="left") == f"Lineage {second} · A01 · field 001"
+
+
+def test_a_focused_track_whose_lineage_is_left_out_is_said_to_be_missing(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, _st = _field_page(qtbot, tmp_path)
+    controller.set_focus(ctx, "A01", 1)                                      # a track that never divides
+    assert "The focused track's lineage is not drawn" in ctx.widgets.get("_tr_status").text()
+    ctx.widgets.get("_tr_lineage_dividing_cb").click()
+    assert "not drawn" not in ctx.widgets.get("_tr_status").text()
+
+
+def test_a_field_in_which_nothing_divides_is_drawn_whole_and_a_crowded_one_is_cut_and_both_are_said(monkeypatch):
+    from review.features.tracking import lineage_compute as lc
+
+    flat = [lc.LineageEntry("A01", r, 1, "001", False) for r in (1, 2, 3)]
+    assert lc.drawn_of_field(flat, only_dividing=True) == flat
+    layout = lc.LineageLayout({}, [], [], 1, 0, {}, 3)
+    say = lambda **kw: lc.field_caption(layout, well="A01", fov="001", colour_text=None, **kw)[0]    # noqa: E731
+    assert say(entries=flat, wanted=flat, drawn=3, only_dividing=True) == (
+        "Field 001 of A01: 3 of 3 lineages drawn, largest first. None of them divides, so none is left out for that.")
+    assert say(entries=flat, wanted=flat, drawn=1, only_dividing=False) == (
+        "Field 001 of A01: 1 of 3 lineages drawn, largest first. 2 more are left out because the figure holds at most 300 rows.")
+    tree = lc.LineageEntry("A01", 4, 3, "001", True)
+    assert say(entries=[tree, flat[0]], wanted=[tree], drawn=1, only_dividing=True).endswith("1 that never divides is left out.")
+
+
+def test_the_figure_holds_at_most_max_field_rows_and_always_the_largest(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.features.tracking import controller, lineage_compute
+
+    ctx, _st = _field_page(qtbot, tmp_path, dividing=False)
+    monkeypatch.setattr(lineage_compute, "MAX_FIELD_ROWS", 7)                # two trees of three leaves and one single track
+    controller.tr_redraw(ctx)
+    assert len(_branches(ctx)) == 11
+    assert "3 of 10 lineages drawn" in _caption(ctx) and "7 more are left out" in _caption(ctx)
+    monkeypatch.setattr(lineage_compute, "MAX_FIELD_ROWS", 1)
+    controller.tr_redraw(ctx)
+    assert len(_branches(ctx)) == 5
+
+
+def test_the_step_of_stacked_lineages_is_not_that_of_one_that_ends_in_the_first_frame():
+    from review.features.tracking import lineage_compute as lc
+
+    long = lc.LineageLayout({1: (0.0, 1.0, 0.0)}, [], [1], 1, 0, {}, 1, {1: (0, 2)}, {}, float, 0.5)
+    short = lc.LineageLayout({2: (0.0, 0.0, 0.0)}, [], [2], 1, 0, {}, 1, {2: (0, 0)}, {}, float, 1.0)
+    for order in ((long, short), (short, long)):
+        assert lc.stack_layouts(order).step == 0.5
+
+
+def test_a_tall_field_figure_grows_with_its_rows_and_writes_the_times_at_both_ends(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import renderer
+
+    assert renderer.field_height(3) == renderer.BASE_HEIGHT_IN
+    assert renderer.field_height(100) == pytest.approx(2.6 + 18.0)
+    ctx, _st = _field_page(qtbot, tmp_path, copies={"A01": 12})
+    assert ctx.widgets.get("_tr_canvas").minimumHeight() >= int((2.6 + 0.18 * (36 + 0.6 * 11)) * _fig(ctx).dpi)
+    ax = _fig(ctx).axes[0]
+    _fig(ctx).canvas.draw()
+    assert ax.xaxis.get_major_ticks()[1].label1.get_visible() and ax.xaxis.get_major_ticks()[1].label2.get_visible()
+    shown = _fig(ctx).canvas.get_renderer()
+    bar_title = next(a for a in _fig(ctx).axes if getattr(a, "_aw_colorbar", False))._right_title.get_window_extent(shown)
+    times = [tick.label2.get_window_extent(shown) for tick in ax.xaxis.get_major_ticks() if tick.label2.get_text()]
+    assert times and not [t for t in times if t.overlaps(bar_title)]         # the last time ran into the color bar's title
+    assert not ax._left_title.get_window_extent(shown).overlaps(bar_title)

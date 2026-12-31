@@ -77,6 +77,7 @@ def build_observation_controls(ctx, band) -> None:
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
     slot = QWidget()
+    slot.setObjectName("ControlBandGroup")        # a bare container: transparent, or it paints over a row's hairline
     slot_lay = QHBoxLayout(slot)
     slot_lay.setContentsMargins(0, 0, 0, 0)
     slot_lay.addWidget(row)

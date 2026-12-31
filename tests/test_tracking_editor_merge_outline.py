@@ -38,7 +38,7 @@ def test_a_relative_of_two_read_cells_is_one_outlined_cell_naming_both():
     reading = sc.Reading(previous=((2, 3), (2, 4)), next=(), many=True)
     assert reading.labels(sc.PREVIOUS) == (2,) and reading.owners(sc.PREVIOUS) == {2: (3, 4)}
     assert sc.relative_text(2, (3, 4)) == "2 (of 3, 4)" and sc.relative_text(2, 3) == "2 (of 3)"
-    assert sc.caption(sc.PREVIOUS, "t1", (2,), {2: (3, 4)}) == "Previous · t1 · parent 2 (of 3, 4)"
+    assert sc.caption(sc.PREVIOUS, "t1", (2,), {2: (3, 4)}, divided=True) == "Previous · t1 · parent 2 (of 3, 4)"
 
 
 def test_one_picked_cell_is_read_as_before_and_says_nothing_of_a_merge(page):
@@ -46,7 +46,7 @@ def test_one_picked_cell_is_read_as_before_and_says_nothing_of_a_merge(page):
     assert page.editor.focus_labels() == [3]
     assert page.editor._current_caption.text() == "Editing · 02h00m"
     assert said(page.editor.pane(sc.PREVIOUS)) == "Previous · 01h30m · parent 2"
-    assert said(page.editor.pane(sc.NEXT)) == "Next · 02h30m · daughter 3"
+    assert said(page.editor.pane(sc.NEXT)) == "Next · 02h30m · cell 3"
 
 
 def test_every_picked_cell_is_outlined_and_each_neighbour_relative_names_its_owner(page):
@@ -58,7 +58,7 @@ def test_every_picked_cell_is_outlined_and_each_neighbour_relative_names_its_own
     for row in (20.5, 30.5):                                       # the ring surrounds both picked cells
         assert ring.contains(12.5, row)
     assert said(editor.pane(sc.PREVIOUS)) == "Previous · 01h30m · parent 2 (of 3, 4)"
-    assert said(editor.pane(sc.NEXT)) == "Next · 02h30m · daughters 3 (of 3), 4 (of 4)"
+    assert said(editor.pane(sc.NEXT)) == "Next · 02h30m · cells 3 (of 3), 4 (of 4)"
 
 
 def test_a_merge_waiting_says_what_the_merged_cell_becomes_and_the_words_go_with_the_pick(page):

@@ -86,8 +86,13 @@ def draw_grouped_bar_mode(
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
     _thr_q = threshold_words(ctx)
-    _fc_suffix = (_fc.fold_change_suffix_for(ctx, "bar")
-                  + _rel_suffix(ctx))
+    # One set of words per panel: each panel's baseline is resolved on its own.
+    _fc_suffix, _fc_suffix_frac, _fc_suffix_n = (
+        _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, panel)))
+        + _rel_suffix(ctx) for panel in (_fc.PANEL_MEAN, _fc.PANEL_FRAC, _fc.PANEL_EVENTS))
+    _fc_label = _fc.fold_change_suffix_for(
+        ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, _fc.PANEL_MEAN)),
+        count=False) + _rel_suffix(ctx)
     _tp_suffix = timepoint_title(target_ts, tp_str)
     # Cluster headers (annotate_cluster_headers) sit at y≈1.02 over every panel;
     # when any survive normalization, push each panel's title up so it clears
@@ -96,16 +101,16 @@ def draw_grouped_bar_mode(
     # clears both; ``cluster_header_pad`` is shared with Batch Export's figure.
     _draw.set_panel_title(
         ax_mean, f"{_ch} {_metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}  —  {_tp_suffix}", cluster_header_pad(items))
-    _draw.set_panel_ylabel(ax_mean, f"{_ch} {_metric_label}{_fc_suffix}")
+    _draw.set_panel_ylabel(ax_mean, f"{_ch} {_metric_label}{_fc_label}")
     _draw.set_panel_title(
-        ax_frac, f"{fraction_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}", cluster_header_pad(items))
+        ax_frac, f"{fraction_title(_metric_key)}{_fc_suffix_frac}  —  {_tp_suffix}", cluster_header_pad(items))
     if ax_n is not None:
         fov_active = ctx.state.plot.use_fov_replicates
         if fov_active:
-            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)/FOV"
         else:
-            n_title = f"{events_total_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_total_title(_metric_key)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)"
         _draw.set_panel_title(ax_n, n_title, cluster_header_pad(items))
         _draw.set_panel_ylabel(ax_n, n_ylabel)

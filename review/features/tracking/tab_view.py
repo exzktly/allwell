@@ -12,12 +12,13 @@ own them; this module builds the places they go.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QTabBar, QVBoxLayout, QWidget
 
 from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
 from review.features.tracking import controller as trc
 from review.features.tracking import cells_view, controls, editor_view, renderer, table_view
+from review.features.tracking.lineage_row_view import LineageRow
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -27,6 +28,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.notice import ATTENTION, Notice
+from widgets.page_stack import LeastOfCurrentPageStack
 
 _FIG_W, _FIG_H = 8.0, renderer.BASE_HEIGHT_IN
 
@@ -35,7 +37,7 @@ _VIEW_TIPS = {
     "traces": "A measurement against time, one thin line per track, with each well's and each group's mean over them.",
     "cells": "The whole field, every cell outlined: click a cell to follow its track on every view. Turn on Edit to "
              "correct the outlines and the tracks.",
-    "lineage": "The family tree of one lineage: time along x, one branch per track, forks at divisions.",
+    "lineage": "Family trees, one lineage or every one of a field: time along x, one branch per track, forks at divisions.",
     "divisions": "How long cell cycles take, how many divisions there are over time, and what fraction of the cells "
                  "present at the start divided.",
     "motility": "How fast the tracks move, how straight they go, how far they drift, and where they went.",
@@ -90,6 +92,10 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     )
     from widgets.plot_card import PlotCard
 
+    from review.core import inspector_service
+
+    inspector_service.set_detail_hint(
+        "Tracking", "No track selected. Click a line, branch, point, cell or table row to see its images.", when=trc.offers_pick)
     st = ctx.state.feature_slice("tracking")
     reg = ctx.widgets
     plot_area, plot_layout = make_plot_area(parent)
@@ -105,7 +111,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
 
     binder = Binder(controls.TrackingStore(ctx))
     reg.register("_tr_binder", binder)
-    render_band(band, [s for s in controls.SPECS if s.place.home == "band"], binder, registry=reg)
+    render_band(band, [s for s in controls.SPECS if s.place.home == "band" and s.place.group != controls.LINEAGE_ROW],
+                binder, registry=reg, group_titles=controls.BAND_HEADINGS)
 
     # The Display page: the Appearance controls of the views are laid out in it, as the Nanowells page lays out its own.
     display_btn, _display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
@@ -133,6 +140,11 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     reg.register("_tr_notice", notice)
     layout.addWidget(notice)
 
+    lineage_row = LineageRow(ctx, binder, main)
+    reg.register("_tr_lineage_row", lineage_row)
+    reg.register("_tr_lineage_sync", lineage_row.sync)
+    layout.addWidget(lineage_row)
+
     # One card for the four figure views, the table for the Table view, the field for the Cells view; the stack shows the one
     # the view needs.
     card = PlotCard(main, figsize=(_FIG_W, _FIG_H), constrained=False, header=False)
@@ -159,7 +171,9 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     card_scroll.setWidget(card)
     install_canvas_wheel_scroll(card.canvas, card_scroll)
 
-    stack = QStackedWidget(main)
+    # The least height is the shown page's: the Cells view's 300 px held the Lineage view, which has a row over its figure,
+    # taller than a phone held sideways.
+    stack = LeastOfCurrentPageStack(main)
     cells_host = cells_view.build_host(ctx, main)
     stack.addWidget(card_scroll)
     stack.addWidget(table)
@@ -183,6 +197,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
             view_bar.setCurrentIndex(view_index(st.view))
         finally:
             view_bar.blockSignals(blocked)
+        trc.viewer_follows_figure(ctx)
 
     reg.register("_tr_refresh_controls", refresh_controls)
     # The track viewer is built by the controller when a track is first focused; the editor imports the controller,
@@ -191,6 +206,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)
+    reg.register("_tr_page", plot_area)         # what the inspector tells this page by, whichever view is open
     trc.follow_app_focus(ctx)                   # a cell focused on another page follows its track here (one focus)
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")

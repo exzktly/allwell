@@ -78,9 +78,11 @@ def test_a_click_in_the_previous_pane_names_the_parent_and_in_the_next_pane_the_
 
 def test_the_captions_say_the_side_the_timepoint_and_what_is_outlined():
     assert sc.caption(sc.PREVIOUS, "t3", ()) == "Previous · t3"
-    assert sc.caption(sc.PREVIOUS, "t3", (2,)) == "Previous · t3 · parent 2"
-    assert sc.caption(sc.NEXT, "t5", (3,)) == "Next · t5 · daughter 3"
-    assert sc.caption(sc.NEXT, "t5", (3, 4)) == "Next · t5 · daughters 3, 4"
+    assert sc.caption(sc.PREVIOUS, "t3", (2,)) == "Previous · t3 · cell 2"
+    assert sc.caption(sc.PREVIOUS, "t3", (2,), divided=True) == "Previous · t3 · parent 2"
+    assert sc.caption(sc.NEXT, "t5", (3,)) == "Next · t5 · cell 3"
+    assert sc.caption(sc.NEXT, "t5", (3, 4)) == "Next · t5 · cells 3, 4"
+    assert sc.caption(sc.NEXT, "t5", (3, 4), divided=True) == "Next · t5 · daughters 3, 4"
     # With no frame on a side the caption names the side alone: the blank under it says "No earlier frame" (row U59).
     assert sc.caption(sc.PREVIOUS, None, ()) == "Previous" and sc.caption(sc.NEXT, None, ()) == "Next"
 

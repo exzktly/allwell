@@ -164,6 +164,8 @@ class LineSeries:
         default_factory=lambda: np.empty(0, dtype=float))
     fc_control: object | None = None
     fc_outcome: str = ""
+    #: The timepoint the vs-t0 step of each panel (``fold_change.PANEL_*``) was taken at, ``None`` where there was none.
+    baseline_ts: tuple = _fc.NO_BASELINES
 
 
 @dataclass
@@ -199,7 +201,8 @@ def _aggpoint_to_linepoint(pt) -> LinePoint:
     frac_spread = float(pt[6]) if len(pt) > 6 else 0.0
     n_above_pf_mean = float(pt[7]) if len(pt) > 7 else 0.0
     n_above_pf_spread = float(pt[8]) if len(pt) > 8 else 0.0
-    n_above_spread = float(pt[9]) if len(pt) > 9 else 0.0
+    # ``fold_change.blank_point`` pads a single well's point, which has no events spread, with ``None`` here.
+    n_above_spread = float(pt[9]) if (len(pt) > 9 and pt[9] is not None) else 0.0
     n_above_total = int(pt[10]) if (len(pt) > 10 and pt[10] is not None) else None
     return LinePoint(
         t=t, mean=mean, spread=spread, frac=frac,
@@ -409,8 +412,9 @@ def collect_line_series(
                         _n_above_spread if not rset_per_fov else 0.0,
                         _n_above_total,
                     ))
+            baselines: dict[int, float] = {}
             _raw_pts = normalize_member_pts(
-                _raw_pts, denoms, rset.name, **_norm_kw)
+                _raw_pts, denoms, rset.name, baseline_sink=baselines, **_norm_kw)
             points = [_aggpoint_to_linepoint(pt) for pt in _raw_pts]
             n_wells = len(valid_wells)
             display = (
@@ -423,6 +427,7 @@ def collect_line_series(
                 cdf_vals=(np.concatenate(cdf_parts) if cdf_parts
                           else np.empty(0, dtype=float)),
                 fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
+                baseline_ts=tuple(map(baselines.get, range(3))),
             ))
         return series_out, band_lbl
 
@@ -476,7 +481,8 @@ def _per_well_series(ctx, denoms, hidden_members, *, threshold, use_sem, val_col
             fluor_gates=fluor_gates,
             per_fov_spread=per_fov_spread,
         )
-        pts = normalize_member_pts(list(pts or []), denoms, label, **norm_kw)
+        baselines: dict[int, float] = {}
+        pts = normalize_member_pts(list(pts or []), denoms, label, baseline_sink=baselines, **norm_kw)
         points = [_aggpoint_to_linepoint(pt) for pt in (pts or [])]
         cdf_vals = np.empty(0, dtype=float)
         if include_cdf and all_fluor_values_filtered is not None:
@@ -492,6 +498,7 @@ def _per_well_series(ctx, denoms, hidden_members, *, threshold, use_sem, val_col
             key=label, display=display, color=color, kind="well",
             wells=[label], points=points, cdf_vals=cdf_vals,
             fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
+            baseline_ts=tuple(map(baselines.get, range(3))),
         ))
     return out
 
@@ -910,6 +917,19 @@ def render_line_series(
     return any_ts, any_cdf, any_n
 
 
+def retitle_fallbacks(ctx, axes: LineAxes, series_list, suffix: str, *, fov_active: bool) -> None:
+    """Say on each time panel how many of its curves were not taken against the chosen baseline timepoint.
+
+    The titles and axis labels were written with *suffix*, before the series were collected. Each panel counts its own
+    curves (``fold_change.baseline_fallbacks``). The count goes in the title only."""
+    for ax, panel in ((axes.mean, _fc.PANEL_MEAN), (axes.frac, _fc.PANEL_FRAC), (axes.n, _fc.PANEL_EVENTS)):
+        counted = _fc.baseline_fallbacks(ctx, _fc.line_baselines_used(series_list, panel, per_fov=fov_active))
+        if counted[0]:
+            for text, count in ((ax.title, True), (ax.yaxis.label, False)):
+                said = _fc.fold_change_suffix_for(ctx, "line", fallback=counted, count=count)
+                text.set_text(text.get_text().replace(suffix, said))
+
+
 def line_status_text(ctx, series_list, fc_misses, active_rsets, selected) -> str:
     """What the status bar says after a line redraw.
 
@@ -1189,6 +1209,7 @@ def redraw_line_plots(
         # line figure resolves it from, so the two cannot disagree.
         color_mode=line_color_mode(ctx.state.plot),
     )
+    retitle_fallbacks(ctx, axes, series_list, _fc_suffix, fov_active=_fov_active)
 
     from review.core.channel_state_controller import on_cut_not_set
     if on_cut_not_set(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel):

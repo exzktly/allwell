@@ -117,5 +117,6 @@ def show_nanowell(ctx, well: str, q: int, r: int, timepoint: str = "") -> bool:
         st.timepoint = str(timepoint)
     if not notebook.setCurrentByName("Nanowells"):
         return False
+    st.site_asked = (str(well), int(q), int(r))      # after the page is shown, which forgets what was asked before
     nwc.selection_changed(ctx)
     return True

@@ -240,7 +240,7 @@ def test_group_names_under_the_columns_survive_a_properties_style_pass_with_no_r
     assert _name_colours(_named_axes(ctx)) == {_screen_ink()}
 
 
-def test_the_lineage_rails_the_id_label_and_the_legend_swatch_follow_the_theme(page):
+def test_the_lineage_outline_the_id_label_and_the_legend_swatch_follow_the_theme(page):
     from review.features.tracking import controller
     from ui import theme
 
@@ -248,10 +248,10 @@ def test_the_lineage_rails_the_id_label_and_the_legend_swatch_follow_the_theme(p
     controller.set_view(ctx, "lineage")
 
     def ink():
-        rails = _rgb(_artist(ctx, "focus:A01:6").get_edgecolor()[0])
+        outline = _rgb(_artist(ctx, "focus:A01:6").get_edgecolor()[0])
         label = _rgb(_artist(ctx, "id:A01:6").get_color())
         swatch = _rgb(_fig(ctx).legends[0].get_lines()[-1].get_color())
-        return rails, label, swatch
+        return outline, label, swatch
 
     yellow = _rgb(theme.Colors.focused_cell)
     assert ink() == (yellow, yellow, yellow)

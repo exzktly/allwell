@@ -24,7 +24,7 @@ def _ctx(chans, info):
 
 
 @pytest.mark.parametrize("feature, module, name", [
-    ("Scatter", "review.features.scatter.cell_viewer_view", "popup_channels"),
+    ("Cell viewer", "review.core.cell_viewer_view", "popup_channels"),
     ("Tracking", "review.features.tracking._frame_masks", "popup_channels"),
     ("3-D View", "review.features.view_3d.controller", "channels"),
     ("Cell Inspector", "review.data.cell_crop", "popup_channels"),

@@ -277,7 +277,7 @@ def test_what_of_a_saved_view_is_named_is_on_the_figures(gated, tmp_path):
                     ([name], []) if differs else ([], [name])), (field, kind)
         if field == "fc_vs_t0_on":
             said = now["Response Curves"][1]["value_is"]
-            assert said.endswith("The figure and its table both give them as fold change vs first timepoint (ratio)"), said
+            assert said.endswith("The figure and its table both give them as fold change vs first ticked timepoint (ratio)"), said
 
 
 def test_the_files_are_the_ones_the_page_writes(gated, tmp_path):

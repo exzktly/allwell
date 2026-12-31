@@ -53,7 +53,7 @@ def open_inspector(ctx, cell: FocusedCell, *, view: dict | None = None) -> bool:
     card = _card(ctx)
     if view:
         card.apply_view(view)
-    previous = inspector_service.inspector(ctx).tabWidget("detail") if ctx.widgets.has(inspector_service.KEY) else None
+    previous = inspector_service.picked_detail(ctx)     # never the page's hint: there is no going Back to that
     replaced = previous if previous is not None and previous is not card else None
     card.set_replaced(replaced)
     asked = card.st.request

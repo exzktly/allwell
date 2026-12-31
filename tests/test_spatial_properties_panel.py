@@ -42,46 +42,27 @@ def test_spatial_properties_panel_opens_and_toggles(loaded_app_shape):
     assert not insp.holds(sb) and sb.isHidden()
 
 
-def _flow_host(widget):
-    """The nearest ancestor of *widget* whose layout is a ``FlowLayout``.
-
-    A scope control is not a direct child of the flow: ``ControlBand.add_scope``
-    bundles a labelled control with its caption into a ``flow_group`` container
-    (a ``QHBoxLayout``, so the label can never wrap away from its control) and
-    adds that container to the flow. Walking up rather than reading
-    ``parentWidget()`` keeps this assertion about the property that matters —
-    the control sits inside a zone that wraps — instead of about how many
-    containers currently sit between the two.
-    """
-    from widgets.flow_layout import FlowLayout
-    node = widget.parentWidget()
+def _form_of(widget):
+    """The inspector's Data-tab form that *widget* has a row in, and that row; ``(None, None)`` outside one."""
+    row, node = None, widget
     while node is not None:
-        if isinstance(node.layout(), FlowLayout):
-            return node
+        if node.objectName() == "ControlSheetRow":
+            row = node
+        if node.objectName() == "ControlBandForm":
+            return node, row
         node = node.parentWidget()
-    return None
+    return None, None
 
 
 @pytest.mark.slow
-def test_control_rows_use_reflowing_flow_layout(loaded_app_shape):
-    """The Spatial controls live in a FlowLayout-backed zone, so they wrap onto
-    extra lines when the pane narrows — e.g. when the Properties dock opens or in
-    Split View — instead of crushing / overlapping the dense combos. (The
-    wrapping geometry itself is covered by tests/test_flow_layout.py; here we
-    assert the controls are wired to it, which the offscreen harness can verify
-    without shown widgets.)
-
-    Both the always-present controls (Level) and the parameter groups shown only
-    for the relevant level (Colonies) go through the same zone: the scope side of
-    the tab's shared ``ControlBand``.
-    """
+def test_each_control_has_a_row_of_its_own_on_the_data_tab(loaded_app_shape):
+    """The Spatial controls are rows of one form on the inspector's Data tab, so a narrow pane (the inspector open, Split
+    View) never crushes one control against another. Both the always-present Level and the parameters shown only for one
+    level (Colonies) are in it, each in its own row."""
     app = loaded_app_shape
     _open_spatial(app)
     reg = app._ctx.widgets
-    level_host = _flow_host(reg.get_or_none("_sp_level_seg"))
-    method_host = _flow_host(reg.get_or_none("_sp_method_cb"))
-    assert level_host is not None, "Level control is not inside a flowing zone"
-    assert method_host is not None, "Colonies control is not inside a flowing zone"
-    # One band, one scope zone — not a control row per group.
-    assert level_host is method_host
-    assert level_host.objectName() == "ControlBandScope"
+    level_form, level_row = _form_of(reg.get_or_none("_sp_level_seg"))
+    method_form, method_row = _form_of(reg.get_or_none("_sp_method_cb"))
+    assert level_form is not None and level_form is method_form
+    assert level_row is not None and method_row is not None and level_row is not method_row

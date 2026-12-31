@@ -241,6 +241,7 @@ merged: it is absent from the integration branch.
 | A31 | A batched remote nanowell run writes a cutoff of 0 for the wrong channel | B1a | open | Confirmed by the B1a review on a real nanowell output, the same at `4ea2dfad6` and `9fcebd00b`: the batched run's local pass writes `{'nir': 0.0}` and warns that the archives gave no usable image pairs; a single-shot run says a nanowell run keeps no segmentation image and writes `{'phase': 0.0}`. |
 | A32 | The main window replaces the load report on its status line at once | A20 | open | Confirmed in the real `AllWellApp` by the A20 review, the same at `7a2d30e2f` and `079ad347b`: after a load with one bad override and one bad threshold the line read `Loaded: d1`; only the 12-second toast carried the report. |
 | A33 | Bad gates and cutoffs vanish without a word, and a gating reload says what is not true | A20 | open | Confirmed by the A20 review at `079ad347b`: gates `"high"`, `"5"` and `true` load as nothing, 5.0 and 1.0; when `pipeline_info.json` becomes unreadable during a session, gates of 500 and a cutoff of 12 become empty and the screen says "Review now shows the saved values". |
+| A34 | The Tracking editor does not say what a deleted cell took out of the tracks | D2 | open | Found by the D1/D2 review: `review/data/track_store.py::removal_notes` words it and nothing calls it. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -274,6 +275,7 @@ merged: it is absent from the integration branch.
 | C25 | Widgets that keep themselves alive: reference cycles and never-freed widgets | A14 | open | Found by the A14 review at `4148a1a1b`; sites and measurements in the brief. |
 | D1 | Definitions that nothing references |  | open |  |
 | D2 | Definitions that only tests reference | D1 | open |  |
+| D3 | What D1 and D2 left without a user | D2, B1b | open | Listed by the D1/D2 review at `c25f9420e`. |
 | H1 | History narration in application comments and docstrings | C16, C22, C18, C12, C13, B4, D2 | open |  |
 | H2 | References to tracker rows, audit items and `CLAUDE.md` sections in code | H1 | open |  |
 | H3 | History phrasing in `ARCHITECTURE.md` |  | open |  |
@@ -416,7 +418,7 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 | `a-report` | `claude/quality-a-report`, on top of `a30` | none | A32, A33: being built | to be run on the accepted head |
 | `a30` | `claude/quality-a30` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | to be run once `b1a` has merged |
 | `b1a` | `claude/quality-b1a` `f5a2c9b05`, which holds `a-curation` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | running, for both batches |
-| `d` | `claude/quality-d` `c25f9420e` | none | D1, D2: built, under their first review; taken out of `c-datasets` | to be run on the accepted head |
+| `d` | `claude/quality-d` `c25f9420e` | D1, D2 (first review) | none | to be run together with `a30` and `a29` |
 | `b1b` | `claude/quality-b1b`, on top of `a30` and `d` | none | B1b: being built | to be run on the accepted head |
 
 ## Extra sessions
@@ -1278,6 +1280,22 @@ session, asserted on the gates and on the sentence.
 
 **Done when** no entry is lost without being named, and no message says something else than what happened.
 
+### A34 — what a deleted cell took out of the tracks
+
+**Where.** `review/data/track_store.py::removal_notes`, which nothing calls; the Tracking editor's delete.
+
+**What is wrong.** Deleting a cell in the Tracking editor also takes it out of its track, and each cell that followed
+it starts a track of its own. The sentences that say how many of each were written and are never shown.
+
+**Change.** Show them where the editor already reports an edit, once per edit and only for what that edit did, not for
+every earlier one. Decide `review/domain/z_view.py::reshaped_notice` in the same row: if a cell of a whole-volume
+dataset can be reshaped in the Tracking editor now, say its sentence after the re-measure; if it cannot, delete it.
+
+**Test.** Delete, through the real editor, a cell with two daughters, and assert the text on the status line; delete a
+second cell and assert that the first is not reported again.
+
+**Done when** neither function is without a caller.
+
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
 **Where.** 3,041 three-argument `getattr` calls in application code. The ones this row removes read a field that the
@@ -1888,6 +1906,27 @@ point the test at the real name and delete the alias.
 **Change.** Classify each name, apply the ruling, and write the kept accessors' count in the Evidence.
 
 **Done when** every remaining name is a view accessor used by a test that asserts on what it returns.
+
+### D3 — what D1 and D2 left without a user
+
+**Where and change.** Delete each, with the tests that hold only it and the sentences that describe it:
+
+1. `per_well_selection` on `FeatureDescriptor` (`review/core/feature_registry.py`), set by seven descriptors in
+   `review/features/registry.py` and read by nothing. The comment at the top of `review/core/selection_controller.py`,
+   and the ARCHITECTURE passages that name the flag or `_PER_WELL_TAB_NAMES`, describe a rule the application does not
+   have; the plate's rule is `_WELL_EDITING_TAB_NAMES`.
+2. `flow_break` and `FLOW_BREAK` (`widgets/flow_layout.py`, and the branch in `widgets/control_band_form.py`).
+3. `ModeBar.setFillHeight` (`widgets/mode_bar.py`), with the comment in `allwell.py` and the ARCHITECTURE sentence
+   about a mode bar that fills the header.
+4. `place_from_pattern` (`pipeline/tile_grid.py`). ARCHITECTURE names it as how data with no record is placed; that is
+   `scan_cells` in `pipeline/nanowell_pattern_record.py` and then `place_from_record`.
+5. The Custom tile of `ColorSwatchRow` (`allow_custom`, `_on_picker_live`, `_on_picker_committed`), which only the
+   file's own demonstration switches on.
+
+**Also.** `tests/test_nanowell_rare_*`: the page's own panel draws the grey control band (gid `rare-exceed-band`) and
+no test asserts it; add the assertion.
+
+**Done when** `git grep` finds none of these names, and the scorecard's two counts of unused definitions have not risen.
 
 ### H1 — history narration in comments and docstrings
 

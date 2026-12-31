@@ -197,7 +197,7 @@ def test_a_nanowell_the_page_comes_back_to_opens_nothing(qtbot, page):
     page.widgets.get("_nw_show_detail")(False)                      # as when its series is not read yet
     page.widgets.get("_nw_show_detail")(True)
     assert not svc.is_open(page) and insp.tabWidget("detail") is detail
-    st.selected_sites = [["B01", 0, 0]]                             # restored, not picked
+    st.selected_sites, st.site_asked = [["B01", 0, 0]], ("A01", 1, 0)    # restored, not the one asked for
     nwc.redraw(page)
     assert not svc.is_open(page) and insp.tabWidget("detail") is detail
 

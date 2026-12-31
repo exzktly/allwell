@@ -382,6 +382,24 @@ def test_a_focus_in_a_well_that_is_not_selected_leaves_detail_empty_until_the_we
     assert viewer.focused_track() == ("B01", 1) and insp.tabWidget("detail") is viewer
 
 
+def test_detail_holds_no_other_track_while_the_well_of_a_moved_focus_is_read_nor_for_a_track_that_is_not_there(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, _visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01",))
+    controller.set_focus(ctx, "A01", 6)
+    insp, viewer = svc.inspector(ctx), ctx.widgets.get("_tr_viewer")
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    controller.tr_on_selection_changed(ctx)
+    controller.set_focus(ctx, "B01", 1)
+    assert st.bridge is not None and insp.tabWidget("detail") is None          # not A01's track 6
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert insp.tabWidget("detail") is viewer and viewer.focused_track() == ("B01", 1)
+    controller.set_focus(ctx, "B01", 999)
+    assert insp.tabWidget("detail") is None and svc.remembered_pick(ctx, "Tracking") is None
+
+
 def test_a_popped_out_viewer_waits_for_the_well_of_a_moved_focus(qtbot, tmp_path, clean_memo, monkeypatch):
     from review.core.focus_state import FocusedCell
     from review.features.tracking import controller

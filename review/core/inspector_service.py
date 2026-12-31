@@ -722,8 +722,7 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
         if page is not None:
             _record_pick(host(ctx), page, widget, fill)
         return False
-    if reveal:
-        serve_widget(ctx, anchor)
+    serve_widget(ctx, anchor)             # not revealing, the pane is the focused one already
     h = host(ctx)
     _fill_roots(ctx, h)
     insp = h.inspector

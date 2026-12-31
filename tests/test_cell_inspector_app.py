@@ -1006,6 +1006,8 @@ def test_the_card_given_back_to_its_page_shows_the_cell_focused_meanwhile(world,
 
 def test_a_new_dataset_clears_the_card_takes_it_off_detail_and_refills_its_channels(world):
     card = _open(world)
+    card.message.setText("the last dataset's words")
+    card.message.setVisible(True)
     world.ctx.state.channel.fluor_channels = ["mcherry"]
     world.ctx.state.dataset.pipeline_info = {**world.ctx.state.dataset.pipeline_info, "nuclear_token": "",
                                              "z": {"handling": "plane", "planes_total": 5}}
@@ -1017,7 +1019,7 @@ def test_a_new_dataset_clears_the_card_takes_it_off_detail_and_refills_its_chann
     from review.core import inspector_service
 
     assert inspector_service.inspector(world.ctx).tabWidget("detail") is None
-    assert card.message.text() == ""
+    assert card.message.text() == "" and card.message.isHidden()
 
 
 def test_the_run_s_numbers_are_the_row_at_the_cell_s_own_timepoint(world):

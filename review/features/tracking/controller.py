@@ -768,7 +768,7 @@ def _drop_focus(ctx) -> None:
     st = _state(ctx)
     st.focus = None
     st.frame = None
-    st.restored = st.reveal_owed = False
+    st.restored = False
     viewer = _viewer(ctx)
     if viewer is None:
         return

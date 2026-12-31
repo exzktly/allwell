@@ -491,7 +491,9 @@ def test_a_pick_filed_for_the_page_still_served_is_on_its_tab_at_once_and_opens_
     assert not svc.is_open(ctx) and insp.tabWidget("detail") is None and _order(page) == ["a", "b", "c"]
 
 
-def test_a_redraw_in_the_other_pane_of_split_view_is_kept_for_it_and_leaves_the_focus(desk):
+def test_a_redraw_in_the_other_pane_of_split_view_is_kept_for_it_and_leaves_the_focus(desk, monkeypatch):
+    from review.core import split_view
+
     ctx, _win, _split, _rail, page, labels, leaf = desk
     other = QWidget(page.parentWidget())
     other.show()
@@ -505,6 +507,12 @@ def test_a_redraw_in_the_other_pane_of_split_view_is_kept_for_it_and_leaves_the_
     assert ctx.runtime.split.focused == "Bar Plots" and svc.inspector(ctx).tabWidget("detail") is labels["a"]
     assert svc.remembered_pick(ctx, "Tracking") is labels["c"] and svc.remembered_pick(ctx, "Bar Plots") is labels["a"]
     assert not svc.serves(ctx, mark) and svc.serves(ctx, labels["b"])
+    focused = []
+    monkeypatch.setattr(split_view, "focus_split", lambda _ctx, top: (focused.append(top), leaf.update(name=top)))
+    svc.show_detail(ctx, labels["a"], "Cell", anchor=labels["b"], reveal=False)
+    assert "Tracking" not in focused and svc.remembered_pick(ctx, "Tracking") is labels["c"]
+    svc.show_detail(ctx, labels["c"], "Track", anchor=mark)             # clicked there
+    assert focused[-1] == "Tracking"
     _visit(ctx, leaf, "Tracking")
     assert svc.inspector(ctx).tabWidget("detail") is labels["c"]
     ctx.runtime.split.active = False

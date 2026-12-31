@@ -55,14 +55,14 @@ def _withdraw_flatfielded_claim(info_path: Path, prior_claimed: bool, run: _Remo
     """
     if prior_claimed:
         return False
-    local = {canonical_well_label(p.name[len(run.csv_prefix) + 1:].split(".")[0])
-             for p in Path(run.local_output_dir).glob(f"{run.csv_prefix}_*.csv*")}
-    if not (run.incremental or local - {canonical_well_label(w) for w in run.expected_wells}):
-        return False
     try:
         info = json.loads(info_path.read_text(encoding="utf-8"))
         del info["qc_options"][FLATFIELDED_INPUT_KEY]
     except (OSError, ValueError, KeyError, TypeError):
+        return False                       # the host made no claim
+    local = {canonical_well_label(p.name[len(run.csv_prefix) + 1:].split(".")[0])
+             for p in Path(run.local_output_dir).glob(f"{run.csv_prefix}_*.csv*")}
+    if not (run.incremental or local - {canonical_well_label(w) for w in run.expected_wells}):
         return False
     return try_write_json_atomic(info_path, info)
 

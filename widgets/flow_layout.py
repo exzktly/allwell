@@ -243,20 +243,6 @@ class FlowLayout(QLayout):
                 return True
         return False
 
-    def move_before(self, widget: QWidget, before: QWidget) -> bool:
-        """Move *widget*'s item to just before *before*'s, keeping it alive (as :meth:`move_to_end`); ``False``
-        when either is not in the flow."""
-        items = [item.widget() for item in self._items]
-        if widget not in items or before not in items or widget is before:
-            return False
-        if items.index(widget) == items.index(before) - 1:
-            return True                                  # already there: no relayout
-        moved = self._items.pop(items.index(widget))
-        index = [item.widget() for item in self._items].index(before)
-        self._items.insert(index, moved)
-        self.invalidate()
-        return True
-
     def takeAt(self, index: int) -> QLayoutItem | None:
         if 0 <= index < len(self._items):
             item = self._items.pop(index)

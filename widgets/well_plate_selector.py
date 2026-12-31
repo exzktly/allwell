@@ -1960,11 +1960,6 @@ class WellPlateSelector(QWidget):
         self._grid.set_report_only(on)
         form_registry.declare_drag_owner(self, not self._grid.is_report_only())
 
-    def isReportOnly(self) -> bool:
-        """True for a read-out plate (``setReportOnly``): a press on it selects
-        nothing, so a drag across it has no work to do there."""
-        return self._grid.is_report_only()
-
     def setRowColumnSelectable(self, on: bool) -> None:
         self._grid.set_row_column_selectable(on)
 

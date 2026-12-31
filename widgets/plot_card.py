@@ -777,9 +777,6 @@ class PlotCard(QFrame):
     # there is no header widget to reach into. They stay callable rather
     # than raising so a caller does not have to branch on how the card was
     # constructed.
-    def hasHeader(self) -> bool:
-        return self._header is not None
-
     def setFigureTitle(self, text: str) -> None:
         if self._header is None:
             return
@@ -800,9 +797,6 @@ class PlotCard(QFrame):
         if self._header is None:
             return
         self._sync_theme_ui()
-
-    def headerWidget(self) -> QWidget | None:
-        return self._header
 
     def setHeaderVisible(self, visible: bool) -> None:
         """Show or hide the card header."""
@@ -825,9 +819,6 @@ class PlotCard(QFrame):
             lay.addWidget(widget)
         self._left_holder.setVisible(widget is not None)
 
-    def leftHeaderWidget(self) -> QWidget | None:
-        return getattr(self, "_left_holder", None)
-
     def setControlsWidget(self, widget) -> None:
         """Mount *widget* in the controls row beneath the header (e.g. the
         error-band / replicates-vs-FOV ``SegmentedControl``s). ``None`` clears."""
@@ -841,9 +832,6 @@ class PlotCard(QFrame):
             lay.addWidget(widget)
             lay.addStretch(1)
         self._controls_row.setVisible(widget is not None)
-
-    def controlsWidget(self) -> QWidget:
-        return self._controls_row
 
     def _build_controls_row(self) -> QWidget:
         self._controls_row = QWidget(self)
@@ -912,9 +900,6 @@ class PlotCard(QFrame):
 
     def statistic(self) -> str:
         return self._stat
-
-    def errorBand(self) -> str:
-        return self._error
 
     # ── plot theme ───────────────────────────────────────────────────
     def plotTheme(self) -> str:

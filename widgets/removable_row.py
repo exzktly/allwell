@@ -91,9 +91,6 @@ class _RemovableRow(QWidget):
         if self._target is not None:
             self._target.setVisible(self._always or self.underMouse())
 
-    def isAlwaysShown(self) -> bool:
-        return self._always
-
     def enterEvent(self, event) -> None:  # Qt naming
         if self._target is not None:
             self._target.setVisible(True)

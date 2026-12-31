@@ -165,9 +165,6 @@ class CollapsibleSection(QWidget):
         if self._expanded:
             self._body.setMaximumHeight(_QWIDGETSIZE_MAX)
 
-    def contentLayout(self) -> QVBoxLayout:
-        return self._body_layout
-
     def setValueWidget(self, widget: QWidget | None) -> None:
         self._header.set_value_widget(widget)
 

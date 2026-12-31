@@ -103,11 +103,6 @@ class Popover(QWidget):
     def contentWidget(self) -> QWidget | None:
         return self._content
 
-    def bodyLayout(self) -> QVBoxLayout:
-        """The card's content layout — for callers that want to add several
-        widgets rather than one ``setContentWidget`` payload."""
-        return self._body
-
     # ── show / hide ──────────────────────────────────────────────────────
     def isOpen(self) -> bool:
         return self.isVisible()

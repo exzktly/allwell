@@ -612,7 +612,7 @@ def test_a_press_on_a_drawn_track_focuses_it_at_the_vertex_it_hit_and_every_view
     assert ctx.widgets.get("_tr_viewer").focused_track() == ("A01", 6)   # the click opened the viewer on it
     assert "focus:A01:6" in _gids(ctx)
     controller.set_view(ctx, "lineage")                               # the focus follows the page into Lineage
-    assert len(_artists(ctx, "focus:A01:6")) == 1                     # the rails above and below the branch
+    assert len(_artists(ctx, "focus:A01:6")) == 1                     # the outline round the branch
     label = _artists(ctx, "id:A01:6")[0]
     assert label.get_text() == "A01 · #6" and label.get_fontweight() == "bold"
     assert to_hex(label.get_color()).lower() == Colors.focused_cell.lower()

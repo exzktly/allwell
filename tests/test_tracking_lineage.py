@@ -7,7 +7,7 @@ second lineage, root 2, is five tracks, 2 -> (6, 7) and 6 -> (8, 9), with the le
 track 6 (timepoint indices 4 to 7) reads 143, 153, 163, 173. The page tests build through
 ``tests/_minimal_shell.py::build_page`` and read back the figure: the artists' ``gid``, their data and the label text.
 
-The test that a focused track's rails are drawn in the Lineage view (the artist ``focus:A01:6``) lands with the row that
+The test that a focused track's outline is drawn in the Lineage view (the artist ``focus:A01:6``) lands with the row that
 finishes J10, beside the click that reaches it.
 """
 

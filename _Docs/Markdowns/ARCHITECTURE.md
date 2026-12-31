@@ -21738,7 +21738,12 @@ the only way to another lineage. They are ordinary specs in the band group `cont
 band, so an agent still finds them among the page's settings. `controller.tr_redraw` calls the row's `sync` after every drawing.
 *All in field* is `lineage_compute.stack_layouts` over the single-lineage layouts, drawn by the same `renderer.draw_lineage` with
 `roots`, so hit testing, focus and colors have one implementation; it stops at `MAX_FIELD_ROWS` rows and `field_caption` states every
-lineage left out and why. The list of lineages is memoised on the state against the identity of the wells' collections, because one
+lineage left out and why. The focused branch of either is surrounded by `_focus_outline`'s closed line over a dark casing
+(`focus:<well>:<track>` and `focus-casing`): a `LineCollection` whose corners are worked out from the axes' transform each time
+they are asked for, a fixed number of points outside the strip (and outside a leaf's end mark), so a resize, a layout engine or
+an export at another resolution leaves it in place. It lies under every strip and mark, so a crowded figure's neighbors are
+never hidden. Its legend sample is one line too (a legend handler draws the box), because the theme pairing repaints a figure
+legend's lines. The list of lineages is memoised on the state against the identity of the wells' collections, because one
 redraw asks for it several times.
 
 **One focus with the app's focused cell.** `controller.set_focus` ends with `_write_app_focus`, which makes the focused track's cell at

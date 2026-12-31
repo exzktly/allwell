@@ -221,7 +221,6 @@ class ScatterCellViewer(QWidget):
         ctrl = FlowLayout(combos, 0, theme.Spacing.sm, theme.Spacing.xs)
         channel_pair, channel_row = self._pair("Channel", combos)
         self._channel_dropdown = QComboBox(channel_pair)
-        self._channel_dropdown.currentIndexChanged.connect(self._display_current_image)
         # A long channel name gives way in a narrow inspector rather than holding the viewer wide.
         self._channel_dropdown.setMinimumWidth(theme.Metrics.num_field_w)
         channel_row.addWidget(self._channel_dropdown)

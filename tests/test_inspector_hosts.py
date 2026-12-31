@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QApplication, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget,
+)
 
 from review.core import inspector_service as svc
 from tests._minimal_shell import minimal_shell
+from widgets.inspector import Inspector
 
 
 @pytest.fixture
@@ -232,3 +235,102 @@ def test_a_redraw_of_a_page_off_screen_leaves_the_detail_tab_to_the_page_on_scre
     assert svc.show_detail(ctx, labels["a"], "Nanowell", anchor=labels["b"], reveal=False), \
         "a redraw of the page on screen is still shown"
     assert svc.inspector(ctx).tabWidget("detail") is labels["a"]
+
+
+def _two_tabs(qtbot):
+    """An inspector whose Data page holds a button and a field, its Appearance page a field, shown and active."""
+    window = QWidget()
+    qtbot.addWidget(window)
+    frame = QVBoxLayout(window)
+    home = QWidget(window)                  # where the pages' widgets come from: the same window, so lending them keeps
+    home.hide()                             # their places in its tab order
+    outside = QLineEdit(window)
+    insp = Inspector(window)
+    frame.addWidget(insp)
+    frame.addWidget(outside)
+    insp.setTabs([("data", "Data"), ("appearance", "Appearance")])
+    pages = {"data": QWidget(home), "appearance": QWidget(home), "settings": QWidget(home)}
+    firsts = {}
+    for name, widgets in (("data", [QPushButton("Settings ›"), QLineEdit()]), ("appearance", [QLineEdit()]),
+                          ("settings", [QLineEdit(), QPushButton("Reset")])):
+        column = QVBoxLayout(pages[name])
+        for widget in widgets:
+            column.addWidget(widget)
+        firsts[name] = widgets
+    insp.setTabWidget("data", pages["data"])
+    insp.setTabWidget("appearance", pages["appearance"])
+    window.resize(320, 500)
+    window.show()
+    window.activateWindow()
+    qtbot.waitExposed(window)
+    qtbot.waitUntil(window.isActiveWindow)
+    QApplication.processEvents()
+    insp.held_window = window                # the test holds the inspector, which holds its window
+    return insp, pages, firsts
+
+
+def _segment(insp, title):
+    (seg,) = [b for b in insp.findChildren(QAbstractButton) if b.text() == title and b.isVisible()]
+    return seg
+
+
+def _tab_from_here(qtbot):
+    qtbot.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
+    return QApplication.focusWidget()
+
+
+def test_a_tab_pressed_while_a_field_has_the_focus_rings_nothing_and_tab_goes_to_the_first_control(qtbot):
+    insp, pages, firsts = _two_tabs(qtbot)
+    qtbot.mouseClick(_segment(insp, "Appearance"), Qt.LeftButton)
+    (field,) = firsts["appearance"]
+    qtbot.mouseClick(field, Qt.LeftButton)
+    assert field.hasFocus()
+    insp.showTab("appearance")                               # the page that is already on show
+    assert field.hasFocus()
+    qtbot.mouseClick(_segment(insp, "Data"), Qt.LeftButton)
+    button = firsts["data"][0]
+    assert QApplication.focusWidget() is not None and QApplication.focusWidget().isAncestorOf(pages["data"])
+    assert not button.hasFocus()
+    assert _tab_from_here(qtbot) is button
+
+
+def test_a_button_that_opens_a_page_does_not_hand_the_focus_to_a_control_of_it(qtbot):
+    insp, pages, firsts = _two_tabs(qtbot)
+    button = firsts["data"][0]
+    button.clicked.connect(lambda: insp.pushPage("settings", "Settings", pages["settings"], tab="data"))
+    qtbot.mouseClick(button, Qt.LeftButton)
+    field = firsts["settings"][0]
+    assert field.isVisible() and QApplication.focusWidget().isAncestorOf(pages["settings"])
+    assert _tab_from_here(qtbot) is field
+    assert _tab_from_here(qtbot) is firsts["settings"][1], "the rest of the page follows in its own order"
+
+
+def test_the_tab_button_keeps_the_focus_when_the_keyboard_switches_tabs(qtbot):
+    insp, _pages, _firsts = _two_tabs(qtbot)
+    seg = _segment(insp, "Appearance")
+    seg.setFocus(Qt.TabFocusReason)
+    qtbot.keyClick(seg, Qt.Key_Space)
+    assert insp.currentTab() == "appearance" and seg.hasFocus()
+
+
+def test_tab_from_a_scrolled_page_brings_its_first_shown_control_into_view(qtbot):
+    insp, pages, firsts = _two_tabs(qtbot)
+    column = pages["settings"].layout()
+    hidden = QLineEdit(pages["settings"])
+    column.insertWidget(0, hidden)
+    QWidget.setTabOrder(hidden, firsts["settings"][0])       # first in the page's order, and not shown
+    QWidget.setTabOrder(*firsts["settings"])
+    hidden.hide()
+    pages["settings"].setMinimumHeight(1500)
+    column.addStretch(1)
+    insp.pushPage("settings", "Settings", pages["settings"], tab="data")
+    (slot,) = [a for a in insp.findChildren(QScrollArea) if a.isVisible() and a.isAncestorOf(pages["settings"])]
+    qtbot.waitUntil(lambda: slot.verticalScrollBar().maximum() > 0)
+    slot.verticalScrollBar().setValue(slot.verticalScrollBar().maximum())
+    slot.setFocus(Qt.OtherFocusReason)
+    field = firsts["settings"][0]
+    assert field.visibleRegion().isEmpty()
+    assert _tab_from_here(qtbot) is field and not field.visibleRegion().isEmpty()
+    slot.setFocus(Qt.OtherFocusReason)
+    qtbot.keyClick(slot, Qt.Key_Backtab, Qt.ShiftModifier)
+    assert QApplication.focusWidget() is not field, "Shift+Tab goes back, not into the page"

@@ -820,6 +820,11 @@ window the header, the tab row and the panel's foot left the settings a
 it at touch sizes: the settings area has 542 px of the 818 px sheet, where the
 half-height sheet left it 114.
 
+A tab or a page shown over one that holds the focus takes the focus itself (`Inspector._show_top`), where Qt would
+hand it to a control and show a ring after a mouse click; a tab button that has the focus keeps it. A lent widget keeps
+its old place in the window's tab order, so `_Slot.focusNextPrevChild` sends Tab from the page to the first control
+inside it, in the page's own tab order.
+
 Which tab a control belongs on is decided by what it changes, not by how often
 it is used. **Data** is the band and its `tab="data"` panels: what is plotted
 and anything that changes the numbers computed from it — which wells and cells

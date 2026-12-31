@@ -114,8 +114,14 @@ def test_a_failed_nanowell_page_redraw_marks_the_page_and_does_not_raise(qtbot, 
     """The Nanowells page redraws from many places, most inside a ``swallow`` that would only log the failure."""
     from review.features.nanowell import controller as nwc
 
+    from review.features.nanowell.state import NanowellState
+
     page, canvas = _page(qtbot)
     ctx = _ctx({"Nanowells": page})
+    st = NanowellState(site_asked=("A01", "0,0"), selected_sites=[["A01", "0,0"]])
+    ctx.state = SimpleNamespace(feature_slice={"nanowell": st}.get)
+    monkeypatch.setattr(nwc, "active_wells", lambda _ctx: ["A01"])
+    monkeypatch.setattr(nwc, "load_queued", lambda _ctx: False)
 
     def boom(_ctx):
         raise MemoryError()
@@ -123,6 +129,7 @@ def test_a_failed_nanowell_page_redraw_marks_the_page_and_does_not_raise(qtbot, 
     monkeypatch.setattr(nwc, "_redraw", boom)
     nwc.redraw(ctx)                                               # does not raise
     assert _drawn(canvas) == {"covered": True, "sentence": [MEMORY]}
+    assert st.site_asked is None                                  # a link's nanowell does not wait for a later drawing
 
 
 def test_a_background_read_whose_drawing_fails_marks_its_tab(qtbot):

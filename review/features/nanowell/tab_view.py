@@ -181,7 +181,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     plot_area, plot_layout = make_plot_area(parent)
     # The page is one column: the band, the guide, the figure and its footer. The site detail is not part of it:
     # it is the Detail tab of the window's inspector, beside the page at a desk and in the Controls sheet on a phone.
-    main = QWidget(plot_area)
+    main = _Page(plot_area, st)
     plot_layout.addWidget(main, 1)
     layout = QVBoxLayout(main)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -580,15 +580,26 @@ DETAIL_TITLE = "Selected nanowell"
 CLEAR_SELECTION_TEXT = "Clear selection"
 
 
+class _Page(QWidget):
+    """The page's own column. Hidden, the page was left: a nanowell still being read for Scatter's link is forgotten."""
+
+    def __init__(self, parent, st) -> None:
+        super().__init__(parent)
+        self._st = st
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        self._st.site_asked = None
+        super().hideEvent(event)
+
+
 def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
     """``show_detail(on)``: the site detail as the inspector's Detail tab while a nanowell is selected.
 
-    A nanowell **just asked for** (``state.site_asked``: a click, *Go to*, Scatter's link) opens the inspector on the tab,
-    once. A redraw of the one already picked — a setting changed, its crops arriving, its well selected again, the page
-    shown with the selection the dataset was left with — updates the detail in place and never re-opens an inspector the
-    user closed: the detail is redrawn on every redraw of the page. With no nanowell selected the tab shows the window the Subset holds, when it holds one (*gate_page*,
-    ``gate_view``), without opening the inspector; else it is emptied. Registers ``_nw_reveal_gate``, which shows
-    that page and opens the inspector on it — *Use as subset* calls it."""
+    It never opens the inspector: the detail is redrawn on every redraw of the page, and one the user closed must stay
+    closed. With no nanowell selected the tab shows the window the Subset holds, when it holds one (*gate_page*,
+    ``gate_view``); else it is emptied. Registers ``_nw_open_detail``, which opens the inspector on the detail
+    (``controller.settle_ask`` says when), and ``_nw_reveal_gate``, which opens it on the window's page: *Use as subset*
+    calls it."""
     from review.core import inspector_service
 
     def show_gate(reveal: bool) -> bool:
@@ -599,7 +610,6 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
         return True
 
     def show_detail(on: bool) -> None:
-        st = ctx.state.feature_slice("nanowell")
         if not on:
             # Forgotten by widget, so another page's Detail tab is not cleared (#1385 review row A3), and so this page,
             # off screen, does not get a dropped pick back.
@@ -607,13 +617,16 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
                 inspector_service.forget_detail(ctx, gate_page)
             inspector_service.forget_detail(ctx, detail)
             return
-        asked, st.site_asked = st.site_asked, None
-        fresh = asked is not None and asked in {tuple(site) for site in st.selected_sites}
         row_refresh = ctx.widgets.get_or_none("_nw_gate_row_refresh")
         if callable(row_refresh):
             row_refresh()
-        inspector_service.show_detail(ctx, detail, DETAIL_TITLE, anchor=card, fill=True, reveal=fresh)
+        inspector_service.show_detail(ctx, detail, DETAIL_TITLE, anchor=card, fill=True, reveal=False)
 
+    def open_detail() -> None:
+        if card.isVisible():                             # the pop-out can be clicked with another page on screen
+            inspector_service.show_detail(ctx, detail, DETAIL_TITLE, anchor=card, fill=True)
+
+    ctx.widgets.register("_nw_open_detail", open_detail)
     ctx.widgets.register("_nw_reveal_gate", lambda: show_gate(reveal=True))
     return show_detail
 

@@ -111,11 +111,12 @@ def show_nanowell(ctx, well: str, q: int, r: int, timepoint: str = "") -> bool:
         from review.core.selection_controller import set_selected_wells
 
         set_selected_wells(ctx, selected | {well})
-    st.selected_sites, st.site_asked = [[str(well), int(q), int(r)]], (str(well), int(q), int(r))
+    st.selected_sites = [[str(well), int(q), int(r)]]
     nwc.show_selected_in_popout(ctx)                 # the pop-out shows this nanowell, not the window's
     if timepoint:
         st.timepoint = str(timepoint)
     if not notebook.setCurrentByName("Nanowells"):
         return False
+    st.site_asked = (str(well), int(q), int(r))      # after the page is shown, which forgets what was asked before
     nwc.selection_changed(ctx)
     return True

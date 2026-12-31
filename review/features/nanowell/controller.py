@@ -699,6 +699,7 @@ def redraw(ctx) -> None:
         log.exception("Nanowells: the page could not be drawn")
         from review.core.plot_failure import show_redraw_failed
         show_redraw_failed(ctx, ("Nanowells",), exc)
+    settle_ask(ctx, drawn=False)           # a view or a failure that drew no detail settles it too
 
 
 def _redraw(ctx) -> None:
@@ -2449,6 +2450,7 @@ def redraw_detail(ctx) -> None:
                 series.append(((well, q, r), frame))
     if callable(show):
         show(bool(series))
+    settle_ask(ctx, drawn=bool(series))
     draw_popout(ctx)
     if not series:
         return
@@ -2470,6 +2472,54 @@ def redraw_detail(ctx) -> None:
         render_crop_strip(strip_fig, crops, first, cells=st.crop_cells, image_channel=image_channel,
                           display_range=display_range(ctx), cols=nw_phone.strip_columns_for(strip_fig, crops))
         strip_canvas.draw_idle()
+
+
+def open_detail(ctx) -> None:
+    """Open the inspector on the site detail for a nanowell picked on the page itself (:func:`settle_ask`'s table)."""
+    st = _state(ctx)
+    st.site_asked = None                                 # the same nanowell asked for by a link, opened now
+    if st.view == "qc":
+        redraw_detail(ctx)                               # the one view whose redraw draws no detail
+    _call(ctx, "_nw_open_detail")
+
+
+def settle_ask(ctx, *, drawn: bool) -> None:
+    """Open the inspector on the nanowell Scatter's link asked for (``st.site_asked``), or forget it, or go on waiting.
+    Run whenever the page or its detail is redrawn; *drawn*: the detail was just drawn for the selected nanowell.
+
+    ======================================  ==============================  ===========================================
+    Ask                                     Moment                          Outcome
+    ======================================  ==============================  ===========================================
+    A click, *Go to*                        at once                         opens on Detail, its pane served; the ask
+                                                                            waiting, if any, is forgotten
+    *Go to*, its well not read              at once                         refused on the status line; it does not wait
+    Scatter's link                          its well is being read          waits
+    Scatter's link                          its detail is drawn             opens if Nanowells is the page served, else
+                                                                            forgotten
+    Scatter's link                          read, no detail (never          forgotten
+                                            measured, QC, a failed load)
+    Scatter's link, still waiting           page left, the nanowell or its  forgotten
+                                            well deselected or excluded,
+                                            another asked for, a dataset
+                                            loaded
+    ======================================  ==============================  ===========================================
+
+    The wells asked about are the selected ones, not :func:`page_wells`, which lacks a well still being read. A page
+    left and come back to is ``tab_view._Page`` (hidden) and :func:`nw_on_activate` (Split View's other pane)."""
+    st = _state(ctx)
+    if st is None or st.site_asked is None:
+        return
+    well = st.site_asked[0]
+    wanted = ([list(st.site_asked)] == st.selected_sites and well not in st.excluded_wells
+              and well in active_wells(ctx))
+    if wanted and not drawn and (st.computing or load_queued(ctx)):
+        return
+    st.site_asked = None
+    if wanted and drawn:
+        from review.core import inspector_service
+
+        if inspector_service.serves(ctx, ctx.widgets.get_or_none("_nw_card")):
+            _call(ctx, "_nw_open_detail")
 
 
 def gated_crops(st, site, crops):
@@ -2666,10 +2716,11 @@ def _select(ctx, site, *, in_popout: bool = False) -> None:
     if site is None and not st.selected_sites:
         return                                   # empty space with nothing selected: nothing changes, nothing redrawn
     st.selected_sites = [] if site is None else [[str(site[0]), int(site[1]), int(site[2])]]
-    st.site_asked = tuple(st.selected_sites[0]) if st.selected_sites else None
     if site is not None and not in_popout:
         show_selected_in_popout(ctx)
     selection_changed(ctx)
+    if site is not None:
+        open_detail(ctx)
 
 
 def show_selected_in_popout(ctx) -> None:
@@ -2775,6 +2826,7 @@ def nw_on_activate(ctx) -> None:
     _load_config(ctx)
     if ctx.widgets.get_or_none("_nw_canvas") is None:
         return
+    _state(ctx).site_asked = None                # asked for before the page was left: Split View's focus moved and came back
     ensure_loaded(ctx)
     _apply_pending_anchor(ctx)                   # the tables were already loaded: no load will land to apply it
     _call(ctx, "_nw_refresh_controls")

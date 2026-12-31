@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QSplitter, QVBoxLayout, QWid
 
 from review.core import inspector_service as svc
 from tests._minimal_shell import minimal_shell
+from tests.test_phone_layout import app_sheet  # noqa: F401
 
 
 @pytest.fixture
@@ -382,7 +383,7 @@ def test_a_redraw_after_closing_keeps_the_inspector_closed(desk):
 def test_on_a_phone_the_sheet_opened_on_a_page_again_holds_its_pick(desk, monkeypatch):
     from core import phone_layout
 
-    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    ctx, _win, _split, _rail, page, labels, leaf = desk
 
     class Phone:
         def open_inspector(self):
@@ -400,6 +401,7 @@ def test_on_a_phone_the_sheet_opened_on_a_page_again_holds_its_pick(desk, monkey
     _visit(ctx, leaf, "Line Graphs")
     assert svc.inspector(ctx).tabWidget("detail") is None
     _visit(ctx, leaf, "Bar Plots")
+    assert svc.inspector(ctx).tabWidget("detail") is None and _order(page) == ["a", "b", "c"], "a closed sheet took it"
     svc.fill(ctx)                                           # what the shell does as the sheet opens
     assert svc.inspector(ctx).tabWidget("detail") is labels["a"]
 
@@ -548,3 +550,64 @@ def test_a_quiet_redraw_off_screen_leaves_the_page_its_pick(desk):
     assert not svc.show_detail(ctx, labels["a"], "Cell", anchor=labels["b"], reveal=False)
     _visit(ctx, leaf, "Bar Plots")
     assert svc.inspector(ctx).tabWidget("detail") is labels["a"]
+
+
+def test_coming_back_to_the_page_still_served_tells_the_detail_button(desk):
+    """The Review pane shown again after Analyze: no page change, and its tab group is brought up to date all the same."""
+    ctx, _win, _split, _rail, _page, labels, _leaf = desk
+    svc.show_detail(ctx, labels["a"], "Cell")
+    told = []
+    svc.add_listener(told.append)
+    try:
+        svc.sync(ctx)
+    finally:
+        svc._listeners.remove(told.append)
+    assert told == [ctx] and svc.inspector(ctx).tabWidget("detail") is labels["a"]
+
+
+@pytest.mark.parametrize("size", [(939, 1335), (844, 390)], ids=["unfolded Duo", "sideways, pinned"])
+def test_a_docked_column_that_stays_up_between_two_pages_of_one_band_holds_the_pick(qapp, app_sheet, desk, tmp_path, size):
+    """The phone shell itself. Two Plotting pages share a band, so the shell does not open the column again between them."""
+    from PySide6.QtCore import QRect, QSettings
+
+    from tests._screens import FakeScreen
+    from tests.test_phone_layout import _pump, _shell
+    from widgets.control_band import ControlBand
+
+    ctx, window, split, _rail, page, labels, leaf = desk
+    host = QWidget()
+    QVBoxLayout(host).addWidget(split)
+    band = ControlBand(page)
+    page.layout().insertWidget(0, band)
+    band.add_scope("Channel", QLabel("GFP"))
+    style = QLabel("style", page)
+    finder = lambda _ctx, _name: {"appearance": style}   # noqa: E731
+    svc.add_root_finder(finder)
+    with FakeScreen(QRect(0, 0, *size)):
+        shell = _shell(host, band_roots=lambda: [page], centre_split=split, inspector=lambda: svc.inspector(ctx),
+                       fill_inspector=lambda: svc.fill(ctx))
+        store = QSettings(str(tmp_path / "phone.ini"), QSettings.IniFormat)
+        shell._settings = lambda: store
+        shell.set_pinned(True)
+        svc.set_phone_host(ctx, shell)
+        shell.set_on(True, restyle=False)
+        try:
+            shell.refresh()
+            _pump(qapp)
+            assert shell.is_docked() and svc.is_open(ctx)
+            leaf["name"] = "Scatter Plot"
+            svc.sync(ctx)
+            svc.show_detail(ctx, labels["a"], "Cell")
+            insp = svc.inspector(ctx)
+            for name, held in (("Bar Plots", None), ("Scatter Plot", labels["a"])):
+                leaf["name"] = name                          # the header's back button: the page, then the shell's refresh
+                svc.sync(ctx)
+                shell.page_changed()
+                _pump(qapp)
+                assert svc.is_open(ctx) and insp.tabWidget("detail") is held, name
+                assert insp.isTabEnabled("detail") is (held is not None) and insp.tabWidget("appearance") is style
+                assert insp.currentTab() == "data", "a page change opened Detail"
+        finally:
+            shell.set_on(False)
+            _pump(qapp)
+            svc._root_finders.remove(finder)

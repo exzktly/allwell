@@ -91,8 +91,8 @@ PANEL_ROW = "row"
 #: Property a builder sets on a scope item to file it under a heading of the form (``render_band``'s
 #: ``group_titles``). The band's own row draws no heading.
 HEADING_PROPERTY = "bandHeading"
-#: Property a text field carries while it is in the form: its row's width is the form's to give, so whoever holds it
-#: to a least width of its own (``ui.controls.build._FitPlaceholder``) lets that go meanwhile.
+#: Property a band's text field carries while it is moved into the form: its row's width is the form's to give, so
+#: whoever holds it to a least width of its own (``ui.controls.build._FitPlaceholder``) lets that go meanwhile.
 IN_FORM_PROPERTY = "inForm"
 #: The band's tab group and what a page gives it. None is shown in the form: the
 #: form is a tab of the inspector, whose own tab row chooses the tab there, and
@@ -462,7 +462,6 @@ class BandForm:
         widget.setParent(row)
         self._stretch(widget)
         self._let_combos_shrink(widget)
-        self._let_fields_shrink(widget)
         rl.addWidget(widget, 1)
         sec["body"].addWidget(row)
         sec["rows"].append((row, item))

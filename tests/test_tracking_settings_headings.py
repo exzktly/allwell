@@ -194,21 +194,6 @@ def test_a_phone_s_sheet_has_the_same_headings(tracking):
     band.setForm(False)
 
 
-def test_a_phone_sheet_s_own_search_field_takes_the_column_s_width(tracking):
-    """The sheet builds its own field from the spec, which would hold itself to its placeholder's width too."""
-    from PySide6.QtWidgets import QLineEdit
-
-    from ui.controls.sheet import rebuild_for_sheet
-
-    ctx, band = tracking
-    _view(ctx, "table")
-    band.setForm(True, label_width=111, row_height=53, gap=9, rebuild=rebuild_for_sheet)
-    _settle()
-    (field,) = [f for row, _item in band.form().rows("Data") if row.isVisible() for f in row.findChildren(QLineEdit)]
-    assert field is not ctx.widgets.get("_tr_table_search") and field.minimumWidth() == 0
-    band.setForm(False)
-
-
 def test_the_displacement_up_to_tooltip_explains_lag(tracking):
     ctx, _band = tracking
     assert "The longest time difference (lag) the displacement is drawn to." in ctx.widgets.get(

@@ -1034,8 +1034,9 @@ titled group is not bundled into one flow item, each of its items carries the
 title in its `bandHeading` property (`control_band_form.HEADING_PROPERTY`), and
 the form stands a heading, styled as the *Actions* one, above the first shown row
 of each run of rows under one title (`BandForm._sync_headings`, run by `sync`,
-so it follows what the page shows and hides). A text field in the form drops the least width its placeholder
-gave it (`IN_FORM_PROPERTY`), so a long one cannot hold the form wider than the inspector. The band's row has no headings, and
+so it follows what the page shows and hides). A band's text field moved into the form drops the least width
+its placeholder gave it (`IN_FORM_PROPERTY`), so a long one cannot hold the form wider than the inspector; one the
+phone sheet builds again keeps it. The band's row has no headings, and
 a heading goes with the form's host when the form is undone. Under all of that sits
 a short **Actions** grid of whatever commands the page keeps in its band, so the
 settings the tab is opened for come first (`control_band_form.SECTIONS`; a

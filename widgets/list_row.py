@@ -97,7 +97,16 @@ class ListRowPainter(QObject):
             p.setPen(QColor(c.text_secondary if enabled else c.text_disabled))
             p.drawText(room, int(Qt.AlignVCenter | Qt.AlignRight),
                        metrics.elidedText(value, Qt.ElideRight, max(0, room.width())))
+        _focus_edge(p, button)
         p.end()
+
+
+def _focus_edge(p: QPainter, button: QAbstractButton) -> None:
+    """The focus ring of a painted row: a hairline in the accent just inside the row's rectangle, so nothing moves.
+    The style sheet's ring (``QPushButton:focus``) never shows, the row being painted here."""
+    if button.hasFocus():
+        p.setPen(QPen(QColor(theme.Colors.accent), theme.Metrics.hairline))
+        p.drawRect(button.rect().adjusted(0, 0, -1, -1))
 
 
 def text_width(font: QFont, text: str) -> int:
@@ -239,6 +248,7 @@ class TwoLineRowPainter(QObject):
         p.setPen(QColor(c.text_primary if enabled else c.text_disabled))
         top = QRect(inner.left(), inner.top(), inner.width(), metrics.height())
         p.drawText(top, int(Qt.AlignVCenter | Qt.AlignLeft), metrics.elidedText(name, Qt.ElideRight, inner.width()))
+        _focus_edge(p, button)
         p.end()
 
 

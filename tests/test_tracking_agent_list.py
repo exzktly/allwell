@@ -154,7 +154,7 @@ def test_a_track_is_shown_frame_by_frame_with_the_cell_in_the_middle(ctx):
     assert [f["timepoint"] for f in drawn["frames"]] == ["00h00m", "00h30m", "01h00m", "01h30m", "02h00m", "02h30m"]
     assert [f["cell"] for f in drawn["frames"]] == [7] * 6 and all(f["outlined"] for f in drawn["frames"])
     assert (drawn["frames_in_the_track"], "frames_not_shown" in drawn, drawn["channel"], drawn["stage"]) == (6, False, "gfp", "raw")
-    assert drawn["brightness"]["in_words"] == "Brightness: the range you typed (100 to 2,100) for the whole track."
+    assert drawn["brightness"]["in_words"] == "Brightness: the range you set (100 to 2,100) for the whole track."
 
 
 def test_the_images_are_read_in_the_channel_asked_for_and_not_the_one_the_list_opens_on(ctx, monkeypatch):

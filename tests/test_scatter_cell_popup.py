@@ -15,6 +15,10 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from tests._typing import type_box  # noqa: E402
+
 
 @pytest.fixture
 def plate_ctx(qtbot, tmp_path):
@@ -100,9 +104,8 @@ def test_brightness_follows_the_shared_window_and_typing_writes_it(qtbot, plate_
         qtbot.keyClicks(box, text)
         qtbot.keyClick(box, Qt.Key_Return)
 
-    low = viewer._brightness.low.text()
     type_into(viewer._brightness.high, "2000")
-    assert plate_ctx.state.image_view.get_lut(channel) == (float(low), 2000.0)
+    assert plate_ctx.state.image_view.get_lut(channel) == (auto[0], 2000.0)     # the untouched end, not its rounded text
     type_into(viewer._brightness.low, "7")
     assert plate_ctx.state.image_view.get_lut(channel) == (7.0, 2000.0)
     assert viewer._brightness.sentence().startswith(f"Brightness: the shared {channel} window")
@@ -449,13 +452,50 @@ def test_handles_let_go_on_each_other_leave_the_window_that_was_in_force(page):
     assert (row.low.text(), row.high.text()) == shown
 
 
+def _channel_on_show(viewer):
+    return viewer._channel_dropdown.currentData()
+
+
+def test_tabbing_through_the_boxes_leaves_the_window_automatic(page, qapp):
+    ctx, viewer, _set_width = page
+    row = viewer._brightness
+    viewer.window().activateWindow()
+    row.low.setFocus()
+    for _ in range(2):
+        QTest.keyClick(qapp.focusWidget(), Qt.Key_Tab)
+    _settle(qapp)
+    assert row.auto_button.hasFocus() and ctx.state.image_view.get_lut(_channel_on_show(viewer)) is None
+    assert row.sentence().startswith("Brightness: automatic for this cell")
+
+
+def test_a_window_set_elsewhere_is_not_overwritten_by_the_box_nobody_typed_in(page):
+    ctx, viewer, _set_width = page
+    ctx.state.image_view.set_lut(_channel_on_show(viewer), 5.0, 60.0)          # by the Image Table, the viewer not told
+    type_box(viewer._brightness.high, "2000")
+    assert ctx.state.image_view.get_lut(_channel_on_show(viewer)) == (5.0, 2000.0)
+
+
+def test_auto_after_a_drag_brings_back_the_automatic_window(page):
+    ctx, viewer, _set_width = page
+    row = viewer._brightness
+    boxes, handles = (row.low.text(), row.high.text()), row.slider.values()
+    slider = row.slider
+    at = lambda value: QPoint(round(slider._x_of(value)), slider.height() // 2)  # noqa: E731
+    QTest.mousePress(slider, Qt.LeftButton, pos=at(handles[1]))
+    QTest.mouseMove(slider, at((handles[0] + handles[1]) / 2))
+    QTest.mouseRelease(slider, Qt.LeftButton, pos=at((handles[0] + handles[1]) / 2))
+    assert (row.low.text(), row.high.text()) != boxes and ctx.state.image_view.get_lut(_channel_on_show(viewer))
+    QTest.mouseClick(row.auto_button, Qt.LeftButton)
+    assert (row.low.text(), row.high.text()) == boxes and row.slider.values() == handles
+    assert ctx.state.image_view.get_lut(_channel_on_show(viewer)) is None
+
+
 @pytest.mark.parametrize("text", ("abc", "0"))
 def test_text_that_is_no_range_puts_the_window_in_force_back(page, text):
     ctx, viewer, _set_width = page
     row = viewer._brightness
     shown = (row.low.text(), row.high.text())
-    row.high.setText(text)                             # not a number; a maximum under the minimum
-    row.high.editingFinished.emit()
+    type_box(row.high, text)                           # not a number; a maximum under the minimum
     assert (row.low.text(), row.high.text()) == shown
     assert ctx.state.image_view.get_lut(viewer._channel_dropdown.currentData()) is None
 

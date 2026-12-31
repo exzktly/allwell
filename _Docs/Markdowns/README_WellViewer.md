@@ -9160,7 +9160,10 @@ top-hat output) choose the picture; the figure's own channel is the **Data** tab
 other as it is. The brightness controls are directly under the picture and its outline legend (on a
 phone, under the scrubber and its side views; on a phone held sideways, to the right of the picture, so both are in
 sight at once, as for a clicked cell's picture). The brightness slider spans the track's own pixels: drag either end and every frame
-is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
+is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. The line over the
+slider reads *the range you set* after either. Only typing counts: tabbing through a box changes nothing, and a new
+minimum above the old maximum is judged once you have had the chance to type the maximum (the same for a clicked cell's
+brightness). A
 scrubber with step-back, play and step-forward buttons moves through the track.
 
 The rest of the viewer is in three sections, **Frames**, **Relatives** and **Go to**. Each is open at first; press its

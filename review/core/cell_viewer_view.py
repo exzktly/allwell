@@ -255,7 +255,7 @@ class CellViewer(QWidget):
         # The window as a sentence, two handles along this cell's own pixels and two boxes: a drag previews it, and letting
         # go or typing makes it the channel's shared window (design tracker P3).
         self._brightness = BrightnessRow(
-            self, decimals=1, slider_tip="Drag either end to set this channel's brightness; letting go shares it",
+            self, decimals=1, now=self._window_in_force, slider_tip="Drag either end to set this channel's brightness; letting go shares it",
             auto_tip=self._auto_tip or "Forget this channel's shared brightness and stretch each cell to its own "
                                        "1st–99th percentile")
         self._brightness.dragged.connect(self._on_lut_dragged)
@@ -503,6 +503,14 @@ class CellViewer(QWidget):
 
     def _shared_window(self, channel: str):
         return self.ctx.state.image_view.get_lut(channel)
+
+    def _window_in_force(self) -> tuple[float, float] | None:
+        """The window the channel on show is drawn with now, whatever set it; ``None`` with no picture."""
+        crops = self._crops
+        channel = image_channel(self._channel_dropdown)
+        if crops is None or crops.problem or channel not in crops.crops:
+            return None
+        return display_window(crops.crops[channel], self._shared_window(channel))[0]
 
     def _display_current_image(self, *_args) -> None:
         crops = self._crops

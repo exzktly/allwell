@@ -440,3 +440,16 @@ def test_the_figure_s_frame_is_the_film_s_own_frame_at_an_odd_window(qtbot, tmp_
     native = next(im for im in reversed(composed) if im.width() == side)
     assert viewer._sv.inputs.rgb.shape == (side, side, 3)
     assert np.array_equal(viewer._sv.inputs.rgb, _pixels(native)), "the XY panel is not the film's frame, pixel for pixel"
+
+
+def test_the_figure_is_laid_out_for_a_frame_held_smaller_than_the_film_s_least(qtbot, tmp_path):
+    """Beside the brightness row on a sideways phone the frame is narrower than the film's 240 px: a figure drawn 240 px
+    wide and squeezed into it would squeeze its labels."""
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    label = viewer._frame
+    label.hold(146)
+    label.resize(146, 146)
+    viewer._show_frame()
+    assert label._image.width() == round(146 * label._image.devicePixelRatio())

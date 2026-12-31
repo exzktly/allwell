@@ -3,7 +3,12 @@
 A sentence, a two-handled slider, the *min* and *max* boxes and *Auto*. The cell viewer and the track viewer each have
 one. The row holds **no rule about which window applies**: its viewer tells it the sentence, the data's extent and the
 range in force, and the row says what the person did. The one thing it decides is what a range is: two finite numbers,
-the maximum above the minimum. Anything else typed puts the range in force back in the boxes.
+the maximum above the minimum. Anything else typed puts the range in force back in the boxes and on the slider.
+
+**Only typing counts.** Leaving a box nobody typed in says nothing. A box not typed in stands for the end of the range in
+force *at that moment*, asked of the viewer (``now``), never for its own rounded or out-of-date text. Where the viewer
+has no range yet (a track still being read), what was typed waits for it. A new minimum above the old maximum waits while
+the other box, untouched, has the keyboard: it is judged once a value is typed there or the keyboard leaves both.
 
 The boxes are built by the one control builder; the row keeps no page state, so they are never bound.
 """
@@ -11,8 +16,9 @@ The boxes are built by the one control builder; the row keeps no page state, so 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QEvent, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
 
 from ui import buttons, theme
@@ -39,15 +45,20 @@ class BrightnessRow(QWidget):
     dragged = Signal(float, float)
     #: A range was typed, or a handle let go.
     committed = Signal(float, float)
-    #: What was typed or let go is no range; the boxes show the one in force again.
+    #: What was typed or let go is no range; the slider and the boxes show the one in force again.
     refused = Signal()
     #: *Auto* was pressed.
     auto = Signal()
 
-    def __init__(self, parent: QWidget | None, *, decimals: int, slider_tip: str, auto_tip: str) -> None:
+    def __init__(self, parent: QWidget | None, *, decimals: int, slider_tip: str, auto_tip: str,
+                 now: Callable[[], tuple[float, float] | None] | None = None) -> None:
+        """*now()* answers the range in force when asked, ``None`` while there is none to give; without it the range
+        last shown is in force."""
         super().__init__(parent)
         self._decimals = decimals
+        self._now = now or (lambda: self._in_force)
         self._in_force: tuple[float, float] | None = None
+        self._waiting = False                    # what was typed waits for the viewer to have a range
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
 
@@ -73,7 +84,7 @@ class BrightnessRow(QWidget):
         self.high = self._box(host, flow, "max", _HIGH)
         self.auto_button = buttons.default("Auto", host)
         self.auto_button.setToolTip(auto_tip)
-        self.auto_button.clicked.connect(lambda _checked=False: self.auto.emit())
+        self.auto_button.clicked.connect(self._on_auto)
         flow.addWidget(self.auto_button)
         column.addWidget(host)
 
@@ -99,6 +110,7 @@ class BrightnessRow(QWidget):
         edit, _adapter = build_control(spec, pair)
         theme.hold_desk_ceiling(edit, theme.Metrics.num_field_w)
         edit.editingFinished.connect(self._on_typed)
+        edit.installEventFilter(self)            # Qt says nothing when an untouched box is left (:meth:`eventFilter`)
         row.addWidget(edit)
         flow.addWidget(pair)
         return edit
@@ -124,11 +136,20 @@ class BrightnessRow(QWidget):
         self._set_enabled(True)
         self.slider.setValues(*window)
         self._fill(keep_typing)
+        if self._waiting and self._now() is not None:
+            QTimer.singleShot(0, self, self._on_typed)        # not from inside the viewer's own redraw
+
+    def forget(self) -> None:
+        """What was typed and not yet taken no longer counts: it was typed against another picture, or overtaken."""
+        self._waiting = False
+        for edit in (self.low, self.high):
+            edit.setModified(False)
 
     def clear(self, sentence: str) -> None:
         """Nothing to read or set: *sentence*, empty boxes, and the controls greyed."""
         self.say(sentence)
         self._in_force = None
+        self.forget()
         self.low.clear()
         self.high.clear()
         self.set_extent(None)
@@ -141,28 +162,71 @@ class BrightnessRow(QWidget):
     def _fill(self, keep_typing: bool = False) -> None:
         values = ("", "") if self._in_force is None else tuple(f"{v:.{self._decimals}f}" for v in self._in_force)
         for edit, text in zip((self.low, self.high), values):
-            if not (keep_typing and edit.hasFocus()):
+            if not (keep_typing and edit.hasFocus() or self._waiting and edit.isModified()):
                 edit.setText(text)
 
     # ── what the person does ────────────────────────────────────────────────
 
     def _on_typed(self) -> None:
-        try:
-            lo, hi = float(self.low.text()), float(self.high.text())
-        except ValueError:
-            lo = hi = 0.0
+        boxes = (self.low, self.high)
+        if not any(edit.isModified() for edit in boxes):
+            return
+        typed = []
+        for edit in boxes:
+            try:
+                typed.append(float(edit.text()) if edit.isModified() else None)
+            except ValueError:
+                typed.append(math.nan)
+        if not all(v is None or math.isfinite(v) for v in typed):
+            self._refuse()
+            return
+        now = self._now() if None in typed else None
+        if None in typed and now is None:
+            self._waiting = True
+            return
+        lo, hi = (now[end] if v is None else v for end, v in enumerate(typed))
         if _is_range(lo, hi):
+            self.forget()
+            self._in_force = (lo, hi)
             self.committed.emit(lo, hi)
-        else:
-            self._fill()
-            self.refused.emit()
+        elif not any(self._holds(edit) and not edit.isModified() for edit in boxes):
+            self._refuse()
+
+    def _refuse(self) -> None:
+        """No range: the slider and the boxes show the one in force again."""
+        self.forget()
+        self._in_force = self._now()
+        if self._in_force is not None:
+            self.slider.setValues(*self._in_force)
+        self._fill()
+        self.refused.emit()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        if event.type() == QEvent.FocusOut:
+            QTimer.singleShot(0, self, self._on_left)
+        return False
+
+    def _holds(self, edit: QLineEdit) -> bool:
+        """Whether *edit* has the keyboard in its window: a menu or another window taking it for a while changes nothing."""
+        return self.window().focusWidget() is edit
+
+    def _on_left(self) -> None:
+        if not (self._holds(self.low) or self._holds(self.high)):
+            self._on_typed()
+
+    def _on_auto(self) -> None:
+        self.forget()
+        self.auto.emit()
 
     def _on_slid(self, lo: float, hi: float) -> None:
+        self.forget()
         if _is_range(lo, hi):
             self.dragged.emit(lo, hi)
 
     def _on_let_go(self, lo: float, hi: float) -> None:
         if _is_range(lo, hi):
+            self.forget()
+            self._in_force = (lo, hi)
             self.committed.emit(lo, hi)
         else:
-            self.refused.emit()
+            self._refuse()

@@ -26,6 +26,8 @@ from tests.fixtures.field_image_dataset import BOXES, build_field_image_dataset 
 LEAF = "Segmentation"
 PAD = 18      # ``cell_crop.CELL_PAD_PX``
 
+from tests._typing import type_box, type_range  # noqa: E402
+
 
 def _crop_shape(field: str, cell: int) -> tuple[int, int]:
     y0, y1, x0, x1 = BOXES[field][cell]
@@ -305,9 +307,7 @@ def test_setting_or_clearing_a_brightness_redraws_the_picture_beside_it(page):
     dropdown = page.viewer._channel_dropdown
     dropdown.setCurrentIndex(dropdown.findData("gfp"))       # the channel the picture shows
     before = page.ctx.runtime.review_image.base_rgb.copy()
-    page.viewer._brightness.low.setText("0")
-    page.viewer._brightness.high.setText("60000")
-    page.viewer._brightness.high.editingFinished.emit()
+    type_range(page.viewer._brightness, "0", "60000")
     assert (page.viewer._brightness.low.text(), page.viewer._brightness.high.text()) == ("0.0", "60000.0")
     assert not np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
     QTest.mouseClick(page.viewer._brightness.auto_button, Qt.LeftButton)
@@ -388,8 +388,7 @@ def test_the_page_s_own_brightness_reaches_the_viewer_so_a_typed_end_keeps_the_o
     _wait(page)
     R.review_image_set_lut(page.ctx, 50.0, 300.0)            # the page's own box
     assert _window(page) == ("50.0", "300.0")
-    page.viewer._brightness.low.setText("60")
-    page.viewer._brightness.low.editingFinished.emit()
+    type_box(page.viewer._brightness.low, "60")
     assert page.ctx.state.image_view.get_lut("gfp") == (60.0, 300.0) and _window(page) == ("60.0", "300.0")
 
 
@@ -495,8 +494,7 @@ def test_a_click_keeps_zoom_and_pan_and_so_does_a_brightness_set_in_the_viewer(p
     page.click(4)
     assert page.viewer.address.nucleus_id == 4 and (ri.zoom, ri.pan_x, ri.pan_y) == (3.0, 20.0, 10.0)
     _wait(page)
-    page.viewer._brightness.low.setText("3")
-    page.viewer._brightness.low.editingFinished.emit()
+    type_box(page.viewer._brightness.low, "3")
     assert (ri.zoom, ri.pan_x, ri.pan_y) == (3.0, 20.0, 10.0)
 
 

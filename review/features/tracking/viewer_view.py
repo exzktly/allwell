@@ -264,6 +264,7 @@ class _FrameLabel(QLabel):
         super().__init__(parent)
         self._image: QImage | None = None
         self._caption = ""
+        self._short = ""                        # the caption where the whole one does not fit
         self._bar: tuple[int, float, int] | None = None     # (micrometres, length in window pixels, window side)
         self._dashed = False
         self._message = ""
@@ -289,6 +290,10 @@ class _FrameLabel(QLabel):
             return max(self._least, int(round(w * ratio)))
         return max(self._least, w)
 
+    def least(self) -> int:
+        """The least side the frame takes now."""
+        return self._least
+
     def hold(self, side: int | None) -> int:
         """Take *side* px of width (``None``: at least :data:`FRAME_MIN_PX`, as ever); the height it takes at it."""
         least = FRAME_MIN_PX if side is None else side
@@ -302,8 +307,9 @@ class _FrameLabel(QLabel):
             height = max(height, QLabel.heightForWidth(self, side))
         return height
 
-    def set_image(self, image: QImage, caption: str, bar, tooltip: str = "") -> None:
+    def set_image(self, image: QImage, caption: str, bar, tooltip: str = "", *, short: str = "") -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
+        self._short = short
         self._message = ""
         self._set_figure(False)
         self.setText("")
@@ -315,13 +321,15 @@ class _FrameLabel(QLabel):
             self._figure = on
             self.updateGeometry()
 
-    def set_figure(self, image: QImage, caption: str, tooltip: str = "", *, bar=None, xy_box: QRectF | None = None) -> None:
+    def set_figure(self, image: QImage, caption: str, tooltip: str = "", *, bar=None, xy_box: QRectF | None = None,
+                   short: str = "") -> None:
         """Show the side-views figure (the frame, its XZ strip under it and its YZ strip beside it) over the whole label. *image*
         carries the pixel ratio it was drawn at, so it is shown one device pixel to one. *xy_box* is where the frame lies in the
         figure, in label pixels: the caption and the scale bar (*bar*, as :meth:`set_image` takes it) are drawn over it, as they
         are over the frame alone."""
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
         self._xy_box = xy_box
+        self._short = short
         self._message = ""
         self.setText("")
         self.setToolTip(tooltip)
@@ -364,6 +372,13 @@ class _FrameLabel(QLabel):
         side = min(self.width(), self.height())
         return QRectF((self.width() - side) // 2, (self.height() - side) // 2, side, side)
 
+    def shown_caption(self, metrics, side: float) -> str:
+        """The caption as a picture *side* px wide holds it: the whole, else its short form, elided if still too long."""
+        room = int(side) - 22                    # 6 px from the picture's edge and 5 px inside the shade, on both sides
+        if metrics.horizontalAdvance(self._caption) <= room:
+            return self._caption
+        return metrics.elidedText(self._short or self._caption, Qt.ElideRight, room)
+
     def paintEvent(self, event) -> None:  # noqa: N802 — Qt naming
         if self._image is None:
             super().paintEvent(event)
@@ -388,11 +403,12 @@ class _FrameLabel(QLabel):
         shade.setAlpha(170)
         if self._caption:
             metrics = p.fontMetrics()
-            rect = QRectF(box.left() + 6, box.top() + 6, metrics.horizontalAdvance(self._caption) + 10,
+            caption = self.shown_caption(metrics, side)
+            rect = QRectF(box.left() + 6, box.top() + 6, metrics.horizontalAdvance(caption) + 10,
                           metrics.height() + 4)
             p.fillRect(rect, shade)
             p.setPen(ink)
-            p.drawText(rect, Qt.AlignCenter, self._caption)
+            p.drawText(rect, Qt.AlignCenter, caption)
         if self._bar is not None:
             um, length, window_side = self._bar
             scaled = length * side / max(window_side, 1)
@@ -676,7 +692,7 @@ class TrackViewer(QWidget):
 
         # A sentence, the range as two handles along the track's own pixels and two boxes: a drag redraws the thumbnails as
         # it goes; the boxes take an exact number (design tracker P3).
-        self._brightness = BrightnessRow(self, decimals=0,
+        self._brightness = BrightnessRow(self, decimals=0, now=self._window_when_read,
                                          slider_tip="Drag either end to set the brightness range for the whole track",
                                          auto_tip="Go back to one range for the whole track")
         self._brightness.dragged.connect(self._on_dragged)
@@ -724,8 +740,6 @@ class TrackViewer(QWidget):
             self._paint_loaded(everything=True)
         else:
             self._fit_strip()
-        if self._pair_up is not None:
-            self._pair_up.later()
 
     def _on_paired(self) -> None:
         """The frame and the brightness joined or parted: Tab follows what is seen."""
@@ -871,6 +885,7 @@ class TrackViewer(QWidget):
         well, track_id = str(well), int(track_id)
         if self.focused_track() != (well, track_id):
             self._override = None                    # a typed range was for the track it was typed on
+            self._brightness.forget()
         if self.focused_track() == (well, track_id) and not reload:
             if timepoint is not None:
                 self._move_to_timepoint(timepoint)
@@ -1334,6 +1349,7 @@ class TrackViewer(QWidget):
             return
         self._bump()
         self._override = None                        # a typed range was for the pixels it was typed against
+        self._brightness.forget()
         self._loaded = {}
         self._rebuild_thumb_icons_plain()
         self._start_load()
@@ -1358,6 +1374,13 @@ class TrackViewer(QWidget):
         """A range typed, or a handle let go: a drag has drawn that one already."""
         if self._override != (lo, hi):
             self._on_dragged(lo, hi)
+        else:
+            self._brightness.show_range(self._override)      # a box may spell it another way
+
+    def _window_when_read(self) -> tuple[float, float] | None:
+        """The range in force: the one set, else the track's once every frame is read. Until then there is none to give
+        a box nobody typed in (the frames read so far, or another source's, would pin its end)."""
+        return self._window() if self._override is not None or self._complete() else None
 
     def _auto_range(self) -> None:
         self._override = None
@@ -1376,7 +1399,7 @@ class TrackViewer(QWidget):
             return
         lo, hi = f"{round(window[0]):,}", f"{round(window[1]):,}"
         if self._override is not None:
-            self._brightness.say(f"Brightness: the range you typed ({lo} to {hi}) for the whole track.")
+            self._brightness.say(f"Brightness: the range you set ({lo} to {hi}) for the whole track.")
         elif self._complete():
             self._brightness.say(f"Brightness: one range for the whole track ({lo} to {hi}), "
                                      f"so a brighter frame is a brighter cell.")
@@ -1593,19 +1616,20 @@ class TrackViewer(QWidget):
             self._frame.set_message(loaded.problem)
             return
         state = self.state_of(loaded.frame)
-        caption = f"{tp} · {self._time_text(self._pos)}"
+        caption, short = f"{tp} · {self._time_text(self._pos)}", str(tp)
         if state is not None and state != link_state_compute.NEITHER:
-            caption += f" · {link_state_compute.WORDS[state]}"      # the colour is never the only signal
+            word = f" · {link_state_compute.WORDS[state]}"          # the colour is never the only signal
+            caption, short = caption + word, short + word
         if self._sv.active():
             native = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
                               self._side, loaded.style)
-            self._sv.show(native, loaded, caption, self.state_text(loaded.frame))
+            self._sv.show(native, loaded, caption, self.state_text(loaded.frame), short)
             return
         image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
                          self._frame_size(), loaded.style)
         bar = film_compute.scale_bar(self._um_per_px, self._side)
         self._frame.set_image(image, caption, None if bar is None else (bar[0], bar[1], self._side),
-                              self.state_text(loaded.frame))
+                              self.state_text(loaded.frame), short=short)
 
     # ── actions ─────────────────────────────────────────────────────────────────────────────────────────────
 

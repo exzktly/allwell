@@ -8,14 +8,15 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
 
 from review.core.brightness_row import BrightnessRow  # noqa: E402
 from tests._screens import pump  # noqa: E402
+from tests._typing import type_box  # noqa: E402
 
 
-def _row(qtbot, decimals=1) -> tuple[BrightnessRow, list]:
-    row = BrightnessRow(None, decimals=decimals, slider_tip="drag it", auto_tip="forget it")
+def _row(qtbot, decimals=1, now=None) -> tuple[BrightnessRow, list]:
+    row = BrightnessRow(None, decimals=decimals, slider_tip="drag it", auto_tip="forget it", now=now)
     qtbot.addWidget(row)
     row.resize(360, 200)
     row.show()
@@ -93,7 +94,6 @@ def test_handles_let_go_on_top_of_each_other_are_no_range(qtbot):
     QTest.mousePress(slider, Qt.LeftButton, pos=at(900.0))
     QTest.mouseMove(slider, at(0.0))                       # the upper handle stops at the lower one
     QTest.mouseRelease(slider, Qt.LeftButton, pos=at(0.0))
-    assert slider.values() == (100.0, 100.0)
     assert said[-1] == ("refused",) and "committed" not in [s[0] for s in said], said
 
 
@@ -133,6 +133,120 @@ def test_a_long_word_in_the_sentence_does_not_widen_the_row(qtbot):
     before = row.minimumSizeHint().width()
     row.say("x" * 400)
     assert row.minimumSizeHint().width() == before
+
+
+# ── only typing counts ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _keys(row, *steps) -> None:
+    """Real keys, each to whatever has the keyboard: a string is typed over the focused box, anything else is pressed."""
+    for step in steps:
+        target = QApplication.focusWidget()
+        if isinstance(step, str):
+            target.selectAll()
+            QTest.keyClicks(target, step)
+        else:
+            QTest.keyClick(target, step)
+        pump(QApplication.instance(), 3, 10)
+
+
+def test_tabbing_through_boxes_nobody_typed_in_says_nothing(qtbot):
+    row, said = _row(qtbot, 0)
+    row.show_range((100.4, 900.4))
+    row.low.setFocus()
+    _keys(row, Qt.Key_Tab, Qt.Key_Tab)
+    assert said == [] and _boxes(row) == ("100", "900") and row.auto_button.hasFocus()
+    row.low.setFocus()
+    _keys(row, Qt.Key_Return)
+    assert said == []
+
+
+@pytest.mark.parametrize(("end", "steps", "expected", "boxes"), (
+    ("low", ("2000", Qt.Key_Tab, "3000", Qt.Key_Tab), [("committed", 2000.0, 3000.0)], ("2000", "3000")),
+    ("low", ("2000", Qt.Key_Tab, Qt.Key_Tab), [("refused",)], ("100.0", "900.0")),
+    ("low", ("2000", Qt.Key_Return), [("refused",)], ("100.0", "900.0")),
+    ("low", ("2000", Qt.Key_Tab, "1500", Qt.Key_Tab), [("refused",)], ("100.0", "900.0")),
+    ("low", ("50", Qt.Key_Tab), [("committed", 50.0, 900.0)], ("50", "900.0")),
+    ("high", ("50", Qt.Key_Backtab, "10", Qt.Key_Tab), [("committed", 10.0, 50.0)], ("10", "50")),
+    ("high", ("50", Qt.Key_Backtab, Qt.Key_Backtab), [("refused",)], ("100.0", "900.0")),
+    ("high", ("50", Qt.Key_Return), [("refused",)], ("100.0", "900.0")),
+    ("high", ("500", Qt.Key_Backtab), [("committed", 100.0, 500.0)], ("100.0", "500")),
+))
+def test_an_end_beyond_the_other_waits_for_the_other_to_be_typed(qtbot, end, steps, expected, boxes):
+    row, said = _row(qtbot)
+    getattr(row, end).setFocus()
+    _keys(row, *steps)
+    assert said == expected and _boxes(row) == boxes
+
+
+def test_an_untouched_box_stands_for_the_range_in_force_when_asked(qtbot):
+    force = [(100.4, 900.4)]
+    row, said = _row(qtbot, 0, now=lambda: force[0])
+    row.show_range(force[0])
+    force[0] = (5.0, 60.0)                                 # set elsewhere, the row not told
+    type_box(row.high, "2000")
+    assert said == [("committed", 5.0, 2000.0)]
+
+
+def test_what_was_typed_waits_while_there_is_no_range(qtbot):
+    force = [None]
+    row, said = _row(qtbot, 0, now=lambda: force[0])
+    row.low.setFocus()
+    _keys(row, "7", Qt.Key_Tab)
+    row.auto_button.setFocus()
+    row.show_range((1.0, 50.0))                            # some frames read: still no range to give
+    pump(QApplication.instance(), 3, 10)
+    assert said == [] and row.low.text() == "7"
+    force[0] = (2.0, 80.0)
+    row.show_range(force[0])
+    qtbot.waitUntil(lambda: said == [("committed", 7.0, 80.0)])
+
+
+def test_text_that_is_no_number_is_refused_even_with_no_range_to_give(qtbot):
+    row, said = _row(qtbot, now=lambda: None)
+    type_box(row.low, "abc")
+    assert said == [("refused",)]
+
+
+@pytest.mark.parametrize("how", ("forget", "auto", "drag"))
+def test_what_waits_is_dropped_when_it_is_overtaken(qtbot, how):
+    force = [None]
+    row, said = _row(qtbot, 0, now=lambda: force[0])
+    type_box(row.low, "7")
+    if how == "forget":
+        row.forget()
+    elif how == "auto":
+        QTest.mouseClick(row.auto_button, Qt.LeftButton)
+    else:
+        row.slider.rangeChanged.emit(3.0, 4.0)
+    said.clear()
+    force[0] = (2.0, 80.0)
+    row.show_range(force[0])
+    pump(QApplication.instance(), 3, 10)
+    assert said == [] and row.low.text() == "2"
+
+
+def test_another_window_taking_the_keyboard_is_not_leaving_the_boxes(qtbot):
+    row, said = _row(qtbot)
+    row.low.setFocus()
+    _keys(row, "2000", Qt.Key_Tab)
+    other = QLineEdit()
+    qtbot.addWidget(other)
+    other.show()
+    other.activateWindow()
+    qtbot.waitUntil(other.isActiveWindow)
+    pump(QApplication.instance(), 3, 10)
+    assert not row.high.hasFocus() and said == [] and row.low.text() == "2000"
+
+
+def test_refusing_puts_the_handles_back_too(qtbot):
+    row, said = _row(qtbot)
+    slider = row.slider
+    at = lambda value: QPoint(round(slider._x_of(value)), slider.height() // 2)  # noqa: E731
+    QTest.mousePress(slider, Qt.LeftButton, pos=at(900.0))
+    QTest.mouseMove(slider, at(0.0))
+    QTest.mouseRelease(slider, Qt.LeftButton, pos=at(0.0))
+    assert slider.values() == (100.0, 900.0) and said[-1] == ("refused",)
 
 
 # ── beside the picture, on a phone held sideways ───────────────────────────────────────────────────────────────
@@ -269,7 +383,8 @@ def test_the_track_viewer_stands_its_frame_beside_the_brightness_on_a_sideways_p
         assert frame.width() == frame.height() >= 120
         from tests.test_scatter_cell_popup import _layout_requests
         assert _layout_requests(row.parentWidget()) == 0, "the pair goes on laying itself out"
-        assert frame.picture_box().width() == frame.width() and frame._image.width() >= frame.width()
+        assert frame.picture_box().width() == frame.width()
+        assert frame.display_px() == frame.width() * frame.devicePixelRatioF()      # drawn for the size it is shown
         assert viewer.width() <= slot.viewport().width()
         # Tab follows what is seen: the brightness is beside the frame, so before the player under it.
         stops = _stops(viewer._clear_btn, 8)
@@ -281,3 +396,82 @@ def test_the_track_viewer_stands_its_frame_beside_the_brightness_on_a_sideways_p
         layout = viewer.layout()
         assert layout.indexOf(row) == layout.indexOf(viewer._legend) + 1 == layout.indexOf(frame) + 2
         assert frame.minimumWidth() == 240 and row.isVisibleTo(viewer)
+
+
+def test_a_row_leaving_its_scroll_area_is_put_back(qtbot, phone):
+    _window, area, viewer, (title, picture, row, after), pair, _told = _viewer(qtbot)
+    viewer = area.takeWidget()                            # a new parent, and nothing shown or resized
+    pump(QApplication.instance(), 10, 60)
+    assert not pair.paired() and [w for w, _s in _column(viewer)] == [title, picture, row, after]
+    viewer.deleteLater()
+
+
+def test_only_the_sheet_s_height_changing_is_followed(qtbot, phone):
+    window, area, viewer, (_t, picture, _r, _a), pair, _told = _viewer(qtbot)
+    viewer.setMinimumHeight(1500)                          # taller than the sheet: its height no longer moves the viewer
+    pump(QApplication.instance(), 10, 60)
+    assert pair.paired()
+    window.resize(420, 700)
+    pump(QApplication.instance(), 10, 60)
+    assert not pair.paired()
+
+
+def test_a_viewer_shown_in_a_sheet_by_its_holder_is_paired(qtbot, phone):
+    from review.core.brightness_row_phone import SidewaysPair
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    holder = QWidget()
+    viewer = QWidget(holder)
+    viewer.setGeometry(0, 0, 400, 600)
+    column = QVBoxLayout(viewer)
+    picture = _Square(viewer)
+    row = BrightnessRow(viewer, decimals=0, slider_tip="", auto_tip="")
+    column.addWidget(picture)
+    column.addWidget(row)
+    pair = SidewaysPair(viewer, picture, row, least=120)
+    holder.resize(400, 600)
+    holder.show()
+    pump(QApplication.instance(), 10, 60)
+    assert not pair.paired()                               # no scroll area yet
+    holder.hide()
+    area = QScrollArea(window)
+    area.resize(420, 260)
+    area.setWidget(holder)                                 # the holder moves; the viewer keeps its parent and size
+    window.show()
+    pump(QApplication.instance(), 10, 60)
+    assert pair.paired()
+
+
+def test_a_caption_the_frame_cannot_hold_gives_way_to_its_short_form(qtbot, monkeypatch):
+    viewer_view = pytest.importorskip("review.features.tracking.viewer_view", reason="the Tracking feature is not in this build")
+    from PySide6.QtGui import QImage, QPainter
+
+    drawn: list = []
+
+    class _Spy(QPainter):
+        def drawText(self, rect, flags, text):
+            drawn.append(text)
+            super().drawText(rect, flags, text)
+
+    monkeypatch.setattr(viewer_view, "QPainter", _Spy)
+    frame = viewer_view._FrameLabel()
+    qtbot.addWidget(frame)
+    picture = QImage(10, 10, QImage.Format_RGB888)
+    picture.fill(0)
+    metrics = frame.fontMetrics()
+    full, short = "12h30m \u00b7 12.5 h", "12h30m"
+
+    def painted(width, caption=full, shorter=short):
+        frame.hold(width)
+        frame.resize(width, width)
+        frame.set_image(picture, caption, None, short=shorter)
+        drawn.clear()
+        frame.grab()
+        return drawn[0]
+
+    roomy = metrics.horizontalAdvance(full) + 22
+    assert painted(roomy) == full
+    assert painted(roomy - 1) == short
+    tight = metrics.horizontalAdvance(short) + 12
+    assert painted(tight) == metrics.elidedText(short, Qt.ElideRight, tight - 22) != short

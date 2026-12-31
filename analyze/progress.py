@@ -218,6 +218,7 @@ class AnalyzeProgressMixin:
             if timer is not None:
                 timer.stop()
             return
+        # Read with a default: `RunWindow` stands in a runner that has no stream to be silent.
         age = getattr(runner, "seconds_since_output", None)
         if age is None or getattr(self, "_sched_since", None) is not None:
             return
@@ -376,14 +377,14 @@ class AnalyzeProgressMixin:
 
     def _journal_well(self, well: str, state: str, *, reason: str = "") -> None:
         """Write one well's state into this run's journal, best-effort."""
-        out_dir = getattr(self._runner, "last_output_dir", None)
+        out_dir = self._runner.last_output_dir
         if out_dir is None:
             return
         # The token this run was opened with. It is what lets a completion line
         # still queued when the worker thread closed the record be accepted
         # anyway — these are parsed here, on the GUI thread, in bounded slices,
         # so the tail of every plate lands after the run has ended.
-        token = getattr(self._runner, "journal_token", None)
+        token = self._runner.journal_token
         if token is None:
             return
         with swallow(f"journalling {well} as {state}"):

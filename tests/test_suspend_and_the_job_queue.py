@@ -269,6 +269,7 @@ def test_the_suspend_record_is_marked_by_the_writer_not_the_reader(
 
     class _Runner:
         journal_queued = True
+        running_spec = suspended_at = None          # as ``PipelineRunner.__init__`` leaves them
 
     class _Pane(AS.AnalyzeSuspendMixin):
         _form_state = _State()

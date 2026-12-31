@@ -176,12 +176,12 @@ def test_no_lookup_starts_while_a_load_s_gating_pass_is_writing(ctx, monkeypatch
     from review.features.home.cell_gating import controller as cg
 
     class _Signal:
-        def connect(self, _slot) -> None:
+        def connect(self, _slot, _type=None) -> None:
             return None
 
     class _StubPass:
         def __init__(self, _ctx) -> None:
-            self.progress = self.finished_ok = self.failed = _Signal()
+            self.progress = self.finished_ok = self.failed = self.finished = _Signal()
             self.ended = False
             self.running = False
 

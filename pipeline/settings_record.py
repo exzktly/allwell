@@ -26,13 +26,36 @@ from util.settings_digest import (
 #: this cannot be mistaken for a well.
 SETTINGS_DIRNAME = ".aw_settings"
 
+#: The record's field naming the rule by which the frames segmentation reads were made, and this version's rule: they are
+#: flat-fielded in combined empty-well mode too, wherever there is a field to use (the exceptions are the quality record's
+#: ``uncorrected``). A record without it may describe rows an earlier version segmented from raw frames in that mode. It
+#: is no part of the digest and nothing decides reuse by it.
+FRAMES_RULE_KEY = "segmentation_frames_rule"
+FRAMES_RULE = "flatfielded_in_combined_mode"
+
 
 def _dir(output_dir: Path | str) -> Path:
     return Path(output_dir) / SETTINGS_DIRNAME
 
 
+def names_frames_rule(path: Path) -> bool:
+    """Whether the settings record at *path* says all its well's rows were made by :data:`FRAMES_RULE`."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get(FRAMES_RULE_KEY) == FRAMES_RULE
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def wrote_whole_well(csv_path: Path, records, *, incremental: bool) -> bool:
+    """Whether a finished well task replaced all of the well's output. One that measured no cell (no *records*) leaves an
+    earlier CSV where it was."""
+    from util.csv_gz import existing_csv
+
+    return not incremental and (bool(records) or existing_csv(csv_path) is None)
+
+
 def record_well_settings(output_dir: Path | str, well_label: str,
-                         digest: str) -> Path | None:
+                         digest: str, *, whole: bool = False) -> Path | None:
     """Record that *well_label*'s current output was produced under *digest*.
 
     **Call this past every short circuit, and after both artefacts are on
@@ -48,6 +71,9 @@ def record_well_settings(output_dir: Path | str, well_label: str,
     on a false claim rather than an honest unknown, and a later run under the
     original settings recomputes a well that was already correct.
 
+    *whole* says this run wrote all of the well's output (:func:`wrote_whole_well`); the record then names
+    :data:`FRAMES_RULE`. A run that added to the well leaves that as the record had it.
+
     Best-effort: a well whose marker cannot be written is still a well whose
     output is on disk, and the next run simply treats it as unknown — which
     grandfathers it, exactly as a well written before this existed.
@@ -62,8 +88,9 @@ def record_well_settings(output_dir: Path | str, well_label: str,
         d = _dir(output_dir)
         d.mkdir(parents=True, exist_ok=True)
         path = d / f"{well_label}.json"
+        rule = {FRAMES_RULE_KEY: FRAMES_RULE} if whole or names_frames_rule(path) else {}
         write_json_atomic(
-            path, {"well": str(well_label), "digest": str(digest)})
+            path, {"well": str(well_label), "digest": str(digest), **rule})
     return path
 
 

@@ -57,5 +57,8 @@ def save_to_data_dir(ctx) -> None:
     _doc.set_section(ctx, SECTION, to_records(exclusions) or None)
 
 
-def load_from_data_dir(ctx) -> None:
-    ctx.state.dataset.field_exclusions = from_records(_doc.get_section(ctx, SECTION))
+def load_from_data_dir(ctx) -> bool:
+    """Hydrate the section. ``False`` when it is there and is not a list, so none of it can be read."""
+    raw = _doc.get_section(ctx, SECTION)
+    ctx.state.dataset.field_exclusions = from_records(raw)
+    return raw is None or isinstance(raw, list)

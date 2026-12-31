@@ -29,6 +29,7 @@ pane reaches for: ``analyze/pinfo.py`` restores them by name,
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import qc_controls as qc
@@ -38,6 +39,7 @@ from analyze.qc_controls import (  # noqa: F401 — the choices and defaults oth
     DEFAULT_FLATFIELD,
     FLATFIELD_OPTIONS,
 )
+from ui.controls.binding import bound_of
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import text_roles
@@ -111,25 +113,35 @@ class AnalyzeQCSectionMixin:
         rbg.layout().addStretch(1)
 
         # Radius / enable controls — folded in from the former standalone
-        # "Top-Hat Background Subtraction" section. Shown only for the
-        # radius-based methods (top_hat / sliding_disk); hidden for empty_well /
-        # none, which take no radius. Each spec says when it is offered, and the binder shows
-        # and hides its whole row (the label with the box), so no handler here does.
+        # "Top-Hat Background Subtraction" section. Each row holds a radius box, offered for
+        # the methods that take a radius, and a Disable box, offered for every method but
+        # none. The specs say when each is offered; the row (its label with them) shows while
+        # either box is, and ``qc_controls.sync_hints`` words the label for what it holds.
         nir_row = self._row(sec, "Segmentation-channel radius")
         nir_item = nir_row.parentWidget()
-        self._tophat_radius_nir_edit = self._spec_entry(nir_row, qc.RADIUS_NIR, item=nir_item)
-        self._no_tophat_nir_cb = self._spec_control(nir_row, qc.NO_TOPHAT_NIR, item=nir_item)
+        self._tophat_radius_nir_edit = self._spec_entry(nir_row, qc.RADIUS_NIR)
+        self._no_tophat_nir_cb = self._spec_control(nir_row, qc.NO_TOPHAT_NIR)
         nir_row.layout().addStretch(1)
         fluor_row = self._row(sec, "Other channels' radius")
         fluor_item = fluor_row.parentWidget()
-        self._tophat_radius_fluor_edit = self._spec_entry(fluor_row, qc.RADIUS_FLUOR, item=fluor_item)
-        fluor_row.layout().addWidget(self._info_icon(fluor_row, qc.RADIUS_HELP))
-        self._no_tophat_fluor_cb = self._spec_control(fluor_row, qc.NO_TOPHAT_FLUOR, item=fluor_item)
+        self._tophat_radius_fluor_edit = self._spec_entry(fluor_row, qc.RADIUS_FLUOR)
+        self._radius_help_icon = self._info_icon(fluor_row, qc.RADIUS_HELP)
+        fluor_row.layout().addWidget(self._radius_help_icon)
+        self._no_tophat_fluor_cb = self._spec_control(fluor_row, qc.NO_TOPHAT_FLUOR)
         fluor_row.layout().addStretch(1)
         # _row() returns the right-hand cell, not the full row — the
         # "Segmentation-channel radius" / "Other channels' radius" label lives in
         # the cell's parent, which is what a spec hides with its box.
         self._bg_radius_rows = (nir_item, fluor_item)
+        for item, boxes in ((nir_item, (self._tophat_radius_nir_edit, self._no_tophat_nir_cb)),
+                            (fluor_item, (self._tophat_radius_fluor_edit, self._no_tophat_fluor_cb))):
+            self._form_binder.attach_group(item, [bound_of(box) for box in boxes])
+        self._bg_radius_labels = tuple(item.findChild(QLabel, "", Qt.FindDirectChildrenOnly)
+                                       for item in self._bg_radius_rows)
+        self._disable_note_lbl = QLabel(qc.BLANK_DISABLE_NOTE, sec)
+        text_roles.set_role(self._disable_note_lbl, text_roles.HELP)
+        self._disable_note_lbl.setWordWrap(True)
+        sec.layout().addWidget(self._disable_note_lbl)
         # What a blank box runs with follows the method, the input's record, the handling and the Pixel size, so it is
         # settled after every refresh of the form rather than by connecting each of those controls.
         self._after_form_refresh(AnalyzeQCSectionMixin._refresh_radius_hint)

@@ -65,17 +65,19 @@ def save_to_data_dir(ctx) -> None:
     })
 
 
-def _load_scope(ctx, scope) -> None:
+def _load_scope(ctx, scope) -> bool:
     """Hydrate the three scope fields from a saved ``scope`` object.
 
     Anything unreadable resolves to un-armed rather than to a guess: a scope
     that cannot be trusted must widen the crop to every frame (its documented
-    default), never narrow it to a set nobody chose.
+    default), never narrow it to a set nobody chose. Returns ``False`` when
+    something was saved there that could not be read.
     """
     ds = ctx.state.dataset
     ds.reset_crop_scope()
     if not isinstance(scope, dict):
-        return
+        return scope is None
+    readable = True
     for key, attr in _SCOPE_KEYS:
         values = scope.get(key)
         if values is None:
@@ -83,13 +85,17 @@ def _load_scope(ctx, scope) -> None:
         if not isinstance(values, (list, tuple)):
             _logger.warning(
                 "Ignoring malformed crop scope %r: %r", key, values)
+            readable = False
             continue
         setattr(ds, attr, {str(v) for v in values})
+    return readable
 
 
-def load_from_data_dir(ctx) -> None:
+def load_from_data_dir(ctx) -> bool | str:
+    """Hydrate the crop. ``False`` when the saved region is there and cannot be read; the name of its scope when only
+    that cannot, and the region is in force on every frame."""
     if not ctx.state.dataset.data_dir:
-        return
+        return True
     data = _doc.get_section(ctx, _SECTION)
     region, scope = None, None
     if isinstance(data, dict):
@@ -104,7 +110,9 @@ def load_from_data_dir(ctx) -> None:
             ctx.state.dataset.crop_region = tuple(int(v) for v in region)
         except (TypeError, ValueError):
             _logger.warning("Ignoring malformed crop_region section: %r", data)
-            return
-        _load_scope(ctx, scope)
-    elif data is not None:
+            return False
+        return _load_scope(ctx, scope) or "crop frame scope"
+    if data is not None:
         _logger.warning("Ignoring malformed crop_region section: %r", data)
+        return False
+    return True

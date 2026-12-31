@@ -129,13 +129,13 @@ def _unwrap_pane(ctx, top: str, container, body) -> None:
 # ── Reparenting (enter / exit / focus) ───────────────────────────────────────
 
 def enter_split(ctx, tab_a: str, tab_b: str) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Show *tab_a* and *tab_b* side-by-side, both live; *tab_a* is focused.
 
     Both bodies are force-built if still deferred, detached from the hidden
     notebook into ``ctx.runtime.split.pane``, and the focused pane drives the sidebar.
     No-op if the names match or the centre isn't built.
     """
+    app = ctx.window  # transitional bridge (A3)
     if not tab_a or not tab_b or tab_a == tab_b:
         return
     nb = getattr(app, "_notebook", None)
@@ -209,9 +209,9 @@ def enter_split(ctx, tab_a: str, tab_b: str) -> None:
 
 
 def exit_split(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Tear down Split View: reattach both panes (original order) and show the
     notebook again, focused on the former pane A."""
+    app = ctx.window  # transitional bridge (A3)
     if not ctx.runtime.split.active:
         return
     nb = getattr(app, "_notebook", None)
@@ -379,8 +379,8 @@ def sync_split_toggle_button(ctx, checked: bool) -> None:
 
 
 def on_split_toggle_clicked(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Top-bar split toggle: pane A = current tab, pane B = dropdown pick."""
+    app = ctx.window  # transitional bridge (A3)
     btn = ctx.runtime.split.toggle_btn
     combo = ctx.runtime.split.pane_combo
     if btn.isChecked():
@@ -480,7 +480,6 @@ def _set_toggle_visible_for_mode(ctx, mode: str) -> None:
 # ── The single wiring entry point ────────────────────────────────────────────
 
 def install_split_view(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
     """Wire up Split View. This is the *only* line to comment out to remove it.
 
     Builds ``ctx.runtime.split.pane``, the top-bar toggle + right-pane dropdown, and
@@ -488,6 +487,7 @@ def install_split_view(ctx) -> None:
     split-aware. Tolerant of a missing top bar / centre layout / ``modeChanged``
     signal so it can also be driven in tests against a minimal stub app.
     """
+    app = ctx.window  # transitional bridge (A3)
     if not ENABLED:
         return
     nb = getattr(app, "_notebook", None)

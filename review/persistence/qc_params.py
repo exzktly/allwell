@@ -23,6 +23,7 @@ from review.domain.qc_params import (
     QCParams, default_exclude_border_cells, default_exclude_soft_nanowells, recorded_cut_is_stale, recorded_cut_setting,
 )
 from pipeline.zstack_record import FOCUS_CUT_STAMP_KEY, setting_differs, setting_words, z_setting
+from util.json_write import JSON_READ_ERRORS
 from review.persistence import _doc
 
 _logger = logging.getLogger("review")
@@ -114,9 +115,10 @@ def _note_a_recorded_cut_not_seeded(ctx) -> None:
         ctx.state.qc.focus_cut_reset_from = setting_words(recorded_cut_setting(info))
 
 
-def load_from_data_dir(ctx) -> None:
+def load_from_data_dir(ctx) -> bool:
+    """Hydrate the QC thresholds. ``False`` when saved ones are there and cannot be read."""
     if not ctx.state.dataset.data_dir:
-        return
+        return True
     ctx.state.qc.focus_cut_reset_from = None
     _note_a_recorded_cut_not_seeded(ctx)
     data = _doc.get_section(ctx, _SECTION)
@@ -131,7 +133,8 @@ def load_from_data_dir(ctx) -> None:
         # than calling a *feature* function from this persistence module —
         # is what lets ``persistence`` stay data-only (see test_layering).
         ctx.state.qc.params = None
-        return
+        legacy = _legacy_path(ctx)
+        return not (legacy is not None and legacy.exists())
     _drop_a_stale_focus_cut(ctx, data)
     params = QCParams.from_dict(data)
     if "focus_min" not in data:
@@ -149,6 +152,7 @@ def load_from_data_dir(ctx) -> None:
         params = params.with_updates(exclude_soft_nanowells=default_exclude_soft_nanowells(
             ctx.state.dataset.pipeline_info))
     ctx.state.qc.params = params
+    return True
 
 
 def _legacy_path(ctx) -> Path | None:
@@ -171,7 +175,7 @@ def _absorb_legacy_sidecar(ctx) -> dict | None:
         return None
     try:
         inner = (json.loads(legacy.read_text()) or {}).get("qc_params")
-    except (OSError, json.JSONDecodeError) as exc:
+    except JSON_READ_ERRORS as exc:
         _logger.warning("Legacy %s unreadable during migration: %s", legacy, exc)
         return None
     if not isinstance(inner, dict):

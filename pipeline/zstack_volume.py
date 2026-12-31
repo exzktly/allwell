@@ -40,6 +40,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from pipeline import correction_shortfall
 from pipeline.background import DEFAULT_BACKGROUND_METHOD
 from pipeline.output_policy import DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE
 from pipeline.smfish_filter import apply_smfish_log, filter_volume, smfish_sigma
@@ -927,7 +928,9 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         tophat_radius_fluor=tophat_radius_fluor, fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor,
         flatfield_mode=flatfield_mode, flatfield_models=flatfield_models, background_method=background_method,
         background_models=background_models, smfish_tokens=smfish_tokens, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
-        schema=schema, sep=sep, phase_token=phase_token, plan=plan)
+        schema=schema, sep=sep, phase_token=phase_token, plan=plan,
+        segmented_tokens=correction_shortfall.segmentation_reads(
+            segmentation_method, cytoplasm_token, cellpose_nuclei_channel))
     seeds_outside = None
     if segmentation_method == SEEDED_ENGINE:
         labels, seeds_outside = segment_seeded_group(

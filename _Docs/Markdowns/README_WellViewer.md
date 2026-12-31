@@ -9387,7 +9387,8 @@ holds `<well>_out.zip` files.
 #### Segmentation
 
 **What it shows.** A per-FOV overlay of the segmentation on the raw image, for
-reviewing and curating individual cells.
+reviewing and curating individual cells. The band over the picture
+begins by naming the well on show (**Well A01**).
 
 **The focused cell.** Clicking a nucleus here, a point on the per-cell Scatter
 plot, a cell in the Cell Browser or a row in Review CSV makes that cell the

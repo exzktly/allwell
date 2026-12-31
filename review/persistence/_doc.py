@@ -288,14 +288,14 @@ def set_section(ctx, key: str, value: Any) -> bool:
     else:
         doc[key] = value
     ds = ctx.state.dataset
-    said = ds.persistence_doc_reads_again
+    said = getattr(ds, "persistence_doc_reads_again", False)
     written = write(ctx.state, doc)
-    if ds.persistence_doc_reads_again and not written:
+    if getattr(ds, "persistence_doc_reads_again", False) and not written:
         # The view is saved without being asked for; anything else is an edit of the user's.
         if key != "view_state":
             ds.persistence_doc_edit_lost = True
         # A load saving what it is about to leave says it itself (:func:`notice_on_leaving`).
-        if not said and not ds.persistence_doc_leaving:
+        if not said and not getattr(ds, "persistence_doc_leaving", False):
             _say_reads_again(ctx)
     return written
 

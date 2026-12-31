@@ -439,6 +439,16 @@ def _picture_fits(viewer):
     assert off <= 1, (pm, (cols, rows))
 
 
+def test_handles_let_go_on_each_other_leave_the_window_that_was_in_force(page):
+    _ctx, viewer, _set_width = page
+    row = viewer._brightness
+    shown = (row.low.text(), row.high.text())
+    row.slider.rangeChanged.emit(10.0, 50.0)           # previewed while the handle moves
+    assert (row.low.text(), row.high.text()) == ("10.0", "50.0")
+    row.slider.rangeCommitted.emit(10.0, 10.0)         # and let go on top of the other one
+    assert (row.low.text(), row.high.text()) == shown
+
+
 @pytest.mark.parametrize("text", ("abc", "0"))
 def test_text_that_is_no_range_puts_the_window_in_force_back(page, text):
     ctx, viewer, _set_width = page

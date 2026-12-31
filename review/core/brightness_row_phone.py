@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtWidgets import QAbstractScrollArea, QBoxLayout, QSizePolicy, QWidget
 
 from core import phone_layout
@@ -73,8 +73,9 @@ class SidewaysPair(QObject):
         self._places = sorted((column.indexOf(w), column.stretch(column.indexOf(w)), w)
                               for w in (self._picture, self._row))
         pair = _Pair(self._viewer, self._picture, self._row, self._least)
-        self._move(lambda: (column.insertWidget(self._places[0][0], pair),
-                            self._picture.setParent(pair), self._row.setParent(pair)))
+        column.insertWidget(self._places[0][0], pair)          # Tab keeps its order: both stay in this window
+        self._picture.setParent(pair)
+        self._row.setParent(pair)
         self._pair = pair
         self._row.set_controls_first(True)
         self._picture.show()
@@ -92,31 +93,13 @@ class SidewaysPair(QObject):
         column.removeWidget(pair)
         self._picture.hold(None)
         self._row.set_controls_first(False)
-        self._move(lambda: [column.insertWidget(index, widget, stretch) for index, stretch, widget in self._places])
+        for index, stretch, widget in self._places:
+            column.insertWidget(index, widget, stretch)
         self._picture.show()
         self._row.show()
         pair.hide()
         pair.deleteLater()
         self._tell()
-
-    def _move(self, move: Callable[[], object]) -> None:
-        """Run *move*, keeping the row's place in the Tab order: a widget given a new parent goes to the chain's end."""
-        row = self._row
-        stops = [row.slider, row.low, row.high, row.auto_button]
-
-        def _outside(widget: QWidget, step) -> QWidget:
-            # The nearest stop that stays put: Qt ignores a neighbour that takes no focus.
-            widget = step(widget)
-            while row.isAncestorOf(widget) or widget is row or widget.focusPolicy() == Qt.NoFocus:
-                widget = step(widget)
-            return widget
-
-        before = _outside(stops[0], QWidget.previousInFocusChain)
-        after = _outside(stops[-1], QWidget.nextInFocusChain)
-        move()
-        chain = [before, *stops, after]
-        for first, then in zip(chain, chain[1:]):
-            QWidget.setTabOrder(first, then)
 
     def _tell(self) -> None:
         if self._changed is not None:

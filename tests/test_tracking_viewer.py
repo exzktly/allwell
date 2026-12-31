@@ -1134,6 +1134,25 @@ def test_text_that_is_no_range_puts_the_current_range_back_in_the_fields(qtbot, 
     assert (viewer._brightness.low.text(), viewer._brightness.high.text()) == (f"{shown[0]:.0f}", f"{shown[1]:.0f}")
 
 
+def test_letting_go_of_a_handle_draws_nothing_the_drag_has_not(qtbot, tmp_path, composed):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    viewer._brightness.slider.rangeChanged.emit(500.0, 1800.0)
+    composed.clear()
+    viewer._brightness.slider.rangeCommitted.emit(500.0, 1800.0)
+    assert not composed and viewer.display_range() == (500.0, 1800.0)
+
+
+def test_a_redraw_leaves_the_box_being_typed_in_alone(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    low = viewer._brightness.low
+    low.hasFocus = lambda: True
+    low.setText("12")
+    viewer._brightness_text()                          # as each batch of frames does while a track is read
+    assert low.text() == "12"
+
+
 # ── a phone ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 

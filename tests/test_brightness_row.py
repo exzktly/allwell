@@ -279,5 +279,5 @@ def test_the_track_viewer_stands_its_frame_beside_the_brightness_on_a_sideways_p
         pump(qapp, 30, 150)
         assert not viewer._pair_up.paired() and row.parentWidget() is viewer
         layout = viewer.layout()
-        assert layout.indexOf(row) == layout.indexOf(viewer._legend) + 1
+        assert layout.indexOf(row) == layout.indexOf(viewer._legend) + 1 == layout.indexOf(frame) + 2
         assert frame.minimumWidth() == 240 and row.isVisibleTo(viewer)

@@ -1039,7 +1039,7 @@ class _BatchedRemoteProcess:
         # A reference-only blank, repainted "uploading" by the upload's own line and never processed or downloaded,
         # is settled complete again.
         for stem in self._blank_stems:
-            if stem not in getattr(self, "_link_blank_stems", ()):
+            if stem not in self._link_blank_stems:
                 self._line_q.put(
                     f"SKIP well {stem.upper()} — empty-well reference only; "
                     f"already complete locally.\n")

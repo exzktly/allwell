@@ -1625,7 +1625,7 @@ class PipelineRunner:
             remote.close_remote_job(log_fn=lambda m: self._enqueue(("line", m)))
         except Exception:  # best-effort teardown
             swallowed("remote run: scheduler job close failed")
-        run = getattr(remote, "run", None)
+        run = remote.run
         if run is None or host is None or not (scheduler or stopping):
             return
         found = probe(host, run.remote_pidfile, scheduler=scheduler,

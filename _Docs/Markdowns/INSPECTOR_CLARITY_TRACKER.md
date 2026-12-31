@@ -66,7 +66,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
 | T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | done | Commits `138c7af`, `10e1b61`, `087101f`, `1f4e7a5`, `f2dfcd6` and `2091344`: `tests/test_the_title_names_the_baseline_the_numbers_use.py`, 48 cases; the first review drew its own plate 1,520 ways and found no number changed |
-| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | building | |
+| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | review | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23 | open | |
 
 ## Running the rows in parallel

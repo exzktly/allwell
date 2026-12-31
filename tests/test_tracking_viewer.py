@@ -368,7 +368,7 @@ def test_clearing_the_focus_leaves_another_pages_detail_tab_alone(qtbot, tmp_pat
     assert viewer.focused_track() is None and inspector_service.inspector(ctx).tabWidget("detail") is other
 
 
-def test_the_inspector_is_revealed_only_when_the_focused_track_changes(qtbot, tmp_path):
+def test_the_inspector_is_revealed_by_a_pick_or_a_changed_track_and_never_by_a_redraw(qtbot, tmp_path):
     from review.core import inspector_service
     from review.features.tracking import controller
 
@@ -377,8 +377,11 @@ def test_the_inspector_is_revealed_only_when_the_focused_track_changes(qtbot, tm
     assert inspector_service.is_open(ctx)
     inspector_service.close(ctx)
     assert not inspector_service.is_open(ctx)
-    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")                  # the same track again: a redraw
+    controller.show_viewer(ctx)                                              # a redraw
     assert not inspector_service.is_open(ctx)                               # an inspector the user closed stays closed
+    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")                  # the same track, picked again
+    assert inspector_service.is_open(ctx)
+    inspector_service.close(ctx)
     controller.set_focus(ctx, "A01", 1)
     assert inspector_service.is_open(ctx)
 

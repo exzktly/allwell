@@ -141,7 +141,8 @@ def test_opening_a_cell_focuses_it_and_the_button_shows_it_in_segmentation(qtbot
     assert calls == [("image_browser.show_cell", ("A02", "F001", "0h", "1"))]
 
 
-def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates_it_in_place(qtbot, tmp_path):
+def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates_it_in_place(qtbot, tmp_path,
+                                                                                             monkeypatch):
     """Two cells, so "the first one picked" and "the one just picked" differ:
     the Detail tab must show *that* one — in the same viewer, not a second
     panel — and the plot's column is the docked inspector, not a surface over
@@ -182,6 +183,89 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
 
     first._close_dock()
     assert insp.tabWidget("detail") is None and not svc.is_open(ctx)
+
+    leaf = {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+
+    visit("Scatter Plot")
+    _open(qtbot, ctx, "A01", 2)
+    visit("Line Graphs")                                    # the viewer closed while its page is off screen
+    first._close_dock()
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is None
+
+
+def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbot, plate_ctx, monkeypatch):
+    from dataclasses import replace
+
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+
+    leaf = {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(plate_ctx)
+
+    viewer = _open(qtbot, plate_ctx, "A01", 2)
+    insp, a = svc.inspector(plate_ctx), viewer.address
+    held = FocusedCell(well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id)
+    for moved in (None, replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02"), replace(held, tp="99h"),
+                  replace(held, fov="F099")):
+        visit("Line Graphs")
+        set_focused_cell(plate_ctx, moved)
+        visit("Scatter Plot")
+        assert insp.tabWidget("detail") is None and svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
+        set_focused_cell(plate_ctx, held)                       # back on the cell: the plot rings it again
+        told = []
+        svc.add_listener(told.append)
+        try:
+            set_focused_cell(plate_ctx, None)
+            set_focused_cell(plate_ctx, held)
+        finally:
+            svc._listeners.remove(told.append)
+        assert told == [plate_ctx, plate_ctx], "the Detail button is not told"
+        visit("Line Graphs")
+        visit("Scatter Plot")
+        assert insp.tabWidget("detail") is viewer, moved
+
+
+def test_a_click_with_no_cell_to_show_is_not_given_back(qtbot, plate_ctx, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+    from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
+
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Scatter Plot")
+    open_scatter_cell_viewer(plate_ctx, "A01", "", "1", 10_000)
+    viewer = plate_ctx.runtime.scatter.cell_viewer
+    assert viewer.address is None and svc.inspector(plate_ctx).tabWidget("detail") is viewer     # it says why
+    set_focused_cell(plate_ctx, FocusedCell(well="A01", fov="F001", tp="0h", nucleus_id=1))
+    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is None
+
+
+def test_the_mode_set_while_scatter_is_off_screen_drops_the_other_mode_s_pick(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from tests._minimal_shell import build_page
+    from tests._page_datasets import image_plate
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Scatter Plot", image_plate(tmp_path / "plate") / "out")
+    leaf = {"name": "Line Graphs"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    pick = QLabel("a cell", ctx.window)
+    svc.file_detail(ctx, "Scatter Plot", pick)
+    ctx.runtime.scatter.set_mode("cells")                   # the mode it is in: the pick stands
+    assert svc.remembered_pick(ctx, "Scatter Plot") is pick
+    ctx.runtime.scatter.set_mode("aggregate")
+    assert svc.remembered_pick(ctx, "Scatter Plot") is None
 
 
 def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot, plate_ctx, monkeypatch):

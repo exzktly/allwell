@@ -291,7 +291,15 @@ class ScatterCellViewer(QWidget):
     def _close_dock(self) -> None:
         """Nothing is picked any more: the Detail tab empties."""
         from review.core import inspector_service
-        inspector_service.clear_detail(self.ctx)
+        inspector_service.forget_detail(self.ctx, self)
+
+    def pick_is_current(self) -> bool:
+        """Whether the cell on show is the app's focused cell, the one the plot rings: the page gets the viewer back only
+        then (``inspector_service``)."""
+        from review.core.cell_focus import focused_nucleus_in
+
+        a = self.address
+        return a is not None and focused_nucleus_in(self.ctx, a.well, a.fov, a.tp) == a.nucleus_id
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

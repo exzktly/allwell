@@ -382,11 +382,14 @@ def _outside(viewer) -> list[str]:
 
 
 def _picture_fits(viewer):
-    """The pixmap lies inside its label and fills one side of it, so it was scaled to the label as it is now."""
+    """The pixmap lies inside its label and fills one side of it, so it was scaled to the label as it is now, and it keeps
+    the shape of the cell's crop."""
     label, pm = viewer._img_label, viewer._img_label.pixmap()
     assert not pm.isNull()
     assert pm.width() <= label.width() and pm.height() <= label.height(), (pm.size(), label.size())
     assert pm.width() == label.width() or pm.height() == label.height(), (pm.size(), label.size())
+    rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentText()].shape
+    assert abs(pm.width() - pm.height() * cols / rows) <= 1, (pm.size(), (cols, rows))
 
 
 def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(page):

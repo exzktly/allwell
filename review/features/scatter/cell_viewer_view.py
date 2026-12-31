@@ -161,9 +161,8 @@ class _Picture(QLabel):
         self.setMinimumSize(_IMG_MIN_PX, _IMG_MIN_PX)
 
     def heightForWidth(self, width: int) -> int:  # noqa: N802 — Qt naming
-        side = min(width, _IMG_MAX_PX)
-        # A sentence may wrap to more lines than the square holds.
-        return max(side, super().heightForWidth(width)) if self.text() else side
+        # A sentence may wrap to more lines than the square holds; a picture asks for none.
+        return max(min(width, _IMG_MAX_PX), super().heightForWidth(width))
 
     def show_picture(self, picture: QPixmap) -> None:
         self._full = picture

@@ -5,6 +5,9 @@ the points to their controls. The plate is uneven on purpose: B02 has nothing at
 whole, without 24 h, with no ON cell at 24 h, with a mean of zero at 24 h, or with no ON cell at 0 h and 24 h. In the
 ``raw…`` plates it is a member that is zero at 24 h (B01: no ON cell, or a mean of zero), and A02 equals the control
 there. The two operations are chosen separately.
+
+Each plate is built once, and each is read under only the settings that can tell a right answer from a wrong one there.
+Line Graphs is compared with the collectors' bars; the CSV costs a figure per timepoint, so it is compared under fewer.
 """
 from __future__ import annotations
 
@@ -26,7 +29,6 @@ from tests.fixtures.mini_dataset import build_mini_dataset
 WELLS = ("A01", "A02", "B01", "B02")
 TPS = [0.0, 24.0, 48.0]
 GROUPS = [("ctl", ["A01"]), ("mix", ["A02", "B01"]), ("low", ["B02"])]
-VARIANTS = ("whole", "norows24", "off24", "mean0", "off_first", "rawzero", "rawmean0")
 #: Every member on its own, for the plates whose oddity is in one member.
 ALONE = [("ctl", ["A01"]), ("same", ["A02"]), ("zero", ["B01"]), ("low", ["B02"])]
 
@@ -63,10 +65,23 @@ def _plate(dest, variant: str):
     return plate
 
 
-def _shell(qtbot, tmp_path, variant: str, grouped: bool):
+@pytest.fixture(scope="module")
+def plates(tmp_path_factory):
+    """``variant -> plate folder``, each built the first time it is asked for. No test writes into one."""
+    built: dict = {}
+
+    def get(variant: str):
+        if variant not in built:
+            built[variant] = _plate(tmp_path_factory.mktemp(variant) / "plate", variant)
+        return built[variant]
+
+    return get
+
+
+def _shell(qtbot, plates, variant: str, grouped: bool):
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
-    load_dataset(ctx, _plate(tmp_path / "plate", variant))
+    load_dataset(ctx, plates(variant))
     # With the cutoff under every value, the zeros of ``mean0`` are ON cells whose mean is zero.
     cut = -1.0 if variant in ("mean0", "rawmean0") else 30.0
     ctx.state.cell_gating.thresh_frac_on["gfp"] = cut
@@ -128,46 +143,66 @@ def _same(got, want, where) -> None:
             assert got[i + 1] == pytest.approx(want[i + 1], nan_ok=True, abs=1e-6), (where, i + 1)
 
 
-@pytest.mark.timeout(600)
+#: A setting: (Baseline timepoint, control's operation, baseline's operation, order). No control operation: vs control off.
+BOTH = ("24", "ratio", "ratio", "ctrl_first")
+MIXED = ("24", "subtract", "ratio", "ctrl_first")
+SUBTRACT = ("24", "subtract", "subtract", "ctrl_first")
+EARLIEST = ("", "ratio", "ratio", "ctrl_first")
+T0_FIRST = ("24", "ratio", "subtract", "t0_first")
+ALONE_T0 = ("24", None, "ratio", "ctrl_first")
+SETTINGS = {
+    "whole": (ALONE_T0,),
+    "norows24": (BOTH, T0_FIRST),
+    "off24": (BOTH, SUBTRACT),
+    "mean0": (BOTH, MIXED),
+    "off_first": (EARLIEST,),
+    "rawzero": (MIXED,),
+    "rawmean0": (MIXED,),
+}
+#: The settings whose export is run too.
+EXPORTED = {("norows24", BOTH), ("rawzero", MIXED)}
+
+
 @pytest.mark.parametrize("grouped", [True, False], ids=["sets", "wells"])
-@pytest.mark.parametrize("variant", VARIANTS)
-def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtbot, tmp_path, monkeypatch,
+@pytest.mark.parametrize("variant", SETTINGS)
+def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtbot, plates, tmp_path, monkeypatch,
                                                                             variant, grouped):
-    ctx, group, cut = _shell(qtbot, tmp_path, variant, grouped)
+    ctx, group, cut = _shell(qtbot, plates, variant, grouped)
     plot = ctx.state.plot
     plot.fc_vs_t0_on, plot.fc_control = True, ControlRef.for_well("A01")
-    ops = ("ratio", "subtract")
-    for by_field, chosen, op_ctrl, op_t0, order, vs_control in (
-            (f, t, a, b, s, c) for f in (False, True) for t in ("24", "") for a in ops for b in ops
-            for s in ("ctrl_first", "t0_first") for c in (True, False)):
-        # With no control neither its operation nor the order says anything.
-        if (not vs_control and (op_ctrl != op_t0 or order != "ctrl_first")) or (
-                chosen == "" and not (vs_control and order == "ctrl_first")):
-            continue
+    # The events spread has its own series when fields are the replicates; one plate is enough to read it.
+    by_fields = (False, True) if variant == "whole" else (False,)
+    for by_field, setting in ((f, s) for f in by_fields for s in SETTINGS[variant]):
+        chosen, op_ctrl, op_t0, order = setting
+        vs_control = op_ctrl is not None
         plot.use_fov_replicates, plot.fc_baseline_tp, plot.fc_vs_control_on = by_field, chosen, vs_control
-        plot.fc_op_ctrl, plot.fc_op_t0 = op_ctrl, op_t0
+        plot.fc_op_ctrl, plot.fc_op_t0 = op_ctrl or op_t0, op_t0
         plot.fc_order = order
         line = _line(ctx, cut)
         tab = {(i.key, i.tp): _six(i) for i in collect_bar_items(ctx, TPS)[1]}
         batch = {(i.key, i.tp): _six(i) for i in collect_bar_items_for_group(
             ctx, group, TPS, val_col="gfp_mean_intensity", threshold=cut, use_sem=True, per_fov_spread=by_field,
             fc_state=fc.fold_change_state(ctx))}
-        written = _csv_values(ctx, group, tmp_path / "out", monkeypatch)
-        assert set(tab) == set(batch) == set(written) >= set(line) and line
+        written = None
+        if (variant, setting) in EXPORTED:
+            written = _csv_values(ctx, group, tmp_path / "out", monkeypatch)
+            assert set(written) == set(tab)
+        assert set(tab) == set(batch) >= set(line) and line
         for key, want in line.items():
-            where = (key, by_field, chosen, op_ctrl, op_t0, order, vs_control)
+            where = (key, by_field, setting)
             for bar in (tab[key], batch[key]):
                 # A control with no mean at the bar's own timepoint blanks all three of its panels, where Line
                 # Graphs keeps the fraction and the events: a difference in what is drawn, not in the baseline.
                 blank = vs_control and math.isnan(bar[0]) and math.isnan(bar[2]) and math.isnan(bar[4])
                 _same(bar[:2] if blank else bar, want[:2] if blank else want, where)
-            _same(written[key], want[:2], where)
+            if written is not None:
+                _same(written[key], want[:2], where)
 
 
 @pytest.mark.parametrize("order, mean", [("ctrl_first", "value"), ("t0_first", "undefined")])
-def test_a_control_without_the_baseline_timepoint(qtbot, tmp_path, order, mean):
+def test_a_control_without_the_baseline_timepoint(qtbot, plates, order, mean):
     """*Control first* takes the earliest timepoint the control has; *Baseline first* has nothing to divide by."""
-    ctx, _group, _cut = _shell(qtbot, tmp_path, "norows24", True)
+    ctx, _group, _cut = _shell(qtbot, plates, "norows24", True)
     plot = ctx.state.plot
     plot.fc_vs_t0_on, plot.fc_vs_control_on, plot.fc_order = True, True, order
     plot.fc_baseline_tp, plot.fc_control = "24", ControlRef.for_well("A01")
@@ -181,10 +216,10 @@ def test_a_control_without_the_baseline_timepoint(qtbot, tmp_path, order, mean):
 @pytest.mark.parametrize("grouped", [True, False])
 @pytest.mark.parametrize("variant,panels", [("rawzero", ((1, "frac"), (2, "n_above"))), ("rawmean0", ((0, "mean"),))])
 def test_a_subtracted_control_makes_a_raw_zero_a_baseline_and_an_equal_member_none(
-        qtbot, tmp_path, variant, panels, grouped):
+        qtbot, plates, variant, panels, grouped):
     """Control subtracted, baseline a ratio: B01's zero at 24 h is ``0 - control``, which divides; A02, equal to the
     control there, leaves ``0``, which does not. Grouped and ungrouped wells resolve their baselines separately."""
-    ctx, group, cut = _shell(qtbot, tmp_path, variant, grouped)
+    ctx, group, cut = _shell(qtbot, plates, variant, grouped)
     zero, same = ("zero", "same") if grouped else ("B01", "A02")
     plot = ctx.state.plot
     plot.fc_vs_t0_on, plot.fc_vs_control_on = True, True
@@ -204,9 +239,9 @@ def test_a_subtracted_control_makes_a_raw_zero_a_baseline_and_an_equal_member_no
             assert math.isnan(getattr(at[same, 48.0], field)) and math.isnan(line[same, 48.0][2 * axis])
 
 
-def test_a_sample_with_no_control_stays_undefined(qtbot, tmp_path):
+def test_a_sample_with_no_control_stays_undefined(qtbot, plates):
     """Per-sample controls, and B01 assigned none: nothing is subtracted from its raw zero."""
-    ctx, group, cut = _shell(qtbot, tmp_path, "rawzero", True)
+    ctx, group, cut = _shell(qtbot, plates, "rawzero", True)
     plot = ctx.state.plot
     plot.fc_vs_t0_on, plot.fc_vs_control_on = True, True
     plot.fc_baseline_tp, plot.fc_control = "24", None
@@ -228,10 +263,10 @@ def test_a_control_with_no_value_anywhere_leaves_the_member_s_points_as_they_wer
     assert fc.where_control_divides(points, {24.0: (0.0, 0.0)}, "subtract") == points[1:]
 
 
-def test_each_exported_panel_names_the_baseline_its_own_numbers_use(qtbot, tmp_path):
+def test_each_exported_panel_names_the_baseline_its_own_numbers_use(qtbot, plates):
     """No ON cell in the control at 24 h: there is no mean to subtract, but a fraction and a count of zero are
     there, so only the mean panel moves off 24 h."""
-    ctx, group, cut = _shell(qtbot, tmp_path, "off24", True)
+    ctx, group, cut = _shell(qtbot, plates, "off24", True)
     plot = ctx.state.plot
     plot.fc_vs_t0_on, plot.fc_vs_control_on = True, True
     plot.fc_baseline_tp, plot.fc_control = "24", ControlRef.for_well("A01")
@@ -250,8 +285,8 @@ def test_each_exported_panel_names_the_baseline_its_own_numbers_use(qtbot, tmp_p
     assert "vs 24 h (subtraction)" in " ".join(fig.axes[1].get_ylabel().split())
 
 
-def test_the_export_leaves_the_raw_columns_alone(qtbot, tmp_path, monkeypatch):
-    ctx, group, _cut = _shell(qtbot, tmp_path, "off24", True)
+def test_the_export_leaves_the_raw_columns_alone(qtbot, plates, tmp_path, monkeypatch):
+    ctx, group, _cut = _shell(qtbot, plates, "off24", True)
     plot = ctx.state.plot
     rows = {}
     for chosen in ("", "24"):

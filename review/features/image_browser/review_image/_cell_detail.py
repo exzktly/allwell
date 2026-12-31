@@ -74,10 +74,8 @@ def sync(ctx) -> None:
     empty tab's words are asked again."""
     viewer = getattr(ctx.runtime.review_image, "cell_viewer", None)      # none until a first click
     if viewer is not None:
-        if viewer.match_page(*_page_image(ctx)):
-            viewer.reload()
-        else:
-            viewer.page_refreshed()
+        viewer.match_page(*_page_image(ctx))
+        viewer.page_refreshed()
     inspector_service.sync_hint(ctx)
 
 

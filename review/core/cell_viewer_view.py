@@ -184,7 +184,7 @@ class CellViewer(QWidget):
         self._on_auto, self._auto_tip = on_auto, auto_tip
         self._page_image: tuple[str, str] | None = None
         self._wanted_channel = ""
-        self._mask_sig = None
+        self._read: tuple | None = None
         self.address: CellAddress | None = None
         self._crops = None
         self._chips: dict[str, str] = {}
@@ -392,13 +392,13 @@ class CellViewer(QWidget):
 
     # ── following a page's picture ──────────────────────────────────────────
 
-    def match_page(self, channel: str, source: str, *, always: bool = False) -> bool:
+    def match_page(self, channel: str, source: str, *, always: bool = False) -> None:
         """Take the page's image channel and Stage (*source*: ``raw`` / ``flatfield`` / ``corrected``) when they have changed
-        since the last time, or *always* (a click); a choice made here otherwise stays. Answers whether the image source
-        changed, which the caller follows with :meth:`reload`. Flat-field is not cut for one cell: the Raw image is shown and
-        the box says so."""
+        since the last time, or *always* (a click); a choice made here otherwise stays. Nothing is read here:
+        :meth:`page_refreshed` or the click's :meth:`show_cell` does that. Flat-field is not cut for one cell: the Raw image
+        is shown and the box says so."""
         if not always and (channel, source) == self._page_image:
-            return False
+            return
         self._page_image = (channel, source)
         self._wanted_channel = channel.lower()
         listed = self._listed(self._wanted_channel)
@@ -406,22 +406,24 @@ class CellViewer(QWidget):
             blocked = self._channel_dropdown.blockSignals(True)
             self._channel_dropdown.setCurrentIndex(listed)
             self._channel_dropdown.blockSignals(blocked)
-        before = self._source_dropdown.currentData()
         self._source_dropdown.setItemText(0, "Raw (not Flat-field)" if source == "flatfield" else "Raw")
         blocked = self._source_dropdown.blockSignals(True)
         self._source_dropdown.setCurrentIndex(1 if source == "corrected" else 0)
         self._source_dropdown.blockSignals(blocked)
-        return self._source_dropdown.currentData() != before
 
     def page_refreshed(self) -> None:
-        """The page drew again: a corrected mask means the cell is cut again, else the picture takes the window now in force."""
-        a = self.address
-        if a is None:
+        """The page drew again. For the cell it still marks: a changed image source or a corrected mask means the cell is cut
+        again, else the picture takes the window now in force. A cell that is not on show is not read."""
+        if self.address is None or not self.pick_is_current():
             return
-        if mask_signature(self.ctx, a.well) != self._mask_sig:
+        if self._reading(self.address) != self._read:
             self.reload()
         else:
             self._display_current_image()
+
+    def _reading(self, address: CellAddress) -> tuple:
+        """What the pixels cut for *address* depend on: the image source and the well's saved mask corrections."""
+        return self._source_dropdown.currentData(), mask_signature(self.ctx, address.well)
 
     def _listed(self, channel: str) -> int:
         """The channel list's row for *channel*, however it is spelled; ``-1`` for none."""
@@ -466,7 +468,7 @@ class CellViewer(QWidget):
         request = self._request
         self._crops = None
         self._chips = {}
-        self._mask_sig = mask_signature(self.ctx, self.address.well)
+        self._read = self._reading(self.address)
         self._show_no_picture("Loading…", "")
         address, ctx = self.address, self.ctx
         channels = popup_channels(ctx)

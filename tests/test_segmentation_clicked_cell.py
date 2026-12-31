@@ -432,6 +432,50 @@ def test_a_corrected_mask_cuts_the_cell_again(page, monkeypatch):
     R.refresh_review_image_ctx(page.ctx)
     _wait(page)
     assert page.viewer._crops.crops["gfp"].shape == (8 + PAD, 10 + PAD)
+    reloads = _reloads(monkeypatch)
+    R.refresh_review_image_ctx(page.ctx)                      # nothing changed since the cut: nothing is read
+    assert reloads == []
+
+
+def _reloads(monkeypatch) -> list:
+    """The cell number of each load the viewer starts."""
+    from review.core.cell_viewer_view import CellViewer
+
+    started, real = [], CellViewer.reload
+
+    def spy(viewer):
+        started.append(viewer.address.nucleus_id)
+        real(viewer)
+
+    monkeypatch.setattr(CellViewer, "reload", spy)
+    return started
+
+
+def test_a_stage_change_reads_nothing_for_a_cell_that_is_not_on_show(page, monkeypatch):
+    asked = _loads(monkeypatch)
+    page.click(4)
+    _wait(page)
+    reloads = _reloads(monkeypatch)
+    page.timepoint(1)
+    R.set_review_image_source(page.ctx, "raw")
+    assert reloads == []
+    page.timepoint(0)                                         # back on show: read once, at the Stage now chosen
+    _wait(page)
+    assert reloads == [4] and asked[-1] is False
+
+
+def test_a_click_after_a_mask_correction_loads_the_clicked_cell_alone(page, monkeypatch):
+    from review.data import mask_source
+
+    gen = [0]
+    monkeypatch.setattr(mask_source, "_SOURCE",
+                        mask_source.MaskSource(lambda _c, _w, _f, _t, mask, **_k: mask, lambda _c, _w: (gen[0],)))
+    page.click(4)
+    _wait(page)
+    reloads = _reloads(monkeypatch)
+    gen[0] = 1
+    page.click(2)
+    assert reloads == [2]
 
 
 def test_a_number_that_left_the_label_image_takes_the_cell_off(page):

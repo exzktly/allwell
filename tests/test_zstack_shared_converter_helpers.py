@@ -13,6 +13,8 @@ by the converters' own page, compute and Z-stack tests, which are unchanged.
 
 from __future__ import annotations
 
+import importlib
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -20,7 +22,7 @@ import pytest
 from datasets.core import packed_form
 from datasets.core.packed_page import PackedConverterPage
 from datasets.core.z_rows_page import ZRowsMixin
-from tests._packed_import_page import _set_source
+from tests._packed_import_page import _all_scans_delivered, _browse, _set_source, _settle
 
 FORMATS = ["czi", "nd2"]
 
@@ -246,3 +248,130 @@ def test_a_queued_jobs_z_choice_is_restored_through_the_shared_reader(name, qapp
     finally:
         ctrl.shutdown()
         page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_run_locks_what_the_page_built_and_releases_it(qapp, name):
+    fmt = _format(name)
+    page = fmt.page_cls()
+    try:
+        built = [page._timepoint_pick, page._plane_pick]
+        if name == "czi":
+            built += [page._folder_cb, page._pick_folder_btn]
+        page.set_running(True)
+        assert [w.isEnabled() for w in built] == [False] * len(built)
+        page.set_running(False)
+        assert [w.isEnabled() for w in built] == [True] * len(built)
+    finally:
+        page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_newer_scan_makes_the_older_one_stale(qapp, name):
+    page = _format(name).page_cls()
+    try:
+        older = page._open_scan()
+        newer = page._open_scan()
+        assert newer == older + 1 == page._scan_generation
+        page._readout.setText("kept")
+        stale = (older, "peek") if name == "czi" else (older,)
+        page._on_scan_failed(*stale, "boom")
+        assert page._readout.text() == "kept" and page.is_scanning()
+    finally:
+        page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_new_scan_releases_the_bridges_that_have_already_called_back(name, qapp, tmp_path):
+    fmt = _format(name)
+    ctrl, page = _built(fmt, qapp)
+    try:
+        source = fmt.source(tmp_path)
+        _set_source(page, source, tmp_path)
+        _all_scans_delivered(page)
+        first = set(page._scan_bridges)
+        assert first
+
+        other = tmp_path / f"other_{source.name}"
+        other.write_bytes(source.read_bytes())
+        _browse(page, other)
+        _all_scans_delivered(page)
+
+        assert page._scan_bridges and not first & set(page._scan_bridges)
+    finally:
+        ctrl.shutdown()
+        ctrl.page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_scan_that_raises_takes_the_last_source_s_wells_and_z_row_away(name, qapp, monkeypatch, tmp_path):
+    fmt = _format(name)
+    ctrl, page = _built(fmt, qapp)
+    try:
+        source = fmt.source(tmp_path)
+        _set_source(page, source, tmp_path)
+        _all_scans_delivered(page)
+        assert page._state.z_offered and sorted(page._dashboard._fraction) == ["A01", "A02"]
+
+        def unreadable(*_a, **_k):
+            raise PermissionError("the share said no")
+
+        module = importlib.import_module(fmt.page_cls.__module__)
+        monkeypatch.setattr(module, "read_source", unreadable)
+        if name == "czi":
+            monkeypatch.setattr(module, "peek_source", unreadable)
+        other = tmp_path / f"other_{source.name}"
+        other.write_bytes(source.read_bytes())
+        _browse(page, other)
+        _all_scans_delivered(page)
+
+        assert "the share said no" in page._verdict.text()
+        assert page._state.z_offered is False
+        assert dict(page._dashboard._fraction) == {}
+    finally:
+        ctrl.shutdown()
+        ctrl.page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_queued_job_s_z_row_goes_when_the_read_of_its_source_raises(name, qapp, monkeypatch, tmp_path):
+    """A job restored from the queue offers the Z row for its own choice before the source has been read."""
+    fmt = _format(name)
+    ctrl, page = _built(fmt, qapp)
+    try:
+        def unreadable(*_a, **_k):
+            raise PermissionError("the share said no")
+
+        module = importlib.import_module(fmt.page_cls.__module__)
+        monkeypatch.setattr(module, "read_source", unreadable)
+        if name == "czi":
+            monkeypatch.setattr(module, "peek_source", unreadable)
+        page.set_source_path(str(fmt.source(tmp_path)))
+        page.set_params(replace(page.params(), z_import="kept"))
+        assert page._state.z_offered is True
+
+        _settle(page)
+        _all_scans_delivered(page)
+
+        assert "the share said no" in page._verdict.text()
+        assert page._state.z_offered is False
+    finally:
+        ctrl.shutdown()
+        ctrl.page.deleteLater()
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_run_locks_the_path_fields_and_forgets_the_last_run_s_folder(name, qapp):
+    fmt = _format(name)
+    ctrl, page = _built(fmt, qapp)
+    try:
+        page.show_open_in_analyze("/data/last run")
+        page.set_running(True)
+        assert page._state.dest_root == ""
+        assert not page._src_field._browse_btn.isEnabled() and not page._dest_field._browse_btn.isEnabled()
+
+        page.set_running(False)
+        assert page._src_field._browse_btn.isEnabled() and page._dest_field._browse_btn.isEnabled()
+    finally:
+        ctrl.shutdown()
+        ctrl.page.deleteLater()

@@ -90,7 +90,7 @@ def test_stop_requested_readable_as_cancel_not_failure(tab):
     seen = []
     tab.runFinished.connect(lambda ok, msg: seen.append((ok, msg)))
 
-    tab._runner._stop_requested.set()
+    tab._runner._run.stop_requested.set()
     tab._log_q.put(("error", "Pipeline exited with code -15.\n"))
     tab._log_q.put(("finished", None))
     tab._poll_log()

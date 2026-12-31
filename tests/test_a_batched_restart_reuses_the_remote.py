@@ -248,7 +248,7 @@ def test_the_earlier_attempt_survives_the_app_s_real_call_order(tmp_path, monkey
 
     def attempt(run_id: str) -> None:
         runner = PR.PipelineRunner()
-        runner._journal_spec = {"opts": {}}
+        runner._run.journal_spec = {"opts": {}}
         runner._open_journal(in_dir, out, ["--x"], {})
         run = types.SimpleNamespace(run_id=run_id, cache_key=f"key-{run_id}",
                                     remote_input_dir=f"/s/runs/{run_id}/in", remote_output_dir=f"/s/runs/{run_id}/out")

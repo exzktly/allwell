@@ -29,6 +29,7 @@ from datasets.watch_folder.watch_folder_compute import (
 from services.job_kinds import CHAIN_KIND, describe_detail
 from services.job_lanes import LOCAL, WATCH, folders, run_lane
 from services.job_queue import ChainLink, JobSpec, JobState
+from datasets.core.cancellation import is_cancelled
 
 
 # ── the settle rule ───────────────────────────────────────────────────────────
@@ -204,7 +205,7 @@ def test_stopping_a_watch_reads_as_a_cancellation(qtbot, tmp_path):
             controller.stop()
         ok, message, path = blocker.args
         assert not ok and path == ""
-        assert message.startswith("Cancelled")
+        assert message.startswith("Cancelled") and is_cancelled(message)
     finally:
         _stop(controller, qtbot)
 

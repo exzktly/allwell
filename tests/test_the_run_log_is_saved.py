@@ -139,7 +139,7 @@ def test_a_run_s_pane_text_is_in_its_output_folder_and_not_the_previous_run_s(ta
     runner = tab._runner
     stale = tmp_path / "previous_run_out"
     stale.mkdir()
-    runner._last_output_dir = stale                                      # what the last run left behind
+    runner._run.last_output_dir = stale                                      # what the last run left behind
 
     def fake_pipeline(args):
         runner._enqueue(("line", "2026-11-01 15:04:06  INFO Well A01 — done.\n"))
@@ -181,7 +181,7 @@ def test_the_runner_forgets_the_last_run_s_output_folder_when_a_run_starts(tmp_p
     from services.pipeline_runner import PipelineRunner
 
     runner = PipelineRunner()
-    runner._last_output_dir = tmp_path / "previous_run_out"
+    runner._run.last_output_dir = tmp_path / "previous_run_out"
     release, entered = threading.Event(), threading.Event()
 
     def resolve(_opts, _log_q):

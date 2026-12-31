@@ -204,7 +204,7 @@ def test_the_run_reads_as_waiting_for_the_node_for_the_whole_of_await_node(clust
     sleep = Script(cluster, [lambda: seen.append((pipeline.waiting_for_granted_node, runner.node_pending())),
                              lambda: _grant(cluster, host)])
     runner, run = _run(cluster, host, sleep, [])
-    pipeline._remote, pipeline._remote_runner = host, runner
+    pipeline._run.remote, pipeline._run.remote_runner = host, runner
     run.claim()
     try:
         assert pipeline.waiting_for_granted_node        # staging and uploading: `node_wait` is set
@@ -301,10 +301,10 @@ def _run_once(plate, host, stop_fetchers, **extra):
 
     inp, out = plate
     r = pr.PipelineRunner()
-    r._remote = host
-    r._remote_runner = RemoteRunner(host)
-    stop_fetchers(r._remote_runner)
-    r._journal_spec = {"opts": {}}
+    r._run.remote = host
+    r._run.remote_runner = RemoteRunner(host)
+    stop_fetchers(r._run.remote_runner)
+    r._run.journal_spec = {"opts": {}}
     opts = {"filename_schema": SCHEMA, "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements", "force": True, **extra}
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
@@ -316,7 +316,7 @@ def _run_once(plate, host, stop_fetchers, **extra):
     worker.join(60)
     hung = worker.is_alive()
     if hung:
-        r._stop_requested.set()
+        r._run.stop_requested.set()
         worker.join(30)
     assert not hung, "the run did not finish within 60 s: it never launched on the node"
     events = []

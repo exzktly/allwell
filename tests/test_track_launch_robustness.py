@@ -361,14 +361,15 @@ def _runner(events):
     import services.pipeline_runner as pr
 
     runner = pr.PipelineRunner.__new__(pr.PipelineRunner)
+    runner._run = pr._RunState()
     runner.touched = []                 # what a refused run must not have reached
-    runner._remote_runner = SimpleNamespace(
+    runner._run.remote_runner = SimpleNamespace(
         spawn=lambda *a, **k: runner.touched.append("spawn"),
         claim_granted_node=lambda **k: runner.touched.append("claim_granted_node"))
-    runner._output_filter = "full"
-    runner._remote = SimpleNamespace(name="bench-box")
-    runner._stop_requested = threading.Event()
-    runner._job_settled = True
+    runner._run.output_filter = "full"
+    runner._run.remote = SimpleNamespace(name="bench-box")
+    runner._run.stop_requested = threading.Event()
+    runner._run.job_settled = True
     runner._enqueue = events.append
     runner._enqueue_error = lambda text: events.append(("error", text))
     runner._enqueue_stopped = lambda **k: events.append(("stopped", k))

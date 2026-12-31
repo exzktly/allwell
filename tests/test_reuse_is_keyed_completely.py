@@ -1727,7 +1727,7 @@ def _nothing_left_case(tmp_path, key: str):
             for ch in ("DAPI", "GFP"):
                 zf.writestr(f"e_{ch}_B02_{fov}_T01.tif", b"x")
     r = pr.PipelineRunner()
-    r._remote_runner = _types.SimpleNamespace(_host_argv_extras=lambda f: [])
+    r._run.remote_runner = _types.SimpleNamespace(_host_argv_extras=lambda f: [])
 
     def ask(well_zips=(inp / "B02.zip",), up_to_date=("A01",)):
         zipped = _types.SimpleNamespace(well_zips=tuple(well_zips), up_to_date_wells=tuple(up_to_date),

@@ -92,16 +92,16 @@ def _finished_on_the_server(plate, host, remote, stop_fetchers, *, unsealed=(), 
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
     r._open_journal(inp, out, args, opts)
     zipped = stage_local_zips(inp, filename_schema=SCHEMA, filename_sep="_", prior_output_dir=out)
-    r._remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL, batch_size=0)
-    remote_out = r._remote_runner._run.remote_output_dir
-    remote.spawned_run = r._remote_runner._run
+    r._run.remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL, batch_size=0)
+    remote_out = r._run.remote_runner._run.remote_output_dir
+    remote.spawned_run = r._run.remote_runner._run
     seeded = remote.path(remote_out)
     digest = primary_settings_key(settings_key_from_argv(args[2:]))
     seeded.mkdir(parents=True, exist_ok=True)
     (seeded / "pipeline_info.json").write_text("{}")
     for well in WELLS:
         _seed_well(seeded, well, digest, sealed=well not in unsealed, prefix=opts["csv_prefix"])
-    r._suspend_requested.set()
+    r._run.suspend_requested.set()
     r._close_journal()
     assert not list(out.glob("*_out.zip")) + list(out.glob(f"{opts['csv_prefix']}_*")), "the fixture leaves nothing downloaded"
     return remote_out

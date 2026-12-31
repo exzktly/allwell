@@ -44,7 +44,7 @@ def tab(qtbot, monkeypatch, tmp_path):
 
     runner = t._runner
     runner._proc = _LiveProc()
-    runner._last_output_dir = tmp_path
+    runner._run.last_output_dir = tmp_path
     runner.suspended = False
 
     def _suspend() -> None:
@@ -91,7 +91,7 @@ def test_a_run_that_has_not_resolved_its_output_folder_is_refused(tab, monkeypat
     warned: list[str] = []
     monkeypatch.setattr(QMessageBox, "warning",
                         staticmethod(lambda _p, _t, text, *a, **k: warned.append(text)))
-    tab._runner._last_output_dir = None
+    tab._runner._run.last_output_dir = None
     tab._suspend_btn.click()
     assert not tab._runner.suspended
     assert warned, "the refusal was silent"

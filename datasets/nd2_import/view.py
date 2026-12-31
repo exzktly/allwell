@@ -62,7 +62,6 @@ from datasets.nd2_import.nd2_import_compute import (
 from pipeline.nd2_explode import timepoint_tokens
 from pipeline.nd2_read import Nd2Layout
 from datasets.core.tool_page import cards, tool_page
-from widgets._support import set_variant
 from widgets.path_field import folder_picker
 
 #: What an ND2 is called on disk. A tuple rather than one string so the
@@ -239,41 +238,6 @@ class Nd2ImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         else:
             self._dashboard.set_failed(message)
 
-    def set_progress(self, done: int, total: int) -> None:
-        """Report the run's image count — as text, deliberately not as the bar.
-
-        The dashboard's bar counts **wells**: that is what its plate draws and
-        what its rail tallies, and it is what every other Datasets dashboard
-        puts there. The worker reports *images*, which is a finer and more
-        useful number but a different unit, and writing both to one bar is two
-        writers with two denominators on one widget. Both numbers are worth
-        having, so each goes where it means something.
-        """
-        if total <= 0:
-            self._dashboard.set_status("")
-            return
-        self._dashboard.set_status(f"{done:,} of {total:,} images")
-
-    def set_running(self, running: bool) -> None:
-        self._running = bool(running)
-        self._run_btn.setText("Converting…" if running else "Convert")
-        self._run_btn.setEnabled(not running and self._can_convert())
-        self._queue_btn.setEnabled(not running and self._can_convert())
-        if running:
-            self._state.dest_root = ""
-            set_variant(self._run_btn, "primary")
-        # The form's boxes are specs and say so through their disabled reasons; these are what the page built.
-        for widget in (self._timepoint_pick, self._plane_pick):
-            widget.setEnabled(not running)
-        self._state.running = bool(running)
-        self._binder.refresh()
-        # Path fields lock rather than disable: ``setEnabled(False)`` dims the
-        # path text too, which is the one piece of context someone watching a
-        # long run most wants to read (see ``widgets/path_field.py``).
-        self._dashboard.set_selection_enabled(not running)
-        self._src_field.setLocked(running)
-        self._dest_field.setLocked(running)
-
     # ── readout ──────────────────────────────────────────────────────────────
 
     def _dest_rule(self, root) -> str:
@@ -306,15 +270,8 @@ class Nd2ImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         ``refresh_readout`` would freeze the window on a page whose whole job
         is to be looked at before a long run.
         """
-        self._scan_generation += 1
-        generation = self._scan_generation
-        self._scanning = True
+        generation = self._open_scan()
         self._scan_stage = "Reading the file…"
-        # Release what has already been delivered. Safe here and nowhere else:
-        # this runs from a GUI event, never from inside a handler.
-        for key in list(self._scan_delivered):
-            self._scan_bridges.pop(key, None)
-            self._scan_delivered.discard(key)
         self._readout.setText("Reading the file…")
         self._set_reading(True)
         self._set_verdict("", "muted")
@@ -386,20 +343,8 @@ class Nd2ImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidg
         self._delivered(generation)
         if generation != self._scan_generation:
             return
-        self._scanning = False
         self._layout = None
-        self._set_z_offered(False)
-        # The key is deliberately **kept**. Clearing it here looks like the fix
-        # for "a share that blinked leaves the page stuck", and it is a worse
-        # bug: with no key, the next ``refresh_readout`` — which a keystroke in
-        # the grid or experiment box triggers — starts another scan, which
-        # fails, which clears it again: one scan per character typed. Recovery
-        # is re-picking the source, which always rescans.
-        self._readout.setText("")
-        self._set_reading(False)
-        self._set_verdict(f"Could not read the file: {message}", "error")
-        self._dashboard.set_wells([])
-        self._update_run_gate(False)
+        self._show_scan_failure(f"Could not read the file: {message}")
 
     def refresh_readout(self) -> None:
         """Recompute the readout, the plate preview and the Run gate.

@@ -133,11 +133,11 @@ def _first_session_is_running(plate, host, remote, stop_fetchers) -> str:
     r._open_journal(inp, out, args, _opts())
     zipped = stage_local_zips(inp, filename_schema=SCHEMA, filename_sep="_",
                               prior_output_dir=out)
-    proc = r._remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL)
+    proc = r._run.remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL)
     hb = getattr(proc, "_heartbeat", None)
     if hb is not None:
         hb.stop()
-    pidfile = r._remote_runner._run.remote_pidfile
+    pidfile = r._run.remote_runner._run.remote_pidfile
     remote.path(pidfile + ".slurm").write_text(LIVE_JOB + "\n")
     remote.path(os.path.dirname(pidfile) + "/.aw_upload_alive").touch()
     (remote.jobs / LIVE_JOB).write_text("RUNNING")
@@ -174,9 +174,9 @@ def test_a_refused_second_session_leaves_the_first_session_s_job_running(
     launches = len(_run_launches(remote))
 
     r, text = _second_session(plate, host, stop_fetchers, remote_batch_size=batch_size)
-    if r._remote_runner._run is not None:
+    if r._run.remote_runner._run is not None:
         # The fixture measures something only if both sessions met in one directory.
-        assert os.path.dirname(r._remote_runner._run.remote_pidfile) == run_dir, text
+        assert os.path.dirname(r._run.remote_runner._run.remote_pidfile) == run_dir, text
 
     assert scancelled(remote.jobs) == [], (
         f"the refused second session cancelled the first session's job:\n{text}")
@@ -198,15 +198,15 @@ def test_a_run_that_launched_its_own_job_still_cancels_it(plate, host, remote, s
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, _opts())
     zipped = stage_local_zips(inp, filename_schema=SCHEMA, filename_sep="_",
                               prior_output_dir=out)
-    proc = r._remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL)
+    proc = r._run.remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL)
     hb = getattr(proc, "_heartbeat", None)
     if hb is not None:
         hb.stop()
-    pidfile = r._remote_runner._run.remote_pidfile
+    pidfile = r._run.remote_runner._run.remote_pidfile
     remote.path(pidfile + ".slurm").write_text("5151\n")
     (remote.jobs / "5151").write_text("RUNNING")
     said: list[str] = []
-    r._remote_runner.close_remote_job(log_fn=said.append)
+    r._run.remote_runner.close_remote_job(log_fn=said.append)
     assert scancelled(remote.jobs) == [f"-u {_me()} 5151"], said
     assert "cancelled lingering job 5151" in "".join(said)
 

@@ -3,7 +3,7 @@
 The batch loop learns that its driver is gone — a walltime expiry, a node
 failure, the driver's own exit 75, a hand-off the app gave up on — from the
 driver's stream ending with batches unreported. It used to unblock itself by
-setting its stop event, and that event *is* ``PipelineRunner._stop_requested``
+setting its stop event, and that event *is* ``PipelineRunner._run.stop_requested``
 (the real ``spawn`` is handed it). So every lost driver was reported as the
 user's Stop: amber "Cancelled — stopped", the journal recording ``stopped``, the
 Job Queue marking the job cancelled and pausing the whole queue — and the
@@ -58,7 +58,7 @@ def _run(tmp_path, monkeypatch, *, driver_lines, wells=("A01", "A02", "A03"), st
             proc.say(line)
         handed(2)
         if stop_mid_run:
-            r._stop_requested.set()     # the user's Stop, as `PipelineRunner.stop` delivers it: the event first,
+            r._run.stop_requested.set()     # the user's Stop, as `PipelineRunner.stop` delivers it: the event first,
         proc.finish()                   # then the ssh's death — or, without it, the allocation simply ending
 
     def spawn(*_a, stop_event=None, **_k):
@@ -69,8 +69,8 @@ def _run(tmp_path, monkeypatch, *, driver_lines, wells=("A01", "A02", "A03"), st
         threading.Thread(target=driver, daemon=True).start()
         return p
 
-    r._remote = types.SimpleNamespace(name="h")
-    r._remote_runner = types.SimpleNamespace(
+    r._run.remote = types.SimpleNamespace(name="h")
+    r._run.remote_runner = types.SimpleNamespace(
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn,

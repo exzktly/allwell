@@ -80,7 +80,7 @@ def _runner(tmp_path, monkeypatch, *, lines, rc, launcher="srun -p gpu", stop=Fa
         for said in spawn_says:              # what the real spawn logs before there is a stream
             k["log_fn"](said)
         if stop:
-            r._stop_requested.set()
+            r._run.stop_requested.set()
         if press is not None:
             press(r)
         return _Proc(lines, rc)
@@ -89,7 +89,7 @@ def _runner(tmp_path, monkeypatch, *, lines, rc, launcher="srun -p gpu", stop=Fa
     monkeypatch.setattr(remote, "estimate", lambda z: types.SimpleNamespace(format=lambda: "est"))
     monkeypatch.setattr(remote, "verify_and_cleanup", lambda ok, **k: True)
     r = pr.PipelineRunner()
-    r._remote, r._remote_runner = host, remote
+    r._run.remote, r._run.remote_runner = host, remote
     opts = {"filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_",
             "fluor_tokens": ["GFP"], "nuclear_token": "DAPI", "csv_prefix": "measurements", "force": True}
     args = build_pipeline_args(Path("process_microscopy.py"), tmp_path / "in", out, opts)
@@ -166,7 +166,7 @@ def test_a_suspend_the_user_asked_for_is_still_a_suspend(qtbot, tmp_path, monkey
 
     def spawn_then_suspend(self, fn):
         proc = real_spawn_tracked(self, fn)
-        self._remote_runner._run.suspend_request = "~/r1/suspend"
+        self._run.remote_runner._run.suspend_request = "~/r1/suspend"
         self.suspend()
         return proc
 
@@ -419,6 +419,6 @@ def test_the_first_failure_is_the_one_kept_and_a_stop_keeps_none(tmp_path, monke
         r.log_q.put(("error", "the cause\n"))
         r.log_q.put(("error", "what followed\n"))
         if stopped:
-            r._stop_requested.set()
+            r._run.stop_requested.set()
         r._close_journal()
         assert run_journal.read_journal(out).message == kept

@@ -9,7 +9,6 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject
 
-from util.aw_safe import swallowed
 from datasets.core.dataset_paths import shorten_headline
 from datasets.merge_plates.merge_plates_compute import (
     MergePlatesError,
@@ -27,6 +26,7 @@ class MergePlatesController(DestinationToolController):
     """Behaviour for the Merge Plates feature."""
 
     _shutdown_label = "merge plates"
+    _queue_kind = "merge_plates"
     _destination_has_marker = staticmethod(destination_has_marker)
 
 
@@ -75,10 +75,7 @@ class MergePlatesController(DestinationToolController):
                 # No worker gets started on this path, so _on_finished never
                 # fires — emit directly, or a queued run would hang waiting
                 # for a jobFinished that was never coming.
-                try:
-                    self.jobFinished.emit(False, str(exc), "")
-                except Exception:
-                    swallowed()
+                self._emit_job_finished(False, str(exc), "")
                 return
 
         self.page.clear_log()
@@ -95,13 +92,10 @@ class MergePlatesController(DestinationToolController):
         worker = MergePlatesWorker(
             self._launch_ds1_path, self._launch_ds2_path, dest_path, well_map,
         )
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.wellsPlanned.connect(self._on_wells_planned)
         worker.wellStage.connect(self.page.dashboard.set_well_stage)
         worker.wellFraction.connect(self.page.dashboard.set_well_progress)
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self._last_well_map = well_map
         self._start_worker(worker)
 
@@ -115,25 +109,12 @@ class MergePlatesController(DestinationToolController):
             "remap_origin": self.page.remap_origin(),
         }
 
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue("merge_plates", self.collect_spec())
-
     def show_job(self, spec: dict) -> None:
         self.page.set_dataset1_path(spec.get("dataset1", ""))
         self.page.set_dataset2_path(spec.get("dataset2", ""))
         self.page.set_destination_path(spec.get("destination", ""))
         self.page.set_remap_enabled(bool(spec.get("remap_enabled", False)))
         self.page.set_remap_origin(spec.get("remap_origin", ""))
-
-    def set_pending_inputs(self, pending: dict, projection: dict | None = None) -> None:
-        """Show inputs that are queued jobs' outputs not written yet
-        (``QueueBridge.show_pending``). *projection* is unused: nothing on this page is built from the input's contents."""
-        self.page.set_pending_inputs(pending)
-
-    def start_from_queue(self, spec: dict) -> None:
-        self.show_job(spec)
-        self._launch()
 
     def _on_wells_planned(self, wells: list) -> None:
         # Distinguish origin using the well map applied for this run: any
@@ -158,20 +139,9 @@ class MergePlatesController(DestinationToolController):
         self.page.show_open_in_review(dest_root)
         self._last_result = (True, summary, dest_root)
 
-    def _on_failed(self, message: str) -> None:
-        self.page.append_log(f"✗ {message}")
-        if message.startswith("Cancelled"):
-            self.page.dashboard.set_cancelled(message)
-        else:
-            self.page.dashboard.set_failed(message)
-        self._last_result = (False, message, "")
-
     def _on_finished(self) -> None:
         self.page.set_running(False)
         ok, message, dest_root = self._last_result
         self.page.revalidate_fields(ok=ok)
-        try:
-            self.jobFinished.emit(ok, message, dest_root)
-        except Exception:
-            swallowed()
+        self._emit_job_finished(ok, message, dest_root)
 

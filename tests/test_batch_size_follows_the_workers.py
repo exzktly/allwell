@@ -160,7 +160,7 @@ def test_the_real_start_hands_the_run_the_resolved_size_and_keeps_the_setting(mo
     (opts,) = seen
     assert opts[RESOLVED_KEY] == 7 and pr._remote_batch_size(opts) == 7
     assert opts["remote_batch_size"] == "0" and RESOLVED_KEY not in asked
-    assert runner._batch_note.startswith("[remote] batch size 0 → 7 well(s)")
+    assert runner._run.batch_note.startswith("[remote] batch size 0 → 7 well(s)")
     (tmp_path / "pipeline_info.json").write_text(json.dumps({"execution_options": {}}))
     assert pr.record_remote_batch_size(tmp_path, opts)
     recorded = json.loads((tmp_path / "pipeline_info.json").read_text())["execution_options"]["remote_batch_size"]
@@ -174,4 +174,4 @@ def test_a_local_run_resolves_nothing(monkeypatch, tmp_path):
     runner = pr.PipelineRunner()
     runner.start(tmp_path / "p.py", {"remote_batch_size": "0"}, resolve_dirs=lambda *a: None)
     runner._thread.join(5)
-    assert RESOLVED_KEY not in seen[0] and runner._batch_note == ""
+    assert RESOLVED_KEY not in seen[0] and runner._run.batch_note == ""

@@ -31,6 +31,7 @@ from tests.fixtures.dataset_builder import BASE_INFO as _BASE_INFO
 from tests.fixtures.dataset_builder import ROW_COLUMNS as _ROW_COLUMNS
 from tests.fixtures.dataset_builder import build_dataset as _make_dataset
 from util.timepoint import parse_hours
+from datasets.core.cancellation import is_cancelled
 
 
 # ── timepoint math ───────────────────────────────────────────────────────────
@@ -436,8 +437,9 @@ def test_execute_plan_cancellation_leaves_marker_for_resume(tmp_path):
     dest = tmp_path / "dest"
     plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", dest)
 
-    with pytest.raises(cc.ConcatError, match="Cancelled"):
+    with pytest.raises(cc.ConcatError, match="Cancelled") as stop:
         apply.execute_plan(plan, is_cancelled=lambda: True)
+    assert is_cancelled(stop.value)
     assert (dest / cc.IN_PROGRESS_MARKER).exists()
     assert not (dest / "out" / "pipeline_info.json").exists()
 

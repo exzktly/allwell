@@ -21,10 +21,12 @@ The three copy-into-a-destination tools share a second layer,
 tool's interrupted attempt is a resume, and the same folder holding another
 tool's leftovers is not.
 
-Deliberately NOT shared, and asserted so below: `_on_queue_requested`,
-`_on_finished` and `_on_succeeded`. Measured across the six they have six, five
-and two distinct shapes; pulling them up would trade six plain methods for a
-base full of flags.
+The queue request, the worker's four common signals, the ``jobFinished`` emit,
+a queued start and the failed-run report are shared too, with the queue's name
+for the tool as ``_queue_kind``; the last part of this file pins them.
+
+Deliberately NOT shared, and asserted so below: `_on_finished` and
+`_on_succeeded`, which differ between tools for real reasons.
 """
 
 from __future__ import annotations
@@ -32,13 +34,17 @@ from __future__ import annotations
 import importlib
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QObject, Signal  # noqa: E402
 
 from datasets.core.tool_controller import (  # noqa: E402
-    DatasetToolController, DestinationToolController,
+    DatasetToolController, DestinationToolController, QueueingToolController,
 )
+from datasets.core.cancellation import CancelledText
 
 #: Tools that copy a dataset into a destination the user names, with the marker
 #: their own `apply.execute_plan` writes.
@@ -47,7 +53,7 @@ DESTINATION_TOOLS = {
     "merge_plates": ".aw_merge_in_progress",
     "concatenate": ".aw_concat_in_progress",
 }
-NOT_SHARED = ("_on_queue_requested", "_on_finished", "_on_succeeded")
+NOT_SHARED = ("_on_finished", "_on_succeeded")
 
 
 class _FakeWorker:
@@ -152,9 +158,10 @@ def test_a_destination_tool_recognises_only_its_own_marker(qapp, kind):
 @pytest.mark.parametrize("member", NOT_SHARED)
 def test_the_per_tool_handlers_stay_per_tool(member):
     """A regression guard pointing the other way: these differ between tools
-    for real reasons, so finding them on the base means someone merged six
+    for real reasons, so finding them on the base means someone merged
     distinct behaviours behind a flag."""
     assert member not in vars(DatasetToolController)
+    assert member not in vars(QueueingToolController)
     assert member not in vars(DestinationToolController)
 
 
@@ -225,3 +232,171 @@ def test_a_worker_that_stops_in_time_says_nothing(caplog):
         ctrl.shutdown()
 
     assert [r.getMessage() for r in caplog.records] == []
+
+
+# ── what the base does for every tool ────────────────────────────────────────
+
+QUEUE_KINDS = {
+    "concatenate": "concatenate", "subset": "subset", "merge_plates": "merge_plates",
+    "import_loose": "import_loose", "validate": "validate", "watch_folder": "watch_folder",
+    "czi_import": "czi_import", "nd2_import": "nd2_import", "ome_import": "ome_import",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(QUEUE_KINDS))
+def test_add_to_queue_names_its_own_kind_and_spec(qapp, kind):
+    cls = _controllers()[kind]
+    added = []
+    inst = cls(on_add_to_queue=lambda *a: added.append(a))
+    try:
+        inst.collect_spec = lambda: {"of": kind}
+        inst.page.queueRequested.emit()
+        assert added == [(QUEUE_KINDS[kind], {"of": kind})]
+    finally:
+        inst.shutdown()
+        inst.page.deleteLater()
+
+
+class _Recorder:
+    """A page or dashboard that records every call made on it."""
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    def __getattr__(self, name):
+        if name == "dashboard":
+            self.dashboard = _Recorder()
+            return self.dashboard
+        return lambda *a: self.calls.append((name, *a))
+
+
+@pytest.mark.parametrize("kind", ["subset", "merge_plates", "import_loose", "concatenate"])
+@pytest.mark.parametrize("message, verdict", [(CancelledText("Cancelled by the user."), "set_cancelled"),
+                                              ("Disk full.", "set_failed"),
+                                              ("Cancelled by the user.", "set_failed")])
+def test_a_failed_run_is_logged_and_shown_and_remembered(qapp, kind, message, verdict):
+    cls = _controllers()[kind]
+    inst = cls.__new__(cls)
+    inst.page = _Recorder()
+    inst._on_failed(message)
+    blank = [("append_log", "")] if kind == "concatenate" else []
+    assert inst.page.calls == [*blank, ("append_log", f"✗ {message}")]
+    assert inst.page.dashboard.calls == [(verdict, message)]
+    assert inst._last_result == (False, message, "")
+
+
+@pytest.mark.parametrize("kind", ["merge_plates", "import_loose", "concatenate"])
+def test_a_queued_job_is_shown_and_then_launched(qapp, kind):
+    cls = _controllers()[kind]
+    inst = cls.__new__(cls)
+    seen = []
+    inst.show_job = lambda spec: seen.append(("show", spec))
+    inst._launch = lambda: seen.append(("launch",))
+    inst.start_from_queue({"a": 1})
+    assert seen == [("show", {"a": 1}), ("launch",)]
+
+
+@pytest.mark.parametrize("kind", ["merge_plates", "concatenate"])
+def test_pending_inputs_reach_the_page(qapp, kind):
+    cls = _controllers()[kind]
+    inst = cls.__new__(cls)
+    inst.page = _Recorder()
+    inst.set_pending_inputs({"x": "y"}, {"wells": []})
+    assert inst.page.calls == [("set_pending_inputs", {"x": "y"})]
+
+
+class _SignalWorker(QObject):
+    logLine = Signal(str)
+    succeeded = Signal(str, str)
+    failed = Signal(object)
+    finished = Signal()
+
+
+def test_wiring_a_worker_connects_each_signal_to_its_own_handler(qapp):
+    seen = []
+
+    class Tool(DatasetToolController):
+        def _on_succeeded(self, root, summary):
+            seen.append(("succeeded", root, summary))
+
+        def _on_failed(self, message):
+            seen.append(("failed", message))
+
+        def _on_finished(self):
+            seen.append(("finished",))
+
+    tool = Tool()
+    tool.page = _Recorder()
+    worker = _SignalWorker()
+    tool._wire_worker(worker)
+    worker.logLine.emit("line")
+    worker.succeeded.emit("/d", "done")
+    worker.failed.emit(CancelledText("no"))
+    worker.finished.emit()
+    assert tool.page.calls == [("append_log", "line")]
+    assert seen == [("succeeded", "/d", "done"), ("failed", "no"), ("finished",)]
+    assert type(seen[1][1]) is CancelledText
+
+
+def test_a_slot_that_raises_on_job_finished_does_not_stop_the_caller(qapp):
+    got = []
+
+    class _Raising:
+        def emit(self, *a):
+            got.append(a)
+            raise RuntimeError("slot")
+
+    host = SimpleNamespace(jobFinished=_Raising(), _shutdown_label="probe")
+    DatasetToolController._emit_job_finished(host, True, "m", "/d")
+    assert got == [(True, "m", "/d")]
+
+
+def test_a_tool_that_cannot_be_queued_offers_no_queueing():
+    from datasets.demo_data.controller import DemoDataController
+
+    assert issubclass(DemoDataController, DatasetToolController)
+    for member in ("_queue_kind", "_on_queue_requested", "start_from_queue"):
+        assert not hasattr(DemoDataController, member), member
+    assert [k for k in ALL if not issubclass(_controllers()[k], QueueingToolController)] == []
+
+
+class _Raising:
+    def __init__(self):
+        self.got = []
+
+    def emit(self, *args):
+        self.got.append(args)
+        raise RuntimeError("slot")
+
+
+def _subset_with_a_raising_slot(page):
+    cls = _controllers()["subset"]
+    inst = cls.__new__(cls)
+    inst.page = page
+    inst._worker = None
+    inst.jobFinished = _Raising()
+    inst.show_job = lambda spec: None
+    return inst
+
+
+@pytest.mark.parametrize("case", ["plane_refusal", "shortfall", "unreadable_record"])
+def test_a_slot_that_raises_does_not_stop_a_subset_that_ran_nothing(qapp, monkeypatch, case):
+    from datasets.subset import controller as module
+
+    page = MagicMock()
+    page.plane_refusal.return_value = "No planes here." if case == "plane_refusal" else ""
+    page.interrupted_filter.return_value = None
+    inst = _subset_with_a_raising_slot(page)
+    if case == "unreadable_record":
+        page.interrupted_edit.return_value = {"marker": 1}
+        inst._launch()
+        said = "This dataset holds an interrupted in-place edit whose record can't be read; nothing was run."
+    else:
+        monkeypatch.setattr(module, "missing_from_source", lambda **k: ["well B02", "FOV 3"])
+        monkeypatch.setattr(module, "preview_wells", lambda path: [])
+        inst.start_from_queue({"plane_indices": [1]} if case == "plane_refusal" else {})
+        said = ("No planes here." if case == "plane_refusal" else
+                "The source doesn't hold everything this job keeps — no well B02; FOV 3. Nothing was copied; "
+                "edit the job to choose from what the source holds.")
+
+    assert inst.jobFinished.got == [(False, said, "")]

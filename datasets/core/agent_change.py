@@ -38,6 +38,7 @@ from agent.protocol import Refused
 from agent.unfinished import refuse_unfinished_source, unfinished_addition
 from datasets.core.agent_conversion import can_be_made, plain
 from datasets.core import stand_in
+from datasets.core.cancellation import is_cancelled
 from datasets.core.containers import clear_destination
 from datasets.core.dataset_paths import (
     DatasetPaths,
@@ -490,7 +491,7 @@ class Copy(Change):
         try:
             summary = self.execute(log=job.log, is_cancelled=job.stop_asked, progress=on_well)
         except self.ERRORS as exc:
-            asked = job.stop_asked() and str(exc).startswith("Cancelled")
+            asked = job.stop_asked() and is_cancelled(exc)
             left = self.clean_up(there_before)
             if asked:
                 raise Stopped("It was stopped before it had finished. " + left["says"], left) from exc

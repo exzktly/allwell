@@ -63,8 +63,8 @@ def _runner(monkeypatch, tmp_path, *, launches: list, cancels: list):
         cancel=lambda proc: cancels.append(proc),
         can_request_suspend=False)
     r = pr.PipelineRunner()
-    r._remote = types.SimpleNamespace(name="h")
-    r._remote_runner = remote
+    r._run.remote = types.SimpleNamespace(name="h")
+    r._run.remote_runner = remote
     opts = {"filename_schema": "a:b", "filename_sep": "_", "fluor_tokens": ["GFP"],
             "nuclear_token": "DAPI"}
     th = threading.Thread(target=r._run_pipeline_remote, daemon=True,
@@ -109,7 +109,7 @@ def test_a_launch_that_raced_the_stop_is_signalled_by_the_spawner(monkeypatch, t
     launched = object()
 
     def _spawn():
-        r._stop_requested.set()          # Stop lands mid-spawn
+        r._run.stop_requested.set()          # Stop lands mid-spawn
         return launched
 
     assert r._spawn_tracked(_spawn) is launched
@@ -130,7 +130,7 @@ def test_the_remote_kill_does_not_run_on_the_gui_thread(monkeypatch, tmp_path):
         gate.wait(10)
 
     r = pr.PipelineRunner()
-    r._remote_runner = types.SimpleNamespace(cancel=_slow_cancel)
+    r._run.remote_runner = types.SimpleNamespace(cancel=_slow_cancel)
     r._proc = types.SimpleNamespace(pid=1, poll=lambda: None)
     t0 = time.monotonic()
     r.stop()

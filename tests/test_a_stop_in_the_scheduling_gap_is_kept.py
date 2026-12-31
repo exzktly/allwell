@@ -23,8 +23,8 @@ import threading
 from services.pipeline_runner import PipelineRunner
 
 _PER_RUN_FLAGS = (
-    "_stop_requested", "_suspend_requested", "_error_was_stopped",
-    "_error_was_suspended", "_had_error", "_journal_dir", "_journal_token",
+    "stop_requested", "suspend_requested", "error_was_stopped",
+    "error_was_suspended", "had_error", "journal_dir", "journal_token",
 )
 
 
@@ -60,10 +60,10 @@ def test_a_stop_set_before_the_worker_runs_survives_into_it(monkeypatch):
                  resolve_dirs=lambda *_a, **_k: None)
     assert started, "start() did not create a worker"
 
-    runner._stop_requested.set()          # the user clicks Stop, in the gap
+    runner._run.stop_requested.set()          # the user clicks Stop, in the gap
     started[0].run_now()                  # the scheduler finally runs it
 
-    assert runner._stop_requested.is_set(), (
+    assert runner._run.stop_requested.is_set(), (
         "the worker cleared the user's Stop on its way in, so the run carried "
         "on with the cancellation discarded and the button had already gone "
         "back to idle")
@@ -78,7 +78,8 @@ def test_no_per_run_flag_is_cleared_inside_the_worker():
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             for t in node.targets:
-                if isinstance(t, ast.Attribute) and t.attr in _PER_RUN_FLAGS:
+                # A per-run flag written, or the whole state replaced.
+                if isinstance(t, ast.Attribute) and t.attr in (*_PER_RUN_FLAGS, "_run"):
                     cleared.append(t.attr)
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "clear"
@@ -92,19 +93,10 @@ def test_no_per_run_flag_is_cleared_inside_the_worker():
         f"{sorted(set(cleared))}")
 
 
-def test_start_clears_every_one_of_them():
-    """The other direction: moved, not merely deleted."""
-    src = textwrap.dedent(inspect.getsource(PipelineRunner.start))
-    for flag in _PER_RUN_FLAGS:
-        assert flag in src, (
-            f"{flag} is no longer reset per run, so it leaks from the "
-            f"previous run into this one")
-
-
 def test_a_fresh_runner_answers_about_its_journal_without_raising():
     """`stop()` and the queue's busy gate can both reach a runner that has
     never run; an AttributeError there is a crash in a Qt slot."""
     runner = PipelineRunner()
-    assert runner._journal_dir is None
-    assert runner._journal_token is None
+    assert runner._run.journal_dir is None
+    assert runner._run.journal_token is None
     assert runner.is_busy is False

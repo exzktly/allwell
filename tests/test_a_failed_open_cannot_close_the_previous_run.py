@@ -72,7 +72,7 @@ def test_the_runner_passes_its_own_token(out_dir):
     assert "run_token" in src, (
         "_close_journal calls close_run without a token, so the refusal can "
         "never fire on the path it exists for")
-    assert "_journal_token" in src
+    assert "_run.journal_token" in src
 
 
 def test_close_run_and_record_well_ask_the_same_question():
@@ -124,7 +124,7 @@ def test_a_failed_open_run_leaves_the_previous_record_alone(tmp_path, monkeypatc
         # assertions below at the developer's real index.
         J.open_run = real_open
 
-    assert runner._journal_dir is None, (
+    assert runner._run.journal_dir is None, (
         "the runner armed itself with a journal it never opened")
     runner._close_journal()
 

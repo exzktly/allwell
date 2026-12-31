@@ -77,8 +77,8 @@ def _run_remote(tmp_path: Path, **opts_extra):
         return _Proc()
 
     r = pr.PipelineRunner()
-    r._remote = types.SimpleNamespace(name="cluster")
-    r._remote_runner = types.SimpleNamespace(
+    r._run.remote = types.SimpleNamespace(name="cluster")
+    r._run.remote_runner = types.SimpleNamespace(
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn, verify_and_cleanup=lambda ok, **k: True,

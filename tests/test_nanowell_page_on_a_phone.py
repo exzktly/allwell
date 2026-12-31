@@ -574,6 +574,68 @@ def test_a_nanowell_picked_on_the_qc_view_opens_on_its_own_detail(qtbot, page):
     assert len(named) == 1 and named[0].startswith("B01"), named
 
 
+def test_a_nanowell_of_a_well_not_read_never_opens_another_one_s_detail(qtbot, page):
+    """The window's list in Detail names nanowells of wells that may not be read. Picking one of those used to open
+    the detail last drawn, which is another nanowell's, under *Selected nanowell*."""
+    from review.core import inspector_service as svc
+    from review.features.nanowell import controller as nwc
+
+    page.state.selection.selected_wells = {"B01"}
+    st = _loaded(qtbot, page)
+    _click_dot(qtbot, page, ("B01", 0, 0))
+    detail = page.widgets.get("_nw_detail_pane")
+    assert svc.inspector(page).currentWidget() is detail
+    nwc.clear_selection(page)
+    nwc._select(page, ("A01", 1, 0))
+    assert st.selected_sites == [["A01", 1, 0]] and "A01" not in st.loaded_wells
+    assert svc.inspector(page).currentWidget() is not detail
+    page.state.selection.selected_wells = {"A01", "B01"}
+    nwc.nw_on_activate(page)
+    _landed(qtbot, page, st)
+    named = [t.get_text() for t in page.widgets.get("_nw_detail_fig").texts if "nanowell" in t.get_text()]
+    assert named and named[0].startswith("A01"), named
+    nwc._select(page, ("A01", 1, 0))
+    assert svc.inspector(page).currentWidget() is detail
+
+
+def test_a_window_minimised_while_the_well_is_read_still_opens_the_nanowell(qtbot, page, monkeypatch):
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtGui import QHideEvent
+
+    from review.core import inspector_service as svc
+
+    class Minimised(QHideEvent):
+        def spontaneous(self):
+            return True
+
+    st, _show = _link_to_a_well_not_read(qtbot, page, monkeypatch)
+    column = next(w for w in _ancestors(page.widgets.get("_nw_card")) if type(w).__name__ == "_Page")
+    column.hideEvent(Minimised())
+    assert st.site_asked == ("A01", 1, 0)
+    _landed(qtbot, page, st)
+    QCoreApplication.processEvents()
+    assert svc.is_open(page) and svc.inspector(page).currentTab() == "detail"
+
+
+def _ancestors(widget):
+    while widget is not None:
+        yield widget
+        widget = widget.parentWidget()
+
+
+def test_a_load_waiting_for_the_selection_to_settle_keeps_the_nanowell_asked_for(qtbot, page):
+    from review.features.nanowell import controller as nwc
+
+    page.state.selection.selected_wells = {"B01"}
+    st = _loaded(qtbot, page)
+    page.state.selection.selected_wells = {"A01", "B01"}
+    nwc.queue_load(page)
+    assert nwc.load_queued(page) and not st.computing
+    st.selected_sites, st.site_asked = [["A01", 1, 0]], ("A01", 1, 0)
+    nwc.settle_ask(page, drawn=False)
+    assert st.site_asked == ("A01", 1, 0)
+
+
 def test_a_nanowell_picked_in_the_pop_out_over_another_page_opens_nothing_there(qtbot, page, monkeypatch):
     from review.core import inspector_service as svc
     from review.features.nanowell import controller as nwc

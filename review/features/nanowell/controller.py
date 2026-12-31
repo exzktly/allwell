@@ -2504,7 +2504,8 @@ def open_detail(ctx) -> None:
     st.site_asked = None                                 # the same nanowell asked for by a link, opened now
     if st.view == "qc":
         redraw_detail(ctx)                               # the one view whose redraw draws no detail
-    _call(ctx, "_nw_open_detail")
+    if st.metrics is not None and any(len(site_series(st.metrics, *site)) for site in st.selected_sites):
+        _call(ctx, "_nw_open_detail")                    # else what the detail holds is another nanowell's
 
 
 def settle_ask(ctx, *, drawn: bool) -> None:
@@ -2516,6 +2517,8 @@ def settle_ask(ctx, *, drawn: bool) -> None:
     ======================================  ==============================  ===========================================
     A click, *Go to*                        at once                         opens on Detail, its pane served; the ask
                                                                             waiting, if any, is forgotten
+    A click in the window's list, the       at once                         opens nothing: the list stays, and the
+    well not read                                                           detail replaces it if the well is read
     *Go to*, its well not read              at once                         refused on the status line; it does not wait
     Scatter's link                          its well is being read          waits
     Scatter's link                          its detail is drawn             opens if Nanowells is the page served, else

@@ -137,7 +137,7 @@ def mark_flatfielded_well(output_dir, well_label: str, csv_path, records, failed
 
     if not records and (failed or existing_csv(csv_path) is not None):
         return
-    with swallow(f"Well {well_label}: noting that its output was rewritten from flat-fielded frames"):
+    with swallow(f"noting that well {well_label} was rewritten from flat-fielded frames"):
         folder = Path(output_dir) / _MARKS_DIR
         folder.mkdir(parents=True, exist_ok=True)
         (folder / str(well_label)).touch()

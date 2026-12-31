@@ -296,6 +296,8 @@ merged: it is absent from the integration branch.
 | A37 | The end of a gating pass wipes the notes about incomplete wells and unusable field labels | A32 | open | Confirmed by the A32 review at `ea29c037a`. |
 | A38 | Restoring a Saved Plots record drops unusable gates without a word | A33 | open | Read by the A33 review at `ea29c037a`, not run: `restore_gating_block` discards the list of what was lost. |
 | A39 | The flat-field preview estimates its field from another plane of a stack cut to some planes | B1b | open | Confirmed by the B1b review at `f12cc46a6` with `_estimate_flatfield` on a 5-page file holding planes 3, 5, 7, 9 and 11 of 12. |
+| A40 | After a failed load, an edit replaces the saved groups, gates and field selection in `pipeline_info.json`; malformed rows in a readable section are dropped at the next save | A18 | open | Confirmed by the A18 review at `8a3a770c0`: `X_GROUP` became `NEW_GROUP`; one bad ratio, selection and junk entry vanished with no copy or message. |
+| A41 | Opening a dataset within the save delay writes the new dataset's Z setting into the old one's saved quality cuts | A18 | open | Confirmed by the A18 review at `8a3a770c0` and on `adf2e7355`: a focus cut of 0.09 was stamped `middle` instead of `max` and deleted when the dataset was next opened. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -376,7 +378,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
 | 2 | `a-report` | A32, A33 | `allwell.py`, `review/persistence/cell_gating.py`, `review/core/load_controller.py`; it starts when `a-curation` and `a30` have merged |
 | 2 | `a18` | A36, A18 | `review/core/load_controller.py`, `review/persistence/`; it starts from the head of `a-report` |
-| 2 | `a-report-2` | A39, A35, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
+| 2 | `a-report-2` | A41, A40, A39, A35, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -480,8 +482,9 @@ merged together at `9586baa4c`: 18,974 in the resumed selection, 210 in the remo
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a18` | `claude/quality-a18`, on top of `a-report` | none yet | A36 and A18, being built | none |
+| `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; the fix waits for a builder slot | none |
 | `c4` | `claude/quality-c4` `b42651fb2`, with the integration branch merged in | C4, on its first review | none | going on at `b42651fb2` |
+| `c17` | `claude/quality-c17`, on top of `a18` | none yet | C17, being built | none |
 | `a22` | `claude/quality-a22`, on top of the integration branch | none yet | A22 and A28, being built | none |
 
 ## Extra sessions
@@ -1428,6 +1431,39 @@ the report can disagree.
 fields, for a plane, a range and a stride.
 
 **Done when** the two paths agree for every Z setting.
+
+### A40 — saved blocks of `pipeline_info.json`, and malformed rows
+
+**Where.** `review/persistence/` writers of `pipeline_info.json` (sample definitions, gates, `fov_selection`, sample
+variables), and `keep_copy.unread_sections`, which checks only a section's outer type.
+
+**Wrong.** After a load that failed before these blocks were read, one edit writes a block that holds only the edit. The
+saved groups, gates and field selection are gone, with no copy and no message. Separately, a malformed row inside a
+section of the right type (a ratio, a saved selection) is dropped on loading, not named, and deleted from the file by the
+next save. A damaged `pipeline_info.json` is safe today: nothing is written over it.
+
+**Change.** Apply ruling 6 as A18 does, with the same helper and the same words: keep a copy before the first save over a
+block that was not read or not read whole. Name the dropped rows in the load report, as A20 does for its layers.
+
+**Done when** a test per block fails a load, makes an edit, and finds either the old values or a named copy on disk; and a
+healthy dataset is saved byte for byte as before, with no copy.
+
+### A41 — the next dataset's Z setting in the last one's saved cuts
+
+**Where.** `review/core/load_controller.py`, `load_path` (about lines 205 to 219), which replaces `in_dir`,
+`pipeline_info` and `smfish_channels` before the outgoing dataset's pending save; and `review/persistence/qc_params.py`,
+`payload` (about line 83), which reads `pipeline_info` for the stamp.
+
+**Wrong.** Set a focus cut in X, whose run used Z handling `max`, and open Y, whose run used `middle`, within the 500 ms
+save delay: X's cut is stamped `middle`. When X is opened again the cut is deleted from its file, and the app reports a
+change of Z setting that never happened. A folder with no CSVs leaves X open with that folder's `pipeline_info` for the
+rest of the session, with the same effect on every later cut.
+
+**Change.** Assign the three only after the outgoing dataset has been saved, and only once the new folder is known to hold
+wells.
+
+**Done when** a test switches within the delay between runs of different Z handling and finds the cut and its stamp whole
+on reopening, and another opens a folder with no wells and then saves a cut.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

@@ -36,7 +36,7 @@ import logging
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -150,8 +150,8 @@ class _Picture(QLabel):
     :data:`_IMG_MIN_PX` to :data:`_IMG_MAX_PX`.
 
     A label asks for at least its pixmap's size, so a picture scaled for a wide inspector held the viewer that wide
-    once the inspector was narrowed. The horizontal policy is *Ignored*, and the picture is rescaled from the cell's own
-    pixels each time the label's size changes."""
+    once the inspector was narrowed. The minimum size set here replaces that, and the picture is rescaled from the cell's
+    own pixels each time the label's size changes."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -159,26 +159,18 @@ class _Picture(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(_IMG_MIN_PX, _IMG_MIN_PX)
-        policy = QSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        policy.setHeightForWidth(True)
-        self.setSizePolicy(policy)
-
-    def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        return QSize(_IMG_MAX_PX, _IMG_MAX_PX)
 
     def heightForWidth(self, width: int) -> int:  # noqa: N802 — Qt naming
-        side = max(_IMG_MIN_PX, min(width, _IMG_MAX_PX))
+        side = min(width, _IMG_MAX_PX)
         # A sentence may wrap to more lines than the square holds.
         return max(side, super().heightForWidth(width)) if self.text() else side
 
     def show_picture(self, picture: QPixmap) -> None:
         self._full = picture
-        self.setText("")
         self._fit()
 
     def show_message(self, text: str) -> None:
         self._full = QPixmap()
-        self.setPixmap(QPixmap())
         self.setText(text)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming

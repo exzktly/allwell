@@ -390,11 +390,14 @@ def _picture_fits(viewer):
 
 
 def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(page):
+    from PySide6.QtCore import Qt
+
     _ctx, viewer, set_width = page
     for width in (360, 640, 280, 640, 360):
         set_width(width)
         assert not _outside(viewer), (width, _outside(viewer))
         _picture_fits(viewer)
+        assert viewer._img_label.alignment() == Qt.AlignCenter
         # As tall as it is wide up to 300 px, so a narrow inspector keeps the brightness close under the picture.
         assert viewer._img_label.height() == min(viewer._img_label.width(), 300), (width, viewer._img_label.size())
         # The slider has a line of its own, at full width, and each caption keeps to its control's line.
@@ -413,8 +416,10 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
     crop = viewer._crops.crops[viewer._channel_dropdown.currentText()]
     long_channel = "mCherry_" + "nucleoporin" * 6
     viewer._on_loaded(CellCrops(crops={long_channel: crop}, outline=viewer._crops.outline,
-                                missing={"gfp": "/data/" + "a_very_long_folder_name/" * 8 + "A01.tif is gone."}))
+                                missing={"gfp": "A01_" + "x" * 120 + ".tif is gone."}))
     viewer._title_label.setText("Cell · A01 · " + "field_" * 4 + "001 · 04h30m · #2")
+    # A restyle (a change of UI scale or of layout) makes a list measure its names again.
+    viewer.window().setStyleSheet(viewer.window().styleSheet() + " ")
     _settle(qapp)
     assert viewer._channel_dropdown.currentText() == long_channel
     assert not _outside(viewer), _outside(viewer)

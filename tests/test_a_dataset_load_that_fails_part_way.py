@@ -559,3 +559,13 @@ def test_a_failed_pass_that_owes_no_load_report_shows_the_refused_save(shell):
     controller._cell_gating_on_failed(ctx, "no memory")
 
     assert said[-1] == "refused", said
+
+
+def test_thresholds_that_are_never_read_leave_none_of_the_last_datasets_in_force(shell, tmp_path, monkeypatch):
+    ctx, window, _said = shell
+    load_controller.load_directory(ctx, _curated(tmp_path / "x"))
+    _fail_the_load_of(monkeypatch, window._persistence, "qc_params")
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
+
+    assert _left_out(ctx.state.repo.rows("A01"), "QC_Pass") == 0, "Y's cells are filtered by X's thresholds"

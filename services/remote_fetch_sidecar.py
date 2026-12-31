@@ -23,6 +23,7 @@ from pipeline.correction_shortfall import FLATFIELDED_INPUT_KEY, claim_flatfield
 from pipeline.sidecar import read_user_blocks, restore_user_blocks
 from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
 from pipeline.zstack_record import merge_fetched_cell_gating, merge_fetched_z_block, read_prior_z_block
+from services.remote_run_state import _RemoteRun
 from util.json_write import try_write_json_atomic
 from util.well_token import canonical_well_label
 
@@ -46,8 +47,7 @@ def read_prior_blocks(info_path: Path) -> PriorBlocks:
                        read_prior_z_block(info_path), read_prior_qc(info_path))
 
 
-def _withdraw_flatfielded_claim(info_path: Path, prior_qc: dict | None, local_output_dir: Path, *, measured_wells,
-                                incremental: bool, csv_prefix: str) -> bool:
+def _withdraw_flatfielded_claim(info_path: Path, prior_qc: dict | None, run: _RemoteRun) -> bool:
     """Drop the host's flat-fielded-segmentation claim when this computer keeps results from before it.
 
     The host only saw what was uploaded, so its sidecar says nothing about the wells (or, on an incremental run, the rows)
@@ -59,28 +59,25 @@ def _withdraw_flatfielded_claim(info_path: Path, prior_qc: dict | None, local_ou
         claimed = FLATFIELDED_INPUT_KEY in qc
     except (OSError, ValueError, KeyError, TypeError):
         return False
-    local = {canonical_well_label(p.name[len(csv_prefix) + 1:].split(".")[0])
-             for p in Path(local_output_dir).glob(f"{csv_prefix}_*.csv*")}
-    older = incremental or bool(local - {canonical_well_label(w) for w in measured_wells})
+    local = {canonical_well_label(p.name[len(run.csv_prefix) + 1:].split(".")[0])
+             for p in Path(run.local_output_dir).glob(f"{run.csv_prefix}_*.csv*")}
+    older = run.incremental or bool(local - {canonical_well_label(w) for w in run.expected_wells})
     if not claimed or FLATFIELDED_INPUT_KEY in claim_flatfielded_input(qc, prior_qc, partial=older, force=True):
         return False
     return try_write_json_atomic(info_path, info)
 
 
-def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: Path,
-                         log_fn: Callable[[str], None], *, measured_wells=(), incremental: bool = False,
-                         csv_prefix: str = "measurements") -> None:
+def restore_prior_blocks(info_path: Path, prior: PriorBlocks, run: _RemoteRun,
+                         log_fn: Callable[[str], None]) -> None:
     """Put *prior* back into the fetched sidecar, and say what was put back.
 
-    *measured_wells* are the wells the host reported finished: the earlier ``z`` block's page-0 wells are kept except
-    for those (``pipeline.zstack_record.merge_fetched_z_block``). *incremental* and *csv_prefix* are the run's, for
-    telling whether results from before it remain here.
+    The earlier ``z`` block's page-0 wells are kept except for those *run*'s host reported finished
+    (``pipeline.zstack_record.merge_fetched_z_block``).
     """
-    if _withdraw_flatfielded_claim(info_path, prior.qc, local_output_dir, measured_wells=measured_wells,
-                                   incremental=incremental, csv_prefix=csv_prefix):
+    if _withdraw_flatfielded_claim(info_path, prior.qc, run):
         log_fn("[remote] left segmentation_frames_flatfielded out of pipeline_info.json: results from an earlier run "
                "remain here.\n")
-    if merge_fetched_z_block(info_path, prior.z, measured_wells=measured_wells):
+    if merge_fetched_z_block(info_path, prior.z, measured_wells=run.expected_wells):
         log_fn("[remote] kept the wells of the local pipeline_info z block that this run did not measure.\n")
     if merge_fetched_cell_gating(info_path, prior.user.get("cell_gating"), prior.z):
         log_fn("[remote] kept the local cell_gating: your thresholds and gates stand, and the host's estimates replaced "
@@ -89,5 +86,5 @@ def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: 
     if restored:
         log_fn(f"[remote] restored local pipeline_info block(s) the fetched "
                f"sidecar did not carry: {', '.join(restored)}\n")
-    if carry_tracking_block_into(info_path, prior.tracking, Path(local_output_dir) / "tracks"):
+    if carry_tracking_block_into(info_path, prior.tracking, Path(run.local_output_dir) / "tracks"):
         log_fn("[remote] kept the local pipeline_info tracking block: earlier runs' tracks are still here.\n")

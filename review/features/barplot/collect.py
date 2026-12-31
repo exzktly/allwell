@@ -309,19 +309,14 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
     if fc_vs_t0:
         _stack_kw = dict(fc_order=fc_order, fc_op_ctrl=fc_op_ctrl,
                          fc_op_t0=fc_op_t0)
-        # The operation decides what a usable baseline is: subtracting zero is
-        # well defined, dividing by it is not. Passing it means the three
-        # panels resolve the *same* baseline timepoint in subtract mode instead
-        # of the mean panel using t0 and the fraction and events panels
-        # silently falling through to a later one.
         usable = _baseline_candidates(pts, control_series, fc_order, fc_op_ctrl)
         rtp_m, t0_mean, t0_spread = _fc.baseline_from_points_resolved(
-            usable[0], baseline_tp=baseline_tp, op=fc_op_t0)
+            usable[0], baseline_tp=baseline_tp, op=_RAW_BASELINE_OP)
         rtp_f, t0_frac, t0_frac_spread = _fc.baseline_frac_from_points_resolved(
-            usable[1], baseline_tp=baseline_tp, op=fc_op_t0)
+            usable[1], baseline_tp=baseline_tp, op=_RAW_BASELINE_OP)
         rtp_n, t0_n, t0_n_spread = _fc.baseline_n_from_points_resolved(
             usable[2], per_fov_spread=per_fov_spread, baseline_tp=baseline_tp,
-            op=fc_op_t0)
+            op=_RAW_BASELINE_OP)
         # Cross-axis stacking, one lookup of the control per resolved baseline
         # timepoint. Each panel resolves its own baseline tp, exactly as the
         # tab's three ``_member_baseline`` calls do.
@@ -354,6 +349,14 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
     if nan_n:
         n, ns = float("nan"), 0.0
     return (m, s, f, fs, n, ns, (rtp_m, rtp_f, rtp_n))
+
+
+#: The ``op`` the baseline resolvers get for a member's **raw** baseline: never refuse a zero there. What divides is not
+#: always the raw value: with *Control first* and a subtracted control it is ``baseline - control``, and a raw zero (no
+#: ON cells, no events) is then a usable baseline. A zero that does end up as a divisor is refused by the division
+#: (``fold_change._apply_axis``), so nothing is lost by leaving the question to it. Line Graphs and the tab's pooled
+#: sets subtract the control before anything judges the value.
+_RAW_BASELINE_OP = "subtract"
 
 
 def _baseline_candidates(pts, control_series, fc_order: str, fc_op_ctrl: str) -> list:
@@ -924,14 +927,14 @@ class _BarCollector:
         req = self.req
         usable = _baseline_candidates(pts, self.denoms.series_for(label)[2:], req.fc_order, req.fc_op_ctrl)
         resolved_tp, d.t0_mean, d.t0_mean_spread = _fc.baseline_from_points_resolved(
-            usable[0], baseline_tp=req.fc_baseline_tp, op=req.fc_op_t0,
+            usable[0], baseline_tp=req.fc_baseline_tp, op=_RAW_BASELINE_OP,
         )
         resolved_tp_f, d.t0_frac, d.t0_frac_spread = _fc.baseline_frac_from_points_resolved(
-            usable[1], baseline_tp=req.fc_baseline_tp, op=req.fc_op_t0,
+            usable[1], baseline_tp=req.fc_baseline_tp, op=_RAW_BASELINE_OP,
         )
         resolved_tp_n, d.t0_n, d.t0_n_spread = _fc.baseline_n_from_points_resolved(
             usable[2], per_fov_spread=req.per_fov_spread, baseline_tp=req.fc_baseline_tp,
-            op=req.fc_op_t0,
+            op=_RAW_BASELINE_OP,
         )
         d.t0_mean_tp, d.t0_frac_tp, d.t0_n_tp = resolved_tp, resolved_tp_f, resolved_tp_n
         if not (req.fc_vs_ctrl and fc_ref is not None):

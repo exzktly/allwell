@@ -5916,6 +5916,9 @@ The row, the list and the figure titles name the baseline the numbers use. A mem
 chosen timepoint is taken against its own first measured one instead. With **vs control** on and *Control first*, a
 timepoint where the control has no value (or, for a ratio, a value of zero) cannot be the baseline either: the member
 is taken at the chosen timepoint if the control has a value there, else at the earliest timepoint where both have one.
+When the control is **subtracted** there, a member that reads zero at that timepoint (no ON cells, no events) still has
+its baseline, because what divides is zero minus the control; it is undefined only where that difference is zero, that
+is where the member equals the control.
 With *Baseline first* the control is read at the baseline timepoint, and where it has no value there the bar or point
 is undefined. Then:
 

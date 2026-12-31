@@ -31516,7 +31516,9 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
       (``fold_change.where_control_divides``), which is what Line Graphs
       gets by normalising a member's points before it picks one; with
       *Baseline first* a control with no value at the baseline leaves the
-      bar undefined.
+      bar undefined. The baseline resolvers never refuse a raw zero
+      (``collect._RAW_BASELINE_OP``): under a subtracted control the divisor is
+      ``baseline - control``, and ``_apply_axis`` refuses a divisor of zero.
    3. t0 baseline = member_first_tp_value(ctx, member_label, …) for
       rep-sets (same stat) or first_tp_value(pts) for per-well bars.
    4. If vs-control was requested but a panel's denominator came back

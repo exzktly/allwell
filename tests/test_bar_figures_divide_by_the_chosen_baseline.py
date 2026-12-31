@@ -2,7 +2,9 @@
 
 Line Graphs takes each member against its own point at the chosen **Baseline**, else its earliest, after normalising
 the points to their controls. The plate is uneven on purpose: B02 has nothing at 24 h, and the control is measured
-whole, without 24 h, with no ON cell at 24 h, with a mean of zero at 24 h, or with no ON cell at 0 h and 24 h.
+whole, without 24 h, with no ON cell at 24 h, with a mean of zero at 24 h, or with no ON cell at 0 h and 24 h. In the
+``raw…`` plates it is a member that is zero at 24 h (B01: no ON cell, or a mean of zero), and A02 equals the control
+there. The two operations are chosen separately.
 """
 from __future__ import annotations
 
@@ -24,7 +26,9 @@ from tests.fixtures.mini_dataset import build_mini_dataset
 WELLS = ("A01", "A02", "B01", "B02")
 TPS = [0.0, 24.0, 48.0]
 GROUPS = [("ctl", ["A01"]), ("mix", ["A02", "B01"]), ("low", ["B02"])]
-VARIANTS = ("whole", "norows24", "off24", "mean0", "off_first")
+VARIANTS = ("whole", "norows24", "off24", "mean0", "off_first", "rawzero", "rawmean0")
+#: Every member on its own, for the plates whose oddity is in one member.
+ALONE = [("ctl", ["A01"]), ("same", ["A02"]), ("zero", ["B01"]), ("low", ["B02"])]
 
 
 def _plate(dest, variant: str):
@@ -34,6 +38,10 @@ def _plate(dest, variant: str):
         with path.open(newline="") as fh:
             rows = list(csv.DictReader(fh))
         kept = []
+        control_rows: dict = {}
+        if well == "A02" and variant.startswith("raw"):
+            with (plate / "mini_A01.csv").open(newline="") as fh:
+                control_rows = {(r["timepoint"], r["fov"], r["nucleus_id"]): r for r in csv.DictReader(fh)}
         for row in rows:
             tp, cell, fov = int(row["timepoint"][:-1]), int(row["nucleus_id"]), int(row["fov"])
             row["gfp_mean_intensity"] = 10 + (wi * 7 + tp // 24 * 13 + cell * 11 + fov * 3 + cell * cell) % 61
@@ -41,6 +49,12 @@ def _plate(dest, variant: str):
                 continue
             if well == "A01" and tp in {"off24": (24,), "mean0": (24,), "off_first": (0, 24)}.get(variant, ()):
                 row["gfp_mean_intensity"] = 0
+            if variant.startswith("raw") and tp == 24:
+                if well == "B01":
+                    row["gfp_mean_intensity"] = 0
+                if well == "A02":
+                    row["gfp_mean_intensity"] = control_rows[row["timepoint"], row["fov"], row["nucleus_id"]][
+                        "gfp_mean_intensity"]
             kept.append(row)
         with path.open("w", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
@@ -54,9 +68,9 @@ def _shell(qtbot, tmp_path, variant: str, grouped: bool):
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, _plate(tmp_path / "plate", variant))
     # With the cutoff under every value, the zeros of ``mean0`` are ON cells whose mean is zero.
-    cut = -1.0 if variant == "mean0" else 30.0
+    cut = -1.0 if variant in ("mean0", "rawmean0") else 30.0
     ctx.state.cell_gating.thresh_frac_on["gfp"] = cut
-    groups = GROUPS if grouped else []
+    groups = (ALONE if variant.startswith("raw") else GROUPS) if grouped else []
     ctx.state.selection.selections = [make_selection(name=n, wells=w) for n, w in groups]
     ctx.state.selection.selected_wells = set(WELLS)
     ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
@@ -114,7 +128,7 @@ def _same(got, want, where) -> None:
             assert got[i + 1] == pytest.approx(want[i + 1], nan_ok=True, abs=1e-6), (where, i + 1)
 
 
-@pytest.mark.timeout(240)
+@pytest.mark.timeout(600)
 @pytest.mark.parametrize("grouped", [True, False], ids=["sets", "wells"])
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtbot, tmp_path, monkeypatch,
@@ -122,13 +136,16 @@ def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtb
     ctx, group, cut = _shell(qtbot, tmp_path, variant, grouped)
     plot = ctx.state.plot
     plot.fc_vs_t0_on, plot.fc_control = True, ControlRef.for_well("A01")
-    for by_field, chosen, op, order, vs_control in (
-            (f, t, o, s, c) for f in (False, True) for t in ("24", "") for o in ("ratio", "subtract")
+    ops = ("ratio", "subtract")
+    for by_field, chosen, op_ctrl, op_t0, order, vs_control in (
+            (f, t, a, b, s, c) for f in (False, True) for t in ("24", "") for a in ops for b in ops
             for s in ("ctrl_first", "t0_first") for c in (True, False)):
-        if chosen == "" and not (vs_control and order == "ctrl_first"):
+        # With no control neither its operation nor the order says anything.
+        if (not vs_control and (op_ctrl != op_t0 or order != "ctrl_first")) or (
+                chosen == "" and not (vs_control and order == "ctrl_first")):
             continue
         plot.use_fov_replicates, plot.fc_baseline_tp, plot.fc_vs_control_on = by_field, chosen, vs_control
-        plot.fc_op_ctrl = plot.fc_op_t0 = op
+        plot.fc_op_ctrl, plot.fc_op_t0 = op_ctrl, op_t0
         plot.fc_order = order
         line = _line(ctx, cut)
         tab = {(i.key, i.tp): _six(i) for i in collect_bar_items(ctx, TPS)[1]}
@@ -138,7 +155,7 @@ def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtb
         written = _csv_values(ctx, group, tmp_path / "out", monkeypatch)
         assert set(tab) == set(batch) == set(written) >= set(line) and line
         for key, want in line.items():
-            where = (key, by_field, chosen, op, order, vs_control)
+            where = (key, by_field, chosen, op_ctrl, op_t0, order, vs_control)
             for bar in (tab[key], batch[key]):
                 # A control with no mean at the bar's own timepoint blanks all three of its panels, where Line
                 # Graphs keeps the fraction and the events: a difference in what is drawn, not in the baseline.
@@ -159,6 +176,50 @@ def test_a_control_without_the_baseline_timepoint(qtbot, tmp_path, order, mean):
         assert bar.baseline_ts == (0.0, 0.0, 0.0) and bar.has_mean and bar.has_frac
     else:
         assert not bar.has_mean and not bar.has_frac and math.isnan(bar.n_above)
+
+
+@pytest.mark.parametrize("grouped", [True, False])
+@pytest.mark.parametrize("variant,panels", [("rawzero", ((1, "frac"), (2, "n_above"))), ("rawmean0", ((0, "mean"),))])
+def test_a_subtracted_control_makes_a_raw_zero_a_baseline_and_an_equal_member_none(
+        qtbot, tmp_path, variant, panels, grouped):
+    """Control subtracted, baseline a ratio: B01's zero at 24 h is ``0 - control``, which divides; A02, equal to the
+    control there, leaves ``0``, which does not. Grouped and ungrouped wells resolve their baselines separately."""
+    ctx, group, cut = _shell(qtbot, tmp_path, variant, grouped)
+    zero, same = ("zero", "same") if grouped else ("B01", "A02")
+    plot = ctx.state.plot
+    plot.fc_vs_t0_on, plot.fc_vs_control_on = True, True
+    plot.fc_baseline_tp, plot.fc_control = "24", ControlRef.for_well("A01")
+    plot.fc_op_ctrl, plot.fc_op_t0 = "subtract", "ratio"
+    line = _line(ctx, cut)
+    drawn = [collect_bar_items(ctx, TPS)[1]]
+    if grouped:
+        drawn.append(collect_bar_items_for_group(
+            ctx, group, TPS, val_col="gfp_mean_intensity", threshold=cut, use_sem=True, per_fov_spread=False,
+            fc_state=fc.fold_change_state(ctx)))
+    for bars in drawn:
+        at = {(i.key, i.tp): i for i in bars}
+        for axis, field in panels:
+            assert getattr(at[zero, 48.0], field) == pytest.approx(line[zero, 48.0][2 * axis])
+            assert math.isfinite(getattr(at[zero, 48.0], field))
+            assert math.isnan(getattr(at[same, 48.0], field)) and math.isnan(line[same, 48.0][2 * axis])
+
+
+def test_a_sample_with_no_control_stays_undefined(qtbot, tmp_path):
+    """Per-sample controls, and B01 assigned none: nothing is subtracted from its raw zero."""
+    ctx, group, cut = _shell(qtbot, tmp_path, "rawzero", True)
+    plot = ctx.state.plot
+    plot.fc_vs_t0_on, plot.fc_vs_control_on = True, True
+    plot.fc_baseline_tp, plot.fc_control = "24", None
+    plot.fc_control_mode, plot.fc_control_map = "per_member", {"same": ControlRef.for_well("A01")}
+    plot.fc_op_ctrl, plot.fc_op_t0 = "subtract", "ratio"
+    line = _line(ctx, cut)
+    for bars in (collect_bar_items(ctx, TPS)[1], collect_bar_items_for_group(
+            ctx, group, TPS, val_col="gfp_mean_intensity", threshold=cut, use_sem=True, per_fov_spread=False,
+            fc_state=fc.fold_change_state(ctx))):
+        at = {(i.key, i.tp): i for i in bars}
+        assert at["zero", 48.0].fc_outcome == "unmapped"
+        assert math.isnan(at["zero", 48.0].frac) and math.isnan(at["zero", 48.0].n_above)
+        assert math.isnan(line["zero", 48.0][2])
 
 
 def test_a_control_with_no_value_anywhere_leaves_the_member_s_points_as_they_were():

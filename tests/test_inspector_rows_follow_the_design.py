@@ -367,6 +367,9 @@ def test_a_page_row_spec_on_an_inspector_page_is_a_list_row_with_no_button_face(
     _settle()
     (button,) = [b for b in host.findChildren(QAbstractButton) if b.property("specId") == "range"]
     assert button.width() >= host.width() - 2 * column.contentsMargins().left() - 2
+    assert button.hasFocus(), "the only control of a shown window has the focus"
+    button.clearFocus()                      # a focused row draws its focus edge, which is not a box
+    _settle()
     assert not _draws_a_button_edge(button), "the page row draws a button's box"
 
 

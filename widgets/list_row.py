@@ -23,7 +23,7 @@ import math
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QSizePolicy
+from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
 from ui import theme
 
@@ -66,6 +66,7 @@ class ListRowPainter(QObject):
         caption, value = self.parts(button)
         enabled = button.isEnabled()
         rect = button.rect()
+        ringed = _rings_itself(button)
         p = QPainter(button)
         p.setRenderHint(QPainter.Antialiasing, False)
         if enabled and (button.underMouse() or button.isDown()):
@@ -82,7 +83,7 @@ class ListRowPainter(QObject):
         # 53 px under phone layout's touch sizes while the painter drew it wider, so the caption was cut to "Laye…" in
         # a 406 px row.
         metrics = p.fontMetrics()
-        inner = rect.adjusted(0, 0, -s.xs, 0)
+        inner = rect.adjusted(s.xs if ringed else 0, 0, -s.xs, 0)       # a ringed row's text stands clear of the ring
         chevron_w = metrics.horizontalAdvance(CHEVRON)
         p.setPen(QColor(c.text_secondary if enabled else c.text_disabled))
         p.drawText(QRect(inner.right() - chevron_w + 1, inner.top(), chevron_w, inner.height()),
@@ -97,7 +98,72 @@ class ListRowPainter(QObject):
             p.setPen(QColor(c.text_secondary if enabled else c.text_disabled))
             p.drawText(room, int(Qt.AlignVCenter | Qt.AlignRight),
                        metrics.elidedText(value, Qt.ElideRight, max(0, room.width())))
+        if _rings_itself(button):
+            _focus_edge(p, rect)
         p.end()
+
+
+#: Property a button carries while the ring of its focus is drawn round its whole row (:func:`ring_the_row`).
+_ROW_RINGED = "ringOnRow"
+
+
+def _rings_itself(button: QAbstractButton) -> bool:
+    """Whether *button* has the focus and draws the ring itself."""
+    return button.hasFocus() and not button.property(_ROW_RINGED)
+
+
+def _focus_edge(p: QPainter, rect: QRect) -> None:
+    """The focus ring of a painted row: a hairline in the accent just inside *rect*. Four filled rectangles rather
+    than a pen, which is centred on the edge and came out uneven at scale factor 2. It is even at whole scale factors;
+    at 1.25 or 1.5 its edges mix one and two device pixels. The style sheet's ring (``QPushButton:focus``) never
+    shows, the row being painted here."""
+    ink, w = QColor(theme.Colors.accent), theme.Metrics.hairline
+    p.fillRect(rect.left(), rect.top(), rect.width(), w, ink)
+    p.fillRect(rect.left(), rect.bottom() - w + 1, rect.width(), w, ink)
+    p.fillRect(rect.left(), rect.top(), w, rect.height(), ink)
+    p.fillRect(rect.right() - w + 1, rect.top(), w, rect.height(), ink)
+
+
+class _RowRing(QWidget):
+    """Laid over a row whose button is only a part of it (the button's caption in a column of the host's): while the
+    button has the focus it rings the whole row, and the row's content is inset so the caption stands clear."""
+
+    def __init__(self, row: QWidget, button: QAbstractButton) -> None:
+        super().__init__(row)
+        self._row, self._button = row, button
+        self._margins = row.layout().contentsMargins()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.hide()
+        row.installEventFilter(self)
+        button.installEventFilter(self)
+        button.setProperty(_ROW_RINGED, True)
+
+    def release(self) -> None:
+        """Let go of the button, which outlives the row; the row and this go with their host."""
+        self._button.removeEventFilter(self)
+        self._button.setProperty(_ROW_RINGED, None)
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming
+        if obj is self._button and ev.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            focused = ev.type() == QEvent.FocusIn
+            m = self._margins
+            inset = theme.Spacing.xs if focused else 0
+            self._row.layout().setContentsMargins(m.left() + inset, m.top(), m.right(), m.bottom())
+            self.raise_()                       # over the button's hover fill
+            self.setVisible(focused)
+        elif obj is self._row and ev.type() == QEvent.Resize:
+            self.setGeometry(self._row.rect())
+        return False
+
+    def paintEvent(self, _ev) -> None:  # noqa: N802 - Qt naming
+        p = QPainter(self)
+        _focus_edge(p, self.rect())
+        p.end()
+
+
+def ring_the_row(row: QWidget, button: QAbstractButton):
+    """Draw *button*'s focus ring round the whole of *row* (which has a layout). Returns the call that undoes it."""
+    return _RowRing(row, button).release
 
 
 def text_width(font: QFont, text: str) -> int:
@@ -198,7 +264,8 @@ class TwoLineRowPainter(QObject):
             return
         s = theme.Spacing
         top = s.sm + self._name_height(button)
-        self.label.setGeometry(0, top, max(0, button.width() - s.xs), self.label.sizeHint().height())
+        left = s.xs if _rings_itself(button) else 0
+        self.label.setGeometry(left, top, max(0, button.width() - s.xs - left), self.label.sizeHint().height())
         metrics = QFontMetrics(self.label.font())
         self.label.setText(metrics.elidedText(self.detail, Qt.ElideRight, self.label.width()))
         self.label.setToolTip(self.detail if self.label.text() != self.detail else "")
@@ -213,7 +280,7 @@ class TwoLineRowPainter(QObject):
             obj.setMinimumHeight(self.height_for(obj))
             self._place(obj)
             return False
-        if ev.type() in (QEvent.Resize, QEvent.Show):
+        if ev.type() in (QEvent.Resize, QEvent.Show, QEvent.FocusIn, QEvent.FocusOut):
             self._place(obj)
             return False
         if ev.type() != QEvent.Paint:
@@ -233,12 +300,14 @@ class TwoLineRowPainter(QObject):
             p.setPen(QPen(QColor(c.border_subtle), theme.Metrics.hairline))
             p.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
         metrics = QFontMetrics(button.font())
-        inner = rect.adjusted(0, s.sm, -s.xs, -s.sm)
+        inner = rect.adjusted(s.xs if _rings_itself(button) else 0, s.sm, -s.xs, -s.sm)
         name = split_row_text(button.text())[0]
         p.setFont(button.font())
         p.setPen(QColor(c.text_primary if enabled else c.text_disabled))
         top = QRect(inner.left(), inner.top(), inner.width(), metrics.height())
         p.drawText(top, int(Qt.AlignVCenter | Qt.AlignLeft), metrics.elidedText(name, Qt.ElideRight, inner.width()))
+        if _rings_itself(button):
+            _focus_edge(p, rect)
         p.end()
 
 

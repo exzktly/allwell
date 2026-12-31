@@ -67,6 +67,7 @@ from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
 from widgets.range_slider import RangeSlider
+from widgets.control_band_form import HEADING_PROPERTY
 
 log = logging.getLogger(__name__)
 
@@ -574,6 +575,8 @@ class TrackViewer(QWidget):
         self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
                                       band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY,
                                       stack_when_narrow=True)     # the inspector's 350 px column holds Show and a one-row slider 337 px wide
+        if (show := self.ctx.widgets.get_or_none(PHONE_SHOW_KEY)) is not None:       # its heading in the band's form
+            show.setProperty(HEADING_PROPERTY, "Track film")
         self._syncing_z = False
         follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 

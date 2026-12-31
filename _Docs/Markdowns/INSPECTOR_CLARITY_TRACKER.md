@@ -20,6 +20,7 @@ commit as its work. The pull request that closes the last row deletes this file.
 - Added later: T22, by the user on 2026-12-31: about 1 hour, beside other rows, so it does not lengthen the critical path.
 - Added later: T23, by the user on 2026-12-31: about 1 hour 30 minutes, beside other rows. Unlike every other row it changes plotted and exported numbers, which the user approved.
 - Added later: T24 and T25, by the user on 2026-12-31: about 1 hour 30 minutes each with a review, side by side, before T21. T25's fix cannot be estimated until its cause is known.
+- Added later: T27, T28 and T29, by the user on 2026-12-31: about 2 hours for T27 and T28 one after the other, T29 beside them, about 45 minutes. T27 and T28 change plotted and exported numbers, which the user approved.
 - Choice: Full. The user asked on 2026-12-30 for all the findings and recommendations. Where two recommendations exclude each other (keep the tab names, or rename them) the expert's own preference was taken, and the other is declined with its reason (T19).
 
 Estimate: 10 hours of wall time with three workers, from about 40 minutes for each row's build, its own test selection and one review, and one bounce for every second row. It has not been measured on these rows.
@@ -71,7 +72,10 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T24 | Line Graphs stops with an error when the control has no positive cells, and other older fold-change faults are not measured | `domain/fold_change.py`, `lineplot/controller.py` | T23 | done | Commit `3946e35`: `tests/test_an_ungrouped_well_whose_control_has_no_on_cell.py`, 9 cases, all failing without the fix; no number moved in 4,096 combinations of settings. The six measurements, reproduced by the review, are in T21, step 5, and wait for the user |
 | T25 | After a mask is corrected in the track editor, Segmentation's outlines lack some pixels | `tests/test_tracking_editor_app.py` | T15 | done | Commit `088182d`. Nothing is wrong on screen: the 16 pixels are the outline of the track in focus, which Segmentation rings in yellow since `6378cb4` made the track and the cell in focus one. The test asserts the ring now, and fails when the correction, the ring or the shared focus is broken |
 | T26 | On a phone and in Split View, *Observations* is a boxed button that reads only *Cells ›* | `observation_band.py`, `widgets/control_band_form.py` | T4 | in progress | |
-| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23, T24, T25, T26 | open | |
+| T27 | Six older fold-change faults on Bar Plots, Line Graphs, violins, beeswarms and histograms | `domain/fold_change.py`, `barplot/collect.py`, `lineplot/controller.py`, `export/service.py`, `batch_export/bar_panel.py` | T24 | in progress | |
+| T28 | Batch Export draws violins, beeswarms and histograms as raw intensities with fold change on | `batch_export/` | T27 | open | |
+| T29 | Lineage marks the focused track with two lines that read as two more tracks | tracking `renderer.py` | — | in progress | |
+| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23, T24, T25, T26, T27, T28, T29 | open | |
 
 ## Running the rows in parallel
 
@@ -92,7 +96,8 @@ that waits on one unfinished row may start from that row's branch head, and merg
 | 5 | T15, T16 | T2 and T6 for T15; T5, T6, T8 and T9 for T16 |
 | 6 | T17, then T18 | T15 and T16 |
 | 6 | T24, T25 | T23 for T24; T15 for T25 |
-| 7 | T21, the coordinator's | everything else |
+| 7 | T27, T29, then T28 | T24 for T27; T27 for T28 |
+| 8 | T21, the coordinator's | everything else |
 
 **What the workers share, and what keeps it safe.**
 
@@ -134,6 +139,8 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T24 | `.claude/worktrees/t24`, `inspector-t24` | `wip/inspector-t24-handoff` |
 | T25 | `.claude/worktrees/t25`, `inspector-t25` | `wip/inspector-t25-handoff` |
 | T26 | `.claude/worktrees/t26`, `inspector-t26` | `wip/inspector-t26-handoff` |
+| T27, T28 | `.claude/worktrees/t27`, `inspector-t27` | `wip/inspector-t27-handoff` |
+| T29 | `.claude/worktrees/t29`, `inspector-t29` | `wip/inspector-t29-handoff` |
 | T2 | `.claude/worktrees/t2`, `inspector-t2` (from T1's unmerged head) | `wip/inspector-t2-handoff` |
 | T3 | `.claude/worktrees/t3`, `inspector-t3` (from T2's unmerged head) | `wip/inspector-t3-handoff` |
 | T15 | `.claude/worktrees/t15`, `inspector-t15` (with T3's unmerged head) | `wip/inspector-t15-handoff` |
@@ -650,6 +657,51 @@ the form (an item whose only control is a panel row's button is that row) to a s
 **Done when.** Tests through the real builder check the row's name, its value and that a press on the name opens its page, on a phone and in Split View, and that the button is back in the tab row, unchanged,
 afterwards; also after the value changes, and on a page where the setting is hidden (a standard plate). README and ARCHITECTURE say it if what they say now is wrong.
 
+### T27 — The six older fold-change faults
+
+**Approved by the user, 2026-12-31: fix all six, and send them a before-and-after list of what moved.** T24 measured them; the figures are in T21, step 5, under *T24's six measurements*, numbered (1) to (6). Reproduce each before fixing it.
+
+**Build.**
+
+1. A control with cells but none ON at the bar's timepoint, subtracted, blanks only the panel whose own control value is missing. Fraction and events are drawn as Line Graphs draws them (`_fold_panels`, `_scale_group_bar`).
+2. Violin, beeswarm and histogram cells with **vs control** and **vs baseline** both on use the bars' formula, in both orders and for ratio and subtract: `build_cell_scaling` divides (or subtracts) with the control at the
+   baseline too. The mean of the drawn cells of a well then equals that well's bar wherever the formula is linear in the cell; say in the report where it is not.
+3. A subtracted difference of at most 1e-12 of the larger operand counts as zero, so it is refused as a divisor: `_apply_axis`, `_subtract_pt`, `_subtract_field`, one shared function. A baseline that is small but real is **not** touched.
+4. A title names the timepoint that was used where it is not the first (`baseline_words`, `baseline_fallbacks`). Words only.
+5. With one replicate at the baseline, Line Graphs' spread includes the control's error at the baseline, as the bars' does (`normalize_pts`, `_field_baseline`).
+6. A well with no rows at a timepoint has no events on the Bar tab, not 0 (`barplot/collect.py`). A well that was imaged and has no ON cell has 0 events and 0 fraction in the bar CSVs, as the bar draws (`export/service.py`,
+   `batch_export/bar_panel.py`). Not computed and computed as zero must stay two different things everywhere they are read.
+
+**Commit each fault on its own**, with a test that fails without it.
+
+**Done when.** A comparison of every drawn and exported number before and after, over uneven plates (a missing timepoint, a control with no ON cell, one replicate, wells grouped and not) and every combination of the fold-change
+settings, shows that only the six cases moved. The report lists every kind of number that moved with one example, before and after, written so it can be sent to the user. The page, its CSV, Batch Export, the headless report and the
+agent agree with each other.
+
+### T28 — Batch Export's cell plots follow fold change
+
+**Approved by the user, 2026-12-31.** After T27, by the same worker, on the same branch.
+
+**Problem.** With any fold change on, Batch Export draws violins, beeswarms and histograms from raw intensities while the page draws them scaled.
+
+**Build.** They take the page's own scaling (`build_cell_scaling`, `cell_group_axes`), not a second formula, with the axis label and the title wording the page uses. A cell plot's CSV, if it has one, holds what is drawn; say in the
+report what each file holds. With fold change off, not one byte of a figure's data changes. Look for other exports that draw cell plots (Saved Plots, the headless report, the agent) and say for each whether it already agrees.
+
+**Done when.** For each of the three shapes and each fold-change setting, the exported cells equal the page's cells, asserted on the values drawn; and the README says what these exports hold.
+
+### T29 — An outline round the focused branch on Lineage
+
+**Chosen by the user from two pictures, 2026-12-31.**
+
+**Problem.** `_focus_rails` in `review/features/tracking/renderer.py` draws a yellow line above and one below the focused branch, `RAIL_ROWS` (0.3) or `FIELD_RAIL_ROWS` (0.4) rows away. They read as two more tracks.
+
+**Build.** A closed outline that hugs the focused branch's strip, in *One lineage* and in *All in field*: the strip's own height plus a small gap measured in points, so it stays close whatever the figure's height or the number of rows;
+it covers the branch from its first to its last frame and does not hide the end mark or the neighbouring branches. It keeps the dark casing, the `focus:<well>:<track>` id, the screen and publication inks (`_paired_focus`), and
+the legend's *Focused track*, whose swatch should look like the outline. Clicking a branch, the export, and the style pass work as before. The name stays above the branch and does not touch the outline.
+
+**Done when.** A test measures, in pixels and at two figure heights and in both views, that the outline surrounds the strip and is within a few points of it, and fails with the old rails; and pictures of both views, on both themes, and at a
+phone's size are in the worker's scratch folder.
+
 ### T21 — Reconcile and close
 
 For the coordinator, not a worker. Check each finding against the running app and the tree, not against this file:
@@ -671,7 +723,7 @@ For the coordinator, not a worker. Check each finding against the running app an
    T15's review found that in Split View (Image Browser beside Multivariate) the jump to Review CSV highlights the page in the rail and moves the inspector to Data while neither pane changes; the click
    it replaces did the same by reading, and was not run.
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
-   **T24's six measurements, each reproduced by its review with scripts of its own. None is fixed; each waits for the user.** They replace what is said of the same faults above.
+   **T24's six measurements, each reproduced by its review with scripts of its own. The user approved fixing all six on 2026-12-31: T27, and T28 for Batch Export's cell plots.** They replace what is said of the same faults above.
    (1) A control with cells but none ON at the bar's timepoint, subtracted: all three bars are blank where Line Graphs keeps fraction and events. Blank each panel on its own control in `_fold_panels` and `_scale_group_bar`.
    (2) Violin, beeswarm and histogram on the page with both axes on are wrong in all eight combinations (cells' mean 0.0125 where the bar is 0.8419): `build_cell_scaling` never divides the baseline by the control at the
    baseline (*Control first*), nor the control by it (*Baseline first*). Batch Export draws raw intensities for these shapes with any fold change on, and its title does not claim otherwise.

@@ -47,9 +47,9 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
 | T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | done | Branch `inspector-t1` up to its last commit, `A nanowell of a well not read never opens another one's detail`: `tests/test_inspector_hosts.py` (a pick stays with its page), `tests/test_nanowell_page_on_a_phone.py` (every case of `settle_ask`'s table) and `tests/test_tracking_pick_split_view_app.py` |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
-| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
+| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | building | |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | done | Commits `ab358eb`, `937b11e` and `b303e3f`: `tests/test_scatter_cell_popup.py` (the least width, the picture's shape at every width from 280 to 400 px and back, each control driven, Tab's order) |
-| T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
+| T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | building | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | done | Commits `2fb836b` and `43fa854`: `tests/test_tracking_editor.py::test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_frame_on_show`; and, at a frame where the track has a gap, which used to open the field's first frame, `tests/test_tracking_viewer.py::test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show` |
@@ -127,6 +127,8 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T22 | `.claude/worktrees/t22`, `inspector-t22` | `wip/inspector-t22-handoff` |
 | T23 | `.claude/worktrees/t23`, `inspector-t23` | `wip/inspector-t23-handoff` |
 | T2 | `.claude/worktrees/t2`, `inspector-t2` (from T1's unmerged head) | `wip/inspector-t2-handoff` |
+| T3 | `.claude/worktrees/t3`, `inspector-t3` (from T2's unmerged head) | `wip/inspector-t3-handoff` |
+| T5 | `.claude/worktrees/t5`, `inspector-t5` (from T2's unmerged head) | `wip/inspector-t5-handoff` |
 | T4 | `.claude/worktrees/t4`, `inspector-t4` (from T1's unmerged head) | `wip/inspector-t4-handoff` |
 | T12 | `.claude/worktrees/t12`, `inspector-t12` (from the integration branch: it shares one file with T2, in another place) | `wip/inspector-t12-handoff` |
 | T14 | `.claude/worktrees/t14`, `inspector-t14` | `wip/inspector-t14-handoff` |

@@ -294,3 +294,27 @@ def test_the_listing_scripts_run_in_bash_and_find_the_files(monkeypatch, tmp_pat
 
 def test_a_joined_command_quotes_each_word():
     assert _remote_join(["python", "~/a b/run.py", "$(x)"]) == """python "$HOME"'/a b/run.py' '$(x)'"""
+
+
+def test_a_finished_wells_files_are_all_brought_over_by_a_script_run_in_bash(tmp_path):
+    """The table, the seal, the nanowell files and the empty-well reference that was measured in this well."""
+    src, mine = tmp_path / "it's $(x) old", tmp_path / "it's $(x) new"
+    for name in ("A1_out.zip", "run_A1.csv", "complete/A1.json", "nanowells/A1.csv", "nanowells/A1_masks.npz",
+                 "nanowells/B1.csv"):
+        (src / name).parent.mkdir(parents=True, exist_ok=True)
+        (src / name).write_text(name, encoding="utf-8")
+    (src / "complete").rename(src / remote_batch_resume.COMPLETE_DIRNAME)
+    reference = src / "nanowells" / remote_batch_resume._REFERENCE_DIR
+    reference.mkdir()
+    (reference / "reference.json").write_text('{"well": "A1"}', encoding="utf-8")
+
+    def ssh_script(script, **_kwargs):
+        return subprocess.run(["bash"], input=script, capture_output=True, text=True, cwd=tmp_path)
+
+    found = remote_batch_resume.Leftovers(finished={"A1": str(src)})
+    adopted = remote_batch_resume.adopt_finished(types.SimpleNamespace(_ssh_script=ssh_script), ["A1"], found,
+                                                 own_output_dir=str(mine), nanowell=True, log=lambda _m: None)
+    assert adopted == ["A1"]
+    assert {str(p.relative_to(mine)) for p in mine.rglob("*") if p.is_file()} == {
+        "A1_out.zip", "run_A1.csv", f"{remote_batch_resume.COMPLETE_DIRNAME}/A1.json", "nanowells/A1.csv",
+        "nanowells/A1_masks.npz", f"nanowells/{remote_batch_resume._REFERENCE_DIR}/reference.json"}

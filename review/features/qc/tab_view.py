@@ -671,11 +671,11 @@ def _selected_well(ctx) -> str:
     because a user who has selected one well means that one, and a user who
     has selected six is not asking a per-well question.
     """
-    sel = getattr(ctx.state, "selection", None)
-    wells = sorted(getattr(sel, "selected_wells", None) or ())
+    sel = ctx.state.selection
+    wells = sorted(sel.selected_wells or ())
     if len(wells) == 1:
         return wells[0]
-    last = getattr(sel, "last_sel", "") or ""
+    last = sel.last_sel or ""
     if last:
         return str(last)
     if wells:

@@ -141,7 +141,7 @@ def fill(w: dict, rule: SizeClassRule) -> None:
 
 def pixel_sizes(ctx) -> list[float]:
     """The run's pixel sizes in µm, one per timepoint it recorded (``pipeline_info.json``'s ``acquisition``)."""
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     blocks = info.get("acquisition") if isinstance(info, dict) else None
     out = []
     for block in (blocks or {}).values() if isinstance(blocks, dict) else ():

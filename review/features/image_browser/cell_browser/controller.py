@@ -159,7 +159,7 @@ def read_timepoints(ctx) -> list[float] | None:
     """Checked timepoints (strict include-list). Returns ``None`` when the
     dataset has no timepoint dimension (nothing to filter), else the list of
     checked timepoints — possibly ``[]`` (none checked → no cells)."""
-    sel = getattr(ctx.runtime.cell_browser, "tp_selections", {}) or {}
+    sel = ctx.runtime.cell_browser.tp_selections or {}
     if not sel:
         return None  # no timepoint dimension → don't filter on it
     out: list[float] = []
@@ -175,14 +175,14 @@ def read_timepoints(ctx) -> list[float] | None:
 def read_fovs(ctx) -> list | None:
     """Checked FOVs (strict include-list); ``None`` when there's no FOV
     dimension, else the checked list (possibly ``[]`` → no cells)."""
-    sel = getattr(ctx.runtime.cell_browser, "fov_selections", {}) or {}
+    sel = ctx.runtime.cell_browser.fov_selections or {}
     if not sel:
         return None
     return [f for f, on in sel.items() if on]
 
 
 def read_channels(ctx) -> list[str]:
-    chips = getattr(ctx.runtime.cell_browser, "channel_chips", {}) or {}
+    chips = ctx.runtime.cell_browser.channel_chips or {}
     return [tok for tok, cb in chips.items() if cb.isChecked()]
 
 
@@ -214,7 +214,7 @@ def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) 
         # Generate and the sidebar's Apply filters are hand-built buttons, not ACTION specs, so the binder does not
         # flush for them: a typed *Per page* or channel colour not yet committed (a clicked macOS button takes no focus
         # from the field) goes into the staged state here, before it is applied.
-        binder = getattr(ctx.runtime.cell_browser, "binder", None)
+        binder = ctx.runtime.cell_browser.binder
         if binder is not None:
             binder.flush_text()
     # A note held for a page this collect supersedes belongs to that page: this collect says its own (``say_note``).
@@ -234,7 +234,7 @@ def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) 
     # Strips and side views follow the Segmentation page's Stage, as its side views do; frozen here so a page loaded later (Load
     # next, a redraw) is divided as the gallery's first page was, whatever the Stage is by then.
     st.divide_flat = ctx.state.review_image.image_source == "flatfield"
-    source = getattr(ctx.runtime.cell_browser, "source_cb", None)
+    source = ctx.runtime.cell_browser.source_cb
     data = str(source.currentData() or "criteria") if source is not None else "criteria"
     st.scatter_gate_mode = data == "gates"
     st.saved_cells = data[len("set:"):] if data.startswith("set:") else None
@@ -303,7 +303,7 @@ def reset_for_dataset(ctx) -> None:
     for name in ("want_boundaries", "want_tophat", "want_spot_counts", "want_page_size"):
         setattr(fresh, name, getattr(old, name))
     cb.state = fresh
-    loader = getattr(cb, "loader", None)
+    loader = cb.loader
     if loader is not None:
         loader.cancel()
     cb.gen = (cb.gen or 0) + 1              # a tile still on its way carries the old generation and is dropped
@@ -353,7 +353,7 @@ def on_cell_ready(ctx, payload: dict) -> None:
     desc = payload["desc"]
     composed = payload.get("tile")
     tile = make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""), composed)
-    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    grid = ctx.runtime.cell_browser.grid
     if grid is None or not shiboken6.isValid(grid):
         # The page that asked for this tile was torn down while the worker composed it (a rebuild, or the window
         # closing): there is no grid to show it in, and the next page asks again.
@@ -397,8 +397,8 @@ def _tile_index(grid, position: int) -> int:
 
 def _gallery_room(ctx) -> int:
     """The width a tile may take in the gallery now (``0`` before the gallery has been laid out)."""
-    host = getattr(ctx.runtime.cell_browser, "grid_host", None)
-    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    host = ctx.runtime.cell_browser.grid_host
+    grid = ctx.runtime.cell_browser.grid
     if host is None or grid is None or not shiboken6.isValid(host) or not shiboken6.isValid(grid):
         return 0
     margins = grid.contentsMargins()
@@ -470,7 +470,7 @@ def cell_browser_sync_scatter_gates(ctx) -> None:
     ``_notify_gates_changed`` via ``ctx.runtime.cell_browser.gates_changed_cb``; a no-op
     when the mode is off or the tab isn't on screen (so it costs nothing in the
     common case)."""
-    st = getattr(ctx.runtime.cell_browser, "state", None)
+    st = ctx.runtime.cell_browser.state
     if st is None or not getattr(st, "scatter_gate_mode", False):
         return
     from review.core.tab_controller import is_tab_visible
@@ -482,11 +482,11 @@ def cell_browser_sync_scatter_gates(ctx) -> None:
 def _set_apply_busy(ctx, busy: bool) -> None:
     """Disable the Apply button + signal progress while the worker composes a
     page, so a click gives immediate feedback instead of a frozen-looking grid."""
-    btn = getattr(ctx.runtime.cell_browser, "apply_btn", None)
+    btn = ctx.runtime.cell_browser.apply_btn
     if btn is not None and shiboken6.isValid(btn):          # a page torn down while its last page composed has no buttons
         btn.setEnabled(not busy)
         btn.setText("Loading…" if busy else "Apply filters")
-    gen_btn = getattr(ctx.runtime.cell_browser, "generate_btn", None)
+    gen_btn = ctx.runtime.cell_browser.generate_btn
     if gen_btn is not None and shiboken6.isValid(gen_btn):
         gen_btn.setEnabled(not busy)
         gen_btn.setText("Loading…" if busy else "Generate")
@@ -513,7 +513,7 @@ def ring_focused(ctx) -> int:
     """Ring the focused cell's tile (and un-ring the one that was): the ``focused`` property the theme's ``#CellThumb`` rule
     draws an accent border for. Called on ``focused_cell_changed``, so a cell selected anywhere is marked here, which makes the
     Cell Browser two-way with the plots and the 3-D view. Returns how many tiles are ringed."""
-    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    grid = ctx.runtime.cell_browser.grid
     if grid is None or not shiboken6.isValid(grid):
         return 0
     host = grid.parentWidget()
@@ -546,7 +546,7 @@ def on_cell_clicked(ctx, desc) -> None:
 
 def refresh_controls(ctx) -> None:
     """Re-read the page's spec controls from the state (``ui.controls.binding.Binder``)."""
-    binder = getattr(ctx.runtime.cell_browser, "binder", None)
+    binder = ctx.runtime.cell_browser.binder
     if binder is not None:
         binder.refresh()
 
@@ -578,7 +578,7 @@ def redraw_outlines(ctx, well: str) -> None:
     """
     cb = ctx.runtime.cell_browser
     st = cb.state
-    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None:
+    if cb.grid is None or cb.loader is None:
         return
     if not (st.generated or st.loaded > 0) or well not in gallery_source_wells(ctx, st):
         return
@@ -713,7 +713,7 @@ def _loaded_after_recollect(old_cells, cells, loaded: int, page_size: int) -> in
 
 
 def _clear_grid(ctx) -> None:
-    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    grid = ctx.runtime.cell_browser.grid
     if grid is None:
         return
     while grid.count():
@@ -725,7 +725,7 @@ def _clear_grid(ctx) -> None:
 
 def _update_count(ctx) -> None:
     refresh_controls(ctx)       # what is left to load is what "Load next" offers
-    lbl = getattr(ctx.runtime.cell_browser, "count_label", None)
+    lbl = ctx.runtime.cell_browser.count_label
     if lbl is None or not shiboken6.isValid(lbl):      # the page was torn down while its last tiles were composed
         return
     st = ctx.runtime.cell_browser.state
@@ -846,7 +846,7 @@ def say_note(ctx, note: str) -> None:
     if not note:
         return
     _set_status(ctx, note)
-    st = getattr(ctx.runtime.cell_browser, "state", None)
+    st = ctx.runtime.cell_browser.state
     if st is not None and st.loading_page:
         st.pending_note = note
 

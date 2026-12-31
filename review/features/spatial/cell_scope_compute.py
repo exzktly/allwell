@@ -43,7 +43,7 @@ def cell_scope(ctx) -> CellScope | None:
     if st is None:
         return None
 
-    level = str(getattr(st, "level", "") or "")
+    level = str(st.level or "")
     # The tab computes with the gate layer on (controller.py:332); the cell-count
     # readout at tab_view.py:516 is the one place that deliberately does not, and
     # it is a label rather than a plotted statistic.
@@ -60,13 +60,13 @@ def cell_scope(ctx) -> CellScope | None:
     else:
         # Every panel on screen, in the order the tab drew them.
         groups = dict((w, g) for g, w in plotted_wells(ctx, fallback_to_all=True))
-        panels = [str(f.get("well") or "") for f in (getattr(st, "frames", None) or [])]
+        panels = [str(f.get("well") or "") for f in (st.frames or [])]
         panels = [w for w in panels if w]
         if not panels:
-            panels = [str(getattr(st, "active_well", "") or "")]
+            panels = [str(st.active_well or "")]
             panels = [w for w in panels if w]
         wells = tuple((groups.get(w, w), w) for w in panels)
-        dropped = int(getattr(st, "frames_truncated", 0) or 0)
+        dropped = int(st.frames_truncated or 0)
         if dropped:
             notes.append(("wells not shown",
                           f"{dropped} more selected well(s) exceeded the panel "
@@ -76,7 +76,7 @@ def cell_scope(ctx) -> CellScope | None:
         # (``collect.collect_spatial_frame``), not "every timepoint" — reading
         # it as the latter exports a file several times wider than the figure
         # while the scope block claims it holds all of them.
-        tp = getattr(st, "timepoint", None)
+        tp = st.timepoint
         if tp is None:
             tp = _first_timepoint(ctx, [w for _g, w in wells], unreadable)
         timepoints = (float(tp),) if tp is not None else ()
@@ -86,7 +86,7 @@ def cell_scope(ctx) -> CellScope | None:
 
     x_col, y_col, unit = _positions(ctx, [w for _g, w in wells], unreadable)
     found = sp_dist.dataset_distances(ctx)
-    in_3d = sp_dist.effective_mode(found, str(getattr(st, "distances", ""))) == sp_dist.DISTANCES_3D
+    in_3d = sp_dist.effective_mode(found, str(st.distances)) == sp_dist.DISTANCES_3D
     if unreadable:
         notes.append(("wells not read when this scope was chosen",
                       f"{', '.join(unreadable)} could not be read, so the position columns and the timepoint were "

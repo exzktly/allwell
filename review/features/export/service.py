@@ -757,7 +757,7 @@ def export_bar_plot_data(ctx) -> None:
         fc_by_key_tp = {}
     # Whether *Then relative to* ran on this export's live pass — read off the
     # bars it produced, the one record that cannot disagree with them.
-    rel_active = any(getattr(it, "rel_outcome", "") for it in fc_by_key_tp.values())
+    rel_active = any(it.rel_outcome for it in fc_by_key_tp.values())
     ch = ctx.state.channel.active_channel
     metric = ctx.state.channel.active_metric
     threshold = on_cutoff_for_column(
@@ -1269,20 +1269,20 @@ def _dataset_signature(ctx) -> tuple:
     signature the stats cache already uses, and the Cell Gating FOV selection.
     """
     ds = ctx.state.dataset
-    qc = getattr(ctx.state, "qc", None)
-    params = getattr(qc, "params", None) if qc is not None else None
+    qc = ctx.state.qc
+    params = qc.params if qc is not None else None
     try:
         qc_sig = tuple(sorted(params.to_dict().items())) if params is not None else None
     except Exception:
         swallowed("cell export: QC params signature")
         qc_sig = None
     from review.domain.stats_compute import _gate_cache_sig
-    fovs = getattr(getattr(ctx.state, "cell_gating", None), "fov_selection", None)
+    fovs = ctx.state.cell_gating.fov_selection
     return (
-        int(getattr(ds, "rows_version", 0) or 0),
-        str(getattr(ds, "data_dir", "") or ""),
+        int(ds.rows_version or 0),
+        str(ds.data_dir or ""),
         qc_sig,
-        getattr(ds, "crop_region", None),
+        ds.crop_region,
         _gate_cache_sig(ctx),
         # The Cell Gating FOV selection rewrites ``FOV_Pass`` the same way.
         None if fovs is None else tuple(sorted(fovs)),
@@ -1358,7 +1358,7 @@ def _gating_busy(ctx) -> bool:
     # progress popup rewrites the same frames, on its own thread.
     if _panel_job_busy(ctx):
         return True
-    worker = getattr(ctx.runtime.cell_gating, "worker", None)
+    worker = ctx.runtime.cell_gating.worker
     try:
         return bool(worker is not None and worker.isRunning())
     except (RuntimeError, AttributeError):
@@ -1384,7 +1384,7 @@ def export_cell_data(ctx, scope) -> None:
 
     if scope is None:
         return
-    if getattr(ctx.runtime.export, "cell_cancel", None) is not None:
+    if ctx.runtime.export.cell_cancel is not None:
         _warn(ctx.window, "Export", "A cell-data export is already running.")
         return
     if _gating_busy(ctx):
@@ -1557,11 +1557,11 @@ def cancel_cell_export(ctx) -> None:
     writer already blocked on ``Queue.get()``, and the sentinel is what lets it
     return through its own cleanup rather than being killed mid-write.
     """
-    cancel = getattr(ctx.runtime.export, "cell_cancel", None)
+    cancel = ctx.runtime.export.cell_cancel
     if cancel is None:
         return
     cancel.set()
-    chunks = getattr(ctx.runtime.export, "cell_queue", None)
+    chunks = ctx.runtime.export.cell_queue
     if chunks is not None:
         with swallow():
             chunks.put_nowait(DONE)
@@ -1569,7 +1569,7 @@ def cancel_cell_export(ctx) -> None:
     # it: its ``finally`` is what removes the temp file, and a daemon thread
     # killed at exit never runs one. One queue timeout plus a margin is enough
     # for it to notice the sentinel and return.
-    writer = getattr(ctx.runtime.export, "cell_writer", None)
+    writer = ctx.runtime.export.cell_writer
     if writer is not None:
         with swallow():
             writer.finished.wait(timeout=1.0)

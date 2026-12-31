@@ -383,7 +383,7 @@ def set_bar_pool_replicates(ctx, pooled: bool) -> None:
 
 def update_bar_tp_selection_display(ctx) -> None:
     """Refresh the "Timepoints: …" readout painted on the picker button itself."""
-    btn = getattr(ctx.runtime.barplot, "tp_button", None)
+    btn = ctx.runtime.barplot.tp_button
     if btn is None:
         return
     refresh_face(btn, multiselect_button_text("Timepoints", ctx.state.bar.tp_selections))

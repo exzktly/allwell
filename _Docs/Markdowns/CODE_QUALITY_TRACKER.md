@@ -222,7 +222,7 @@ merged: it is absent from the integration branch.
 | A22 | Four messages are untrue for a server left out of `remotes.toml` | A5 | open | Named by the A5 fixer at `2b5aeb2`, by reading and by its driven runs; none is a crash. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
-| B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
+| B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
 | B2 | `hasattr` checks that are always true | B1a, B1b, B1c | open |  |
 | B3 | Handlers tagged `# was: pass` were never decided | A2 | open |  |
 | B4 | `try`/`except` around code that cannot raise | B3 | open |  |
@@ -354,13 +354,14 @@ until its batch is merged. Rewritten whenever a batch changes step; the commit t
 Written 2026-12-31 02:05 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the built part of C8), accepted at
 `9d69c40b4` after one rejection of C19; on that commit the whole selection gave 19,420 passed and 44 skipped, and
 the UI tests 1,048 passed and 5 skipped.
+`b1c` (B1c, partial: 589 of 1,396 sites converted, about 490 more typeable in a later round), accepted at `d7d82ef`
+with follow-ups at `49e1a06`, where the whole selection, resumed, gave 15,992 passed and 37 skipped.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-pipeline` | `claude/quality-a-pipeline` `4af3435`; third fix on `claude/quality-a-pipeline-r3` | A7, A6, A1, A3 | A4: rejected twice (first for a silent case in combined mode, then for reporting a corrected channel as uncorrected); third fix by the Opus reviewer in progress, then a fresh review | 19,488 passed, 43 skipped at `4af3435`; to be repeated for what the third fix reaches |
 | `a-remote` | `claude/quality-a-remote` `dfefe34`; third fix on `claude/quality-a-remote-r3` | A9 | A5: rejected twice (second time: the Fetch button unguarded, a recorded scratch folder treated as a typed one, the guard not covering the script builders); third fix by the Opus reviewer in progress | 12,655 passed, 44 skipped at `16e6aca`, one tracker-only commit before `dfefe34` |
 | `a-review` | `claude/quality-a-review` `276a8f0` | A10, A8 | A2: rejected once (a corrupt file not reported, the message overwritten by gating progress, the previous dataset's values left in force); first fix by the builder in progress | 16,254 passed, 44 skipped, one test-only amend before `fdd73c6`; to be run on the fix |
-| `b1c` | `claude/quality-b1c` `d7d82ef` | none yet | B1c, partial: 589 of 1,396 calls in `review/features` converted, 807 left; review of the script in progress | running on `d7d82ef` |
 | `c-tools` | `claude/quality-c-tools` `20a7776` | none yet | C13, C10, C11 built; review in progress | whole fast lane 26,879 passed, 58 skipped, 1 failed at `83a45be`; the failure (a tracker format check) fixed and 8,536 passed on resume |
 
 ## Extra sessions

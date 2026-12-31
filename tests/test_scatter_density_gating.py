@@ -12,6 +12,12 @@ from review.features.scatter.state import ScatterState
 from review.core.export_prefs_state import ExportPrefsState
 from review.core.cell_gating_state import CellGatingState
 from review.features.registry import build_feature_registry
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.cell_sets_state import CellSetsState  # noqa: E402
 
 
 def _mk_ctx(app):
@@ -198,11 +204,12 @@ def _render_app(*, density: bool, gates):
 
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={"A01": None}, well_labels={},
+        cell_sets=CellSetsState(),
+        dataset=real(DatasetState, well_paths={"A01": None}, well_labels={},
                                 cache={"A01": df}),
-        channel=SimpleNamespace(ratio_index={}),
-        selection=SimpleNamespace(selected_wells=["A01"], selections=[]),
-        plot=SimpleNamespace(line_order_wells=[], line_order_rsets=[]),
+        channel=real(ChannelState, ratio_index={}),
+        selection=real(SelectionState, selected_wells=["A01"], selections=[]),
+        plot=real(PlotState, line_order_wells=[], line_order_rsets=[]),
         scatter=ScatterState(),
         export_prefs=ExportPrefsState(),
         cell_gating=CellGatingState(),
@@ -333,10 +340,11 @@ def test_separate_axes_layout_stacks_one_panel_per_group():
     fig.add_subplot(1, 1, 1)
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={"A01": None, "B02": None}, well_labels={}, cache={"A01": _df(), "B02": _df()}),
-        channel=SimpleNamespace(ratio_index={}),
-        selection=SimpleNamespace(selected_wells=["A01", "B02"], selections=[]),
-        plot=SimpleNamespace(line_order_wells=[], line_order_rsets=[]),
+        cell_sets=CellSetsState(),
+        dataset=real(DatasetState, well_paths={"A01": None, "B02": None}, well_labels={}, cache={"A01": _df(), "B02": _df()}),
+        channel=real(ChannelState, ratio_index={}),
+        selection=real(SelectionState, selected_wells=["A01", "B02"], selections=[]),
+        plot=real(PlotState, line_order_wells=[], line_order_rsets=[]),
         scatter=ScatterState(),
         export_prefs=ExportPrefsState(),
         cell_gating=CellGatingState(),
@@ -403,10 +411,11 @@ def test_gates_appear_on_every_separate_axis():
     fig.add_subplot(1, 1, 1)
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={"A01": None, "B02": None}, well_labels={}, cache={"A01": _df(), "B02": _df()}),
-        channel=SimpleNamespace(ratio_index={}),
-        selection=SimpleNamespace(selected_wells=["A01", "B02"], selections=[]),
-        plot=SimpleNamespace(line_order_wells=[], line_order_rsets=[]),
+        cell_sets=CellSetsState(),
+        dataset=real(DatasetState, well_paths={"A01": None, "B02": None}, well_labels={}, cache={"A01": _df(), "B02": _df()}),
+        channel=real(ChannelState, ratio_index={}),
+        selection=real(SelectionState, selected_wells=["A01", "B02"], selections=[]),
+        plot=real(PlotState, line_order_wells=[], line_order_rsets=[]),
         scatter=ScatterState(),
         export_prefs=ExportPrefsState(),
         cell_gating=CellGatingState(),
@@ -443,9 +452,10 @@ def _sidebar_stub_app(fig):
     from types import SimpleNamespace
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=None),
-        plot=SimpleNamespace(line_order_rsets=[], line_order_wells=[], use_sem=True),
-        selection=SimpleNamespace(selected_wells=["A01"]),
+        cell_sets=CellSetsState(),
+        dataset=real(DatasetState, data_dir=None),
+        plot=real(PlotState, line_order_rsets=[], line_order_wells=[], use_sem=True),
+        selection=real(SelectionState, selected_wells=["A01"]),
         scatter=ScatterState(),
         export_prefs=ExportPrefsState(),
         cell_gating=CellGatingState(),
@@ -713,10 +723,11 @@ def test_edit_drag_repaints_gate_on_all_separate_panels():
     fig = Figure(figsize=(6, 6)); fig.add_subplot(1, 1, 1)
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={"A01": None, "B02": None}, well_labels={}, cache={"A01": _df(), "B02": _df()}),
-        channel=SimpleNamespace(ratio_index={}),
-        selection=SimpleNamespace(selected_wells=["A01", "B02"], selections=[]),
-        plot=SimpleNamespace(line_order_wells=[], line_order_rsets=[]),
+        cell_sets=CellSetsState(),
+        dataset=real(DatasetState, well_paths={"A01": None, "B02": None}, well_labels={}, cache={"A01": _df(), "B02": _df()}),
+        channel=real(ChannelState, ratio_index={}),
+        selection=real(SelectionState, selected_wells=["A01", "B02"], selections=[]),
+        plot=real(PlotState, line_order_wells=[], line_order_rsets=[]),
         scatter=ScatterState(),
         export_prefs=ExportPrefsState(),
         cell_gating=CellGatingState(),

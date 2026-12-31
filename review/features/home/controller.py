@@ -425,7 +425,7 @@ def refresh_home(ctx) -> None:
     slice_ = ctx.state.feature_slice("home")
     if slice_ is not None:
         slice_.last_rendered_for = str(
-            getattr(ctx.state.dataset, "data_dir", "") or "")
+            ctx.state.dataset.data_dir or "")
 
 
 def _paint_masthead(ctx) -> None:
@@ -479,7 +479,7 @@ def _plate_has_focus(ctx) -> bool:
 
     if (ctx.state.dataset.pipeline_info or {}).get(FIELD_QUALITY_BLOCK):
         return True
-    summaries = getattr(ctx.state.dataset, "summaries", None) or {}
+    summaries = ctx.state.dataset.summaries or {}
     return any(FOCUS_COLUMN in summary.columns for summary in summaries.values())
 
 
@@ -685,7 +685,7 @@ def _paint_recents(ctx) -> None:
     if card is None or host is None or note is None:
         return
     rows = recent_rows(ctx, RECENTS_ON_CARD,
-                       exclude=getattr(ctx.state.dataset, "data_dir", None))
+                       exclude=ctx.state.dataset.data_dir)
     # Cleared before the early return, not after it: a card hidden while still
     # holding the last dataset's rows shows them again the moment anything
     # re-shows it, and the state that gets here is a *transition* (the history
@@ -1010,7 +1010,7 @@ def _open_dataset(ctx) -> None:
 
 
 def _reload_dataset(ctx) -> None:
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if data_dir is None:
         return
     from review.core.load_controller import load_directory

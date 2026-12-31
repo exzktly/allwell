@@ -456,8 +456,8 @@ def _bar_request(ctx, target_ts: list[float], *, use_sem: bool, band_lbl: str,
         ctx, ctx.state.channel.active_val_col,
         channel=ctx.state.channel.active_channel)
     active_rsets = plot_replicate_sets(ctx)
-    pool_reps = bool(getattr(ctx.state.plot, "bar_pool_replicates", True))
-    group_mode = getattr(ctx.state.plot, "bar_group_mode", "well")
+    pool_reps = bool(ctx.state.plot.bar_pool_replicates)
+    group_mode = ctx.state.plot.bar_group_mode
     if fc_state is None:
         fc_state = _fc.fold_change_state(ctx)
     fc = _fc.coerce_fc_state(fc_state)
@@ -1667,7 +1667,7 @@ def subcluster_centers(items, xs: list[float]):
     run_key = None
     run: list[float] = []
     for it, x in zip(items, xs):
-        sub = getattr(it, "subgroup_key", "") or ""
+        sub = it.subgroup_key or ""
         key = (it.group_key or "", sub)
         if key != run_key:
             if run_key is not None and run_key[1] and run:
@@ -1699,8 +1699,8 @@ def bar_drag_xs(ctx, keys: list[str]) -> list[float] | None:
     Returns None when absent or out of sync with the current key order, so the
     hit-test safely falls back to integer positions rather than misaligning.
     """
-    xs = getattr(ctx.runtime.barplot, "xs", None)
-    xs_keys = getattr(ctx.runtime.barplot, "xs_keys", None)
+    xs = ctx.runtime.barplot.xs
+    xs_keys = ctx.runtime.barplot.xs_keys
     if xs and xs_keys == keys and len(xs) == len(keys):
         return list(xs)
     return None

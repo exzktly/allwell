@@ -37,6 +37,12 @@ pytest.importorskip("PySide6")
 
 from review.data.zip_members import ScanResult
 from review.domain.z_view import ZView
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.image_view_state import ImageViewState  # noqa: E402
+from review.core.qc_state import QcState  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 
 # ── a status label that records what it was told ─────────────────────────────
@@ -77,6 +83,7 @@ def _render_ctx(*, fluor=None, binary=False):
             selected_well="A01",
         ),
         review_image=SimpleNamespace(
+            show_exclusion_layers=False,
             binary_mask=binary, tint_color=(255, 255, 255),
             show_outline=False, boundary_color=(0, 255, 0),
             selected_color=(255, 0, 0), zoom=1.0, pan_x=0.0, pan_y=0.0,
@@ -84,15 +91,15 @@ def _render_ctx(*, fluor=None, binary=False):
             crop_edit_mode=False, preserve_view_on_refresh=False, side_views=False, side_included=None,
             side_base_text="",
         ),
-        image_view=SimpleNamespace(lut_by_channel={}, z_view=ZView.MEASURED),
-        channel=SimpleNamespace(
+        image_view=real(ImageViewState, lut_by_channel={}, z_view=ZView.MEASURED),
+        channel=real(ChannelState,
             active_image_channel="gfp", active_val_col="gfp_mean_intensity",
             active_channel="gfp", fluor_channels=["gfp"],
-            active_metric="mean_intensity", ratio_index={}, threshold=-1.0,
+            active_metric="mean_intensity", ratio_index={},
         ),
-        dataset=SimpleNamespace(cache={}, well_paths={}, pipeline_info={},
+        dataset=real(DatasetState, cache={}, well_paths={}, pipeline_info={},
                                 crop_region=None),
-        cell_gating=SimpleNamespace(fluor_gates={}, thresh_frac_on={}),
+        cell_gating=real(CellGatingState, fluor_gates={}, thresh_frac_on={}),
     )
     runtime = SimpleNamespace(review_image=SimpleNamespace(
         label=None, canvas=None, base_rgb=None, scale=None, color_swatches={}))
@@ -206,8 +213,8 @@ def test_a_well_whose_scan_read_nothing_says_so_instead_of_the_previous_well(
                                     tophat_fluor={}, selected_well=None,
                                     update_in_progress=False),
             review_image=SimpleNamespace(preserve_view_on_refresh=False),
-            channel=SimpleNamespace(active_image_channel="gfp"),
-            dataset=SimpleNamespace(data_dir=None, in_dir=None,
+            channel=real(ChannelState, active_image_channel="gfp"),
+            dataset=real(DatasetState, data_dir=None, in_dir=None,
                                     pipeline_info={}, fov_tp_extractor=None),
         ),
         widgets=widgets,
@@ -224,7 +231,7 @@ def test_a_well_whose_scan_read_nothing_says_so_instead_of_the_previous_well(
 
 
 def _loader_ctx(data_dir):
-    return SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+    return SimpleNamespace(state=SimpleNamespace(dataset=real(DatasetState,
         data_dir=data_dir, in_dir=None, pipeline_info={}, fov_tp_extractor=None)))
 
 
@@ -359,13 +366,13 @@ def _verdict_ctx(cache):
     notify = _Notify()
     ctx = SimpleNamespace(
         state=SimpleNamespace(
-            dataset=SimpleNamespace(
+            dataset=real(DatasetState,
                 cache=cache, crop_region=None, crop_scope_wells=None,
                 crop_scope_fovs=None, crop_scope_tps=None, pipeline_info={},
             ),
-            qc=SimpleNamespace(params=None),
+            qc=real(QcState, params=None),
         ),
-        runtime=SimpleNamespace(qc=SimpleNamespace(changed_cb=None)),
+        runtime=runtime_with(qc={"changed_cb": None}),
         notify=notify, persistence=None, window=None,
     )
     return ctx, notify

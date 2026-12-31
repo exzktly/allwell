@@ -20,6 +20,10 @@ from review.features.image_browser.image_table import controller as C
 from review.features.image_browser.image_table import image_compose as IC
 from review.features.image_browser.image_table import view_state_io as V
 from review.features.image_browser.image_table.state import ImageTableState
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.image_view_state import ImageViewState  # noqa: E402
 
 
 def _fake_app(*, wells, channels, active_wells=None, active_channels=None,
@@ -28,10 +32,11 @@ def _fake_app(*, wells, channels, active_wells=None, active_channels=None,
             "nuclear_token": ""}
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={w: w for w in wells}, pipeline_info=info,
+        dataset=real(DatasetState, well_paths={w: w for w in wells}, pipeline_info=info,
                                 cache={}),
-        channel=SimpleNamespace(fluor_channels=list(channels), smfish_channels=set(),
+        channel=real(ChannelState, fluor_channels=list(channels), smfish_channels=set(),
                                 ratio_metrics=[], seg_channel_token=""),
+        image_view=ImageViewState(),
         image_table=ImageTableState(
             active_wells=set(active_wells or []),
             active_channels=set(active_channels or []),

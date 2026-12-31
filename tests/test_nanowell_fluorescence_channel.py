@@ -55,7 +55,7 @@ def _image_data(tmp_path, *, schema_has_channel=True, channels=("RFP", "GFP", "P
     block = {"status": "ok", "tiles": [{"tile": "F0", "left_um": 0.0, "top_um": 0.0, "source": "registered"}]}
     schema = "experiment:channel:well:fov:timepoint" if schema_has_channel else "experiment:well:fov:timepoint"
     return SimpleNamespace(grids={"A01": {"t_c": block, "t_a": block}}, acquisition={"t_c": acq, "t_a": acq},
-                           in_dir=tmp_path / "in", out_dir=None, schema=schema, separator="-", phase_token="PHASE")
+                           in_dir=tmp_path / "in", out_dir=None, schema=schema, separator="-", phase_token="PHASE", z_block=None)
 
 
 def _metrics():

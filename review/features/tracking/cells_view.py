@@ -105,7 +105,7 @@ def sync(ctx) -> None:
     body = ensure_editor(ctx)
     if body is None:
         return
-    body.set_channel(getattr(st, "channel", "") or "")
+    body.set_channel(st.channel or "")
     cell = trc.focused_cell(ctx)
     if cell is not None:
         body.follow(*cell)

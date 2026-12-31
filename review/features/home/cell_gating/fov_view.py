@@ -92,8 +92,8 @@ def refresh_fov_selection_widgets(ctx) -> None:
     the dataset's FOV list and untrusted wells are not looked up at all.
     """
     rt = ctx.runtime.cell_gating
-    btn = getattr(rt, "fov_btn", None)
-    status = getattr(rt, "fov_status", None)
+    btn = rt.fov_btn
+    status = rt.fov_status
     if btn is None and status is None:
         return
     selection = selected_fovs(ctx)

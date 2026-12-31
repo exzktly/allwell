@@ -14,12 +14,14 @@ from review.features.saved_plots.tab_view import (
     build_saved_plots_tab,
     populate_saved_plots_grid,
 )
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 pytestmark = pytest.mark.qt
 
 
 def _app(tmp_path: Path):
-    ds = SimpleNamespace(data_dir=tmp_path, persistence_doc=None)
+    ds = real(DatasetState, data_dir=tmp_path)
     return SimpleNamespace(_app_state=SimpleNamespace(dataset=ds))
 
 

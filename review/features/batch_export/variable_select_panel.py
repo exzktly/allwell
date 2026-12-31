@@ -93,7 +93,7 @@ class VariableSelectMixin:
 
     # ── data ─────────────────────────────────────────────────────────────
     def _vsel_variable_set(self):
-        return getattr(self._ctx.state.selection, "variables", None)
+        return self._ctx.state.selection.variables
 
     def _vsel_loaded_wells(self) -> list[str]:
         return sorted(self._ctx.state.dataset.well_paths or {}, key=_well_order_key)

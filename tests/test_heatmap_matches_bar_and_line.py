@@ -24,6 +24,12 @@ import pytest
 
 from review.domain.stats_compute import group_replicate_stats
 from review.features.heatmap import controller as HM
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.heatmap.state import HeatmapState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _VAL = "gfp_mean_intensity"
 _TP = 0.0
@@ -54,13 +60,13 @@ def ctx():
 
     return types.SimpleNamespace(
         state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(well_paths={"A01": "a", "A02": "b"}),
-            channel=types.SimpleNamespace(ratio_index={}, active_val_col=_VAL),
-            plot=types.SimpleNamespace(use_fov_replicates=False),
-            heatmap=types.SimpleNamespace(repset_avg=True),
-            cell_gating=types.SimpleNamespace(
+            dataset=real(DatasetState, well_paths={"A01": "a", "A02": "b"}),
+            channel=real(ChannelState, ratio_index={}, active_val_col=_VAL),
+            plot=real(PlotState, use_fov_replicates=False),
+            heatmap=real(HeatmapState, repset_avg=True),
+            cell_gating=real(CellGatingState,
                 use_scatter_thresh=False, use_scatter_gates=False,
-                selected_gate=None,
+
             ),
             repo=None,
         ),

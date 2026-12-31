@@ -51,7 +51,7 @@ def column_display_label(ctx, col: str) -> str:
     if is_nanowell_cell_column(col):
         from review.data.observations import nanowell_cell_label
         return nanowell_cell_label(col)
-    ratio_index = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratio_index = ctx.state.channel.ratio_index or {}
     if col in ratio_index:
         rm = ratio_index[col]
         return getattr(rm, "label", None) or getattr(rm, "name", None) or col
@@ -91,7 +91,7 @@ def collect_feature_matrix(
     """
     feature_cols = list(feature_cols or [])
     n_feat = len(feature_cols)
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
 
     target_arr = None
     if timepoints:
@@ -239,7 +239,7 @@ def available_feature_columns(ctx, well_label: str | None = None) -> dict[str, l
         return {}
 
     present = set(df.columns)
-    channels = list(getattr(ctx.state.channel, "fluor_channels", None) or [])
+    channels = list(ctx.state.channel.fluor_channels or [])
     if not channels:
         # Fall back to inferring channel tokens from the intensity columns present.
         inferred = set()
@@ -257,7 +257,7 @@ def available_feature_columns(ctx, well_label: str | None = None) -> dict[str, l
 
     families["Shape"] = list(detect_shape_features(df))
 
-    ratio_index = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratio_index = ctx.state.channel.ratio_index or {}
     families["Ratios"] = list(ratio_index.keys())
 
     # On a nanowell plate, each cell's own nanowell's metrics (in a build with the Nanowells feature).

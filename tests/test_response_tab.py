@@ -104,7 +104,7 @@ def tab(qtbot, monkeypatch):
             # that works perfectly in the app.
             # ``test_response_stub_matches_plot_state`` is what keeps this list
             # honest as the real state grows.
-            plot=SimpleNamespace(group_by_variable="", bar_pool_replicates=True,
+            plot=SimpleNamespace(group_by_variable="", bar_pool_replicates=True, use_fov_replicates=False,
                                  use_sem=True, focus_timepoint=24.0,
                                  line_order_rsets=[], line_order_wells=[],
                                  fc_vs_control_on=False, fc_control=None,

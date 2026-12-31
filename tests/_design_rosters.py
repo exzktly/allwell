@@ -27,7 +27,7 @@ SPACING: dict[str, int] = {
     "review/features/home/groups/tab_view.py": 1,
     # The margin round the Image Table's tiles and their gap read from the user's settings: the figure's own
     # layout, not chrome.
-    "review/features/image_browser/image_table/controller.py": 2,
+    "review/features/image_browser/image_table/controller.py": 1,
     # The run plate's column gap (14), plate-to-caption gap (6) and legend dot-to-label gap (7, twice), each named
     # with its measured reason beside it: the scale's neighbours crowd the plate or wrap the rail's text. Seen once
     # the guard read numbers held in constants (#1385 review row D3).

@@ -609,7 +609,7 @@ def _smfish_update_cdf_plot(ctx) -> None:
         ax.text(0.5, 0.5, "No candidate values found.", transform=ax.transAxes,
                 ha="center", va="center", color=txt_mut, fontsize=theme.PlotType.emph)
 
-    if getattr(ctx.state.plot, "show_threshold_line", False):
+    if ctx.state.plot.show_threshold_line:
         ax.axvline(thr, color="red", linestyle="--", linewidth=2.0, alpha=0.7)
     ax.set_title("CDF of LoG values inside labels", color=txt_pri,
                  fontsize=theme.PlotType.emph, fontweight="bold")
@@ -917,7 +917,7 @@ def _spots_title(ctx, on_plane: int, threshold: float) -> str:
     two whole-cell totals as the CSV columns count them (voxels above the threshold, and connected spots each counted once),
     with the sentence that the overlay marks the shown plane only. A frame that could not be counted says so instead, with
     the reason, so a volume dataset is never drawn as though it were 2-D."""
-    frame = getattr(ctx.runtime.smfish, "current_volume", None)
+    frame = ctx.runtime.smfish.current_volume
     if frame is None or not dataset_is_volume(ctx):
         return f"Spots above threshold: {on_plane}"
     if frame.image is None:
@@ -1109,14 +1109,14 @@ def _smfish_apply_to_all(ctx) -> None:
     # CSVs into a swapped dataset, but it calls ``after_csv_cb`` either way (the
     # wells it did write still have to be picked up), so without this the
     # threshold from the abandoned run lands in the *new* plate's sidecar.
-    launch_dir = getattr(ctx.state.dataset, "data_dir", None)
+    launch_dir = ctx.state.dataset.data_dir
 
     def _after_csv(shortfall: int = 0) -> None:
         # Runs on the GUI thread via _WorkerBridge.after_csv — see the
         # bridge docstring for why this can't be invoked directly from
         # the worker. Safe to touch widgets and call the refresh chain
         # synchronously.
-        current_dir = getattr(ctx.state.dataset, "data_dir", None)
+        current_dir = ctx.state.dataset.data_dir
         if current_dir != launch_dir:
             logging.getLogger("review").warning(
                 "smFISH threshold not persisted: the run started against %s "

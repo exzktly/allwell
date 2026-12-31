@@ -461,7 +461,7 @@ def _drag_distance() -> int:
 
 
 def _drag(ctx):
-    return getattr(ctx.runtime.playground, "side_drag", None)
+    return ctx.runtime.playground.side_drag
 
 
 def _on_press(ctx, event) -> None:

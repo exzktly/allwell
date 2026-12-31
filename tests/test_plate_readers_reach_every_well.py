@@ -24,6 +24,9 @@ from review.data.row_cache import frame_bytes
 from review.data.well_repository import WellRepository
 from review.domain.qc_params import QCParams
 from review.features.registry import build_feature_registry
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.qc_state import QcState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 # Per well: A01 is sharp, B02 has three soft cells of four, C03 one of four.
 _FOCUS = {"A01": [0.30, 0.31, 0.32, 0.33], "B02": [0.01, 0.02, 0.03, 0.30], "C03": [0.02, 0.30, 0.31, 0.32]}
@@ -58,8 +61,8 @@ def ctx(tmp_path):
             dataset=dataset,
             stats_cache=StatsCacheState(),
             review_image=SimpleNamespace(override_version=0),
-            qc=SimpleNamespace(params=QCParams(focus_min=0.10)),
-            channel=SimpleNamespace(ratio_index={}),
+            qc=real(QcState, params=QCParams(focus_min=0.10)),
+            channel=real(ChannelState, ratio_index={}),
         ),
         runtime=SimpleNamespace(review=SimpleNamespace(included_overrides={})),
     )
@@ -182,7 +185,8 @@ def test_the_included_count_says_it_covers_part_of_the_plate(ctx):
 
     shown: list[str] = []
     ctx.runtime.cell_gating = SimpleNamespace(
-        included_count=SimpleNamespace(setText=shown.append), funnel_label=None, last_counts=None)
+        included_count=SimpleNamespace(setText=shown.append), funnel_label=None, last_counts=None,
+        fov_btn=None, fov_status=None)
     _evict(ctx, "A01", "B02")
     cell_gating_refresh_included_count(ctx)
     assert shown[-1].startswith("Included for analysis: 4 / 4 cells")

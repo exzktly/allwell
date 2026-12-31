@@ -423,7 +423,7 @@ def test_the_gap_note_reaches_the_built_tile_through_the_loader_and_the_controll
     tiles: list = []
     grid = SimpleNamespace(count=lambda: len(tiles), insertWidget=lambda at, widget: tiles.insert(at, widget),
                            itemAt=lambda i: SimpleNamespace(widget=lambda: tiles[i]))
-    w.ctx.runtime = SimpleNamespace(cell_browser=SimpleNamespace(gen=1, grid=grid, extent_by_channel={}))
+    w.ctx.runtime = SimpleNamespace(cell_browser=SimpleNamespace(gen=1, grid=grid, grid_host=None, extent_by_channel={}))
     for payload in payloads:
         controller.on_cell_ready(w.ctx, payload)
     assert len(tiles) == 1

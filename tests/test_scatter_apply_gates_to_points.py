@@ -29,6 +29,13 @@ from review.features.scatter.collect import (
     gates_for_axes,
     scatter_points_gated,
 )
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.cell_sets_state import CellSetsState  # noqa: E402
 
 COL_X = "gfp_mean_intensity"
 COL_Y = "mcherry_mean_intensity"
@@ -67,13 +74,14 @@ def _ctx(label_to_df, *, apply_gates=False, scatter_gates=(),
     from review.core.app_runtime import AppRuntime
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths=dict.fromkeys(label_to_df),
+        cell_sets=CellSetsState(),
+        dataset=real(DatasetState, well_paths=dict.fromkeys(label_to_df),
                                 well_labels={}, cache=dict(label_to_df)),
-        channel=SimpleNamespace(ratio_index={}),
-        selection=SimpleNamespace(selected_wells=list(label_to_df), selections=[]),
-        plot=SimpleNamespace(line_order_wells=[], line_order_rsets=[]),
+        channel=real(ChannelState, ratio_index={}),
+        selection=real(SelectionState, selected_wells=list(label_to_df), selections=[]),
+        plot=real(PlotState, line_order_wells=[], line_order_rsets=[]),
         scatter=SimpleNamespace(apply_gates_to_points=apply_gates),
-        cell_gating=SimpleNamespace(scatter_gates=list(scatter_gates)),
+        cell_gating=real(CellGatingState, scatter_gates=list(scatter_gates)),
     )
     ctx = SimpleNamespace(
         app=app, state=app._app_state, runtime=AppRuntime(app),

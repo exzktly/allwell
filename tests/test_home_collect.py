@@ -18,6 +18,11 @@ from pathlib import Path
 import pytest
 
 from review.features.home import collect as hc
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.qc_state import QcState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
 
 WELLS = ("A01", "A02", "A03", "A04", "A05")
 
@@ -61,15 +66,17 @@ def _ctx(run_check=None, *, info=None, wells=WELLS, data_dir="/data/plate7",
         pipeline_info["run_check"] = run_check
     from pathlib import Path
     return types.SimpleNamespace(state=types.SimpleNamespace(
-        dataset=types.SimpleNamespace(
+        dataset=real(DatasetState,
             data_dir=Path(data_dir) if data_dir else None,
             pipeline_info=pipeline_info,
             well_paths=dict.fromkeys(wells, "x"),
             well_labels=dict(well_labels or {}),
         ),
-        selection=types.SimpleNamespace(
+        selection=real(SelectionState,
             selections=list(selections), plot_groups=list(plot_groups),
             notes_text=notes),
+        qc=QcState(),
+        channel=ChannelState(),
     ))
 
 
@@ -537,7 +544,8 @@ def test_measured_on_comes_from_the_record_read_when_the_dataset_opened(tmp_path
     state = _opened_dataset(tmp_path)
     assert state.acquisition_record is not None
     ctx = types.SimpleNamespace(state=types.SimpleNamespace(
-        dataset=state, selection=types.SimpleNamespace(selections=[], plot_groups=[], notes_text="")))
+        dataset=state, selection=real(SelectionState, selections=[], plot_groups=[], notes_text=""),
+        qc=QcState(), channel=ChannelState()))
 
     import builtins
 

@@ -37,7 +37,7 @@ TOOLTIP = (
 
 def is_nanowell_dataset(ctx) -> bool:
     """Whether the loaded dataset has nanowell tables for this row to judge."""
-    return nanowell_dir(getattr(ctx.state.dataset, "data_dir", None)) is not None
+    return nanowell_dir(ctx.state.dataset.data_dir) is not None
 
 
 def shows_per_cell_focus(ctx) -> bool:
@@ -47,7 +47,7 @@ def shows_per_cell_focus(ctx) -> bool:
         return True
     from domain.nanowell_sidecar import is_partly_ordinary
 
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     block = info.get("nanowell") if isinstance(info, dict) else None
     return isinstance(block, dict) and is_partly_ordinary(block)
 

@@ -128,7 +128,7 @@ def _build_nested_layout(ctx, row_dims: list[str], col_dims: list[str],
     fixed = _fixed_off_axis(ctx, set(row_dims) | set(col_dims))
     plate = bool((set(row_dims) | set(col_dims)) & set(PLATE_DIMS))
     rc_index = plate_well_index(ctx) if plate else {}
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     for r, row in enumerate(cells):
         for c, cell in enumerate(row):
             if grouped:
@@ -174,7 +174,7 @@ def image_table_build_layout(ctx) -> None:
         # Carry the wrap through: banding is the columns axis folding into bands,
         # which is as meaningful for a column product as for a single dim.
         _build_nested_layout(ctx, _row_dims, _col_dims,
-                             int(getattr(ctx.state.image_table, "group_size", 0) or 0))
+                             int(ctx.state.image_table.group_size or 0))
         return
 
     row_axis = _current_axis(ctx, "row")
@@ -196,7 +196,7 @@ def image_table_build_layout(ctx) -> None:
 
     # Grouped/tiled layout: wrap the COLUMNS axis into vertically-stacked bands
     # of ``G`` columns, repeating the ROWS axis per band. 0 / ≥col-count = off.
-    group = int(getattr(ctx.state.image_table, "group_size", 0) or 0)
+    group = int(ctx.state.image_table.group_size or 0)
     n_row_vals = len(row_vals[:_AXIS_MAX])
     grouped = 0 < group < len(col_vals)
     clamped_bands = 0
@@ -237,7 +237,7 @@ def image_table_build_layout(ctx) -> None:
     tiled = {"n_row_vals": n_row_vals, "group_size": cols} if grouped else {}
     plate = bool({row_axis, col_axis} & set(PLATE_DIMS))
     rc_index = plate_well_index(ctx) if plate else {}
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     for r, row in enumerate(cells):
         for c, cell in enumerate(row):
             vals = _layout_cell_values(row_axis, col_axis, row_vals, col_vals,
@@ -423,11 +423,11 @@ def _clear_rendered_grid(ctx) -> None:
     with no status message. Shared by "Clear images" and the dataset-load reset."""
     from review.core.ui_helpers import clear_layout
     rt = ctx.runtime.image_table
-    grid = getattr(rt, "render_grid", None)
+    grid = rt.render_grid
     if grid is not None:
         clear_layout(grid)
     ctx.state.image_table.last_render = {}
-    empty = getattr(rt, "empty_state", None)
+    empty = rt.empty_state
     if empty is not None:
         empty.setVisible(True)
 

@@ -42,6 +42,8 @@ from review.features.batch_export.response_panel import (  # noqa: E402
 from review.features.batch_export.scatter_panel import (  # noqa: E402
     ScatterBatchExportPanel,
 )
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _MODES = (BatchExportPanel, BarBatchExportPanel, ScatterBatchExportPanel,
           ResponseBatchExportPanel)
@@ -55,6 +57,7 @@ class _FormStub:
     whole file is about.
     """
 
+    _run_dests = None        # no run in flight: the ticked boxes are read
     _axes_complaints = BatchExportPanel._axes_complaints
     _x_row_label = BatchExportPanel._x_row_label
     _figure_summary_lines = BatchExportPanel._figure_summary_lines
@@ -594,7 +597,7 @@ class _OutDirStub(_FormStub):
         super().__init__(_spec(), **kw)
         self._out.out_dir = str(text)
         self._ctx = SimpleNamespace(
-            state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir)))
+            state=SimpleNamespace(dataset=real(DatasetState, data_dir=data_dir)))
 
 
 def test_a_gallery_only_run_does_not_create_the_folder_it_will_not_use(

@@ -87,7 +87,7 @@ def _stat(path: Path | None) -> tuple | None:
 
 def _fields(ctx) -> tuple[Path, Path | None, dict]:
     dataset = ctx.state.dataset
-    in_dir = getattr(dataset, "in_dir", None)
+    in_dir = dataset.in_dir
     return Path(dataset.data_dir), (Path(in_dir) if in_dir else None), (dataset.pipeline_info or {})
 
 
@@ -301,7 +301,7 @@ def notes_of(plan: MaskPlan | None, well: str) -> tuple[str, ...]:
 def built_plan(ctx, well: str) -> MaskPlan | None:
     """The plan already built for *well*, without building one: ``None`` when none is held. Never reads an image, so a
     page may call it on every redraw (the projector built it when the well's frame was projected)."""
-    if getattr(ctx.state.dataset, "data_dir", None) is None:
+    if ctx.state.dataset.data_dir is None:
         return None
     key = (str(_fields(ctx)[0]), well)
     with _LOCK:

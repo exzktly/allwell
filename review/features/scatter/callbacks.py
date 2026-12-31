@@ -167,7 +167,7 @@ def on_scatter_motion(ctx, event) -> None:
             tooltip_text = f"File: {filename} | Nuclear ID: {nuclear_id}"
             ctx.notify.set_status(tooltip_text)
             rt.hover_status = tooltip_text
-        elif getattr(rt, "hover_status", None):
+        elif rt.hover_status:
             ctx.notify.set_status("")
             rt.hover_status = ""
 

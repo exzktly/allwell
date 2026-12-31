@@ -40,6 +40,9 @@ from review.features.batch_export._run_mixin import BatchRunMixin  # noqa: E402
 from review.features.batch_export.base_panel import (  # noqa: E402
     BatchExportPanel,
 )
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _BATCH_DIR = REPO_ROOT / "review" / "features" / "batch_export"
 
@@ -337,8 +340,8 @@ class _ParamScopeStub:
         self._fc_control_map = {}
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(
-                channel=SimpleNamespace(active_val_col="gfp_mean_intensity"),
-                selection=SimpleNamespace(
+                channel=real(ChannelState, active_val_col="gfp_mean_intensity"),
+                selection=real(SelectionState,
                     selections=list(live_selections),
                     current_selection_id=None,
                     selected_wells=set()),
@@ -796,6 +799,7 @@ class _RunStub(BatchRunMixin):
                  to_files=True):
         from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton
 
+        from review.core.dataset_state import DatasetState
         from review.features.batch_export.state import OutputState
 
         # The Output state the destinations are read from (the real form's controls are bound to it).
@@ -807,8 +811,9 @@ class _RunStub(BatchRunMixin):
         # No AXES rows built, which is the neutral case: ``_snapshot_axes``
         # returns an empty spec and nothing about the run's axes changes.
         self._panel_rows = {}
+        self._axes = None
         self._ctx = SimpleNamespace(
-            state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir)),
+            state=SimpleNamespace(dataset=DatasetState(data_dir=data_dir), stats_cache=None),
             notify=SimpleNamespace(set_status=self.statuses.append),
             runtime=SimpleNamespace(batch_export=SimpleNamespace(
                 active_run=None, stop_run=None)),

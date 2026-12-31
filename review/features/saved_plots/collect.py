@@ -65,7 +65,7 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     # exact plotting selection, clearing stale solo wells when the saved plot had
     # none.
     params["active_solo_wells"] = sorted(
-        getattr(ctx.state.selection, "active_solo_wells", None) or [])
+        ctx.state.selection.active_solo_wells or [])
 
     # What the figure was measured on (a Z-stack dataset), stored so a plot restored on another dataset still says it.
     # Absent for a 2-D dataset, so a record of one is unchanged.
@@ -155,7 +155,7 @@ def _capture_selections(ctx) -> list | None:
     definitions that drive the group-based plots), or None when there are none."""
     try:
         import copy
-        sels = getattr(ctx.state.selection, "selections", None) or []
+        sels = ctx.state.selection.selections or []
         if not sels:
             return None
         return copy.deepcopy(list(sels))

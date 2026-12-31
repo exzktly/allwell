@@ -34,6 +34,13 @@ import pytest
 from review.domain.stats_compute import replicate_mean_and_spread
 from review.features.heatmap import controller as HM
 from review.features.heatmap.models import HeatmapLayout
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.heatmap.state import HeatmapState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 _VAL = "gfp_mean_intensity"
 _TP = 0.0
@@ -61,15 +68,15 @@ def _stats_ctx(*, use_sem: bool = True, err_kind: str = "sem"):
 
     return types.SimpleNamespace(
         state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(well_paths={"A01": "a", "A02": "b"}),
-            channel=types.SimpleNamespace(ratio_index={}, active_val_col=_VAL),
-            plot=types.SimpleNamespace(
+            dataset=real(DatasetState, well_paths={"A01": "a", "A02": "b"}),
+            channel=real(ChannelState, ratio_index={}, active_val_col=_VAL),
+            plot=real(PlotState,
                 use_fov_replicates=False, use_sem=use_sem,
                 bar_err_kind=err_kind, bar_show_mode="mean_spread"),
-            heatmap=types.SimpleNamespace(repset_avg=False),
-            cell_gating=types.SimpleNamespace(
+            heatmap=real(HeatmapState, repset_avg=False),
+            cell_gating=real(CellGatingState,
                 use_scatter_thresh=False, use_scatter_gates=False,
-                scatter_gates=[], thresh_choices=None, selected_gate=None,
+                scatter_gates=[], thresh_choices=None,
                     thresh_frac_on={"gfp": 5.0}),
             repo=None,
         ),
@@ -156,27 +163,25 @@ def drawn(monkeypatch):
         ctx = types.SimpleNamespace(
             window=None,
             state=types.SimpleNamespace(
-                dataset=types.SimpleNamespace(
+                dataset=real(DatasetState,
                     well_paths=dict.fromkeys(["A01", "A02", "B01"], "p")),
-                channel=types.SimpleNamespace(
+                channel=real(ChannelState,
                     active_val_col=_VAL, active_channel="GFP",
                     active_metric="mean_intensity", ratio_index={}),
-                plot=types.SimpleNamespace(
+                plot=real(PlotState,
                     use_fov_replicates=False, use_sem=(err_kind != "sd"),
                     bar_err_kind=err_kind, bar_show_mode="mean_spread"),
-                selection=types.SimpleNamespace(selected_wells=set(), variables=None),
-                cell_gating=types.SimpleNamespace(
+                selection=real(SelectionState, selected_wells=set(), variables=None),
+                cell_gating=real(CellGatingState,
                     use_scatter_thresh=False, use_scatter_gates=False,
-                    scatter_gates=[], thresh_choices=None, selected_gate=None,
+                    scatter_gates=[], thresh_choices=None,
                     thresh_frac_on={"gfp": 5.0}),
-                heatmap=types.SimpleNamespace(
+                heatmap=real(HeatmapState,
                     tp_values=[_TP], aggregation=metric, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=show_error,
                     label_from_sample_map=False, active_layout_name="Pair", restored_layout=None),
             ),
-            runtime=types.SimpleNamespace(heatmap=types.SimpleNamespace(
-                layouts=[layout], global_range_cache=None, label_drag=None,
-                colorbar=None, global_vmin=None, global_vmax=None)),
+            runtime=runtime_with(heatmap={"layouts": [layout], "global_range_cache": None, "label_drag": None, "colorbar": None, "global_vmin": None, "global_vmax": None}),
             widgets=types.SimpleNamespace(get_or_none=widgets.get),
             notify=types.SimpleNamespace(set_status=lambda _m: None),
         )

@@ -53,8 +53,8 @@ def numeric_variables(ctx) -> list:
     sit on a numeric x, and offering it here would produce a plot whose x order
     was the order someone happened to type the values in.
     """
-    vset = getattr(ctx.state.selection, "variables", None)
-    return [v for v in (getattr(vset, "variables", ()) or ())
+    vset = ctx.state.selection.variables
+    return [v for v in (vset.variables or ())
             if v.kind == NUMBER]
 
 
@@ -62,7 +62,7 @@ def selected_variable_id(ctx) -> str:
     """The variable on the x axis: the slice's, kept in step with what the plate offers by
     :func:`reconcile_x_variable`. State, not the X control, so a headless path (an export, a restore) reads it too."""
     slice_ = ctx.state.feature_slice("response")
-    return str(getattr(slice_, "x_variable_id", "") or "") if slice_ is not None else ""
+    return str(slice_.x_variable_id or "") if slice_ is not None else ""
 
 
 def x_variable_label(variable) -> str:
@@ -94,8 +94,8 @@ def series_variables(ctx) -> list:
     excluded by :func:`refresh_series_control`, since a series on the axis
     variable draws one curve per dose with a single point on each.
     """
-    vset = getattr(ctx.state.selection, "variables", None)
-    return list(getattr(vset, "variables", ()) or ())
+    vset = ctx.state.selection.variables
+    return list(vset.variables or ())
 
 
 def selected_series_ids(ctx) -> list[str]:
@@ -108,7 +108,7 @@ def selected_series_ids(ctx) -> list[str]:
     redraw.
     """
     slice_ = ctx.state.feature_slice("response")
-    ids = list(getattr(slice_, "series_variable_ids", ()) or []) if slice_ else []
+    ids = list(slice_.series_variable_ids or []) if slice_ else []
     on_x = selected_variable_id(ctx)
     offered = {v.id for v in series_variables(ctx)}
     return [vid for vid in ids if vid in offered and vid != on_x]
@@ -244,7 +244,7 @@ def response_channel_label(ctx) -> str:
     from review.core.channel_state_controller import active_channel_label
 
     slice_ = ctx.state.feature_slice("response")
-    own = str(getattr(slice_, "channel", "") or "") if slice_ else ""
+    own = str(slice_.channel or "") if slice_ else ""
     if own and own in _offered_channel_labels(ctx):
         return own
     with swallow("read the shared channel's label for the response tab"):
@@ -270,10 +270,10 @@ def response_metric_label(ctx) -> str:
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
 
     slice_ = ctx.state.feature_slice("response")
-    own = str(getattr(slice_, "metric_label", "") or "") if slice_ else ""
+    own = str(slice_.metric_label or "") if slice_ else ""
     if own:
         return own
-    shared = str(getattr(ctx.state.channel, "active_metric", "") or "")
+    shared = str(ctx.state.channel.active_metric or "")
     return METRIC_KEY_TO_LABEL.get(shared, "Mean Intensity")
 
 
@@ -302,7 +302,7 @@ def response_val_col(ctx) -> str:
     """
     channel = response_channel_label(ctx)
     if not channel:
-        return str(getattr(ctx.state.channel, "active_val_col", "") or "")
+        return str(ctx.state.channel.active_val_col or "")
     return col_for_scatter_axis(ctx, channel, response_metric_key(ctx))
 
 
@@ -473,7 +473,7 @@ def sync_timepoint_menu(ctx) -> None:
         slice_.tp_selections = {}
         return
     available = set(available)
-    focus = getattr(ctx.state.plot, "focus_timepoint", None)
+    focus = ctx.state.plot.focus_timepoint
     seed = f"{float(focus):g}" if focus is not None else sorted(available, key=float)[0]
     if seed not in available:
         seed = sorted(available, key=float)[0]
@@ -727,7 +727,7 @@ def response_shift_rows(data, shifts: dict) -> list[list[str]]:
 def compare_series_id(ctx) -> str:
     """The reference series id from this tab's slice, or ``""``."""
     slice_ = ctx.state.feature_slice("response")
-    return str(getattr(slice_, "compare_series_id", "") or "") if slice_ else ""
+    return str(slice_.compare_series_id or "") if slice_ else ""
 
 
 def response_shifts(ctx, data, fits: dict) -> dict:
@@ -811,10 +811,10 @@ def fit_settings(ctx) -> tuple[str, float | None, float | None]:
     slice_ = ctx.state.feature_slice("response")
     if slice_ is None:
         return FIT_NONE, None, None
-    model = str(getattr(slice_, "fit_model", FIT_NONE) or FIT_NONE)
+    model = str(slice_.fit_model or FIT_NONE)
     if model not in FIT_MODELS:
         model = FIT_NONE
-    return model, getattr(slice_, "fit_top", None), getattr(slice_, "fit_bottom", None)
+    return model, slice_.fit_top, slice_.fit_bottom
 
 
 def response_fits(ctx, data) -> dict:
@@ -893,7 +893,7 @@ def response_y_label(data=None, *, channel: str, metric_label: str) -> str:
     else:
         label = " ".join(part for part in (channel, (metric_label or "").lower())
                          if part)
-    suffix = getattr(data, "normalised", "") if data is not None else ""
+    suffix = data.normalised if data is not None else ""
     return f"{label} {suffix}".strip() if suffix else label
 
 
@@ -924,7 +924,7 @@ def _measurement_title(ctx, data) -> str:
         channel=response_channel(ctx),
         metric_label=response_metric_label(ctx),
         draws_fraction=response_draws_fraction(ctx),
-        use_sem=bool(getattr(ctx.state.plot, "use_sem", False)),
+        use_sem=bool(ctx.state.plot.use_sem),
         above_threshold=cut_applies(ctx, response_val_col(ctx)),
     )
 
@@ -1025,12 +1025,12 @@ def _uncrossed_grouping(ctx) -> str:
     """
     from review.domain.plot_members import crossed_response_sets
 
-    variable_id = str(getattr(ctx.state.plot, "group_by_variable", "") or "")
+    variable_id = str(ctx.state.plot.group_by_variable or "")
     if not variable_id or not selected_variable_id(ctx):
         return ""
     if crossed_response_sets(ctx):
         return ""
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
         return ""

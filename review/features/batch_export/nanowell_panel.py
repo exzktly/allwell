@@ -116,7 +116,7 @@ def _label_volume(ctx) -> str:
     """The *volume* argument of the metric labels for the open dataset: the column its cells' volume is read from (whose
     unit the label names), ``""`` when it is not a whole-volume run. Read from the cell tables' header rows, so it needs
     no data loaded."""
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     return _site_volume_column(data_dir) if data_dir and dataset_is_volume(ctx) else ""
 
 class NanowellBatchExportPanel(BatchExportPanel):

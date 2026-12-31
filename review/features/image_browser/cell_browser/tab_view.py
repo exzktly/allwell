@@ -207,7 +207,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
 def cell_browser_refresh(ctx) -> None:
     """Repopulate the channel toggles from the current dataset (called on tab
     show / dataset load). Preserves existing checked state where channels match."""
-    host = getattr(ctx.runtime.cell_browser, "channel_host", None)
+    host = ctx.runtime.cell_browser.channel_host
     if host is None:
         return
     channels = cell_browser_channels(ctx)
@@ -218,7 +218,7 @@ def cell_browser_refresh(ctx) -> None:
         # showed once". Leave any existing chips intact and try again next refresh.
         return
     prev = {tok: cb.isChecked() for tok, cb in
-            (getattr(ctx.runtime.cell_browser, "channel_chips", {}) or {}).items()}
+            (ctx.runtime.cell_browser.channel_chips or {}).items()}
     lay = host.layout()
     while lay.count():
         item = lay.takeAt(0)
@@ -249,7 +249,7 @@ def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:
 
     from review.core.inspector_pages import open_colour
 
-    iv = getattr(ctx.state, "image_view", None)
+    iv = ctx.state.image_view
     if iv is None:
         return
     r, g, b = _cb_effective_tint(iv, channel, index)
@@ -272,7 +272,7 @@ def _build_lut_page(ctx, panel, lay) -> None:
     from ui.controls.build import adopt
 
     binder = ctx.widgets.get("_cell_browser_binder")
-    iv = getattr(ctx.state, "image_view", None)
+    iv = ctx.state.image_view
     rows = {}
     channels = tuple(cell_browser_channels(ctx))
     ctx.widgets.register("_cell_browser_lut_built_for", channels)       # what the open page shows (see the refresh below)

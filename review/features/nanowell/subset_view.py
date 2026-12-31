@@ -591,7 +591,7 @@ class SubsetEditor(QFrame):
 
     def timepoints(self, current: str) -> list:
         st = self._state()
-        data = getattr(st, "data", None)
+        data = st.data
         tps = list(data.timepoints()) if data is not None else []
         named = current[len(ss.TP_PREFIX):] if current.startswith(ss.TP_PREFIX) else None
         if named and named not in tps:
@@ -721,7 +721,7 @@ class SubsetEditor(QFrame):
     def refresh(self, st) -> None:
         """Show the page's subset: the rows are rebuilt only when it is not the one they already describe, or the
         dataset's channels changed, so a value being typed is never pulled from under the cursor."""
-        data = getattr(st, "data", None)
+        data = st.data
         channels = tuple(data.channels) if data is not None else ()
         if st.subset == self.shown and channels == self._channels:
             # The subset in use is the one the rows started from: keep the rows, and any edits not yet applied.

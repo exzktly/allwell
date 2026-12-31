@@ -85,7 +85,7 @@ class CellBrowserStore:
         from PySide6.QtGui import QColor
 
         kind, _dot, channel = path.removeprefix("cell_browser.").partition(".")
-        iv = getattr(self.ctx.state, "image_view", None)
+        iv = self.ctx.state.image_view
         if kind == "lut":
             lut = iv.get_lut(channel) if iv is not None else None
             return (None, None) if lut is None else (lut[0], lut[1])
@@ -101,7 +101,7 @@ class CellBrowserStore:
         if path.startswith("cell_browser.tint."):
             from PySide6.QtGui import QColor
 
-            iv = getattr(self.ctx.state, "image_view", None)
+            iv = self.ctx.state.image_view
             colour = QColor(value)
             if iv is not None and colour.isValid():
                 iv.set_tint(path.rpartition(".")[2], (colour.red(), colour.green(), colour.blue()))
@@ -212,7 +212,7 @@ def _apply_cell_browser_lut(ctx, channel: str, lo_text: str, hi_text: str) -> No
     """Write a channel's bounds into the shared LUT (or clear → auto).
 
     Staged only: the gallery re-composites on the next Generate, not on edit."""
-    iv = getattr(ctx.state, "image_view", None)
+    iv = ctx.state.image_view
     if iv is None:
         return
     lo, hi = _cb_num(lo_text), _cb_num(hi_text)

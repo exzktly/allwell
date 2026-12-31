@@ -126,7 +126,7 @@ def _key(kind: str, well: str = "", fov: str = "", tp: str = "", extra: str = ""
 
 
 def _record(ctx) -> dict:
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     block = info.get("run_check")
     return block if isinstance(block, dict) else {}
 
@@ -145,7 +145,7 @@ def _record_rows(ctx) -> list[TriageRow]:
 
 def _schema(ctx) -> PipelineSchema | None:
     try:
-        return load_schema(getattr(ctx.state.dataset, "pipeline_info", None) or {})
+        return load_schema(ctx.state.dataset.pipeline_info or {})
     except (ValueError, TypeError, KeyError):
         _logger.warning("triage: the sidecar's schema could not be read; failed "
                         "field groups are listed by file name only")
@@ -306,7 +306,7 @@ def _started_at(ctx) -> float | None:
 
 def output_dir(ctx) -> Path | None:
     """The directory the run wrote into: the one holding its sidecar."""
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return None
     from review.domain.viewer_state import resolve_pipeline_info_path
@@ -429,7 +429,7 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
     block = field_quality_block(ctx)
     if not block:
         return []
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
     untrusted = set(untrusted_wells(ctx))
     held = source_planes(ctx)
@@ -493,7 +493,7 @@ def row_state(ctx, row: TriageRow) -> str:
     if (row.kind in (KIND_FIELD_QUALITY, KIND_FOCUS_EDGE, KIND_EXCLUDED)
             and field_key(row.well, row.fov, row.timepoint) in excluded_fields(ctx)):
         return STATE_EXCLUDED
-    decisions = getattr(ctx.state.dataset, "triage_decisions", None) or {}
+    decisions = ctx.state.dataset.triage_decisions or {}
     if (decisions.get(row.key) or {}).get("state") == STATE_ACCEPTED:
         return STATE_ACCEPTED
     return STATE_OPEN

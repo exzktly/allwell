@@ -277,7 +277,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     # ── variables ────────────────────────────────────────────────────────
     def _variable_set(self):
-        return getattr(self._ctx.state.selection, "variables", None)
+        return self._ctx.state.selection.variables
 
     def _numeric_variables(self) -> list:
         """The plate's Number variables — the only ones with an axis."""

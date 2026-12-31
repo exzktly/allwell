@@ -82,19 +82,19 @@ def chip_texts(ctx) -> dict[str, str]:
     if st is None:
         return {}
     out: dict[str, str] = {}
-    subset = getattr(st, "subset", None)
+    subset = st.subset
     if subset is not None and subset.is_active() and st.view not in _NO_VALUE_VIEWS:
         # ``figure_label`` is the one wording of a subset away from its editor: the saved name while it is the one
         # saved, else the conditions, each prefixed "Subset: " once (``Subset.label`` already carries the prefix
         # for anything but a Starting-cells filter).
-        out["subset"] = f"{figure_label(subset, getattr(st, 'saved_subsets', None))} {CHEVRON}"
-    wells = list(getattr(st, "excluded_wells", ()) or ())
+        out["subset"] = f"{figure_label(subset, st.saved_subsets)} {CHEVRON}"
+    wells = list(st.excluded_wells or ())
     if wells:
         out["excluded"] = f"Excluded: {wells[0]}" if len(wells) == 1 else f"Excluded: {len(wells)} wells"
     window = wnc.current(st)[0] if st.view == "distribution" else None
     if window is not None:
         out["window"] = f"{WINDOW_TITLE}: {window.lo:.3g}–{window.hi:.3g} {CHEVRON}"
-    gate = getattr(st, "gate", None)
+    gate = st.gate
     left_out = int(getattr(gate, "excluded", 0) or 0) if gate is not None else 0
     fields = len(getattr(gate, "fields", ()) or ()) if gate is not None else 0
     if (left_out or fields) and st.view not in _NO_VALUE_VIEWS:

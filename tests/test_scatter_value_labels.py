@@ -60,6 +60,7 @@ from review.features.scatter._annotations import (  # noqa: E402
     annotate_agg_points,
     note_value_labels_unavailable,
 )
+from review.core.cell_sets_state import CellSetsState  # noqa: E402
 
 
 # ── the text ────────────────────────────────────────────────────────────────
@@ -188,6 +189,7 @@ def _stub_ctx(widgets, *, labels_on: bool, fmt: str = ""):
     return types.SimpleNamespace(
         widgets=_Registry(widgets),
         state=types.SimpleNamespace(
+            cell_sets=CellSetsState(),
             plot=plot,
             scatter=ScatterState(),
             export_prefs=ExportPrefsState(),

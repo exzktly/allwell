@@ -84,7 +84,7 @@ def draw(ctx, ax_mean, ax_frac, ax_n, ax_cdf, legend_kw: dict) -> bool:
     if missing:
         lines.append("No value, so not in their member's mean or spread: " + ", ".join(missing))
     # The tab's status line spoke of cells; say what this figure is.
-    if getattr(ctx, "notify", None) is not None:
+    if ctx.notify is not None:
         ctx.notify.set_status(f"Observations: nanowells · {used:,} of {total:,} nanowell values used")
     if _fc.fold_change_state(ctx).active:
         lines.append(FOLD_CHANGE_NOT_APPLIED)

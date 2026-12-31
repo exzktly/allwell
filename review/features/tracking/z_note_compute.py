@@ -68,7 +68,7 @@ def track_z(ctx) -> TrackZ:
         return TRACKING_Z
     from review.data.dataset_dims import source_numbering
 
-    z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z") or {}
+    z_block = (ctx.state.dataset.pipeline_info or {}).get("z") or {}
     depth = dataset_depth(ctx, z_block)
     numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
     view = ctx.state.image_view.z_view
@@ -89,7 +89,7 @@ def follow_z_view(ctx, owner, handler: Callable[[object, ZView], None]) -> None:
         if target is not None and shiboken6.isValid(target):
             handler(target, view)
 
-    image_view = getattr(ctx.state, "image_view", None)
+    image_view = ctx.state.image_view
     if image_view is not None:
         image_view.add_z_view_listener(heard)
 

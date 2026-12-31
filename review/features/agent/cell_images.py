@@ -19,6 +19,7 @@ import numpy as np
 from agent.protocol import CellAddress, CellChannel, CellImages, Refused, in_any_case, need
 from domain.image_identity import CellKey
 from domain.tp_match import tp_close
+from review.core.app_runtime import AppRuntime
 from review.core.lazy import lazy_names
 from review.data import dataset_dims, frame_load
 from review.data.data_loading import df_included_mask, get_rows, resolve_value_series
@@ -77,14 +78,16 @@ class _Browser(ip.AskedTable):
         chosen = type(ctx.state.selection)()
         chosen.selected_wells = set(wells)
         self.state.selection, self.state.plot = chosen, type(ctx.state.plot)()
-        self.runtime.cell_browser = _Slot(_BrowserState())
+        self.runtime.cell_browser = _browser_runtime(_BrowserState())
         # Only whether a cell's image is there is asked of the table; a cell's own planes are the Cell Browser's.
         self.table.fixed_vals = {"plane": ip.opening_plane(self)}
 
 
-class _Slot:
-    def __init__(self, state) -> None:
-        self.state, self.gate_choices, self.kept_fields = state, None, None
+def _browser_runtime(state):
+    """The Cell Browser's live namespace for one request: the real kind, so every field the page has not set reads ``None``."""
+    own = AppRuntime(store={}).cell_browser
+    own.state = state
+    return own
 
 
 def cell_images(ctx, params: CellImages) -> dict:

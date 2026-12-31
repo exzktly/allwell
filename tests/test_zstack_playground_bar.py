@@ -30,6 +30,7 @@ from review.features.image_browser.playground import controller as C
 from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground.state import PlaygroundState
 from review.data import frame_load
+from review.core.app_runtime import AppRuntime  # noqa: E402
 
 H, W = 64, 64
 DISC = (slice(20, 40), slice(20, 40))
@@ -42,7 +43,7 @@ def ctx(monkeypatch, tmp_path):
     c = types.SimpleNamespace(
         window=types.SimpleNamespace(),
         state=types.SimpleNamespace(playground=PlaygroundState(), dataset=DatasetState(), image_view=ImageViewState()),
-        runtime=types.SimpleNamespace(playground=types.SimpleNamespace()),
+        runtime=AppRuntime(store={}),
         widgets=WidgetRegistry(),
     )
     c.state.dataset.data_dir = tmp_path

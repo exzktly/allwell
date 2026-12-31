@@ -30,7 +30,7 @@ def get_qc_params(ctx) -> QCParams:
     (``data_loading.get_rows``) project QC purely from ``ctx``."""
     qc = ctx.state.qc
     if qc.params is None:
-        info = getattr(ctx.state.dataset, "pipeline_info", None)
+        info = ctx.state.dataset.pipeline_info
         qc.params = QCParams.from_pipeline_info(info)
     return qc.params
 
@@ -245,7 +245,7 @@ SIZE_GATE_PREFIX = "nw::size_"
 def gates_read_size_classes(ctx) -> bool:
     """Whether a scatter gate is drawn on a size-class metric (a "Nanowell ▸ T cells count" axis): its verdicts
     depend on the classes, so a change of them alone must re-apply the gates."""
-    gates = getattr(getattr(ctx.state, "cell_gating", None), "scatter_gates", None) or []
+    gates = ctx.state.cell_gating.scatter_gates or []
     return any(str((g or {}).get(k) or "").startswith(SIZE_GATE_PREFIX)
                for g in gates if isinstance(g, dict) for k in ("x_col", "y_col"))
 
@@ -293,7 +293,7 @@ def set_size_classes(ctx, params: QCParams) -> None:
 def _redraw_segmentation(ctx, why: str) -> None:
     """Draw the Segmentation view again at the zoom and pan it had — the field itself has not changed. Only when
     the view is built: the flag would otherwise outlive this edit and keep the zoom of the next field."""
-    built = getattr(getattr(getattr(ctx, "runtime", None), "review_image", None), "label", None) is not None
+    built = ctx.runtime.review_image.label is not None
     review_image = getattr(ctx.state, "review_image", None)
     if built and review_image is not None:
         with swallow(f"Segmentation: {why}"):

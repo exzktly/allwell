@@ -15,6 +15,9 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("matplotlib")
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 
 class _FakeCanvas:
@@ -27,23 +30,17 @@ class _FakeCanvas:
 
 def _make_ctx(*, fluor_data, ratio_data=None, cell_areas=None):
     from matplotlib.figure import Figure
+    from review.core.qc_state import QcState
 
     return SimpleNamespace(
         # ``CellGatingState`` carries both cutoff banks and the renderer draws
         # a line from each, so the stub has to as well.
         state=SimpleNamespace(
-            cell_gating=SimpleNamespace(fluor_gates={}, thresh_frac_on={}),
-            channel=SimpleNamespace(seg_channel_token=""),
+            cell_gating=real(CellGatingState, fluor_gates={}, thresh_frac_on={}),
+            channel=real(ChannelState, seg_channel_token=""),
+            qc=QcState(),
         ),
-        runtime=SimpleNamespace(cell_gating=SimpleNamespace(
-            figure=Figure(),
-            canvas=_FakeCanvas(),
-            cell_areas=cell_areas or [],
-            fluor_data=fluor_data,
-            ratio_data=ratio_data or {},
-            axes_stack=[],
-            ax=None,
-        )),
+        runtime=runtime_with(cell_gating={"figure": Figure(), "canvas": _FakeCanvas(), "cell_areas": cell_areas or [], "fluor_data": fluor_data, "ratio_data": ratio_data or {}, "axes_stack": [], "ax": None}),
     )
 
 

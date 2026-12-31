@@ -73,7 +73,8 @@ def _imshow_svg() -> bytes:
 
 def _rec(rid, **kw):
     base = dict(id=rid, title=f"Plot {rid}", tab="Bar Plots",
-                created_at="2026-01-01T10:00:00", summary="Tab: Bar Plots")
+                created_at="2026-01-01T10:00:00", summary="Tab: Bar Plots",
+                copied_from="")
     base.update(kw)
     return SimpleNamespace(**base)
 

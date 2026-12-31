@@ -62,9 +62,9 @@ def _footer(st) -> object | None:
     if st is None:
         return None
     if st.view == "distribution":
-        return getattr(getattr(st, "hits", None), "footer", None)
+        return getattr(st.hits, "footer", None)
     if st.view == "statistics":
-        return getattr(st, "rare_footer", None)
+        return st.rare_footer
     return None
 
 

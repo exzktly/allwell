@@ -76,13 +76,13 @@ def dataset_distances(ctx) -> DatasetDistances:
     """The open dataset's :class:`DatasetDistances`: read from ``ctx.state.dataset.pipeline_info`` (the ``z`` block)
     and the dataset folder's acquisition record, nothing else."""
     dataset = ctx.state.dataset
-    block = (getattr(dataset, "pipeline_info", None) or {}).get("z")
+    block = (dataset.pipeline_info or {}).get("z")
     if not isinstance(block, dict) or block.get("handling") != "volume":
         return NOT_A_VOLUME
     from review.domain.acquisition_time import read_acquisition_record
     from util.acquisition_record import dataset_pixel_size_um, recorded_pixel_size_um, scales_differ, um_per_plane_index
 
-    data_dir = getattr(dataset, "data_dir", None)
+    data_dir = dataset.data_dir
     record = read_acquisition_record(data_dir)[0] if data_dir is not None else None
     recorded = {**dataset_pixel_size_um(record), "x": recorded_pixel_size_um(record)}
     stated = _positive(block.get("pixel_size_um"))

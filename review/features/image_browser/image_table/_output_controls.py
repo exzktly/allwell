@@ -60,7 +60,7 @@ GENERATE_LABEL = {"table": "Generate", "movie": "Export movie…"}
 
 def is_movie(ctx) -> bool:
     """Whether Generate makes a movie rather than drawing the table."""
-    return getattr(ctx.state.image_table, "output", "table") == "movie"
+    return ctx.state.image_table.output == "movie"
 
 
 class OutputStore:

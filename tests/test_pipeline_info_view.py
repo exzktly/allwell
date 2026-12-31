@@ -11,13 +11,15 @@ import pytest
 pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QWidget
 
+from review.core.dataset_state import DatasetState
+
 
 def _stub_app(data_dir):
     """ctx-shaped fake: build_pipeline_info_subtab is ctx-native — it reads
     ``ctx.state.dataset``, registers the tree via ``ctx.widgets`` (mirrored onto
     the fake as ``._pipeline_info_tree`` like the real registry stamps the app),
     and stamps the refresh closure on ``ctx.runtime.pipeline_info``."""
-    ds = types.SimpleNamespace(data_dir=data_dir, pipeline_info={})
+    ds = DatasetState(data_dir=data_dir)
     ctx = types.SimpleNamespace()
     ctx.state = types.SimpleNamespace(dataset=ds)
     _reg: dict = {}

@@ -19,6 +19,9 @@ from datasets.validate import validate_compute as vc
 from datasets.validate.record import block_from_report, write_record
 from pipeline.completeness import HEALTH_STATES
 from tests.fixtures.dataset_builder import build_dataset
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _info(root):
@@ -183,10 +186,10 @@ def test_home_reads_the_scans_record_the_same_way_it_reads_a_runs(tmp_path):
     block = write_record(vc.build_report(tmp_path))
 
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(
+        dataset=real(DatasetState,
             data_dir=tmp_path / "out", pipeline_info={"run_check": block},
             well_paths={"A01": None, "B02": None}),
-        selection=SimpleNamespace(selected_wells=set(), notes_text=""),
+        selection=real(SelectionState, selected_wells=set(), notes_text=""),
     ))
     cells = hc.plate_cells(ctx)
     assert cells["A01"] == hc.CELL_COMPLETE
@@ -206,7 +209,7 @@ def test_home_picks_up_a_record_written_while_the_dataset_was_open(tmp_path):
     build_dataset(tmp_path, wells=["A01"], timepoints=["0h"])
     info = {"schema": "well_fov_timepoint", "notes": "typed but not saved"}
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path / "out", pipeline_info=info)))
+        dataset=real(DatasetState, data_dir=tmp_path / "out", pipeline_info=info)))
 
     resync_run_check(ctx)
     assert "run_check" not in info, "premise: nothing has recorded this dataset yet"
@@ -229,7 +232,7 @@ def test_the_resync_reports_whether_the_record_actually_changed(tmp_path):
     build_dataset(tmp_path, wells=["A01"], timepoints=["0h"])
     info = {"schema": "well_fov_timepoint"}
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path / "out", pipeline_info=info)))
+        dataset=real(DatasetState, data_dir=tmp_path / "out", pipeline_info=info)))
 
     assert resync_run_check(ctx) is False, (
         "nothing has recorded this dataset yet — there is nothing to repaint")
@@ -247,7 +250,7 @@ def test_a_record_deleted_on_disk_stops_being_reported(tmp_path):
     block = write_record(vc.build_report(tmp_path))
     info = {"run_check": block}
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path / "out", pipeline_info=info)))
+        dataset=real(DatasetState, data_dir=tmp_path / "out", pipeline_info=info)))
 
     on_disk_path = tmp_path / "out" / "pipeline_info.json"
     on_disk = json.loads(on_disk_path.read_text())
@@ -266,7 +269,7 @@ def test_an_unreadable_sidecar_keeps_the_record_already_loaded(tmp_path):
     block = write_record(vc.build_report(tmp_path))
     info = {"run_check": block}
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=tmp_path / "out", pipeline_info=info)))
+        dataset=real(DatasetState, data_dir=tmp_path / "out", pipeline_info=info)))
 
     (tmp_path / "out" / "pipeline_info.json").write_text("{ not json")
     resync_run_check(ctx)

@@ -25,6 +25,7 @@ import tifffile
 pytest.importorskip("PySide6")
 
 from review.core.z_bar_view import NEEDS_IN_FOLDER, ONE_PLANE  # noqa: E402
+from review.core.app_runtime import AppRuntime  # noqa: E402
 
 STACKED = {"planes_total": 5}            # the dataset holds 5-plane stacks; the run recorded no handling
 
@@ -129,7 +130,7 @@ def _playground(tmp_path, monkeypatch, *, z, pages, member=True, ragged_first_im
     state = types.SimpleNamespace(playground=PlaygroundState(), image_view=ImageViewState(), dataset=DatasetState())
     win = types.SimpleNamespace(_app_state=state)
     ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(), state=state,
-                                runtime=types.SimpleNamespace(playground=types.SimpleNamespace()))
+                                runtime=AppRuntime(store={}))
     win._ctx = ctx
     frame = QWidget()
     QHBoxLayout(frame)

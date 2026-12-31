@@ -131,7 +131,7 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
         size = {"x": shape[1], "y": shape[0]}
     note = (f" {len(unfound)} tile(s) have no image in {archive.name} and are not drawn: {', '.join(unfound)}."
             if unfound else "")
-    depth = 0 if (getattr(data, "z_block", None) or {}).get("handling") else _tile_depth(archive, tiles[0].member)
+    depth = 0 if (data.z_block or {}).get("handling") else _tile_depth(archive, tiles[0].member)
     return MontageSource(well, timepoint, archive, px, tuple(tiles),
                          (float(size["x"]) * px, float(size["y"]) * px), str(block.get("status") or ""),
                          str(block.get("reason") or "") + note, block.get("origin_method"), channel, depth), ""
@@ -217,7 +217,7 @@ class TileStore:
         """One tile's pixels through the decode door, un-cached (the store holds its own pyramids). A tile whose
         plane cannot be told raises ``ValueError`` naming it, so :meth:`load` records it as failed and the figure
         says so, rather than drawing another plane."""
-        name = getattr(tile, "tile", "")
+        name = tile.tile
         try:
             read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
         except NotImplementedError as exc:             # a whole-volume run: said, as a tile that could not be read

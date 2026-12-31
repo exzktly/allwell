@@ -122,7 +122,7 @@ def undrawn_note(rec) -> str:
     the PowerPoint deck alike, so a copied plot reads the same everywhere and
     cannot pass for a missing file — or, worse, for a figure of this dataset.
     """
-    source = str(getattr(rec, "copied_from", "") or "")
+    source = str(rec.copied_from or "")
     if not source:
         return ""
     return (f"Copied from {source} and not yet drawn on this dataset. "
@@ -144,7 +144,7 @@ class SavedPlotsStore:
     # ── disk paths ────────────────────────────────────────────────────────
     @staticmethod
     def _data_dir(ctx) -> Path | None:
-        d = getattr(ctx.state.dataset, "data_dir", None)
+        d = ctx.state.dataset.data_dir
         return Path(d) if d else None
 
     @classmethod
@@ -198,7 +198,7 @@ class SavedPlotsStore:
         a store keyed on the folder alone kept the records from before — whose
         next persist then erased what the copy had added."""
         return (SavedPlotsStore._data_dir(ctx),
-                getattr(ctx.state.dataset, "load_generation", 0))
+                ctx.state.dataset.load_generation)
 
     def load(self, ctx) -> None:
         """(Re)load records for the current dataset from persistence.json."""

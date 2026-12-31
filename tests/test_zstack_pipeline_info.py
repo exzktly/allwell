@@ -14,6 +14,8 @@ import pytest
 from pipeline.zstack_record import z_block_for_run
 from review.domain.z_view import pipeline_info_z_rows
 from ui.text_roles import NOT_RECORDED
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _block(handling=None, *, total=11, step=None, rng=None, every=None, plane=None, page0=()):
@@ -123,7 +125,7 @@ def test_located_on_row_only_with_the_rule():
 
 def _stub_ctx(data_dir):
     ctx = types.SimpleNamespace()
-    ctx.state = types.SimpleNamespace(dataset=types.SimpleNamespace(data_dir=data_dir, pipeline_info={}))
+    ctx.state = types.SimpleNamespace(dataset=real(DatasetState, data_dir=data_dir, pipeline_info={}))
     reg: dict = {}
 
     def _register(name, widget):

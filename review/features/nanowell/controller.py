@@ -464,7 +464,7 @@ def gate_version(ctx) -> tuple:
 
     The rule is part of the key in its own right, not only through the version its QC edit moves: the per-class
     counts are an output of the tally, so equal keys must mean equal classes whatever route changed the rule."""
-    return int(getattr(ctx.state.stats_cache, "population_version", 0)), size_rule(ctx).key()
+    return int(ctx.state.stats_cache.population_version), size_rule(ctx).key()
 
 
 def size_rule(ctx) -> SizeClassRule:
@@ -545,7 +545,7 @@ def gate_tally(ctx, data, on_well=None, *, scatter_gates: bool = True,
             per_well.append((well, frame, df_included_mask(frame, except_layers=skipped).to_numpy()))
     if on_well is not None:
         on_well(total, total)
-    return cg.tally(per_well, unread, fields, sizes, volume_column=str(getattr(data, "volume_column", "") or "") or None)
+    return cg.tally(per_well, unread, fields, sizes, volume_column=str(data.volume_column or "") or None)
 
 
 def _excluded_fields(ctx, data) -> frozenset:
@@ -596,7 +596,7 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
     request, baseline, focus, sizes = st.request, st.baseline, st.rim_focus_rule(), size_rule(ctx)
     # A gate drawn on nanowell metrics is judged on counts without the scatter-gate layer; the subset's gate
     # conditions read the same (``_metrics_of``). Decided here, on the GUI thread, from the gates as they are now.
-    nanowell_gated = bool(ss.nanowell_gates(getattr(ctx.state.cell_gating, "scatter_gates", None) or []))
+    nanowell_gated = bool(ss.nanowell_gates(ctx.state.cell_gating.scatter_gates or []))
     epoch = st.parts_epoch                               # the tables' generation this load reads
     st.computing, st.pending_for, st.load_progress = True, (key, wells, version), None
     same_wells = wanted <= st.loaded_wells and st.loaded_for is not None and st.loaded_for[0] == key[0]
@@ -1130,10 +1130,10 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
         render_message(fig, _named(ss.empty_text(filtered), sizes), gid="nw-start-empty")
         return None, None
     # Wells whose rosters two versions decided differently count their rim differently; the figure says so (X35a-R4).
-    mixed = mixed_rules_note({w: data.roster_rules.get(w) for w in wells if w in getattr(data, "roster_rules", {})})
+    mixed = mixed_rules_note({w: data.roster_rules.get(w) for w in wells if w in data.roster_rules})
     note = " ".join(filter(None, [note, f"{mixed}." if mixed else ""]))
     # A well analysed again when a timepoint was added holds rewritten earlier rows; the figure says so (X35a-R8).
-    again = sorted(w for w in set(wells) if w in getattr(data, "reanalysed", {}))
+    again = sorted(w for w in set(wells) if w in data.reanalysed)
     if again:
         note = " ".join(filter(None, [note, f"{', '.join(again)}: analysed again over every timepoint when a timepoint "
                                             "was added, so their earlier timepoints' numbers were rewritten."]))
@@ -1921,7 +1921,7 @@ def _array_hover(ctx, st, event) -> None:
                           value=scene.sites.values[k], label=drawn.label,
                           why=scene.why.get((site[1], site[2]), ""), channels=list(st.data.channels),
                           rule=st.rim_focus_rule(), name=scene.name, state=str(scene.sites.state[k]),
-                          sizes=getattr(getattr(st, "gate", None), "sizes", None),
+                          sizes=getattr(st.gate, "sizes", None),
                           prefix=ahc.MEASURED_PREFIX if drawn.look_only else "")
     tip.point((scene.well, scene.timepoint, tuple(site)), text)
 
@@ -2227,7 +2227,7 @@ def crop_metrics(st, sites, channel, *, focus: bool = False) -> dict:
     out: dict = {}
     if st.metrics is None:
         return out
-    sizes = getattr(getattr(st, "gate", None), "sizes", None)
+    sizes = getattr(st.gate, "sizes", None)
     for site in sites:
         well, q, r = site
         frame = site_series(st.metrics, well, q, r)
@@ -3099,7 +3099,7 @@ def set_moving(ctx, window: int) -> None:
     """The moving average's window in timepoints; 0 (or 1) turns it off. Centred, an even window is taken one
     down (``moving_compute.clamp_window``)."""
     st = _state(ctx)
-    _set(ctx, "moving", mvc.clamp_window(window, bool(getattr(st, "moving_centred", False))))
+    _set(ctx, "moving", mvc.clamp_window(window, bool(st.moving_centred)))
 
 
 def set_moving_centred(ctx, centred: bool) -> None:
@@ -3128,7 +3128,7 @@ def set_baseline_moving(ctx, window: int) -> None:
     Used only while the moving average is on (``moving_compute.baseline_window_for``). Centred with it, so odd while
     the moving average is centred."""
     st = _state(ctx)
-    centred = bool(getattr(st, "moving_centred", False))
+    centred = bool(st.moving_centred)
     clamped = mvc.clamp_window(window, centred)
     if centred and clamped != mvc.clamp_window(window):
         ctx.notify.set_status(f"A centred window needs an odd number of timepoints: the baseline average is now over "

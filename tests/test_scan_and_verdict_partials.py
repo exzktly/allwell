@@ -31,12 +31,17 @@ import pytest
 
 from review.data.cache_projectors import project_verdict_column
 from review.data.zip_members import ScanResult, merge_partial
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.stats_cache_state import StatsCacheState  # noqa: E402
 
 
 # ── item 23: a failed re-projection must not leave the old verdict ───────────
 
 def _cache_ctx(df):
-    return SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(cache={"A01": df})))
+    return SimpleNamespace(state=SimpleNamespace(dataset=real(DatasetState, cache={"A01": df})))
 
 
 def test_a_successful_projection_still_writes_the_column():
@@ -208,15 +213,16 @@ def _threshold_ctx(df):
     ``test_review_image_draw_web_ctx``)."""
     return SimpleNamespace(
         state=SimpleNamespace(
-            dataset=SimpleNamespace(cache={"A01": df}, well_paths={"A01": "x.csv"},
+            dataset=real(DatasetState, cache={"A01": df}, well_paths={"A01": "x.csv"},
                                     pipeline_info={}),
-            channel=SimpleNamespace(
+            channel=real(ChannelState,
                 fluor_channels=["gfp"], active_image_channel="gfp",
                 active_metric="mean_intensity",
                 active_val_col="gfp_mean_intensity", active_channel="gfp",
-                ratio_index={}, threshold=-1.0,
+                ratio_index={},
             ),
-            cell_gating=SimpleNamespace(fluor_gates={},
+            stats_cache=StatsCacheState(),
+            cell_gating=real(CellGatingState, fluor_gates={},
                                         thresh_frac_on={"gfp": 50.0}),
             review_image=SimpleNamespace(image_source="corrected"),
             preview=SimpleNamespace(fluor={}, tophat_fluor={}, mask={}),

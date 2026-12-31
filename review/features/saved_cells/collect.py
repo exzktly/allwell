@@ -120,9 +120,9 @@ def set_rows(ctx) -> list[SetRow]:
     """Every saved set, in the order it was saved."""
     from review.core import cell_sets as cs
 
-    state = getattr(ctx.state, "cell_sets", None)
-    exclude = getattr(state, "exclude", None)
-    highlight = getattr(state, "highlight", None)
+    state = ctx.state.cell_sets
+    exclude = state.exclude
+    highlight = state.highlight
     places = cs.in_force(ctx)
     rows = []
     for s in cs.sets(ctx):
@@ -149,7 +149,7 @@ def in_force_text(ctx) -> str:
     text = ("In force: " + "; ".join(f"“{name}” — {', '.join(places)}"
                                      for name, places in forced.items()) + "."
             if forced else "No saved set is in force: none is excluded, highlighted or shown.")
-    missing = getattr(getattr(ctx.state, "cell_sets", None), "missing_highlight", None)
+    missing = ctx.state.cell_sets.missing_highlight
     if missing:
         text += f" A restored plot asked to highlight “{missing}”, which no longer exists."
     return text
@@ -234,8 +234,8 @@ def gate_counts(ctx, gates=None) -> dict[str, tuple[int, int]]:
              if str(g.get("name") or "").strip()]
     if not gates:
         return {}
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
-    loaded = list(getattr(ctx.state.dataset, "well_paths", None) or ())
+    ratios = ctx.state.channel.ratio_index or {}
+    loaded = list(ctx.state.dataset.well_paths or ())
     nanowell_values = nanowell_gate_values(ctx, gates)
     want: set[str] | None = set()
     for g in gates:

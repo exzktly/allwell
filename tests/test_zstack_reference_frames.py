@@ -89,7 +89,7 @@ def _ctx(block, *, phase: bool, plane_index=None, channel="GFP"):
         info[FIELD_QUALITY_BLOCK] = {"wells": {"A01": {"fields": [{"fov": "F001", "timepoint": "0", key: plane_index}]}}}
     info = json.loads(json.dumps(info))
     dataset = types.SimpleNamespace(pipeline_info=info, data_dir=None)
-    return types.SimpleNamespace(state=types.SimpleNamespace(dataset=dataset))
+    return types.SimpleNamespace(state=types.SimpleNamespace(dataset=dataset), window=types.SimpleNamespace())
 
 
 #: What the run recorded for the field, which is chosen on the *segmentation* channel: nothing, or plane 1, which is neither the

@@ -36,7 +36,7 @@ _OVERRIDE_DIMS = (
 
 
 def _cells(ctx) -> list:
-    return getattr(ctx.runtime.image_table, "cells", None) or []
+    return ctx.runtime.image_table.cells or []
 
 
 def cell_at(ctx, r: int, c: int) -> dict | None:

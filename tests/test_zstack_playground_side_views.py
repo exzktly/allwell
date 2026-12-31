@@ -36,6 +36,7 @@ from review.features.image_browser.playground import tab_view as T
 from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground.state import PlaygroundState
 from ui import theme
+from review.core.app_runtime import AppRuntime  # noqa: E402
 
 H, W = 64, 64
 DISC = (slice(20, 40), slice(20, 40))
@@ -77,7 +78,7 @@ class World:
         win = types.SimpleNamespace()
         state = types.SimpleNamespace(playground=PlaygroundState(), dataset=DatasetState(), image_view=ImageViewState())
         self.ctx = ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(), state=state,
-                                               runtime=types.SimpleNamespace(playground=types.SimpleNamespace()))
+                                               runtime=AppRuntime(store={}))
         win._ctx, win._app_state = ctx, state
         state.dataset.data_dir = tmp_path
         state.dataset.pipeline_info = read_pipeline_info(out, check_parent=False)[3]

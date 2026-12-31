@@ -130,7 +130,7 @@ def gate_filter_title_suffix(ctx) -> str:
     into an SVG.
     """
     tags = " · gate-filtered" if scatter_points_gated(ctx) else ""
-    sets = getattr(ctx.state, "cell_sets", None)
+    sets = ctx.state.cell_sets
     if sets is not None and sets.highlight:
         tags += f" · highlighting {sets.highlight}"
     elif sets is not None and sets.missing_highlight:

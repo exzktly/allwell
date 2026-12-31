@@ -359,13 +359,13 @@ def _channel_opts_for(ctx, chan) -> dict | None:
     states, or the collapsed Advanced selector grid)."""
     if not chan:
         return None
-    opts = getattr(ctx.state.image_table, "channel_opts", None) or {}
+    opts = ctx.state.image_table.channel_opts or {}
     return opts.get(chan) or opts.get(str(chan).strip().upper())
 
 
 def _shared_channel_lut_for(ctx, chan) -> tuple[float, float] | None:
     """Shared per-channel brightness default (Review Image) for *chan*'s base."""
-    image_view = getattr(ctx.state, "image_view", None)
+    image_view = ctx.state.image_view
     if image_view is None or not hasattr(image_view, "get_lut"):
         return None
     return image_view.get_lut(_binary_base(chan) if chan else chan)
@@ -584,7 +584,7 @@ def _undefined_rgb() -> tuple[int, int, int]:
 
 def _row_channel(ctx, row_idx: int) -> str:
     """The representative channel token for grid row *row_idx* (its first cell)."""
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     if not (0 <= row_idx < len(cells)) or not cells[row_idx]:
         return ""
     return (cells[row_idx][0].get("chan") or "").strip()
@@ -596,7 +596,7 @@ def _shared_channel_lut(ctx, row_idx: int) -> tuple[float, float] | None:
     Returns ``None`` when there's no shared default (then the row auto-fits as
     before). Lets a brightness tuned in Review Image flow in as the default."""
     state = ctx.state
-    image_view = getattr(state, "image_view", None)
+    image_view = state.image_view
     if image_view is None or not hasattr(image_view, "get_lut"):
         return None
     return image_view.get_lut(_row_channel(ctx, row_idx))
@@ -608,7 +608,7 @@ def _auto_lut_for(ctx, chan) -> tuple[float, float] | None:
     Populated once per Generate by the controller's pooling pass
     (``auto_lut_by_channel``) so a channel left on Auto uses ONE brightness window
     across every cell instead of each cell auto-fitting to its own min/max."""
-    pooled = getattr(ctx.state.image_table, "auto_lut_by_channel", None) or {}
+    pooled = ctx.state.image_table.auto_lut_by_channel or {}
     if not pooled or not chan:
         return None
     return pooled.get(_binary_base(chan).strip().lower())
@@ -1746,7 +1746,7 @@ def cell_z_token(ctx, cell, view=None) -> str:
     lower = base_channel(chan).lower()
     # The member's own page count, as Segmentation passes it, so a channel cut differently from the first well's numbers by its own
     # planes; a cell with no member here falls back to the dataset's depth.
-    cache = getattr(ctx.state.image_table, "image_cache", None)
+    cache = ctx.state.image_table.image_cache
     depth = member_depth(ctx, {} if cache is None else cache, well, lower, fov, tp)
     return field_label(ctx, view or pinned_z_view(ctx), well=well, fov=fov, tp=tp, channel=lower, depth=depth)
 
@@ -1768,18 +1768,18 @@ def resolve_chrome_plan(ctx, cells):
         if cell.get("well") and cell.get("chan") and cell.get("tp")
     }
     bar_px = 0
-    show = bool(getattr(st, "scale_bar_show", False))
-    ps = float(getattr(st, "pixel_size_um", 0.0) or 0.0)
-    sb = float(getattr(st, "scale_bar_um", 0.0) or 0.0)
+    show = bool(st.scale_bar_show)
+    ps = float(st.pixel_size_um or 0.0)
+    sb = float(st.scale_bar_um or 0.0)
     if show and ps > 0 and sb > 0:
         bar_px = max(1, int(round(sb / ps)))
-    cells_code = getattr(st, "scale_bar_cells", "br")
+    cells_code = st.scale_bar_cells
     bar_targets = (_chrome_target_cells(rows, cols, cells_code, occupied)
                    if bar_px else set())
     _note_bar_plan(st, show=show, ps=ps, sb=sb, bar_px=bar_px,
                    cells_code=cells_code, targets=bar_targets, occupied=occupied)
-    label_on = str(getattr(st, "label_mode", "none")).strip().lower() == "identity"
-    label_targets = (_chrome_target_cells(rows, cols, getattr(st, "label_cells", "all"),
+    label_on = str(st.label_mode).strip().lower() == "identity"
+    label_targets = (_chrome_target_cells(rows, cols, st.label_cells,
                                           occupied) if label_on else set())
     return bar_px, bar_targets, label_targets
 
@@ -1826,8 +1826,8 @@ def cell_chrome_kwargs(ctx, r: int, c: int, cell, plan, overlay_chans=None) -> d
     bar = bar_px if (bar_px and (r, c) in bar_targets) else 0
     if bar and is_nanowell_frame(cell.get("chan")):
         bar = _nanowell_frame_bar_px(ctx, cell)
-    bar_text = (bar_length_text(getattr(st, "scale_bar_um", 0.0))
-                if bar and bool(getattr(st, "scale_bar_label", True)) else "")
+    bar_text = (bar_length_text(st.scale_bar_um)
+                if bar and bool(st.scale_bar_label) else "")
     label_text = ""
     if (r, c) in label_targets:
         label_text = cell_identity_label(ctx, cell, overlay_chans)
@@ -1835,15 +1835,15 @@ def cell_chrome_kwargs(ctx, r: int, c: int, cell, plan, overlay_chans=None) -> d
         return None
     return dict(
         bar_px=bar,
-        bar_corner=getattr(st, "scale_bar_img_corner", "br"),
-        bar_color=getattr(st, "scale_bar_color", "white"),
-        bar_thickness_px=int(getattr(st, "scale_bar_thickness_px", 4)),
+        bar_corner=st.scale_bar_img_corner,
+        bar_color=st.scale_bar_color,
+        bar_thickness_px=int(st.scale_bar_thickness_px),
         bar_text=bar_text,
         label_text=label_text,
-        label_corner=getattr(st, "label_img_corner", "tl"),
-        label_font_px=int(getattr(st, "label_font_px", 12)),
-        label_color=getattr(st, "label_color", "white"),
-        label_bg=bool(getattr(st, "label_bg", True)),
+        label_corner=st.label_img_corner,
+        label_font_px=int(st.label_font_px),
+        label_color=st.label_color,
+        label_bg=bool(st.label_bg),
     )
 
 
@@ -1854,8 +1854,8 @@ def _nanowell_frame_bar_px(ctx, cell) -> int:
     size — what **Pixel µm/px** holds — would draw a bar several times too
     short. A frame whose scale is unknown carries no bar, and says so."""
     st = ctx.state.image_table
-    length = float(getattr(st, "scale_bar_um", 0.0) or 0.0)
-    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"),
+    length = float(st.scale_bar_um or 0.0)
+    frame = nanowell_frame_of(st.image_cache or {}, cell.get("well"), cell.get("chan"), cell.get("tp"),
                               pinned_z_view(ctx))
     scale = getattr(frame, "um_per_px", None)
     if not scale or scale <= 0 or length <= 0:
@@ -1863,7 +1863,7 @@ def _nanowell_frame_bar_px(ctx, cell) -> int:
             _note_nanowell_frame(ctx, cell.get("well"), cell.get("chan"), cell.get("tp"),
                                  "its scale is not known, so it carries no scale bar")
         return 0
-    k = (getattr(st, "nanowell_display_scale", None) or {}).get(
+    k = (st.nanowell_display_scale or {}).get(
         (str(cell.get("well")), str(cell.get("chan")).strip().lower(), str(cell.get("tp"))), 1)
     return max(1, int(round(length / (scale / max(1, int(k))))))
 
@@ -1979,7 +1979,7 @@ def uncorrected_mark_kwargs(ctx, cell, overlay_chans=None) -> dict | None:
     return dict(
         label_text=UNCORRECTED_MARK,
         label_corner=_mark_corner(st),
-        label_font_px=int(getattr(st, "label_font_px", 12)),
-        label_color=getattr(st, "label_color", "white"),
+        label_font_px=int(st.label_font_px),
+        label_color=st.label_color,
         label_bg=True,
     )

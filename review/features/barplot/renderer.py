@@ -256,7 +256,7 @@ def draw_histogram(
     """
     from review.domain.column_histogram import clamp_bins
 
-    bins = clamp_bins(getattr(ctx.state.bar, "hist_bins", None) if bins is None else bins)
+    bins = clamp_bins(ctx.state.bar.hist_bins if bins is None else bins)
     _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t, tp_str, threshold,
                         xs=xs, group_keys=group_keys, cell_scale=cell_scale, pool_groups=pool_groups,
                         shape="histogram", bins=bins, log=log)
@@ -354,7 +354,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
             ax_frac.scatter([xi], [0], c=theme.Colors.text_disabled, s=16,
                             marker="x", zorder=3, linewidths=1)
 
-    if getattr(ctx.state.plot, "show_threshold_line", False):
+    if ctx.state.plot.show_threshold_line:
         ax_frac.axhline(0.5, color=theme.Colors.hairline, lw=0.8, ls="--", alpha=0.5, zorder=1)
     xlim_lo = (min(xs) - 0.6) if xs else -0.6
     xlim_hi = (max(xs) + 0.6) if xs else 0.4
@@ -486,7 +486,7 @@ def swarm_dot_height(ctx, ax) -> float | None:
 
 def _spaced_dot_px(ctx, ax) -> float | None:
     """Point spacing × one dot's width, in pixels, or ``None`` on Auto."""
-    spacing = float(getattr(ctx.state.plot, "swarm_spacing", 0.0) or 0.0)
+    spacing = float(ctx.state.plot.swarm_spacing or 0.0)
     if spacing <= 0.0:
         return None
     fig = ax.figure
@@ -618,7 +618,7 @@ def draw_beeswarm(
                                 marker="x", zorder=3, linewidths=1)
     finally:
         finish_columns(ax_mean, columns)
-    if getattr(ctx.state.plot, "show_threshold_line", False):
+    if ctx.state.plot.show_threshold_line:
         ax_frac.axhline(0.5, color=theme.Colors.hairline, lw=0.8, ls="--",
                         alpha=0.5, zorder=1)
     for ax in (ax_mean, ax_frac):
@@ -699,15 +699,8 @@ _BRACKET_P_VALUE_PT = 7
 
 
 def _significance_label_mode(ctx) -> str:
-    """Which of the three bracket labels the user asked for.
-
-    Read through ``getattr`` so a renderer driven with a hand-built state — a
-    unit test calling ``draw_significance_brackets`` directly — falls back to
-    the stars rather than raising. Those callers predate the setting, and the
-    stars are what they have always drawn.
-    """
-    return str(getattr(getattr(ctx.state, "plot", None),
-                       "significance_label_mode", "stars") or "stars")
+    """Which of the three bracket labels the user asked for; the stars when the setting is empty."""
+    return str(ctx.state.plot.significance_label_mode or "stars")
 
 
 def _bracket_font_pt(mode: str) -> int:
@@ -864,7 +857,7 @@ def draw_significance_brackets(ctx, items, *, ax_mean, ax_frac=None,
     off draws nothing and says nothing, because there the absence is what they
     asked for.
     """
-    if not getattr(ctx.state.plot, "show_significance", False):
+    if not ctx.state.plot.show_significance:
         return
     # ``feature_slice`` rather than attribute access: Statistics is removable,
     # this renderer is not, and ``ctx.state.stats`` *raises* when the feature is
@@ -878,7 +871,7 @@ def draw_significance_brackets(ctx, items, *, ax_mean, ax_frac=None,
         _no_significance(ctx, ax_mean,
                          "the Statistics feature is not in this build.")
         return
-    cur_val_col = str(getattr(ctx.state.channel, "active_val_col", "") or "")
+    cur_val_col = str(ctx.state.channel.active_val_col or "")
     matching = stats_state.runs_matching(cur_val_col, target_ts)
     if not matching:
         _explain_no_matching_run(ctx, ax_mean, stats_state, cur_val_col, target_ts)
@@ -958,7 +951,7 @@ def _match_pairs_to_bars(ctx, items, pairwise, *, xs, rec_tp, val_attr,
         if rec_tp is None:
             return True
         try:
-            return tp_close(float(getattr(it, "tp", float("nan"))), float(rec_tp))
+            return tp_close(float(it.tp), float(rec_tp))
         except (TypeError, ValueError):
             return True
 
@@ -1063,8 +1056,8 @@ def _draw_one_run(ctx, items, pairwise, *, ax_mean, ax_frac, target_ts) -> None:
             ctx, ax_mean,
             "the panel this test belongs on is not on this figure.")
         return
-    keys = list(getattr(ctx.runtime.barplot, "xs_keys", []) or [])
-    xs = list(getattr(ctx.runtime.barplot, "xs", []) or [])
+    keys = list(ctx.runtime.barplot.xs_keys or [])
+    xs = list(ctx.runtime.barplot.xs or [])
     if not keys or len(keys) != len(xs):
         _no_significance(ctx, ax,
                          "the bar positions for this layout aren't available.")
@@ -1244,14 +1237,14 @@ def draw_grouped_bar_mode(
     # displaced a band, not on the setting: a split whose variable produced no
     # bands left the well clusters in place, and they still want their footer.
     _slice = ctx.state.feature_slice("bar")
-    if (str(getattr(ctx.state.plot, "bar_group_mode", "well") or "well") == "well"
+    if (str(ctx.state.plot.bar_group_mode or "well") == "well"
             and len(target_ts) > 1
             and not str(getattr(_slice, "split_notice", "") or "")):
         # Sized per panel by the style pass that ends every redraw (and runs on
         # every Properties edit), from that panel's "Group label size".
         _xtick_axes = [ax_mean, ax_frac] + ([ax_n] if ax_n is not None else [])
         _annotate_cluster_footers(items, _xtick_axes,
-                                  xs=list(getattr(ctx.runtime.barplot, "xs", None) or []))
+                                  xs=list(ctx.runtime.barplot.xs or []))
     ax_frac.set_ylabel("Fraction", fontsize=theme.PlotType.small, labelpad=5)
     _ch = ctx.state.channel.active_channel.upper()
     from review.data.metric_labels import (
@@ -1303,7 +1296,7 @@ def draw_grouped_bar_mode(
         # The Statistics tab's stored comparisons test raw values; bracketing
         # ratios of ratios with them would attach a p to a number it is not
         # about. The interaction p above each bar is this figure's test.
-        if getattr(ctx.state.plot, "show_significance", False):
+        if ctx.state.plot.show_significance:
             _no_significance(
                 ctx, ax_mean,
                 "brackets withheld — the bars are relative to a baseline, and "
@@ -1313,7 +1306,7 @@ def draw_grouped_bar_mode(
         draw_significance_brackets(ctx, items, ax_mean=ax_mean, ax_frac=ax_frac,
                                    target_ts=target_ts)
     _rel_annotations.annotate_relative_to(
-        ctx, items, list(getattr(ctx.runtime.barplot, "xs", None) or []),
+        ctx, items, list(ctx.runtime.barplot.xs or []),
         ax_mean, ax_frac, ax_n)
     # Derived from the items' own outcomes rather than from the timepoint set
     # alone: with a control per member, "control missing at t=24" does not say
@@ -1379,7 +1372,7 @@ def _style_bar_figure(ctx) -> None:
     panel's title (:func:`_ticks_reach_the_next_panel`).
     """
     fig = ctx.runtime.barplot.fig
-    canvas = getattr(ctx.runtime.barplot, "canvas", None)
+    canvas = ctx.runtime.barplot.canvas
     if fig is not None:
         tight = _multiline_ticks(fig)
         if getattr(fig, "_aw_tight_layout", False) and not tight:
@@ -1524,7 +1517,7 @@ def redraw_bars(ctx) -> None:
         # "All points" is the one that reads as a bug rather than a mode: it is
         # a Properties-sidebar setting rather than a visible mode switch, so the
         # asterisks disappear from what still looks like the same plot.
-        if getattr(ctx.state.plot, "show_significance", False):
+        if ctx.state.plot.show_significance:
             _no_significance(
                 ctx, ax_mean,
                 f"{_per_cell_mode_name(ctx)} draws each column's cells rather "
@@ -1707,7 +1700,7 @@ def draw_per_cell_bar_mode(
 
     # The Properties "Show: All points" option also routes here so per-cell
     # dots overlay the bars, reusing the beeswarm path.
-    show_mode = str(getattr(ctx.state.plot, "bar_show_mode", "mean_spread") or "mean_spread")
+    show_mode = str(ctx.state.plot.bar_show_mode or "mean_spread")
     mode = per_cell_mode(ctx.state.bar)
     use_per_cell = bool(mode) or show_mode == "all_pts"
     if not use_per_cell:
@@ -1716,8 +1709,8 @@ def draw_per_cell_bar_mode(
         return True
     ordered_keys = ctx.runtime.barplot.current_keys()
     plot = ctx.state.plot
-    group_mode = getattr(plot, "bar_group_mode", "well")
-    pool_reps = bool(getattr(plot, "bar_pool_replicates", True))
+    group_mode = plot.bar_group_mode
+    pool_reps = bool(plot.bar_pool_replicates)
 
     # Build a base (well, color, well_label, cluster_label) sequence for
     # one timepoint. When rsets are active and "Pool replicates" is on, collapse each

@@ -549,7 +549,7 @@ def build_cover(*, info: dict, read, records, outcomes: dict[str, tuple[str, str
     history_known = read is not None and not getattr(read, "missing", True)
     since = {}
     for rec in drawn:
-        text = since_saved_sentence(getattr(rec, "created_at", ""), events,
+        text = since_saved_sentence(rec.created_at, events,
                                     history_known=history_known)
         if text:
             since[rec.id] = text

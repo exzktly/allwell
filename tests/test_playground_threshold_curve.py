@@ -33,6 +33,7 @@ from review.domain.threshold_sweep import (  # noqa: E402
 from review.features.image_browser.playground.sweep_curve_view import (  # noqa: E402
     draw_threshold_curve,
 )
+from review.core.app_runtime import AppRuntime  # noqa: E402
 
 
 def _decay(grid, total=400):
@@ -367,7 +368,7 @@ def _ctx_with(st):
     return SimpleNamespace(
         window=SimpleNamespace(_playground_status=_Lbl()),
         state=SimpleNamespace(playground=st),
-        runtime=SimpleNamespace(playground=SimpleNamespace()),
+        runtime=AppRuntime(store={}),
     )
 
 

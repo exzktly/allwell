@@ -184,10 +184,10 @@ class BatchRunMixin:
 
         Everything the run computes goes into them, and the window's stores receive nothing from it, so an edit made in
         the window while the run draws (QC, crop, a gate) can never be followed by the store of an answer the worker
-        read before it (``review.core.stats_cache_state``). A context with no such state (a test's stand-in) has
-        nothing to isolate.
+        read before it (``review.core.stats_cache_state``). A state whose ``stats_cache`` is ``None``, or a store
+        that cannot be scoped to a thread, has nothing to isolate.
         """
-        store = getattr(self._ctx.state, "stats_cache", None)
+        store = self._ctx.state.stats_cache
         if store is None or not thread_scoped.supports(store):
             return nullcontext()
         return thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))

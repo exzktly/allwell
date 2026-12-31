@@ -277,12 +277,12 @@ def headline(unit, params, value_label: str = "") -> str:
 def gate_reason(unit, params) -> str:
     """Why a small design's significant regression is not "detected" (``rare_report_compute.small_design_gate``), in
     the headline's words; ``""`` when the gate did not stop it."""
-    gate = getattr(unit, "gate", "")
+    gate = unit.gate
     if not gate:
         return ""
     wells = f"{len(unit.controls)} + {len(unit.treated)} wells"
-    family = f" for {unit.family}" if getattr(unit, "family", "") else ""
-    m = getattr(unit, "relabel_m", 0)
+    family = f" for {unit.family}" if unit.family else ""
+    m = unit.relabel_m
     q_model = _num(unit.q.get("exceedance", math.nan))
     if gate == GATE_FLOOR:
         perm = unit.primary.perm
@@ -314,7 +314,7 @@ def why_undecided(unit, params) -> str:
     # is past it, and with nothing past the cutoff the regression has nothing to fit, so its p is always NaN there:
     # asked first, the missing p would blame the regression for what the tie did.
     kt, _nt, kc, _nc = counts_of(unit)
-    if kt + kc == 0 and getattr(unit, "tie_note", ""):
+    if kt + kc == 0 and unit.tie_note:
         return TIE_UNDECIDED
     if unit.exceedance and not math.isfinite(unit.primary.p):
         need = needs(unit, params)
@@ -469,7 +469,7 @@ def caveats(unit, params, value_label: str = "") -> list[str]:
     if unseen:
         out.append(f"{NAME_B} cannot see the {unseen} most extreme {unit.treatment} nanowell(s) (it leaves out "
                    "p ≤ 1/n), so it says nothing about them.")
-    out += [note for note in (getattr(unit, "tie_note", ""), getattr(unit, "loading_note", "")) if note]
+    out += [note for note in (unit.tie_note, unit.loading_note) if note]
     return out
 
 

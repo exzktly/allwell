@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolTip
 from PySide6.QtCore import QPointF
 
 from review.features.image_browser.review_image.controller import _show_image_pixel_tooltip
+from review.core.image_view_state import ImageViewState  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
@@ -35,6 +36,7 @@ def _stub_app(last_fluor_arr=None):
     return SimpleNamespace(
         state=SimpleNamespace(
             review_image=SimpleNamespace(last_fluor_arr=last_fluor_arr),
+            image_view=ImageViewState(),
         ),
     )
 

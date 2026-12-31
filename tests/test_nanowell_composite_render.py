@@ -31,6 +31,9 @@ from review.features.nanowell.image_compute import Crop  # noqa: E402
 from review.features.nanowell.window_compute import WindowRow  # noqa: E402
 from tests.test_nanowell_page import _loaded, page  # noqa: E402,F401
 from tests.test_nanowell_window_page import _drag, _first_panel  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
 
 
 def _rows():
@@ -271,7 +274,7 @@ def test_colouring_by_a_variable_takes_each_well_s_value_ink_from_variable_serie
     from tests.test_nanowell_page_variables import _Ctx
 
     ctx = _Ctx()
-    st = SimpleNamespace(composite_colour="line")
+    st = SimpleNamespace(composite_colour="line", gate=None)
     wells = ["A01", "B02", "C01"]
     inks, key, title = wnc.composite_colouring(ctx, st, wells)
     assert inks == vs.member_inks(ctx, "nanowell", "line", {w: [w] for w in wells})
@@ -298,8 +301,8 @@ def test_by_well_a_well_keeps_its_stripe_colour_on_every_page_and_under_every_so
 
     from ui.theme import WELL_COLORS_TUPLE
 
-    ctx = SimpleNamespace(state=SimpleNamespace(selection=None))
-    st = SimpleNamespace(composite_colour=wnc.BY_WELL)
+    ctx = SimpleNamespace(state=SimpleNamespace(selection=SelectionState()))
+    st = SimpleNamespace(composite_colour=wnc.BY_WELL, gate=None)
     window = ["A01", "A01", "B02", "C03", "B02"]                       # the window's rows' wells, in rank order
     for page_wells in (["B02"], ["B02", "A01"], ["C03", "B02"]):
         inks, key, title = wnc.composite_colouring(ctx, st, page_wells, every=window)
@@ -689,9 +692,9 @@ def test_occupancy_sorts_and_labels_by_its_class_s_number_and_a_nanowell_without
                             "occupancy_class": pd.Series(["1", "3+", pd.NA, "0"], dtype="object")})
     sites = [("A01", q, 0) for q in range(4)]
     st = SimpleNamespace(composite_sort="occupancy_class", composite_label="occupancy_class", metrics=metrics,
-                         data=SimpleNamespace(channels=[]), composite_desc=True, channel="")
+                         data=SimpleNamespace(channels=[]), composite_desc=True, channel="", gate=None)
     ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda _name: st,
-                                                channel=SimpleNamespace(active_channel="")))
+                                                channel=real(ChannelState, active_channel="")))
     try:
         values, said = wnc.composite_order(ctx, st, sites, "T1")
     except (ValueError, TypeError) as exc:                         # the defect: "3+" and NA are not floats
@@ -718,9 +721,9 @@ def test_sort_orders_the_whole_window_before_it_is_cut_into_pages():
     metrics = pd.DataFrame({"well": ["A01"] * n, "nw_q": [float(q) for q in range(n)], "nw_r": [0.0] * n,
                             "timepoint": ["T1"] * n, "tp_order": [0] * n, "n": [float(q) for q in range(n)]})
     st = SimpleNamespace(composite_sort="n", metrics=metrics, data=SimpleNamespace(channels=[]),
-                         composite_desc=True, channel="", window_page=0)
+                         composite_desc=True, channel="", window_page=0, gate=None)
     ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda _name: st,
-                                                channel=SimpleNamespace(active_channel="")))
+                                                channel=real(ChannelState, active_channel="")))
     rows = [WindowRow(site, rank, 1.0, {}) for rank, site in enumerate(sites, start=1)]   # rank 1 holds the fewest
     members, values, said = wnc.composite_page(ctx, st, rows, "T1")
     assert [row.site[1] for row in members] == list(range(n - 1, n - 1 - cc.COMPOSITE_PAGE, -1))

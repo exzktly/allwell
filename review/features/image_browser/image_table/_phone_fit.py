@@ -136,7 +136,7 @@ def install_refit(ctx, scroll, render_host, regenerate: Callable[[object], None]
         # and rebuild the grid while the pass walks the window's widgets.
         # Only a grid that has been drawn is redrawn: an empty tab stays empty
         # until its user presses Generate.
-        if not getattr(ctx.state.image_table, "last_render", None):
+        if not ctx.state.image_table.last_render:
             return
         with swallow("image table: redraw for the screen"):
             regenerate(ctx)

@@ -14,6 +14,9 @@ import pytest
 from review.domain.z_view import ZView, chip_text, mixed_wells
 from review.features.home import collect as hc
 from review.features.home.controller import run_home_action
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.qc_state import QcState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 # A02 and B03 are not a prefix of the plate, so "the first N wells" cannot pass for them.
 PLATE = ("A01", "A02", "A03", "B01", "B02", "B03", "B04", "C01")
@@ -36,8 +39,9 @@ def _ctx(z=Z, wells=PLATE, selected=()):
     from review.core.channel_state import ChannelState
     return types.SimpleNamespace(
         state=types.SimpleNamespace(
+        qc=QcState(),
             cell_gating=CellGatingState(), channel=ChannelState(),
-            dataset=types.SimpleNamespace(data_dir="/data/plate", pipeline_info=info, well_paths=dict.fromkeys(wells, "x"),
+            dataset=real(DatasetState, data_dir="/data/plate", pipeline_info=info, well_paths=dict.fromkeys(wells, "x"),
                                           well_labels={}),
             selection=selection),
         coordinator=types.SimpleNamespace(refresh_sidebar_map=lambda: None),
@@ -96,7 +100,7 @@ def _gated_ctx(tmp_path, stamp):
         "thresh_frac_on": {"gfp": 90.0}, "fluor_gates": {"gfp": 40.0}, Z_SETTING_STAMP_KEY: stamp}}))
     ctx = _ctx()
     ctx.state.dataset.data_dir = str(tmp_path)
-    ctx.state.qc = types.SimpleNamespace(focus_cut_reset_from=None)
+    ctx.state.qc = real(QcState, focus_cut_reset_from=None)
     return ctx
 
 

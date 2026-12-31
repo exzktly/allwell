@@ -46,6 +46,11 @@ from review.features.heatmap import controller as HM
 from review.features.heatmap.models import HeatmapLayout
 from review.features.scatter.state import ScatterState
 from review.features.registry import build_feature_registry
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.heatmap.state import HeatmapState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 pytestmark = pytest.mark.qt
 
@@ -83,9 +88,9 @@ def _stub_app():
     """The smallest app the sidebar builds against (as in the Colours tests)."""
     app = types.SimpleNamespace()
     app._app_state = types.SimpleNamespace(
-        dataset=types.SimpleNamespace(data_dir=None),
+        dataset=real(DatasetState, data_dir=None),
         plot=PlotState(),
-        selection=types.SimpleNamespace(selected_wells=["A01"]),
+        selection=real(SelectionState, selected_wells=["A01"]),
         scatter=ScatterState(),
         export_prefs=ExportPrefsState(),
         cell_gating=CellGatingState(),
@@ -324,22 +329,20 @@ def _drawn_heatmap(monkeypatch):
     ctx = types.SimpleNamespace(
         window=None,
         state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(well_paths=dict.fromkeys(_WELLS, "p")),
-            channel=types.SimpleNamespace(
+            dataset=real(DatasetState, well_paths=dict.fromkeys(_WELLS, "p")),
+            channel=real(ChannelState,
                 active_val_col="v", active_channel="GFP",
                 active_metric="mean_intensity", ratio_index={}),
-            plot=types.SimpleNamespace(use_fov_replicates=False, use_sem=True,
+            plot=real(PlotState, use_fov_replicates=False, use_sem=True,
                                        time_scale=1.0, time_offset=0.0),
-            selection=types.SimpleNamespace(selected_wells=set(), variables=None),
+            selection=real(SelectionState, selected_wells=set(), variables=None),
             cell_gating=CellGatingState(),
-            heatmap=types.SimpleNamespace(
+            heatmap=real(HeatmapState,
                 tp_values=[0.0], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                 repset_avg=False, log_scale=False, show_error=False,
                 label_from_sample_map=False, active_layout_name="Block", restored_layout=None),
         ),
-        runtime=types.SimpleNamespace(heatmap=types.SimpleNamespace(
-            layouts=[layout], global_range_cache=None, label_drag=None,
-            colorbar=None, global_vmin=None, global_vmax=None)),
+        runtime=runtime_with(heatmap={"layouts": [layout], "global_range_cache": None, "label_drag": None, "colorbar": None, "global_vmin": None, "global_vmax": None}),
         widgets=types.SimpleNamespace(get_or_none=widgets.get),
         notify=types.SimpleNamespace(set_status=lambda _m: None),
     )

@@ -222,14 +222,14 @@ def _refresh_source_items(ctx) -> None:
     """
     from review.core.cell_sets import find, sets
 
-    cb = getattr(ctx.runtime.cell_browser, "source_cb", None)
+    cb = ctx.runtime.cell_browser.source_cb
     if cb is None:
         return
     current = cb.currentData() or "criteria"
-    browsing = getattr(getattr(ctx.state, "cell_sets", None), "browsing", None)
+    browsing = ctx.state.cell_sets.browsing
     if current.startswith("set:") and find(ctx, current[len("set:"):]) is None and browsing:
         current = f"set:{browsing}"
-        st = getattr(ctx.runtime.cell_browser, "state", None)
+        st = ctx.runtime.cell_browser.state
         if st is not None:
             st.saved_cells = browsing
     blocked = cb.blockSignals(True)
@@ -246,7 +246,7 @@ def _refresh_source_items(ctx) -> None:
     if cb.findData(current) < 0:
         # The chosen set is gone. Re-collect only when a gallery is showing (it would otherwise go on showing the set
         # that is gone); with nothing generated, a fallback must not be an unasked Generate.
-        st = getattr(ctx.runtime.cell_browser, "state", None)
+        st = ctx.runtime.cell_browser.state
         if st is not None and st.generated:
             _on_source_changed(ctx)
         else:
@@ -258,7 +258,7 @@ def reset_for_dataset(ctx) -> None:
     sidebar's (:func:`reset_sidebar_for_dataset`). Here rather than in the controller because this module imports the
     controller, so the controller could reach this one only through a function-local import."""
     ctl.reset_for_dataset(ctx)
-    if getattr(ctx.runtime.cell_browser, "state", None) is not None:
+    if ctx.runtime.cell_browser.state is not None:
         reset_sidebar_for_dataset(ctx)
 
 
@@ -281,7 +281,7 @@ def reset_sidebar_for_dataset(ctx) -> None:
     picker is hidden. A sidebar not built has nothing to reset.
     """
     cb = ctx.runtime.cell_browser
-    if getattr(cb, "source_cb", None) is not None:
+    if cb.source_cb is not None:
         blocked = cb.source_cb.blockSignals(True)
         try:
             cb.source_cb.setCurrentIndex(max(0, cb.source_cb.findData("criteria")))
@@ -293,7 +293,7 @@ def reset_sidebar_for_dataset(ctx) -> None:
         _remove_row(ctx, entry, "sort_rows")
     cb.kept_fields = {}
     _set_criteria_enabled(ctx, True)
-    for w in (getattr(cb, "gate_pick_row", None), getattr(cb, "gate_hint", None)):
+    for w in (cb.gate_pick_row, cb.gate_hint):
         if w is not None:
             w.setVisible(False)
 
@@ -327,7 +327,7 @@ def _on_source_changed(ctx) -> None:
 
 def _on_gate_mode_toggled(ctx, on: bool) -> None:
     """Choose the scatter gates (``on``) or Criteria as the source."""
-    cb = getattr(ctx.runtime.cell_browser, "source_cb", None)
+    cb = ctx.runtime.cell_browser.source_cb
     if cb is not None:
         cb.setCurrentIndex(max(0, cb.findData("gates" if on else "criteria")))
 
@@ -335,13 +335,13 @@ def _on_gate_mode_toggled(ctx, on: bool) -> None:
 def _set_criteria_enabled(ctx, on: bool) -> None:
     """Enable/disable the criteria editor (rows + add button), and show the
     reason while it is off."""
-    host = getattr(ctx.runtime.cell_browser, "criteria_rows_host", None)
+    host = ctx.runtime.cell_browser.criteria_rows_host
     if host is not None:
         host.setEnabled(on)
-    btn = getattr(ctx.runtime.cell_browser, "add_criterion_btn", None)
+    btn = ctx.runtime.cell_browser.add_criterion_btn
     if btn is not None:
         btn.setEnabled(on)
-    hint = getattr(ctx.runtime.cell_browser, "criteria_off_hint", None)
+    hint = ctx.runtime.cell_browser.criteria_off_hint
     if hint is not None:
         hint.setVisible(not on)
 
@@ -359,7 +359,7 @@ def _gate_names(ctx) -> list:
 def _refresh_gate_choices(ctx) -> None:
     """Drop any chosen gate names that no longer exist; update the picker label."""
     names = set(_gate_names(ctx))
-    chosen = getattr(ctx.runtime.cell_browser, "gate_choices", None)
+    chosen = ctx.runtime.cell_browser.gate_choices
     if isinstance(chosen, set):
         pruned = chosen & names
         # Collapse "everything selected" back to None (= all, auto-includes new).
@@ -368,10 +368,10 @@ def _refresh_gate_choices(ctx) -> None:
 
 
 def _refresh_gate_pick_label(ctx) -> None:
-    lbl = getattr(ctx.runtime.cell_browser, "gate_pick_label", None)
+    lbl = ctx.runtime.cell_browser.gate_pick_label
     if lbl is None:
         return
-    chosen = getattr(ctx.runtime.cell_browser, "gate_choices", None)
+    chosen = ctx.runtime.cell_browser.gate_choices
     total = len(_gate_names(ctx))
     if chosen is None:
         lbl.setText(f"(all {total})" if total else "(none drawn)")
@@ -384,13 +384,13 @@ def _open_gate_select(ctx) -> None:
     selection means all. Applied as a box is ticked."""
     from review.core.inspector_pages import open_multi_select
 
-    btn = getattr(ctx.runtime.cell_browser, "gate_pick_btn", None)
+    btn = ctx.runtime.cell_browser.gate_pick_btn
     if btn is None:
         return
     names = _gate_names(ctx)
     if not names:
         return
-    chosen = getattr(ctx.runtime.cell_browser, "gate_choices", None)
+    chosen = ctx.runtime.cell_browser.gate_choices
 
     def _apply(picked_list: list) -> None:
         picked = set(picked_list)
@@ -405,7 +405,7 @@ def _open_gate_select(ctx) -> None:
 
 
 def _add_row(ctx, column: str = "") -> None:
-    rows_lay = getattr(ctx.runtime.cell_browser, "criteria_host", None)
+    rows_lay = ctx.runtime.cell_browser.criteria_host
     if rows_lay is None:
         return
     row = QWidget()
@@ -494,7 +494,7 @@ def refresh_rows(ctx, *, say: bool = True) -> dict[str, list[str]]:
     rt = ctx.runtime.cell_browser
     rt.kept_fields = {}
     offered = {col for col, _label in sort_field_options(ctx)}
-    ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
+    ratios = ctx.state.channel.ratio_index or {}
     in_dataset: set[str] | None = None              # read lazily, and never for a ratio
     kept: dict[str, str] = {}
     removed: dict[str, list[str]] = {"criteria_rows": [], "sort_rows": []}
@@ -527,7 +527,7 @@ def refresh_rows(ctx, *, say: bool = True) -> dict[str, list[str]]:
         refill_combo(combo, props)
     cell_browser_sort_refresh(ctx)
     if say:
-        st = getattr(rt, "state", None)
+        st = rt.state
         if st is not None:
             # Held for after the count if a page is drawing (``say_note``).
             ctl.say_note(ctx, ctl.rows_note(ctx, st, removed))
@@ -549,7 +549,7 @@ def cell_browser_sidebar_refresh(ctx) -> None:
     tps = list(ctx.state.dataset.all_timepoints_cache or [])
     tp_keys = [f"{t:g}" for t in tps]
     _sync_selection_dict(tp_sel, tp_keys)
-    if getattr(ctx.runtime.cell_browser, "tp_label", None) is not None:
+    if ctx.runtime.cell_browser.tp_label is not None:
         _refresh_multiselect_label(tp_sel, ctx.runtime.cell_browser.tp_label)
 
     # FOVs (union across the source wells — the selection, else all loaded wells,
@@ -563,7 +563,7 @@ def cell_browser_sidebar_refresh(ctx) -> None:
         if df is not None and not df.empty and "fov" in df.columns:
             fovs.update(df["fov"].astype(str).unique().tolist())
     _sync_selection_dict(fov_sel, sorted(fovs, key=_sort_key))
-    if getattr(ctx.runtime.cell_browser, "fov_label", None) is not None:
+    if ctx.runtime.cell_browser.fov_label is not None:
         _refresh_multiselect_label(fov_sel, ctx.runtime.cell_browser.fov_label)
 
 

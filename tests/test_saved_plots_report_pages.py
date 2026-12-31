@@ -43,7 +43,7 @@ def _figure(folder, name, width, height, *, sections=1, text=6.0, frame=False, h
 
 
 def _rec(rid="p", title="Dose", tab="Bar Plots", summary="Tab: Bar Plots\nWells (1): A01", **more):
-    return SimpleNamespace(id=rid, title=title, tab=tab, created_at="2026-01-01T10:00:00", summary=summary, **more)
+    return SimpleNamespace(id=rid, title=title, tab=tab, created_at="2026-01-01T10:00:00", summary=summary, **{"copied_from": "", **more})
 
 
 def _report(tmp_path, records, pictures, **how):

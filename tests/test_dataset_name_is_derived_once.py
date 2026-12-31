@@ -21,6 +21,8 @@ import pytest
 from review.domain.dataset_name import dataset_display_name
 
 from tests._repo_scan import parse_source, python_sources, rel
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 # ── the rule ─────────────────────────────────────────────────────────────────
@@ -81,7 +83,7 @@ def test_the_export_cover_names_the_dataset_root(split_dataset):
     from review.features.saved_plots.controller import _dataset_name
 
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=split_dataset)))
+        dataset=real(DatasetState, data_dir=split_dataset, pipeline_info={})))
     assert _dataset_name(ctx) == "Plate7_EGFR_screen"
 
 
@@ -92,7 +94,7 @@ def test_the_home_masthead_names_the_dataset_root(split_dataset):
     from review.features.home.collect import identity
 
     ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=split_dataset)))
+        dataset=real(DatasetState, data_dir=split_dataset, pipeline_info={})))
     assert identity(ctx)["name"] == "Plate7_EGFR_screen"
 
 

@@ -65,7 +65,7 @@ def _slice(ctx):
 
 
 def _vset(ctx):
-    return getattr(ctx.state.selection, "variables", None)
+    return ctx.state.selection.variables
 
 
 def set_relative_to(ctx, variable_id: str, value_id: str, within) -> None:

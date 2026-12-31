@@ -28,6 +28,9 @@ from review.features.image_browser.review_image.collect import (
     review_build_exclusion_reasons,
     review_build_include_map,
 )
+from review.core.dataset_state import DatasetState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.stats_cache_state import StatsCacheState  # noqa: E402
 
 WELL, FOV, TP = "A01", "1", "0"
 
@@ -45,7 +48,8 @@ def _ctx(df, overrides=None):
 
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(cache={WELL: df}, well_paths={WELL: "x.csv"},
+        stats_cache=StatsCacheState(),
+        dataset=real(DatasetState, cache={WELL: df}, well_paths={WELL: "x.csv"},
                                 data_dir=None, pipeline_info={}))
     ctx = SimpleNamespace(
         state=app._app_state, app=app, widgets=WidgetRegistry(app),

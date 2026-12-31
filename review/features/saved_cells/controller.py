@@ -57,13 +57,13 @@ def view_gate(ctx, name: str) -> bool:
 
 def toggle_highlight(ctx, name: str) -> None:
     """Highlight *name* on the per-cell Scatter, or stop when it already is."""
-    current = getattr(ctx.state.cell_sets, "highlight", None)
+    current = ctx.state.cell_sets.highlight
     cs.set_highlighted(ctx, None if current == name else name)
 
 
 def toggle_exclude(ctx, name: str) -> None:
     """Make *name* the set excluded from analysis, or exclude none when it already is."""
-    current = getattr(ctx.state.cell_sets, "exclude", None)
+    current = ctx.state.cell_sets.exclude
     cs.set_excluded(ctx, None if current == name else name)
 
 

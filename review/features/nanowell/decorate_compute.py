@@ -147,6 +147,6 @@ def decoration_for(ctx, groups: dict) -> Decoration:
 
 
 def _variable_name(ctx, variable_id: str) -> str:
-    vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     return str(getattr(variable, "name", "") or "")

@@ -59,7 +59,7 @@ def _combo_text(ctx, attr: str) -> str | None:
 def _restore_highlight(ctx, name) -> None:
     """Restore the highlighted saved-cell set; a set deleted since is named, not dropped."""
     from review.core.cell_sets import find, set_highlighted
-    sets = getattr(ctx.state, "cell_sets", None)
+    sets = ctx.state.cell_sets
     if sets is None:
         return
     if name and find(ctx, str(name)) is None:
@@ -91,7 +91,7 @@ def snapshot_scatter(ctx) -> dict:
         out["color_by_tp"] = bool(_sc.color_by_tp)
         out["gates_hidden"] = bool(_sc.gates_hidden)
         out["apply_gates_to_points"] = bool(_sc.apply_gates_to_points)
-        _sets = getattr(ctx.state, "cell_sets", None)
+        _sets = ctx.state.cell_sets
         out["highlight_saved_cells"] = _sets.highlight if _sets is not None else None
         store = getattr(ctx.widgets.get_or_none("_scatter_binder"), "store", None)
         if store is not None and store.nanowells():

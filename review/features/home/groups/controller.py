@@ -86,7 +86,7 @@ def name_sets_from_variables(ctx, sets) -> None:
     """
     from review.domain.sample_variables import names_for_well_sets
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     if vset is None or not vset.variables:
         return
     names = names_for_well_sets(vset, [list(s.wells) for s in sets])
@@ -102,9 +102,7 @@ def _variable_name_for(ctx, wells) -> str:
     One line over :func:`sample_variables.name_for_wells`, plus the one thing
     that function cannot know: whether a group already on the plate is called
     that. It earns its own name by being the single place the two
-    group-creating flows agree on both answers. ``getattr`` because a context
-    built for a headless path carries a selection slice without the variables
-    field.
+    group-creating flows agree on both answers.
 
     **The collision is settled here rather than left to ``_unique_name``.**
     :func:`sample_variables.names_for_well_sets` disambiguates a Quick
@@ -117,7 +115,7 @@ def _variable_name_for(ctx, wells) -> str:
     """
     from review.domain.sample_variables import name_for_wells
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     if vset is None or not vset.variables:
         return ""
     return name_for_wells(
@@ -237,7 +235,7 @@ def replicates_from_variables(ctx):
     from review.domain.sample_variables import names_for_well_sets, replicate_groups
     from review.domain.viewer_state import parse_rc
 
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     wells = sorted(ctx.state.dataset.well_paths or {}, key=parse_rc)
     if vset is None or not vset.variables:
         return [], wells
@@ -308,8 +306,8 @@ def refresh_replicates_button(ctx) -> None:
     button = ctx.widgets.get_or_none("_rep_from_var_btn")
     if button is None:
         return
-    vset = getattr(ctx.state.selection, "variables", None)
-    on = bool(getattr(vset, "variables", ()))
+    vset = ctx.state.selection.variables
+    on = bool(vset.variables)
     button.setEnabled(on)
     button.setToolTip(
         (button.property("enabledTip") or "") if on else

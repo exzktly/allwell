@@ -41,6 +41,9 @@ from review.domain.selections_model import (
 from review.features.home.groups.controller import (
     make_replicate_pairs, name_sets_from_variables, rep_quick_pairs,
 )
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -217,7 +220,7 @@ def _ctx(wells, vset=None, *, size=2, pair_dir="row", iter_order="row"):
     if vset is not None:
         selection.variables = vset
     state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={w: w for w in wells},
+        dataset=real(DatasetState, well_paths={w: w for w in wells},
                                 well_labels={}),
         selection=selection,
         feature_slice=lambda _name: None,
@@ -258,7 +261,7 @@ def test_a_context_with_no_variables_field_at_all_is_survivable():
     ``SelectionState`` and therefore always has the field.
     """
     ctx = SimpleNamespace(state=SimpleNamespace(
-        selection=SimpleNamespace(selections=[])))
+        selection=real(SelectionState, selections=[])))
     sets = make_replicate_pairs(["A01", "A02"], 2)
     name_sets_from_variables(ctx, sets)
     assert sets[0].name == "A01/A02"
@@ -306,7 +309,7 @@ def test_a_group_spanning_two_doses_is_not_named_as_one_of_them():
 
 def _label_ctx(wells):
     return SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={w: w for w in wells},
+        dataset=real(DatasetState, well_paths={w: w for w in wells},
                                 well_labels={})))
 
 

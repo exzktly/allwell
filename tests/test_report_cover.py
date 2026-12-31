@@ -44,7 +44,7 @@ def _saved_at(text: str) -> str:
 
 def _rec(rid, title, created, tab="Bar Plots"):
     return SimpleNamespace(id=rid, title=title, tab=tab, created_at=_saved_at(created),
-                           summary="")
+                           summary="", copied_from="")
 
 
 _RUN_CHECK = {"skipped": False, "suspended": False,

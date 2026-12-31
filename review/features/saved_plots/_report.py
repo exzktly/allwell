@@ -178,9 +178,9 @@ class BuiltReport:
 
 def _write_plot(pdf, rec, *, image_path, svg_path, caption: str, since_saved: str) -> ReportedPlot:
     """One record's pages, starting at the PDF's next page."""
-    title = getattr(rec, "title", "") or getattr(rec, "tab", "") or "Saved plot"
-    tab = getattr(rec, "tab", "") or ""
-    created = (getattr(rec, "created_at", "") or "").replace("T", " ")
+    title = rec.title or rec.tab or "Saved plot"
+    tab = rec.tab or ""
+    created = (rec.created_at or "").replace("T", " ")
     words = PageWords(title, " · ".join(part for part in (tab, f"saved {created}" if created else "") if part), caption,
                       [since_saved] if since_saved else [])
     picture, reason = read_picture(image_path, svg_path)
@@ -189,7 +189,7 @@ def _write_plot(pdf, rec, *, image_path, svg_path, caption: str, since_saved: st
         reason = undrawn_note(rec) or reason
     first = pdf.get_pagecount() + 1
     count, smallest = draw_plot(pdf, words, picture, reason)
-    return ReportedPlot(str(getattr(rec, "id", "")), title, tab, caption, tuple(range(first, first + count)),
+    return ReportedPlot(str(rec.id), title, tab, caption, tuple(range(first, first + count)),
                         reason if picture is None else "", smallest)
 
 
@@ -229,7 +229,7 @@ def build_saved_plots_report(
             _rich_cover(pdf, cover, count=len(recs))
         since = getattr(cover, "since_saved", None) or {}
         plots = tuple(_write_plot(pdf, rec, image_path=image_path_for(rec), svg_path=vector_path_for(rec),
-                                  caption=summary_for(rec), since_saved=since.get(getattr(rec, "id", ""), ""))
+                                  caption=summary_for(rec), since_saved=since.get(rec.id, ""))
                       for rec in recs)
         return BuiltReport(title, pdf.get_pagecount(), plots)
 

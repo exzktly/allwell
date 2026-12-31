@@ -167,7 +167,7 @@ def _export_opts(ctx) -> dict[str, Any]:
     The state starts with an empty dict, so every key is seeded on first read (the Export controls read these to show
     what an export will do, and an unseeded key would show a switch off that the exporter treats as on); a key a saved
     dict already has is never overwritten."""
-    opts = getattr(ctx.state.image_table, "export_opts", None)
+    opts = ctx.state.image_table.export_opts
     if not isinstance(opts, dict):
         opts = {}
         ctx.state.image_table.export_opts = opts
@@ -353,7 +353,7 @@ def _build_export_figure(ctx, *, cell_max_px: int | None = None, progress=None,
     that lays out the Qt widgets drives the gridspec here, and ``renderer.py`` draws
     the plan's axis labels, group strips and corner label onto the figure.
     """
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     if not cells:
         ctx.notify.set_status("Image Table: nothing to export.")
         return None, None
@@ -384,7 +384,7 @@ def _build_export_figure(ctx, *, cell_max_px: int | None = None, progress=None,
     # Overlay: the channel axis has collapsed to the OVERLAY_CHAN sentinel and each
     # such cell blends every selected channel (matching the live grid). Resolve the
     # channel set once, off the collapse.
-    overlay_on = bool(getattr(ctx.state.image_table, "composite", False))
+    overlay_on = bool(ctx.state.image_table.composite)
     overlay_chans = _axis_dim_values(ctx, "channel", collapse_overlay=False) if overlay_on else []
 
     # Share the SAME persistent cache image_table_generate writes into (not a
@@ -406,8 +406,8 @@ def _build_export_figure(ctx, *, cell_max_px: int | None = None, progress=None,
         _prefetch_cell_arrays,
     )
     _prefetch_cell_arrays(ctx, cells, cache)
-    rendered = getattr(ctx.state.image_table, "last_render", None) or {}
-    crop_tool = getattr(ctx.runtime.image_table, "crop_tool", None)
+    rendered = ctx.state.image_table.last_render or {}
+    crop_tool = ctx.runtime.image_table.crop_tool
     # Scale bar + identity labels are burned into the same RGB the live grid uses,
     # so the export matches the screen (single-source parity).
     chrome_plan = resolve_chrome_plan(ctx, cells)
@@ -616,7 +616,7 @@ def image_table_export_pptx(ctx) -> None:
         "PowerPoint presentation (*.pptx)")
     if not out:
         return
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     rows = len(cells)
     cols = len(cells[0]) if rows and cells[0] else 0
     title = f"Image grid ({rows}×{cols})" if rows and cols else "Image grid"
@@ -744,7 +744,7 @@ def image_table_save_to_gallery(ctx) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QProgressDialog
 
-    cells = getattr(ctx.runtime.image_table, "cells", None) or []
+    cells = ctx.runtime.image_table.cells or []
     total_cells = sum(len(row) for row in cells)
 
     dlg = None
@@ -816,7 +816,7 @@ def image_table_save_to_gallery(ctx) -> None:
             except Exception:
                 swallowed()  # figure cleanup is best-effort
 
-        cells = getattr(ctx.runtime.image_table, "cells", None) or []
+        cells = ctx.runtime.image_table.cells or []
         rows = len(cells)
         cols = len(cells[0]) if rows and cells[0] else 0
         label = f"Image grid ({rows}×{cols})" if rows and cols else "Image grid"

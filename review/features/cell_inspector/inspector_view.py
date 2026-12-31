@@ -262,7 +262,7 @@ class CellInspectorCard(QWidget):
         from review.data.cell_crop import popup_channels
 
         ctx = self.ctx
-        stage = str(getattr(ctx.state.review_image, "image_source", "raw") or "raw")
+        stage = str(ctx.state.review_image.image_source or "raw")
         return stage, tuple(popup_channels(ctx)), ctx.state.image_view.get_lut(self.st.channel)
 
     def _follow_the_page(self) -> None:

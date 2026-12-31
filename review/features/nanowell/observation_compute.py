@@ -91,7 +91,7 @@ def nanowell_metric_specs(ctx, wells) -> tuple[ObservationMetric, ...] | None:
     (``collect.site_channels`` reads the header rows only); ``None`` when the dataset holds no nanowell tables.
     The registry service ``observations.nanowell_metrics``, for a picker that lists the metrics while a plate
     opens."""
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return None
     wells = sorted(set(wells or ()))
@@ -156,7 +156,7 @@ def nanowell_observations(ctx, wells, baseline: str | None = None, *,
     evaluates a gate drawn on a nanowell metric against these rows (``scatter_gates=False``), and a Subset that
     names that gate would otherwise decide its own inputs."""
     st = ctx.state.feature_slice("nanowell")
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if st is None or not data_dir:
         return None
     wells = tuple(sorted(set(wells or ())))

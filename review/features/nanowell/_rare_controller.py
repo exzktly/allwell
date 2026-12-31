@@ -291,7 +291,7 @@ def hook(ctx, st) -> dict:
         _nwc()._fetch(ctx, "rare_results", key, job,
                       failed=lambda message: f"The rare-responder tests could not be run: {message}")
     return {"store": st.rare_results, "request": request, "guessed": st.control_guessed,
-            "direction": st.rare_direction, "variables": getattr(ctx.state.selection, "variables", None),
+            "direction": st.rare_direction, "variables": ctx.state.selection.variables,
             "stratify_by": st.rare_strata}
 
 

@@ -13,7 +13,7 @@ from review.features.saved_plots._report import build_saved_plots_report
 
 def _rec(rid, title, tab, summary):
     return SimpleNamespace(id=rid, title=title, tab=tab,
-                           created_at="2026-01-01T10:00:00", summary=summary)
+                           created_at="2026-01-01T10:00:00", summary=summary, copied_from="")
 
 
 def test_report_writes_valid_multipage_pdf(tmp_path):

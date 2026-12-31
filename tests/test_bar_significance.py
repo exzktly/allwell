@@ -10,6 +10,10 @@ import matplotlib.pyplot as plt
 
 from review.domain.significance import significance_stars
 from review.features.barplot.renderer import draw_significance_brackets
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def test_significance_marker_thresholds():
@@ -31,9 +35,9 @@ def test_significance_marker_thresholds():
 
 def _bars():
     return [SimpleNamespace(key="CTRL", has_mean=True, mean=5.0, spread=0.5,
-                            has_frac=True, frac=0.4, frac_spread=0.05),
+                            has_frac=True, frac=0.4, frac_spread=0.05, tp=float("nan")),
             SimpleNamespace(key="DRUG", has_mean=True, mean=6.0, spread=0.5,
-                            has_frac=True, frac=0.6, frac_spread=0.05)]
+                            has_frac=True, frac=0.6, frac_spread=0.05, tp=float("nan"))]
 
 
 def _app(pairwise, *, rsets=(), active_val_col="gfp_mean_intensity"):
@@ -46,15 +50,16 @@ def _app(pairwise, *, rsets=(), active_val_col="gfp_mean_intensity"):
     # takes — and would have made every test here measure a shape the app does
     # not have.
     from review.core.cell_gating_state import CellGatingState
+    from review.core.plot_state import PlotState
     from review.features.stats.state import StatsState
     _stats = StatsState()
     _stats.pairwise = list(pairwise or [])
     state = SimpleNamespace(
-        plot=SimpleNamespace(show_significance=True),
+        plot=PlotState(show_significance=True),
         stats=_stats,
-        channel=SimpleNamespace(active_val_col=active_val_col),
-        selection=SimpleNamespace(selections=_sels, selected_wells=set()),
-        dataset=SimpleNamespace(well_paths=_wp, pipeline_info={}),
+        channel=real(ChannelState, active_val_col=active_val_col),
+        selection=real(SelectionState, selections=_sels, selected_wells=set()),
+        dataset=real(DatasetState, well_paths=_wp, pipeline_info={}),
         cell_gating=CellGatingState(),
     )
     # The real ``AppState`` answers ``feature_slice(name)`` with the slice or
@@ -168,7 +173,7 @@ def test_brackets_draw_on_wells_match_when_names_differ():
 def _per_well_bars(keys=("C08", "D02")):
     """Bars as drawn in per-well mode: the bar's key IS the well token."""
     return [SimpleNamespace(key=k, has_mean=True, mean=5.0 + i, spread=0.5,
-                            has_frac=True, frac=0.4, frac_spread=0.05)
+                            has_frac=True, frac=0.4, frac_spread=0.05, tp=float("nan"))
             for i, k in enumerate(keys)]
 
 

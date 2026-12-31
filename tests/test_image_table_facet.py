@@ -14,6 +14,9 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.features.image_browser.image_table import facet_view as F
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 
 def _cell(well, chan, tp, fov="1"):
@@ -21,8 +24,8 @@ def _cell(well, chan, tp, fov="1"):
 
 
 def _ctx(row_dims, col_dims, well_labels=None):
-    st = SimpleNamespace(row_dims=row_dims, col_dims=col_dims)
-    ds = SimpleNamespace(well_labels=dict(well_labels or {}))
+    st = real(ImageTableState, row_dims=row_dims, col_dims=col_dims)
+    ds = real(DatasetState, well_labels=dict(well_labels or {}))
     return SimpleNamespace(state=SimpleNamespace(image_table=st, dataset=ds))
 
 

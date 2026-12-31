@@ -48,7 +48,7 @@ def show_threshold_curve(ctx, curve, *, on_pick=None, picked=None) -> None:
     *on_pick(threshold)* is called with the sampled threshold nearest a press
     on the line; *picked* is the threshold to ring on the curve, if any.
     """
-    popup = getattr(ctx.runtime.playground, "sweep_curve_popup", None)
+    popup = ctx.runtime.playground.sweep_curve_popup
     if popup is None or not popup.isVisible():
         popup, fig, canvas = dialog_chrome.curve_window(ctx.window, "Threshold curve")
         popup.finished.connect(

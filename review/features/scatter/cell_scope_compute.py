@@ -121,7 +121,7 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
     defaults to what this tab's own controls say — so the tab's call is
     unchanged.
     """
-    from review.core.channel_state_controller import get_fluor_gate
+    from review.domain.cutoffs import get_fluor_gate
 
     if entry_x is None or entry_y is None:
         if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built

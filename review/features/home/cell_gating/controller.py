@@ -42,13 +42,8 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QLabel, QLineEdit
 
 from core import debug_flags as _debug_flags
-from review.core.channel_state_controller import (
-    count_cutoff_tip,
-    get_all_fluor_gates,
-    ratio_label_for,
-    refresh_thresh_frac_quick_edit,
-    seg_channel_token_of,
-)
+from review.core.channel_state_controller import count_cutoff_tip, ratio_label_for, refresh_thresh_frac_quick_edit
+from review.domain.cutoffs import get_all_fluor_gates, seg_channel_token_of
 from review.core.plot_orchestrator import redraw_app
 from ui.controls.spec import Option
 from core.safe import swallow, swallowed

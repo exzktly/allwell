@@ -79,7 +79,7 @@ def _effective_thresh_frac_on(ctx, channel: str) -> float | None:
     channel's default, among others — and a line on the axis edge claiming to
     be a threshold is worse than no line.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
 
     token = str(channel or "").strip().lower()
     try:

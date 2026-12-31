@@ -70,9 +70,10 @@ from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState,
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions, render_rows
-from review.core.channel_state_controller import (
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
+    on_cutoff_for_column as _on_cutoff_for_column,
 )
 from util.well_token import canonical_well_label
 from review.core.plot_style import plot_style_of

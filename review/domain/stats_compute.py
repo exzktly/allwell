@@ -40,10 +40,7 @@ from review.domain.fov_integrity import check_fov_labels
 from review.domain.ratio_models import RATIO_PREFIX
 from domain.tp_match import tp_close, tp_close_mask
 from review.domain.gating_state import active_fluor_gates
-from review.core.channel_state_controller import (
-    get_all_fluor_gates,
-    on_cutoff_for_column,
-)
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 
 
 # ── Unified replicate model (single source of truth for BOTH stats and plots) ──

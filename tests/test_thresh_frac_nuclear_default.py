@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from review.core.channel_state_controller import get_thresh_frac_on
+from review.domain.cutoffs import get_thresh_frac_on
 from review.domain.gating_state import build_gating_block, default_thresh_frac_on
 from review.domain.viewer_state import read_pipeline_info
 from review.core.cell_gating_state import CellGatingState

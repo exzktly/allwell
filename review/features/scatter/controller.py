@@ -16,9 +16,8 @@ _logger = logging.getLogger(__name__)
 from review.core.ui_helpers import set_combo_values as _set_combo_values
 from review.core.ui_helpers import multiselect_button_text
 from review.core.selection_controller import has_plottable_selection
-from review.core.channel_state_controller import (
-    col_for_scatter_axis, get_fluor_gate,
-)
+from review.core.channel_state_controller import col_for_scatter_axis
+from review.domain.cutoffs import get_fluor_gate
 from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
 from core.safe import swallowed

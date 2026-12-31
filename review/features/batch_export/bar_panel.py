@@ -46,9 +46,10 @@ from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
 from review.core.plot_style import mark_time_rescale
-from review.core.channel_state_controller import (
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
+    on_cutoff_for_column as _on_cutoff_for_column,
 )
 from review.domain.selections_model import (
     well_display_label as _well_display_label,

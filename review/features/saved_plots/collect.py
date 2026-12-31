@@ -12,10 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from review.core.channel_state_controller import (
-    stored_fluor_gates,
-    seg_channel_token_of,
-)
+from review.domain.cutoffs import stored_fluor_gates, seg_channel_token_of
 from review.core.lazy import lazy_names
 from review.data.observations import NANOWELLS
 from review.persistence import view_state

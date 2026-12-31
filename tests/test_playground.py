@@ -253,7 +253,7 @@ def test_local_threshold_binary_does_not_touch_app_wide(playground_app, monkeypa
     app = playground_app
     st = app._app_state.playground
     from review.features.image_browser.playground import controller as C
-    from review.core.channel_state_controller import get_thresh_frac_on
+    from review.domain.cutoffs import get_thresh_frac_on
     frame = np.zeros((20, 20), dtype=np.float32)
     frame[2:6, 2:6] = 1000.0     # bright cell
     frame[12:16, 12:16] = 10.0   # dim cell

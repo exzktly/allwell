@@ -311,9 +311,7 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
 
 
 def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: bool, image_load_debug: bool) -> None:
-    from review.core.channel_state_controller import (
-        get_all_fluor_gates, on_cutoff_for_column,
-    )
+    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 
     widgets = ctx.widgets
     state = ctx.state

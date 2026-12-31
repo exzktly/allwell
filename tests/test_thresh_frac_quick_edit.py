@@ -20,14 +20,9 @@ from tests._summary_text import as_read  # noqa: E402
 
 
 
-from review.core.channel_state_controller import (
-    get_thresh_count_on,
-    get_thresh_frac_on,
-    refresh_thresh_frac_quick_edit,
-    set_on_cutoff,
-    set_thresh_frac_on,
-)
-from review.core.channel_state_controller import get_thresh_frac_on
+from review.core.channel_state_controller import refresh_thresh_frac_quick_edit, set_on_cutoff, set_thresh_frac_on
+from review.domain.cutoffs import get_thresh_count_on, get_thresh_frac_on
+from review.domain.cutoffs import get_thresh_frac_on
 from review.core.channel_state_controller import set_thresh_frac_on
 from tests._real_state import viewer_ctx
 from review.core.channel_state import ChannelState

@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from review.core.cell_gating_state import CellGatingState
-from review.core.channel_state_controller import get_all_fluor_gates, get_fluor_gate, stored_fluor_gates
+from review.domain.cutoffs import get_all_fluor_gates, get_fluor_gate, stored_fluor_gates
 from review.data.data_loading import _all_fluor_values_filtered, aggregate_with_threshold_df
 from review.features.home.cell_gating.gating_compute import apply_fluor_gating, inclusion_counts
 

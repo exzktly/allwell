@@ -133,7 +133,8 @@ def _shell(shell_ctx):
 
 def test_a_plot_saved_without_starting_cutoffs_is_still_cut_nowhere(shell_ctx):
     """A saved plot's block can hold ``starting_cutoffs: false``, and it is drawn as it was saved."""
-    from review.core.channel_state_controller import on_cut_not_set, on_cutoff_for_column
+    from review.core.channel_state_controller import on_cut_not_set
+    from review.domain.cutoffs import on_cutoff_for_column
 
     ctx = _shell(shell_ctx)
     assert on_cutoff_for_column(ctx, "gfp_mean_intensity") == 50.0

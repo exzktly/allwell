@@ -211,7 +211,7 @@ def app_threshold(ctx) -> float:
     aggregation for two different cutoffs in one collect where the app asks for
     one. The app's own redraw resolves the cutoff with this exact expression.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
     return on_cutoff_for_column(
         ctx, ctx.state.channel.active_val_col,
         channel=ctx.state.channel.active_channel)

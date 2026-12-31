@@ -185,10 +185,7 @@ def save_to_pipeline_info(ctx) -> bool:
 
 def live_block(ctx) -> dict:
     """The ``cell_gating`` block of the live slice, as a save writes it; empty with everything at its default."""
-    from review.core.channel_state_controller import (
-        stored_fluor_gates,
-        seg_channel_token_of,
-    )
+    from review.domain.cutoffs import stored_fluor_gates, seg_channel_token_of
     from review.domain.gating_state import (
         build_gating_block,
         count_cutoff_values,

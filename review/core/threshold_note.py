@@ -23,7 +23,8 @@ def cut_applies(ctx, val_col: str, *, channel: str | None = None) -> bool:
     False where every included cell is in the ON population: a shape or a nanowell metric has no cutoff, a spot count
     starts at one below any tally, and a channel whose cutoff nobody set may start at one that cuts nothing
     (``on_cut_not_set``). A thresholding gate chooses the cells whatever the column."""
-    from review.core.channel_state_controller import on_cut_not_set, on_cutoff_for_column
+    from review.core.channel_state_controller import on_cut_not_set
+    from review.domain.cutoffs import on_cutoff_for_column
     from review.domain.metric_registry import CUTOFF_INTENSITY, cutoff_kind_for_column
     from review.domain.stats_compute import _thresh_on_col
 

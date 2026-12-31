@@ -42,11 +42,8 @@ from review.domain.stats_compute import (
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current
 from review.core.plot_state import error_bar_settings, spread_kind_label
-from review.core.channel_state_controller import (
-    active_channel_label,
-    get_all_fluor_gates,
-    on_cutoff_for_column,
-)
+from review.core.channel_state_controller import active_channel_label
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.threshold_note import cut_applies
 from review.core.timepoint_sync import current_focus_tp, nearest_index
 from domain.tp_match import tp_close

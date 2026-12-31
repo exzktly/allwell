@@ -186,7 +186,7 @@ def test_the_empty_message_names_the_spot_cutoff_when_it_cut_every_cell():
 
 
 def test_the_resolver_reads_each_counts_own_cutoff():
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
 
     ctx = _state_ctx()
     ctx.state.cell_gating.thresh_count_on = {"mcherry": 7.0}

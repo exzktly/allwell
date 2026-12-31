@@ -251,7 +251,7 @@ def _response_ctx(monkeypatch, *, well_stats, fov_stats, n_stats):
     Property: a count read off the band's column would describe the wrong
     channel under the right axis label.
     """
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
     import review.domain.stats_compute as sc
     from review.domain import sample_variables as sv
 
@@ -264,7 +264,7 @@ def _response_ctx(monkeypatch, *, well_stats, fov_stats, n_stats):
     monkeypatch.setattr(sc, "compute_rep_stats", lambda *a, **k: well_stats)
     monkeypatch.setattr(sc, "compute_rep_per_fov_stats", lambda *a, **k: fov_stats)
     monkeypatch.setattr(sc, "compute_rep_n_above_stats", _n)
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
 
     dose = sv.Variable(id="dose", name="Dose", kind=sv.NUMBER, unit="µM",
                        values=(sv.VariableValue("d0", "1", 1.0),))

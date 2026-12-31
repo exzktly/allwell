@@ -467,9 +467,7 @@ def collect_scatter_agg_data(
                 return body[len(prefix) + 1:].lower(), "smfish", column_metric
         return "gfp", "mean", suffix_metric
 
-    from review.core.channel_state_controller import (
-        get_all_fluor_gates, on_cutoff_for_column,
-    )
+    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 
     ch_x, metric_x, intensity_x = parse_statistic(stat_x)
     ch_y, metric_y, intensity_y = parse_statistic(stat_y)

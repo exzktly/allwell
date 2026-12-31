@@ -15,7 +15,7 @@ the figure it was saved from.
 
 from __future__ import annotations
 
-from review.core.channel_state_controller import on_cutoff_for_column
+from review.domain.cutoffs import on_cutoff_for_column
 from review.domain.stats_compute import _thresh_on_col
 from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY

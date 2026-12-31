@@ -38,10 +38,8 @@ from review.core.plot_annotations import (
 from review.core.lazy import lazy as _lazy
 from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide
-from review.core.channel_state_controller import (
-    get_fluor_gate as _get_fluor_gate,
-    ratio_label_for as _ratio_label_for,
-)
+from review.core.channel_state_controller import ratio_label_for as _ratio_label_for
+from review.domain.cutoffs import get_fluor_gate as _get_fluor_gate
 from review.data.data_loading import get_rows as _get_rows
 from review.domain.time_rescale import rescale_for as _rescale_for
 from util.timepoint import hours_label

@@ -154,7 +154,8 @@ stats_refresh_map = _lazy("review.features.stats.controller", "stats_refresh_map
 from review.core.ui_helpers import refresh_plot_empty_states
 update_bar_tp_menu, rep_sets_active, refresh_bar_layout_btn_state = _lazy_names("review.features.barplot.controller", "update_bar_tp_menu", "rep_sets_active", "refresh_bar_layout_btn_state")
 bar_well_display_label, collect_bar_items_for_app = _lazy_names("review.features.barplot.collect", "bar_well_display_label", "collect_bar_items_for_app")
-from review.core.channel_state_controller import get_fluor_gate, get_all_fluor_gates, refresh_thresh_frac_quick_edit, set_ratio_metrics
+from review.core.channel_state_controller import refresh_thresh_frac_quick_edit, set_ratio_metrics
+from review.domain.cutoffs import get_fluor_gate, get_all_fluor_gates
 from review.domain.selections_model import color_for_replicate_set, replicate_display_label, well_display_label
 from review.core.load_controller import load_path_shim
 from review.core.plot_orchestrator import redraw_app

@@ -93,7 +93,7 @@ def _type(box, text: str) -> None:
 
 
 def test_typing_the_spot_cutoff_applies_it_and_saves_it_and_leaves_the_voxel_cutoff_alone(volume_gating):
-    from review.core.channel_state_controller import count_cutoff_for_metric, get_thresh_count_on, get_thresh_spots3d_on
+    from review.domain.cutoffs import count_cutoff_for_metric, get_thresh_count_on, get_thresh_spots3d_on
 
     ctx, data_dir = volume_gating
     spots_box = ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL]

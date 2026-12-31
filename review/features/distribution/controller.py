@@ -21,9 +21,8 @@ from core.safe import swallowed
 from review.core.plot_style import (
     apply_export_style_to_current, figure_prefs, relayout, style_legend,
 )
-from review.core.channel_state_controller import (
-    active_channel_label, get_all_fluor_gates, on_cutoff_for_column,
-)
+from review.core.channel_state_controller import active_channel_label
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.observation_band import stamp_cells_footer
 from review.features.distribution import _observations as _nw_dist
 from review.features.distribution._key_room import keep_room_for_key
@@ -286,7 +285,7 @@ def _has_on_cutoff(ctx) -> bool:
       a dead left margin and an orange marker hanging in negative-spot space,
       which is exactly the artifact this test exists to prevent for shapes.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
     from review.domain.metric_registry import (
         CUTOFF_COUNT, CUTOFF_NONE, cutoff_kind_for_column,
     )

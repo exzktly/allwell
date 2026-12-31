@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from domain.tp_match import tp_close, tp_close_mask
-from review.core.channel_state_controller import get_all_fluor_gates, get_fluor_gate, on_cut_not_set, on_cutoff_for_column
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import get_all_fluor_gates, get_fluor_gate, on_cutoff_for_column
 from review.core.lazy import lazy, lazy_names
 from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY
 from review.domain.heatmap_metrics import METRIC_EVENTS, METRIC_FRACTION

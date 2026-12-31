@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 pytest.importorskip("PySide6")
 from review.features.image_browser.controller import show_image_browser_subtab
-from review.core.channel_state_controller import get_thresh_frac_on
+from review.domain.cutoffs import get_thresh_frac_on
 from review.core.channel_state_controller import set_thresh_frac_on
 
 

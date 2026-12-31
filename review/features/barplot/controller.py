@@ -6,7 +6,7 @@ which hand the values to ``renderer`` to draw.
 
 from __future__ import annotations
 
-from review.core.channel_state_controller import on_cutoff_for_column
+from review.domain.cutoffs import on_cutoff_for_column
 from review.core.empty_state_copy import NO_DATASET_MESSAGE
 from review.core.multi_pickers import refresh_face, set_ticks
 from review.core.plot_orchestrator import refresh_order_lists

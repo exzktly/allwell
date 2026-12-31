@@ -22,7 +22,7 @@ from review.domain.selections_model import (
     well_display_label,
     well_display_label_and_source,
 )
-from review.core.channel_state_controller import get_all_fluor_gates, on_cutoff_for_column
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.data.data_loading import extract_well_token as _extract_well_token
 
 import logging

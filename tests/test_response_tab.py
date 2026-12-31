@@ -52,11 +52,11 @@ def tab(qtbot, monkeypatch):
     """A ctx with a real X combo and a real axes, and stubbed statistics."""
     from matplotlib.figure import Figure
 
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
     import review.core.plot_style as ps
     import review.domain.stats_compute as sc
 
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     monkeypatch.setattr(sc, "compute_rep_stats",
                         lambda ctx, rset, t, thr, sem, **kw: (10.0, 1.0, 0.5, 0.1))
     monkeypatch.setattr(ps, "apply_ax_style", lambda *a, **k: None)

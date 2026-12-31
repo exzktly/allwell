@@ -479,7 +479,7 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         f"_aw_asleep=$(printf '%s\\n' \"$_aw_all\" | awk 'NF==2 && $2 !~ /^({awake})$/ {{print $1}}' | {merge}); ",
         # Said by what the listing shows: only a powered-down node (`~`, or one already powering up or down) is
         # something Slurm will boot. With none — a cluster without power saving — the job waits for one to free.
-        f"elif printf '%s\\n' \"$_aw_all\" | awk '$2 ~ /[~#%!]/ {{f=1}} END {{exit !f}}'; then "
+        "elif printf '%s\\n' \"$_aw_all\" | awk '$2 ~ /[~#%!]/ {f=1} END {exit !f}'; then "
         'echo "[remote] scheduler: no free powered-on node in $_aw_where — Slurm will boot one"; ',
         'else echo "[remote] scheduler: every powered-on node in $_aw_where is busy and none is powered down to boot '
         '— the job waits in the queue for one to free"; fi; ',

@@ -35,6 +35,7 @@ from dataclasses import replace
 from review.domain import plot_members as _members
 from review.domain import ratio_of_ratios as rr
 from review.domain.fold_change import resolve_control_wells
+from review.domain.numeric import is_number
 from review.domain.significance import p_phrase
 from review.domain.stats_compute import group_replicate_stats
 from review.domain.stats_tests import bh_adjust, contrast_t_test
@@ -163,19 +164,25 @@ def apply_relative_to(ctx, collector, items: list) -> list:
             out.append(_blank(item, stage1, rr.NOT_CROSSED, problem, base_key))
             continue
         base = by_key_tp.get((base_key, float(item.tp)))
-        if not item.has_mean:
-            out.append(_blank(item, stage1, rr.NO_VALUE, "no value at this timepoint"))
-            continue
-        if base is None or not base.has_mean:
+        if base is None:
             out.append(_blank(item, stage1, rr.BASELINE_NO_VALUE,
                               f"its baseline {base_key} has no value at this timepoint",
                               base_key))
             continue
+        # Each panel is divided on its own: a bar with no cell above the cut has no mean, and its fraction and its events
+        # are still measured. A panel is blank only where the bar or its baseline has no value of that panel.
+        frac, frac_spread = _panel(item, base, "frac", "frac_spread", item.has_frac and base.has_frac, op)
+        n, n_spread = _panel(item, base, "n_above", "n_above_spread",
+                             is_number(item.n_above) and is_number(base.n_above), op)
+        if not item.has_mean or not base.has_mean:
+            outcome, detail = ((rr.NO_VALUE, "no mean at this timepoint") if not item.has_mean else
+                               (rr.BASELINE_NO_VALUE, f"its baseline {base_key} has no mean at this timepoint"))
+            out.append(replace(
+                _blank(item, stage1, outcome, detail, base_key),
+                frac=frac, frac_spread=frac_spread, has_frac=math.isfinite(frac),
+                n_above=n, n_above_spread=n_spread, rel_tick=label))
+            continue
         mean, spread = rr.combine(item.mean, item.spread, base.mean, base.spread, op)
-        frac, frac_spread = rr.combine(item.frac, item.frac_spread, base.frac,
-                                       base.frac_spread, op)
-        n, n_spread = rr.combine(item.n_above, item.n_above_spread, base.n_above,
-                                 base.n_above_spread, op)
         named = {cell_names.get(cell) or ",".join(sorted(cell)): (cell, w)
                  for cell, w in weights.items()}
         test = contrast_t_test({n: values(c, item.tp) for n, (c, _w) in named.items()},
@@ -234,6 +241,13 @@ def _not_crossed(vset, slice_, x_wells, x_ctrl, base_ctrl, x_ctrl_name: str,
                     f"{base_ctrl_name} differ on {variable.name}, so this would "
                     f"not be a ratio of ratios {fix}")
     return ""
+
+
+def _panel(item, base, value: str, spread: str, has: bool, op: str) -> tuple[float, float]:
+    """One panel's ``(R, spread)``, or NaN where the bar or its baseline has no value there (*has*)."""
+    if not has:
+        return _NAN, _NAN
+    return rr.combine(getattr(item, value), getattr(item, spread), getattr(base, value), getattr(base, spread), op)
 
 
 def _blank(item, stage1, outcome: str, detail: str, base_key: str = ""):

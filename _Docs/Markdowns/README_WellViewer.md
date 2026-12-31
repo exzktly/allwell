@@ -5265,6 +5265,12 @@ the next.
   where its content is and either side can be switched without focusing it
   first. It needs a second tab to show something; a tab can't be split against
   itself.
+  A button or link that leads to another page works here too. When that page is
+  in the other pane, the pane becomes the focused one (Scatter Plot's link to a
+  nanowell, with Nanowells beside it). When it is in neither pane, Split View
+  closes and the page is shown, as when you choose it on the rail (**Show in
+  Review CSV**). A click in the pane you are not using does what it says and
+  focuses that pane; you do not need to click once to focus it first.
   A Review-only control — it's hidden while Analyze or Datasets is active,
   and switching to either exits an active split automatically.
 
@@ -6119,6 +6125,9 @@ When something cannot be computed, the note says which bar and why: no
 vehicle sample matches it, two do (tick another variable, or pool them), a
 condition has a single well so there is no test, or a value is zero or below so
 there is no logarithm (use Subtract, or check background subtraction).
+Each panel is judged on its own: a sample with no cell above the ON threshold
+has no mean, so its Mean bar is missing and named in the note, while its
+fraction and its events are still drawn.
 
 **Step 1 has to pair within each treatment.** The ratio of ratios needs each
 sample divided by the control *at its own treatment* — Mut·Drug by WT·Drug,

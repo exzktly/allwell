@@ -58,6 +58,9 @@ ENABLED = True
 #: just narrows/clips). Restored to 0 on exit so single-tab view is unaffected.
 _SPLIT_PANE_MIN_W = 160
 
+#: How often a focus change waiting for the mouse button asks again whether it is still held.
+_RELEASE_POLL_MS = 15
+
 
 # ── Per-pane chrome (each pane keeps its own sub-tab strip) ──────────────────
 
@@ -330,7 +333,21 @@ class _SplitFocusWatcher(QObject):
             # reparents the panes + re-runs the visible-tab refresh, which must
             # not run synchronously inside focus delivery. Idempotent — a no-op
             # when the focused pane is unchanged.
-            QTimer.singleShot(0, lambda t=top: focus_split(self._app._ctx, t))
+            QTimer.singleShot(0, lambda t=top: self._focus_when_released(t))
+
+    def _focus_when_released(self, top: str) -> None:
+        """Focus pane *top* once no mouse button is held. The switch redraws the page, and a page that tells a click from a
+        drag at the release (the Nanowells Distribution) would lose a press redrawn away under the pointer."""
+        try:
+            split = self._app._ctx.runtime.split
+        except RuntimeError:
+            return  # the window was deleted while the button was held
+        if not split.active or top not in (split.tab_a, split.tab_b):
+            return
+        if QApplication.mouseButtons() != Qt.NoButton:
+            QTimer.singleShot(_RELEASE_POLL_MS, lambda: self._focus_when_released(top))
+            return
+        focus_split(self._app._ctx, top)
 
 
 def _install_split_focus_filter(ctx) -> None:
@@ -450,6 +467,23 @@ def _nav_intercept(ctx, _key) -> bool:
     return False
 
 
+def _show_page(ctx, name: str) -> bool:
+    """A link or a button asks the centre notebook for the page *name* while split (``NamedPageStack.show_page_hook``).
+
+    The notebook is hidden and has given both panes' pages away, so on its own it would find neither of them, and would
+    turn a page nobody can see for any other. A page in a pane becomes the focused pane (``True``: shown). Any other page
+    is shown as the rail shows it: Split View is left first, and the notebook goes on to it (``False``)."""
+    split = ctx.runtime.split
+    if not split.active:
+        return False
+    if name in (split.tab_a, split.tab_b):
+        focus_split(ctx, name)
+        return True
+    if name in ctx.window._notebook.pageNames():
+        _nav_intercept(ctx, name)
+    return False
+
+
 def _exit_on_mode(ctx, mode: str = "review") -> None:
     """Leave Split View when the Review/Analyze/Datasets mode switches, and
     hide the toggle entirely outside Review — it's a Review-only feature
@@ -540,6 +574,7 @@ def install_split_view(ctx) -> None:
     tab_controller.split_focus_provider = _focused_leaf
     tab_controller.split_visible_provider = _visible_leaves
     tab_controller.split_nav_intercept = _nav_intercept
+    nb.show_page_hook = lambda name: _show_page(ctx, name)
 
     # 4. Exit split (and hide the toggle) on a mode switch away from Review.
     sig = getattr(app, "modeChanged", None)

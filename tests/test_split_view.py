@@ -382,3 +382,50 @@ def test_dataset_reload_exits_split(loaded_app, mini_dataset):
     # Notebook restored intact — no detached/dangling pages.
     assert "Plotting" in app._notebook.pageNames()
     assert "Image Browser" in app._notebook.pageNames()
+
+
+# ── A link or a button asking the notebook for a page while split ────────────
+
+def test_a_page_in_a_pane_is_found_and_becomes_the_focused_pane():
+    from review.core import split_view as sv
+
+    app, st, _ = _split_app()
+    split = app._ctx.runtime.split
+    sv.enter_split(app._ctx, "Plotting", "Saved Plots")
+    assert st.setCurrentByName("Saved Plots") is True
+    assert (split.active, split.focused) == (True, "Saved Plots")
+    assert st.setCurrentByName("Nowhere") is False           # no such page: nothing moves
+    assert (split.active, split.focused) == (True, "Saved Plots")
+
+
+def test_a_page_in_neither_pane_leaves_split_view_and_is_shown():
+    """The hidden notebook used to turn to it while both panes stayed as they were."""
+    from review.core import split_view as sv
+
+    app, st, _ = _split_app()
+    split = app._ctx.runtime.split
+    split.toggle_btn.setChecked(True)
+    sv.enter_split(app._ctx, "Plotting", "Saved Plots")
+    assert st.setCurrentByName("Statistics") is True
+    assert not split.active and not split.toggle_btn.isChecked()
+    assert st.currentName() == "Statistics" and not st.isHidden()
+
+
+def test_the_focus_waits_for_the_mouse_button_and_forgets_a_pane_that_has_gone(monkeypatch):
+    from PySide6.QtCore import Qt
+
+    from review.core import split_view as sv
+
+    app, _st, _ = _split_app()
+    split = app._ctx.runtime.split
+    sv.enter_split(app._ctx, "Plotting", "Saved Plots")
+    watcher, later, held = split.focus_filter, [], [Qt.LeftButton]
+    monkeypatch.setattr(sv.QTimer, "singleShot", lambda _ms, fn: later.append(fn))
+    monkeypatch.setattr(sv.QApplication, "mouseButtons", lambda: held[0])
+    watcher._focus_when_released("Saved Plots")
+    assert split.focused == "Plotting" and len(later) == 1
+    held[0] = Qt.NoButton
+    later.pop()()
+    assert split.focused == "Saved Plots" and not later
+    watcher._focus_when_released("Statistics")               # in no pane
+    assert split.focused == "Saved Plots"

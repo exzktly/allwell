@@ -10831,7 +10831,11 @@ test_not_installed_is_single_tab`.)
   `MouseButtonPress` delivery (e.g. a click that lands while Image Table
   "Generate" is recompositing the focused pane) would mutate the widget tree
   mid-dispatch and crash — running it on the next event-loop turn lets the click
-  finish first. Split auto-exits on a mode switch (connected to
+  finish first. It also waits for the mouse button to come up
+  (`_SplitFocusWatcher._focus_when_released`, which asks again every `_RELEASE_POLL_MS`): the
+  switch redraws the page, and a figure that tells a click from a drag at the
+  release (the Nanowells Distribution) would lose a press redrawn away under the
+  pointer. Split auto-exits on a mode switch (connected to
   `app.modeChanged`), on rail navigation (`split_nav_intercept` in
   `_on_section_nav_changed`), and at the **start of a dataset load**
   (`load_controller.load_directory`) — the load restores view-state + redraws
@@ -10845,6 +10849,14 @@ test_not_installed_is_single_tab`.)
   hides the toggle button (and its right-pane dropdown, if open) outside
   Review and shows it again on returning — previously it just sat in the
   Analyze/Datasets top bar with nothing for it to act on.
+- **A jump to another page.** Links and buttons go to a page through
+  `_notebook.setCurrentByName(name)`, and while split the notebook is hidden and
+  has given both panes' pages away. So `install_split_view` sets the notebook's
+  `NamedPageStack.show_page_hook` to `_show_page`: a page in a pane becomes the
+  focused pane and the call answers `True`; any other page of the notebook leaves
+  Split View first, as rail navigation does, and is then shown. Callers do nothing
+  of their own. Guards: `tests/test_split_view.py` and, through the real window,
+  `tests/test_split_view_links_app.py`.
 
 ### 5.10a The 3-D view (a window of its own, one-line removable)
 
@@ -21876,6 +21888,9 @@ Edit on, the canvas focused. Two entries reach it: *Correct … in All-Well…* 
 the switch with `_viewer_phone.EDITING_NEEDS_DESK` and holds editing off, and `EditorBody.set_middle_only` hides the neighbouring panes, the lineage
 band and the inspector column, so the middle frame takes the strip, bare (`MiddleFrame.set_bare`: no notice and no caption, so a
 sideways phone keeps the picture's height), with the header's frame chip hidden and a least side of half `Metrics.editor_min_frame`.
+Where the body is wide enough for the least frame beside the column of the header and the frame bar, its least height is the taller of
+those two, not the three stacked (`EditorBody.minimumSizeHint`, asked again when the width changes), and it stands them side by side at any
+height too low for the stack (`is_side_by_side`), the frame giving up the width the column needs.
 The frame bar's step buttons are the touch floor wide there (`FrameBar._fit_steps`, `theme.desk_ceiling`, held in the buttons'
 own sheet on a phone because the application sheet's touch rule replaces a code-set width at each polish, and re-fitted by
 `_aw_rescale`). `tests/test_tracking_cells_view.py` drives all of this through the page's real
@@ -32023,7 +32038,8 @@ raw and cannot overwrite the note the drawn figure reads, and Batch Export,
 which collects through `collect_bar_items_for_group`, never reaches it. It
 matches bars with `variable_pairing.match_by_variable` over the same
 `member_wells` stage 1 resolves through; combines the Mean, Fraction and Events
-panels with `ratio_of_ratios.combine`; keeps stage 1's `(mean, spread,
+panels with `ratio_of_ratios.combine`, each on its own values (`_panel`), so a bar or a baseline
+with no mean blanks the Mean panel alone, with outcome `no_value` or `baseline_no_value`, which describe the mean; keeps stage 1's `(mean, spread,
 has_mean)` on `BarItem.stage1` so the CSV's `fold_change_*` columns never change
 meaning; and tests each bar's interaction with `stats_tests.contrast_t_test`
 over the replicate values `group_replicate_stats` returns — the records every

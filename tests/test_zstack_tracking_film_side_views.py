@@ -74,12 +74,12 @@ def test_the_z_bar_and_side_views_fall_under_the_scrubber_for_the_eye_and_for_ta
     _on(qtbot, viewer)                                                              # the mode's choice is on show once ticked
     viewer.layout().activate()
     assert _seen_top_to_bottom(viewer) == ["heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "side",
-                                           "strip", "edit", "relatives", "actions"]
+                                           "frames", "relatives", "goto"]
     bar = viewer._z_bar
     assert bar.isVisibleTo(viewer) and bar.y() >= viewer._slider.parentWidget().geometry().bottom()   # under the scrubber
     expected = [viewer._auto_btn, viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider,
                 bar.show_combo, bar.scrubber.back_button, bar.scrubber.forward_button, bar.scrubber.slider,
-                viewer._sv.box, viewer._sv.combo, viewer._thumbs[0]]
+                viewer._sv.box, viewer._sv.combo, viewer._sections["frames"].header(), viewer._thumbs[0]]
     stops = _tab_stops(viewer)
     first = stops.index(viewer._auto_btn)
     assert stops[first:first + len(expected)] == expected

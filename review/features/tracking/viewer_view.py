@@ -4,8 +4,11 @@
 square window with the nucleus outlined, and a filmstrip of every frame of the track. It answers one question, *is this
 track really one cell?*, and it has no editing tools. It is built so that an editor can be added without changing it
 (tracker section 5.12 point 5): it knows the cell under the scrubber (:meth:`TrackViewer.current_cell`) and which track
-is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) beneath the
-filmstrip for an editor's buttons.
+is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) in its
+*Go to* section for an editor's buttons.
+
+The filmstrip, the relatives and the ways out to other places are three folding sections, *Frames*, *Relatives* and *Go
+to* (:mod:`_viewer_sections`).
 
 **One window, one range.** Every frame of a track is cut to the same square, centred on the cell's own centroid in
 image coordinates, so the cell stays still and its surroundings move; a window sized per frame would make the cell
@@ -23,7 +26,7 @@ load and an abandoned load never paints. Stepping is never blocked by loading.
 **What this module does not show.** A timepoint a track has no cell in (a gap) is drawn as a named placeholder and never
 as a black square or the previous frame, with a line under the filmstrip that names it.
 
-**Relatives.** A track that has a parent or daughters in the table shows one card for each under the filmstrip
+**Relatives.** A track that has a parent or daughters in the table shows one card for each in the *Relatives* section
 (``_relatives_box``): the parent's last frame and each daughter's first, with the text ``Parent #<id>`` and
 ``Daughter #<id>``. A card is lit (a 2 px accent border, the ``lit`` property) when it is the next thing to look at: the
 parent's at the track's first frame, the daughters' at its last. Pressing one emits :attr:`TrackViewer.relativeRequested`
@@ -56,7 +59,7 @@ from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_ph
 from review.data.cell_crop import normalise, outline
 from review.data.volume_mask import is_volume
 from review.domain.z_view import NO_MEASURED_IMAGE, ZView
-from review.features.tracking import _film_load, _film_side_view, _viewer_phone, film_compute, link_state_compute
+from review.features.tracking import _film_load, _film_side_view, _viewer_phone, _viewer_sections, film_compute, link_state_compute
 from review.features.tracking._film_load import DASHED, FAINT, SOLID, Loaded
 from review.features.tracking._page_reads import chosen
 from review.features.tracking._frame_masks import popup_channels
@@ -582,11 +585,8 @@ class TrackViewer(QWidget):
         self._syncing_z = False
         follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 
-        strip = QWidget(self)
-        svert = QVBoxLayout(strip)
-        svert.setContentsMargins(0, 0, 0, 0)
-        svert.setSpacing(theme.Spacing.xs)
-        self._scroll = QScrollArea(strip)
+        frames = _viewer_sections.build(self, _viewer_sections.FRAMES)
+        self._scroll = QScrollArea(frames.body())
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QScrollArea.NoFrame)
         self._scroll.setFocusPolicy(Qt.NoFocus)              # not a Tab stop of its own: its thumbnails are
@@ -601,40 +601,41 @@ class TrackViewer(QWidget):
         bvert.addWidget(self._flow_host)
         bvert.addWidget(self._row_host)
         self._scroll.setWidget(body)
+        # A strip whose scrollable range changes (it narrowed, or was laid out on opening) keeps the frame on show in it.
+        for bar in (self._scroll.horizontalScrollBar(), self._scroll.verticalScrollBar()):
+            bar.rangeChanged.connect(lambda *_: QTimer.singleShot(0, self, self._show_current_thumb))
         self._frame.installEventFilter(self)                 # the picture is drawn at the size it is shown
         self._scroll.viewport().installEventFilter(self)     # the strip is as tall as its rows need once it has a width
-        svert.addWidget(self._scroll)
-        self._note = QLabel("", strip)
+        frames.addWidget(self._scroll)
+        self._note = QLabel("", frames.body())
         self._note.setWordWrap(True)
         self._note.setProperty("textRole", "help")
-        svert.addWidget(self._note)
-        self._sections["strip"] = strip
+        frames.addWidget(self._note)
+        self._sections["frames"] = frames
 
+        goto = _viewer_sections.build(self, _viewer_sections.GO_TO)
         # The place an editor's buttons will go: empty, hidden, and a flow so they wrap (tracker section 5.12 point 5).
-        self._edit_row = QWidget(self)
+        self._edit_row = QWidget(goto.body())
         self._edit_row.setObjectName(EDIT_ROW_NAME)
         FlowLayout(self._edit_row)
         self._edit_row.hide()
-        self._sections["edit"] = self._edit_row
+        goto.addWidget(self._edit_row)
 
-        # The relatives row: one card for each relative, then the sentence about the track's ends. Absent without relatives.
-        self._relatives_box = QWidget(self)
-        rvert = QVBoxLayout(self._relatives_box)
-        rvert.setContentsMargins(0, 0, 0, 0)
-        rvert.setSpacing(theme.Spacing.xs)
-        self._cards_host = QWidget(self._relatives_box)
+        # The relatives: one card for each, then the sentence about the track's ends. No section without relatives.
+        self._relatives_box = _viewer_sections.build(self, _viewer_sections.RELATIVES)
+        self._cards_host = QWidget(self._relatives_box.body())
         self._cards_flow = FlowLayout(self._cards_host, 0, _STRIP_GAP, _STRIP_GAP)
-        rvert.addWidget(self._cards_host)
-        self._relatives_note = QLabel("", self._relatives_box)
+        self._relatives_box.addWidget(self._cards_host)
+        self._relatives_note = QLabel("", self._relatives_box.body())
         self._relatives_note.setWordWrap(True)
         self._relatives_note.setProperty("textRole", "help")
-        rvert.addWidget(self._relatives_note)
+        self._relatives_box.addWidget(self._relatives_note)
         self._relatives_box.hide()
         self._sections["relatives"] = self._relatives_box
 
         # One line at any width, what does not fit in a ⋯ menu (``widgets.overflow_row``): a row of actions that wraps no
         # longer reads as one row of choices, and the unfolded Duo's sheet is narrower than the two together.
-        actions = OverflowRow(self, theme.Spacing.xs)
+        actions = OverflowRow(goto.body(), theme.Spacing.xs)
         # Out to the field (row K3): built only in a build that has the Segmentation page's service.
         self._open_btn = None
         if self.ctx.features.service("image_browser.show_cell") is not None:
@@ -654,7 +655,8 @@ class TrackViewer(QWidget):
         self._pop_btn.setToolTip("Show this viewer in a window of its own")
         self._pop_btn.clicked.connect(self.pop_out)
         actions.add(self._pop_btn)
-        self._sections["actions"] = actions
+        goto.addWidget(actions)
+        self._sections["goto"] = goto
 
         bright = QWidget(self)
         bvl = QVBoxLayout(bright)
@@ -763,9 +765,20 @@ class TrackViewer(QWidget):
         if self._scroll.height() != height:
             self._scroll.setFixedHeight(height)
 
+    def _show_current_thumb(self) -> None:
+        if 0 <= self._pos < len(self._thumbs):
+            self._scroll.ensureWidgetVisible(self._thumbs[self._pos])
+
     def _per_row(self) -> int:
-        px = _viewer_phone.thumb_px(self._phone)
-        return max(1, self._scroll.viewport().width() // (px + _STRIP_GAP))
+        """How many thumbnails a row of the strip holds (on a phone, how many its one row shows), from the width of the
+        *Frames* section: the strip itself keeps the width it last had open while the section is folded."""
+        step = _viewer_phone.thumb_px(self._phone) + _STRIP_GAP
+        frames = self._sections["frames"]
+        margins = frames.contentLayout().contentsMargins()
+        width = frames.width() - margins.left() - margins.right()
+        if not self._phone and len(self._thumbs) > STRIP_ROWS * (width // step):     # the sheet scrolls: its bar takes room
+            width -= self._scroll.verticalScrollBar().sizeHint().width()
+        return max(1, width // step)
 
     # ── the interface other rows rely on ────────────────────────────────────────────────────────────────────
 
@@ -1049,10 +1062,13 @@ class TrackViewer(QWidget):
     def _chain_tab_order(self) -> None:
         """Tab order is the order the parts are seen in, which a desk and a phone each have their own of
         (:func:`_viewer_phone.order`); inside a part it is the order its controls were built in (:func:`_stops_in`). Two
-        parts name their controls: the filmstrip is its thumbnails, which are made again per form, and the actions end
-        with their ⋯, which is built first. Made again whenever the thumbnails are made again."""
-        named = {"strip": self._thumbs,
-                 "actions": [b for b in (self._open_btn, self._open_3d_btn, self._pop_btn, self._actions.more) if b]}
+        parts name their controls, after their section's header: *Frames* is its thumbnails, which are made again per form,
+        and *Go to* is the editor's row and then the actions, which end with their ⋯, built first. Made again whenever the
+        thumbnails are made again."""
+        frames, goto = self._sections["frames"], self._sections["goto"]
+        named = {"frames": [frames.header(), *self._thumbs],
+                 "goto": [goto.header(), *_stops_in(self._edit_row),
+                          *(b for b in (self._open_btn, self._open_3d_btn, self._pop_btn, self._actions.more) if b)]}
         chain = []
         for name in _viewer_phone.order(self._phone):
             chain += named[name] if name in named else _stops_in(self._sections[name])
@@ -1221,8 +1237,7 @@ class TrackViewer(QWidget):
         self._slider_sync()
         for t in self._thumbs:
             t.set_current(t.index == index)
-        if 0 <= index < len(self._thumbs):
-            self._scroll.ensureWidgetVisible(self._thumbs[index])
+        self._show_current_thumb()
         if index in self._remaining:                     # a frame stepped to that is not loaded yet goes first
             self._remaining.remove(index)
             self._remaining.insert(0, index)

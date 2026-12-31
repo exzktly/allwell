@@ -527,3 +527,15 @@ def test_a_reason_above_the_buttons_is_counted_at_the_row_s_width(qtbot):
     expected = line + row._column.spacing() + 16 + m.top() + m.bottom()
     assert row.sizeHint().height() == expected
     assert row.height() >= row.minimumSizeHint().height()
+
+
+def test_an_item_shown_again_by_a_fit_of_a_hidden_row_is_laid_out_in_its_place(qtbot):
+    """Qt lays nothing out for a hidden row. A fit that brings an item back must, or the item keeps the place it had when it
+    left the row (a track viewer hidden by a switch of layout showed *Pop out* under its least width)."""
+    row, buttons, _ = _row(qtbot, 360)
+    assert buttons["Delete"] in row.hidden_items()
+    row.hide()
+    row.resize(700, 40)
+    row.fit()
+    ordered = list(buttons.values())
+    assert [b.x() for b in ordered] == [k * (100 + row._gap) for k in range(len(ordered))]

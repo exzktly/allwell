@@ -26,6 +26,7 @@ from __future__ import annotations
 import shlex
 import subprocess
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -243,7 +244,7 @@ def test_the_host_s_setting_is_the_deadline_the_batch_driver_is_sent(tmp_path, m
     proc = _FakeProc()
     p = _batched(tmp_path, ["A01"])
     _stub_runner(p, proc, [])
-    p._runner.host.queue_wait_timeout_min = 3
+    p._runner.host = replace(p._runner.host, queue_wait_timeout_min=3)
     spawns: list = []
     monkeypatch.setattr("subprocess.Popen", lambda argv, **kw: spawns.append(argv) or proc)
     worker = threading.Thread(target=p._run_batches, daemon=True)

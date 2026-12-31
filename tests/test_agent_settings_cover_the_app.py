@@ -3,8 +3,9 @@
 What ``draw_plot`` takes in its ``settings`` is read off the pages' own control specs, so a control added to one of the six
 plots needs nothing here. What this file holds is the rest: every spec of the app that holds a value is offered, exempt
 with its reason, or owed to a row of the tracker; every command button is done by a named request, says why none should,
-or is owed; every page of the feature registry has an answer; and an input widget
-built on a plot's page without a spec is known, with its reason. A new one of any of them fails until somebody decides.
+or is owed; every page of the feature registry has an answer; and every input widget
+built anywhere in the app without a spec says what an agent has of it. A new one of any of them fails until somebody
+decides.
 
 What it cannot see, because the source does not say it is a setting: a gesture on the figure (a right-click that hides a
 legend, a dragged bar), a value kept by a widget painted in this app that is no input class (the heat map's grid of wells),
@@ -22,6 +23,7 @@ import pytest
 
 from agent.protocol import METHODS
 from tests import _agent_settings_scan as scan
+from tests._agent_inputs_roster import WITHOUT_A_SPEC, stale_settings_rows, unbacked, unused_exceptions
 from tests._agent_settings_roster import COMMANDS, NO_REQUEST, OWED, OWED_COMMANDS
 from tests._repo_scan import parse_source, python_sources
 
@@ -66,41 +68,8 @@ PAGES: dict[str, tuple[tuple[str, ...], str]] = {
     "Batch Export": (("batch_export",), "offered by batch_export"),
 }
 
-#: An input a plot's page or the shell around it builds itself, and why it is no setting an agent lacks:
-#: ``{module: {(function, class): why}}``. "adopted" means that a spec holds it, "owed to" that a row has it to offer.
-WITHOUT_A_SPEC = {
-    "review.core.centre_view": {("_build_plotting", "unlabelled"): "Group by, offered as group_by"},
-    "review.core.fold_change_pairing_view": {("_fill_row", "QComboBox"): "a control for each sample, offered as fc_control_of"},
-    "review.core.fold_change_variable_pairing_view": {
-        ("build_variable_pairing_row", "QComboBox"): "fills in the controls of every sample at once; fc_control_of gives them",
-        ("_fill_within", "QCheckBox"): "the same"},
-    "review.core.inspector_pages": {("_picker_for", "MultiSelect"): "adopted: a page's timepoints"},
-    "review.core.observation_band": {("build_observation_controls", "unlabelled"): "a nanowell's Metric, for a plot that counts nanowells: draw_nanowells takes it"},
-    "review.core.population_band": {("build_population_controls", "unlabelled"):
-                                    "which size class counts, offered as population among the quality filters"},
-    "review.core.z_bar_view": {("add_phone_show", "unlabelled"): "which plane an image page shows"},
-    "review.core.plotting_band": {("build", "Stepper"): "adopted: plotting_on_cutoff"},
-    "review.core.saved_selections": {("build_plot_groups_drawer", "QLineEdit"): "a group's name, which save_groups gives"},
-    "review.core.split_view": {("install_split_view", "QComboBox"): "which page is shown beside another"},
-    "review.core.status_view": {("build_bottom", "QTextEdit"): "the log"},
-    "review.features.barplot.ratio_baseline_view": {("bindingSetOptions", "QCheckBox"): "adopted: bar_rel_within"},
-    "review.features.barplot.tab_view": {("build_bar_plots_tab", "QComboBox"): "never shown: kept for older readers",
-                                         ("build_bar_plots_tab", "StyledSlider"): "adopted: smooth"},
-    "review.features.distribution.tab_view": {("build_distribution_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.features.export._order_lists_view": {("setPairs", "QLineEdit"): "adopted: gate_names"},
-    "review.features.export.properties_view": {
-        ("_build_limits_section", "_LogBaseCombo"): "adopted: x_log_base and y_log_base",
-        ("_build_profile_section", "_ProfileCombo"): "a saved set of the settings above it, each of which is offered",
-        ("_stepper", "Stepper"): "adopted: a number of the Appearance panel"},
-    "review.features.heatmap.tab_view": {("build_heatmap_tab", "LutSelector"): "adopted: cmap",
-                                         ("build_heatmap_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.features.lineplot.tab_view": {("build_line_graphs_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.features.scatter.cell_viewer_view": {("_build_ui", name): "the window that shows one clicked cell"
-                                                 for name in ("QComboBox", "QLineEdit", "RangeSlider")},
-    "review.features.scatter.cells_tab_view": {("build_scatter_cells_tab", "QComboBox"): "never shown: kept for older readers"},
-}
-_PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
-                                 ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
+#: The modules that build no part of the app's window, or are the input classes and the spec builder themselves.
+_NOT_THE_WINDOW = ("tests.", "scripts.", "widgets.", "ui.controls")
 
 
 _NANOWELLS, _BATCH, _TRACKING = "review.features.nanowell.", "review.features.batch_export.", "review.features.tracking."
@@ -316,16 +285,28 @@ def _inputs() -> dict[str, set[tuple[str, str]]]:
     found = {}
     for path in python_sources():
         name = scan.module_name(path)
-        if name.startswith(_PLOT_PAGES) and (built := scan.inputs_built(parse_source(path), classes)):
+        if not name.startswith(_NOT_THE_WINDOW) and (built := scan.inputs_built(parse_source(path), classes)):
             found[name] = built
     return found
 
 
-def test_an_input_a_plot_page_builds_without_a_spec_is_known():
+def test_every_input_built_without_a_spec_says_what_an_agent_has_of_it():
     found = {(m, *site) for m, sites in _inputs().items() for site in sites}
+    assert len(found) > 120, "the scan is not reading what it should"
     listed = {(m, *site) for m, sites in WITHOUT_A_SPEC.items() for site in sites}
-    assert found - listed == set(), "an input without a spec: make it a ControlSpec, or say here what holds its value"
-    assert listed - found == set(), "listed and gone from the app"
+    assert sorted(found - listed) == [], (
+        "an input without a spec: make it a ControlSpec, or say in tests/_agent_inputs_roster.py what an agent has of it")
+    assert sorted(listed - found) == [], "listed and gone from the app"
+    said = {f"{module} {site}": entry for module, sites in WITHOUT_A_SPEC.items() for site, entry in sites.items()}
+    assert scan.misnamed_requests({name: (a.requests, a.why) for name, a in said.items()}, METHODS) == []
+    from review.features.agent._settings_extra import CONTROL_OF
+
+    # One setting a member of a plot, whose id the scan can only read as wholly computed.
+    specs = scan.every_valued_spec()
+    specs["review.features.agent._settings_extra"] |= {f"{CONTROL_OF}*"}
+    assert unbacked(said, METHODS, specs) == []
+    assert unused_exceptions(said, specs) == []
+    assert stale_settings_rows(METHODS, specs) == []
 
 
 @pytest.mark.parametrize("source", [

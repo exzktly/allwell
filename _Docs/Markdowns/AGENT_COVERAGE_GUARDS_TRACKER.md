@@ -72,7 +72,7 @@ as its code. Section 4 specifies each row under the same id.
 | H1 | The path gate of CI's `agent` job is held against the tree, and its holes are closed. Own pull request, first | | done | Merged to `main` as PR #1453 (`f94abbb`), CI green on `366efa7`. `tests/test_the_agent_job_runs_for_agent_code.py` failed on the old gate naming 19 unmatched paths; hand mutations (each dropped alternative, an unneeded one, the transitive walk, the single-grep check) each failed with an AssertionError naming the site; two reviews, the second (Opus) accepted. Hand-off `wip/h1-handoff` |
 | G1 | `PAGES` and `NO_REQUEST` name the requests they rely on as data, checked against `agent.protocol.METHODS` | | done | Round 1. `test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name` and the `roster_request` cases of `test_guards_bite.py`; a renamed request and a dropped one each failed it, on a page and on a module. The check runs both ways, in any case and with a hyphen or underscore; Nanowells names all ten of its methods. Out-of-date sentences corrected (QC Triage, 3-D view, Watch folder, Nanowells QC, Remote storage, Image Table's Cell page). Branch `claude/quirky-sagan-ycl6ec-g1`, worktree `.claude/worktrees/g1`, hand-off `wip/g1-handoff` |
 | G2 | Every command button made from a control spec is done by a named request, or says why none does | G1 | done | Round 2. `every_command_spec` finds 173 specs in 50 modules; 144 are in `COMMANDS` and 29 are owed to AC1 (section 5). `test_every_command_button_is_done_by_a_request_or_says_why_none_does`, `test_each_command_entry_says_why_in_words_its_requests_back` and the `command_button` cases of `test_guards_bite.py`; a removed entry, an entry for a button that does not exist, a misspelt request, an empty reason and an empty owed line each failed with an `AssertionError` naming the site; so did putting the `"*"` wildcard back, silencing `unknown_requests`, and a misspelt request in an owed line. Branch `claude/quirky-sagan-ycl6ec-g2`, worktree `.claude/worktrees/g2`, hand-off `wip/g2-handoff` |
-| G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | open | Round 3, on G2's merged head. Hand-off `wip/g3-handoff` once started |
+| G3 | Every input a pane builds by hand, on any page, has a stated answer for an agent | G2 | done | 135 sites (27 on the plot pages before, 108 added in 60 modules). `WITHOUT_A_SPEC` is in `tests/_agent_inputs_roster.py`, not `_agent_settings_roster.py`, which G2 was editing at the same time. Mutations on HEAD, each an `AssertionError` naming the site: a new entry deleted, a site listed that does not exist, an adopted id that no spec has, an offered name that no request has, a request taken from an entry whose sentence names it. Bite cases for the scan and for the check of an answer. Round 3 (fix by the reviewer): an offered setting id is held to the pages its request reads. A dict `settings` takes the spec modules that the reader named in `SETTINGS_READ` imports or names (plus a page it reaches by a built name, held to its package); a `CellRules` in `cells` takes the quality filters'; `RunSettings.other` the Analyze form's; a typed `settings` (conversion) and `cell_images`' list of addresses take none. `stale_settings_rows` holds the roster to the protocol both ways, and `unused_exceptions` now names an exception module whose removal leaves every adopted id backed; the inspector exception is trimmed to Response Curves and Scatter Plot. Bite cases: cell_images, plan_conversion and save_cell_rules offering a heat map setting, image_grid and draw_plot offering a tracking one, each refused. Mutations: CellRules read as the heat map's page, image_grid given the tracking reader, a dropped row, a `besides` module of another package, and the four-module inspector exception each failed with the site named. Branch `claude/quirky-sagan-ycl6ec-g3`, worktree `.claude/worktrees/g3`, hand-off `wip/g3-handoff` |
 | G4 | A committed snapshot of the tools, arguments and prompts a client is sent, compared in the agent job | H1 | done | `snapshot` in `scripts/agent_mcp_surface.py`, `tests/fixtures/agent_mcp_surface.json` (224,402 bytes; over 300 kB as first built, 340,165, so each `$defs` model is written once in a top-level list and schemas name them), `tests/test_agent_mcp_server.py::test_what_a_client_is_sent_is_the_committed_snapshot`. In the agent environment: an added argument (`describe_dataset(extra: int = 0)`) fails with `== tools: describe_dataset differs`; a field added to `Group` fails with `== $defs: Group differs`; two changed descriptions (that docstring, `draw_plot`'s `kind`) stay green. Whole file 263 passed. Branch `claude/quirky-sagan-ycl6ec-g4` |
 | G5 | Reconcile, documents, the whole lanes once, the pull request, this file deleted | G3, G4 | open | |
 
@@ -84,7 +84,7 @@ Do not rebuild any of this. Each row extends one of these.
 |---|---|
 | A new control that holds a value (`ControlSpec`) anywhere in the app | `tests/test_agent_settings_cover_the_app.py::test_every_control_that_holds_a_value_is_offered_exempt_or_owed`. The control must be offered by a page's specs, owed to a tracker row (`OWED`), or listed with a reason in `tests/_agent_settings_roster.py::NO_REQUEST` |
 | A new page in the feature registry | `::test_every_page_of_the_app_has_an_answer`, against the `PAGES` dictionary of that file |
-| An input widget built without a spec on one of the six plot pages, in `review/core/` or in `review/features/export/` | `::test_an_input_a_plot_page_builds_without_a_spec_is_known`, against `WITHOUT_A_SPEC` |
+| An input widget built without a spec, anywhere but `tests/`, `scripts/`, `widgets/` and `ui/controls/` | `::test_every_input_built_without_a_spec_says_what_an_agent_has_of_it`, against `tests/_agent_inputs_roster.py::WITHOUT_A_SPEC` |
 | A new hand-built `QComboBox`, `QLineEdit`, `QCheckBox`, `QRadioButton`, `QSpinBox` or `QDoubleSpinBox` (or a subclass) in `review/`, `analyze/` or `datasets/` | `tests/test_hand_built_inputs_only_move_down.py`, a per-file budget that only moves down. It pushes a new input toward a `ControlSpec`, which the first row of this table then sees |
 | A new setting of the Analyze form | `tests/test_agent_run_every_setting.py` |
 | A new tool or option of the Datasets pane | `tests/test_agent_dataset_tools.py`, held against `datasets/tab.py::_FEATURES` |
@@ -355,8 +355,30 @@ requests; none is built under this tracker.
 - `review.features.nanowell._subset_controls` `subset_save`: no request saves a subset on the Nanowells page.
 - `review.features.nanowell._subset_controls` `subset_rename`: no request renames a saved subset.
 - `review.features.nanowell._subset_controls` `subset_delete`: no request deletes a saved subset.
+
+From G1 (rosters):
+
 - `review.features.saved_cells.controls` `exclude`: no request picks the set every plot excludes.
 - `review.features.saved_cells.controls` `rename`: no request renames a saved set.
+
+From G3 (hand-built inputs):
+
+- `review.features.image_browser.cell_browser.criteria_view` (build_cell_browser_sidebar, _SourceCombo): no request shows the cells inside a drawn scatter gate that the dataset does not count with; a gate it counts with can go in where.
+- `review.features.image_browser.cell_browser.sort_view` (add_sort_row, QComboBox and SegmentedControl): no request sorts by more than one key.
+- `review.features.image_browser.image_table.builder_view` (combo, QComboBox): no request says from which timepoint or rule one channel's nanowell fold change is taken, the page's Fold change relative to.
+- `review.features.image_browser.playground.nanowell_view` (build_nanowell_section, QLineEdit): no request finds the nanowell array in a well archive or a frame and says the run settings it implies, as the Playground's array section does.
+- `review.features.image_browser.review_image._side_views_page` (build, unlabelled): no request draws the Segmentation page's side views cut through the crosshair; batch_export draws the maximum over the field.
+- `review.features.home.cell_gating.saved_cells_view` (__init__, QLineEdit): no request renames a saved set of cells; save_cell_list changes which cells are on it.
+- `review.features.home.cell_gating.saved_cells_view` (__init__, QComboBox): no request picks the saved set whose cells every plot leaves out.
+- `review.features.home.tab_view` (_build_notes, _HomeNotes): no request reads or writes the notes of a dataset's Home page.
+- `review.features.nanowell.window_view` (build_window_strip, QComboBox): no request takes the range's any-timepoint rule; nanowell_view's gallery holds every timepoint to it.
+- `review.features.nanowell.window_view` (build_window_strip, QCheckBox): no request keeps the range to one panel; nanowell_view's gallery covers every panel.
+- `analyze.remote_dialog` (__init__, QLineEdit): no request saves or changes a connection: its alias, SSH target, key, launcher, paths and extra arguments.
+- `analyze.remote_dialog` (__init__, QComboBox): no request sets a connection's compute location or profile.
+- `analyze.remote_dialog` (__init__, SpinBox): no request sets these limits of a connection.
+- `analyze.remote_dialog` (__init__, QCheckBox): no request sets a connection's whole-node or CPU-only choice.
+- `review.features.tracking.editor_toolbar_view` (__init__, setCheckable): no request corrects tracks by hand.
+- `analyze.nanowell_preview` (__init__, QComboBox): no request runs Test detection, which locates every nanowell of one well at one timepoint and its address before a run, with the overlap and some segmented crops.
 
 ## 6. Rulings
 

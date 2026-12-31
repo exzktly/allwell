@@ -17,6 +17,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from core.safe import swallowed
+from review.core import inspector_service
+from review.core.cell_focus import focused_cell
 from review.features.image_browser.cell_browser.collect import (
     Criterion,
     SortKey,
@@ -31,6 +33,7 @@ from review.features.image_browser.cell_browser._tiles_load import gap_sentences
 from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget, rgb_to_pixmap
 from review.features.image_browser.review_image._navigate import show_in_segmentation
 from review.features.image_browser.review_image.collect import flatfield_for_strips
+from review.features.image_browser.review_image._detail_phone import follow, on_phone
 from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
@@ -385,6 +388,8 @@ def place_tile(ctx, grid, tile: QWidget, index: int) -> None:
             else:
                 lo = mid + 1
     grid.insertWidget(lo, tile)
+    if grid.count() == 1:
+        inspector_service.sync_hint(ctx)        # there is a tile to right-click now
     room = _gallery_room(ctx)
     fit = getattr(tile, "fit_width", None)
     if fit is not None and room > 0:
@@ -543,6 +548,35 @@ def on_cell_clicked(ctx, desc) -> None:
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
+
+LEAF = "Cell Browser"
+NO_CELL_RIGHT_CLICK = "No cell selected. Right-click a tile and choose Inspect cell to see it here."
+NO_CELL_PRESS = "No cell selected. Press Inspect cell to see the focused cell here."
+
+
+def _can_right_click_a_tile(ctx) -> bool:
+    """Only the *Centre plane* tile has the right-click menu, and the gallery on screen is drawn in the applied mode. A phone
+    has no ordinary right-click."""
+    if on_phone():
+        return False
+    grid = getattr(ctx.runtime.cell_browser, "grid", None)
+    return grid is not None and grid.count() > 0 and ctx.runtime.cell_browser.state.tile_mode == CENTRE
+
+
+def _detail_can_be_filled(ctx) -> bool:
+    """Whether a tile's menu or the band's *Inspect cell* would open the Cell Inspector as the page stands."""
+    return bool(ctx.features.query("cell_inspector.can_inspect", ctx, default=False)) and (
+        _can_right_click_a_tile(ctx) or focused_cell(ctx) is not None)
+
+
+def declare_detail_hint(ctx=None, owner=None) -> None:
+    """Declare the empty tab's words; with the page's widget, ask again when phone layout turns on or off."""
+    if owner is not None:
+        follow(owner, lambda _on: inspector_service.sync_hint(ctx))
+    inspector_service.set_detail_hint(
+        LEAF, lambda ctx: NO_CELL_RIGHT_CLICK if _can_right_click_a_tile(ctx) else NO_CELL_PRESS,
+        when=_detail_can_be_filled)
+
 
 def refresh_controls(ctx) -> None:
     """Re-read the page's spec controls from the state (``ui.controls.binding.Binder``)."""
@@ -721,6 +755,7 @@ def _clear_grid(ctx) -> None:
         w = item.widget()
         if w is not None:
             w.deleteLater()
+    inspector_service.sync_hint(ctx)            # no tile is left to right-click
 
 
 def _update_count(ctx) -> None:

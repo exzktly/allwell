@@ -5327,27 +5327,37 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
 - **Detail** — the one thing you last picked: the cell behind a point on the
   Scatter plot, for instance. Picking another updates it in place. A line above
   it reads *Only what you clicked.*, and for the cell behind a point on the Scatter
-  Plot goes on: *Changing the picture here does not change the figure.* The window
+  Plot goes on: *Changing the picture here does not change the figure.* (The cell Segmentation shows there has
+  only the first sentence: its brightness is the one the picture beside it is drawn in.) The window
   that Nanowells shows there while no nanowell is selected has no line, and a phone
   shows none. Each page keeps
   its own: go to another page and back, or close the inspector and open it, and
   **Detail** holds it again. It holds only what the page marks: it shows no pick while
-  the focused cell is another one than the Scatter Plot's, when the track followed
+  the focused cell is another one than the Scatter Plot's or Segmentation's, while Segmentation shows another well,
+  field or timepoint than the cell's, when the track followed
   is in a well that is not selected, and after the focus is cleared, the nanowell
   deselected or the Scatter Plot's mode changed. Opening another dataset forgets the
-  pick on every page. With nothing picked, three pages say how to pick:
+  pick on every page. With nothing picked, these pages say how to pick:
 
   - Tracking: *No track selected. Click a line, branch, point, cell or table row to see its images.*
   - Scatter Plot: *Click a point to see its cell.*
+  - Segmentation: *No cell selected. Click a cell to see it here.* On a dataset measured as a whole volume: *No cell
+    selected. Right-click a cell to see it here.*
+  - Cell Browser, on a dataset measured as a whole volume: *No cell selected. Right-click a tile and choose Inspect
+    cell to see it here.* (with no tile that has that menu and a cell focused: *No cell selected. Press Inspect cell
+    to see the focused cell here.*) A phone, which has no ordinary right-click, is told neither of the right-click
+    lines.
   - Nanowells: *No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.*
 
-  On every other page **Detail** is greyed out while empty. So it is on these three
+  On every other page **Detail** is greyed out while empty. So it is on these
   where a click would not fill it: with no dataset open; on Tracking while the view has
   nothing to click (**Traces** with **Single tracks** off, **Divisions** with no complete
   cycle long enough to count, a **Table** whose filters keep no row), or while the track
   viewer is popped out into its own window; on Nanowells while no selected well has a
-  usable nanowell table; and on the Scatter Plot in **One per well** mode, with **Observations:
-  Nanowells** (there a point opens the Nanowells page) or with no point drawn. A cell
+  usable nanowell table; on the Scatter Plot in **One per well** mode, with **Observations:
+  Nanowells** (there a point opens the Nanowells page) or with no point drawn; on Segmentation with no picture, with no
+  cell in the segmentation of the picture, in **Edit** mode, while a crop rectangle is being drawn or with the side views
+  on; and on the Cell Browser of a dataset of 2-D images, or with no tile to right-click and no cell focused. A cell
   that the plot no longer rings (its focus cleared or its well
   deselected, say) leaves **Detail** for the line
   of text. The text never opens the inspector. If you are on **Detail** when your pick
@@ -9481,6 +9491,19 @@ as the red round the other cells, whenever its field is on screen, and the
 Scatter plot rings its point. If the field opens but the cell is not in its
 segmentation, the status line says so. Opening another dataset clears it.
 
+**A clicked cell.** Clicking a nucleus (outside **Edit** mode) rings it and shows it in the inspector's **Detail**
+tab: the same viewer as behind a Scatter point, with *Image channel*, *Image source* and brightness, **Show track**
+where the run tracked it, and **Show in Review CSV**, which opens Review CSV on that cell's row (not offered in phone
+layout, which has no Review CSV page). It opens on the page's channel and **Stage**, and follows a change of either;
+you can choose another in the viewer until the next click or change on the page. On the **Flat-field** Stage it shows
+the raw cell, and *Image source* reads **Raw (not Flat-field)**. The brightness is the channel's shared window, so a
+change on either side shows on both, and **Auto** there does what the page's **Auto** does for the page's channel (for
+another channel it forgets that channel's window). Another nucleus replaces it, a click on
+background empties the tab, and changing the well, field or timepoint takes the cell off it (it is there again when the
+frame it was clicked on is back on show with the cell still focused). A cell picked on another page is outlined here but
+not put on **Detail** until you click it. On a dataset measured as a whole volume a left click picks the nucleus and
+opens Review CSV on its row, and a right-click opens **Inspect cell** (below).
+
 **The Z bar.** When the dataset holds Z stacks, a bar sits on its own row directly under the image, above the tool row:
 **‹ ›** step buttons, a number readout and a slider, one position for each plane of the field on screen. Press **.** for the next
 plane and **,** for the previous one (click the image first so it has the keys), or hold **Shift** and scroll over the image
@@ -9632,7 +9655,8 @@ list names the planes of a run that measured only some of them (every 2nd plane,
 
 - **Needs** — a loaded well with image ZIPs; pick the FOV / timepoint / channel
   from the in-tab pickers.
-- **Navigational controls** — click a nucleus to **flag / unflag** it for
+- **Navigational controls** — click a nucleus to see it on the inspector's **Detail** tab (*A clicked cell*,
+  above); in **Edit** mode a click **flags / unflags** it for
   inclusion; **Delete cell** turns the canvas into a delete tool, where a click
   drops one cell and a dragged rectangle drops every cell inside it (see
   *Deleting a region across the plate* below); **draw a crop rectangle** to keep
@@ -10132,7 +10156,9 @@ actually looks like at the single-cell level.
 - **Controls** — the sidebar **criteria** filter (per-metric ranges) plus
   timepoint / FOV pickers; centre-row **channel toggles**, **Image** (*Raw* or
   *Corrected* — which image each crop is cut from), a **page size**, and
-  **Load next** (the gallery fills incrementally). **Display** holds how the
+  **Load next** (the gallery fills incrementally). On a dataset measured as a whole volume, right-click a tile and
+  choose **Inspect cell** to see that cell on the inspector's **Detail** tab (below, *Inspect cell*); while the tab is
+  empty it says so. **Display** holds how the
   crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.

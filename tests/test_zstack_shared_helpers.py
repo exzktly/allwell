@@ -2165,7 +2165,7 @@ def test_the_playground_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
 
 
 def test_the_scatter_popup_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
-    from review.features.scatter.cell_viewer_view import measured_chips
+    from review.core.cell_viewer_view import measured_chips
 
     ctx, expected = _cut
     address = SimpleNamespace(well="A01", fov="1", tp="24h")
@@ -2213,7 +2213,7 @@ def test_a_whole_volume_run_draws_no_chip_instead_of_raising(_cut):
     """``chip_text`` raises ``NotImplementedError`` for a volume run; ``update_chip`` and the Scatter popup caught only
     ``ValueError``, so both would have raised the day a volume run was written."""
     from review.features.image_browser.review_image import renderer
-    from review.features.scatter.cell_viewer_view import measured_chips
+    from review.core.cell_viewer_view import measured_chips
     from widgets.status_chip import StatusChip
 
     ctx, _expected = _cut

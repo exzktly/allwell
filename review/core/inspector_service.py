@@ -110,23 +110,26 @@ _root_finders: list[RootFinder] = []
 
 #: ``{page: (text, when)}``: what a page's empty Detail tab says, and ``when(ctx)`` for whether a click on the page as it
 #: stands would fill the tab (``None``: always). Declared by the module that builds the page (:func:`set_detail_hint`).
-_detail_hints: dict[str, tuple[str, Callable[[Any], bool] | None]] = {}
+_detail_hints: dict[str, tuple[str | Callable[[Any], str], Callable[[Any], bool] | None]] = {}
 
 #: The dynamic property that marks the hint's label.
 _HINT_PROPERTY = "detailHint"
 
 
-def set_detail_hint(leaf: str, text: str, *, when: Callable[[Any], bool] | None = None) -> None:
+def set_detail_hint(leaf: str, text: str | Callable[[Any], str], *, when: Callable[[Any], bool] | None = None) -> None:
     """Page *leaf* (the name :func:`current_leaf` returns) says *text* on its Detail tab while nothing is picked there.
-    *when* withholds it while a click on the page would not fill the tab: the page then has no Detail tab to offer. A
-    page whose answer changes calls :func:`sync_hint`."""
+    *text* may be ``text(ctx)``, for a page whose way of filling the tab differs between datasets. *when* withholds it
+    while a click on the page would not fill the tab: the page then has no Detail tab to offer. A page whose answer
+    changes calls :func:`sync_hint`."""
     _detail_hints[leaf] = (text, when)
 
 
 def hint_for(ctx, leaf: str) -> str | None:
     """What page *leaf*'s empty Detail tab says now; ``None`` when it has nothing to say."""
     text, when = _detail_hints.get(leaf, (None, None))
-    return text if text is not None and (when is None or when(ctx)) else None
+    if text is None or not (when is None or when(ctx)):
+        return None
+    return text(ctx) if callable(text) else text
 
 
 def _is_hint(widget: QWidget | None) -> bool:
@@ -419,7 +422,10 @@ def _usable(insp: Inspector, key: str | None) -> bool:
 def sync_hint(ctx) -> None:
     """A page's answer to :func:`set_detail_hint`'s *when* may have changed, what it marks may have, or it declared its
     hint only now: bring the Detail tab and the tab groups up to date."""
-    if ctx.widgets.has(KEY):
+    has = getattr(getattr(ctx, "widgets", None), "has", None)
+    if has is None:
+        return      # no window's widgets, so no inspector: a page's handler driven on its own
+    if has(KEY):
         _follow_pick(host(ctx))
     _notify(ctx)
 

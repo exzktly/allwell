@@ -503,13 +503,13 @@ def test_the_scatter_popups_inspect_button_opens_the_inspector_on_that_cell_and_
 
     from review.core import inspector_service as svc
     from review.core.cell_focus import focused_cell
-    from review.features.scatter.cell_viewer_view import ScatterCellViewer
+    from review.features.scatter.cell_viewer_view import new_viewer, show_point
 
     ctx = world.ctx
-    viewer = ScatterCellViewer(world.window, ctx)
+    viewer = new_viewer(world.window, ctx)
     viewer.resize(420, 700)
     viewer.show()
-    viewer.show_cell("A01", 1, "2")                                      # the second row of the well: nucleus 2
+    show_point(viewer, "A01", 1, "2")                                      # the second row of the well: nucleus 2
     QApplication.processEvents()
     assert viewer._inspect_btn is not None and viewer._inspect_btn.text() == "Inspect cell"
     assert viewer._inspect_btn.isVisibleTo(viewer)
@@ -519,7 +519,7 @@ def test_the_scatter_popups_inspect_button_opens_the_inspector_on_that_cell_and_
     assert focused_cell(ctx).nucleus_id == 2 and "Cell 2" in _texts(card)       # rules out a button that opens another cell
     assert svc.inspector(ctx).tabWidget("detail") is card
     ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
-    viewer.show_cell("A01", 0, "1")
+    show_point(viewer, "A01", 0, "1")
     QApplication.processEvents()
     assert not viewer._inspect_btn.isVisibleTo(viewer)                   # a 2-D dataset offers no action
 

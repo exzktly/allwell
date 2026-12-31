@@ -208,7 +208,7 @@ def test_the_cell_under_the_scrubber_and_the_track_on_show(qtbot, tmp_path):
     assert viewer.position() == 2
 
 
-def test_the_edit_row_is_a_flow_between_the_filmstrip_and_the_relatives_holding_only_the_editors_entry(qtbot, tmp_path):
+def test_the_edit_row_is_a_flow_in_go_to_after_the_relatives_holding_only_the_editors_entry(qtbot, tmp_path):
     from review.features.tracking.viewer_view import EDIT_ROW_NAME
 
     ctx, _st, _ds = _open(qtbot, tmp_path)
@@ -216,11 +216,13 @@ def test_the_edit_row_is_a_flow_between_the_filmstrip_and_the_relatives_holding_
     row = ctx.widgets.get("_tr_viewer_edit_row")
     assert row is viewer.edit_row and row.objectName() == EDIT_ROW_NAME == "TrackViewerEditRow"
     entry = ctx.widgets.get("_tr_viewer_edit_btn")             # row U1 filled it: the editor's entry, and nothing else
-    assert row.parent() is viewer and not row.isHidden() and row.findChildren(QWidget) == [entry]
+    goto = viewer._sections["goto"]
+    assert row.parent() is goto.body() and not row.isHidden() and row.findChildren(QWidget) == [entry]
     assert entry.text() == "Correct this track…"
     lay = viewer.layout()
-    strip, relatives = viewer._sections["strip"], viewer._relatives_box
-    assert lay.indexOf(row) == lay.indexOf(strip) + 1 and lay.indexOf(relatives) == lay.indexOf(row) + 1
+    frames, relatives = viewer._sections["frames"], viewer._relatives_box
+    assert lay.indexOf(relatives) == lay.indexOf(frames) + 1 and lay.indexOf(goto) == lay.indexOf(relatives) + 1
+    assert goto.contentLayout().indexOf(row) == 0                  # above Open in Segmentation and Pop out
     from widgets.flow_layout import FlowLayout
 
     assert isinstance(row.layout(), FlowLayout)
@@ -1314,8 +1316,8 @@ def _tab_stops(viewer) -> list:
 def test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone(qtbot, tmp_path, phone):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
-    desk = ["heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "strip", "edit", "relatives", "actions"]
-    held = ["heading", "frame", "legend", "scrub", "strip", "brightness", "edit", "relatives", "facts", "combos", "actions"]
+    desk = ["heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "frames", "relatives", "goto"]
+    held = ["heading", "frame", "legend", "scrub", "frames", "brightness", "relatives", "facts", "combos", "goto"]
     for on, expected in ((False, desk), (True, held), (False, desk)):
         phone.set_on(on)
         qtbot.wait(50)
@@ -1332,14 +1334,15 @@ def _expected_stops(ctx, viewer, *, on_a_phone: bool) -> list:
     """The stops of a two-dimensional track, written out in the order the parts are seen."""
     cards, thumbs = viewer.relative_cards(), list(viewer._thumbs)
     entry = ctx.widgets.get("_tr_viewer_edit_btn")
+    frames, relatives, goto = [viewer._sections[n].header() for n in ("frames", "relatives", "goto")]
     choices = [viewer._channel, viewer._source]
     picture = [viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider]
     bright = [viewer._range, viewer._lo_edit, viewer._hi_edit, viewer._auto_btn]
     actions = _actions_on_show(viewer)
     assert actions
     if on_a_phone:
-        return [viewer._clear_btn, *picture, *thumbs, *bright, entry, *cards, *choices, *actions]
-    return [viewer._clear_btn, *choices, *bright, *picture, *thumbs, entry, *cards, *actions]
+        return [viewer._clear_btn, *picture, frames, *thumbs, *bright, relatives, *cards, *choices, goto, entry, *actions]
+    return [viewer._clear_btn, *choices, *bright, *picture, frames, *thumbs, relatives, *cards, goto, entry, *actions]
 
 
 def _next_stop(widget):
@@ -1401,7 +1404,8 @@ def test_a_track_without_cards_goes_from_the_filmstrip_to_the_actions(qtbot, tmp
     entry = ctx.widgets.get("_tr_viewer_edit_btn")
     stops = _tab_stops(viewer)
     after = stops.index(viewer._thumbs[-1])
-    assert stops[after + 1:after + 3] == [entry, viewer._open_btn]
+    goto = viewer._sections["goto"].header()                                  # no Relatives header: there is no section
+    assert stops[after + 1:after + 4] == [goto, entry, viewer._open_btn]
 
 
 def test_tab_order_holds_in_a_build_with_neither_way_out_to_the_field(qtbot, tmp_path, monkeypatch):
@@ -1413,7 +1417,7 @@ def test_tab_order_holds_in_a_build_with_neither_way_out_to_the_field(qtbot, tmp
     assert viewer._open_btn is None and viewer._open_3d_btn is None
     stops = _tab_stops(viewer)
     after = stops.index(viewer._thumbs[-1])
-    assert stops[after + 1:after + 3] == [ctx.widgets.get("_tr_viewer_edit_btn"), viewer._pop_btn]
+    assert stops[after + 1:after + 4] == [viewer._sections["goto"].header(), ctx.widgets.get("_tr_viewer_edit_btn"), viewer._pop_btn]
 
 
 def test_the_cards_are_resized_when_phone_layout_comes_and_goes(qtbot, tmp_path, phone):

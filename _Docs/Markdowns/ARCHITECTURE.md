@@ -21711,8 +21711,11 @@ hidden page draws nothing until it is shown. A cell in no track, a cleared focus
 **The track viewer** (`viewer_view.py`, in the inspector's Detail tab) shows a track's own images over time: a scrubber, a
 filmstrip, one square window centred on the cell's centroid, one display range for the whole track (set by a `RangeSlider` over the loaded frames' pixels, `film_compute.track_extent`, or typed), the parent and daughters as
 cards, and gap placeholders. Its *Image channel* and *Image source* lists choose the picture only, apart from the page's *Channel*; the channel list is `review/core/image_channel_combo`'s (capitals on screen, the dataset's spelling as item data), so `TrackViewer._channel_name` is that data, and `_agent_film` chooses a channel by `findData`. Its parts are laid out in the order of `_viewer_phone.DESK_ORDER` or `PHONE_ORDER` (the brightness
-row under the legend at a desk, under the filmstrip on a phone), and Tab goes through them in that order
-(`TrackViewer._chain_tab_order`). Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
+row under the legend at a desk, under *Frames* on a phone), and Tab goes through them in that order
+(`TrackViewer._chain_tab_order`). The filmstrip and its note, the relatives, and the editor's row with the actions are the
+`CollapsibleSection`s *Frames*, *Relatives* and *Go to* (`_viewer_sections.build`); *Relatives* is hidden for a track with
+no relative. Which are folded is `TrackingState.film_folded`, kept while the app runs and never written. A section built
+there calls `CollapsibleSection.takeKeyboard`, which puts its header in the Tab order, pressed by Space and Return. Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
 request counter so that a second click abandons the first load. *Open in Segmentation* goes through the `image_browser.show_cell`
 service and is built only when that service exists; Scatter's cell viewer shows a *Show track* button through
 `tracking.show_track` only when the dataset is tracked and the service exists. The viewer exposes `current_cell()` and

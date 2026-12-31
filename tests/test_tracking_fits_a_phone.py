@@ -35,7 +35,8 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 pytest.importorskip("tifffile")
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
@@ -326,6 +327,8 @@ def test_the_viewer_is_the_detail_tab_of_the_sheet_and_every_part_fits_it(held, 
         small += [f"thumbnail {t.index}: {t.width()} x {t.height()}" for t in viewer._thumbs
                   if min(t.width(), t.height()) < TOUCH_PX]
         assert len(viewer._thumbs) == 12 and not small, f"held {held}: under {TOUCH_PX} px: {small}"
+        headers = [viewer._sections[n].header() for n in ("frames", "goto")]        # this track has no relatives
+        assert all(h.isVisibleTo(viewer) and h.height() >= TOUCH_PX for h in headers), [h.height() for h in headers]
         findings = [f for check in (lc.clipped_text, lc.cut_off_controls, lc.off_window, lc.small_touch_targets, lc.wrapped_buttons)
                     for f in check(phone.sheet.holder)]
         assert not findings, f"held {held}:\n" + _say(findings)
@@ -698,3 +701,51 @@ def test_the_traces_time_axis_choice_is_short_and_its_tooltip_says_what_each_cho
     seg = ctx.widgets.get("_tr_x_seg")
     assert [seg.segmentText(i) for i in range(seg.count())] == ["Real time", "Since birth"]
     assert seg.toolTip().startswith("Real time: x is the acquisition time") and "Since birth: each track" in seg.toolTip()
+
+
+@pytest.mark.parametrize("held", (*HELD, "duo"))
+def test_the_viewers_three_sections_open_have_touch_headers_and_fit_the_sheet(held, qtbot, qapp, tmp_path, phone_layout_on):
+    from review.features.tracking import controller
+
+    with _phone(qtbot, qapp, tmp_path, held) as phone:
+        ctx = phone.ctx
+        controller.set_focus(ctx, "A01", 6)                       # a parent and two daughters: all three sections
+        viewer = ctx.widgets.get("_tr_viewer")
+        qtbot.waitUntil(lambda: viewer.loaded_count() == 4, timeout=10000)
+        pump(qapp, 20, 150)
+        sections = [viewer._sections[n] for n in ("frames", "relatives", "goto")]
+        assert all(s.isVisibleTo(viewer) and s.isExpanded() for s in sections)
+        heights = [s.header().height() for s in sections]
+        assert min(heights) >= TOUCH_PX, f"held {held}: headers {heights}"
+        limit = phone.sheet.holder.width()
+        assert viewer.width() <= limit and viewer.minimumSizeHint().width() <= limit
+        assert not _sideways_scroll_outside_strip(phone.sheet, viewer), "the Detail tab scrolls sideways"
+        findings = [f for check in (lc.clipped_text, lc.cut_off_controls, lc.off_window, lc.small_touch_targets, lc.wrapped_buttons)
+                    for f in check(phone.sheet.holder)]
+        assert not findings, f"held {held}:\n" + _say(findings)
+
+
+@pytest.mark.parametrize("held", (*HELD, "duo"))
+def test_frames_opened_after_another_track_was_chosen_is_one_row_as_tall_as_its_thumbnails(held, qtbot, qapp, tmp_path,
+                                                                                            phone_layout_on):
+    from review.features.tracking import controller
+
+    with _phone(qtbot, qapp, tmp_path, held) as phone:
+        ctx = phone.ctx
+        controller.set_focus(ctx, "A01", 6)
+        viewer = ctx.widgets.get("_tr_viewer")
+        qtbot.waitUntil(lambda: viewer.loaded_count() == 4, timeout=10000)
+        pump(qapp, 20, 150)
+        frames = viewer._sections["frames"]
+        QTest.mouseClick(frames.header(), Qt.LeftButton)
+        controller.set_focus(ctx, "A01", 1)
+        qtbot.waitUntil(lambda: viewer.loaded_count() == 12, timeout=10000)
+        viewer.set_position(11)
+        pump(qapp, 20, 150)
+        QTest.mouseClick(frames.header(), Qt.LeftButton)
+        pump(qapp, 20, 150)
+        assert viewer._scroll.verticalScrollBar().maximum() == 0, "the filmstrip scrolls down"
+        last, viewport = viewer._thumbs[11], viewer._scroll.viewport()
+        assert viewport.height() >= viewer._row_host.minimumSizeHint().height() >= last.height()
+        left = last.mapTo(viewport, QPoint(0, 0)).x()                   # sideways only: the row is the one that scrolls
+        assert 0 <= left and left + last.width() <= viewport.width(), (left, last.width(), viewport.width())

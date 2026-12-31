@@ -7451,7 +7451,7 @@ Spatial, and use the controls row:
   to 2-D to analyse it.* and the Summary marks it *(no Z)*. The Summary CSV gains
   `distances` and `position_unit` columns on a whole-volume dataset. As everywhere
   on this tab, cells of two fields are never neighbours.
-- **Viz** — the visualisation. The dropdown shows only the visualisations
+- **Plot type** — the visualisation. The dropdown shows only the visualisations
   that make sense at the current level; hover any option for its meaning.
 - **Metric** — the per-cell CSV column used as the signal in color maps,
   radial profiles, per-colony violins, and boundary/interior splits. Any
@@ -7488,7 +7488,7 @@ the row stays short at Cell level and grows at Colony / Intra-colony / Summary:
 
 **Which visualisation for which question**
 
-| If you want to answer… | Level | Viz | What you see |
+| If you want to answer… | Level | Plot type | What you see |
 |---|---|---|---|
 | Are my cells clustered, dispersed, or random? | Cell | Ripley L(r) − r | Sample curve vs a Monte-Carlo CSR envelope. Above the envelope = clustered at that radius; below = dispersed; inside = consistent with random. |
 | How closely packed are my cells? | Cell | NND histogram | Distribution of each cell's nearest-neighbour distance, with a median marker (the reference scale for the ε multiplier). |

@@ -26,6 +26,17 @@ def _texts(combo) -> list[str]:
     return [combo.itemText(i) for i in range(combo.count())]
 
 
+def test_the_visualisation_picker_is_captioned_plot_type(qtbot, mini_dataset):
+    from PySide6.QtWidgets import QLabel
+
+    from tests._minimal_shell import build_page
+
+    ctx, _window, _frame, bands = build_page(qtbot, "Spatial", mini_dataset)
+    cb = ctx.widgets.get("_sp_viz_cb")
+    captions = [c for band in bands for c in band.findChildren(QLabel) if c.text() == "Plot type"]
+    assert len(captions) == 1 and captions[0].parentWidget().isAncestorOf(cb), "not the caption over that picker"
+
+
 def test_choosing_a_level_reaches_the_state_and_changes_what_the_page_offers(page):
     from review.features.spatial import state as sp_state
 

@@ -35,6 +35,8 @@ did, so such a file keeps the meaning it was saved with.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pandas as pd
 
 from core.safe import swallowed
@@ -60,8 +62,13 @@ def curation_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
     return ()
 
 
-def apply_curation_to_cache(ctx, label: str | None = None, *,
-                            note_change: bool = True) -> None:
+def _write_now(write: Callable[[], None]) -> bool:
+    write()
+    return True
+
+
+def apply_curation_to_cache(ctx, label: str | None = None, *, note_change: bool = True,
+                            guarded: Callable[[Callable[[], None]], bool] = _write_now) -> None:
     """Project the override map onto the cached rows' ``Curation_Pass``.
 
     With *label* given, only that well — the form the projector registry calls
@@ -91,6 +98,11 @@ def apply_curation_to_cache(ctx, label: str | None = None, *,
     projection cannot take that route, because its other callers — the dataset
     loader above all — do not invalidate afterwards and depend on the bump.
 
+    *guarded(step)* runs each step that takes or writes a well's frame and says whether it ran; once it says no, the
+    projection stops. A gating pass passes its check for a cancel (``GatingWorker._write_unless_cancelled``), so a
+    cancelled pass writes nothing, and one well's columns are all a cancel can wait for: the matching of rows to
+    overrides runs between the two steps.
+
     A no-op when the map is empty, which is also why it never *un-writes* a 0:
     clearing curation goes through ``persistence.reset_scopes.clear_curation``,
     which drops the row cache so the frames reload their original ``Included``.
@@ -98,50 +110,68 @@ def apply_curation_to_cache(ctx, label: str | None = None, *,
     overrides = ctx.runtime.review.included_overrides
     if not overrides:
         return
-    by_label: dict[str, dict[tuple[str, str, str], str]] = {}
-    for (lbl, fov, tp, nid), val in overrides.items():
-        if label is not None and lbl != label:
-            continue
-        by_label.setdefault(lbl, {})[(fov, tp, nid)] = val
+    keys_by_label: dict[str, list[tuple]] = {}
+    # ``list``: a snapshot, since the window's thread adds keys while a gating pass is in here.
+    for key in list(overrides):
+        if label is None or key[0] == label:
+            keys_by_label.setdefault(key[0], []).append(key)
     unheld_curated = False
-    for lbl, lookup in by_label.items():
+    for lbl, curated in keys_by_label.items():
         if lbl not in ctx.state.dataset.well_paths:
             continue
-        if label is None:
-            repo = getattr(ctx.state, "repo", None)
-            df = repo.rows_or_none(lbl) if repo is not None else None
-            if df is None:
-                unheld_curated = True       # projected when it is next read
-                continue
-        else:
-            try:
-                df = get_rows(ctx, lbl)
-            except Exception:
-                swallowed()  # silent except
-                continue
-        if df is None or df.empty:
+        taken: list = []
+
+        def take() -> None:
+            df = _frame_of(ctx, lbl, held_only=label is None)
+            # A shallow copy to read from, so a column assigned meanwhile does not disturb the matching.
+            taken.append((df, None if df is None else df.copy(deep=False)))
+
+        if not guarded(take):
+            return
+        df, rows = taken[0]
+        if df is None:
+            unheld_curated = unheld_curated or label is None       # projected when it is next read
             continue
-        keys = cell_key_tuples_for_dataframe(df)
+        keys = cell_key_tuples_for_dataframe(rows)        # ``None`` also for a frame with no rows
         if keys is None:
             continue
-        override_map = pd.Series(lookup)
-        override_for_row = keys.map(override_map)
+        # The values are read now, after the frame was taken: a map cleared meanwhile has nothing left to write,
+        # and a frame read again after that clear must not get the old verdicts.
+        lookup = {key[1:]: val for key in curated if (val := overrides.get(key)) is not None}
+        override_for_row = keys.map(pd.Series(lookup, dtype=object))
         mask = override_for_row.notna()
         if not mask.any():
             continue
         verdict = override_for_row[mask].map(_coerce_included).astype(int)
-        if CURATION_COLUMN not in df.columns:
-            df[CURATION_COLUMN] = 1
-        df.loc[mask, CURATION_COLUMN] = verdict
-        kept = verdict.eq(1)
-        if kept.any():
-            df.loc[kept.index[kept], "Included"] = 1
-        # Manual curation just changed which cells this well contributes, so a
-        # memoized aggregation of it is stale. The bump lives here rather than
-        # in the callers because there are several of them and one — the dataset
-        # loader — does not invalidate afterwards. The exception is the fresh
-        # frame the projector path hands over; see *note_change* above.
-        if note_change:
-            ctx.state.dataset.note_rows_changed()
+
+        def write() -> None:
+            if CURATION_COLUMN not in df.columns:
+                df[CURATION_COLUMN] = 1
+            df.loc[mask, CURATION_COLUMN] = verdict
+            kept = verdict.eq(1)
+            if kept.any():
+                df.loc[kept.index[kept], "Included"] = 1
+            # Manual curation just changed which cells this well contributes, so a
+            # memoized aggregation of it is stale. The bump lives here rather than
+            # in the callers because there are several of them and one — the dataset
+            # loader — does not invalidate afterwards. The exception is the fresh
+            # frame the projector path hands over; see *note_change* above.
+            if note_change:
+                ctx.state.dataset.note_rows_changed()
+
+        if not guarded(write):
+            return
     if unheld_curated and note_change:
         ctx.state.dataset.note_rows_changed()
+
+
+def _frame_of(ctx, label: str, *, held_only: bool) -> pd.DataFrame | None:
+    """*label*'s frame: only if the row cache holds it when *held_only*, else read if need be."""
+    if held_only:
+        repo = getattr(ctx.state, "repo", None)
+        return repo.rows_or_none(label) if repo is not None else None
+    try:
+        return get_rows(ctx, label)
+    except Exception:
+        swallowed()  # silent except
+        return None

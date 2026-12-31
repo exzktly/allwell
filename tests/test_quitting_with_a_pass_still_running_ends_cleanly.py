@@ -22,14 +22,14 @@ from core.worker_bridge import EXIT_WAIT_S                                      
 REPO = Path(__file__).resolve().parent.parent
 
 #: ``allwell.main`` on a gated dataset, closing its windows once the load's gating pass is inside its first well, which
-#: it stays in for ``argv[2]`` seconds.
+#: it stays in for ``argv[2]`` seconds. With a non-zero ``argv[3]`` the event loop is left with that code instead.
 _QUIT = """
     import atexit, json, sys, threading, time
     from pathlib import Path
 
     from tests.fixtures.mini_dataset import build_mini_dataset
 
-    data, hold = build_mini_dataset(Path(sys.argv[1])), float(sys.argv[2])
+    data, hold, code = build_mini_dataset(Path(sys.argv[1])), float(sys.argv[2]), int(sys.argv[3])
     sidecar = data / "pipeline_info.json"
     sidecar.write_text(json.dumps({**json.loads(sidecar.read_text()), "cell_gating": {"fluor_gates": {"gfp": 0.001}}}))
     sys.argv = ["allwell.py", "--data_dir", str(data)]
@@ -53,19 +53,25 @@ _QUIT = """
 
     def then_close():
         announce()
+        # Between these two lines run the handlers ``main`` registered, the exit past running threads among them.
         atexit.register(print, "atexit handlers ran", flush=True)
+        atexit.register(lambda: print("atexit began", time.time(), flush=True))
         timer = QTimer(QApplication.instance())
 
         def poll():
             if reached.is_set():
                 timer.stop()
                 print("closing", time.time(), flush=True)
-                QApplication.instance().closeAllWindows()
+                if code:
+                    QApplication.instance().exit(code)
+                else:
+                    QApplication.instance().closeAllWindows()
 
         timer.timeout.connect(poll)
         timer.start(10)
 
     boot_diag.announce_previous_ending = then_close
+    atexit.register(lambda: print("exit handlers ended", time.time(), flush=True))     # registered first, runs last
     allwell.main()
 """
 
@@ -79,13 +85,13 @@ def _run(tmp_path, source: str, *args) -> subprocess.CompletedProcess:
                           timeout=120, env=env)
 
 
-def _quit_with_a_pass_held(tmp_path, hold: float) -> tuple[float, bool]:
+def _quit_with_a_pass_held(tmp_path, hold: float, code: int = 0) -> tuple[float, bool]:
     """Run :data:`_QUIT`; return the seconds from closing the window to the end of the process, and whether the held
     well's gating ran to its end."""
-    child = _run(tmp_path, _QUIT, str(tmp_path / "data"), str(hold))
+    child = _run(tmp_path, _QUIT, str(tmp_path / "data"), str(hold), str(code))
     ended = time.time()
 
-    assert child.returncode == 0, (child.returncode, child.stderr[-3000:])
+    assert child.returncode == code, (child.returncode, child.stderr[-3000:])
     assert "atexit handlers ran" in child.stdout, child.stdout[-2000:]
     closing = [line for line in child.stdout.splitlines() if line.startswith("closing ")]
     return ended - float(closing[0].split()[1]), "the held well was gated" in child.stdout
@@ -104,9 +110,100 @@ def test_a_pass_that_ends_within_the_limit_is_waited_for(tmp_path):
 
 
 def test_an_ordinary_quit_waits_for_nothing(tmp_path):
-    took, _gated = _quit_with_a_pass_held(tmp_path, 0.0)
+    child = _run(tmp_path, _QUIT, str(tmp_path / "data"), "0", "0")
+    assert child.returncode == 0, (child.returncode, child.stderr[-3000:])
+    at = {line.rsplit(" ", 1)[0]: float(line.rsplit(" ", 1)[1]) for line in child.stdout.splitlines()
+          if line.startswith(("closing ", "atexit began ", "exit handlers ended "))}
 
-    assert took < EXIT_WAIT_S, took
+    assert at["exit handlers ended"] - at["atexit began"] < 1.0, at
+
+
+def test_a_quit_past_a_held_pass_keeps_the_event_loop_s_exit_code(tmp_path):
+    took, gated = _quit_with_a_pass_held(tmp_path, 100.0, code=7)
+
+    assert not gated, took
+
+
+#: ``allwell.main`` failing while it builds its window, after a thread has been started.
+_NEVER_STARTED = """
+    import sys, threading
+    from PySide6.QtCore import QThread
+
+    import allwell
+    from core import worker_bridge
+
+    worker_bridge.EXIT_WAIT_S = 0.5
+    reached = threading.Event()
+
+    class Held(QThread):
+        def run(self):
+            reached.set()
+            threading.Event().wait(100)
+
+    def cannot(**_kwargs):
+        thread = Held()
+        worker_bridge.keep_until_finished(thread)
+        thread.start()
+        assert reached.wait(20)
+        raise RuntimeError("the window cannot be built")
+
+    allwell.AllWellApp = cannot
+    sys.excepthook = sys.__excepthook__        # the app's own opens a dialog, which nobody is here to close
+    sys.argv = ["allwell.py"]
+    allwell.main()
+"""
+
+
+def test_a_start_that_fails_with_a_thread_running_ends_with_a_failure(tmp_path):
+    child = _run(tmp_path, _NEVER_STARTED)
+
+    assert "the window cannot be built" in child.stderr and "still running" in child.stderr, child.stderr[-3000:]
+    assert child.returncode == 1, child.returncode
+
+
+#: Two threads that outlive the exit, and a log that is only written when logging is shut down.
+_TWO_HELD = """
+    import atexit, logging, logging.handlers, sys, threading, time
+    from PySide6.QtCore import QThread
+    from PySide6.QtWidgets import QApplication
+
+    qapp = QApplication([])
+    from core import worker_bridge
+
+    buffered = logging.handlers.MemoryHandler(1000, flushLevel=logging.CRITICAL,
+                                              target=logging.FileHandler(sys.argv[1]))
+    logging.getLogger().addHandler(buffered)
+    worker_bridge.EXIT_WAIT_S = 3.0
+    atexit.register(worker_bridge.exit_past_running_threads, [3])
+
+    class Held(QThread):
+        def __init__(self):
+            super().__init__()
+            self.reached = threading.Event()
+
+        def run(self):
+            self.reached.set()
+            threading.Event().wait(100)
+
+    for _ in range(2):
+        thread = Held()
+        worker_bridge.keep_until_finished(thread)
+        thread.start()
+        assert thread.reached.wait(20)
+    atexit.register(lambda: print(time.time(), flush=True))     # runs first
+    sys.exit(0)
+"""
+
+
+def test_the_limit_is_for_all_threads_together_and_the_log_says_so(tmp_path):
+    log = tmp_path / "exit.log"
+    child = _run(tmp_path, _TWO_HELD, str(log))
+    ended = time.time()
+
+    assert child.returncode == 3, (child.returncode, child.stderr[-3000:])
+    took = ended - float(child.stdout.split()[0])
+    assert 3.0 <= took < 5.0, took
+    assert "Held, Held still running after 3s" in log.read_text()
 
 
 #: A job thread of the progress runner, stopped at teardown while it is still inside its work, and then an exit with a

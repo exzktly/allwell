@@ -356,20 +356,15 @@ requests; none is built under this tracker.
 - `review.features.nanowell._subset_controls` `subset_rename`: no request renames a saved subset.
 - `review.features.nanowell._subset_controls` `subset_delete`: no request deletes a saved subset.
 
-From G1 (rosters):
-
-- `review.features.saved_cells.controls` `exclude`: no request picks the set every plot excludes.
-- `review.features.saved_cells.controls` `rename`: no request renames a saved set.
-
-From G3 (hand-built inputs):
+From the hand-built inputs:
 
 - `review.features.image_browser.cell_browser.criteria_view` (build_cell_browser_sidebar, _SourceCombo): no request shows the cells inside a drawn scatter gate that the dataset does not count with; a gate it counts with can go in where.
 - `review.features.image_browser.cell_browser.sort_view` (add_sort_row, QComboBox and SegmentedControl): no request sorts by more than one key.
 - `review.features.image_browser.image_table.builder_view` (combo, QComboBox): no request says from which timepoint or rule one channel's nanowell fold change is taken, the page's Fold change relative to.
 - `review.features.image_browser.playground.nanowell_view` (build_nanowell_section, QLineEdit): no request finds the nanowell array in a well archive or a frame and says the run settings it implies, as the Playground's array section does.
 - `review.features.image_browser.review_image._side_views_page` (build, unlabelled): no request draws the Segmentation page's side views cut through the crosshair; batch_export draws the maximum over the field.
-- `review.features.home.cell_gating.saved_cells_view` (__init__, QLineEdit): no request renames a saved set of cells; save_cell_list changes which cells are on it.
-- `review.features.home.cell_gating.saved_cells_view` (__init__, QComboBox): no request picks the saved set whose cells every plot leaves out.
+- `review.features.saved_cells.controls` `rename`, `review.features.home.cell_gating.saved_cells_view` (__init__, QLineEdit): no request renames a saved set of cells; save_cell_list changes which cells are on it.
+- `review.features.saved_cells.controls` `exclude`, `review.features.home.cell_gating.saved_cells_view` (__init__, QComboBox): no request picks the saved set whose cells every plot leaves out.
 - `review.features.home.tab_view` (_build_notes, _HomeNotes): no request reads or writes the notes of a dataset's Home page.
 - `review.features.nanowell.window_view` (build_window_strip, QComboBox): no request takes the range's any-timepoint rule; nanowell_view's gallery holds every timepoint to it.
 - `review.features.nanowell.window_view` (build_window_strip, QCheckBox): no request keeps the range to one panel; nanowell_view's gallery covers every panel.

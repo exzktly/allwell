@@ -845,6 +845,7 @@ enforces it.
 | File line budgets + per-function cyclomatic complexity (threshold 40) | `test_monolith_budgets.py`, `test_complexity_ratchet.py` |
 | `runtime_app.py` line/attr budgets, no new loose `self._*` | `test_guardrails.py` |
 | Any feature is one-line removable (and deletable from disk) | `test_feature_removal.py`, `test_feature_profile.py` |
+| A new control, button, hand-built input or page says what an agent has of it, and a change to what an MCP client is sent is a diff (ARCHITECTURE.md, *Every setting, for an agent*) | `test_agent_settings_cover_the_app.py`, `test_agent_mcp_server.py` (agent job), `test_the_agent_job_runs_for_agent_code.py` |
 
 **All ratchets only move down.** If a budget test fails, extract a cohesive
 module — do not raise the number. If you decompose an allowlisted complex
@@ -1377,6 +1378,43 @@ in writing it. Every cost below was a choice made by the coordinating session, a
    untested. After the second row rejected for the same kind of finding (tests a mutation leaves green), the brief for
    the next row should have named that kind of finding explicitly, together with the reviewer's mutations to repeat.
    Make the rest of the briefs say what the earlier reviews found.
+
+## 6.5 Parallel work: the user's standing preferences
+
+§6 to §6.4 explain *why* parallel work is run the way it is. This section is the short list of *what to do*, so that a
+session starting parallel work on a tracker does not have to infer it from those histories. Each item says where its
+reasoning lives. Where an item is a default the user has not yet ruled on, it says so; ask once, before the first
+round, and record the answer here.
+
+1. **Who does what.**
+   - **Builders are Sonnet.** One worker per row, each in its own worktree under `.claude/worktrees/<row>` on its own
+     branch (§6.3 #3).
+   - **Every review is a fresh Opus agent**, briefed with §6.2 #2's template, never a Sonnet one and never the builder
+     reviewing itself.
+   - **A first fix round goes back to the builder**, which still holds the code in context.
+   - **A row that has bounced twice** gets its next fix round from Opus, best the reviewer that found the defects, and
+     then a fresh Opus review (§6.2 #3).
+   - **The coordinating session builds nothing itself.** It writes briefs, merges, keeps the tracker and reports.
+2. **How many at once.** Run every row that is unblocked and shares no file with another running row. Default, not yet
+   ruled on by the user: at most four builders at once, which is the test gate's slot count (§2), plus their reviewers,
+   and under ten agents in all. A row that depends on an unfinished row starts on that row's committed head instead of
+   waiting for its review or merge (§6.2, last paragraph); when two rows write the same file, the second starts once the
+   first has committed the file's new shape.
+3. **Never idle.** When a round reports, merge it and start the next round in the same turn (§6.1 #8).
+4. **Every brief carries** §6.2 #1's done-checklist, the line *work, run and read only inside your own worktree*, the
+   rule that tests go only through `scripts/test.sh`, and what earlier reviews of the same tracker found (§6.4 #7). Keep
+   the shared part of the briefs in one file that every brief points to, rather than pasting it into each.
+5. **Before the first worker starts**, in the same turn:
+   - arm the usage-limit restart (§6);
+   - start the ten-minute backup loop (§6), which pushes to `wip/` branches;
+   - arm the hourly check-in (§2, *Waiting on a long run*);
+   - write the tracker's *How the work is run* section: rounds, branches, models, backups.
+6. **Status and ETAs** use §6.3 #9's shape, every time in **Pacific time**. Re-estimate out loud when the finish moves
+   by more than half again (§6.4 #6).
+7. **Pushes and pull requests** follow §6 and §6.3 #1: row branches push freely while no pull request is open; a
+   harness change (CI, `tests/_lanes.py`, `scripts/test.sh`) is its own pull request first (§6.4 #2); the tracker's
+   main pull request opens last, after the whole lane.
+8. **Leave the session's title alone.** Never rename it, whatever the work becomes.
 
 ## 7. Diagnosing a wrong number
 

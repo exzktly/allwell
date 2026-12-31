@@ -599,7 +599,7 @@ def test_thresholds_that_are_never_read_leave_none_of_the_last_datasets_in_force
 # ── persistence.json as a whole ──────────────────────────────────────────────
 
 _ALL_OF_THE_DOC = ("everything in persistence.json (field exclusions, triage decisions, QC thresholds, crop region, "
-                   "ratios, plot groups, Saved Plots, layouts, page settings and the saved view)")
+                   "ratios, saved selections, Saved Plots, layouts, page settings and the saved view)")
 _UNREAD_DOC = f"{_ALL_OF_THE_DOC}, which could not be read and will be kept beside a new one"
 _FOREIGN_DOC = (f"{_ALL_OF_THE_DOC}, which was written by a different version of All-Well and is left untouched, so "
                 "changes to these made now will not be saved")
@@ -872,7 +872,7 @@ def test_a_run_record_with_a_value_of_the_wrong_type_still_reads(tmp_path, caplo
 
 #: Each section whose loader treats a wrong type as nothing saved: a value of a wrong type, a right one, its name.
 _SECTIONS = {
-    "ratios": ({}, [], "ratios"), "plot_groups": ({}, [], "plot groups"),
+    "ratios": ({}, [], "ratios"), "plot_groups": ({}, [], "saved selections"),
     "export_groups": ([], {}, "Batch Export groups"), "line_order": ([], {}, "line order"),
     "heatmap_layouts": ([], {}, "heat map layouts"), "saved_plots": ({}, [], "Saved Plots"),
     "nanowell": ([], {}, "Nanowells settings"), "multivariate": ([], {}, "Multivariate settings"),

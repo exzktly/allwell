@@ -51,7 +51,7 @@ LEGACY_SIDECARS: dict[str, str] = {
 #: on screen. The other sections' loaders say so themselves (``persistence/registry.py``).
 SECTION_TYPES: dict[str, tuple[type, str]] = {
     "ratios": (list, "ratios"),
-    "plot_groups": (list, "plot groups"),
+    "plot_groups": (list, "saved selections"),
     "export_groups": (dict, "Batch Export groups"),
     "line_order": (dict, "line order"),
     "heatmap_layouts": (dict, "heat map layouts"),

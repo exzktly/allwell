@@ -480,7 +480,7 @@ class RemoteStorageDialog(QDialog):
         new_host = replace(self._host, storage_expiry_days=self._state.host_days)
         try:
             write_remote(new_host)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:    # ValueError: the file no longer parses
             self._status.setText(f"Could not write remotes.toml: {exc}")
             return
         self._host = new_host

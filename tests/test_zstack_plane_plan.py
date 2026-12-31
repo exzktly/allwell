@@ -376,7 +376,7 @@ def test_ome_a_pick_a_stacked_position_lacks_is_refused_naming_the_image(tmp_pat
         plan_conversion(read_ome_layout(src), params)
     assert str(excinfo.value) == sentence
     with pytest.raises(ValueError) as run:
-        explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, fovs_per_well=2, z_plane_indices=(4,))
+        explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, experiment="e", fovs_per_well=2, z_plane_indices=(4,))
     assert str(run.value) == sentence
     assert not (tmp_path / "out" / "A01.zip").exists()
 

@@ -1073,14 +1073,11 @@ def test_ensure_uploaded_succeeds_when_count_matches(host, tmp_path, monkeypatch
 
 
 def test_ensure_uploaded_verification_preserves_tilde_in_script(host, tmp_path, monkeypatch):
-    """v5.2.16 regression: the verification ssh call must NOT
-    shlex-quote the remote_path, because remote_staging_dir is
-    ``~/.allwell-staging`` and single quotes around ``~/...`` kill
-    tilde expansion on the remote — the count comes back 0 and the
-    user sees 'expected 2 found 0' even though rsync transferred fine.
-
-    Pipe a script via _ssh_script so the remote bash parses ``~/``
-    normally."""
+    """``remote_staging_dir`` is ``~/.allwell-staging``, and single quotes around
+    ``~/...`` kill tilde expansion on the remote: the count comes back 0 and the
+    user sees 'expected 2 found 0' although rsync transferred fine. The count
+    script therefore spells the home folder ``"$HOME"``, which the remote bash
+    expands, and quotes only what follows it."""
     zipped = _make_zipped(tmp_path, ["A01.zip"])
     cache = DatasetCache(host)
 
@@ -1101,13 +1098,8 @@ def test_ensure_uploaded_verification_preserves_tilde_in_script(host, tmp_path, 
     )
 
     cache.ensure_uploaded(zipped)
-    # The remote staging dir starts with ``~/`` (the default). Bash
-    # only expands the tilde when it's unquoted, so the script must
-    # contain bare ``~/`` — NOT ``'~/...`` (single-quoted) or
-    # ``"~/..."`` (double-quoted).
-    assert "~/.allwell-staging" in captured["script"]
-    assert "'~/" not in captured["script"]
-    assert '"~/' not in captured["script"]
+    assert 'ls -1 "$HOME"/.allwell-staging/datasets/' in captured["script"]
+    assert "~" not in captured["script"]
     # And it must actually do the count.
     assert "ls -1" in captured["script"]
     assert "wc -l" in captured["script"]

@@ -42,6 +42,7 @@ from pathlib import Path
 
 from services.remote_csv import run_csv_name
 from services.remote_fetch_tracks import track_paths_to_delete
+from services.remote_transport import _remote_quote
 
 NANOWELL_DIR = "nanowells"
 #: ``pipeline.nanowell_masks.MASKS_SUFFIX``, restated so this module stays free of the pipeline's numeric imports
@@ -76,7 +77,7 @@ def fetch_nanowell_tables(fetcher, well: str) -> int | None:
     for name in (f"{well}.csv", f"{well}_grid.json", f"{well}_template.npz", f"{well}_segmenter_input.png",
                  f"{well}_identity.json"):
         host, files, _bytes = fetcher._list_remote_glob(
-            f"{fetcher.host.ssh_alias}:{run.remote_output_dir}/{NANOWELL_DIR}/{name}")
+            f"{fetcher.host.ssh_alias}:{_remote_quote(f'{run.remote_output_dir}/{NANOWELL_DIR}/{name}')}")
         if files is None:
             whole = False
         elif files:
@@ -100,7 +101,7 @@ def _fetch_masks(fetcher, well: str, dest: Path) -> None:
     for the outlines."""
     for suffix in (MASKS_SUFFIX, OUTLINES_SUFFIX, LOCATED_SUFFIX):
         host, files, _bytes = fetcher._list_remote_glob(
-            f"{fetcher.host.ssh_alias}:{fetcher.run.remote_output_dir}/{NANOWELL_DIR}/{well}{suffix}")
+            f"{fetcher.host.ssh_alias}:{_remote_quote(f'{fetcher.run.remote_output_dir}/{NANOWELL_DIR}/{well}{suffix}')}")
         if files:
             dest.mkdir(parents=True, exist_ok=True)
             fetcher._pull_listed(host, files, dest)
@@ -316,13 +317,14 @@ def release_batch(fetcher, wells, *, log, held=()) -> list[str]:
             log(f"[remote] {well}: its {NANOWELL_DIR}/ tables could not be pulled again, so whether the "
                 f"re-anchoring re-ran it is unknown; keeping it on the remote for verification.\n")
     landed = [w for w in landed if w not in unknown]
-    remote = f"{fetcher.host.ssh_alias}:{run.remote_output_dir}"
+    remote = f"{fetcher.host.ssh_alias}:{_remote_quote(run.remote_output_dir)}"
     rerun = set(reanchored_wells(local / NANOWELL_DIR)) & set(landed)
     released = []
     for well in landed:
         if well in rerun:
-            zip_listed, zip_pulled = fetcher._rsync_glob(f"{remote}/{well}_out.zip", local)
-            csv_listed, csv_pulled = fetcher._rsync_glob(f"{remote}/{run_csv_name(run.csv_prefix, well)}.gz", local)
+            well_q = _remote_quote(well)
+            zip_listed, zip_pulled = fetcher._rsync_glob(f"{remote}/{well_q}_out.zip", local)
+            csv_listed, csv_pulled = fetcher._rsync_glob(f"{remote}/{run_csv_name(run.csv_prefix, well_q)}.gz", local)
             # A listing that failed is ``None`` and one that found nothing is 0: either way the re-anchored output
             # is not here, and "0 of 0 arrived" must not read as "all of it arrived".
             if not (zip_listed and csv_listed and zip_pulled == zip_listed and csv_pulled == csv_listed):

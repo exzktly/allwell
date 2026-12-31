@@ -99,6 +99,7 @@ from services.remote_transport import (
     AW_TRACK_PY_ARG,
     _fmt_secs,
     _remote_join,
+    _remote_quote,
 )
 from services.remote_suspend import request_suspend as _request_suspend
 from services.remote_code_sync import sync_pipeline_code
@@ -929,10 +930,11 @@ class RemoteRunner:
         Uses ``_ssh_script`` (stdin-piped to remote bash) so the
         ``~/.allwell-staging`` default expands correctly on the
         remote — the v5.2.16 lesson, generalised."""
+        path_q = _remote_quote(remote_path)
         script = (
-            f"if [ ! -e {remote_path} ]; then echo MISSING; exit 0; fi; "
-            f"_b=$(du -sb {remote_path} 2>/dev/null | awk '{{print $1}}'); "
-            f"_f=$(find {remote_path} -type f 2>/dev/null | wc -l | tr -d ' '); "
+            f"if [ ! -e {path_q} ]; then echo MISSING; exit 0; fi; "
+            f"_b=$(du -sb {path_q} 2>/dev/null | awk '{{print $1}}'); "
+            f"_f=$(find {path_q} -type f 2>/dev/null | wc -l | tr -d ' '); "
             f"echo BYTES $_b; "
             f"echo FILES $_f"
         )

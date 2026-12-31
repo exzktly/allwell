@@ -2518,7 +2518,13 @@ allwell`) and Bootstrap again, since the installer leaves a package that is at
 the right version alone even when it is broken. A malformed `remotes.toml` never blocks the app —
 the run log carries a warning and the dropdown stays on `Local`. Inside the
 dialog, a file that cannot be read or parsed is reported in a message naming the
-error rather than leaving Edit…, Test and the list silently doing nothing.
+error rather than leaving Edit…, Test and the list silently doing nothing. An entry
+whose `ssh_alias`, or the host after its `user@`, starts with `-` is left out of
+the servers, because ssh would read it as an option; so is one with a space or an
+invisible character in it, or with nothing before or after the `@`. *Manage Remotes* names each
+such entry under the list and says why. A saved job or a bootstrap that names it
+stops with the same explanation, and nothing All-Well saves replaces it: correct
+or delete it in `remotes.toml` itself.
 
 **Test** in that dialog, and **Test SSH** in the add/edit form, both run in the
 background: an unreachable host takes up to fifteen seconds to time out and the

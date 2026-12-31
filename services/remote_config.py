@@ -40,6 +40,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -309,7 +310,11 @@ class RemoteHost:
         ``remote_transport.recover_dead_master`` sends to close one, would
         otherwise take a running batch's stream — and, through the PTY's
         SIGHUP, the batch itself — down with the heartbeat's connection.
+
+        Raises :class:`AliasRefused` for an :attr:`ssh_alias` ssh would read as
+        an option (:func:`alias_refusal`), before anything is started.
         """
+        require_alias(self.ssh_alias)
         argv = [resolve_ssh_binary(), *known_hosts_options()]
         if allocate_tty:
             argv.append("-tt")
@@ -753,7 +758,10 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
 
     Missing-file is **not** an error: the user may simply have no remotes
     configured. Malformed-file *is* an error and surfaces as a
-    ``ValueError`` so the GUI can show it cleanly.
+    ``ValueError`` so the GUI can show it cleanly. The one exception is an entry
+    whose ``ssh_alias`` is refused (:func:`alias_refusal`): it alone is left out,
+    with a warning, so the other hosts stay usable. :func:`left_out_remotes` names
+    such entries for a caller that shows the list.
     """
     p = path or default_config_path()
     if not p.is_file():
@@ -774,14 +782,42 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
             raise ValueError(f"{p}: 'remote.{name}' must be a table.")
         try:
             out[name] = _parse_entry(name, entry)
+        except AliasRefused as exc:
+            logging.getLogger(__name__).warning("%s: 'remote.%s' is left out: %s", p, name, exc)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{p}: 'remote.{name}': {exc}") from exc
     return out
 
 
 def get_remote(name: str, path: Path | None = None) -> RemoteHost | None:
-    """Convenience accessor: load + look up by name in one call."""
-    return load_remotes(path).get(name)
+    """Convenience accessor: load + look up by name in one call. ``None`` when the file has no such entry; raises
+    :class:`AliasRefused`, saying so, for one that is in the file and left out (:func:`left_out_remotes`)."""
+    host = load_remotes(path).get(name)
+    if host is None:
+        _refuse_left_out(name, path or default_config_path())
+    return host
+
+
+def left_out_remotes(path: Path | None = None) -> dict[str, str]:
+    """``{name: why}`` for the entries of remotes.toml :func:`load_remotes` leaves out. Raises ``ValueError`` when the
+    file is not TOML."""
+    p = path or default_config_path()
+    if not p.is_file():
+        return {}
+    try:
+        table = _toml.loads(p.read_text(encoding="utf-8")).get("remote")
+    except _toml.TOMLDecodeError as exc:
+        raise ValueError(f"Cannot parse {p}: {exc}") from exc
+    entries = table.items() if isinstance(table, dict) else ()
+    aliases = {name: entry.get("ssh_alias") for name, entry in entries if isinstance(entry, dict)}
+    return {name: alias_refusal(alias) for name, alias in aliases.items()
+            if isinstance(alias, str) and alias_refusal(alias)}
+
+
+def _refuse_left_out(name: str, path: Path) -> None:
+    """Raise :class:`AliasRefused` when *path* holds *name* as an entry that is left out."""
+    if why := left_out_remotes(path).get(name):
+        raise AliasRefused(f"'remote.{name}' is in {path} but is left out: {why} Correct or delete that entry there.")
 
 
 def default_remote_index(n_combo_items: int) -> int:
@@ -857,7 +893,7 @@ def _format_block(host: RemoteHost) -> str:
         if host.remote_scratch_dir else ""
     )
     return (
-        f"[remote.{host.name}]\n"
+        f"[remote.{host.name if _BARE_KEY.fullmatch(host.name) else _toml_string(host.name)}]\n"
         f"ssh_alias = {_toml_string(host.ssh_alias)}\n"
         f"{key_line}"
         f"{launcher_line}"
@@ -877,6 +913,53 @@ def _format_block(host: RemoteHost) -> str:
     )
 
 
+#: A name TOML takes in a header without quotes.
+_BARE_KEY = re.compile("[A-Za-z0-9_-]+")
+
+
+def _header_path(line: str) -> tuple[str, ...] | None:
+    """The names in the table header *line* (``[remote."a"]  # note`` is ``("remote", "a")``), ``None`` for any other
+    line."""
+    if not line.lstrip().startswith("["):
+        return None
+    try:
+        table: Any = _toml.loads(line)
+    except _toml.TOMLDecodeError:
+        return None
+    names = []
+    while isinstance(table, dict) and table:
+        names.append(next(iter(table)))
+        table = table[names[-1]]
+    return tuple(names)
+
+
+def _parses(text: str) -> bool:
+    try:
+        _toml.loads(text)
+    except _toml.TOMLDecodeError:
+        return False
+    return True
+
+
+def _entry_span(lines: list[str], name: str) -> tuple[int, int] | None:
+    """``(start, end)`` of the ``[remote.<name>]`` entry in the lines of remotes.toml: its header and the line after
+    its last setting. ``None`` when it has no such entry.
+
+    The blank and comment lines from *end* to the next header, or the end of the file, are not the entry's, and a
+    writer that takes the entry out or replaces it leaves them. A ``["a"]`` line inside a list that runs over several
+    lines reads as a header by itself, so a header only counts where the text above it is whole."""
+    whole = _parses("".join(lines))
+    headers = [(i, path) for i, line in enumerate(lines) if (path := _header_path(line)) is not None
+               and (not whole or _parses("".join(lines[:i])))]
+    for n, (start, path) in enumerate(headers):
+        if path == ("remote", name):
+            end = headers[n + 1][0] if n + 1 < len(headers) else len(lines)
+            while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
+                end -= 1
+            return start, end
+    return None
+
+
 def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
     """Insert or replace a ``[remote.<name>]`` block in ``remotes.toml``.
 
@@ -885,18 +968,24 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
     iff the file content changed.
 
     Raises ``OSError`` if the file can't be written. Callers that can't
-    surface IO failures (the GUI) should catch that explicitly.
+    surface IO failures (the GUI) should catch that explicitly. Raises
+    :class:`AliasRefused`, leaving the file as it was, for an ``ssh_alias``
+    :func:`alias_refusal` refuses, and for a name the file already holds as an
+    entry :func:`load_remotes` leaves out: the caller has not seen that entry,
+    so replacing it would lose its settings. A file that is not TOML raises
+    ``ValueError`` too: nothing written to it could be read back.
     """
+    require_alias(host.ssh_alias)
     p = path or default_config_path()
+    _refuse_left_out(host.name, p)
     p.parent.mkdir(parents=True, exist_ok=True)
     block = _format_block(host)
 
     existing = p.read_text(encoding="utf-8") if p.is_file() else ""
 
-    section_re = re.compile(rf"^\[remote\.{re.escape(host.name)}\]\s*$")
-    has_section = any(section_re.match(line) for line in existing.splitlines())
-
-    if not has_section:
+    lines = existing.splitlines(keepends=True)
+    span = _entry_span(lines, host.name)
+    if span is None:
         # Append. Make sure there's exactly one blank line between the
         # previous section and the new one.
         if existing and not existing.endswith("\n"):
@@ -905,27 +994,8 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
             existing += "\n"
         new_text = existing + block
     else:
-        # Replace the existing block in place. A "block" is the section
-        # header plus every subsequent line up to (but not including)
-        # the next ``[…]`` header or EOF.
-        out: list[str] = []
-        in_target = False
-        replaced = False
-        for line in existing.splitlines(keepends=True):
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                if in_target:
-                    in_target = False
-                if section_re.match(stripped):
-                    in_target = True
-                    if not replaced:
-                        out.append(block)
-                        replaced = True
-                    continue
-            if in_target:
-                continue
-            out.append(line)
-        new_text = "".join(out)
+        start, end = span
+        new_text = "".join(lines[:start]) + block + "".join(lines[end:])
 
     if new_text == existing:
         return False
@@ -944,25 +1014,15 @@ def delete_remote(name: str, path: Path | None = None) -> bool:
     if not p.is_file():
         return False
     text = p.read_text(encoding="utf-8")
-    section_re = re.compile(rf"^\[remote\.{re.escape(name)}\]\s*$")
-    out: list[str] = []
-    in_target = False
-    found = False
-    for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if in_target:
-                in_target = False
-            if section_re.match(stripped):
-                in_target = True
-                found = True
-                continue
-        if in_target:
-            continue
-        out.append(line)
-    if not found:
+    lines = text.splitlines(keepends=True)
+    span = _entry_span(lines, name)
+    if span is None:
         return False
-    new_text = "".join(out).rstrip("\n") + "\n"
+    start, end = span
+    kept, after = lines[:start], lines[end:]
+    while after and not after[0].strip() and (not kept or not kept[-1].strip()):
+        after = after[1:]
+    new_text = "".join([*kept, *after]).rstrip("\n") + "\n"
     if new_text == text:
         return False
     write_text_atomic(p, new_text)
@@ -987,43 +1047,65 @@ def update_bandwidth(name: str, mbps: float, path: Path | None = None) -> None:
     except OSError:
         return
 
-    new_line = f"measured_bandwidth_mbps = {mbps:.2f}"
-    in_section = False
-    out_lines: list[str] = []
-    written = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if in_section and not written:
-                out_lines.append(new_line)
-                written = True
-            in_section = stripped == f"[remote.{name}]"
-        elif in_section and stripped.startswith("measured_bandwidth_mbps"):
-            out_lines.append(new_line)
-            written = True
-            continue
-        out_lines.append(line)
-    if in_section and not written:
-        out_lines.append(new_line)
-        written = True
-
-    if not written:
+    new_line = f"measured_bandwidth_mbps = {mbps:.2f}\n"
+    lines = text.splitlines(keepends=True)
+    span = _entry_span(lines, name)
+    if span is None:
         # The host isn't in the file — leave it alone rather than appending
         # a half-written section.
         return
+    start, end = span
+    at = [i for i in range(start + 1, end) if lines[i].strip().startswith("measured_bandwidth_mbps")]
+    if at:
+        lines[at[0]:at[0] + 1] = [new_line]
+    else:
+        lines[end:end] = ([] if lines[end - 1].endswith("\n") else ["\n"]) + [new_line]
 
     # Atomically: this runs after every upload, and a truncating rewrite cut
     # short (a full disk, the app quitting) lost every configured host.
     try:
-        write_text_atomic(p, "\n".join(out_lines) + "\n")
+        write_text_atomic(p, "".join(lines))
     except OSError:
         swallowed(f"recording the measured bandwidth in {p}", level=logging.WARNING)
+
+
+def alias_refusal(alias: str) -> str:
+    """Why *alias* cannot be a host's ``ssh_alias``, or ``""``. ssh reads an argument with a leading ``-`` as an option,
+    and rsync hands the part after ``user@`` to ssh as an argument of its own. No host or user name holds a space, a
+    control character or one that shows as nothing (a zero-width space or a byte order mark pasted with the name)."""
+    alias = alias.strip()
+    if alias.startswith("-"):
+        return "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    if any(c.isspace() for c in alias):
+        return "'ssh_alias' must not contain a space, a tab or a line break."
+    for c in alias:
+        if unicodedata.category(c) in ("Cc", "Cf"):
+            return f"'ssh_alias' must not contain an invisible character (U+{ord(c):04X})."
+    user, at, host = alias.removeprefix("ssh://").rpartition("@")
+    if host.startswith("-"):
+        return "The host in 'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    if alias and (not host or (at and not user)):
+        return "'ssh_alias' must name a host, and a user before the '@' when it has one."
+    return ""
+
+
+class AliasRefused(OSError, ValueError):
+    """An ``ssh_alias`` :func:`alias_refusal` refuses. An ``OSError`` because every caller of ssh already handles one
+    (no ssh program on this machine), and nothing was started either way; a ``ValueError`` as every other fault in
+    remotes.toml is."""
+
+
+def require_alias(alias: str) -> None:
+    """Raise :class:`AliasRefused` when :func:`alias_refusal` refuses *alias*."""
+    if refused := alias_refusal(alias):
+        raise AliasRefused(refused)
 
 
 def _parse_entry(name: str, entry: dict[str, Any]) -> RemoteHost:
     alias = entry.get("ssh_alias")
     if not isinstance(alias, str) or not alias.strip():
         raise ValueError("'ssh_alias' is required and must be a non-empty string.")
+    require_alias(alias)
 
     extra_args = entry.get("extra_args", [])
     if not isinstance(extra_args, list) or not all(

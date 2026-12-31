@@ -518,3 +518,56 @@ def test_a_stop_just_before_the_hand_over_queues_no_fresh_job(plate, host, remot
     assert "[remote] scheduler: requesting allocation via: env" not in text, text
     assert "giving back the node asked for early — the run was stopped" in text, text
     assert r.was_stopped, text
+
+
+# ── a host object that names an option instead of a host ───────────────────────
+#
+# ``remotes.toml`` never yields one (``remote_config.load_remotes`` leaves it out); these hand the run one directly.
+
+_OPTION = "-oProxyCommand=touch pwned"
+_REFUSED = "Failed to run pipeline remotely: 'ssh_alias' must not start with '-' (ssh would read it as an option).\n"
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """The argv of every process the run tries to start, none of which is started."""
+    argvs = []
+
+    def refuse(argv, *_a, **_k):
+        argvs.append(list(argv))
+        raise AssertionError(f"started {argv}")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    return argvs
+
+
+@pytest.mark.parametrize("launcher", ["", "env"], ids=["no scheduler", "scheduler"])
+@pytest.mark.parametrize("batch_size", [0, 1], ids=["single-shot", "batched"])
+def test_a_run_on_a_host_that_is_an_option_starts_nothing_and_says_why(
+        plate, host, stop_fetchers, started, launcher, batch_size):
+    import dataclasses
+
+    bad = dataclasses.replace(host, ssh_alias=_OPTION, compute_launcher=launcher)
+    _r, text = _run(plate, bad, stop_fetchers, remote_batch_size=batch_size)
+    assert started == []
+    assert text.count(_REFUSED) == 1, text
+    assert "retry once the host answers" not in text, "the host was never asked, and no retry can help"
+
+
+@pytest.mark.parametrize("launcher", ["", "env"], ids=["no scheduler", "scheduler"])
+@pytest.mark.parametrize("batch_size", [0, 1], ids=["single-shot", "batched"])
+def test_the_launch_itself_refuses_an_option(plate, host, remote, monkeypatch, stop_fetchers, launcher, batch_size):
+    """Every command before the launch is answered (as the good host), so the launch's own refusal is what is met."""
+    import dataclasses
+
+    from services.remote_config import RemoteHost
+
+    real = RemoteHost.ssh_argv
+    monkeypatch.setattr(RemoteHost, "ssh_argv", lambda self, **kw: real(
+        self if kw.get("share_connection") is False else host, **kw))
+    monkeypatch.setattr("services.remote_recover.require_alias", lambda _alias: None)
+    bad = dataclasses.replace(host, ssh_alias=_OPTION, compute_launcher=launcher)
+    _r, text = _run(plate, bad, stop_fetchers, remote_batch_size=batch_size)
+    assert remote.launched == []
+    assert text.count(_REFUSED) == 1, text
+    assert ("could not ask for the node early ('ssh_alias' must not" in text) is bool(launcher)

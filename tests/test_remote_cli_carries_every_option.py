@@ -8,6 +8,9 @@ to the same value from the argv the host is sent as from the command line the pe
 """
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -213,3 +216,29 @@ def test_the_form_never_sends_a_lone_control_well(qtbot):
     opts = tab.collect_spec()["opts"]
     argv = build_pipeline_args(Path("p.py"), Path("in"), Path("out"), {**opts, "auto_threshold_method": "controls"})
     assert argv[argv.index("--pos_control_well") + 1] == "A01" and argv[argv.index("--neg_control_well") + 1] == "B01"
+
+
+_BAD = '[remote.bad]\nssh_alias = "-oX"\n'
+_GOOD = '[remote.good]\nssh_alias = "box"\n'
+
+
+@pytest.mark.parametrize("text", [_BAD + _GOOD, _GOOD + _BAD])
+def test_a_server_left_out_of_the_file_ends_the_command_with_the_reason(tmp_path, text):
+    """The real script in a process of its own, with an ``ssh`` and an ``rsync`` that would leave a mark if started."""
+    config, bin_dir, mark = tmp_path / "remotes.toml", tmp_path / "bin", tmp_path / "started"
+    config.write_text(text, encoding="utf-8")
+    bin_dir.mkdir()
+    (tmp_path / "in").mkdir()
+    for name in ("ssh", "rsync"):
+        (bin_dir / name).write_text(f'#!/bin/sh\necho "$0 $*" >> "{mark}"\nexit 255\n')
+        (bin_dir / name).chmod(0o755)
+    done = subprocess.run(
+        [sys.executable, str(Path(remote.__file__)), "--remote", "bad", "--input_dir", str(tmp_path / "in"),
+         "--output_dir", str(tmp_path / "out")],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "ALLWELL_REMOTES": str(config), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+    why = "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    assert done.returncode == 2
+    assert done.stderr == (f"{config}: 'remote.bad' is left out: {why}\n"
+                           f"'remote.bad' is in {config} but is left out: {why} Correct or delete that entry there.\n")
+    assert done.stdout == "" and not mark.exists() and not (tmp_path / "out").exists()

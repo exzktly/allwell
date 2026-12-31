@@ -58,7 +58,7 @@ def adopt_earlier_holds(proc, run_dir: str) -> bool:
     out = proc._runner._run.remote_output_dir.rstrip("/")     # the run record; the Fetcher holds the same one
     running = sorted({z.stem for batch in (getattr(proc, "_batches", None) or []) for z in batch})
     q_here, q_out = _remote_quote(here), _remote_quote(out)
-    lines = [f"_aw_running=' {' '.join(running)} '"]
+    lines = [f"_aw_running={_remote_quote(' ' + ' '.join(running) + ' ')}"]
     # This run's own keep/ first: a stale archive (no output here, or a well a batch of this run runs) goes.
     lines.append(f"for f in {q_here}/*.zip; do [ -f \"$f\" ] || continue; n=${{f##*/}}; w=${{n%.zip}}; "
                  f"case \"$_aw_running\" in *\" $w \"*) rm -f \"$f\"; continue;; esac; "

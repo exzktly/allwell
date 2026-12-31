@@ -17,6 +17,7 @@ Coverage:
 
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -254,3 +255,89 @@ def test_bootstrap_dialog_streams_subprocess_stdout(qtbot, tmp_path, monkeypatch
         assert "complete" in dlg._title_lbl.text().lower()
     finally:
         assert real.read_bytes() == real_before, "the test touched the real bootstrap script"
+
+
+def test_form_refuses_an_alias_ssh_would_read_as_an_option(qtbot, isolated_config):
+    sentence = "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    dlg = RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg._name_edit.setText("box")
+    dlg._ssh_alias_edit.setText("box")
+    assert dlg._ok_btn.isEnabled() and dlg.form_error() is None
+    dlg._ssh_alias_edit.setText(" -oX")
+    assert not dlg._ok_btn.isEnabled()
+    assert dlg._state.ok_reason == sentence
+    assert dlg.form_error() == sentence
+
+
+def test_fetching_profiles_starts_nothing_for_an_alias_that_is_an_option(qtbot, isolated_config, monkeypatch):
+    started = []
+    monkeypatch.setattr("services.remote_config.run_bounded", lambda cmd, **_k: started.append(cmd))
+    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self.name))
+    dlg = RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg._ssh_alias_edit.setText("-oProxyCommand=touch pwned")
+    dlg._fetch_prof_btn.click()
+    assert started == []
+    assert dlg._test_result_lbl.text() == "'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    assert not dlg._state.fetching, "the button is left waiting for an answer that never comes"
+
+
+def test_the_key_wizard_does_not_open_for_an_alias_that_is_an_option(qtbot, isolated_config, monkeypatch):
+    opened = []
+    monkeypatch.setattr("analyze.remote_dialog.SSHKeyWizardDialog", lambda *a, **k: opened.append(k))
+    dlg = RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg._ssh_alias_edit.setText("lab@-oX")
+    dlg._open_ssh_key_wizard()
+    assert opened == []
+    assert dlg._test_result_lbl.text() == (
+        "The host in 'ssh_alias' must not start with '-' (ssh would read it as an option).")
+
+
+BAD_BLOCK = '[remote.bad]\nssh_alias = "-oX"\nremote_staging_dir = "/lab/x"\n'
+GOOD_BLOCK = '[remote.good]\nssh_alias = "box"\n'
+
+
+@pytest.mark.parametrize("text, listed", [(BAD_BLOCK + GOOD_BLOCK, 1), (GOOD_BLOCK + BAD_BLOCK, 1), (BAD_BLOCK, 0)])
+def test_manage_remotes_names_an_entry_it_leaves_out(qtbot, isolated_config, text, listed):
+    isolated_config.write_text(text, encoding="utf-8")
+    dlg = ManageRemotesDialog()
+    qtbot.addWidget(dlg)
+    assert dlg._list.count() == listed
+    assert not dlg._left_out_lbl.isHidden()
+    assert dlg._left_out_lbl.text() == (
+        "“bad” is left out: 'ssh_alias' must not start with '-' (ssh would read it as an option).\n"
+        f"Correct or delete it in {isolated_config}, then reopen this window.")
+    assert dlg._empty_hint.isHidden(), "“No remotes configured yet” is untrue of a file that holds one"
+
+
+def test_manage_remotes_shows_no_left_out_line_without_one(qtbot, isolated_config):
+    dlg = ManageRemotesDialog()
+    qtbot.addWidget(dlg)
+    assert dlg._left_out_lbl.isHidden() and not dlg._empty_hint.isHidden()
+
+
+def test_adding_a_server_under_a_left_out_name_is_refused_on_screen(qtbot, isolated_config, monkeypatch):
+    isolated_config.write_text(BAD_BLOCK, encoding="utf-8")
+    said = []
+    monkeypatch.setattr("analyze.remote_dialog.QMessageBox.critical", lambda _p, _t, text: said.append(text))
+    dlg = RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg._name_edit.setText("bad")
+    dlg._ssh_alias_edit.setText("box")
+    dlg._ok_btn.click()
+    assert said and f"'remote.bad' is in {isolated_config} but is left out" in said[0]
+    assert dlg.result() != dlg.DialogCode.Accepted
+    assert isolated_config.read_text(encoding="utf-8") == BAD_BLOCK
+
+
+def test_manage_remotes_opens_on_a_file_it_cannot_parse_and_reports_it_once(qtbot, isolated_config, monkeypatch):
+    isolated_config.write_text("[remote.x\n", encoding="utf-8")
+    said = []
+    for kind in ("critical", "warning"):
+        monkeypatch.setattr(f"analyze.remote_dialog.QMessageBox.{kind}", lambda _p, _t, text, *_a: said.append(text))
+    dlg = ManageRemotesDialog()
+    qtbot.addWidget(dlg)
+    assert len(said) == 1 and "Cannot parse" in said[0]
+    assert dlg._left_out_lbl.isHidden()

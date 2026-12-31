@@ -126,7 +126,11 @@ def main(argv: list[str] | None = None) -> int:
         return _list_remotes()
     _refuse_like_the_local_cli(args, parser.error)
 
-    host = get_remote(args.remote)
+    try:
+        host = get_remote(args.remote)
+    except (OSError, ValueError) as exc:       # an entry left out for its ssh_alias, or a file that cannot be read
+        print(exc, file=sys.stderr)
+        return 2
     if host is None:
         print(
             f"Remote '{args.remote}' not in remotes.toml. Available:",

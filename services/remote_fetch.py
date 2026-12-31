@@ -108,7 +108,7 @@ from services.remote_wire import (
 )
 from services.remote_transport import (
     guard_script,
-    _fmt_secs, _rsync_ssh_transport,
+    _fmt_secs, _remote_quote, _rsync_ssh_transport,
     _rsync_with_retry,
     delete_remote_paths,
     pull_small_file,
@@ -626,19 +626,18 @@ class Fetcher:
         already makes for the CSV listing and the per-well cleanup — cheap
         beside the multi-megabyte transfer it is measuring.
 
-        The script is piped to ``bash -s`` rather than passed as an argument so
-        a ``~`` in the staging path still expands on the remote (the same
-        lesson ``_rsync_glob`` and ``_delete_well_files_on_remote`` carry), and
-        it tries GNU ``stat``, BSD ``stat`` and ``ls`` in turn so it works on a
-        Linux cluster or a macOS host without having to know which it is.
+        The script is piped to ``bash -s``, and tries GNU ``stat``, BSD ``stat``
+        and ``ls`` in turn so it works on a Linux cluster or a macOS host without
+        having to know which it is.
 
         Returns ``None`` on any failure — a missing size means the caller
         reports bytes-so-far and no fraction, never an invented one.
         """
+        path_q = _remote_quote(remote_path)
         script = (
-            f"stat -c %s -- {remote_path} 2>/dev/null || "
-            f"stat -f %z -- {remote_path} 2>/dev/null || "
-            f"ls -ln -- {remote_path} 2>/dev/null | awk '{{print $5}}'\n"
+            f"stat -c %s -- {path_q} 2>/dev/null || "
+            f"stat -f %z -- {path_q} 2>/dev/null || "
+            f"ls -ln -- {path_q} 2>/dev/null | awk '{{print $5}}'\n"
         )
         try:
             result = run_bounded(

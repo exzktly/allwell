@@ -426,13 +426,42 @@ def test_the_exported_bar_figure_says_the_first_timepoint_it_divides_by(qtbot, t
     ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
     ctx.runtime.barplot.well_display_label = lambda label: bar_well_display_label(ctx, label)
     ctx.state.plot.fc_op_t0 = "subtract"
-    _against_a01(ctx)
     _against(ctx, "24")     # before the panel, which takes its Fold change from the tab when it is built
     panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._export_val_col_for = lambda _cb: "gfp_mean_intensity"
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
         fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state())
     heights = [p.get_height() for p in fig.axes[0].patches]
-    assert heights == pytest.approx([0.0, 0.0])     # A01 and B01 rise alike, so B01 less A01 less its first is 0
+    assert heights == pytest.approx([96.0, 96.0])     # 48 h less 0 h (2 per hour); less 24 h would be 48
+    title = fig.axes[0].get_title()
+    assert _says(title, "vs first timepoint (subtraction)"), title
+
+
+def test_the_exported_bar_figure_names_the_control_s_operation(qtbot, tmp_path):
+    """With a control too, the title names what was done about it."""
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from review.core.ui_helpers import PLOTTING_BAND_KEY
+    from review.features.barplot.collect import bar_well_display_label
+    from review.features.barplot.controller import ordered_bar_keys
+    from review.features.barplot.tab_view import build_bar_plots_tab
+    from review.features.batch_export import BarBatchExportPanel
+    from widgets.control_band import ControlBand
+
+    ctx, grp = _batch(qtbot, tmp_path)
+    frame = QWidget()
+    qtbot.addWidget(frame)
+    QHBoxLayout(frame)
+    ctx.widgets.register(PLOTTING_BAND_KEY, ControlBand(frame))
+    build_bar_plots_tab(ctx, frame)
+    ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
+    ctx.runtime.barplot.well_display_label = lambda label: bar_well_display_label(ctx, label)
+    ctx.state.plot.fc_op_t0 = "subtract"
+    _against_a01(ctx)
+    _against(ctx, "24")     # before the panel, which takes its Fold change from the tab when it is built
+    panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel._export_val_col_for = lambda _cb: "gfp_mean_intensity"
+    with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
+        fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state())
     title = " ".join(fig.axes[0].get_title().split())
     assert "vs A01 (subtraction), vs first timepoint (subtraction)" in title, title

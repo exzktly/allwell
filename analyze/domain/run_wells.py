@@ -129,12 +129,6 @@ class RunWells:
     def _edit(self, w: str) -> Well:
         return self._wells.setdefault(w, Well())
 
-    def reached(self, stage: str, w: str) -> bool:
-        return stage in self.well(w).reached
-
-    def done_wells(self, stage: str) -> set[str]:
-        return {w for w, s in self._wells.items() if stage in s.reached}
-
     def count(self, stage: str) -> int:
         """Wells that reached *stage* — not counting, for the stages after
         computing, a well being re-anchored (it is computing again) or, for the

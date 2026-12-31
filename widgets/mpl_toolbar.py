@@ -23,9 +23,6 @@ API
   that keeps its own view region and redraws to it (``None`` restores matplotlib's).
 * ``add_group(*widgets)`` — append a group of the caller's widgets after the built-in buttons, behind
   a separator of its own; returns the group's container, so the caller shows or hides the whole group.
-
-matplotlib is an existing project dependency; if it's missing the module still
-imports (``MplToolbar`` becomes ``None``) so ``import widgets.*`` doesn't explode.
 """
 
 from __future__ import annotations
@@ -332,20 +329,17 @@ if __name__ == "__main__":
     title.setProperty("textRole", "pageTitle")
     lay.addWidget(title)
 
-    if MplToolbar is None:
-        lay.addWidget(QLabel("matplotlib is not installed — MplToolbar unavailable."))
-    else:
-        from widgets.canvas import make_canvas
-        from matplotlib.figure import Figure as _F
-        fig = _F(figsize=(5, 3), layout="constrained")
-        ax = fig.add_subplot(111)
-        import math
-        xs = [i * 0.1 for i in range(120)]
-        ax.plot(xs, [math.sin(x) for x in xs], linewidth=1.6)
-        ax.set_xlabel("x"); ax.set_ylabel("sin x")
-        canvas = make_canvas(fig)
-        lay.addWidget(canvas, 1)
-        lay.addWidget(MplToolbar(canvas))
+    from widgets.canvas import make_canvas
+    from matplotlib.figure import Figure as _F
+    fig = _F(figsize=(5, 3), layout="constrained")
+    ax = fig.add_subplot(111)
+    import math
+    xs = [i * 0.1 for i in range(120)]
+    ax.plot(xs, [math.sin(x) for x in xs], linewidth=1.6)
+    ax.set_xlabel("x"); ax.set_ylabel("sin x")
+    canvas = make_canvas(fig)
+    lay.addWidget(canvas, 1)
+    lay.addWidget(MplToolbar(canvas))
 
     root.resize(640, 460)
     root.show()

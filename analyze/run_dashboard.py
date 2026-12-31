@@ -71,9 +71,9 @@ class _StageRow(NamedTuple):
 _RAIL_LOCAL = [("group", "Ready"), ("process", "Process"), ("threshold", "Threshold")]
 _RAIL_REMOTE = [("group", "Ready"), ("upload", "Upload"), ("process", "Process"),
                 ("threshold", "Threshold"), ("download", "Download")]
-# The row a run with tracking on gains, directly after Process. Tracking is not in ``_COMPUTED_STAGES`` (reaching it
+# The row a run with tracking on gains, directly after Process. Tracking is not in ``run_wells.COMPUTED_STAGES`` (reaching it
 # does not settle the dial: the well's ``— done.`` still follows) and not in the host's stage phases (it overlaps the
-# wells still being processed). While a well is in the step its dial follows the fields linked (``_well_fraction``).
+# wells still being processed). While a well is in the step its dial follows the fields linked (``RunWells.fraction``).
 _RAIL_TRACK = ("track", "Tracking")
 
 #: The ``theme.Colors`` token each well state is painted in. Named rather than looked up once: a theme change rebinds

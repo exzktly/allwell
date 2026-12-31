@@ -222,7 +222,12 @@ every plot canvas — built only through
 A widget that lays itself out as a form of its own (`ControlBand`, `setForm` /
 `form()`) also says `declare_sheet_form`, and the Controls sheet asks that
 (`has_sheet_form`) rather than the class. The
-shell recognises no widget by its class name, its object name or a duck type, and
+shell recognises no widget by its class name, its object name or a duck type, with
+one exception: whether a drag belongs to the widget under the finger is read from
+its class (`_handles_own_drag` walks the MRO for a `mouseMoveEvent` defined outside
+Qt). That is a fact about event handling, not about which widget it is, and reading
+it from the class covers a widget written later that reads mouse moves without its
+author having to declare it.
 `test_the_shell_probes_no_widget_for_what_it_is` holds that it has no `hasattr`
 and no `isinstance` against an application widget class;
 `test_the_shell_recognises_no_more_widgets_by_name_than_the_budget` holds that

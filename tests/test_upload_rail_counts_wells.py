@@ -64,7 +64,8 @@ def test_the_rail_reaches_n_of_n(qapp):
         for kind, payload in tracker.parse(line.rstrip("\n")):
             if kind == "well_stage":
                 d.set_well_stage(payload[0], payload[1])
-    assert d.run.done_wells("upload") == set(wells)
+    assert d.run.count("upload") == len(wells)
+    assert all("upload" in d.run.well(w).reached for w in wells)
 
 
 def test_repeated_announcements_do_not_double_count(qapp):
@@ -73,7 +74,7 @@ def test_repeated_announcements_do_not_double_count(qapp):
     d.reset(remote=True, total=2)
     for _ in range(3):
         d.set_well_stage("A01", "upload")
-    assert d.run.done_wells("upload") == {"A01"}
+    assert d.run.count("upload") == 1 and "upload" in d.run.well("A01").reached
 
 
 @pytest.mark.parametrize("raw", [

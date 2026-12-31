@@ -17,10 +17,6 @@ API
 * ``add_subplot(*args, **kwargs)`` — like ``Figure.add_subplot`` but pre-styled.
 * ``style_axes(ax)`` — apply the token look to an existing Axes.
 * ``draw()`` — redraw the canvas.
-
-matplotlib is an existing dependency of this project; if it's somehow missing
-the module still imports (``PlotCard`` becomes ``None``) so ``import widgets.*``
-elsewhere doesn't explode.
 """
 
 from __future__ import annotations
@@ -1094,54 +1090,51 @@ if __name__ == "__main__":
     title.setProperty("textRole", "pageTitle")
     lay.addWidget(title)
 
-    if PlotCard is None:
-        lay.addWidget(QLabel("matplotlib is not installed — PlotCard unavailable."))
-    else:
-        from PySide6.QtWidgets import QPushButton as _QPB
-        card = PlotCard(figsize=(5, 3.2))
-        card.setFigureTitle("Mean fluorescence")
+    from PySide6.QtWidgets import QPushButton as _QPB
+    card = PlotCard(figsize=(5, 3.2))
+    card.setFigureTitle("Mean fluorescence")
 
-        def _plot():
-            card.figure.clear()
-            ax = card.add_subplot(111)
-            import math
-            xs = [i * 0.1 for i in range(120)]
-            for k, color in enumerate(card.traceColors()):
-                ax.plot(xs, [math.sin(x + k * 0.6) * (1.0 - 0.12 * k) for x in xs],
-                        color=color, linewidth=1.6, label=f"Well {chr(65 + k)}01")
-            ax.axhline(0.0, color=theme.Colors.threshold, linestyle="--", linewidth=1.0)
-            ax.set_xlabel("Time (h)")
-            ax.set_ylabel("Signal")
-            ax.legend(fontsize=theme.Typography.caption_size)
-            card.style_axes(ax)
-            card.draw()
+    def _plot():
+        card.figure.clear()
+        ax = card.add_subplot(111)
+        import math
+        xs = [i * 0.1 for i in range(120)]
+        for k, color in enumerate(card.traceColors()):
+            ax.plot(xs, [math.sin(x + k * 0.6) * (1.0 - 0.12 * k) for x in xs],
+                    color=color, linewidth=1.6, label=f"Well {chr(65 + k)}01")
+        ax.axhline(0.0, color=theme.Colors.threshold, linestyle="--", linewidth=1.0)
+        ax.set_xlabel("Time (h)")
+        ax.set_ylabel("Signal")
+        ax.legend(fontsize=theme.Typography.caption_size)
+        card.style_axes(ax)
+        card.draw()
 
-        _plot()
-        # left-header view-switcher + a controls row beneath the header
-        vsw = _make_segmented([("Line", "line"), ("Bar", "bar"), ("Scatter", "scatter"),
-                               ("Dist", "dist"), ("Heat", "heat")], current="line")
-        if vsw is not None:
-            card.setLeftHeaderWidget(vsw)
-        from PySide6.QtWidgets import QHBoxLayout as _QHB
-        ctrls = _QW()
-        _cl = _QHB(ctrls); _cl.setContentsMargins(0, 0, 0, 0); _cl.setSpacing(theme.Spacing.sm)
-        _cl.addWidget(QLabel("Across"))
-        _cl.addWidget(_make_segmented([("Replicates", "rep"), ("FOV", "fov")], current="rep"))
-        _cl.addWidget(QLabel("Error"))
-        _cl.addWidget(_make_segmented([("SEM", "SEM"), ("SD", "SD"), ("None", "None")], current="SEM"))
-        card.setControlsWidget(ctrls)
-        lay.addWidget(card, 1)
+    _plot()
+    # left-header view-switcher + a controls row beneath the header
+    vsw = _make_segmented([("Line", "line"), ("Bar", "bar"), ("Scatter", "scatter"),
+                           ("Dist", "dist"), ("Heat", "heat")], current="line")
+    if vsw is not None:
+        card.setLeftHeaderWidget(vsw)
+    from PySide6.QtWidgets import QHBoxLayout as _QHB
+    ctrls = _QW()
+    _cl = _QHB(ctrls); _cl.setContentsMargins(0, 0, 0, 0); _cl.setSpacing(theme.Spacing.sm)
+    _cl.addWidget(QLabel("Across"))
+    _cl.addWidget(_make_segmented([("Replicates", "rep"), ("FOV", "fov")], current="rep"))
+    _cl.addWidget(QLabel("Error"))
+    _cl.addWidget(_make_segmented([("SEM", "SEM"), ("SD", "SD"), ("None", "None")], current="SEM"))
+    card.setControlsWidget(ctrls)
+    lay.addWidget(card, 1)
 
-        btn = _QPB("Toggle screen / publication (also in the header)")
-        btn.clicked.connect(lambda: (card.setPlotTheme(
-            "publication" if card.plotTheme() == "screen" else "screen"), _plot()))
-        lay.addWidget(btn)
-        echo = QLabel("(left header: view-switcher · header: publication↔screen toggle + 'preview only' chip + stats chip → popover · controls row beneath the header)")
-        echo.setProperty("textRole", "label")
-        echo.setWordWrap(True)
-        lay.addWidget(echo)
-        card.statsChanged.connect(lambda s, e: echo.setText(f"stats → {s} · {e}"))
-        card.plotThemeChanged.connect(lambda m: (_plot(), echo.setText(f"plot theme → {m}")))
+    btn = _QPB("Toggle screen / publication (also in the header)")
+    btn.clicked.connect(lambda: (card.setPlotTheme(
+        "publication" if card.plotTheme() == "screen" else "screen"), _plot()))
+    lay.addWidget(btn)
+    echo = QLabel("(left header: view-switcher · header: publication↔screen toggle + 'preview only' chip + stats chip → popover · controls row beneath the header)")
+    echo.setProperty("textRole", "label")
+    echo.setWordWrap(True)
+    lay.addWidget(echo)
+    card.statsChanged.connect(lambda s, e: echo.setText(f"stats → {s} · {e}"))
+    card.plotThemeChanged.connect(lambda m: (_plot(), echo.setText(f"plot theme → {m}")))
 
     root.resize(640, 500)
     root.show()

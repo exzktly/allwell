@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import pytest
 
-from analyze.domain.run_wells import Reanchor, RunWells, Tone
+from analyze.domain.run_wells import XFER_DOWN, Reanchor, RunWells, Tone
 
 
 def test_a_well_the_run_has_said_nothing_about_is_blank_and_stays_unrecorded():
     run = RunWells()
-    assert (run.tone("A01"), run.fraction("A01"), run.glyph("A01"), run.done_wells("group")) == (None, None, None, set())
+    assert (run.tone("A01"), run.fraction("A01"), run.glyph("A01"), run.well("A01").reached) == (None, None, None, set())
     assert run.partial_count() == 0 and run.count("group") == 0
 
 
@@ -68,3 +68,42 @@ def test_a_failed_well_is_counted_failed_and_not_partial_or_untracked():
     run.set_stage("A01", "error")
     assert (run.partial_count(), run.untracked_count()) == (1, 0)
     assert run.tooltip("A01", "A01") == "A01: failed"
+
+
+def test_a_fetch_after_the_rerun_ended_brings_the_reanchored_output():
+    run = RunWells(remote=True)
+    for stage in ("process", "download"):
+        run.set_stage("A01", stage)
+    run.set_reanchor("A01", Reanchor.START, "T05")
+    run.set_reanchor("A01", Reanchor.DONE)
+    assert (run.well("A01").refetch, run.count("download")) == (True, 0)
+    run.set_stage("A01", "download")
+    assert (run.well("A01").refetch, run.count("download"), run.tone("A01")) == (False, 1, Tone.DONE)
+
+
+def test_a_well_the_run_takes_up_again_is_no_longer_unfinished():
+    run = RunWells()
+    run.set_stage("A01", "active")
+    run.finish()
+    assert (run.well("A01").unfinished, run.partial_count()) == (True, 1)
+    run.set_stage("A01", "active")
+    assert (run.well("A01").unfinished, run.partial_count(), run.tone("A01"), run.glyph("A01")) == (
+        False, 0, Tone.PROCESSING, None)
+
+
+def test_a_rerun_counts_its_own_steps_from_nothing():
+    run = RunWells()
+    run.set_stage("A01", "process")
+    run.set_fov("A01", 3, 4, "step")
+    run.set_sites("A01", "T02", 1, 2)
+    run.set_reanchor("A01", Reanchor.START, "T05")
+    assert (run.well("A01").fov, run.well("A01").sites, run.fraction("A01")) == (None, None, 0.0)
+
+
+def test_a_partial_remote_well_being_downloaded_shows_the_download():
+    run = RunWells(remote=True)
+    run.set_stage("A01", "process")
+    run.set_partial("A01", "1 FOV failed")
+    assert run.tone("A01") is Tone.PROBLEM
+    run.set_transfer("A01", XFER_DOWN, 0.5)
+    assert run.tone("A01") is Tone.DONE, "filling toward the done colour, not the problem one"

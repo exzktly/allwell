@@ -336,7 +336,8 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
 | 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
 | 2 | `a-report` | A32, A33 | `allwell.py`, `review/persistence/cell_gating.py`, `review/core/load_controller.py`; it starts when `a-curation` and `a30` have merged |
-| 2 | `a-report-2` | A36, A39, A35, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
+| 2 | `a18` | A36, A18 | `review/core/load_controller.py`, `review/persistence/`; it starts from the head of `a-report` |
+| 2 | `a-report-2` | A39, A35, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -435,7 +436,8 @@ lane, 293 in the nanowell lane, and the nanowell features lane passed; no test f
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a-report` | `claude/quality-a-report` `ea29c037a`, on top of `a30` | A32 (first review) | A33: rejected once, for an edit that is lost at a channel switch when the file cannot be written; the fix round waits for a builder's slot | to be run on the accepted head |
+| `a-report` | `claude/quality-a-report` `adf2e7355`, on top of `a30` | A32, on its first review | A33 rejected once; the fix round is being checked | to be run on the accepted head |
+| `a18` | `claude/quality-a18`, on top of `a-report` | none yet | A36 and A18, being built | none |
 | `c9` | `claude/quality-c9` `603184a87`, on top of `a29` | C9, on its first review | none | to be run once `b1b` has merged |
 | `b1b` | `claude/quality-b1b` `49beccb0b`, on top of the integration branch | B1b (PARTIAL: 202 calls converted), accepted on its first review at `f12cc46a6`; four stale comments and two test stand-ins corrected after it | none | going on at `49beccb0b` |
 | `c4` | `claude/quality-c4`, on top of `b1b` | none yet | being built | none |

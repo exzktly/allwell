@@ -132,14 +132,14 @@ _SENTENCES = {
     ("classical_threshold", "one"): ("DAPI", f"Nuclei will be found on the DAPI image with {PLAIN}."),
     ("classical_threshold", "several"): ("DAPI, GFP, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}."),
     ("stardist_seeded_watershed_cell", "one"): (
-        "DAPI, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}, and cells grown from them on the WGA image, "
-                     "which Disable does not change."),
+        "DAPI, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}, and cells grown from them on the WGA image. "
+                     "Disable does not affect that growing step."),
     ("stardist_seeded_watershed_cell", "several"): (
         "DAPI, GFP, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}, and cells grown from them on the WGA "
-                          "image, which Disable does not change."),
+                          "image. Disable does not affect that growing step."),
     ("cellpose", "one"): ("DAPI", f"Cellpose will outline cells on the DAPI image with {PLAIN}."),
     ("cellpose", "several"): ("DAPI, GFP, WGA", f"Cellpose will outline cells on the DAPI image with {PLAIN}. Disable does "
-                                                "not change its nucleus channel, GFP."),
+                                                "not affect the nucleus channel Cellpose reads, GFP."),
     ("cellpose_labelfree", "one"): ("", ""),
     ("cellpose_labelfree", "several"): ("DAPI", ""),
 }
@@ -201,7 +201,7 @@ def test_with_no_channel_named_the_added_ones_are_still_a_whole_sentence(tab):
     ("cellpose", f"Cellpose will outline cells on the segmentation channel's image with {PLAIN}."),
     ("stardist_seeded_watershed_cell",
      f"Nuclei will be found on the segmentation channel's image with {PLAIN}, and cells grown from them on the "
-     "cytoplasm channel's image, which Disable does not change."),
+     "cytoplasm channel's image. Disable does not affect that growing step."),
     ("cellpose_labelfree", "")])
 def test_channels_read_at_run_time_are_not_named_as_if_known(tab, method, segmentation):
     _methods(tab, "empty_well")
@@ -214,11 +214,9 @@ def test_channels_read_at_run_time_are_not_named_as_if_known(tab, method, segmen
     assert _strip(tab) == " ".join(p for p in ("Disable is ticked.", said, segmentation) if p)
 
 
-_NOTE = ("Disable beside Segmentation channel applies to the image of that channel that nuclei or cells are found on. "
-         "Under seeded watershed only the nuclei are found there: cells are grown from them on the cytoplasm channel's "
-         "image, which it does not change. Disable beside Other channels applies to the saved and measured image of "
-         "each channel, the segmentation channel's too. A Phase channel is never corrected, whatever is ticked. With "
-         "Flat-field correction also From blank well(s), a disabled step leaves out the flat-field too.")
+_NOTE = ("Segmentation channel: skips the step on the image nuclei or cells are found on. Other channels: skips it on the "
+         "saved and measured image of every channel, the segmentation channel's too. A Phase channel is never corrected. "
+         "With Flat-field correction also From blank well(s), the flat-field is skipped too.")
 
 
 @pytest.mark.parametrize("flatfield, background, shown", [

@@ -85,12 +85,12 @@ def _segmentation_sentence(state, method: str, image: str, steps: str, listed: l
     if method == "cellpose":
         wanted = state.cellpose_nuclei_channel.strip().lower()
         nucleus = next((t.strip() for t in listed if wanted and t.strip().lower() == wanted), "")
-        also = f" Disable does not change its nucleus channel, {nucleus}." if nucleus else ""
+        also = f" Disable does not affect the nucleus channel Cellpose reads, {nucleus}." if nucleus else ""
         return f"Cellpose will outline cells on {image} with {steps}.{also}"
     if method == "stardist_seeded_watershed_cell":
         cytoplasm = state.cytoplasm_token.strip() or "cytoplasm channel's"
-        return (f"Nuclei will be found on {image} with {steps}, and cells grown from them on the {cytoplasm} image, "
-                "which Disable does not change.")
+        return (f"Nuclei will be found on {image} with {steps}, and cells grown from them on the {cytoplasm} image. "
+                "Disable does not affect that growing step.")
     return f"Nuclei will be found on {image} with {steps}."
 
 

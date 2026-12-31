@@ -160,15 +160,14 @@ NO_TOPHAT_FLUOR = row_check("analyze_no_tophat_fluor", "Disable", "analyze.no_to
 RADIUS_ROW_LABELS = ("Segmentation-channel radius", "Other channels' radius")
 PLAIN_ROW_LABELS = ("Segmentation channel", "Other channels")
 #: Beside the *Disable* boxes under *From blank well(s)*: which image each box covers, and what else goes with it.
-BLANK_DISABLE_NOTE = ("Disable beside Segmentation channel applies to the image of that channel that nuclei or cells "
-                      "are found on. Under seeded watershed only the nuclei are found there: cells are grown from them "
-                      "on the cytoplasm channel's image, which it does not change. Disable beside Other channels applies "
-                      "to the saved and measured image of each channel, the segmentation channel's too. A Phase channel "
-                      "is never corrected, whatever is ticked. With Flat-field correction also From blank well(s), a "
-                      "disabled step leaves out the flat-field too.")
+BLANK_DISABLE_NOTE = ("Segmentation channel: skips the step on the image nuclei or cells are found on. Other channels: "
+                      "skips it on the saved and measured image of every channel, the segmentation channel's too. A Phase "
+                      "channel is never corrected. With Flat-field correction also From blank well(s), the flat-field is "
+                      "skipped too.")
 
-RADIUS_HELP = ("Radius = background scale (px); the second radius applies to every "
-               "channel other than the segmentation channel. For FFT band-pass it is "
+RADIUS_HELP = ("Radius = background scale (px). The first radius applies to the image "
+               "segmentation runs on; the second applies to the saved and measured image of "
+               "every channel, the segmentation channel's too. For FFT band-pass it is "
                "the large-structure (low-frequency) cutoff; for Robust local mesh it "
                "is the tile size. Blank: 100 px, except for Robust local mesh when the "
                "pixel size is known (the input's acquisition record, or Pixel size for a "

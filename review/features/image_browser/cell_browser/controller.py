@@ -33,6 +33,7 @@ from review.features.image_browser.cell_browser._tiles_load import gap_sentences
 from review.features.image_browser.cell_browser.tiles_view import SideTileWidget, StripTileWidget, rgb_to_pixmap
 from review.features.image_browser.review_image._navigate import show_in_segmentation
 from review.features.image_browser.review_image.collect import flatfield_for_strips
+from review.features.image_browser.review_image._detail_phone import follow, on_phone
 from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
@@ -554,7 +555,10 @@ NO_CELL_PRESS = "No cell selected. Press Inspect cell to see the focused cell he
 
 
 def _can_right_click_a_tile(ctx) -> bool:
-    """Only the *Centre plane* tile has the right-click menu, and the gallery on screen is drawn in the applied mode."""
+    """Only the *Centre plane* tile has the right-click menu, and the gallery on screen is drawn in the applied mode. A phone
+    has no ordinary right-click."""
+    if on_phone():
+        return False
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
     return grid is not None and grid.count() > 0 and ctx.runtime.cell_browser.state.tile_mode == CENTRE
 
@@ -565,7 +569,10 @@ def _detail_can_be_filled(ctx) -> bool:
         _can_right_click_a_tile(ctx) or focused_cell(ctx) is not None)
 
 
-def declare_detail_hint() -> None:
+def declare_detail_hint(ctx=None, owner=None) -> None:
+    """Declare the empty tab's words; with the page's widget, ask again when phone layout turns on or off."""
+    if owner is not None:
+        follow(owner, lambda _on: inspector_service.sync_hint(ctx))
     inspector_service.set_detail_hint(
         LEAF, lambda ctx: NO_CELL_RIGHT_CLICK if _can_right_click_a_tile(ctx) else NO_CELL_PRESS,
         when=_detail_can_be_filled)

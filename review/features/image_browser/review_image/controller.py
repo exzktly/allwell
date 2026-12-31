@@ -13,7 +13,7 @@ from review.features.image_browser.review_image.renderer import refresh_review_i
 from review.features.image_browser.review_image.renderer import render_review_image_display
 from review.features.image_browser.review_image.renderer import update_preview_ctx
 from review.features.image_browser.review_image.renderer import (
-    review_image_get_color, review_image_set_color,
+    review_image_get_color, review_image_set_color, review_image_auto_lut,
     zoom_review_image_to_selected_nucleus,
     zoom_review_image_to_selected_nucleus_ctx,  # noqa: F401  (re-export)
 )
@@ -27,7 +27,7 @@ from review.features.image_browser.review_image.callbacks import (  # noqa: F401
 )
 from review.core.channel_state_controller import set_active_image_channel
 from review.data.curation import apply_curation_to_cache
-from review.core.ui_helpers import norm_timepoint, set_combo_values as _set_combo_values
+from review.core.ui_helpers import norm_timepoint, refresh_empty_state_pages, set_combo_values as _set_combo_values
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
@@ -150,7 +150,7 @@ def on_review_image_click(ctx, event, logger) -> None:
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
-    if not _cell_detail.show_clicked(ctx, nid, select_review_csv_row_for_cell, logger):
+    if not _cell_detail.show_clicked(ctx, nid, select_review_csv_row_for_cell, review_image_auto_lut, logger):
         select_review_csv_row_for_cell(ctx, fov, tp, str(nid), logger)
 
 
@@ -193,12 +193,9 @@ def select_review_csv_row_for_cell(ctx, fov: str, tp: str, nucleus_id: str, logg
             and preview_well in ctx.state.dataset.well_paths
             and preview_well not in ctx.state.selection.selected_wells
         ):
-            # Go through the single mutation helper so _prev_sel is
-            # snapshotted properly. commit=False because we're about to
-            # switch tabs anyway — the tab-change handler will trigger
-            # the redraw.
-            new_sel = set(ctx.state.selection.selected_wells) | {preview_well}
-            set_selected_wells(ctx, new_sel, commit=False)
+            # Go through the single mutation helper so _prev_sel is snapshotted; commit=False, the tab change redraws.
+            set_selected_wells(ctx, set(ctx.state.selection.selected_wells) | {preview_well}, commit=False)
+            refresh_empty_state_pages(ctx.window)     # the page about to open may be saying no well is selected
         # If the Review CSV tab is already built, pre-point its FOV/TP combos
         # at the target *before* switching tabs. The tab-switch fires
         # _refresh_review_csv, which would otherwise rebuild the table for

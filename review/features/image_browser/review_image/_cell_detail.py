@@ -16,12 +16,14 @@ from review.core import inspector_service
 from review.core.cell_focus import focused_nucleus_in
 from review.core.cell_viewer_view import CellAddress, CellViewer
 from review.data.volume_mask import is_volume
+from review.features.image_browser.review_image._detail_phone import follow, on_phone
 
 LEAF = "Segmentation"
 NO_CELL_CLICK = "No cell selected. Click a cell to see it here."
 NO_CELL_RIGHT_CLICK = "No cell selected. Right-click a cell to see it here."
 CSV_BUTTON = "Show in Review CSV"
 CSV_TIP = "Open Review CSV on this cell's row"
+AUTO_TIP = "For the channel on the page: fit its brightness to the picture there, as the page's Auto does"
 
 
 def shown_field(ctx) -> tuple | None:
@@ -50,8 +52,8 @@ def a_click_finds_a_cell(ctx) -> bool:
     ri = ctx.state.review_image
     if ri.include_edit_mode or ri.crop_edit_mode or ri.side_views:
         return False
-    if is_volume(ctx) and not ctx.features.query("cell_inspector.can_inspect", ctx, default=False):
-        return False
+    if is_volume(ctx) and (on_phone() or not ctx.features.query("cell_inspector.can_inspect", ctx, default=False)):
+        return False                     # a whole volume's way in is a right-click, which a phone has no ordinary way to make
     mask = _mask_on_show(ctx)
     return mask is not None and bool(mask.any())
 
@@ -60,12 +62,22 @@ def _hint_text(ctx) -> str:
     return NO_CELL_RIGHT_CLICK if is_volume(ctx) else NO_CELL_CLICK
 
 
-def declare_hint() -> None:
+def declare_hint(ctx=None, owner=None) -> None:
+    """Declare the empty tab's words; with the page's widget, ask again when phone layout turns on or off."""
     inspector_service.set_detail_hint(LEAF, _hint_text, when=a_click_finds_a_cell)
+    if owner is not None:
+        follow(owner, lambda _on: sync(ctx))
 
 
 def sync(ctx) -> None:
-    """What a click would find, or what the page rings, may have changed."""
+    """The page drew again, or changed what a click does: the viewer takes its channel, Stage, brightness and mask, and the
+    empty tab's words are asked again."""
+    viewer = getattr(ctx.runtime.review_image, "cell_viewer", None)      # none until a first click
+    if viewer is not None:
+        if viewer.match_page(*_page_image(ctx)):
+            viewer.reload()
+        else:
+            viewer.page_refreshed()
     inspector_service.sync_hint(ctx)
 
 
@@ -77,7 +89,11 @@ def _is_current(viewer: CellViewer) -> bool:
             and focused_nucleus_in(ctx, a.well, a.fov, a.tp) == a.nucleus_id and bool((mask == a.nucleus_id).any()))
 
 
-def _viewer(ctx, to_csv, logger) -> CellViewer:
+def _page_image(ctx) -> tuple[str, str]:
+    return str(ctx.state.channel.active_image_channel or ""), ctx.state.review_image.image_source
+
+
+def _viewer(ctx, to_csv, page_auto, logger) -> CellViewer:
     viewer = ctx.runtime.review_image.cell_viewer
     if viewer is not None:
         return viewer
@@ -92,20 +108,35 @@ def _viewer(ctx, to_csv, logger) -> CellViewer:
         if a is not None:
             to_csv(ctx, a.fov, a.tp, str(a.nucleus_id), logger)
 
+    def auto(channel: str) -> bool:
+        if channel.lower() != _page_image(ctx)[0].lower():
+            return False        # the page's Auto fits its own picture: another channel's window is simply forgotten
+        page_auto(ctx)
+        return True
+
     actions = [(CSV_BUTTON, CSV_TIP, show_row)] if ctx.features.get("Review CSV") is not None else []
     viewer = CellViewer(ctx.window, ctx, is_current=_is_current, offer_segmentation=False,
-                        on_window_changed=redraw, actions=actions)
+                        on_window_changed=redraw, actions=actions, on_auto=auto, auto_tip=AUTO_TIP)
     viewer.hide()
+    if actions:          # Review CSV is not a page a phone is offered
+
+        def offer(phone: bool) -> None:
+            viewer.set_action_offered(CSV_BUTTON, not phone)
+
+        follow(viewer, offer)
+        offer(on_phone())
     ctx.runtime.review_image.cell_viewer = viewer
     return viewer
 
 
-def show_clicked(ctx, nucleus_id: int, to_csv, logger) -> bool:
+def show_clicked(ctx, nucleus_id: int, to_csv, page_auto, logger) -> bool:
     """Show the clicked nucleus on Detail. ``False`` when this viewer is not the page's (a whole volume, or a picture that is
-    not of the frame the menus name); *to_csv* opens the cell's Review CSV row, from the viewer's button."""
+    not of the frame the menus name); *to_csv* opens the cell's Review CSV row, from the viewer's button, and *page_auto* is
+    the page's own *Auto*."""
     if is_volume(ctx) or _mask_on_show(ctx) is None:
         return False
-    viewer = _viewer(ctx, to_csv, logger)
+    viewer = _viewer(ctx, to_csv, page_auto, logger)
+    viewer.match_page(*_page_image(ctx), always=True)
     well, fov, tp = shown_field(ctx)
     viewer.show_cell(CellAddress(well, fov, tp, int(nucleus_id)))
     inspector_service.show_detail(ctx, viewer, viewer.title, anchor=ctx.runtime.review_image.label)

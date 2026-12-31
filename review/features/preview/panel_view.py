@@ -88,7 +88,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # need (buttons, canvas, label, swatch dict) go through
     # ``ctx.runtime.review_image`` (1:1 with the legacy ``app._review_image_*``
     # stamps). No god-object is named here.
-    declare_detail_hint()
+    declare_detail_hint(ctx, parent)
     reg = ctx.widgets
     rt = ctx.runtime.review_image
     layout = parent.layout()

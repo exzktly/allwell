@@ -118,8 +118,9 @@ _HINT_PROPERTY = "detailHint"
 
 def set_detail_hint(leaf: str, text: str | Callable[[Any], str], *, when: Callable[[Any], bool] | None = None) -> None:
     """Page *leaf* (the name :func:`current_leaf` returns) says *text* on its Detail tab while nothing is picked there.
-    *text* may be ``text(ctx)``, for a page whose way of filling the tab differs between datasets. *when* withholds it while a click on the page would not fill the tab: the page then has no Detail tab to offer. A
-    page whose answer changes calls :func:`sync_hint`."""
+    *text* may be ``text(ctx)``, for a page whose way of filling the tab differs between datasets. *when* withholds it
+    while a click on the page would not fill the tab: the page then has no Detail tab to offer. A page whose answer
+    changes calls :func:`sync_hint`."""
     _detail_hints[leaf] = (text, when)
 
 

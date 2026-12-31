@@ -308,11 +308,218 @@ def test_setting_or_clearing_a_brightness_redraws_the_picture_beside_it(page):
     page.viewer._lut_min_edit.setText("0")
     page.viewer._lut_max_edit.setText("60000")
     page.viewer._lut_max_edit.editingFinished.emit()
+    assert (page.viewer._lut_min_edit.text(), page.viewer._lut_max_edit.text()) == ("0.0", "60000.0")
     assert not np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
     QTest.mouseClick(page.viewer._auto_btn, Qt.LeftButton)
     assert np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
     page.viewer._lut_slider.rangeCommitted.emit(0.0, 60000.0)          # letting go of a handle
     assert not np.array_equal(page.ctx.runtime.review_image.base_rgb, before)
+    assert (page.viewer._lut_min_edit.text(), page.viewer._lut_max_edit.text()) == ("0.0", "60000.0")
+    assert "shared gfp window" in page.viewer._window_note.text()
+
+
+# ── the viewer agrees with the page ────────────────────────────────────────────────────────────────────────────────
+
+def _loads(monkeypatch) -> list:
+    """The ``use_tophat`` each cell load asked for."""
+    from review.data import cell_crop
+
+    asked, real = [], cell_crop.load_cell
+
+    def spy(ctx, **kw):
+        asked.append(kw["use_tophat"])
+        return real(ctx, **kw)
+
+    monkeypatch.setattr(cell_crop, "load_cell", spy)
+    return asked
+
+
+def _wait(page) -> None:
+    page.qtbot.waitUntil(lambda: page.viewer._crops is not None, timeout=10000)
+
+
+def _channel(page, name: str) -> None:
+    page.ctx.state.channel.active_image_channel = name
+    R.refresh_review_image_ctx(page.ctx)
+
+
+def _window(page) -> tuple[str, str]:
+    return page.viewer._lut_min_edit.text(), page.viewer._lut_max_edit.text()
+
+
+def test_a_click_takes_the_page_s_channel_and_stage_and_follows_their_changes(page, monkeypatch):
+    asked = _loads(monkeypatch)
+    _channel(page, "gfp")
+    page.click(4)
+    _wait(page)
+    v = page.viewer
+    assert (v._channel_dropdown.currentData(), v._source_dropdown.currentData(), asked) == ("gfp", "corrected", [True])
+    v._channel_dropdown.setCurrentIndex(v._channel_dropdown.findData("dapi"))       # the user's own choice
+    v._source_dropdown.setCurrentIndex(0)
+    _wait(page)
+    R.refresh_review_image_ctx(page.ctx)                     # the page drew again with nothing new: the choice stays
+    _wait(page)
+    assert (v._channel_dropdown.currentData(), v._source_dropdown.currentData()) == ("dapi", "raw")
+    page.click(2)                                            # a click takes the page's again
+    _wait(page)
+    assert (v._channel_dropdown.currentData(), v._source_dropdown.currentData(), asked[-1]) == ("gfp", "corrected", True)
+    _channel(page, "dapi")
+    assert v._channel_dropdown.currentData() == "dapi"
+    R.set_review_image_source(page.ctx, "raw")
+    _wait(page)
+    assert (v._source_dropdown.currentText(), asked[-1]) == ("Raw", False)
+    R.set_review_image_source(page.ctx, "flatfield")
+    assert (v._source_dropdown.currentText(), v._source_dropdown.currentData()) == ("Raw (not Flat-field)", "raw")
+    R.set_review_image_source(page.ctx, "corrected")
+    _wait(page)
+    assert (v._source_dropdown.currentText(), asked[-1]) == ("Corrected", True)
+
+
+def test_the_first_load_shows_the_page_s_channel_though_it_is_not_listed_first(page):
+    _channel(page, "gfp")
+    page.click(1)
+    _wait(page)
+    assert page.viewer._channel_dropdown.currentData() == "gfp" and page.viewer._channel_dropdown.itemData(0) == "dapi"
+
+
+def test_the_page_s_own_brightness_reaches_the_viewer_so_a_typed_end_keeps_the_other(page):
+    _channel(page, "gfp")
+    page.click(4)
+    _wait(page)
+    R.review_image_set_lut(page.ctx, 50.0, 300.0)            # the page's own box
+    assert _window(page) == ("50.0", "300.0")
+    page.viewer._lut_min_edit.setText("60")
+    page.viewer._lut_min_edit.editingFinished.emit()
+    assert page.ctx.state.image_view.get_lut("gfp") == (60.0, 300.0) and _window(page) == ("60.0", "300.0")
+
+
+def test_auto_in_the_viewer_is_the_page_s_auto_and_says_what_drew_it(page):
+    _channel(page, "gfp")
+    page.click(4)
+    _wait(page)
+    R.review_image_set_lut(page.ctx, 50.0, 300.0)
+    QTest.mouseClick(page.viewer._auto_btn, Qt.LeftButton)
+    arr = np.asarray(page.ctx.state.review_image.last_fluor_arr, dtype=np.float32)
+    assert page.ctx.state.image_view.get_lut("gfp") == (float(arr.min()), float(arr.max()))
+    assert _window(page) == (f"{arr.min():.1f}", f"{arr.max():.1f}")
+    assert "Brightness: the shared gfp window" in page.viewer._window_note.text()
+    assert page.viewer._auto_btn.toolTip() == _cell_detail.AUTO_TIP
+    page.viewer._channel_dropdown.setCurrentIndex(page.viewer._channel_dropdown.findData("dapi"))
+    page.ctx.state.image_view.set_lut("dapi", 1.0, 2.0)
+    QTest.mouseClick(page.viewer._auto_btn, Qt.LeftButton)   # not the page's channel: the window is forgotten
+    assert page.ctx.state.image_view.get_lut("dapi") is None
+    assert "automatic for this cell" in page.viewer._window_note.text()
+    assert page.ctx.state.image_view.get_lut("gfp") == (float(arr.min()), float(arr.max()))
+
+
+def test_a_corrected_mask_cuts_the_cell_again(page, monkeypatch):
+    from review.data import mask_source
+
+    gen = [0]
+
+    def edit(_ctx, _well, _fov, _tp, mask, **_k):
+        out = np.array(mask)
+        if gen[0]:                       # the correction: the id now belongs to a smaller region
+            out[out == 4] = 0
+            out[2:8, 2:10] = 4
+        return out
+
+    monkeypatch.setattr(mask_source, "_SOURCE", mask_source.MaskSource(edit, lambda _ctx, _well: (gen[0],)))
+    page.click(4)
+    _wait(page)
+    page.shows("1", 4)
+    gen[0] = 1
+    R.refresh_review_image_ctx(page.ctx)
+    _wait(page)
+    assert page.viewer._crops.crops["gfp"].shape == (8 + PAD, 10 + PAD)
+
+
+def test_a_number_that_left_the_label_image_takes_the_cell_off(page):
+    page.click(4)
+    mask = np.array(page.label._mask_arr)
+    mask[mask == 4] = 0
+    page.label._mask_arr = mask
+    _cell_detail.sync(page.ctx)
+    assert page.hint() == _cell_detail.NO_CELL_CLICK
+
+
+def test_a_click_keeps_zoom_and_pan_and_so_does_a_brightness_set_in_the_viewer(page):
+    _channel(page, "gfp")
+    ri = page.ctx.state.review_image
+    ri.zoom, ri.pan_x, ri.pan_y = 3.0, 20.0, 10.0
+    R.render_review_image_display(page.ctx)
+    page.click(4)
+    assert page.viewer.address.nucleus_id == 4 and (ri.zoom, ri.pan_x, ri.pan_y) == (3.0, 20.0, 10.0)
+    _wait(page)
+    page.viewer._lut_min_edit.setText("3")
+    page.viewer._lut_min_edit.editingFinished.emit()
+    assert (ri.zoom, ri.pan_x, ri.pan_y) == (3.0, 20.0, 10.0)
+
+
+def test_a_click_rings_the_cell_and_the_status_line_names_it(page):
+    page.click(3)
+    assert page.ctx.state.focus.cell.nucleus_id == 3
+    assert page.ctx.widgets.get("_review_image_status").text().endswith("highlighted nucleus 3")
+    ring = np.asarray(page.ctx.state.review_image.selected_color, dtype=np.uint8)
+    inked = np.all(page.ctx.runtime.review_image.base_rgb == ring, axis=2)
+    ys, xs = np.nonzero(inked)
+    y0, y1, x0, x1 = BOXES["1"][3]
+    assert inked.any() and ys.min() >= y0 - 2 and ys.max() <= y1 + 1 and xs.min() >= x0 - 2 and xs.max() <= x1 + 1
+
+
+def test_a_picture_centred_up_and_down_is_clicked_where_it_is(page):
+    page.window.resize(700, 1100)
+    QApplication.processEvents()
+    R.render_review_image_display(page.ctx)
+    QApplication.processEvents()
+    assert page.label.height() - page.label.pixmap().height() > 40
+    page.click(4)
+    page.shows("1", 4)
+
+
+def test_a_failed_load_of_the_first_click_does_not_replace_the_second(page, monkeypatch):
+    import core.worker_bridge as wb
+
+    pending = []
+    monkeypatch.setattr(wb, "run_off_thread", lambda fn, *, on_done, on_failed=None, **_k: pending.append((fn, on_done, on_failed)))
+    page.click(4)
+    page.click(2)
+    pending[1][1](pending[1][0]())
+    note = page.viewer._window_note.text()
+    pending[0][2]("disk went away")
+    assert page.viewer._window_note.text() == note and not page.viewer._img_label.text()
+    assert page.viewer._crops.crops["gfp"].shape == _crop_shape("1", 2)
+
+
+def test_a_build_without_review_csv_has_no_button_for_it(page, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    real = page.ctx.features.get
+    monkeypatch.setattr(page.ctx.features, "get", lambda name: None if name == "Review CSV" else real(name))
+    page.click(4)
+    assert "Show in Review CSV" not in [b.text() for b in page.viewer.findChildren(QPushButton)]
+
+
+def test_a_phone_is_not_offered_review_csv_and_follows_the_switch(page):
+    from PySide6.QtWidgets import QPushButton
+
+    from core import phone_layout
+
+    def offered() -> bool:
+        QApplication.processEvents()
+        return any(b.text() == "Show in Review CSV" and not b.isHidden() for b in page.viewer.findChildren(QPushButton))
+
+    was = phone_layout.is_on()
+    try:
+        phone_layout.set_on(True)
+        page.click(4)
+        assert not offered()
+        phone_layout.set_on(False)
+        assert offered()
+        phone_layout.set_on(True)
+        assert not offered()
+    finally:
+        phone_layout.set_on(was)
 
 
 # ── a whole-volume dataset, and the Cell Browser ───────────────────────────────────────────────────────────────────
@@ -334,6 +541,13 @@ def test_on_a_whole_volume_the_hint_says_right_click_and_a_left_click_goes_where
     QTest.mouseClick(label, Qt.LeftButton, Qt.NoModifier, pos)
     assert [c[2] for c in csv_jumps] == ["1"]
     assert ctx.runtime.review_image.cell_viewer is None
+    from core import phone_layout
+
+    phone_layout.set_on(True)                                 # no ordinary right-click there
+    try:
+        assert svc.hint_for(ctx, LEAF) is None
+    finally:
+        phone_layout.set_on(False)
     ctx.features.query = lambda name, *_a, default=None: default       # a build without the Cell Inspector
     assert svc.hint_for(ctx, LEAF) is None
 
@@ -371,5 +585,18 @@ def test_the_cell_browser_says_how_to_inspect_on_a_whole_volume_only(world, monk
     assert shown() is None
     focus_cell(ctx, "A01", "F001", "0", 1)
     assert shown() == "No cell selected. Press Inspect cell to see the focused cell here."
+    from core import phone_layout
+
+    cb._clear_grid(ctx)
+    st.tile_mode = cb.CENTRE
+    cb.place_tile(ctx, grid, cb.make_cell_thumb(ctx, None, desc), 0)
+    phone_layout.set_on(True)                                 # a tile's menu is a right-click: not said to a phone
+    try:
+        assert svc.hint_for(ctx, "Cell Browser") == "No cell selected. Press Inspect cell to see the focused cell here."
+        set_focused_cell(ctx, None)
+        assert svc.hint_for(ctx, "Cell Browser") is None
+    finally:
+        phone_layout.set_on(False)
+    focus_cell(ctx, "A01", "F001", "0", 1)
     ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "z": {"handling": "plane", "planes_total": 5}}
     assert svc.hint_for(ctx, "Cell Browser") is None          # a 2-D run's tile has no menu

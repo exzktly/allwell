@@ -5345,7 +5345,8 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
     selected. Right-click a cell to see it here.*
   - Cell Browser, on a dataset measured as a whole volume: *No cell selected. Right-click a tile and choose Inspect
     cell to see it here.* (with no tile that has that menu and a cell focused: *No cell selected. Press Inspect cell
-    to see the focused cell here.*)
+    to see the focused cell here.*) A phone, which has no ordinary right-click, is told neither of the right-click
+    lines.
   - Nanowells: *No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.*
 
   On every other page **Detail** is greyed out while empty. So it is on these
@@ -9480,8 +9481,12 @@ segmentation, the status line says so. Opening another dataset clears it.
 
 **A clicked cell.** Clicking a nucleus (outside **Edit** mode) rings it and shows it in the inspector's **Detail**
 tab: the same viewer as behind a Scatter point, with *Image channel*, *Image source* and brightness, **Show track**
-where the run tracked it, and **Show in Review CSV**, which opens Review CSV on that cell's row. The brightness set
-there is the channel's shared window, so the picture beside it changes with it. Another nucleus replaces it, a click on
+where the run tracked it, and **Show in Review CSV**, which opens Review CSV on that cell's row (not offered in phone
+layout, which has no Review CSV page). It opens on the page's channel and **Stage**, and follows a change of either;
+you can choose another in the viewer until the next click or change on the page. On the **Flat-field** Stage it shows
+the raw cell, and *Image source* reads **Raw (not Flat-field)**. The brightness is the channel's shared window, so a
+change on either side shows on both, and **Auto** there does what the page's **Auto** does for the page's channel (for
+another channel it forgets that channel's window). Another nucleus replaces it, a click on
 background empties the tab, and changing the well, field or timepoint takes the cell off it (it is there again when the
 frame it was clicked on is back on show with the cell still focused). A cell picked on another page is outlined here but
 not put on **Detail** until you click it. On a dataset measured as a whole volume a left click picks the nucleus and

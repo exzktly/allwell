@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.data.mask_source import mask_signature
 from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
 from ui import theme
@@ -166,17 +167,24 @@ class CellViewer(QWidget):
 
     def __init__(self, parent, ctx, *, is_current: Callable[[CellViewer], bool], note_page: str | None = None,
                  offer_segmentation: bool = True, on_window_changed: Callable[[], None] | None = None,
-                 actions: Sequence[tuple[str, str, Callable[[CellViewer], None]]] = ()) -> None:
+                 actions: Sequence[tuple[str, str, Callable[[CellViewer], None]]] = (),
+                 on_auto: Callable[[str], bool] | None = None, auto_tip: str = "") -> None:
         """*is_current(viewer)* answers :meth:`pick_is_current`. *note_page* names the page whose figure no control here
         changes, which its Detail line then says. *offer_segmentation* is off on Segmentation itself. *on_window_changed*
         is called when the channel's shared brightness is set or cleared here, for a picture beside the viewer drawn with
-        it. *actions* are the page's own ways on from the cell, each ``(label, tooltip, pressed(viewer))``."""
+        it. *actions* are the page's own ways on from the cell, each ``(label, tooltip, pressed(viewer))``. *on_auto(channel)* is
+        a page's own *Auto* for the channel on show, answering whether it took it; *auto_tip* says what it does."""
         super().__init__(parent)
         self.ctx = ctx
         self._is_current = is_current
         self._offer_segmentation = offer_segmentation
         self._on_window_changed = on_window_changed
         self._actions = tuple(actions)
+        self._action_buttons: dict[str, QWidget] = {}
+        self._on_auto, self._auto_tip = on_auto, auto_tip
+        self._page_image: tuple[str, str] | None = None
+        self._wanted_channel = ""
+        self._mask_sig = None
         self.address: CellAddress | None = None
         self._crops = None
         self._chips: dict[str, str] = {}
@@ -216,7 +224,7 @@ class CellViewer(QWidget):
         channel_pair, channel_row = self._pair("Image channel", combos)
         self._channel_dropdown = QComboBox(channel_pair)
         self._channel_dropdown.setToolTip(IMAGE_CHANNEL_TIP)
-        self._channel_dropdown.currentIndexChanged.connect(self._display_current_image)
+        self._channel_dropdown.currentIndexChanged.connect(self._on_channel_chosen)
         # A long channel name gives way in a narrow inspector rather than holding the viewer wide.
         self._channel_dropdown.setMinimumWidth(theme.Metrics.num_field_w)
         channel_row.addWidget(self._channel_dropdown)
@@ -269,7 +277,7 @@ class CellViewer(QWidget):
         hi_row.addWidget(self._lut_max_edit)
         lut.addWidget(hi_pair)
         self._auto_btn = buttons.default("Auto", lut_host)
-        self._auto_btn.setToolTip("Forget this channel's shared brightness and stretch each cell "
+        self._auto_btn.setToolTip(self._auto_tip or "Forget this channel's shared brightness and stretch each cell "
                                   "to its own 1st–99th percentile")
         self._auto_btn.clicked.connect(self._auto_lut)
         lut.addWidget(self._auto_btn)
@@ -288,6 +296,7 @@ class CellViewer(QWidget):
             button = buttons.default(label)
             button.setToolTip(tip)
             button.clicked.connect(lambda _checked=False, run=pressed: run(self))
+            self._action_buttons[label] = button
             first.append(button)
         # On a line of its own where it does not fit beside the ⋯: at a phone's touch sizes its label alone is most of
         # the unfolded Duo's sheet, and held to the one line it kept the viewer wider than that sheet.
@@ -377,6 +386,52 @@ class CellViewer(QWidget):
         """The heading of the cell on show."""
         return self._title_label.text()
 
+    def set_action_offered(self, label: str, offered: bool) -> None:
+        """Whether the page offers its own way on *label* now."""
+        self._jump_row.set_offered(self._action_buttons[label], offered)
+
+    # ── following a page's picture ──────────────────────────────────────────
+
+    def match_page(self, channel: str, source: str, *, always: bool = False) -> bool:
+        """Take the page's image channel and Stage (*source*: ``raw`` / ``flatfield`` / ``corrected``) when they have changed
+        since the last time, or *always* (a click); a choice made here otherwise stays. Answers whether the image source
+        changed, which the caller follows with :meth:`reload`. Flat-field is not cut for one cell: the Raw image is shown and
+        the box says so."""
+        if not always and (channel, source) == self._page_image:
+            return False
+        self._page_image = (channel, source)
+        self._wanted_channel = channel.lower()
+        listed = self._listed(self._wanted_channel)
+        if listed >= 0:
+            blocked = self._channel_dropdown.blockSignals(True)
+            self._channel_dropdown.setCurrentIndex(listed)
+            self._channel_dropdown.blockSignals(blocked)
+        before = self._source_dropdown.currentData()
+        self._source_dropdown.setItemText(0, "Raw (not Flat-field)" if source == "flatfield" else "Raw")
+        blocked = self._source_dropdown.blockSignals(True)
+        self._source_dropdown.setCurrentIndex(1 if source == "corrected" else 0)
+        self._source_dropdown.blockSignals(blocked)
+        return self._source_dropdown.currentData() != before
+
+    def page_refreshed(self) -> None:
+        """The page drew again: a corrected mask means the cell is cut again, else the picture takes the window now in force."""
+        a = self.address
+        if a is None:
+            return
+        if mask_signature(self.ctx, a.well) != self._mask_sig:
+            self.reload()
+        else:
+            self._display_current_image()
+
+    def _listed(self, channel: str) -> int:
+        """The channel list's row for *channel*, however it is spelled; ``-1`` for none."""
+        box = self._channel_dropdown
+        return next((i for i in range(box.count()) if str(box.itemData(i)).lower() == channel), -1)
+
+    def _on_channel_chosen(self, *_args) -> None:
+        self._wanted_channel = image_channel(self._channel_dropdown).lower()
+        self._display_current_image()
+
     def pick_is_current(self) -> bool:
         """Whether the cell on show is the one its page marks: the page shows the viewer only then
         (``inspector_service``)."""
@@ -411,6 +466,7 @@ class CellViewer(QWidget):
         request = self._request
         self._crops = None
         self._chips = {}
+        self._mask_sig = mask_signature(self.ctx, self.address.well)
         self._show_no_picture("Loading…", "")
         address, ctx = self.address, self.ctx
         channels = popup_channels(ctx)
@@ -442,7 +498,8 @@ class CellViewer(QWidget):
         if crops.problem:
             self._show_problem(crops.problem)
             return
-        fill_image_channels(self._channel_dropdown, list(crops.crops), image_channel(self._channel_dropdown))
+        keep = next((c for c in crops.crops if c.lower() == self._wanted_channel), image_channel(self._channel_dropdown))
+        fill_image_channels(self._channel_dropdown, list(crops.crops), keep)
         if not crops.crops:
             reasons = [r.rstrip(".")[:1].lower() + r.rstrip(".")[1:] for r in crops.missing.values()]
             self._show_problem("No channel could be shown — " + "; ".join(reasons) + ".")
@@ -535,6 +592,8 @@ class CellViewer(QWidget):
     def _auto_lut(self) -> None:
         """Forget the channel's shared window; each crop stretches to itself."""
         channel = image_channel(self._channel_dropdown)
+        if channel and self._on_auto is not None and self._on_auto(channel):
+            return          # the page fitted it and drew again, which redisplays this
         if channel:
             self.ctx.state.image_view.lut_by_channel.pop(channel.strip().lower(), None)
         self._window_shared()

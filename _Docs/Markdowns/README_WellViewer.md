@@ -5937,7 +5937,14 @@ The **Fold change** row shows what is in force, on every tab that carries it:
 - `(missing)` after a control that is deleted or has no loaded well: `vs DMSO (missing)`.
 
 The row, the list and the figure titles name the baseline the numbers use. A member with nothing measured at the
-chosen timepoint is taken against its own first measured one instead, and:
+chosen timepoint is taken against its own first measured one instead. With **vs control** on and *Control first*, a
+timepoint where the control has no value (or, for a ratio, a value of zero) cannot be the baseline either: the member
+is taken at the chosen timepoint if the control has a value there, else at the earliest timepoint where both have one.
+When the control is **subtracted** there, a member that reads zero at that timepoint (no ON cells, no events) still has
+its baseline, because what divides is zero minus the control; it is undefined only where that difference is zero, that
+is where the member equals the control.
+With *Baseline first* the control is read at the baseline timepoint, and where it has no value there the bar or point
+is undefined. Then:
 
 - when no well of the run has measurements at the timepoint (a saved view from another dataset, or a time the run
   lists and never imaged), the row and the *Baseline* list read `earliest` and the titles `vs first timepoint`. The
@@ -5949,9 +5956,8 @@ chosen timepoint is taken against its own first measured one instead, and:
 - when every plotted member has it, they name the timepoint alone.
 
 Bar Plots, Line Graphs, Response Curves, a Batch Export line or response figure and Saved Plots restored from them say
-this the same way. A Batch Export **bar** figure divides every bar by its member's first measured timepoint whatever
-is chosen, and its title says `vs first timepoint`. Response Curves takes a baseline among the timepoints it draws, so
-there the words are `first ticked timepoint`, and a chosen timepoint that is not ticked reads
+this the same way, and so does a Batch Export bar figure, whose CSV carries the same numbers. Response Curves takes a
+baseline among the timepoints it draws, so there the words are `first ticked timepoint`, and a chosen timepoint that is not ticked reads
 `vs first ticked timepoint`. When a run's timepoint labels hold no number, they are drawn, and offered as baselines,
 at their positions in alphabetical order (`0 h`, `1 h`, …).
 

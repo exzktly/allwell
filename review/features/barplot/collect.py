@@ -258,7 +258,8 @@ def _fc_scale(value, err, *, eff_ctrl, eff_ctrl_spread, t0, t0_spread,
 
 def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
                      fc_vs_ctrl, fc_vs_t0, baseline_tp, per_fov_spread,
-                     fc_op_ctrl, fc_op_t0, fc_order, baseline_ctrl, target_t=None):
+                     fc_op_ctrl, fc_op_t0, fc_order, baseline_ctrl, control_series=(None, None, None),
+                     target_t=None):
     """Fold-change one batch-group bar's three panels.
 
     The batch counterpart of what ``_items_for_tp`` does on the tab, kept out
@@ -274,7 +275,9 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
     *fc_op_ctrl* / *fc_op_t0* / *fc_order* are the user's operator and stacking
     choices, and *baseline_ctrl* is a ``tp -> (mean, frac, n)`` lookup of the
     control at a baseline timepoint — the extra input :func:`_stack_axes`
-    needs. All four exist because without them this figure silently took the
+    needs; *control_series* is the control's ``(mean, frac, n)`` series, which
+    say where ``ctrl_first`` can take a baseline
+    (``fold_change.where_control_divides``). The first four exist because without them this figure silently took the
     ``ratio`` / ``ctrl_first`` defaults: a plate exported under **subtract**,
     or with both axes on, carried numbers that did not match the tab it was
     exported from, on every bar.
@@ -282,7 +285,8 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
     *target_t* is the bar's timepoint: the bar at its own baseline timepoint is
     the baseline over itself and carries no spread (``spread_at_baseline``).
 
-    Returns ``(mean, spread, frac, frac_spread, n_above, n_above_spread)``.
+    Returns ``(mean, spread, frac, frac_spread, n_above, n_above_spread,
+    baseline_ts)``, the last as :attr:`BarItem.baseline_ts`.
     """
     ctrl_stats, ctrl_frac, ctrl_n = ctrl
     eff_mean, eff_mean_s = ctrl_stats or (None, None)
@@ -296,27 +300,23 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
         # one used to hand ``scale_bar_value`` a None denominator, which
         # returns the value untouched — a raw number on a fold-change axis, in
         # an exported figure nobody is watching being drawn.
-        return (float("nan"), 0.0, float("nan"), 0.0, float("nan"), 0.0)
+        return (float("nan"), 0.0, float("nan"), 0.0, float("nan"), 0.0, _fc.NO_BASELINES)
     if not (fc_vs_ctrl or fc_vs_t0):
-        return (*mean_pair, *frac_pair, *n_pair)
+        return (*mean_pair, *frac_pair, *n_pair, _fc.NO_BASELINES)
 
     t0_mean = t0_spread = t0_frac = t0_frac_spread = t0_n = t0_n_spread = None
     rtp_m = rtp_f = rtp_n = None
     if fc_vs_t0:
         _stack_kw = dict(fc_order=fc_order, fc_op_ctrl=fc_op_ctrl,
                          fc_op_t0=fc_op_t0)
-        # The operation decides what a usable baseline is: subtracting zero is
-        # well defined, dividing by it is not. Passing it means the three
-        # panels resolve the *same* baseline timepoint in subtract mode instead
-        # of the mean panel using t0 and the fraction and events panels
-        # silently falling through to a later one.
+        usable = _baseline_candidates(pts, control_series, fc_order, fc_op_ctrl)
         rtp_m, t0_mean, t0_spread = _fc.baseline_from_points_resolved(
-            pts, baseline_tp=baseline_tp, op=fc_op_t0)
+            usable[0], baseline_tp=baseline_tp, op=_RAW_BASELINE_OP)
         rtp_f, t0_frac, t0_frac_spread = _fc.baseline_frac_from_points_resolved(
-            pts, baseline_tp=baseline_tp, op=fc_op_t0)
+            usable[1], baseline_tp=baseline_tp, op=_RAW_BASELINE_OP)
         rtp_n, t0_n, t0_n_spread = _fc.baseline_n_from_points_resolved(
-            pts, per_fov_spread=per_fov_spread, baseline_tp=baseline_tp,
-            op=fc_op_t0)
+            usable[2], per_fov_spread=per_fov_spread, baseline_tp=baseline_tp,
+            op=_RAW_BASELINE_OP)
         # Cross-axis stacking, one lookup of the control per resolved baseline
         # timepoint. Each panel resolves its own baseline tp, exactly as the
         # tab's three ``_member_baseline`` calls do.
@@ -348,7 +348,23 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
         f, fs = float("nan"), 0.0
     if nan_n:
         n, ns = float("nan"), 0.0
-    return (m, s, f, fs, n, ns)
+    return (m, s, f, fs, n, ns, (rtp_m, rtp_f, rtp_n))
+
+
+#: The ``op`` the baseline resolvers get for a member's **raw** baseline: never refuse a zero there. What divides is not
+#: always the raw value: with *Control first* and a subtracted control it is ``baseline - control``, and a raw zero (no
+#: ON cells, no events) is then a usable baseline. A zero that does end up as a divisor is refused by the division
+#: (``fold_change._apply_axis``), so nothing is lost by leaving the question to it. Line Graphs and the tab's pooled
+#: sets subtract the control before anything judges the value.
+_RAW_BASELINE_OP = "subtract"
+
+
+def _baseline_candidates(pts, control_series, fc_order: str, fc_op_ctrl: str) -> list:
+    """The points each panel may take its baseline from, ``[mean, frac, n]``: with *Control first*, those its control
+    can normalise; otherwise every point. A member with no control has empty series, which keep every point."""
+    if fc_order == "t0_first":
+        return [pts, pts, pts]
+    return [_fc.where_control_divides(pts, series, fc_op_ctrl) for series in control_series]
 
 
 def _stack_axes(ctrl_at_baseline, *, eff, eff_spread, t0, t0_spread,
@@ -366,19 +382,22 @@ def _stack_axes(ctrl_at_baseline, *, eff, eff_spread, t0, t0_spread,
     grouped and per-well branches — with the three copies in one branch
     carrying a ``None`` guard the others lacked. Returns
     ``(eff, eff_spread, t0, t0_spread)`` with exactly one of the two pairs
-    changed.
+    changed. Under ``t0_first`` a control with no value at the baseline
+    timepoint leaves the denominator undefined (NaN): the undivided control
+    would put another quantity on the axis.
     """
-    if ctrl_at_baseline is None:
-        return eff, eff_spread, t0, t0_spread
-    ctrl_mean, ctrl_spread = ctrl_at_baseline
     if fc_order == "t0_first":
         if eff is None:
             return eff, eff_spread, t0, t0_spread
+        if ctrl_at_baseline is None:
+            return float("nan"), 0.0, t0, t0_spread
+        ctrl_mean, ctrl_spread = ctrl_at_baseline
         eff, eff_spread = _fc._apply_axis(
             eff, eff_spread or 0.0, ctrl_mean, ctrl_spread, fc_op_t0)
         return eff, eff_spread, t0, t0_spread
-    if t0 is None:
+    if ctrl_at_baseline is None or t0 is None:
         return eff, eff_spread, t0, t0_spread
+    ctrl_mean, ctrl_spread = ctrl_at_baseline
     t0, t0_spread = _fc._apply_axis(
         t0, t0_spread, ctrl_mean, ctrl_spread, fc_op_ctrl)
     return eff, eff_spread, t0, t0_spread
@@ -449,6 +468,11 @@ def _target_timepoints(target_t) -> list[float]:
     return [float(target_t)]
 
 
+def _baseline_or_stored(ctx, given: float | None) -> float | None:
+    """The Baseline timepoint a collector divides by: the caller's, else the stored one."""
+    return _fc.parse_baseline_tp(ctx) if given is None else given
+
+
 def _bar_request(ctx, target_ts: list[float], *, use_sem: bool, band_lbl: str,
                  fc_state, fc_baseline_tp) -> _BarRequest:
     # Which ON cutoff applies is a property of the value column, not of this
@@ -463,8 +487,7 @@ def _bar_request(ctx, target_ts: list[float], *, use_sem: bool, band_lbl: str,
     if fc_state is None:
         fc_state = _fc.fold_change_state(ctx)
     fc = _fc.coerce_fc_state(fc_state)
-    if fc_baseline_tp is None:
-        fc_baseline_tp = _fc.parse_baseline_tp(ctx)
+    fc_baseline_tp = _baseline_or_stored(ctx, fc_baseline_tp)
     return _BarRequest(
         target_ts=tuple(target_ts), use_sem=use_sem, band_lbl=band_lbl,
         threshold=threshold, active_rsets=tuple(active_rsets),
@@ -681,7 +704,7 @@ class _BarCollector:
         # should move when the user changes how the axis is *printed*.
         return _rescale_tp(t, _time_rescale_for(self.ctx.state.plot))
 
-    def _member_baseline(self, fn, label: str, per_fov: bool):
+    def _member_baseline(self, fn, label: str, per_fov: bool, control_series: dict | None):
         """One ``member_first_tp_*_resolved`` call, memoised for this redraw."""
         key = (fn.__name__, label, bool(per_fov))
         if key not in self._baseline_memo:
@@ -691,6 +714,7 @@ class _BarCollector:
                 threshold=req.threshold, val_col=req.val_col,
                 use_sem=req.use_sem, per_fov_spread=per_fov,
                 fluor_gates=req.fluor_gates, baseline_tp=req.fc_baseline_tp,
+                control_series=control_series, op_ctrl=req.fc_op_ctrl,
             )
         return self._baseline_memo[key]
 
@@ -773,7 +797,7 @@ class _BarCollector:
 
     def _rset_baselines(self, d: _Denominators, name: str, rset_per_fov: bool,
                         fc_ref) -> None:
-        """Fill a replicate set's t0 denominators from its own first timepoint.
+        """Fill a replicate set's t0 denominators from its own baseline timepoint.
 
         The Value panel's baseline follows the set's replicate unit; the
         Fraction and Events baselines follow the global FOV toggle. With both
@@ -783,8 +807,10 @@ class _BarCollector:
         """
         req = self.req
         stack = req.fc_vs_ctrl and fc_ref is not None
+        # A member has one control per redraw, so the memo needs no key for it.
+        control = self.denoms.series_for(name)[2:] if req.fc_order != "t0_first" else (None, None, None)
         stats = self._member_baseline(
-            _fc.member_first_tp_stats_resolved, name, rset_per_fov)
+            _fc.member_first_tp_stats_resolved, name, rset_per_fov, control[0])
         if stats is not None:
             resolved_tp, d.t0_mean, d.t0_mean_spread = stats
             d.t0_mean_tp = resolved_tp
@@ -792,7 +818,7 @@ class _BarCollector:
                 d.stack_mean(self.ctrl_cache.stats_at(fc_ref, resolved_tp),
                              req.stack_kw)
         fstats = self._member_baseline(
-            _fc.member_first_tp_frac_resolved, name, req.per_fov_spread)
+            _fc.member_first_tp_frac_resolved, name, req.per_fov_spread, control[1])
         if fstats is not None:
             resolved_tp_f, d.t0_frac, d.t0_frac_spread = fstats
             d.t0_frac_tp = resolved_tp_f
@@ -800,7 +826,7 @@ class _BarCollector:
                 d.stack_frac(self.ctrl_cache.frac_at(fc_ref, resolved_tp_f),
                              req.stack_kw)
         nstats = self._member_baseline(
-            _fc.member_first_tp_n_resolved, name, req.per_fov_spread)
+            _fc.member_first_tp_n_resolved, name, req.per_fov_spread, control[2])
         if nstats is not None:
             resolved_tp_n, d.t0_n, d.t0_n_spread = nstats
             d.t0_n_tp = resolved_tp_n
@@ -878,7 +904,7 @@ class _BarCollector:
             )
         raw = _well_panels(matched[0], req.per_fov_spread)
         if req.fc_vs_t0 and not nan_flags[0]:
-            self._well_baselines(d, pts, fc_ref)
+            self._well_baselines(d, pts, label, fc_ref)
         panels = _fold_panels(raw, d, nan_flags, req, target_t)
         # ``n_above_total`` stays ``None`` here: it means "the cross-well total
         # behind a replicate aggregation", and one well is not an aggregation
@@ -892,22 +918,23 @@ class _BarCollector:
                          group_key=gk, fc_ref=fc_ref, fc_outcome=fc_outcome,
                          baseline_ts=d.baseline_ts)
 
-    def _well_baselines(self, d: _Denominators, pts, fc_ref) -> None:
+    def _well_baselines(self, d: _Denominators, pts, label: str, fc_ref) -> None:
         """Fill a well's t0 denominators from its own points.
 
         All three baselines are resolved before any stacking, and a panel is
         stacked only when its baseline resolved to a timepoint and a value.
         """
         req = self.req
+        usable = _baseline_candidates(pts, self.denoms.series_for(label)[2:], req.fc_order, req.fc_op_ctrl)
         resolved_tp, d.t0_mean, d.t0_mean_spread = _fc.baseline_from_points_resolved(
-            pts, baseline_tp=req.fc_baseline_tp, op=req.fc_op_t0,
+            usable[0], baseline_tp=req.fc_baseline_tp, op=_RAW_BASELINE_OP,
         )
         resolved_tp_f, d.t0_frac, d.t0_frac_spread = _fc.baseline_frac_from_points_resolved(
-            pts, baseline_tp=req.fc_baseline_tp, op=req.fc_op_t0,
+            usable[1], baseline_tp=req.fc_baseline_tp, op=_RAW_BASELINE_OP,
         )
         resolved_tp_n, d.t0_n, d.t0_n_spread = _fc.baseline_n_from_points_resolved(
-            pts, per_fov_spread=req.per_fov_spread, baseline_tp=req.fc_baseline_tp,
-            op=req.fc_op_t0,
+            usable[2], per_fov_spread=req.per_fov_spread, baseline_tp=req.fc_baseline_tp,
+            op=_RAW_BASELINE_OP,
         )
         d.t0_mean_tp, d.t0_frac_tp, d.t0_n_tp = resolved_tp, resolved_tp_f, resolved_tp_n
         if not (req.fc_vs_ctrl and fc_ref is not None):
@@ -1110,6 +1137,7 @@ def collect_bar_items_for_group(
     fc = _fc.coerce_fc_state(fc_state)
     fc_vs_ctrl = fc.vs_control_on
     fc_vs_t0 = fc.vs_t0_on
+    fc_baseline_tp = _baseline_or_stored(ctx, fc_baseline_tp)
     # Read from the same place the tab reads them. Taking the defaults here
     # instead is what made this figure disagree with its on-tab twin under
     # ``subtract`` and whenever both axes were on.
@@ -1237,7 +1265,7 @@ def collect_bar_items_for_group(
                 else:
                     n_above_val = float(pt[4]) if len(pt) >= 5 else 0.0
                     n_above_err = n_above_rep_spread
-                (m, s, f, frac_spread, n_above_val, n_above_err) = _scale_group_bar(
+                (m, s, f, frac_spread, n_above_val, n_above_err, baseline_ts) = _scale_group_bar(
                     (m, s), (f, frac_spread), (n_above_val, n_above_err),
                     pts=pts, ctrl=(ctrl_stats_t, ctrl_frac_t, ctrl_n_t),
                     outcome=fc_outcome, fc_vs_ctrl=fc_vs_ctrl,
@@ -1245,6 +1273,7 @@ def collect_bar_items_for_group(
                     per_fov_spread=per_fov_spread,
                     fc_op_ctrl=fc_op_ctrl, fc_op_t0=fc_op_t0, fc_order=fc_order,
                     baseline_ctrl=lambda tp, _k=key: denoms.baseline_at(_k, tp),
+                    control_series=denoms.series_for(key)[2:],
                     target_t=target_t)
                 has_mean = not math.isnan(m)
                 # See the note in the rep-set branch above: a fraction of zero
@@ -1264,6 +1293,7 @@ def collect_bar_items_for_group(
                 n_above_val = float("nan"); n_above_err = 0.0
                 n_above_total = None
                 has_mean = False; has_frac = False
+                baseline_ts = _fc.NO_BASELINES
             # Labels stay single-line: cluster headers show the primary
             # identity; per-bar labels show the secondary.
             if multi_tp and group_mode == "well":
@@ -1282,7 +1312,7 @@ def collect_bar_items_for_group(
                 n_above=n_above_val, n_above_spread=n_above_err,
                 n_above_total=n_above_total,
                 fc_control=fc_ctrl_ref, fc_outcome=str(fc_outcome or ""),
-                tp=float(target_t), group_key=gk,
+                tp=float(target_t), group_key=gk, baseline_ts=baseline_ts,
             ))
         return out
 

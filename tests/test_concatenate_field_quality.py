@@ -497,3 +497,16 @@ def test_one_soft_field_is_flagged_on_each_plate():
 
     rng = random.Random(1)
     assert _flagged_by_source(_plate(rng, 48, 0.43, soft=True), _plate(rng, 48, 0.36, soft=True)) == [1, 1]
+
+
+def test_a_run_that_measures_nothing_keeps_a_note_that_is_all_there_is(tmp_path):
+    import logging
+
+    from pipeline.io import _safe_atomic_text_write
+
+    prior = fqr.combine_blocks([("one", fqr.block_of({}), {}), ("two", None, {"A01": ["0h"]})])
+    info_path = tmp_path / "pipeline_info.json"
+    info_path.write_text("{}")
+    fqr.finalize_field_quality(tmp_path, info_path, atomic_writer=_safe_atomic_text_write, log=logging.getLogger("t"),
+                               prior_block=prior, incremental=True)
+    assert json.loads(info_path.read_text())["field_quality"]["record_notes"] == prior["record_notes"]

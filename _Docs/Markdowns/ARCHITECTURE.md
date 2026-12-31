@@ -679,7 +679,8 @@ not hold a short one up either.
 
 The inspector has two hosts and features never ask which is in use
 (`review/core/inspector_service.py`, the only thing a feature calls: `push`,
-`open_tab` / `toggle_tab`, `show_detail` / `clear_detail` / `forget_detail`, `close`). **At the desk** it is a
+`open_tab` / `toggle_tab`, `show_detail` / `clear_detail` / `forget_detail`, `set_detail_hint` / `sync_hint`,
+`close`). **At the desk** it is a
 column at the right of the splitter Review's pages sit in (`_h_pane`; the rail
 stays pane 0), a `widgets/docked_panel.DockedPanel` whose width the user drags
 and which is remembered (`review/inspector_width` in the settings). It is laid
@@ -708,8 +709,8 @@ focuses the pane a pressed control sits in before its page is shown.
 **A pick stays with its page.** A page change empties every tab, and so does
 closing the inspector, so the host keeps, per page, the widget last given to
 `show_detail` and its `fill` (`InspectorHost.picks`, the widget held weakly).
-`_fill_roots` lends it to **Detail** whenever that page is served and the tab is
-empty, on the desk and in the Controls sheet alike. `band_fixed_actions._available`
+`_fill_roots` lends it to **Detail** whenever that page is served and the tab holds
+no pick, on the desk and in the Controls sheet alike. `band_fixed_actions._available`
 asks for the same pick (`remembered_pick`), so the Detail segment is enabled when
 pressing it would show something, the inspector closed included. A widget belongs
 to one page, the last it was given for, since one widget shows one thing (the Cell
@@ -729,6 +730,20 @@ off screen (the tracking focus cleared, no nanowell selected, the Scatter viewer
 closed, the track viewer popped out into its own window). `dataset_loaded` forgets
 every entry and empties the tab.
 
+**An empty Detail tab says how to fill it.** A page a click fills Detail on declares its words from the module that
+builds it (`set_detail_hint(leaf, text, when=...)`, *leaf* being the name `current_leaf` returns), so a build without
+the feature declares none. While nothing is picked there, `_settle_hint` puts a word-wrapped `help` label with those
+words on the tab; `_fill_roots`, `_empty_detail` and `dataset_loaded` call it. The hint is not a pick: `picked_detail(ctx)`
+answers `None` for it (what `cell_inspector.open` asks before offering *Back*), a live pick is lent over it (also when
+the focus makes a remembered one current again), `_first_usable` passes it over, so it neither opens nor keeps open an
+inspector, and a user on **Detail** when the pick is cleared or the page changes is moved to the first tab with
+something of its own. *when(ctx)* withholds the hint, and with it the tab, while a click would not fill it: with no
+dataset; on Tracking while the page draws nothing or the viewer is popped out; on Nanowells while the page draws
+nothing; on the Scatter Plot in One per well mode or under Observations: Nanowells. Each of those pages calls
+`sync_hint` when its answer may have changed (`tr_redraw`, the Nanowells page's `_refresh_empty`, the per-cell scatter
+redraw, the track viewer popping out and back), and `retry` calls it too, for a section built on its first visit,
+after the page change that filled the inspector.
+
 **Following a change made elsewhere opens nothing.** Only a click on a page opens
 the inspector, changes its tab or moves Split View's focus. A page that is shown
 again, a collection that lands, or a focus that followed the app's calls
@@ -740,7 +755,7 @@ tab only when the inspector is still filled from that page, which is when the wh
 Review pane was hidden. Tracking catches up when shown (`tr_on_activate`) and when a
 collection lands (`_landed`): it drops a focus whose well was deselected and brings
 the viewer to a focus or frame moved without it (`_catch_up_viewer`). A focus in a
-well the page has not read shows no viewer, so Detail is empty until the well is
+well the page has not read shows no viewer, so Detail holds no track until the well is
 selected. The one exception is a track asked for from another page (*Show track*)
 before its well was read: `TrackingState.reveal_owed` opens the inspector on it when
 the well lands, if Tracking is then the page being served.
@@ -911,7 +926,8 @@ closes it. A tab the page has nothing for is greyed, never removed
 `inspector_service.add_listener` and whenever the group is shown, since which
 tabs a page has is only known once it is built and on screen), and drawn in the
 disabled ink, so it never looks like a tab that is merely not chosen, with its
-reason as its tooltip ("This page has no Detail settings."). The page's
+reason as its tooltip ("Nothing on this page opens in Detail." for Detail, "This
+page has no Data settings." and the like for the other two). The page's
 Share menu follows the views a gap away, as a button of its own rather than a
 segment joined to them (`PageTabs.addTrailing`) — a command is not a view — and
 is never lit; a page with nothing to share has a disabled one.

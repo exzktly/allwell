@@ -148,13 +148,13 @@ def test_the_focused_track_is_on_detail_again_after_another_page_until_the_focus
     viewer = ctx.widgets.get("_tr_viewer")
     insp = svc.inspector(ctx)
     visit("Bar Plots")
-    assert insp.tabWidget("detail") is None
+    assert svc.picked_detail(ctx) is None
     visit("Tracking")
     assert insp.tabWidget("detail") is viewer and insp.isTabEnabled("detail")
     visit("Bar Plots")
     controller.clear_focus(ctx)                                 # from the other page
     visit("Tracking")
-    assert insp.tabWidget("detail") is None
+    assert svc.picked_detail(ctx) is None
 
 
 def _paged(qtbot, tmp_path, monkeypatch, *wells, **kwargs):
@@ -253,7 +253,7 @@ def test_a_well_deselected_while_the_page_was_off_screen_clears_its_focus(qtbot,
     visit("Bar Plots")
     ctx.state.selection.selected_wells = {"B01"}                        # the page is off screen: nothing tells it
     visit("Tracking")
-    assert st.focus is None and svc.inspector(ctx).tabWidget("detail") is None
+    assert st.focus is None and svc.picked_detail(ctx) is None
 
 
 def test_a_page_whose_pick_went_elsewhere_gets_its_viewer_back(qtbot, tmp_path, clean_memo, monkeypatch):
@@ -363,7 +363,6 @@ def test_a_first_focus_made_elsewhere_is_on_detail_on_the_table_view(qtbot, tmp_
 def test_a_focus_in_a_well_that_is_not_selected_leaves_detail_empty_until_the_well_is(
         qtbot, tmp_path, clean_memo, monkeypatch):
     from review.core import inspector_service as svc
-    from review.core import band_fixed_actions as bfa
     from review.core.focus_state import FocusedCell
     from review.features.tracking import controller
 
@@ -375,7 +374,7 @@ def test_a_focus_in_a_well_that_is_not_selected_leaves_detail_empty_until_the_we
     visit("Tracking")
     insp, viewer = svc.inspector(ctx), ctx.widgets.get("_tr_viewer")
     assert st.focus == ("B01", 1) and viewer.focused_track() is None
-    assert insp.tabWidget("detail") is None and not bfa._available(ctx, "detail") and insp.currentTab() != "detail"
+    assert svc.picked_detail(ctx) is None and insp.currentTab() != "detail"
     ctx.state.selection.selected_wells = {"A01", "B01"}
     controller.tr_on_selection_changed(ctx)
     qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
@@ -393,11 +392,11 @@ def test_detail_holds_no_other_track_while_the_well_of_a_moved_focus_is_read_nor
     ctx.state.selection.selected_wells = {"A01", "B01"}
     controller.tr_on_selection_changed(ctx)
     controller.set_focus(ctx, "B01", 1)
-    assert st.bridge is not None and insp.tabWidget("detail") is None          # not A01's track 6
+    assert st.bridge is not None and svc.picked_detail(ctx) is None          # not A01's track 6
     qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
     assert insp.tabWidget("detail") is viewer and viewer.focused_track() == ("B01", 1)
     controller.set_focus(ctx, "B01", 999)
-    assert insp.tabWidget("detail") is None and svc.remembered_pick(ctx, "Tracking") is None
+    assert svc.picked_detail(ctx) is None and svc.remembered_pick(ctx, "Tracking") is None
 
 
 def test_a_popped_out_viewer_waits_for_the_well_of_a_moved_focus(qtbot, tmp_path, clean_memo, monkeypatch):
@@ -430,7 +429,7 @@ def test_a_well_that_left_the_last_collection_takes_its_track_off_detail(qtbot, 
     viewer = ctx.widgets.get("_tr_viewer")
     assert viewer.focused_track() == ("A01", 1)
     qtbot.waitUntil(lambda: st.bridge is None and "A01" not in st.data, timeout=10000)
-    assert viewer.focused_track() is None and svc.inspector(ctx).tabWidget("detail") is None
+    assert viewer.focused_track() is None and svc.picked_detail(ctx) is None
 
 
 def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot, tmp_path, clean_memo):
@@ -442,7 +441,7 @@ def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot,
     viewer = ctx.widgets.get("_tr_viewer")
     controller.clear_focus(ctx)
     assert viewer.focused_track() is None
-    assert inspector_service.inspector(ctx).tabWidget("detail") is None
+    assert inspector_service.picked_detail(ctx) is None
 
 
 def test_the_viewer_s_clear_focus_button_is_the_controllers_clear_focus(qtbot, tmp_path, clean_memo):
@@ -543,7 +542,7 @@ def test_loading_a_dataset_clears_the_focus_and_the_frame(qtbot, tmp_path, clean
     assert not viewer.popped_out() and not window.isVisible()
     from review.core import inspector_service
 
-    assert inspector_service.inspector(ctx).tabWidget("detail") is None
+    assert inspector_service.picked_detail(ctx) is None
 
 
 # ── picking: row J10's second part ────────────────────────────────────────────────────────────────────────

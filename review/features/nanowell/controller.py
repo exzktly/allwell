@@ -403,6 +403,15 @@ def _refresh_empty(ctx) -> None:
 
     with swallow("refresh the Nanowells page's empty state"):
         refresh_empty_state_pages(ctx.window)
+    from review.core import inspector_service
+
+    inspector_service.sync_hint(ctx)        # whether there is a nanowell to click may have changed
+
+
+def offers_pick(ctx) -> bool:
+    """Whether there are nanowells to click, for the Detail tab's hint: the page draws (it gives a reason with no
+    dataset too)."""
+    return nanowell_empty_reason(ctx) is None
 
 
 def _page_alive(ctx) -> bool:

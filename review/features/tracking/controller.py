@@ -185,6 +185,14 @@ def _refresh_notice(ctx) -> None:
     notice.show()
 
 
+def offers_pick(ctx) -> bool:
+    """Whether a click on the page as it stands fills the Detail tab, for the tab's hint: there are tracks drawn, and the
+    viewer is not popped out into a window of its own (a pick then shows there)."""
+    viewer = _viewer(ctx)
+    return (bool(ctx.state.dataset.data_dir) and tracking_empty_reason(ctx) is None
+            and not (viewer is not None and viewer.popped_out()))
+
+
 def tr_redraw(ctx) -> None:
     """Draw the current view from ``state.data`` without collecting. With no view drawn yet it settles the page's
     empty state, which is what says why the page has nothing on it, and the notice about wells left out."""
@@ -200,6 +208,9 @@ def tr_redraw(ctx) -> None:
     mark_style_view(ctx, ctx.widgets.get_or_none("_tr_fig"), st.view)
     _draw_view(ctx)
     _call(ctx, "_tr_lineage_sync")
+    from review.core import inspector_service
+
+    inspector_service.sync_hint(ctx)         # whether there is anything to click may have changed
 
 
 def _draw_view(ctx) -> None:

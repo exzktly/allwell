@@ -196,7 +196,7 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
     visit("Line Graphs")                                    # the viewer closed while its page is off screen
     first._close_dock()
     visit("Scatter Plot")
-    assert insp.tabWidget("detail") is None
+    assert svc.picked_detail(ctx) is None
 
 
 def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbot, plate_ctx, monkeypatch):
@@ -221,7 +221,7 @@ def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbo
         visit("Line Graphs")
         set_focused_cell(plate_ctx, moved)
         visit("Scatter Plot")
-        assert insp.tabWidget("detail") is None and svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
+        assert svc.picked_detail(plate_ctx) is None and svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
         set_focused_cell(plate_ctx, held)                       # back on the cell: the plot rings it again
         told = []
         svc.add_listener(told.append)

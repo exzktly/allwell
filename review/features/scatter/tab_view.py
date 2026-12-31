@@ -59,9 +59,22 @@ def _show_mode_controls(ctx, mode: str) -> None:
         band.show_slot(plotting_slot_name("Scatter Plot", mode))
 
 
+def _points_are_cells(ctx) -> bool:
+    """Whether a click on a point shows a cell on the Detail tab: not in One per well mode, where a point is a well, nor
+    under Observations: Nanowells, where it opens the Nanowells page."""
+    from review.core.observation_band import effective_observations
+    from review.domain.observation import NANOWELLS
+
+    return (bool(ctx.state.dataset.data_dir) and scatter_active_mode(ctx) == _MODE_CELLS
+            and effective_observations(ctx, "Scatter Plot") != NANOWELLS)
+
+
 def build_scatter_tab(ctx, parent: QWidget) -> None:
     """Construct the unified Scatter Plot tab inside *parent*."""
-    from review.core import inspector_panels
+    from review.core import inspector_panels, inspector_service
+
+    inspector_service.set_detail_hint("Scatter Plot", "No cell selected. Click a point to see its cell.",
+                                      when=_points_are_cells)
     # Which mode's band slot is the page's is its state's mode, not whichever slot the band happens to show
     # (#1385 review row C2).
     inspector_panels.set_page_mode("Scatter Plot", lambda c: c.state.scatter.mode)

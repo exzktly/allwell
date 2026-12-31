@@ -387,6 +387,8 @@ def redraw_scatter_orchestrate(ctx) -> None:
     """
     if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
         binder.refresh()        # the page's spec controls (``controls.SPECS``) follow every state change
+    from review.core import inspector_service
+    inspector_service.sync_hint(ctx)      # under Observations: Nanowells a point opens no cell
     if _observations.drew_nanowells(ctx, "cells"):
         return
     # Scatter Plot: Cells tab body is built lazily -- bail out if the

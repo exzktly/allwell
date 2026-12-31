@@ -108,7 +108,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     binder = Binder(controls.TrackingStore(ctx))
     reg.register("_tr_binder", binder)
     render_band(band, [s for s in controls.SPECS if s.place.home == "band" and s.place.group != controls.LINEAGE_ROW],
-                binder, registry=reg)
+                binder, registry=reg, group_titles=controls.BAND_HEADINGS)
 
     # The Display page: the Appearance controls of the views are laid out in it, as the Nanowells page lays out its own.
     display_btn, _display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)

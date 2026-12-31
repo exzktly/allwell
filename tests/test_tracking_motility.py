@@ -454,7 +454,7 @@ def test_the_two_shortest_track_boxes_and_the_lag_box_are_in_hours_store_steps_a
     st = _show(qtbot, ctx, "A01")
     store = controls.TrackingStore(ctx)
     assert [s.label_for(store) for s in controls.SPECS if s.place.home == k.BAND and s.visible(store)] == [
-        "Shortest track (h)", "Shortest track for displacement (h)", "Longest lag (h)"]
+        "Shortest track (h)", "Shortest track used (h)", "Longest time gap (h)"]
     shortest = ctx.widgets.get("_tr_min_steps_spin")
     displacement = ctx.widgets.get("_tr_msd_min_steps_spin")
     lag = ctx.widgets.get("_tr_max_lag_steps_spin")
@@ -990,9 +990,9 @@ def test_the_boxes_unit_is_frames_when_one_drawn_well_has_no_interval():
         return _page_reads.TrackingReads(SimpleNamespace(state=SimpleNamespace(feature_slice=lambda _name: st)))
 
     assert reads({"T": timed}).interval_hours == 0.5
-    assert controls._longest_lag_label(reads({"T": timed})) == "Longest lag (h)"
+    assert controls._longest_lag_label(reads({"T": timed})) == "Longest time gap (h)"
     mixed = reads({"T": timed, "U": untimed})
     assert mixed.interval_hours is None
-    assert controls._longest_lag_label(mixed) == "Longest lag (frames)"
-    assert controls._shortest_displacement_label(mixed) == "Shortest track for displacement (frames)"
+    assert controls._longest_lag_label(mixed) == "Longest time gap (frames)"
+    assert controls._shortest_displacement_label(mixed) == "Shortest track used (frames)"
     assert mixed.read("max_lag_steps") == 20                                               # steps, not hours

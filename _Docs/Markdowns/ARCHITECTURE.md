@@ -1027,7 +1027,15 @@ beside it — no button face, its value at the right in the secondary ink, then 
 it (`render_band`) — is stacked one field to a line, each label set beside its
 field in the label column (`BandForm._seat_group`, `LabelledField.setLabelBeside`)
 and each field let to the column's full width, so a sheet sets every label one
-way; leaving the form puts the labels back above. Under all of that sits
+way; leaving the form puts the labels back above. A page can file its rows
+under headings (`render_band`'s `group_titles`, a title per `Placement.group`;
+the Tracking page's *Measure*, *Which tracks*, *Axis* and *Displacement*): a
+titled group is not bundled into one flow item, each of its items carries the
+title in its `bandHeading` property (`control_band_form.HEADING_PROPERTY`), and
+the form stands a heading, styled as the *Actions* one, above the first shown row
+of each run of rows under one title (`BandForm._sync_headings`, run by `sync`,
+so it follows what the page shows and hides). The band's row has no headings, and
+a heading goes with the form's host when the form is undone. Under all of that sits
 a short **Actions** grid of whatever commands the page keeps in its band, so the
 settings the tab is opened for come first (`control_band_form.SECTIONS`; a
 section with nothing shown takes no room, heading included).
@@ -21563,7 +21571,9 @@ well-wide in field order and a cut in one field renumbers the next.
 Choosing or stepping writes it; `set_focus`, `on_app_focus` on a hidden page and the agent's `AskedPage.follow` clear it, and
 `lineage_compute.choose_entry` then answers the focused track's lineage, else the largest. The field that *All in field* draws is
 that lineage's field, and choosing a field stores its largest lineage (`_lineage_reads.lineage_of_field`), so there is no second
-selection to disagree with the first. The controls stand in a row of the page over the figure (`lineage_row_view.LineageRow`), not
+selection to disagree with the first. The band's controls are filed under the headings of `controls.BAND_HEADINGS`
+(the groups `MEASURE`, `WHICH`, `AXIS` and `DISPLACEMENT`), drawn only where the band is read as a form; the row's
+order is the specs' order. The controls stand in a row of the page over the figure (`lineage_row_view.LineageRow`), not
 in the control band: the band is the inspector's Data tab, which the track viewer covers whenever a track is focused, and that hid
 the only way to another lineage. They are ordinary specs in the band group `controls.LINEAGE_ROW`, which `tab_view` leaves out of the
 band, so an agent still finds them among the page's settings. `controller.tr_redraw` calls the row's `sync` after every drawing.

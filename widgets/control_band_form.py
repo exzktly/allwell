@@ -32,6 +32,10 @@ Data tab holds and nothing else:
 
   Every row has a hairline under it (``ControlSheetRow`` in the application
   sheet), as the design's sheet divides its rows.
+  A row whose control carries a heading (:data:`HEADING_PROPERTY`) has it
+  above it, in the style of the *Actions* heading, unless the row shown before
+  it is under the same one: one heading over each run of shown rows, none over
+  a run that is all hidden.
 * **Actions** — what is left of the action zone: commands and toggles a page
   keeps in its band. A grid of equal-width buttons, enabled ones first, under
   an *Actions* heading below the rows: the rows are the page's settings, which
@@ -82,6 +86,9 @@ ROLE_PROPERTY = "bandRole"
 PANEL_PROPERTY = "bandPanel"
 PANEL_ROOT = "root"
 PANEL_ROW = "row"
+#: Property a builder sets on a scope item to file it under a heading of the form (``render_band``'s
+#: ``group_titles``). The band's own row draws no heading.
+HEADING_PROPERTY = "bandHeading"
 #: The band's tab group and what a page gives it. None is shown in the form: the
 #: form is a tab of the inspector, whose own tab row chooses the tab there, and
 #: the host that shows the form gives Share a permanent place of its own (the
@@ -291,6 +298,7 @@ class BandForm:
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(gap)
         self._sections: dict[str, dict] = {}
+        self._headings: dict[QWidget, QLabel] = {}      # by the Data row each stands above
         for name in SECTIONS:
             self._sections[name] = self._section(name)
         # The tabs above the form already say "Data"; a second heading is noise.
@@ -660,6 +668,8 @@ class BandForm:
             for name, sec in self._sections.items():
                 for row, item in sec["rows"]:
                     row.setVisible(not item.isHidden())
+                if name == "Data":
+                    self._sync_headings()
                 if name != "Data":
                     self._pack(name)
                 any_shown = (any(not i.isHidden() for _r, i in sec["rows"])
@@ -670,6 +680,23 @@ class BandForm:
             self._packing = False
 
     _packing = False
+
+    def _sync_headings(self) -> None:
+        """Stand each heading above the first shown row of its run, and hide it where its rows are."""
+        sec = self._sections["Data"]
+        above = ""                  # the heading the last shown row is under
+        for row, item in sec["rows"]:
+            title = item.property(HEADING_PROPERTY) or ""
+            starts = False
+            if not item.isHidden():
+                starts, above = bool(title) and title != above, title
+            head = self._headings.get(row)
+            if head is None and starts:
+                head = self._headings[row] = QLabel(title.upper(), sec["box"])
+                head.setObjectName("ControlSheetSectionTitle")
+                sec["body"].insertWidget(sec["body"].indexOf(row), head)
+            if head is not None:
+                head.setVisible(starts)
 
     def rows(self, section: str) -> list[tuple[QWidget, QWidget]]:
         """``(row, item)`` for every Data row — for tests and the shell."""

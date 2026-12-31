@@ -416,7 +416,8 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 | `a-report` | `claude/quality-a-report`, on top of `a30` | none | A32, A33: being built | to be run on the accepted head |
 | `a30` | `claude/quality-a30` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | to be run once `b1a` has merged |
 | `b1a` | `claude/quality-b1a` `f5a2c9b05`, which holds `a-curation` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | running, for both batches |
-| `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
+| `d` | `claude/quality-d` `c25f9420e` | none | D1, D2: built, under their first review; taken out of `c-datasets` | to be run on the accepted head |
+| `b1b` | `claude/quality-b1b`, on top of `a30` and `d` | none | B1b: being built | to be run on the accepted head |
 
 ## Extra sessions
 

@@ -1303,32 +1303,38 @@ def line_baselines_used(series_list, panel: int, *, per_fov: bool):
             yield series.key, series.baseline_ts[panel]
 
 
-def baseline_words(ctx, fallback: tuple[int, int] | None = None) -> str:
-    """What an axis title says the baseline is: the chosen timepoint, or ``first timepoint``; with *fallback*
+def baseline_words(ctx, fallback: tuple[int, int] | None = None, *, scope: str = "", count: bool = True) -> str:
+    """What a figure says the baseline is: the chosen timepoint, or ``first timepoint``; with *fallback*
     (:func:`baseline_fallbacks`), how many of the drawn members were taken against their first timepoint instead.
+    When all of them were, the chosen timepoint is not named at all. *count* is ``False`` for an axis label, which has
+    no room for the count. Response Curves resolves baselines among the timepoints it draws, so its *scope* says
+    ``first ticked timepoint``, and a chosen timepoint that is not ticked counts every member.
 
     The hour goes through the app-wide time correction (Properties → Time), because the words are appended to a figure
     title that names its own timepoints corrected. No marker: the figures that carry them state the correction once
     elsewhere."""
     from review.domain.time_rescale import format_scaled, rescale_for
 
+    first = "first ticked timepoint" if scope == "response" else "first timepoint"
     tp = offered_baseline_tp(ctx)
-    if tp is None:
-        return "first timepoint"
+    fell, drawn = fallback or (0, 0)
+    if tp is None or (fell and fell == drawn):
+        return first
     words = timepoint_label(format_scaled(tp, rescale_for(ctx.state.plot)))
-    if fallback and fallback[0]:
-        words += f"; first timepoint for {fallback[0]} of {fallback[1]}"
+    if fell and count:
+        words += f"; {first} for {fell} of {drawn}"
     return words
 
 
-def fold_change_suffix_for(ctx, scope: str = "", *, fallback: tuple[int, int] | None = None) -> str:
+def fold_change_suffix_for(ctx, scope: str = "", *, fallback: tuple[int, int] | None = None, count: bool = True) -> str:
     """``fold_change_suffix`` built from the live fold-change state.
 
     *scope* (``"bar"`` / ``"line"``) is what lets the control half count the
     distinct controls actually in use — the member list differs per tab, so a
     caller that does not say which tab it is labelling gets the single-control
     reading. Every on-tab caller passes one. *fallback* is what
-    :func:`baseline_fallbacks` counted on the panel being titled.
+    :func:`baseline_fallbacks` counted on the panel being titled; *count* ``False`` leaves the count off, for an axis
+    label.
     """
     plot = ctx.state.plot
     controls = None
@@ -1351,7 +1357,7 @@ def fold_change_suffix_for(ctx, scope: str = "", *, fallback: tuple[int, int] | 
         (plot.fc_control.display_name if plot.fc_control is not None else ""),
         op_ctrl=str(getattr(plot, "fc_op_ctrl", "ratio") or "ratio"),
         op_t0=str(getattr(plot, "fc_op_t0", "ratio") or "ratio"),
-        baseline_label=baseline_words(ctx, fallback),
+        baseline_label=baseline_words(ctx, fallback, scope=scope, count=count),
         controls=controls,
     )
 

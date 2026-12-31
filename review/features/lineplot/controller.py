@@ -920,12 +920,12 @@ def retitle_fallbacks(ctx, axes: LineAxes, series_list, suffix: str, *, fov_acti
     """Say on each time panel how many of its curves were not taken against the chosen baseline timepoint.
 
     The titles and axis labels were written with *suffix*, before the series were collected. Each panel counts its own
-    curves (``fold_change.baseline_fallbacks``)."""
+    curves (``fold_change.baseline_fallbacks``). The count goes in the title only."""
     for ax, panel in ((axes.mean, _fc.PANEL_MEAN), (axes.frac, _fc.PANEL_FRAC), (axes.n, _fc.PANEL_EVENTS)):
         counted = _fc.baseline_fallbacks(ctx, _fc.line_baselines_used(series_list, panel, per_fov=fov_active))
         if counted[0]:
-            said = _fc.fold_change_suffix_for(ctx, "line", fallback=counted)
-            for text in (ax.title, ax.yaxis.label):
+            for text, count in ((ax.title, True), (ax.yaxis.label, False)):
+                said = _fc.fold_change_suffix_for(ctx, "line", fallback=counted, count=count)
                 text.set_text(text.get_text().replace(suffix, said))
 
 

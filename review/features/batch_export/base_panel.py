@@ -3087,12 +3087,12 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                     | {w: [w] for w in grp.solo_wells}),
                 render=_panel_fc.control_render,
             )
-        def _fc_words(fallback=None) -> str:
+        def _fc_words(fallback=None, count=True) -> str:
             return _fc.fold_change_suffix(
                 fc_vs_ctrl, fc_vs_t0,
                 self._fc_control.display_name if self._fc_control is not None else "",
                 op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
-                baseline_label=_fc.baseline_words(self._ctx, fallback), controls=_fc_controls,
+                baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
             ) if fc_active else ""
 
         _fc_suffix = _fc_words()
@@ -3174,9 +3174,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         for ax, panel in ((ax_mean, _fc.PANEL_MEAN), (ax_frac, _fc.PANEL_FRAC), (ax_n, _fc.PANEL_EVENTS)):
             counted = _fc.baseline_fallbacks(self._ctx, _fc.line_baselines_used(series_list, panel, per_fov=_fov_active))
             if counted[0]:
-                said = _fc_words(counted)
-                for text in (ax.title, ax.yaxis.label):
-                    text.set_text(text.get_text().replace(_fc_suffix, said))
+                for text, count in ((ax.title, True), (ax.yaxis.label, False)):
+                    text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
         # The unset-cutoff sentence and a nanowell plate's cells footer, as the Line Graphs tab draws them.
         from review.core.observation_band import finish_cell_figure
         finish_cell_figure(self._ctx, fig, ax_frac, ax_n, _val_col, grp.wells)

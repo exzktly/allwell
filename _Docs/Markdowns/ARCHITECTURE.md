@@ -31683,7 +31683,11 @@ not happen.
 
 The baseline in the suffix is `fold_change.baseline_words`: the chosen timepoint when some well has rows at it
 (`offered_baseline_tp`), else *first timepoint*, and after the timepoint `; first timepoint for k of n` when k of the
-n members drawn on that panel were taken against their first measured one. The count reads the timepoint each
+n members drawn on that panel were taken against their first measured one; when k is n the timepoint is not named.
+Titles carry the count and axis labels do not (`count=False`; `ResponseData.normalised_label`), because a longer label
+is cut at the figure's edge. Response Curves says *first ticked timepoint*, since it resolves baselines among the
+timepoints it draws. In a run whose labels hold no number, `measured_timepoints_cache` holds the positions
+`data_loading.resolved_timepoints` draws them at. The count reads the timepoint each
 baseline was resolved at while the panel's values were computed (`BarItem.baseline_ts`, `LineSeries.baseline_ts`,
 `CellScaleSpec.baseline_t`, the sink of the Response normaliser; `normalize_pts(baseline_sink=…)` fills them), so
 nothing is computed twice and each panel counts its own (`baseline_fallbacks`). The Line tab and the batch line

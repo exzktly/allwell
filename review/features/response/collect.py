@@ -136,6 +136,8 @@ class ResponseData:
     #: while the Bar tab beside it is normalised would be the same number
     #: meaning two things on one screen.
     normalised: str = ""
+    #: The same words for the y axis, without the count of fallbacks; ``None`` means :attr:`normalised`.
+    normalised_label: str | None = None
     #: ``(k, n)``: of the *n* drawn members taken against a baseline, the *k* not taken against the chosen timepoint.
     baseline_fallback: tuple[int, int] = (0, 0)
     #: ``(member, timepoint)`` for a point whose control resolved fine but
@@ -618,7 +620,9 @@ def _count_baseline_fallbacks(ctx, data: ResponseData, baselines: dict, drawn: l
     used = ((name, baselines.get(name, {}).get(panel)) for name in drawn)
     data.baseline_fallback = fc_module.baseline_fallbacks(ctx, used)
     if data.baseline_fallback[0]:
-        data.normalised = fc_module.fold_change_suffix_for(ctx, "response", fallback=data.baseline_fallback)
+        data.normalised, data.normalised_label = (
+            fc_module.fold_change_suffix_for(ctx, "response", fallback=data.baseline_fallback, count=count)
+            for count in (True, False))
 
 
 def _member_sample(ctx, stats_for, rset, target_t, threshold, use_sem, column,
@@ -818,7 +822,7 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
     if not fc.active:
         return lambda points, _name: points
 
-    data.normalised = fc_module.fold_change_suffix_for(ctx, "response")
+    data.normalised = data.normalised_label = fc_module.fold_change_suffix_for(ctx, "response")
     cache = ControlSeriesCache(
         ctx, threshold=threshold,
         val_col=val_col or ctx.state.channel.active_val_col,

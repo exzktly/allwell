@@ -250,7 +250,9 @@ class DatasetState:
         all_tps: set[float] = set()
         for summary in self.well_summaries():
             all_tps.update(summary.timepoints)
-        self.measured_timepoints_cache = sorted(all_tps)
+        # Labels with no number in them are drawn at their positions (``data_loading.resolved_timepoints``).
+        positions = max((len(summary.timepoint_tokens) for summary in self.well_summaries()), default=0)
+        self.measured_timepoints_cache = sorted(all_tps) or [float(i) for i in range(positions)]
         for tp in (self.pipeline_info or {}).get("available_timepoints", []) or []:
             parsed = parse_timepoint_hours(str(tp))
             if parsed is not None:

@@ -893,7 +893,9 @@ def response_y_label(data=None, *, channel: str, metric_label: str) -> str:
     else:
         label = " ".join(part for part in (channel, (metric_label or "").lower())
                          if part)
-    suffix = getattr(data, "normalised", "") if data is not None else ""
+    suffix = getattr(data, "normalised_label", None)
+    if suffix is None:
+        suffix = getattr(data, "normalised", "") if data is not None else ""
     return f"{label} {suffix}".strip() if suffix else label
 
 

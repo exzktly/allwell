@@ -5911,13 +5911,17 @@ chosen timepoint is taken against its own first measured one instead, and:
   lists and never imaged), the row and the *Baseline* list read `earliest` and the titles `vs first timepoint`. The
   choice is kept, and applies again on a dataset that has the timepoint;
 - when only some of the plotted members lack it, the titles keep the timepoint and count them, for example
-  `vs 72 h; first timepoint for 2 of 6`. Each panel counts its own members, so one panel can count more than another;
-- when every plotted member has it, the titles name the timepoint alone.
+  `vs 72 h; first timepoint for 2 of 6`. Each panel counts its own members, so one panel can count more than another.
+  The axis labels name the timepoint without the count;
+- when every plotted member lacks it, titles and axis labels read `vs first timepoint` and name no timepoint;
+- when every plotted member has it, they name the timepoint alone.
 
 Bar Plots, Line Graphs, Response Curves, a Batch Export line or response figure and Saved Plots restored from them say
 this the same way. A Batch Export **bar** figure divides every bar by its member's first measured timepoint whatever
-is chosen, and its title says `vs first timepoint`. Response Curves takes a baseline among the timepoints it draws,
-so a chosen timepoint that is not ticked there counts every member as `first timepoint`.
+is chosen, and its title says `vs first timepoint`. Response Curves takes a baseline among the timepoints it draws, so
+there the words are `first ticked timepoint`, and a chosen timepoint that is not ticked reads
+`vs first ticked timepoint`. When a run's timepoint labels hold no number, they are drawn, and offered as baselines,
+at their positions in alphabetical order (`0 h`, `1 h`, …).
 
 A long control name is cut short, more so when a baseline or `(missing)` stands beside it. In the inspector at its
 narrowest, a missing control beside a baseline does not fit and loses its end, and so can a name in wide capitals; at

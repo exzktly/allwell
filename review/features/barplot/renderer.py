@@ -379,12 +379,14 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     from review.data.metric_labels import METRIC_KEY_TO_LABEL as _MLB, fraction_title
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
-    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, used)) if cell_scale else ""
+    counted = _fc.baseline_fallbacks(ctx, used)
+    _fc_suffix, _fc_label = (_fc.fold_change_suffix_for(ctx, "bar", fallback=counted, count=count) if cell_scale else ""
+                             for count in (True, False))
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} distribution ({label}){_fc_suffix}  —  {_tp_suffix}",
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -650,12 +652,14 @@ def draw_beeswarm(
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _thr_q = _threshold_words(ctx)
-    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, used)) if cell_scale else ""
+    counted = _fc.baseline_fallbacks(ctx, used)
+    _fc_suffix, _fc_label = (_fc.fold_change_suffix_for(ctx, "bar", fallback=counted, count=count) if cell_scale else ""
+                             for count in (True, False))
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} per cell{_thr_q}{_fc_suffix}  —  {_tp_suffix}",
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -1273,6 +1277,9 @@ def draw_grouped_bar_mode(
     _fc_suffix, _fc_suffix_frac, _fc_suffix_n = (
         _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, panel)))
         + _rel_suffix(ctx) for panel in (_fc.PANEL_MEAN, _fc.PANEL_FRAC, _fc.PANEL_EVENTS))
+    _fc_label = _fc.fold_change_suffix_for(
+        ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, _fc.PANEL_MEAN)),
+        count=False) + _rel_suffix(ctx)
     _tp_suffix = timepoint_title(target_ts, tp_str)
     # Cluster headers (annotate_cluster_headers) sit at y≈1.02 over every panel;
     # when any survive normalization, push each panel's title up so it clears
@@ -1284,7 +1291,7 @@ def draw_grouped_bar_mode(
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
-    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     ax_frac.set_title(
         f"{fraction_title(_metric_key)}{_fc_suffix_frac}  —  {_tp_suffix}",
         color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold",

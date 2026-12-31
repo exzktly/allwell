@@ -308,3 +308,218 @@ def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot,
     qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.7 * (right - left)), y))
     assert plate_ctx.state.image_view.get_lut(channel) == dragged
     assert viewer._window_note.text().startswith(f"Brightness: the shared {channel} window")
+
+
+# ── the viewer fits the inspector it is in (tracker T4) ─────────────────────────────────────────────────────
+#
+# Measured before this row: the viewer's least width was 425 px in an inspector of 360 (280 at the narrowest), and the
+# inspector never scrolls sideways, so the picture, the max box and Auto lay past its edge. Every assertion here is made
+# from geometry with a picture loaded: an empty picture label asked for none of that width.
+
+
+def _settle(qapp):
+    for _ in range(20):
+        qapp.processEvents()
+
+
+@pytest.fixture
+def page(qtbot, tmp_path, qapp):
+    """The Scatter Plot page from its real builder, a cell of it open in the docked inspector."""
+    from review.core import inspector_service as svc
+    from tests._minimal_shell import build_page
+    from tests._page_datasets import image_plate
+    from ui import theme
+
+    root = image_plate(tmp_path / "plate")
+    ctx, window, _frame, _bands = build_page(qtbot, "Scatter Plot", root / "out")
+    ctx.state.dataset.data_dir = root / "out"
+    ctx.state.dataset.in_dir = root / "in"
+    window.setStyleSheet(theme.qss())
+    viewer = _open(qtbot, ctx, "A01", 2)
+    host, split = svc.host(ctx), window._h_pane
+
+    def set_width(width):
+        sizes = split.sizes()
+        at = split.indexOf(host.dock)
+        sizes[1] += sizes[at] - width
+        sizes[at] = width
+        split.setSizes(sizes)
+        _settle(qapp)
+        assert host.dock.width() == width, host.dock.width()
+
+    return ctx, viewer, set_width
+
+
+def _parts(viewer):
+    """Every part of the viewer that is read or pressed, by name."""
+    return {"title": viewer._title_label, "channel": viewer._channel_dropdown, "source": viewer._source_dropdown,
+            "picture": viewer._img_label, "note": viewer._window_note, "slider": viewer._lut_slider,
+            "min": viewer._lut_min_edit, "max": viewer._lut_max_edit, "auto": viewer._auto_btn,
+            "show in segmentation": viewer._show_in_seg_btn}
+
+
+def _outside(viewer) -> list[str]:
+    """Each part that is not wholly inside the viewer, or whose caption is not, and the viewer itself if it is wider
+    than the room the tab gives it."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtWidgets import QLabel, QScrollArea
+
+    area = viewer.parentWidget()
+    while not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    room = area.viewport()
+    found = []
+    if QRect(viewer.mapTo(room, QPoint(0, 0)), viewer.size()).right() > room.rect().right():
+        found.append(f"viewer {viewer.width()} px in {room.width()}")
+    parts = list(_parts(viewer).items())
+    parts += [(label.text(), label) for label in viewer.findChildren(QLabel) if label.isVisible()]
+    for name, w in parts:
+        assert w.isVisibleTo(viewer), name
+        rect = QRect(w.mapTo(viewer, QPoint(0, 0)), w.size())
+        if not viewer.rect().contains(rect):
+            found.append(f"{name}: {rect.left()}..{rect.right()} of {viewer.width()}")
+    return found
+
+
+def _picture_fits(viewer):
+    """The pixmap lies inside its label and fills one side of it, so it was scaled to the label as it is now."""
+    label, pm = viewer._img_label, viewer._img_label.pixmap()
+    assert not pm.isNull()
+    assert pm.width() <= label.width() and pm.height() <= label.height(), (pm.size(), label.size())
+    assert pm.width() == label.width() or pm.height() == label.height(), (pm.size(), label.size())
+
+
+def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(page):
+    _ctx, viewer, set_width = page
+    for width in (360, 640, 280, 640, 360):
+        set_width(width)
+        assert not _outside(viewer), (width, _outside(viewer))
+        _picture_fits(viewer)
+        # As tall as it is wide up to 300 px, so a narrow inspector keeps the brightness close under the picture.
+        assert viewer._img_label.height() == min(viewer._img_label.width(), 300), (width, viewer._img_label.size())
+        # The slider has a line of its own, at full width, and each caption keeps to its control's line.
+        assert viewer._lut_slider.width() == viewer._img_label.width()
+        for field in (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit):
+            caption = field.parentWidget().layout().itemAt(0).widget()
+            assert caption.parentWidget() is field.parentWidget()
+            assert abs(caption.geometry().center().y() - field.geometry().center().y()) <= 2
+
+
+def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
+    from review.data.cell_crop import CellCrops
+
+    ctx, viewer, set_width = page
+    set_width(280)
+    crop = viewer._crops.crops[viewer._channel_dropdown.currentText()]
+    long_channel = "mCherry_" + "nucleoporin" * 6
+    viewer._on_loaded(CellCrops(crops={long_channel: crop}, outline=viewer._crops.outline,
+                                missing={"gfp": "/data/" + "a_very_long_folder_name/" * 8 + "A01.tif is gone."}))
+    viewer._title_label.setText("Cell · A01 · " + "field_" * 4 + "001 · 04h30m · #2")
+    _settle(qapp)
+    assert viewer._channel_dropdown.currentText() == long_channel
+    assert not _outside(viewer), _outside(viewer)
+    _picture_fits(viewer)
+
+    # The sentence in the picture's place wraps in the same room, and grows the label rather than losing its end.
+    viewer._show_problem("The cell could not be loaded: " + "the archive of this well is unreadable. " * 40)
+    _settle(qapp)
+    label = viewer._img_label
+    assert not _outside(viewer) and label.height() > 300 and label.height() >= label.heightForWidth(label.width())
+    assert label.pixmap().isNull()
+
+    second = _open(qtbot, ctx, "A01", 1)
+    _settle(qapp)
+    assert second is viewer and viewer._title_label.text().endswith("#1")
+    assert not _outside(viewer), _outside(viewer)
+    _picture_fits(viewer)
+    assert viewer._img_label.height() == viewer._img_label.width()
+
+
+def test_tab_takes_the_viewers_controls_in_the_order_they_are_seen(page):
+    from PySide6.QtCore import Qt
+
+    _ctx, viewer, set_width = page
+    set_width(280)
+    order = [viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_slider, viewer._lut_min_edit,
+             viewer._lut_max_edit, viewer._auto_btn, viewer._show_in_seg_btn]
+    reached, w = [], viewer._channel_dropdown
+    for _ in range(200):
+        if w in order:
+            reached.append(w)
+        w = w.nextInFocusChain()
+        if w is viewer._channel_dropdown:
+            break
+    assert reached == order
+    assert all(w.focusPolicy() & Qt.TabFocus for w in order)
+    seen = [(w.mapTo(viewer, w.rect().topLeft()).y(), w.mapTo(viewer, w.rect().topLeft()).x()) for w in order]
+    for (y0, x0), (y1, x1) in zip(seen, seen[1:]):
+        assert y1 > y0 + 4 or (abs(y1 - y0) <= 4 and x1 > x0), seen
+
+
+@pytest.mark.parametrize("held", ("upright", "sideways", "duo"))
+def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, qtbot, qapp, tmp_path):
+    from PySide6.QtWidgets import QAbstractScrollArea, QWidget
+
+    from core import phone_layout
+    from review.core import inspector_service as svc
+    from tests import _layout_checks as lc
+    from tests._minimal_shell import build_page
+    from tests._page_datasets import image_plate
+    from tests._screens import DUO_UPRIGHT, PHONE_SIDEWAYS, PHONE_UPRIGHT, FakeScreen
+    from tests._touch_sizes import touch_sizes
+    from tests.test_a_spec_page_fits_once_its_row_is_pressed import _sideways_sheet
+    from tests.test_nanowell_subset_fits_a_phone import _Sheet
+    from ui import theme
+
+    screen, window_size, sheet_size = {
+        "upright": (PHONE_UPRIGHT, (432, 900), (432, 818)),
+        "sideways": (PHONE_SIDEWAYS, (900, 432), _sideways_sheet()),
+        "duo": (DUO_UPRIGHT, (514, 1250), (374, 1250)),
+    }[held]
+    phone_layout.set_on(True)
+    try:
+        with FakeScreen(screen):
+            root = image_plate(tmp_path / "plate")
+            ctx, window, _frame, bands = build_page(qtbot, "Scatter Plot", root / "out", size=window_size)
+            ctx.state.dataset.data_dir = root / "out"
+            ctx.state.dataset.in_dir = root / "in"
+            window._h_pane.widget(0).hide()
+            for band in bands:
+                band.hide()
+            window.setStyleSheet(theme.qss())
+            sheet = _Sheet(qtbot, ctx, sheet_size)
+            sheet.holder.setStyleSheet(theme.qss())
+            svc.set_phone_host(ctx, sheet)
+            viewer = _open(qtbot, ctx, "A01", 2)
+            tops = (window, sheet.holder, svc.inspector(ctx))
+            with touch_sizes(qapp, screen, [w for top in tops for w in (top, *top.findChildren(QWidget))]):
+                sheet.holder.setStyleSheet(theme.qss())
+                _settle(qapp)
+                assert sheet.holder.isAncestorOf(viewer) and viewer.width() <= sheet_size[0]
+                assert not _outside(viewer), _outside(viewer)
+                _picture_fits(viewer)
+                assert not [a for a in sheet.holder.findChildren(QAbstractScrollArea)
+                            if a.isVisibleTo(sheet.holder) and a.horizontalScrollBar().maximum() > 0]
+                # A field at the touch type still shows its number, which a desk-pixel ceiling would cut.
+                for edit in (viewer._lut_min_edit, viewer._lut_max_edit):
+                    need = edit.fontMetrics().horizontalAdvance(edit.text())
+                    assert edit.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
+                    assert edit.width() >= need, (edit.width(), need, edit.text())
+                findings = [f for check in (lc.clipped_text, lc.cut_off_controls, lc.small_touch_targets)
+                            for f in check(sheet.holder)]
+                assert not findings, "\n".join(f"{f.check}: {f.widget}: {f.detail}" for f in findings)
+            # Back at the desk: the same viewer, docked beside the page again, at desk sizes.
+            phone_layout.set_on(False)
+            svc.set_phone_host(ctx, None)
+            window._h_pane.widget(0).show()
+            window.resize(1400, 900)
+            window.setStyleSheet(theme.qss())
+            assert _open(qtbot, ctx, "A01", 2) is viewer
+            _settle(qapp)
+    finally:
+        phone_layout.set_on(False)
+    _settle(qapp)
+    assert window.isAncestorOf(viewer) and not sheet.holder.isAncestorOf(viewer)
+    assert viewer._lut_min_edit.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
+    assert not _outside(viewer), _outside(viewer)
+    _picture_fits(viewer)

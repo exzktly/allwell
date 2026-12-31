@@ -83,5 +83,7 @@ def test_the_worker_shows_what_the_segmentation_page_shows_and_carries_no_gate_o
         second = worker.ask("field_image", **ASKED)["result"]["drawn"]
         assert second["gates"] == [] and second["outlines"]["drawn"]["included"] == 3, "the last dataset's are not this one's"
         assert worker.ask("open_dataset", path=str(gated))["ok"]
-        assert worker.ask("field_image", **ASKED)["result"] == first
+        again = worker.ask("field_image", **ASKED)["result"]
+        # Each answer's picture has a file of its own, named for the moment and the request: the name is all that differs.
+        assert again.pop("picture_files") != first.pop("picture_files") and again == first
     assert (_snapshot(gated), _snapshot(plain)) == before

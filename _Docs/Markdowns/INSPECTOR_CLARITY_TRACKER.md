@@ -664,4 +664,6 @@ For the coordinator, not a worker. Check each finding against the running app an
    (5) With one replicate at the baseline, Line Graphs' spread omits the control's error at the baseline (*Control first*), which the bars include (0.2537 against 0.2772): `normalize_pts` and `_field_baseline`.
    (6) A single well with no rows at a timepoint has 0 events on the Bar tab: `n_above=0.0` in `barplot/collect.py`. Beside it, the bar CSV leaves events and fraction empty for a well that was imaged and has no ON cell, where
    the bar draws 0 (`has=item.has_mean` in `export/service.py` and `batch_export/bar_panel.py`).
+   Settled: the six tests that failed on `main` or at this work's start (`test_tracking_page_app`, `test_thresh_frac_quick_edit`, `test_spatial_properties_panel`, `test_agent_field_image_app`,
+   `test_nanowell_page_app` and `test_scatter_cell_popup`'s Tab order) asserted an older arrangement or one font's widths, not a fault of the application. Each was corrected and passes.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

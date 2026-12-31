@@ -640,9 +640,12 @@ def test_tab_takes_the_viewers_controls_in_the_order_they_are_seen(page, qapp):
     assert _tab_follows_sight(viewer)[-2:] == ["segmentation", "track"]
     # A label too long to share its line with the ⋯ takes a line under Show track: Tab goes with it, and back again.
     usual = viewer._show_in_seg_btn.text()
-    viewer._show_in_seg_btn.setText(usual + " and outline it")
-    viewer._jump_row.fit()                                     # a new label alone asks the row for nothing
-    _settle(qapp)
+    for extra in range(1, 12):                                 # just too long, in whatever font this runs in
+        viewer._show_in_seg_btn.setText(usual + " and" * extra)
+        viewer._jump_row.fit()                                 # a new label alone asks the row for nothing
+        _settle(qapp)
+        if viewer._show_track_btn.isVisibleTo(viewer) and viewer._show_in_seg_btn.y() > viewer._show_track_btn.y():
+            break
     assert viewer._show_in_seg_btn.y() > viewer._show_track_btn.y()
     assert _tab_follows_sight(viewer)[-2:] == ["track", "segmentation"]
     viewer._show_in_seg_btn.setText(usual)

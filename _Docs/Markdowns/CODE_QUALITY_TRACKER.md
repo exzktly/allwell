@@ -436,7 +436,7 @@ lane, 293 in the nanowell lane, and the nanowell features lane passed; no test f
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a-report` | `claude/quality-a-report` `adf2e7355`, on top of `a30` | A32, on its first review | A33 rejected once; the fix round is being checked | to be run on the accepted head |
+| `a-report` | `claude/quality-a-report` `9586baa4c`: its own head `da1b12898` with `b1b` and `c9` merged in | A32, on its first review; A33 at `adf2e7355`, after one rejection, with two small follow-ups at `da1b12898` | none | one run for `a-report` and `c9` together, once `b1b` has passed |
 | `a18` | `claude/quality-a18`, on top of `a-report` | none yet | A36 and A18, being built | none |
 | `c9` | `claude/quality-c9` `603184a87`, on top of `a29` | C9, on its first review | none | to be run once `b1b` has merged |
 | `b1b` | `claude/quality-b1b` `49beccb0b`, on top of the integration branch | B1b (PARTIAL: 202 calls converted), accepted on its first review at `f12cc46a6`; four stale comments and two test stand-ins corrected after it | none | going on at `49beccb0b` |

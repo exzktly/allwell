@@ -102,6 +102,8 @@ These are decisions of the user. A worker follows them and does not reopen them.
 
 Whichever branch reaches `main` second merges `main` and resolves these. C16, H1 and H2 touch nearly every file, so
 they start after that branch has reached `main` and been merged here, or, if it is not ready by then, knowing the cost.
+C22 follows C16 and Z1 follows H2, so they wait with them. H3 rewrites `ARCHITECTURE.md`, which already conflicts, so it
+waits too. The user was asked whether to drop C16 to save its 5 to 10 hours and decided to keep it (2026-12-31).
 
 ## Rules for every worker
 

@@ -412,7 +412,8 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-curation` | `claude/quality-a-curation` | A26 and A20's reporting half, accepted on their first review at `079ad347b`; four small follow-ups made after it | A18: reproduced (an edit destroys an unreadable `cell_overrides.json` or `cell_sets.json`), its change waits for the user | to be run with `b1a` |
-| `a29` | `claude/quality-a29`, on top of `b1a` | none | A29, A31: being built | to be run on the accepted head |
+| `a29` | `claude/quality-a29` `340706401`, on top of `b1a` | none | A29, A31: built, under their first review | to be run on the accepted head |
+| `a-report` | `claude/quality-a-report`, on top of `a30` | none | A32, A33: being built | to be run on the accepted head |
 | `a30` | `claude/quality-a30` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | to be run once `b1a` has merged |
 | `b1a` | `claude/quality-b1a` `f5a2c9b05`, which holds `a-curation` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | running, for both batches |
 | `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |

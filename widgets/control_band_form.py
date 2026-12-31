@@ -15,15 +15,16 @@ Data tab holds and nothing else:
   label in a fixed-width column on the left, the control stretched over the
   rest. A label is found wherever the band's builders put it — the caption
   ``add_scope`` bundled with the control, a ``LabeledComboBox``'s painted
-  prefix, a button whose text reads "Timepoints: 1/3 selected" — and moved
+  prefix, a button whose text reads "Name: value" — and moved
   into the column, so the control shows only its value. A self-describing
   control (a checkbox, a segmented control added without a label) spans the
   row. A standalone label in the scope (a hint such as "Plots draw one member
   per selected well.") is a caption at the top of the section, not a row.
 
-  A **panel row** is an action that opens a page of the inspector (its
-  ``bandPanel`` property is ``"row"``: Fold change, Fit, Colour & split, and
-  every page row a spec renders). Its button reads "Fold change: vs DMSO ›",
+  A **panel row** is a button that opens a page of the inspector (its
+  ``bandPanel`` property is ``"row"``: Fold change, Fit, Colour & split, every
+  page row a spec renders, and the face of a picker whose list is such a page,
+  Timepoints). Its button reads "Fold change: vs DMSO ›",
   so in the form it is a row like any other — the label in the column — and
   its button is drawn as the design's list row (``widgets.list_row``): no
   button face, the value at the right in the secondary ink, then ›. The whole
@@ -532,9 +533,13 @@ class BandForm:
             title, _value = summary_of(item)
             if not title:
                 return ""
-            policy = item.sizePolicy()
+            policy, least = item.sizePolicy(), item.minimumWidth()
             make_list_row(item, caption=False, hairline=False)
-            self._undo.append(lambda i=item, p=policy: (undo_list_row(i), i.setSizePolicy(p)))
+            # The row cuts its own value short, so it asks for no width: a button's least width is its text's, and a
+            # long value held the whole form wider than the inspector, with every row's › past its edge.
+            item.setMinimumWidth(1)
+            self._undo.append(lambda i=item, p=policy, w=least: (
+                undo_list_row(i), i.setSizePolicy(p), i.setMinimumWidth(w)))
             return title
         from widgets.summary_button import has_summary, summary_of
 

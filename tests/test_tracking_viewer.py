@@ -217,7 +217,7 @@ def test_the_edit_row_is_a_flow_between_the_filmstrip_and_the_relatives_holding_
     assert row is viewer.edit_row and row.objectName() == EDIT_ROW_NAME == "TrackViewerEditRow"
     entry = ctx.widgets.get("_tr_viewer_edit_btn")             # row U1 filled it: the editor's entry, and nothing else
     assert row.parent() is viewer and not row.isHidden() and row.findChildren(QWidget) == [entry]
-    assert entry.text() == "Edit in All-Well…"
+    assert entry.text() == "Correct this track…"
     lay = viewer.layout()
     strip, relatives = viewer._sections["strip"], viewer._relatives_box
     assert lay.indexOf(row) == lay.indexOf(strip) + 1 and lay.indexOf(relatives) == lay.indexOf(row) + 1
@@ -317,6 +317,26 @@ def test_a_track_with_a_gap_has_no_cell_there_and_draws_a_placeholder_not_a_fram
     assert viewer.frame_text() == (
         "No image at 03h00m (3 h).\nThis field has no frame at this timepoint. The track continues after it.")
     assert viewer.note_text() == "Hatched: 03h00m has no image for this field."
+
+
+def test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show(qtbot, tmp_path):
+    """A gap has no cell to name, but the viewer still shows a frame: the editor opens there, not at the field's first one. The
+    track is cut to start two frames in, so the gap's place in the track differs from its place in the field."""
+    link = {"id": "a" * 32, "op": "link", "parent": ["002", "02h30m", 1], "child": ["002", "03h30m", 1],
+            "frames_of": [("002", "02h30m"), ("002", "03h30m")], "source": "app", "written_at": "2026-12-06T19:18:53Z"}
+    cut = {"id": "b" * 32, "op": "cut", "cell": ["002", "01h00m", 1], "frames_of": [("002", "01h00m")],
+           "source": "app", "written_at": "2026-12-06T19:18:54Z"}
+    ctx, st, _ds = _open(qtbot, tmp_path, fovs=("001", "002"), gap_fov="002", gap_index=6, ops=[link, cut])
+    cells = st.data["A01"].cells
+    track = int(cells[(cells["fov"] == "2") & (cells["nucleus_id"] == 1) & (cells["timepoint"] == "01h00m")]
+                ["track_id"].iloc[0])
+    viewer = _focus(qtbot, ctx, "A01", track, frames=9)                     # ten timepoints from 01h00m, one of them a gap
+    viewer.set_position(4)
+    assert viewer.current_cell() is None and viewer.current_timepoint() == "03h00m"
+    ctx.widgets.get("_tr_viewer_edit_btn").click()
+    editor = ctx.widgets.get("_tr_editor")
+    qtbot.waitUntil(lambda: editor.current_timepoint() == "03h00m", timeout=10000)
+    assert (editor.well, editor.fov, editor.position(), editor.editing()) == ("A01", "002", 6, True)
 
 
 # ── pressing Clear focus ────────────────────────────────────────────────────────────────────────────────────
@@ -1248,24 +1268,125 @@ def test_clear_focus_takes_the_cards_and_their_sentence_away(qtbot, tmp_path):
     assert not viewer._relatives_box.isVisibleTo(viewer)
 
 
-def test_tab_order_runs_scrubber_then_filmstrip_then_cards_then_pop_out_on_a_desk_and_on_a_phone(qtbot, tmp_path, phone):
+def _seen_top_to_bottom(viewer) -> list[str]:
+    """The names of the parts on show, in the order of where they are drawn."""
+    shown = {name: w for name, w in viewer._sections.items() if w.isVisibleTo(viewer)}
+    return sorted(shown, key=lambda name: shown[name].y())
+
+
+def _tab_stops(viewer) -> list:
+    """What Tab goes through in the viewer, in turn, from *Clear focus*; a control that is not on show is passed over."""
+    stops, w = [viewer._clear_btn], viewer._clear_btn.nextInFocusChain()
+    while w is not viewer._clear_btn:
+        if viewer.isAncestorOf(w) and w.isVisibleTo(viewer) and w.focusPolicy() & Qt.TabFocus and w.focusProxy() is None:
+            stops.append(w)
+        w = w.nextInFocusChain()
+    return stops
+
+
+def test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone(qtbot, tmp_path, phone):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    desk = ["heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "strip", "edit", "relatives", "actions"]
+    held = ["heading", "frame", "legend", "scrub", "strip", "brightness", "edit", "relatives", "facts", "combos", "actions"]
+    for on, expected in ((False, desk), (True, held), (False, desk)):
+        phone.set_on(on)
+        qtbot.wait(50)
+        viewer.layout().activate()
+        assert _seen_top_to_bottom(viewer) == expected
+
+
+def _actions_on_show(viewer) -> list:
+    return [b for b in (viewer._open_btn, viewer._open_3d_btn, viewer._pop_btn, viewer._actions.more)
+            if b is not None and b.isVisibleTo(viewer)]
+
+
+def _expected_stops(ctx, viewer, *, on_a_phone: bool) -> list:
+    """The stops of a two-dimensional track, written out in the order the parts are seen."""
+    cards, thumbs = viewer.relative_cards(), list(viewer._thumbs)
+    entry = ctx.widgets.get("_tr_viewer_edit_btn")
+    choices = [viewer._channel, viewer._source]
+    picture = [viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider]
+    bright = [viewer._range, viewer._lo_edit, viewer._hi_edit, viewer._auto_btn]
+    actions = _actions_on_show(viewer)
+    assert actions
+    if on_a_phone:
+        return [viewer._clear_btn, *picture, *thumbs, *bright, entry, *cards, *choices, *actions]
+    return [viewer._clear_btn, *choices, *bright, *picture, *thumbs, entry, *cards, *actions]
+
+
+def _next_stop(widget):
+    """Where one Tab from *widget* lands."""
+    w = widget.nextInFocusChain()
+    while not (w.focusPolicy() & Qt.TabFocus and w.isVisible() and w.isEnabled() and w.focusProxy() is None):
+        w = w.nextInFocusChain()
+    return w
+
+
+def test_tab_order_follows_what_is_seen_at_a_desk_and_on_a_phone(qtbot, tmp_path, phone):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     for on in (False, True, False):                           # the phone makes the thumbnails again, after the cards
         phone.set_on(on)
         qtbot.wait(50)
-        cards = viewer.relative_cards()
-        assert all(c.focusPolicy() & Qt.TabFocus and c.isEnabled() for c in cards)
-        assert viewer._slider.nextInFocusChain() is viewer._thumbs[0]
-        assert viewer._thumbs[-1].nextInFocusChain() is cards[0]
-        assert cards[0].nextInFocusChain() is cards[1] and cards[1].nextInFocusChain() is cards[2]
-        assert cards[-1].nextInFocusChain() is viewer._pop_btn
+        assert len(viewer.relative_cards()) == 3 and len(viewer._thumbs) == 4
+        expected = _expected_stops(ctx, viewer, on_a_phone=on)
+        assert _tab_stops(viewer)[:len(expected)] == expected
+        assert not viewer.isAncestorOf(_next_stop(expected[-1]))              # after the last action, Tab leaves the viewer
+        assert viewer._pop_btn.nextInFocusChain() is viewer._actions.more     # the ⋯ is last, shown or not
 
 
-def test_a_track_without_cards_goes_from_the_filmstrip_to_pop_out(qtbot, tmp_path):
+def test_tab_order_is_made_again_for_the_next_track_followed(qtbot, tmp_path):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
-    assert viewer._thumbs[-1].nextInFocusChain() is viewer._pop_btn
+    assert _focus(qtbot, ctx, "A01", 6, frames=4) is viewer and len(viewer.relative_cards()) == 3
+    expected = _expected_stops(ctx, viewer, on_a_phone=False)
+    assert _tab_stops(viewer)[:len(expected)] == expected
+
+
+def test_the_filmstrip_scrolls_to_the_current_thumbnail_and_by_the_wheel(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+
+    from review.features.tracking import viewer_view
+
+    monkeypatch.setattr(viewer_view, "STRIP_ROWS", 1)           # one row of thumbnails, so the strip has somewhere to go
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    viewport, bar = viewer._scroll.viewport(), viewer._scroll.verticalScrollBar()
+    qtbot.wait(50)
+    viewer.set_position(0)
+    bar.setValue(0)
+    viewer.set_position(11)
+    last = viewer._thumbs[11]
+    assert bar.value() > 0 and viewport.rect().contains(last.rect().translated(last.mapTo(viewport, QPoint(0, 0))))
+    before = bar.value()
+    at = QPointF(5, 5)
+    QApplication.sendEvent(viewport, QWheelEvent(at, viewport.mapToGlobal(at), QPoint(0, 0), QPoint(0, 120), Qt.NoButton,
+                                                 Qt.NoModifier, Qt.NoScrollPhase, False))
+    assert bar.value() < before
+
+
+def test_a_track_without_cards_goes_from_the_filmstrip_to_the_actions(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    entry = ctx.widgets.get("_tr_viewer_edit_btn")
+    stops = _tab_stops(viewer)
+    after = stops.index(viewer._thumbs[-1])
+    assert stops[after + 1:after + 3] == [entry, viewer._open_btn]
+
+
+def test_tab_order_holds_in_a_build_with_neither_way_out_to_the_field(qtbot, tmp_path, monkeypatch):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    service = ctx.features.service
+    absent = {"image_browser.show_cell", "view_3d.open"}
+    monkeypatch.setattr(type(ctx.features), "service", lambda _self, name: None if name in absent else service(name))
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    assert viewer._open_btn is None and viewer._open_3d_btn is None
+    stops = _tab_stops(viewer)
+    after = stops.index(viewer._thumbs[-1])
+    assert stops[after + 1:after + 3] == [ctx.widgets.get("_tr_viewer_edit_btn"), viewer._pop_btn]
 
 
 def test_the_cards_are_resized_when_phone_layout_comes_and_goes(qtbot, tmp_path, phone):

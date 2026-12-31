@@ -5332,7 +5332,10 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   its spread is per well or per FOV), and which image is read. It is the page's
   controls row, read down as a list: while the inspector is open the row above
   the plot moves into the Data tab (and the plot takes its height), and closing
-  the inspector puts the controls back above the plot. The settings come first;
+  the inspector puts the controls back above the plot. In that list
+  **Timepoints** on Bar Plots, Scatter Plot and Response Curves reads like the
+  other settings that open a page: its name, the current choice and **›**, and
+  pressing anywhere on the row opens the list. The settings come first;
   a page's commands are buttons below them, under an **Actions** heading. On
   Nanowells its first row, **Settings ›**, opens the page's settings that change
   the numbers.
@@ -5340,7 +5343,8 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
 A band button that ends in **›** reads its current choice under the setting's
 name — *Fold change* over `vs DMSO ›`, *Color & split* over `Dose · none ›` —
 and opens that choice's options as a
-page of the inspector. Press it again, or **‹**, to leave the page. Picking
+page of the inspector. A setting that is off reads `Off ›`, and *Color & split*
+reads `No variables ›` while the plate has no sample variable to choose. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: each item a row with its name on the left and a small tick box on the
 right, under **All** and **None**, applied as you tick.
@@ -5891,6 +5895,20 @@ Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
   by its own value at the earliest available timepoint, so each
   member's first point becomes 1.0. **No baseline** turns this axis off.
 
+The **Fold change** row shows what is in force, on every tab that carries it:
+
+- `Off`;
+- `vs` the control, the baseline or both: `vs DMSO`, `vs 24 h`, `vs earliest`, `vs DMSO, earliest`;
+- `Per sample`, followed by the baseline when one is on (`Per sample, 24 h`);
+- `(missing)` after a control that is deleted or has no loaded well: `vs DMSO (missing)`.
+
+The baseline is the one the numbers use: when the timepoint a saved view names is not in this dataset, they use each
+member's earliest one, and the row and the page's *Baseline* list say so.
+
+A long control name is cut short, more so when a baseline or `(missing)` stands beside it. In the inspector at its
+narrowest, a missing control beside a baseline does not fit and loses its end, and so can a name in wide capitals; at
+the inspector's usual width ordinary names are whole. The Bar tab's *Then relative to* is not part of the row.
+
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value
 normalized to the control at the same timepoint, then re-normalized to
@@ -6169,7 +6187,7 @@ grouped **bars**, a **beeswarm** of individual cells, a **violin** of the
 per-cell distribution, or a **histogram** of it.
 
 - **Needs** — at least one selected well and a channel. The **Timepoints**
-  button (reads e.g. `Timepoints: 3/8 selected`) fills from the selected wells'
+  control (reads e.g. `3 of 8`) fills from the selected wells'
   `timepoint_hours`; tick any set.
 - **Channel** opens on the first fluorescence channel. A run that segmented on a
   phase (brightfield) image lists that channel last: its "mean intensity" is the
@@ -6637,8 +6655,8 @@ left of a dotted break, ticked `0`, and it is left out of any fit.
 timepoint the rest of the app is focused on, because a twelve-timepoint plate
 opened as twelve overlapping curves per condition is not a plot anyone can
 read. Add more from the **Timepoints** button, whose own label carries the
-count of how many of how many are ticked (`Timepoints: 2/5 selected`), and
-which offers **All** and **None** at the bottom of its menu. Changing them here
+count of how many of how many are ticked (`2 of 5`), and
+which offers **All** and **None** at the top of its page. Changing them here
 does not move the Heat Map or the Distribution tab.
 
 A plate whose filenames carry no timepoint at all is a single timepoint of
@@ -6827,7 +6845,7 @@ cells it kept.
 - **Needs** — a well selection, a **Channel**, and an **X-axis** and **Y-axis**
   metric (any intensity, ratio, or `shape_*` column) chosen from the axis
   dropdowns. A **Timepoints** multi-select button (reads e.g.
-  `Timepoints: All 5 selected`) restricts the frames drawn.
+  `all 5`) restricts the frames drawn.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
   well; kept with the dataset and in a saved plot), **Color by time** (one well → a single cloud's trajectory; several
@@ -9057,7 +9075,8 @@ The viewer is in the inspector's **Detail** tab. It answers one question: *is th
 track's own images, cut to one square window centred on the cell, with the nucleus outlined; the window is the same size at
 every timepoint (so the cell does not seem to grow or shrink), and the display range is one pair of numbers for the whole
 track (so a cell that gets brighter looks brighter). **Channel** and **Source** (*Raw*, or *Corrected*, the pipeline's
-top-hat output) choose the picture. The brightness slider spans the track's own pixels: drag either end and every frame
+top-hat output) choose the picture. The brightness controls are directly under the picture and its outline legend (on a
+phone, under the filmstrip). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
 scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;
 a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
@@ -9098,7 +9117,7 @@ is for the desk. Nothing is ever relinked for you: a cell you draw or split star
 **Opening it.** The editor is the Tracking page's **Cells** tab with **Edit** turned on. Open the tab and press **Edit** at
 the top right, press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
 All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
-or press **Edit in All-Well…** under the track viewer's frame to open the field you are looking at, at the frame on show; both open
+or press **Correct this track…** under the track viewer's frame to open the field you are looking at, at the frame on show; both open
 the Cells tab with Edit on. With Edit off the tab is for looking: the tools, **Undo**, **Redo**, the saved-edits count and the
 auto-advance switch are hidden, the tools' letters do nothing, a click on a cell follows its track (see
 [The Tracking page](#the-tracking-page)), and the notice says *Click a cell to follow its track on every view of the page. Turn
@@ -9224,7 +9243,7 @@ tools are greyed out with the reason, so a cell is never drawn only to come back
 than the one it was opened on.
 
 **On a phone layout.** Correcting tracks is for the desk only. In a phone layout **Correct … in All-Well…**, **Correct … in Motile
-Tracker**, **Edit in All-Well…** and the Cells tab's **Edit** switch are greyed out with the reason *Editing needs the desk layout*,
+Tracker**, **Correct this track…** and the Cells tab's **Edit** switch are greyed out with the reason *Editing needs the desk layout*,
 which is also written in the Tracking page's status line, and they come back when the window is made wide again. The **Cells** tab
 stays, for looking: it shows the frame on show alone, with the frame bar under it, and without the side frames, the lineages, the
 Cell details panel or the notice (the status line says what a click does); a tap on a cell still follows its track. Entering phone

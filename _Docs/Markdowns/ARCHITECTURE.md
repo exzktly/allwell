@@ -744,9 +744,10 @@ Nanowells Layers page's *Show as* presets) is a **two-line row**
 (`widgets/list_row.make_two_line_row`): its name, then the description in small
 secondary text, no ›, no button face, as tall as its two lines and pressed as a
 whole. On the
-desk band a Data panel's button stays a band button; in the phone sheet's Data
-form (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
-`bandPanel` property, set on every panel row and every `PAGE_ROW` spec) its title
+desk band a Data panel's button stays a band button; in the Data form of the phone
+sheet and of the open desk inspector (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
+`bandPanel` property, set on every panel row, every `PAGE_ROW` spec and the face
+of a band picker whose list is an inspector page) its title
 is in the form's label column and the button is drawn as the list row's value and
 ›, the row's label pressing it too. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
@@ -1017,7 +1018,8 @@ charge: Cell Gating's form was 44 px in the docked column. The row's floor
 returns with the row. The form is
 the same widgets, moved and given back: **Data rows** — every scope control
 (the band's own definition of scope), then every action that opens a page of
-the inspector (its `bandPanel` property is `"row"`), each a row like any other
+the inspector (its `bandPanel` property is `"row"`; a timepoint picker, a scope
+control, carries it on its face button and is drawn the same way), each a row like any other
 with its title in the label column and the button drawn as the design's list row
 beside it — no button face, its value at the right in the secondary ink, then ›
 (`widgets/list_row`), the whole row, label included, pressing it. A band
@@ -8183,6 +8185,26 @@ deletes it when it leaves (`make_fold_change_panel`). The Bar tab's *Then relati
 through `make_fold_change_panel(extra=…)`; *within each* is a row of check boxes adopted into its spec. Choosing a
 variable takes its first value and ticks the variables the reference bars differ on, choosing a value re-ticks them,
 and ticking keeps the rest, exactly as the hand-built row did.
+
+The row's own value is `fold_change_controls_view.fold_change_summary`: *Off*; *vs* the control, the baseline or both;
+or *Per sample* with the baseline. It states what the numbers are taken against. The control is its `display_name`,
+marked *(missing)* when `resolve_control` finds nothing, and not by whether the list offers it, so a hidden group reads
+plainly. The baseline is `fold_change_specs.baseline_value`, as the page's own list shows it: a stored timepoint the
+dataset does not list reads *earliest*, the point the calculation falls back to. (The figure's suffix,
+`fold_change_suffix_for`, names the stored timepoint there.) A control's name is cut to six characters beside a baseline
+or *(missing)*, which is what an ordinary name can keep in the inspector at its least width (280 px) with the value
+whole; there the painter cuts the end of a longer value, such as a missing control beside a baseline, which is whole
+at the inspector's own width (360 px). The row is read again:
+
+- after each refresh of its host's binder, which `_sync_widgets_to_state` runs for every registered scope (the page,
+  another tab, a restored view, *Reset view*);
+- on `bus.dataset_loaded`, since a new plate changes what resolves without going through the sync;
+- from `selection_controller.rebuild_all`, which re-reads every panel row (`inspector_panels.refresh_all`), so renaming
+  or deleting the control's group updates it on the page that is open.
+
+The *Color & split* row's value is `group_by_controller.decoration_summary` (*No variables*, *Off*, or the two
+variables); it is read again with the followed decoration binders (`decoration_specs.refresh_followed`, which
+`view_state.restore` and `view_state.reset` also call).
 
 ### The Cell Gating tab
 
@@ -21581,12 +21603,14 @@ hidden page draws nothing until it is shown. A cell in no track, a cleared focus
 
 **The track viewer** (`viewer_view.py`, in the inspector's Detail tab) shows a track's own images over time: a scrubber, a
 filmstrip, one square window centred on the cell's centroid, one display range for the whole track (set by a `RangeSlider` over the loaded frames' pixels, `film_compute.track_extent`, or typed), the parent and daughters as
-cards, and gap placeholders. Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
+cards, and gap placeholders. Its parts are laid out in the order of `_viewer_phone.DESK_ORDER` or `PHONE_ORDER` (the brightness
+row under the legend at a desk, under the filmstrip on a phone), and Tab goes through them in that order
+(`TrackViewer._chain_tab_order`). Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
 request counter so that a second click abandons the first load. *Open in Segmentation* goes through the `image_browser.show_cell`
 service and is built only when that service exists; Scatter's cell viewer shows a *Show track* button through
 `tracking.show_track` only when the dataset is tracked and the service exists. The viewer exposes `current_cell()` and
 `focused_track()`, draws each outline in the ink of the cell's link state (*Link states*, above) beside the legend and the state in
-words, and fills its action row with the *Edit in All-Well…* entry (`editor_view.add_entry`, `_tr_viewer_edit_btn`) that opens the
+words, and fills its action row with the *Correct this track…* entry (`editor_view.add_entry`, `_tr_viewer_edit_btn`) that opens the
 editor on the cell's field.
 
 **The film's side views** (`_film_side.py`, the Qt-free read; `_film_side_view.py`, the toggle and the figure; hooks in `viewer_view.py`). The
@@ -21678,7 +21702,7 @@ and the middle caption reads *This frame* rather than *Editing*. Editing is off 
 (`controller.set_view` calls `_tr_cells_leave`) and on a dataset change (`TrackEditor.dataset_changed`; `tr_on_dataset_loaded` returns the stack to
 the view the reset state names, Traces). `open_editor(ctx, well, fov, timepoint=None)` is `cells_view.open_for_editing`: the Cells view, that field,
 Edit on, the canvas focused. Two entries reach it: *Correct … in All-Well…* in the
-*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Edit in All-Well…* button.
+*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Correct this track…* button.
 **On a phone** the view stays for looking (`cells_view._apply_layout`, following `_viewer_phone.follow`): `TrackEditor.set_edit_blocked` disables
 the switch with `_viewer_phone.EDITING_NEEDS_DESK` and holds editing off, and `EditorBody.set_middle_only` hides the neighbouring panes, the lineage
 band and the inspector column, so the middle frame takes the strip, bare (`MiddleFrame.set_bare`: no notice and no caption, so a
@@ -21999,7 +22023,7 @@ writes nothing; otherwise the one writer of that file saves them. No tool relink
 correcting tracks: it returns
 `EDITING_NEEDS_DESK` ("Editing needs the desk layout") in phone layout and `None` otherwise. Every entry point asks it:
 `editor_view.open_editor` (says the reason in the status line and opens nothing), `editor_view.add_entry` (the viewer's
-*Edit in All-Well…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
+*Correct this track…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
 All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` when phone layout turns on or off), and
 `_roundtrip_controller.disabled_reason`, which returns it before any other sentence, so the *Correct … in Motile Tracker*
 action is disabled with the same reason (and `send_field` says it and starts nothing), while
@@ -30724,7 +30748,9 @@ and both Scatter tabs' Timepoints are `multi` specs on plain `MultiSelectButton`
 pop-out's Timepoints and Channels (`nanowell/controls.POPOUT_PICKER_SPECS`). The button offers `bindingAdapter()`
 (the ticked data, in option order) and `bindingSetOptions`; *plain* means its face reads exactly what the page words
 (no `›`) and it keeps the tooltip it was given, and `refreshFace()` rewords it from state the button does not hold. A
-button opens its page's own checkbox page of the inspector; the write rules live in the store (Series keeps the order
+button opens its page's own checkbox page of the inspector, so `plain_picker` marks its face button `bandPanel`
+`"row"`: in the Data tab's form and the phone's sheet the Timepoints picker is a list row, pressed by its label too,
+and on the band it keeps its box; the write rules live in the store (Series keeps the order
 the person picked in, whichever order the list hands its ticks back in; the pop-out's *None* is its own state, *every
 timepoint* is stored as the empty list, and the page's image channel is always drawn and never stored).
 

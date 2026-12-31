@@ -169,11 +169,13 @@ def test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_fra
     row = viewer.edit_row
     assert row.isVisibleTo(viewer)
     button = ctx.widgets.get("_tr_viewer_edit_btn")
-    assert button.parent() is row and button.text() == "Edit in All-Well…" and button.isEnabled()
+    assert button.parent() is row and button.text() == "Correct this track…" and button.isEnabled()
+    assert button.toolTip() == "Open this track's field in the Cells view with editing on, at this frame"
     button.click()
     editor = ctx.widgets.get("_tr_editor")
     _shown(qtbot, editor, "03h00m")
     assert (editor.well, editor.fov, editor.position()) == ("A01", "001", 6)
+    assert ctx.state.feature_slice("tracking").view == "cells" and editor.editing()
 
 
 def test_on_a_phone_the_entry_is_disabled_with_the_reason_and_the_menu_action_opens_nothing(
@@ -196,7 +198,7 @@ def test_on_a_phone_the_entry_is_disabled_with_the_reason_and_the_menu_action_op
     assert ctx.widgets.get_or_none("_tr_editor") is None
     assert said == ["Editing needs the desk layout"]
     phone.set_on(False)
-    assert button.isEnabled() and button.toolTip() == "Open this field in the editor, at this frame"
+    assert button.isEnabled() and button.toolTip() == "Open this track's field in the Cells view with editing on, at this frame"
 
 
 def test_a_field_with_no_label_images_says_so_and_draws_nothing(qtbot, tmp_path):

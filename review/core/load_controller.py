@@ -38,6 +38,7 @@ from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence import _doc
+from review.persistence.cell_gating import unusable_entries
 from review.persistence.view_state import default_replicate_unit, say_gaps
 
 
@@ -347,6 +348,7 @@ def _reset_gating_state(ctx) -> None:
     # until a pass runs on it.
     cg.applied_gating = None
     cg.sidecar_seen = None
+    cg.unsaved = False
     cg.starting_cutoffs = True
     cg.notice_after_pass = None
     cg.load_notice = None
@@ -564,7 +566,7 @@ def _run_record_gaps(ctx) -> list[_Gap]:
     reader takes as absent."""
     if not pipeline_info_is_unreadable(ctx.state.dataset.data_dir):
         saved, record = mistyped_blocks(ctx.state.dataset.data_dir)
-        return [_Gap(name) for name in saved] + (
+        return [_Gap(name) for name in saved + unusable_entries(ctx.state.dataset.data_dir)] + (
             [_Gap(f"pipeline_info.json entries {', '.join(record)}")] if record else [])
     return [_Gap(f"everything in pipeline_info.json ({_IN_THE_RUN_RECORD}), which could not be read and is left "
                  "untouched, so changes to these made now will not be saved",

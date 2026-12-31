@@ -173,7 +173,7 @@ def _clear_gating(ctx) -> None:
     from review.persistence import _doc
     from review.persistence import cell_gating as _cg
 
-    _cg.clear_from_pipeline_info(ctx)
+    removed = _cg.clear_from_pipeline_info(ctx)
 
     ctx.state.qc.params = None
     try:
@@ -188,6 +188,9 @@ def _clear_gating(ctx) -> None:
     ctx.state.dataset.cache.clear()
     _notify(ctx.runtime.qc.changed_cb, "QC listeners")
     _notify(ctx.runtime.qc.refresh_widgets_cb, "the QC gate row")
+    if not removed:
+        # After the rest of the scope, so it is cleared and the reset is still reported as failed.
+        raise OSError("pipeline_info.json refused the reset; the saved gates and cutoffs are still in it")
 
 
 def clear_curation(ctx) -> None:

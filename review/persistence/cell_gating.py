@@ -5,12 +5,110 @@ from __future__ import annotations
 import logging
 
 from core.safe import swallow
+from review.domain.gating_state import (
+    CUTOFF_BANKS,
+    SET_AT_START_KEY,
+    pipeline_info_available,
+    read_gating_params,
+    save_gating_to_pipeline_info,
+)
+from review.domain.viewer_state import GATING_BLOCK_NAME, mistyped_blocks, pipeline_info_is_unreadable
+from review.persistence._doc import Dropped
 from review.persistence.registry import say_not_saved
 
 _logger = logging.getLogger("review")
 
 #: Said when a save keeps gates a saved plot had taken out of the window.
 OWN_GATES_KEPT = "The dataset's own gates that the saved plot did not have are kept, and used by nothing: {}."
+
+#: Said by a save that finds the sidecar unreadable, and again after each gating pass until a save lands.
+CANNOT_BE_READ = "pipeline_info.json cannot be read, so changes to gates and cutoffs are on screen only and are not saved."
+#: Said by the first save that lands after :data:`CANNOT_BE_READ`.
+SAVED_AGAIN = "pipeline_info.json can be read again, and the gates and cutoffs on screen are saved."
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _gate(value) -> bool:
+    """A box with its four bounds; the columns it was drawn on are names, or absent in a gate of an early version."""
+    return (isinstance(value, dict) and all(_number(value.get(k)) for k in ("x0", "x1", "y0", "y1"))
+            and all(isinstance(value.get(k), str | None) for k in ("x_col", "y_col")))
+
+
+def _name(value) -> bool:
+    return isinstance(value, str)
+
+
+def _field(value) -> bool:
+    return isinstance(value, str) or _number(value)
+
+
+#: The block's per-channel tables of numbers, its lists and its switches: the key, and the name on screen.
+_TABLES = (("fluor_gates", "FluorGating floors"), *((bank.values_attr, bank.label) for bank in CUTOFF_BANKS))
+_LISTS = (("scatter_gates", "scatter gates", _gate, "gate"),
+          ("scatter_gate_choices_gating", "gates chosen for inclusion", _name, "name"),
+          ("scatter_gate_choices_thresh", "gates chosen for thresholding", _name, "name"),
+          ("fov_selection", "fields of view", _field, "label"))
+_SWITCHES = (("use_scatter_gates", "the scatter-gate inclusion switch"),
+             ("use_scatter_thresh", "the scatter-gate thresholding switch"))
+
+
+def usable_block(block: dict) -> tuple[dict, list[str]]:
+    """*block* without what cannot be used of it, and each thing left out by its name on screen.
+
+    A value of the wrong type is left unset, never converted. ``null`` for a whole entry is an entry that is not there.
+    A list with nothing usable in it is left out too: an empty selection of fields would keep no field at all.
+    """
+    kept, lost = dict(block), []
+
+    def _left_out(key: str, name: str) -> None:
+        del kept[key]
+        lost.append(name)
+
+    for key, name in _TABLES:
+        table = block.get(key)
+        if isinstance(table, dict):
+            kept[key] = {ch: value for ch, value in table.items() if _number(value)}
+            if bad := len(table) - len(kept[key]):
+                lost.append(Dropped(bad, len(table), "value").text(name))
+        elif table is not None:
+            _left_out(key, name)
+    for key, name, usable, noun in _LISTS:
+        entries = block.get(key)
+        if isinstance(entries, list):
+            kept[key] = [entry for entry in entries if usable(entry)]
+            if bad := len(entries) - len(kept[key]):
+                said = Dropped(bad, len(entries), noun).text(name)
+                if kept[key]:
+                    lost.append(said)
+                else:
+                    _left_out(key, said)
+        elif entries is not None:
+            _left_out(key, name)
+    for key, name in _SWITCHES:
+        if not isinstance(block.get(key), bool | None):
+            _left_out(key, name)
+    if not isinstance(block.get(SET_AT_START_KEY), list | None):
+        _left_out(SET_AT_START_KEY, "which ON cutoffs were set by hand")
+    return kept, lost
+
+
+def unusable_entries(data_dir) -> list[str]:
+    """What of the dataset's saved gating cannot be used, for a load's report."""
+    return usable_block(read_gating_params(data_dir) or {})[1]
+
+
+def _sidecar_cannot_be_read(ctx) -> bool:
+    """Whether the block Review holds cannot be compared with the file: the file cannot be parsed, or, after a block was
+    read from it, it is gone or holds something else in the block's place."""
+    data_dir = ctx.state.dataset.data_dir
+    if pipeline_info_is_unreadable(data_dir):
+        return True
+    if not ctx.state.cell_gating.sidecar_seen:
+        return False
+    return not pipeline_info_available(data_dir) or GATING_BLOCK_NAME in mistyped_blocks(data_dir)[0]
 
 
 def save_to_pipeline_info(ctx) -> bool:
@@ -30,14 +128,21 @@ def save_to_pipeline_info(ctx) -> bool:
     ratio entries stay out of ``fluor_gates`` exactly as before.
 
     Returns True when the save was **refused** because the sidecar's block changed under Review (see
-    :func:`_sidecar_moved_under_review`); the caller must then not apply the edit it was saving.
+    :func:`_sidecar_moved_under_review`); the caller must then not apply the edit it was saving. A sidecar that cannot
+    be read changes nothing on screen: the edit is applied, :data:`CANNOT_BE_READ` says it is not saved, and the next
+    save that lands writes it with everything else.
     """
     state = ctx.state
     if not state.dataset.data_dir:
         return False
+    if _sidecar_cannot_be_read(ctx):
+        state.cell_gating.unsaved = True
+        state.cell_gating.notice_after_pass = CANNOT_BE_READ
+        ctx.notify.set_status(CANNOT_BE_READ)
+        ctx.notify.toast(CANNOT_BE_READ, kind="error", msec=8000)
+        return False
     if _sidecar_moved_under_review(ctx):
         return True
-    from review.domain.gating_state import pipeline_info_available, save_gating_to_pipeline_info
 
     _take_back_own_gates(ctx)
     written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
@@ -48,6 +153,11 @@ def save_to_pipeline_info(ctx) -> bool:
     _note_sidecar_block(ctx)
     # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
     state.cell_gating.notice_after_pass = None
+    if written is not None and state.cell_gating.unsaved:
+        state.cell_gating.unsaved = False
+        # The pass the edit starts writes its own lines, so this one is posted again when it ends.
+        state.cell_gating.notice_after_pass = SAVED_AGAIN
+        ctx.notify.set_status(SAVED_AGAIN)
     return False
 
 
@@ -90,8 +200,6 @@ def live_block(ctx) -> dict:
 
 def reread(ctx) -> None:
     """Take the sidecar's block into a slice the caller has cleared, without starting a gating pass or writing anything."""
-    from review.domain.gating_state import read_gating_params
-
     block = read_gating_params(ctx.state.dataset.data_dir) or {}
     _note_sidecar_block(ctx, block)
     _write_gating_block_to_slice(ctx.state.cell_gating, block)
@@ -104,6 +212,12 @@ SIDECAR_MOVED_NOTICE = (
     "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values and "
     "your last edit was not saved; make it again if you still want it."
 )
+#: The same, when changes made while the file could not be read are replaced as well.
+MOVED_AFTER_UNREADABLE = (
+    "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values. Your last "
+    "edit and the changes made while pipeline_info.json could not be read were not saved; make them again if you still "
+    "want them."
+)
 
 
 def set_own_gates_aside(ctx) -> None:
@@ -113,7 +227,8 @@ def set_own_gates_aside(ctx) -> None:
     saved, while a save writes every gate of the window over the file's."""
     cg = ctx.state.cell_gating
     own = (cg.sidecar_seen or {}).get("scatter_gates") or []
-    cg.own_gates_aside = [dict(g) for g in own if isinstance(g, dict) and g not in cg.scatter_gates]
+    own = usable_block({"scatter_gates": own})[0].get("scatter_gates", [])
+    cg.own_gates_aside = [dict(g) for g in own if g not in cg.scatter_gates]
 
 
 def _take_back_own_gates(ctx) -> None:
@@ -152,7 +267,6 @@ def _note_sidecar_block(ctx, block: dict | None = None) -> None:
     second read can see a file a run rewrote in between. Without it the file is read here (after Review's own write).
     """
     import copy
-    from review.domain.gating_state import read_gating_params
 
     if block is None:
         block = read_gating_params(ctx.state.dataset.data_dir)
@@ -173,8 +287,6 @@ def _sidecar_moved_under_review(ctx) -> bool:
     cg = ctx.state.cell_gating
     if cg.sidecar_seen is None:
         return False
-    from review.domain.gating_state import read_gating_params
-
     on_disk = read_gating_params(ctx.state.dataset.data_dir) or {}
     if on_disk == cg.sidecar_seen:
         return False
@@ -184,10 +296,14 @@ def _sidecar_moved_under_review(ctx) -> bool:
     # status lines would otherwise race this, and a second read could see a newer file than the one applied.
     _note_sidecar_block(ctx, on_disk)
     restore_gating_block(ctx, on_disk)
-    ctx.notify.set_status(SIDECAR_MOVED_NOTICE)
+    notice = MOVED_AFTER_UNREADABLE if cg.unsaved else SIDECAR_MOVED_NOTICE
+    cg.unsaved = False
+    if lost := usable_block(on_disk)[1]:
+        notice += f" Not read from the file: {'; '.join(lost)}."
+    ctx.notify.set_status(notice)
     # The pass the restore kicks overwrites the status line ("Applying cell gating", "Cell gating applied."), so the
     # notice is posted again when that pass ends (``_cell_gating_on_finished`` / ``_cell_gating_on_failed``).
-    cg.notice_after_pass = SIDECAR_MOVED_NOTICE
+    cg.notice_after_pass = notice
     return True
 
 
@@ -208,9 +324,14 @@ def load_from_pipeline_info(ctx) -> bool:
     state = ctx.state
     if not state.dataset.data_dir:
         return False
-    from review.domain.gating_state import read_gating_params
-    block = read_gating_params(state.dataset.data_dir)
-    _note_sidecar_block(ctx, block)
+    cg = state.cell_gating
+    # Once a block has been read, the slice is kept as it is while it holds changes the file does not, or while the
+    # file cannot be read: this is called again on a change of channel.
+    held = cg.sidecar_seen is not None and (cg.unsaved or _sidecar_cannot_be_read(ctx))
+    block = None
+    if not held:
+        block = read_gating_params(state.dataset.data_dir)
+        _note_sidecar_block(ctx, block)
     if not block:
         # A tab built for an earlier dataset still shows that one's cutoffs, and a commit reads every field back.
         runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
@@ -248,7 +369,7 @@ def apply_gating_block(ctx, block) -> bool:
     return applied
 
 
-def clear_from_pipeline_info(ctx) -> None:
+def clear_from_pipeline_info(ctx) -> bool:
     """Reset the live gating slice and drop the sidecar's ``cell_gating`` block.
 
     The title bar's "Reset all saved state" action deletes ``persistence.json``,
@@ -259,16 +380,21 @@ def clear_from_pipeline_info(ctx) -> None:
     happened. This clears both halves: the slice first (so nothing in the reload
     can write the old values back), then the sidecar block. Pipeline-owned keys
     in the sidecar are untouched.
-    """
-    from review.domain.gating_state import save_gating_to_pipeline_info
 
+    Returns ``False`` when the saved block could not be removed, so it is still in the file.
+    """
     restore_gating_block(ctx, {})
     data_dir = ctx.state.dataset.data_dir
-    if data_dir:
-        # An empty block removes the key outright — see save_gating_to_pipeline_info.
-        save_gating_to_pipeline_info(data_dir, {})
-        _note_sidecar_block(ctx)
-        ctx.state.cell_gating.notice_after_pass = None
+    if not data_dir:
+        return True
+    # An empty block removes the key outright — see save_gating_to_pipeline_info.
+    if (save_gating_to_pipeline_info(data_dir, {}) is None
+            and (pipeline_info_is_unreadable(data_dir) or read_gating_params(data_dir) is not None)):
+        return False
+    _note_sidecar_block(ctx)
+    ctx.state.cell_gating.notice_after_pass = None
+    ctx.state.cell_gating.unsaved = False
+    return True
 
 
 def restore_gating_block(ctx, block) -> None:
@@ -377,40 +503,28 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
-    from review.domain.gating_state import CUTOFF_BANKS, FRAC_BANK, SET_AT_START_KEY
+    from review.domain.gating_state import FRAC_BANK
+    block, _lost = usable_block(block)
     # ``cell_area_threshold`` is retired from this block — the QC layer now owns
     # cell-area gating and migrates any legacy value (see QCParams.from_pipeline_info).
     applied = False
-    fluor_gates = block.get("fluor_gates") or {}
-    if isinstance(fluor_gates, dict):
-        for ch, val in fluor_gates.items():
-            try:
-                fval = float(val)
-            except (ValueError, TypeError):
-                continue
-            cg.fluor_gates[str(ch)] = fval
-            applied = True
+    for ch, val in (block.get("fluor_gates") or {}).items():
+        cg.fluor_gates[str(ch)] = float(val)
+        applied = True
 
     # Each ON-cutoff bank reads alike. A bank's row is absent from every sidecar written before it existed (the count
     # cutoff, then the 3-D spot cutoff, arrived later); nothing to migrate: the bank's default then applies.
     for bank in CUTOFF_BANKS:
-        stored = block.get(bank.values_attr) or {}
-        if isinstance(stored, dict):
-            for ch, val in stored.items():
-                try:
-                    fval = float(val)
-                except (ValueError, TypeError):
-                    continue
-                getattr(cg, bank.values_attr)[str(ch)] = fval
-                if bank is FRAC_BANK and ch in (block.get(SET_AT_START_KEY) or ()):
-                    cg.own_cutoffs.add(str(ch))
-                applied = True
+        for ch, val in (block.get(bank.values_attr) or {}).items():
+            getattr(cg, bank.values_attr)[str(ch)] = float(val)
+            if bank is FRAC_BANK and ch in (block.get(SET_AT_START_KEY) or ()):
+                cg.own_cutoffs.add(str(ch))
+            applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already
     # carry their axis columns, so they are usable straight from the sidecar.
-    scatter_gates = block.get("scatter_gates")
-    if isinstance(scatter_gates, list) and scatter_gates:
-        cg.scatter_gates = [dict(g) for g in scatter_gates if isinstance(g, dict)]
+    if block.get("scatter_gates"):
+        cg.scatter_gates = [dict(g) for g in block["scatter_gates"]]
         applied = True
     cg.use_scatter_gates = bool(block.get("use_scatter_gates", False))
     cg.use_scatter_thresh = bool(block.get("use_scatter_thresh", False))
@@ -434,7 +548,7 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     # The fields of view every calculation is restricted to; absent ⇒ every
     # field. Set (rather than merged) because a selection is one decision.
     sel = block.get("fov_selection")
-    cg.fov_selection = {str(f) for f in sel} if isinstance(sel, list) else None
+    cg.fov_selection = None if sel is None else {str(f) for f in sel}
     if cg.fov_selection is not None:
         applied = True
     return applied

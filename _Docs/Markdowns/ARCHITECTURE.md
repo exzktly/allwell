@@ -8289,9 +8289,22 @@ next commit would put it into this one's file (`tests/test_cell_gating_fields_fo
    (`_cell_gating_on_finished` / `_cell_gating_on_failed`) until a save lands or the dataset is reset.
    `save_to_pipeline_info` and `_cell_gating_persist_params` return whether the save was refused, and the handlers that
    would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. A sidecar
-   that is there and refuses the write (unreadable, unwritable) is not such a refusal: `save_to_pipeline_info` answers
-   `False`, the edit stays in force, and `registry.say_not_saved`, the warning a failed background write shows, is put
-   on the status line, in a toast and in `notice_after_pass`. A missing sidecar says nothing. Writing the stale slice back would have made the run's
+   that cannot be read (`_sidecar_cannot_be_read`: not parsable, or, after a block was read, gone or holding something
+   else in the block's place) is not a change: nothing is taken off the screen, here or in `load_from_pipeline_info` on a
+   channel switch, the save answers `False` so the edit applies, `CANNOT_BE_READ` is said, and `CellGatingState.unsaved`
+   is set. The first save that lands writes the whole slice and says `SAVED_AGAIN`. If the file comes back holding
+   another block, the slice takes it and `MOVED_AFTER_UNREADABLE` says that the earlier changes are gone too; either
+   moved notice goes on to name what could not be read of the new block. A sidecar that reads and refuses the write
+   (unwritable) also answers `False`, with `registry.say_not_saved`, the warning a failed background write shows, on the
+   status line, in a toast and in `notice_after_pass`. A missing sidecar that never held a block says nothing. A reset
+   the file refuses makes `clear_from_pipeline_info` answer `False`, and the reset scope reports itself as failed after
+   clearing what it can; `sidecar_seen` is kept.
+   **What cannot be used of the block is named and left unset**, never converted: `persistence/cell_gating.usable_block`
+   keeps a number only where the value is a JSON number, a gate only with its four bounds (`x_col`/`y_col` may be
+   absent), names and field labels, and a switch that is a boolean. A list with nothing usable is dropped whole, so a
+   field selection never becomes the empty one. Every restore goes through it, and a load adds what it left out to its
+   report (`unusable_entries`, through `load_controller._run_record_gaps`). A channel or well the dataset does not have
+   is not damage. Writing the stale slice back would have made the run's
    automatic thresholds the user's and hidden Home's Z-setting notice.
    A restored saved plot puts its own drawn gates in the slice, and the dataset's others wait in `CellGatingState.own_gates_aside`
    (`persistence/cell_gating.set_own_gates_aside`), so that the figure is drawn with the plot's alone. The next save takes them back into the

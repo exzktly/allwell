@@ -3731,6 +3731,10 @@ A saved view from a version this one cannot read is named as *saved view*, and a
 `pipeline_info.json` by what it holds (gates and ON cutoffs, sample definitions or sample variables) or by its name in
 the file. The plots are drawn without what is named, so cells you had excluded may be counted again.
 
+In the saved gating, a floor or ON cutoff that is not a number, a drawn gate without its four bounds, and a field or
+gate name of the wrong kind are left out and counted, for example *ThreshFracOn: 1 of 3 values unreadable*. Nothing is
+converted: `"5"` in quotes is not read as 5. The next change of gating writes only what was loaded.
+
 To repair a file, quit All-Well first, correct it in a text editor, and open the dataset again. An unreadable
 `persistence.json` is kept as `persistence.unreadable-1.json` (then `-2`, and so on) the next time Review saves:
 repair that copy and rename it to `persistence.json`, in place of the new one. If `persistence.json` becomes readable
@@ -3739,8 +3743,16 @@ it: a notice says that changes made now are not being saved. Open the dataset ag
 changes again. If you had changed something that was not saved, opening any dataset next says so, with the name of the
 dataset it was changed in. An unreadable `pipeline_info.json`
 is never written to, so changes to your gates or sample definitions are not saved until it is repaired. Each change
-of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning that it
-could not be saved to disk; it stays in force until you close the dataset.
+of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning; it stays
+in force until you close the dataset.
+
+If the file becomes unreadable (or disappears) while the dataset is open, the gates and cutoffs on screen stay as they
+are and the status line says *pipeline_info.json cannot be read, so changes to gates and cutoffs are on screen only and
+are not saved.* Once the file is repaired, your next change of gating saves everything on screen and says so. If the
+repaired file holds other gating than it did, Review shows the file's values instead and says that your changes made
+meanwhile were not saved.
+
+A **Reset** of gating that the file refuses is reported as *FAILED: gating*; the saved gates are still in the file.
 
 ### Opening a plate larger than memory
 

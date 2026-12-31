@@ -391,7 +391,8 @@ passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_remov
 | `a17` | `claude/quality-a17-r3` `bdfe1291d` | A17, accepted after three rejections | none | as `a-review` |
 | `a12` | `claude/quality-a12` `699ec0d55` | A12, accepted at `1323e3e59` after one rejection; the head adds the reviewer's wording | none | running on the head |
 | `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
-| `a21` | `claude/quality-a21` | none | A21, C23: being built | to be run on the accepted head |
+| `a21` | `claude/quality-a21` `177d23907` | none | A21 (a full-app test's stub still returns a string) and C23 (its list of remaining sites is incomplete, a corrupt queue file is untested); fix queued | to be run on the accepted head |
+| `a-gating` | `claude/quality-a-gating`, from `claude/quality-merge-three` | none | A24, A25: being built | to be run on the accepted head |
 
 ## Extra sessions
 

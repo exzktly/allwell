@@ -3022,7 +3022,7 @@ The codebase uses a suffix-based scheme so the file name tells the reader the ro
 | Suffix | Role | Examples |
 |---|---|---|
 | `controller.py` / `_controller.py` | Orchestrator: event handlers, business logic, state mutation. Owns the feature's behaviour. | `features/barplot/controller.py`, `core/load_controller.py`, `core/channel_state_controller.py` |
-| `renderer.py` | Pure matplotlib drawing. Decoupled from Qt — takes a figure / axes and a state snapshot. | `features/barplot/renderer.py`, `features/spatial/renderer.py` |
+| `renderer.py` | Pure matplotlib drawing. Decoupled from Qt — takes a figure / axes and a state snapshot. It imports neither Qt nor a controller (`tests/test_architecture_contracts.py::test_a_renderer_imports_no_qt_and_no_controller`; `RENDERER_IMPORT_EXCEPTIONS` there lists the two controller reads of `home/cell_gating/renderer.py`). | `features/barplot/renderer.py`, `features/spatial/renderer.py` |
 | `collect.py` | Pure data collection — the half of a plot feature that walks the loaded wells and returns plain dicts/arrays, with no matplotlib axes or Qt. Paired with a `renderer.py`; importable downward by exporters without pulling the renderer. | `features/scatter/collect.py` |
 | `tab_view.py` | Qt builder for a feature's main tab page (returns the assembled `QWidget`). | every `features/*/tab_view.py` |
 | `*_view.py` | Qt builder for a sub-panel, sidebar, or sub-dialog, or the Qt painting of one image surface (`display_view.py`, the Segmentation image; `canvas_view.py`, the Playground canvas). | `sidebar_view.py`, `properties_view.py`, `panel_view.py`, `criteria_view.py`, `picker_view.py`, `core/app_shell_view.py` |

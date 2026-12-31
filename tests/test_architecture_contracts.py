@@ -731,3 +731,54 @@ def test_feature_module_naming():
         "to the convention, or add to FEATURE_NAME_EXCEPTIONS + document it:\n  "
         + "\n  ".join(offenders)
     )
+
+
+# ── a renderer.py draws: no Qt, no controller ───────────────────────────────
+
+#: The imports of a controller a feature's ``renderer.py`` still makes, each with why it is there.
+RENDERER_IMPORT_EXCEPTIONS = {
+    ("home/cell_gating/renderer.py", "review.core.channel_state_controller"):
+        "the CDF cards draw the cutoff in force, which that controller resolves for a well and column",
+    ("home/cell_gating/renderer.py", "review.features.qc.controller"):
+        "the class-ratio cards shade the size classes of the QC rule, which that controller holds",
+}
+
+
+def _every_import(path):
+    """Every module *path* imports, at any nesting: ``from a import b`` names both ``a`` and ``a.b``."""
+    for node in ast.walk(parse_source(path)):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = "." * node.level + (node.module or "")
+            yield base
+            yield from (f"{base.rstrip('.')}.{alias.name}" for alias in node.names)
+
+
+def _is_qt_or_controller(module: str) -> bool:
+    parts = module.lstrip(".").split(".")
+    return (parts[0] in ("PySide6", "shiboken6") or any(p.startswith("backend_qt") for p in parts)
+            or parts[-1] == "controller" or parts[-1].endswith("_controller"))
+
+
+def _renderer_imports(features_dir):
+    """``(path under features/, module)`` for each Qt or controller import a ``renderer.py`` makes."""
+    return {(path.relative_to(features_dir).as_posix(), module)
+            for path in sorted(features_dir.rglob("renderer.py"))
+            for module in _every_import(path)
+            if _is_qt_or_controller(module)}
+
+
+def test_a_renderer_imports_no_qt_and_no_controller():
+    """ARCHITECTURE §3: ``renderer.py`` is pure matplotlib — values and axes in, artists out."""
+    offenders = _renderer_imports(REVIEW / "features") - set(RENDERER_IMPORT_EXCEPTIONS)
+    assert not offenders, (
+        "A renderer.py imports Qt or a controller. Read the state in the controller and hand the renderer "
+        "values, or name a module that paints with Qt `*_view.py`:\n  "
+        + "\n  ".join(f"{path}: {module}" for path, module in sorted(offenders))
+    )
+
+
+def test_every_renderer_import_exception_is_still_made():
+    stale = set(RENDERER_IMPORT_EXCEPTIONS) - _renderer_imports(REVIEW / "features")
+    assert not stale, f"Remove these rows from RENDERER_IMPORT_EXCEPTIONS: {sorted(stale)}"

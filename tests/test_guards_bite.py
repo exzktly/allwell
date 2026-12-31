@@ -9108,3 +9108,39 @@ def test_docstring_guard_clears_a_docstring_that_comes_first(tmp_path, monkeypat
                   'def g():\n    """Docs."""\n    """A second string."""\n')
     assert _run_scan(monkeypatch, "tests.test_a_docstring_comes_first",
                      "test_no_docstring_sits_below_a_statement", [good]) is None
+
+
+# ── a renderer.py draws: no Qt, no controller ───────────────────────────────
+
+RENDERER_IMPORT_VIOLATIONS = {
+    "qt": "from PySide6.QtCore import Qt\n",
+    "qt_function_local": "def draw(ax):\n    import PySide6.QtWidgets\n",
+    "qt_backend": "from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg\n",
+    "controller": "from review.features.x.controller import redraw\n",
+    "controller_function_local": "def draw(ax):\n    from review.features.x import controller\n",
+    "core_controller": "from review.core.channel_state_controller import on_cutoff_for_column\n",
+    "relative_controller": "from .controller import redraw\n",
+}
+
+
+def _renderer_guard(monkeypatch, tmp_path):
+    import tests.test_architecture_contracts as contracts
+    monkeypatch.setattr(contracts, "REVIEW", tmp_path / "review")
+    try:
+        contracts.test_a_renderer_imports_no_qt_and_no_controller()
+    except AssertionError as exc:
+        return exc
+    return None
+
+
+@pytest.mark.parametrize("shape", sorted(RENDERER_IMPORT_VIOLATIONS))
+def test_renderer_import_guard_catches(tmp_path, monkeypatch, shape):
+    _write(tmp_path, "review/features/x/renderer.py", RENDERER_IMPORT_VIOLATIONS[shape])
+    assert _renderer_guard(monkeypatch, tmp_path) is not None, f"the {shape} import walked past the guard"
+
+
+def test_renderer_import_guard_clears_drawing_code(tmp_path, monkeypatch):
+    _write(tmp_path, "review/features/x/renderer.py",
+           "from matplotlib.ticker import MaxNLocator\nfrom review.features.x import collect\n")
+    exc = _renderer_guard(monkeypatch, tmp_path)
+    assert exc is None, f"the guard fired on a drawing module's own imports: {exc}"

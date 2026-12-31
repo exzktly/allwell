@@ -11074,12 +11074,19 @@ to intensity 0–48.
 
 #### Writing the raw rows behind each figure
 
+With **vs control** or **vs baseline** on, the bar mode's violins, beeswarms and histograms are drawn on the
+fold-change axis as the Bar Plots tab draws them: each cell is scaled as its column's bar is, the panel title
+and axis label carry the same words, and a sample **Controls: hide from plot** takes off the tab is left off the
+figure. The group's summary CSV holds the bar numbers, fold-changed, not the cells; the Events panel counts
+cells and the Fraction panel is the raw share above threshold.
+
 **Also write: Raw per-cell CSV** puts the same file the plot tabs' *Save cell
 data…* produces beside each group's figure — one row per cell the figure was
 computed from, carrying the `#` scope block that names what produced it and the
 marker columns saying which cells the figure actually counted. It is the file
 to reach for when you want to re-derive a fraction, or check what a bar is a
-mean of.
+mean of. Its values are the raw measurements, also when the figure beside it is
+fold-changed.
 
 Off by default, and worth leaving off unless you want it: it is one row per
 cell per well rather than one per group, so it can be orders of magnitude

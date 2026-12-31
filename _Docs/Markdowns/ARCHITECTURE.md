@@ -31656,7 +31656,8 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
    mutation pass found unpinned: an unpooled well taking its set's
    colour, and a well's Events panel stacking both fold-change axes.
 
-Bar tab violin / beeswarm / histogram — barplot.renderer.draw_per_cell_bar_mode →
+Bar violin / beeswarm / histogram, on the tab and in Batch Export — barplot.renderer.column_scaling
+(from draw_per_cell_bar_mode and BarBatchExportPanel._cell_fold_change) →
 fold_change.build_cell_scaling(…) → scale_for(well, tp) → CellScaleSpec;
 ``apply_cell_scale`` divides or subtracts each cell by the spec's two
 denominators in ``order``. With both axes on they are the bars' stacked ones:
@@ -31666,6 +31667,12 @@ normalise is a candidate), and under *Baseline first* ``control_mean`` is
 ``C(t)`` over or less ``C(baseline)``. So the mean of a well's drawn cells is
 its bar. A divisor that is undefined, or zero under a ratio, sets ``missing``
 and that column is a placeholder. Title gains the suffix when scaling is active.
+
+Batch Export calls it under the panel's own ``FoldChangeState`` and inside the
+group's selection scope, names each column's wells from ``batch_members`` as the
+bar collector does, leaves out the columns ``build_per_member_controls`` hides,
+and passes the renderers ``fc_words`` so the titles carry the panel's own
+controls. With fold change off it passes ``cell_scale=None``.
 
 Both renderers append a "(fold change vs <ctrl>, vs <baseline>)" suffix to all
 three panels' titles / ylabels via fold_change.fold_change_suffix_for. The

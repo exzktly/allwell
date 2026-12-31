@@ -8957,6 +8957,11 @@ def test_owed_sentence_guard_catches_a_request_that_is_none_and_clears_one_that_
     assert scan.unknown_requests({"a: x": "no request does it; save_group only adds."}, {"save_groups"}) == [
         "a: x: 'save_group' is no request"]
     assert scan.unknown_requests({"a: x": "no request does it; save_groups only adds a group."}, {"save_groups"}) == []
+    methods = {"save_groups", "plan_run", "read_cells"}
+    for word in ("save-group", "Save_Group", "plan_run2"):
+        assert scan.unknown_requests({"a: x": f"{word} does it."}, methods) == [f"a: x: {word!r} is no request"]
+    # The same request spelled another way, and English that joins words with a hyphen.
+    assert scan.unknown_requests({"a: x": "Save-Groups and PLAN_RUN keep All-Well's read-only, by-hand set-up."}, methods) == []
 
 
 # ── inputs with no spec, and what an agent has of them ─────────────────────
@@ -8978,7 +8983,8 @@ def test_the_answer_of_an_input_is_held_to_what_it_names():
 
     specs = {"review.features.barplot.controls": {"smooth"}, "review.features.heatmap.controls": {"cmap", "aggregation"},
              "review.features.tracking.controls": {"lineage"}, "review.features.agent._quality_page": {"nanowell_focus"},
-             "analyze.controls": {"analyze_flatfield"}}
+             "analyze.controls": {"analyze_flatfield"},
+             "review.features.image_browser.image_table._output_controls": {"image_table_movie_fmt"}}
 
     def said(module="review.features.barplot.tab_view", **kw):
         return unbacked({f"{module} w": answer(**kw)}, METHODS, specs)
@@ -9001,6 +9007,10 @@ def test_the_answer_of_an_input_is_held_to_what_it_names():
     # A request that takes no setting by name.
     assert said(offered=("cmap",), by=("save_groups",)) == [wrong.format("cmap")]
     assert said(offered=("channel",)) == ["review.features.barplot.tab_view w: offers a name by no request"]
+    # The Image Table's output row is read for a movie alone.
+    movie = "image_table_movie_fmt"
+    assert said(offered=(movie,), by=("image_movie",)) == []
+    assert said(offered=(movie,), by=("image_grid",)) == [wrong.format(movie)]
     # cells as a list of addresses, settings of a dataclass of their own, cells as rules (the quality filters alone), and a
     # dict of settings that is another page's: none takes a heat map's or a tracking page's setting.
     assert said(offered=("aggregation",), by=("cell_images",)) == [wrong.format("aggregation")]
@@ -9027,6 +9037,27 @@ def test_an_exception_for_a_spec_elsewhere_that_nothing_needs_is_named():
     held = {"review.features.response.controls": {"series"}, "review.features.scatter.controls": {"series"}}
     assert [u for u in roster.unused_exceptions(two, held) if u.startswith("review.core")] == ["review.core.inspector_pages: review.features.response.controls",
                                                    "review.core.inspector_pages: review.features.scatter.controls"]
+
+
+def test_a_page_named_besides_is_one_its_reader_names_by_the_package():
+    from tests._agent_inputs_roster import names_package
+
+    assert names_package({"review.features.batch_export.tab_view"}, "review.features.batch_export")
+    assert names_package({"review.features.batch_export"}, "review.features.batch_export")
+    # A sentence that mentions it, and another package whose name starts the same way.
+    assert not names_package({"see review.features.batch_export for it", "review.features.batch_export_old.x"},
+                             "review.features.batch_export")
+
+
+def test_a_reader_that_only_mentions_a_package_does_not_name_it(monkeypatch):
+    from tests import _agent_inputs_roster as roster
+
+    monkeypatch.setattr(roster, "SETTINGS_READ", {"draw_plot": (("no.reader",), ("a.page.controls",), "")})
+    specs, said = {"a.page.controls": {"x"}}, "draw_plot: no reader names a.page.controls or its package"
+    monkeypatch.setattr(roster, "names_in", lambda _module: frozenset({"see a.page for it"}))
+    assert said in roster.stale_settings_rows({}, specs)
+    monkeypatch.setattr(roster, "names_in", lambda _module: frozenset({"a.page"}))
+    assert said not in roster.stale_settings_rows({}, specs)
 
 
 def test_a_request_that_takes_settings_has_a_row_saying_whose():

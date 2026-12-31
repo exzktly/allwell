@@ -97,10 +97,12 @@ SETTINGS_READ: dict[str, tuple[tuple[str, ...], tuple[str, ...], str]] = {
         ("review.features.tracking._agent_page",), (), "the Tracking page's agent half applies them")),
     **dict.fromkeys(("draw_nanowells", "test_nanowells", "nanowell_view", "save_nanowell_settings"), (
         ("review.features.nanowell._agent_page",), (), "the Nanowells page's agent half applies them")),
-    **dict.fromkeys(("image_grid", "image_movie"), (
-        ("review.features.agent._image_page",),
-        ("review.features.image_browser.image_table.controls", "review.features.image_browser.image_table._output_controls"),
-        "the image page names its modules from the Image Table's package, which it holds as a constant")),
+    "image_grid": (("review.features.agent._image_page",), ("review.features.image_browser.image_table.controls",),
+                   "the image page names its modules from the Image Table's package, which it holds as a constant"),
+    "image_movie": (("review.features.agent._image_page",),
+                    ("review.features.image_browser.image_table.controls",
+                     "review.features.image_browser.image_table._output_controls"),
+                    "as image_grid, and the output row, which the image page reads for a movie alone"),
     "batch_export": (("review.features.agent._batch_page",), ("review.features.batch_export.controls",),
                      "it builds Batch Export's own panel, by the names of that package, and reads the settings off it"),
     "try_segmentation": (("review.features.image_browser.playground._agent_page",), (),
@@ -162,6 +164,11 @@ def settings_read(name: str, cls, specs: dict[str, set[str]]) -> set[str]:
     return out
 
 
+def names_package(names, package: str) -> bool:
+    """Whether one of *names* is *package* or a module in it. A string that only mentions it names nothing."""
+    return any(name == package or name.startswith(package + ".") for name in names)
+
+
 def stale_settings_rows(methods: dict[str, type], specs: dict[str, set[str]]) -> list[str]:
     """What is wrong between :data:`SETTINGS_READ` and the protocol and tree: a request with a dict ``settings`` it has no
     row for, a row for one without, a reader that is gone, a reader that reads no page, and a page besides that its reader
@@ -179,7 +186,7 @@ def stale_settings_rows(methods: dict[str, type], specs: dict[str, set[str]]) ->
             package = m.rpartition(".")[0]
             if m not in specs:
                 out.append(f"{name}: {m} makes no spec")
-            elif not any(package in n or m in n for r in readers for n in names_in(r)):
+            elif not any(names_package(names_in(r), package) for r in readers):
                 out.append(f"{name}: no reader names {m} or its package")
     return out
 

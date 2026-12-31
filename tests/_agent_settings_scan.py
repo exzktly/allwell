@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import re
+from difflib import get_close_matches
 
 from tests._repo_scan import REPO_ROOT, parse_source, python_sources
 
@@ -142,10 +143,17 @@ def command_faults(found: dict[str, set[str]], listed: dict[str, dict]) -> tuple
 
 
 def unknown_requests(sentences: dict[str, str], methods) -> list[str]:
-    """What is named like a request in a sentence that has no tuple beside it, and is none: each word of two or more parts
-    joined by ``_``. *sentences* is ``{module or site: sentence}`` and *methods* the names an agent can call."""
-    return [f"{name}: {word!r} is no request" for name, why in sentences.items()
-            for word in re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", why) if word not in methods]
+    """What is named like a request in a sentence that has no tuple beside it, and is none. *sentences* is
+    ``{module or site: sentence}`` and *methods* the names an agent can call. A word is compared in any case and with ``-``
+    read as ``_``, as :func:`_names` matches. One joined by ``_`` is named like a request whatever it says; English joins
+    words with ``-`` too, so one joined by ``-`` alone is only named like a request where it is close to one."""
+    out = []
+    for name, why in sentences.items():
+        for word in re.findall(r"\b[A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)+\b", why):
+            spelled = word.lower().replace("-", "_")
+            if spelled not in methods and ("_" in word or get_close_matches(spelled, methods, n=1, cutoff=0.85)):
+                out.append(f"{name}: {word!r} is no request")
+    return out
 
 
 def input_classes() -> frozenset[str]:

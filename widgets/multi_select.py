@@ -341,12 +341,6 @@ class MultiSelectButton(QWidget):
         if changed:
             self.changed.emit()
 
-    def _set_checked(self, index: int, on: bool) -> None:
-        if 0 <= index < len(self._checked):
-            ticks = list(self._checked)
-            ticks[index] = bool(on)
-            self._apply(ticks)
-
     def _set_all(self, value: bool) -> None:
         self._apply([bool(value)] * len(self._checked))
 

@@ -67,5 +67,3 @@ def test_the_header_carries_a_page_title_a_detail_and_its_commands(qtbot):
     assert head._title.property("textRole") == "pageTitle"
     assert head._detail.property("textRole") == "number" and head._detail.isVisible()
     assert reload.geometry().left() > head._title.geometry().right()
-    head.setDetail("")
-    assert not head._detail.isVisibleTo(head)

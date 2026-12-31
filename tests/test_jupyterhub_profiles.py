@@ -19,16 +19,18 @@ from services.remote_config import (
     RemoteHost,
     _JHUB_PROFILES_SNIPPET,
     parse_jupyterhub_profiles_json,
-    profile_kwargs_to_launcher,
+    profile_launcher,
     query_jupyterhub_profiles,
 )
 
 
-# ── profile_kwargs_to_launcher ──────────────────────────────────────────────
+def _launcher(kwargs):
+    return profile_launcher(kwargs, program="srun").launcher
 
+# ── profile_launcher ────────────────────────────────────────────────────────
 
 def test_kwargs_to_launcher_batchspawner_req_fields():
-    out = profile_kwargs_to_launcher(
+    out = _launcher(
         {"req_partition": "gpu", "req_ngpus": 1, "req_runtime": "4:00:00",
          "req_memory": "64G", "req_nprocs": 16}
     )
@@ -39,7 +41,7 @@ def test_kwargs_to_launcher_batchspawner_req_fields():
 
 
 def test_kwargs_to_launcher_bare_keys_and_options():
-    out = profile_kwargs_to_launcher(
+    out = _launcher(
         {"partition": "cpu", "req_options": "--account=lab --qos=normal"}
     )
     assert "--partition=cpu" in out
@@ -47,21 +49,21 @@ def test_kwargs_to_launcher_bare_keys_and_options():
 
 
 def test_kwargs_to_launcher_ngpus_zero_is_omitted():
-    out = profile_kwargs_to_launcher({"req_partition": "cpu", "req_ngpus": 0})
+    out = _launcher({"req_partition": "cpu", "req_ngpus": 0})
     assert "--gres" not in out
 
 
 def test_kwargs_to_launcher_explicit_launcher_wins():
-    out = profile_kwargs_to_launcher(
+    out = _launcher(
         {"launcher": "srun -p custom --time=1:00:00", "req_partition": "ignored"}
     )
     assert out == "srun -p custom --time=1:00:00"
 
 
 def test_kwargs_to_launcher_nothing_recognised_is_empty():
-    assert profile_kwargs_to_launcher({"image": "jupyter/scipy"}) == ""
-    assert profile_kwargs_to_launcher({}) == ""
-    assert profile_kwargs_to_launcher("not a dict") == ""  # type: ignore[arg-type]
+    assert _launcher({"image": "jupyter/scipy"}) == ""
+    assert _launcher({}) == ""
+    assert _launcher("not a dict") == ""  # type: ignore[arg-type]
 
 
 # ── parse_jupyterhub_profiles_json ──────────────────────────────────────────

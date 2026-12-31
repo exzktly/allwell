@@ -154,7 +154,7 @@ stats_refresh_map = _lazy("review.features.stats.controller", "stats_refresh_map
 from review.core.ui_helpers import refresh_plot_empty_states
 update_bar_tp_menu, rep_sets_active, refresh_bar_layout_btn_state = _lazy_names("review.features.barplot.controller", "update_bar_tp_menu", "rep_sets_active", "refresh_bar_layout_btn_state")
 bar_well_display_label, collect_bar_items_for_app = _lazy_names("review.features.barplot.collect", "bar_well_display_label", "collect_bar_items_for_app")
-from review.core.channel_state_controller import get_fluor_gate, get_all_fluor_gates, get_thresh_frac_on, set_thresh_frac_on, refresh_thresh_frac_quick_edit, ratio_label_for, active_channel_label, set_ratio_metrics
+from review.core.channel_state_controller import get_fluor_gate, get_all_fluor_gates, refresh_thresh_frac_quick_edit, set_ratio_metrics
 from review.domain.selections_model import color_for_replicate_set, replicate_display_label, well_display_label
 from review.core.load_controller import load_path_shim
 from review.core.plot_orchestrator import redraw_app
@@ -163,13 +163,13 @@ review_row_keys, review_norm_fov, review_collect_timepoints, refresh_review_csv,
 set_review_image_source, review_image_set_color, reset_review_image_colors, toggle_review_image_binary_mask, refresh_review_image_binary_btn, toggle_review_image_outline, refresh_review_image_outline_btn, toggle_review_image_exclusion_layers, refresh_review_image_layers_btn, draw_review_image, render_review_image_display, review_image_resolve_lut, review_image_auto_lut, review_image_set_lut, review_image_zoom_step, apply_review_image_cursor, set_review_image_include_mode, invalidate_review_image_frame_cache, review_image_get_color = _lazy_names("review.features.image_browser.review_image.renderer", "set_review_image_source", "review_image_set_color", "reset_review_image_colors", "toggle_review_image_binary_mask", "refresh_review_image_binary_btn", "toggle_review_image_outline", "refresh_review_image_outline_btn", "toggle_review_image_exclusion_layers", "refresh_review_image_layers_btn", "draw_review_image", "render_review_image_display", "review_image_resolve_lut", "review_image_auto_lut", "review_image_set_lut", "review_image_zoom_step", "apply_review_image_cursor", "set_review_image_include_mode", "invalidate_review_image_frame_cache", "review_image_get_color")
 open_scatter_cell_viewer = _lazy("review.features.scatter.cell_viewer_view", "open_scatter_cell_viewer")
 col_for_scatter_axis, col_for_scatter_entry, scatter_axis_metric_key, refresh_scatter_metric_for_axis, refresh_scatter_agg_metric_for_axis, scatter_agg_stats, compose_scatter_agg_stat, update_tp_selection_display, update_scatter_tp_selection_display, on_scatter_axis_change, on_scatter_agg_axis_change = _lazy_names("review.features.scatter.controller", "col_for_scatter_axis", "col_for_scatter_entry", "scatter_axis_metric_key", "refresh_scatter_metric_for_axis", "refresh_scatter_agg_metric_for_axis", "scatter_agg_stats", "compose_scatter_agg_stat", "update_tp_selection_display", "update_scatter_tp_selection_display", "on_scatter_axis_change", "on_scatter_agg_axis_change")
-from review.core.selection_controller import sel_by_id, sel_add, sel_set_hidden, groups_centre_refresh, rebuild_all, sel_color, refresh_sidebar_map_now, plate_commit_deferred, set_selected_wells, invalidate_stats_cache
+from review.core.selection_controller import groups_centre_refresh, rebuild_all, sel_color, refresh_sidebar_map_now, set_selected_wells, invalidate_stats_cache
 stats_active_group, stats_collect_group_values_shim, stats_active_channel_entry, stats_active_val_col, stats_active_threshold, stats_active_statistic, stats_run_shim, stats_draw_ks_cdf_shim, on_stats_property_change = _lazy_names("review.features.stats.controller", "stats_active_group", "stats_collect_group_values_shim", "stats_active_channel_entry", "stats_active_val_col", "stats_active_threshold", "stats_active_statistic", "stats_run_shim", "stats_draw_ks_cdf_shim", "on_stats_property_change")
 from review.core import tab_controller as _tabctl
 from review.core.tab_controller import on_central_pane_changed, build_centre_shim, sync_section_nav_from_notebook, current_centre_tab, toggle_sidebar, visible_centre_tabs, is_tab_visible, pane_mode
 from review.core.ui_helpers import apply_theme, mute_color, norm_timepoint, toast, show_progress, step_progress, toggle_log
 from review.core.centre_view import drain_pending_centre_builders
-from review.core.plot_toggles import toggle_sem, toggle_fov_replicates, refresh_fov_btn_state
+from review.core.plot_toggles import toggle_sem, toggle_fov_replicates
 from review.core.window_close import save_before_close
 from core.open_datasets import WindowRecord
 from core.worker_bridge import arm_exit_past_running_threads, stop_runtime_callable, stop_runtime_workers
@@ -374,10 +374,6 @@ class ReviewApp(QWidget):
 
     def _get_all_fluor_gates(self) -> dict[str, float]: return get_all_fluor_gates(self._ctx)
 
-    def _get_thresh_frac_on(self, channel: str | None = None) -> float: return get_thresh_frac_on(self._ctx, channel)
-
-    def _set_thresh_frac_on(self, value, channel: str | None = None) -> None: return set_thresh_frac_on(self._ctx, value, channel)
-
     def _refresh_thresh_frac_quick_edit(self) -> None: return refresh_thresh_frac_quick_edit(self._ctx)
 
     # ── Mode (Review / Analyze) plumbing ─────────────────────────────────
@@ -481,25 +477,11 @@ class ReviewApp(QWidget):
     # Well-label editor
 
     # ── unified-model (app._app_state.selection.selections) — the in-memory source of truth ──────
-
-    def _sel_by_id(self, sid): return sel_by_id(self._ctx, sid)
-
     def _sel_id_for_well(self, tok) -> str | None:
         for s in self._app_state.selection.selections:
             if tok in (s.get("wells") or []):
                 return s.get("id")
         return None
-
-    def _sel_add(self, name = None, wells = None, replicates = None, source = 'user', *, make_current = True):
-        return sel_add(self._ctx, name, wells, replicates, source, make_current=make_current)
-
-    def _sel_set_hidden(self, sid, hidden, *, light = False) -> None:
-        return sel_set_hidden(self._ctx, sid, hidden, light=light)
-
-    def _sel_toggle_hidden(self, sid) -> None:
-        s = self._sel_by_id(sid)
-        if s is not None:
-            self._sel_set_hidden(sid, not bool(s.get("hidden")))
 
     def _groups_centre_refresh(self) -> None: return groups_centre_refresh(self._ctx)
 
@@ -510,10 +492,6 @@ class ReviewApp(QWidget):
     # The data-dir JSON domains (ratios / heatmap_layouts / cell_overrides /
     # line_order / view_state / notes) are saved and loaded through
     # ``self._persistence`` — see review/persistence/registry.py.
-
-    def _view_state_reset(self) -> None:
-        from review.persistence import view_state as _vs
-        _vs.reset(self._ctx)
 
     # ── Sample definitions + Cell Gating persistence ─────────────────────────
     # Implementations live in ``review.persistence.{sample_definitions,cell_gating}``.
@@ -595,20 +573,10 @@ class ReviewApp(QWidget):
     # stays the source of truth; ``_refresh_sidebar_map_now`` pushes appearance /
     # selection onto the widget, and the handlers below take user actions back.
 
-    def _plate_commit_deferred(self) -> None: return plate_commit_deferred(self._ctx)
-
     def _set_selected_wells(self, new_set, *, commit = True) -> None:
         return set_selected_wells(self._ctx, new_set, commit=commit)
 
     # ── Ratio metric helpers ─────────────────────────────────────────────────
-
-    def _ratio_label_for(self, ratio: RatioMetric) -> str: return ratio_label_for(self._ctx, ratio)
-
-    def _ratio_dropdown_labels(self) -> list[str]:
-        return [self._ratio_label_for(r) for r in self._app_state.channel.ratio_metrics]
-
-    def _active_channel_label(self) -> str: return active_channel_label(self._ctx)
-
     def _set_ratio_metrics(self, ratios: Iterable[RatioMetric]) -> None: return set_ratio_metrics(self._ctx, ratios)
 
     # ── Active channel ───────────────────────────────────────────────────────
@@ -633,22 +601,14 @@ class ReviewApp(QWidget):
 
     def _toggle_fov_replicates(self) -> None: return toggle_fov_replicates(self._ctx)
 
-    def _refresh_fov_btn_state(self) -> None: return refresh_fov_btn_state(self._ctx)
     def _refresh_bar_layout_btn_state(self) -> None: return refresh_bar_layout_btn_state(self._ctx)
     # ── Well selection (plate-map backed) ─────────────────────────────────────
-
-    def _selected_labels(self) -> list[str]:
-        """Return labels in a stable order (sorted) for consistent plot colours."""
-        return sorted(self._app_state.selection.selected_wells, key=lambda lbl: self._parse_rc(lbl))
-
     def _get_rows(self, label: str) -> pd.DataFrame:
         # A8 residuals-ledger R1: the lazy load + QC/Crop projection moved to the
         # ctx-native data service ``data_loading.get_rows``; this stays as the
         # legacy god-object entry point and delegates through the context.
         from review.data.data_loading import get_rows
         return get_rows(self._ctx, label)
-
-    def _invalidate_dataset_cache(self) -> None: self._app_state.dataset.cache.clear()
 
     # ── Preview panel ─────────────────────────────────────────────────────────
 
@@ -677,13 +637,7 @@ class ReviewApp(QWidget):
         """No-op: the unified well picker is always visible for plot tabs."""
         pass
 
-    def _build_review_csv_tab(self, parent) -> None:
-        from review.features.review_csv.tab_view import build_review_csv_tab as _v
-        _v(self._ctx, parent)
-
     def _refresh_review_csv(self) -> None: refresh_review_csv(self._ctx)
-
-    def _refresh_review_csv_rows(self, rows=None) -> None: refresh_review_csv_rows(self._ctx, rows)
 
     def _update_bar_tp_menu(self) -> None: return update_bar_tp_menu(self._ctx)
 
@@ -757,15 +711,8 @@ class ReviewApp(QWidget):
     def _scatter_axis_metric_key(self, axis: str, *, agg = False) -> str:
         return scatter_axis_metric_key(self._ctx, axis, agg=agg)
 
-    def _refresh_scatter_metric_for_axis(self, axis: str) -> None: return refresh_scatter_metric_for_axis(self._ctx, axis)
-
     def _compose_scatter_agg_stat(self, channel_entry: str, metric_label: str) -> str:
         return compose_scatter_agg_stat(self._ctx, channel_entry, metric_label)
-
-    def _open_scatter_cell_viewer(self, well_label: str, filename: str, nuclear_id: str, row_idx: int) -> None:
-        # App-native shim: still exercised by tests/test_scatter_cell_viewer_dock.py.
-        # The opener + viewer are ctx-native — thread the context, not the god-object.
-        return open_scatter_cell_viewer(self._ctx, well_label, filename, nuclear_id, row_idx)
 
     # ── Log / status helpers ──────────────────────────────────────────────────
 

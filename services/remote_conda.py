@@ -58,13 +58,6 @@ _CONDA_ACTIVATE_SNIPPET = (
 )
 
 
-def _conda_run_prefix(env_name: str = DEFAULT_CONDA_ENV) -> list[str]:
-    """Argv prefix that runs the following command inside conda env
-    ``env_name``. ``--no-capture-output`` makes stdout/stderr stream
-    through unchanged so the existing progress parser keeps working."""
-    return ["conda", "run", "--no-capture-output", "-n", env_name]
-
-
 # How the pipeline's conda environment is named on the remote: either by env
 # *name* (``conda run -n allwell``, resolved through conda's own envs dirs) or
 # by absolute *prefix* (``conda run -p /path/to/env``).

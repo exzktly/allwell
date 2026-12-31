@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from tests.test_agent_draw_plot_app import _dataset
+from review.core.selection_controller import sel_add
 
 
 def _points(card) -> int:
@@ -40,7 +41,7 @@ def test_a_saved_scatter_plot_is_redrawn_on_its_own_card(viewer_app, tmp_path, m
 
     ctx = viewer_app._ctx
     viewer_app._load_path(_dataset(tmp_path / "plate", gated=False))
-    viewer_app._sel_add(name="b", wells=["B02", "B01"], replicates=None, source="user", make_current=True)
+    sel_add(viewer_app._ctx, name="b", wells=["B02", "B01"], replicates=None, source="user", make_current=True)
     viewer_app._notebook.setCurrentByName("Scatter Plot")
     ctx.runtime.scatter.set_mode(mode)
     ctx.runtime.scatter.tp_selections = dict.fromkeys(ctx.runtime.scatter.tp_selections, True)

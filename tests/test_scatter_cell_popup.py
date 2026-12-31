@@ -180,7 +180,7 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
     assert insp.tabWidget("detail") is first
     assert first._title_label.text() == "Cell · A01 · F001 · 0h · #1"
 
-    first._close_dock()
+    svc.clear_detail(ctx)
     assert insp.tabWidget("detail") is None and not svc.is_open(ctx)
 
 

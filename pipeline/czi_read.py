@@ -395,21 +395,6 @@ def _localname(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _find_all(root, name: str) -> list:
-    """Every descendant whose local name is *name*, namespace notwithstanding.
-
-    CZI metadata is namespace-free in every file seen so far, but that is a
-    property of the writers rather than of the format, and an ``ElementTree``
-    path match is exact: one namespaced document would silently yield no
-    channels and no scenes, which reads as a file that has none.
-
-    One lookup is one complete traversal, so anything asking the same document
-    more than one question goes through :class:`_DocIndex` instead. This
-    remains for the single-question case.
-    """
-    return [el for el in root.iter() if _localname(el.tag) == name]
-
-
 class _DocIndex:
     """A metadata document's elements, bucketed by local name in one pass.
 
@@ -810,29 +795,6 @@ class ScenePeek:
     wells: list[str] = field(default_factory=list)
     has_metadata: bool = True
     bytes_read: int = 0
-
-
-def peek_scene_wells(path: Path | str, *,
-                     from_filename: bool = True) -> ScenePeek:
-    """Read *path*'s scene-to-well mapping from its header alone.
-
-    Reads the file header and the metadata segment it points at, and **never**
-    the subblock directory. So it cannot say whether the file is sound, how
-    many tiles it holds, or what its pixel format is — only what its metadata
-    claims about its scenes. :func:`read_czi_layout` answers the rest, and a
-    caller that needs an answer it can convert against has to ask it.
-
-    The document is read and parsed once per file and then remembered against
-    that file's size and modification time, because the plate is read more
-    than once before a single archive is written — the page peeks, then reads
-    in full, and the run reads again — and a split-scene export puts the whole
-    plate's document in every one of its files. *from_filename* is applied
-    after the cache rather than baked into it, since it changes what the
-    scenes are *called* and not what the document says.
-    """
-    path = Path(path)
-    return peek_from_metadata(path, plate_metadata_for(path),
-                              from_filename=from_filename)
 
 
 def plate_metadata_for(path: Path) -> _PlateMetadata:
@@ -1920,9 +1882,6 @@ class CziReader:
     @property
     def layout(self) -> CziLayout:
         return self._layout
-
-    def has_plane(self, scene: int, tile: int, t: int, c: int, z: int) -> bool:
-        return (scene, tile, t, c, z) in self._index
 
     def position_metadata(self, scene: int, tile: int, t: int, *,
                           channels=None) -> list[CziTileMetadata]:

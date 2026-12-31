@@ -15,19 +15,12 @@ from review.domain.fold_change import (
     apply_cell_scale, build_cell_scaling,
     control_mean_at_for_bar, control_stats_at_for_bar,
     fold_change_state, fold_change_suffix,
-    member_first_tp_stats, member_first_tp_value,
-    member_mean_series, member_stats_series,
-    normalize_pts, pts_to_mean_by_t, resolve_control_wells,
-    scale_bar_value, first_tp_value,
-)
+    member_first_tp_stats, member_mean_series, member_stats_series,
+    normalize_pts, resolve_control_wells,
+    scale_bar_value, )
 
 
 # ── pts_to_mean_by_t / _match_control_mean ──────────────────────────────────
-
-def test_pts_to_mean_by_t_skips_nan():
-    pts = [(0.0, 1.0, 0, 0, 0, 0), (1.0, float("nan"), 0, 0, 0, 0),
-           (2.0, 3.0, 0, 0, 0, 0)]
-    assert pts_to_mean_by_t(pts) == {0.0: 1.0, 2.0: 3.0}
 
 
 def _agg(t, mean, frac, n_above, *, frac_spread=0.0, n_pf_mean=0.0, n_pf_spread=0.0):
@@ -194,20 +187,6 @@ def test_scale_bar_value_nan_mean_propagates():
 
 # ── first_tp_value ──────────────────────────────────────────────────────────
 
-def test_first_tp_value_returns_earliest_finite():
-    pts = [(1.0, 2.0, 0, 0, 0, 0), (0.0, 1.0, 0, 0, 0, 0),
-           (2.0, 3.0, 0, 0, 0, 0)]
-    assert first_tp_value(pts) == 1.0  # mean at t=0.0
-
-
-def test_first_tp_value_skips_nan():
-    pts = [(0.0, float("nan"), 0, 0, 0, 0), (1.0, 5.0, 0, 0, 0, 0)]
-    assert first_tp_value(pts) == 5.0
-
-
-def test_first_tp_value_empty():
-    assert first_tp_value([]) is None
-
 
 # ── fold_change_state / suffix ──────────────────────────────────────────────
 
@@ -328,20 +307,6 @@ def test_control_mean_at_for_bar_missing_tp(mock_app):
     # Target tp not in any well of the control rep-set.
     v = control_mean_at_for_bar(mock_app._ctx, "CTRL", 99.0, **_kw())
     assert v is None
-
-
-def test_member_first_tp_value_repset(mock_app):
-    v = member_first_tp_value(mock_app._ctx, "TREAT", **_kw())
-    assert math.isclose(v, 100.0)  # mean of B01, B02 at t=0
-
-
-def test_member_first_tp_value_well(mock_app):
-    v = member_first_tp_value(mock_app._ctx, "C01", **_kw())
-    assert math.isclose(v, 50.0)
-
-
-def test_member_first_tp_value_unknown(mock_app):
-    assert member_first_tp_value(mock_app._ctx, "ZZ99", **_kw()) is None
 
 
 # ── build_cell_scaling ──────────────────────────────────────────────────────

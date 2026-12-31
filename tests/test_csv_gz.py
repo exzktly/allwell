@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from util.csv_gz import (
-    csv_stem, existing_csv, glob_csvs, gzip_csv, gzip_csvs, is_csv_name,
+    csv_stem, existing_csv, glob_csvs, gzip_csv, is_csv_name,
     open_csv_text,
 )
 
@@ -76,13 +76,6 @@ def test_glob_mixed_directory_lists_each_logical_file_once(tmp_path):
     (tmp_path / "m_D1.csv.gz.part").write_bytes(b"x")
     assert [p.name for p in glob_csvs(tmp_path)] == ["m_A1.csv", "m_B1.csv.gz"]
     assert [p.name for p in glob_csvs(tmp_path, "*_B1")] == ["m_B1.csv.gz"]
-
-
-def test_gzip_csvs_compresses_only_plain_ones(tmp_path):
-    _write_plain(tmp_path / "m_A1.csv", _rows("1"))
-    gzip_csv(_write_plain(tmp_path / "m_B1.csv", _rows("2")))
-    assert gzip_csvs(tmp_path) == 1
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["m_A1.csv.gz", "m_B1.csv.gz"]
 
 
 def test_open_csv_text_writes_gzip_for_a_gz_name(tmp_path):

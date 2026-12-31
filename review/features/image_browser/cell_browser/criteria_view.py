@@ -325,13 +325,6 @@ def _on_source_changed(ctx) -> None:
     ctl.apply_filters(ctx)
 
 
-def _on_gate_mode_toggled(ctx, on: bool) -> None:
-    """Choose the scatter gates (``on``) or Criteria as the source."""
-    cb = ctx.runtime.cell_browser.source_cb
-    if cb is not None:
-        cb.setCurrentIndex(max(0, cb.findData("gates" if on else "criteria")))
-
-
 def _set_criteria_enabled(ctx, on: bool) -> None:
     """Enable/disable the criteria editor (rows + add button), and show the
     reason while it is off."""

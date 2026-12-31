@@ -53,7 +53,7 @@ UNSTYLED_NAMES = frozenset({
     # painted. It exists to own the widgets a sub-tab parents to it and to
     # remember which of the band's items are that sub-tab's.
     "ControlBandSlot",
-    "PlotGroupsDrawer", "PlotToolbar", "Sidebar", "VersionPill",
+    "PlotGroupsDrawer", "Sidebar", "VersionPill",
     # Widget-internal handles; these widgets paint themselves in code rather
     # than through a stylesheet string the scan can see.
     "MultiSelectButton", "MultiSelectButtonFace", "MultiSelectWindow", "HueStrip", "SvSquare",

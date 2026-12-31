@@ -65,9 +65,6 @@ class Highlights:
     previous: tuple[int, ...] = ()
     next: tuple[int, ...] = ()
 
-    def for_side(self, side: str) -> tuple[int, ...]:
-        return self.previous if side == PREVIOUS else self.next
-
 
 def _field_rows(links: pd.DataFrame | None, fov: str) -> pd.DataFrame:
     if links is None or not len(links):
@@ -367,21 +364,6 @@ def around_words(labels: Sequence[int]) -> str:
 
 #: The caption's last words when a neighbour shows a region and no cell is read: it is centred where the middle frame is.
 AROUND_VIEW = "around the view"
-
-
-#: ``QGraphicsView.fitInView`` leaves this many pixels free on each side of the viewport.
-FIT_MARGIN = 2
-
-
-def fit_scale(view_width: int, view_height: int, width: int, height: int) -> float:
-    """The scale at which a ``width`` x ``height`` scene just fits a viewport of this size (what ``fitInView`` with
-    ``KeepAspectRatio`` leaves the transform at), or ``1.0`` for an empty scene."""
-    if width <= 0 or height <= 0:
-        return 1.0
-    room_w, room_h = max(view_width - 2 * FIT_MARGIN, 1), max(view_height - 2 * FIT_MARGIN, 1)
-    return min(room_w / width, room_h / height)
-
-
 
 #: How much larger than a third of the middle frame a neighbour may grow when the strip has width to spare (the inspector
 #: hidden, or a wide window): at most this share of the middle frame's width.

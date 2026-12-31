@@ -19,16 +19,10 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QWidget
 
-from review.core.frame_scope import describe_scope
 from review.features.crop.controller import CROP_SCOPE
 from review.features.preview.frame_scope_view import (
     build_frame_scope_control,
 )
-
-
-def describe_crop_scope(ctx) -> str:
-    """One-line readout of the frames the crop applies to."""
-    return describe_scope(ctx, CROP_SCOPE)
 
 
 def build_crop_scope_control(ctx, ctrl: QWidget):

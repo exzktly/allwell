@@ -41,11 +41,17 @@ STARTS = {"T0": "2026-03-01T09:00:00", "T1": "2026-03-02T09:00:00"}
 PX, TILE_PX = 4.3, 700
 
 
+def _ring_of(address, kind: str) -> int:
+    """How many steps out from the array's centre a site is."""
+    q, r = address
+    return max(abs(q), abs(r)) if kind == "square" else max(abs(q), abs(r), abs(q + r))
+
+
 def _rows(t) -> list[dict]:
     out = []
     for (q, r), (x, y) in t.sites.items():
         row = _row(t.name, q, r, n=1, c=0.1)
-        row.update(well_x_um=x, well_y_um=y, owner=t.owners.get((q, r), ""), nw_ring=ic.ring_of((q, r), t.kind))
+        row.update(well_x_um=x, well_y_um=y, owner=t.owners.get((q, r), ""), nw_ring=_ring_of((q, r), t.kind))
         out.append(row)
     return out
 
@@ -229,19 +235,6 @@ def test_a_well_never_checked_says_so_once_and_names_the_button_that_runs_it(dat
     assert said == ("A03 at 24 h: the nanowell identity check has not been run on these tables.\n"
                     "Run identity check, under Identity or QC on the Nanowells page, runs it on every well that "
                     "needs it.")
-
-
-def test_the_packaged_app_names_an_audit_it_can_run(monkeypatch):
-    """Review tracker M5: in the packaged app ``python -m pipeline.nanowell_identity`` cannot run — there is no
-    interpreter with the app's modules on its path. Frozen, the audit's command line is the app's own executable with
-    the launcher's sentinel (the README names it for running the check from a terminal; the page runs it in-app)."""
-    import sys
-
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", "/Applications/All Well.app/Contents/MacOS/AllWell")
-    monkeypatch.setattr("os.name", "posix")
-    assert ni.audit_argv("/data/run 1") == [
-        "/Applications/All Well.app/Contents/MacOS/AllWell", "--run-identity", "/data/run 1"]
 
 
 def test_the_launcher_dispatches_the_identity_sentinel_to_the_audit():

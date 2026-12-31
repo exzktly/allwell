@@ -2274,11 +2274,6 @@ def _measuring_text(prepared: _Prepared, ahead: bool, threads: int) -> str:
     return f"measuring up to {tiles_at_once} tile(s) at once ({tiles_why}); {overlap}"
 
 
-def _locate_threads(record: dict, well: str, timepoints, threads: int) -> int:
-    """How many of *timepoints* to locate at once (:func:`_locate_threads_why`)."""
-    return _locate_threads_why(record, well, timepoints, threads)[0]
-
-
 def _locate_threads_why(record: dict, well: str, timepoints, threads: int,
                         itemsize: int = _STACK_PIXEL_BYTES) -> tuple[int, str]:
     """``(how many of *timepoints* to locate at once, what decided it)``: the worker's *threads*, fewer when the largest

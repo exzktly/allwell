@@ -1092,6 +1092,14 @@ def test_the_fit_settings_are_one_set_for_the_whole_figure(tab, fit_ui):
     assert {f.model for f in fits.values()} == {"4pl"}
 
 
+def install_fold_change_controls(ctx, parent, layout, *, scope):
+    """The Fold change controls of *scope*, built into *layout* on a binder of their own."""
+    from review.core import fold_change_controls_view as fccv
+
+    fccv.build_fold_change_page(ctx, parent, layout, scope=scope,
+                                binder=fccv._fold_change_binder(ctx, scope, None))
+
+
 # ── fold change ─────────────────────────────────────────────────────────────
 
 def test_the_fold_change_popover_is_built_and_registers_this_tabs_combos(
@@ -1113,9 +1121,6 @@ def test_the_fold_change_popover_is_built_and_registers_this_tabs_combos(
     tab.ctx.window = band
     layout = band.layout()
     rtv.build_response_tab  # the popover is built inside it; exercise directly
-    from review.core.fold_change_controls_view import (
-        install_fold_change_controls,
-    )
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     panel = QWidget(band)
     qtbot.addWidget(panel)
@@ -1768,7 +1773,7 @@ def test_the_property_list_offers_the_fraction(tab):
     ``f"{channel}_{metric}"``, and there is no `gfp_fraction_above_threshold`
     to read.
     """
-    rctl.refresh_response_metric_combo(tab.ctx)
+    rctl.refresh_controls(tab.ctx)
     offered = [tab.y.itemText(i) for i in range(tab.y.count())]
     assert rctl.FRACTION_LABEL in offered, offered
 

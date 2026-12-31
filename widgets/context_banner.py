@@ -54,7 +54,3 @@ class ContextBanner(Notice):
 
     def setText(self, text: str) -> None:  # noqa: N802 — Qt naming
         self.setMessage("", text)
-
-    def setConfirmText(self, text: str) -> None:  # noqa: N802 — Qt naming
-        self._confirm_btn.setText(text)
-        self._fit()

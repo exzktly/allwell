@@ -27,6 +27,8 @@ from review.core.channel_state_controller import (
     set_on_cutoff,
     set_thresh_frac_on,
 )
+from review.core.channel_state_controller import get_thresh_frac_on
+from review.core.channel_state_controller import set_thresh_frac_on
 
 
 # ── controller layer (fakes only for the Qt widgets) ─────────────────────────
@@ -396,7 +398,7 @@ def test_ctxbar_on_cutoff_row_exists(loaded_app):
 def test_on_cutoff_edit_writes_through_to_cell_gating(loaded_app):
     # Simulate a user nudge: setValue emits valueChanged → the binder → set_on_cutoff.
     _open_on_cutoff(loaded_app).setValue(123.0)
-    assert loaded_app._get_thresh_frac_on("gfp") == 123.0
+    assert get_thresh_frac_on(loaded_app._ctx, "gfp") == 123.0
     # The Cell Gating tab was force-built and its field is the source of truth.
     edit = loaded_app._cell_gating_thresh_frac_edits.get("gfp")
     assert edit is not None and float(edit.text()) == 123.0
@@ -405,8 +407,8 @@ def test_on_cutoff_edit_writes_through_to_cell_gating(loaded_app):
 def test_on_cutoff_follows_channel_switch(loaded_app):
     from review.core.channel_state_controller import set_active_channel
 
-    loaded_app._set_thresh_frac_on(123.0, "gfp")
-    loaded_app._set_thresh_frac_on(77.0, "mcherry")
+    set_thresh_frac_on(loaded_app._ctx, 123.0, "gfp")
+    set_thresh_frac_on(loaded_app._ctx, 77.0, "mcherry")
     box = _open_on_cutoff(loaded_app)
     # The page stays open across the switches: the box on it follows the channel.
     set_active_channel(loaded_app._ctx, "mcherry")

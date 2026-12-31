@@ -1311,21 +1311,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             widest += _CHECKBOX_INDICATOR_W
         return max(_FIELD_LABEL_W, widest + _LABEL_PADDING_W)
 
-    def _axes_label_w_ceiling(self) -> int:
-        """The widest this column has any business being.
-
-        Paired with :meth:`_axes_label_w` because a lower bound alone is
-        satisfied by any number: a column nine thousand pixels wide clips
-        nothing and pushes every min/max field off the screen, which is the
-        same failure from the other side. Stated here so the guard can hold
-        both ends rather than re-deriving one of them.
-        """
-        metrics = self.fontMetrics()
-        widest = max((metrics.horizontalAdvance(p.label) for p in self._PANELS),
-                     default=0)
-        return max(_FIELD_LABEL_W,
-                   widest + _CHECKBOX_INDICATOR_W + 2 * _LABEL_PADDING_W)
-
     def _build_panel_rows(self, layout: QVBoxLayout) -> None:
         """One row per panel this mode declares. See ``_build_axes_rows``."""
         #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``, the widgets of each row's controls.

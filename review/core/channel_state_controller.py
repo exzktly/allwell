@@ -674,8 +674,7 @@ def set_active_metric(ctx, metric: str) -> None:
                 metric,
                 sorted(first_df.columns.tolist()),
             )
-            # Drop the per-well DataFrame cache (the ctx-native equivalent of
-            # ``app._invalidate_dataset_cache()`` — a bare ``cache.clear()``).
+            # Drop the per-well DataFrame cache.
             ctx.state.dataset.cache.clear()
     sync_metric_combos(ctx, metric)
     refresh_metric_combo_for_channel(ctx)
@@ -1391,18 +1390,6 @@ def _set_count_cutoff(ctx, bank: CutoffBank, value, channel: str | None = None) 
     if not ensure_cell_gating_tab_built(ctx):
         return
     _write_gating_edit(ctx, channel, value, kind=bank.kind)
-
-
-def set_thresh_count_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshCountOn for a channel (the active channel by default): the count-metric half of
-    :func:`set_thresh_frac_on`. See :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, COUNT_BANK, value, channel)
-
-
-def set_thresh_spots3d_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshSpots3DOn for a channel (the active channel by default): the 3-D spot count's own cutoff. See
-    :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, SPOTS3D_BANK, value, channel)
 
 
 def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:

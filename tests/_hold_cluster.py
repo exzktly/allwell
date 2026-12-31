@@ -23,6 +23,8 @@ if [ -e "$FAKE/sbatch.refuse" ]; then
     exit 1
 fi
 printf '%s\n' "$@" > "$FAKE/sbatch.$((n+1)).args"
+# A test can have it answer with any words instead of an id, as a site's wrapper may.
+[ -e "$FAKE/answer" ] && { cat "$FAKE/answer"; echo; exit 0; }
 # Job ids are cluster-wide: a replacement job gets a new one, not the first job's. A test can set the next id.
 id=$(cat "$FAKE/next_id" 2>/dev/null || echo $((4000 + n + 1)))
 echo $((id + 1)) > "$FAKE/next_id"

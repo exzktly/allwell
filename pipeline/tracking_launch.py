@@ -315,10 +315,6 @@ def step_environ(environ=None, *, python: str = "", app_run: bool | None = None)
     return env
 
 
-def _step_env() -> dict[str, str]:
-    return step_environ()
-
-
 #: How often a running step is checked for a suspend request, and how long it is given to leave after SIGTERM.
 POLL_S = 1.0
 TERMINATE_GRACE_S = 10.0

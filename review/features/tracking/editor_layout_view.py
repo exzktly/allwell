@@ -217,10 +217,6 @@ class StripBox(QWidget):
         """A caption changed (its words may take another line): place the pictures again."""
         self._place()
 
-    def caption_extra(self) -> int:
-        """The height above each picture (caption and the space under it)."""
-        return self._extra
-
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         return QSize(metrics.chars_width(self, 90), metrics.chars_width(self, 40))
 

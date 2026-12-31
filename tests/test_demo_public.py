@@ -97,7 +97,7 @@ def test_the_catalogue_says_what_the_real_sample_holds(sample_id):
 def test_cho_finds_the_truths_nuclei(qtbot, monkeypatch):
     pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")     # CHO's preset tracks, which a build without Tracking cannot
     dataset = scratch_dir("demo-cho") / "cho"
-    demo_data_compute.prepare_cho(require("cho"), dataset, il_apply.convert_to_new_destination)
+    demo_data_compute.prepare_ctc("cho", require("cho"), dataset, il_apply.convert_to_new_destination)
     rows, out = _run(qtbot, monkeypatch, "cho", dataset)
     assert sorted(rows.timepoint.unique()) == [f"t{t:03d}" for t in range(92)]
     first = rows[rows.timepoint == "t000"]

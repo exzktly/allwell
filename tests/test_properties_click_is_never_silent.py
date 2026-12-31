@@ -32,16 +32,6 @@ from review.features.export import style  # noqa: E402
 _LOGGER = "review.features.export.style"
 
 
-class _Sidebar(QWidget):
-    def __init__(self, parent) -> None:
-        super().__init__(parent)
-        self.closed = 0
-
-    def _close_dock(self) -> None:
-        self.closed += 1
-        self.hide()
-
-
 class _Win(QWidget):
     def __init__(self) -> None:
         super().__init__()
@@ -76,8 +66,8 @@ def launches(monkeypatch):
     return calls
 
 
-def _mount(win, *, size) -> _Sidebar:
-    sb = _Sidebar(win)
+def _mount(win, *, size) -> QWidget:
+    sb = QWidget(win)
     sb.setGeometry(0, 0, *size)
     sb.show()
     win._export_style_sidebars[id(win._scatter_fig)] = sb
@@ -92,7 +82,7 @@ def test_a_panel_visible_to_qt_but_with_no_pixel_on_screen_is_reopened_not_close
 
     style.open_export_style_panel(win, "scatter_cells")
 
-    assert sb.closed == 0
+    assert not sb.isHidden()
     assert launches == ["scatter_figure"]
 
 

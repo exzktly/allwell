@@ -161,7 +161,7 @@ def test_a_step_ends_when_the_process_that_launched_it_is_killed(tmp_path):
 
 
 def test_the_launcher_hands_the_step_its_own_pid(monkeypatch):
-    assert tl._step_env()[tl.PARENT_PID_ENV] == str(os.getpid())
+    assert tl.step_environ()[tl.PARENT_PID_ENV] == str(os.getpid())
 
 
 def test_the_step_command_watches_its_launcher_before_it_does_any_work(monkeypatch):

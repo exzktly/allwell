@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QComboBox
 import pipeline.shape_features as sfc
 from review.core.channel_state import ChannelState
 from review.core.ui_helpers import set_combo_values_sectioned
+from review.features.scatter.controller import refresh_scatter_metric_for_axis
 
 pytestmark = pytest.mark.qt
 
@@ -219,7 +220,7 @@ def test_scatter_menus_offer_shape_features(loaded_app_shape):
 
     xcb = reg.get("_scatter_ch_x_cb")
     xcb.setCurrentIndex(xcb.findText("Eccentricity"))
-    app._refresh_scatter_metric_for_axis("x")
+    refresh_scatter_metric_for_axis(app._ctx, "x")
     metric_x = app._scatter_axis_metric_key("x")
     assert app._col_for_scatter_axis(xcb.currentText(), metric_x) == "shape_eccentricity"
     # A shape feature carries no per-cell metric — the Property combo collapses.
@@ -320,7 +321,6 @@ def test_circularity_is_always_emitted_not_selectable():
     assert "circularity" in sfc.ALWAYS_ON_KEYS
     assert "circularity" not in sfc.SELECTABLE_KEYS
     assert "shape_circularity" in sfc.ALL_COLUMNS
-    assert "shape_circularity" in sfc.emitted_columns([])      # no selection
     # Its area+perimeter inputs are always measured.
     props = sfc.regionprops_properties([])
     assert "area" in props and "perimeter" in props

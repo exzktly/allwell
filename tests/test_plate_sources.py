@@ -269,7 +269,7 @@ def test_a_field_compared_only_within_its_well_was_not_compared_with_the_plate()
 
     rows = [{"key": n, "well": "A01", "timepoint": "0h", BIOLOGICAL_METRICS[0]: n} for n in range(9)]
     verdicts = score_fields(rows)
-    assert all(v.scored_metrics and not v.compared for v in verdicts)
+    assert all(any(x.z is not None for x in v.verdicts) and not v.compared for v in verdicts)
 
 
 # ── the dataset tools ───────────────────────────────────────────────────────

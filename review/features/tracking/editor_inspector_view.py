@@ -287,15 +287,6 @@ class CellInspector(QWidget):
         """The line at the column's foot the editor's jump row is lent to."""
         return self._footer
 
-    def title_baseline(self) -> int:
-        """Where the title's baseline is, from the inspector's top."""
-        return self._head.y() + self._heading.y() + self._heading.contentsRect().top() + self._label_text_top() + \
-            self._heading.fontMetrics().ascent()
-
-    def _label_text_top(self) -> int:
-        """The text's top inside the title label: it is vertically centred in the label's contents."""
-        return max((self._heading.contentsRect().height() - self._heading.fontMetrics().height()) // 2, 0)
-
     # ── what a test or a layout reads ───────────────────────────────────────────────────────────────────────
 
     def state(self) -> ic.InspectorState | None:

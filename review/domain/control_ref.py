@@ -142,7 +142,3 @@ class ControlRef:
         if disambiguate and self.kind == KIND_WELL:
             return f"{self.name}{WELL_DISAMBIG_SUFFIX}"
         return self.name
-
-    @property
-    def is_legacy(self) -> bool:
-        return self.kind == KIND_LEGACY

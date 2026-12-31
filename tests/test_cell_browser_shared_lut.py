@@ -7,7 +7,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from review.features.image_browser.cell_browser.worker import _norm01
+from review.data.cell_crop import normalise
+from review.features.image_browser.cell_browser.tiles_compute import window_over
+
+
+def _norm01(crop, bounds: tuple | None = None):
+    """A crop as the browser paints it: stretched over the shared window, or over its own when there is none."""
+    return normalise(crop, window_over(crop, bounds))
 
 
 def test_norm01_uses_shared_bounds_when_given():

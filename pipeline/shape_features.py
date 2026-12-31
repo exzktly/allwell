@@ -117,38 +117,16 @@ def is_shape_column(col: str) -> bool:
     return isinstance(col, str) and (col.startswith(COLUMN_PREFIX) or col in VOLUME_COLUMNS)
 
 
-def column_for(key: str) -> str | None:
-    """CSV column for a selection *key* (``"eccentricity"`` → ``"shape_eccentricity"``)."""
-    feat = BY_KEY.get(key)
-    return feat.column if feat else None
-
-
 def label_for(column: str) -> str | None:
     """Friendly dropdown label for a shape *column* (``None`` if not a shape column)."""
     feat = BY_COLUMN.get(column)
     return feat.label if feat else None
 
 
-def has_threshold(column: str) -> bool:
-    """Shape metrics have no cell-gating threshold (continuous morphology).
-
-    Mirrors the smFISH-count rule: callers should aggregate every cell
-    (``threshold=-1.0``) rather than gate on a fluorescence floor.
-    """
-    return not is_shape_column(column)
-
-
 def normalize_selection(keys) -> list[str]:
     """Filter *keys* to known selectable feature keys, preserving catalog order."""
     requested = {str(k).strip().lower() for k in (keys or [])}
     return [k for k in SELECTABLE_KEYS if k in requested]
-
-
-def emitted_columns(selected_keys) -> list[str]:
-    """Columns the pipeline emits for *selected_keys* plus the always-on centroids."""
-    cols = [column_for(k) for k in normalize_selection(selected_keys)]
-    cols += [column_for(k) for k in ALWAYS_ON_KEYS]
-    return [c for c in cols if c]
 
 
 def regionprops_properties(selected_keys) -> tuple[str, ...]:

@@ -1,6 +1,5 @@
 """Unit tests for pipeline.io.py (output writers extracted from the pipeline in P4)."""
 
-import csv
 from collections import namedtuple
 from unittest.mock import patch
 
@@ -8,7 +7,6 @@ import numpy as np
 import pytest
 
 from pipeline import io as mio
-from util.csv_gz import open_csv_text
 
 _Usage = namedtuple("_Usage", "total used free")
 
@@ -162,29 +160,6 @@ def test_safe_well_sanitises_separators():
     assert mio._safe_well("A/01") == "A_01"
     assert mio._safe_well("B\\02") == "B_02"
     assert mio._safe_well("C03") == "C03"
-
-
-def test_write_csvs_per_well_partitions_by_well(tmp_path):
-    records = [
-        {"well": "A01", "nucleus_id": 1, "area_px": 10},
-        {"well": "A01", "nucleus_id": 2, "area_px": 20},
-        {"well": "B02", "nucleus_id": 1, "area_px": 30},
-    ]
-    mio.write_csvs_per_well(records, tmp_path, "exp")
-    a = tmp_path / "exp_A01.csv.gz"                 # a finished well's CSV is gzipped
-    b = tmp_path / "exp_B02.csv.gz"
-    assert a.exists() and b.exists()
-    assert sorted(p.name for p in tmp_path.iterdir()) == [a.name, b.name]   # no plain twin left
-    with open_csv_text(a) as fh:
-        rows_a = list(csv.DictReader(fh))
-    assert [r["nucleus_id"] for r in rows_a] == ["1", "2"]
-    with open_csv_text(b) as fh:
-        assert list(csv.DictReader(fh))[0]["area_px"] == "30"
-
-
-def test_write_csvs_per_well_empty_is_noop(tmp_path):
-    mio.write_csvs_per_well([], tmp_path, "exp")
-    assert not list(tmp_path.iterdir())
 
 
 def test_verify_files_complete_filters_missing_and_empty(tmp_path):

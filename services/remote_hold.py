@@ -425,7 +425,10 @@ def submit_script(paths: HoldPaths, script_text: str, options: list[str], *, lim
             f"--time={render_slurm_time(limit_s)}", "--output", paths.log, paths.script]      # two words: `~/` expands
     return (f"cat > {_remote_quote(paths.script)} <<'{marker}'\n{script_text}{marker}\n"
             f"_aw_out=$({_remote_join(argv)}) || exit $?\n"
-            f'_aw_job=${{_aw_out%%;*}}\n'
+            f'_aw_job=$_aw_out\n'
+            # ``--parsable`` prints ``id;cluster``. Only an answer that is that one word is cut: in a notice, a number
+            # before a ";" is not the job, and a cut there would leave the id out of the record.
+            """case "$_aw_out" in *[' \t\n']*) ;; *[!0-9]*";"*|";"*) ;; *";"*) _aw_job=${_aw_out%%;*} ;; esac\n"""
             f'printf %s "$_aw_job" > {_remote_quote(paths.job)}\n'
             f'echo "$_aw_job"\n')
 
@@ -458,6 +461,7 @@ def cancel_script(paths: HoldPaths, job_id: str = "") -> str:
     return (guard + f'[ -d {_remote_quote(paths.dir)} ] && touch {_remote_quote(paths.release)}\n'
             f'_aw_jid=$(cat {_remote_quote(paths.job)} 2>/dev/null)\n'
             '[ -z "$_aw_jid" ] && exit 0\n'
+            'case "$_aw_jid" in *[!0-9]*) echo AW_NOTANUMBER; exit 0 ;; esac\n'
             + _only_my_job("_aw_jid", "AW_NOTMINE") +
             'command -v scancel >/dev/null 2>&1 && scancel -u "$_aw_me" "$_aw_jid" 2>/dev/null\n'
             'echo "AW_SCANCELLED $_aw_jid"\n')
@@ -560,6 +564,23 @@ def _job_gres(scontrol: dict[str, str]) -> str:
 _JOB_ID = re.compile("[0-9]+")
 
 
+def _how_to_end(answer: str) -> str:
+    """For an answer to a node request that is not a job id: how to end the job it may have left queued, or ``""``
+    when it holds no number. The number is given only when the answer says which one it is: ``sbatch``'s own sentence on
+    a line of its own, with no other number alone on a line, or a number alone on a line in an answer that holds no
+    other. A date or a node count taken for it would end another job."""
+    if not re.search("[0-9]", answer):
+        return ""
+    named = set(re.findall(r"(?m)^[ \t]*Submitted batch job ([0-9]+)(?: on cluster \S+)?[ \t\r]*$", answer))
+    alone = r"(?m)^[ \t]*([0-9]+)(?:;\S*)?[ \t\r]*$"
+    if named or not re.search("[0-9]", re.sub(alone, "", answer)):
+        named |= set(re.findall(alone, answer))
+    if len(named) == 1:
+        return f" If the job is still queued or running, end it with `scancel {named.pop()}` on the host."
+    return (" Which number in it is the job is not certain, so none is given here: find the job named "
+            f"{HOLD_JOB_NAME} with `squeue -u $USER` on the host and end it with `scancel <number>`.")
+
+
 def parse_state(text: str, job_file: str = "") -> HoldState:
     """:class:`HoldState` from :func:`state_script`'s output. ``HoldError`` when the job id in the host's record is
     not a number; it names *job_file*, the record, when given."""
@@ -570,7 +591,7 @@ def parse_state(text: str, job_file: str = "") -> HoldState:
     if not _JOB_ID.fullmatch(job):
         record = f"the file {job_file}" if job_file else "the file 'job' in the staging folder's 'holds' folder"
         raise HoldError(f"the job id recorded for this host's granted node is not a number: {job!r}. Delete that "
-                        f"record on the host ({record}) if no node is held.")
+                        f"record on the host ({record}) if no node is held.{_how_to_end(job)}")
     sc_text = s.get("scontrol", "")
     sc = dict(re.findall(r"(\w+)=(\S*)", sc_text))
     granted = _pairs(s.get("granted", ""))
@@ -866,10 +887,10 @@ class GrantedNode:
             answer = submitted.stdout.strip()
             if not _JOB_ID.fullmatch(answer):          # every later look would refuse it, and the wait would not end
                 said = f"the scheduler's answer to the request is not a job id: {answer!r}"
-                if any(_JOB_ID.fullmatch(line.strip()) for line in answer.splitlines()):
+                if end := _how_to_end(answer):
                     # A notice printed beside the id: the record is all that says which job was submitted.
-                    raise HoldError(f"{said}. A line of it is a number, so a job may be queued; its record is kept "
-                                    f"on the host (the file {self.paths.job}).")
+                    raise HoldError(f"{said}. It holds a number, so a job may be queued; its record is kept "
+                                    f"on the host (the file {self.paths.job}).{end}")
                 self._forget_answer()                  # or every later request is refused over the record of it
                 raise HoldError(said)
             self.job_id = answer
@@ -1015,8 +1036,8 @@ class GrantedNode:
             self._log(f"[remote] granted node: WARN could not release it (ssh exit {result.returncode}); it "
                       "releases itself within two minutes of the app's last heartbeat.\n")
         self.owned, self.job_id = False, ""
-        if "AW_SCANCELLED" in out or "AW_NOTMINE" in out:
-            # Cancelled, or not this user's job: no node of this user's to show.
+        if any(said in out for said in ("AW_SCANCELLED", "AW_NOTMINE", "AW_NOTANUMBER")):
+            # Cancelled, not this user's job, or no job id recorded: no node of this user's to show.
             self.last_state = None
         else:
             # Left alone for another window's node, or a cancel the host did not confirm: a node is still up there

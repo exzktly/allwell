@@ -27,6 +27,12 @@ from tests._packed_import_page import _all_scans_delivered, _browse, _set_source
 FORMATS = ["czi", "nd2"]
 
 
+def _tick(picker, index, on):
+    """Tick or untick row *index* of a multi-select, through the same selection call a page uses."""
+    ticked = picker.checkedData()
+    picker.setCheckedData([d for j, d in enumerate(picker._data) if (on if j == index else d in ticked)])
+
+
 def _czi_source(tmp_path):
     from tests._czi_fixture import plate_metadata_xml, plate_tiles, write_czi
 
@@ -210,7 +216,7 @@ def test_the_plane_pick_reaches_the_raw_fields_through_the_shared_reader(name, q
     try:
         page._state.z_offered = True
         page._plane_pick.set_source_keys([0, 1, 2])
-        page._plane_pick._set_checked(1, False)                       # untick plane 2 of three
+        _tick(page._plane_pick, 1, False)                       # untick plane 2 of three
         spied.clear()
         raw = page.raw_fields()
         assert raw.z_plane_indices == (0, 2)

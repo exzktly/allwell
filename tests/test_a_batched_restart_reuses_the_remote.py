@@ -126,6 +126,14 @@ def _uploaded_copy(plate: Path, dest: Path, well: str) -> None:
     shutil.copy2(plate / f"{well}.zip", dest / f"{well}.zip")
 
 
+def _earlier_digest(argv):
+    """The address the build before this one recorded a run under."""
+    from services.remote_run_id import EARLIER_ARGV_DEFINITIONS, _digest
+
+    d = EARLIER_ARGV_DEFINITIONS[0]
+    return _digest(argv, (), d.skip_with_value, d.skip_flags, d.skip_multi)
+
+
 def test_a_restart_in_the_same_run_directory_sends_only_what_the_remote_lacks(tmp_path, monkeypatch):
     """A01 downloaded; A02 finished on the remote, not downloaded; A03/A04 swapped into ``in/`` mid-batch."""
     p, plate, run_dir, sent, observed, _ = _harness(tmp_path, monkeypatch)
@@ -689,7 +697,7 @@ def test_a_resume_that_forces_a_well_takes_over_the_attempt_it_resumes(tmp_path,
              "--csv_prefix", "measurements", "--nuclear_token", "DAPI"]
     resume = argv_forcing(first, ["A04"])
     recorded = (pipeline_argv_digest(first) if recorded_by == "this build"
-                else __import__("services.remote_run_id", fromlist=["x"]).earlier_argv_digest(first))
+                else _earlier_digest(first))
     J.open_run(out, spec={}, mode="remote-batched", input_dir=str(plate), argv=first)
     J.record_remote(out, run_id="run-old", cache_key="k-old", host_alias="h", remote_input_dir=str(old / "in"),
                     remote_output_dir=str(old / "out"), argv_digest=recorded, source_key="s")

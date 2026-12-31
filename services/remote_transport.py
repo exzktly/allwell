@@ -193,6 +193,11 @@ def _rsync_supports_append_verify() -> bool:
     without the tail-checksum verification step)."""
     return (_asked_rsync_version() or (0, 0, 0)) >= (3, 0)
 
+def _rsync_takes_several_sources() -> bool:
+    """Whether one rsync command may name several remote sources. 2.6.9, which older macOS ships, prints its usage
+    text for a second one and transfers nothing; 3.0 and later take them. An rsync of unknown version is given one."""
+    return (_asked_rsync_version() or (0, 0, 0)) >= (3, 0)
+
 def _rsync_ssh_transport(host: RemoteHost) -> list[str]:
     """Build the ``-e "ssh …"`` argument every rsync in this module
     should pass.

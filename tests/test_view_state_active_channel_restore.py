@@ -16,6 +16,7 @@ from review.core.channel_state_controller import (
     set_active_channel,
     update_channel_selector,
 )
+from review.core.channel_state_controller import active_channel_label
 
 
 def test_restored_active_channel_beats_combo_default(loaded_app):
@@ -30,7 +31,7 @@ def test_restored_active_channel_beats_combo_default(loaded_app):
 
     # Make a non-default channel active (what restore would have set).
     set_active_channel(app._ctx, fluors[1])
-    active_lbl = app._active_channel_label()
+    active_lbl = active_channel_label(app._ctx)
     labels = [var.itemText(i) for i in range(var.count())]
     default_lbl = next((s for s in labels if s not in (active_lbl, "—")), None)
     if not default_lbl:

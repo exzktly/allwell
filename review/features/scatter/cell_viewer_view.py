@@ -288,11 +288,6 @@ class ScatterCellViewer(QWidget):
             "tracking.track_of", self.ctx, a.well, a.fov, a.tp, a.nucleus_id, default=None)
         self._jump_row.set_offered(btn, track is not None)
 
-    def _close_dock(self) -> None:
-        """Nothing is picked any more: the Detail tab empties."""
-        from review.core import inspector_service
-        inspector_service.clear_detail(self.ctx)
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._crops is not None:

@@ -476,11 +476,3 @@ def frames_busy(ctx) -> bool:
     slot = getattr(getattr(ctx, "runtime", None), "jobs", None)
     runner = getattr(slot, "runner", None) if slot is not None else None
     return bool(runner is not None and runner._blocked())
-
-
-def stop_jobs(ctx) -> None:
-    """App-close teardown: cancel what is running, drop what is waiting."""
-    slot = getattr(getattr(ctx, "runtime", None), "jobs", None)
-    runner = getattr(slot, "runner", None) if slot is not None else None
-    if runner is not None:
-        runner.stop()

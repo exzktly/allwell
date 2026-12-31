@@ -639,16 +639,3 @@ def clear_detail(ctx) -> None:
     if was_on and is_open(ctx) and _first_usable(insp) is None:
         close(ctx)
     _notify(ctx)
-
-
-def sync_soon(ctx) -> None:
-    """:func:`sync` once the tab change that called this has finished."""
-    QTimer.singleShot(0, lambda: _sync_if_alive(ctx))
-
-
-def _sync_if_alive(ctx) -> None:
-    try:
-        if shiboken6.isValid(ctx.window):
-            sync(ctx)
-    except RuntimeError:
-        swallowed()  # the window went before the queued sync ran

@@ -45,6 +45,13 @@ def _argv(plate, *extra):
             "--output_dir", str(plate / "out"), "--nuclear_token", "DAPI", *extra]
 
 
+def _rsync_is(monkeypatch, version):
+    """Answer ``rsync --version`` with *version* without starting it."""
+    from services import remote_transport
+
+    monkeypatch.setattr(remote_transport, "_rsync_version", lambda: version)
+
+
 @pytest.fixture
 def spawn(stop_fetchers, host, remote, monkeypatch):  # noqa: F811
     """Start a real ``RemoteRunner.spawn`` on the fake host; hand back the runner (its ``_run`` and ``_fetcher``)."""
@@ -62,6 +69,7 @@ def spawn(stop_fetchers, host, remote, monkeypatch):  # noqa: F811
             return m
 
         remote.install(monkeypatch, host, on_launch=_launched)
+        _rsync_is(monkeypatch, (3, 2, 7))         # no rsync is asked which one it is; a test that cares says
         key = "cachekey" + "0" * 24
         monkeypatch.setattr(DatasetCache, "cache_key", lambda self, z: key)
         monkeypatch.setattr(DatasetCache, "ensure_uploaded", lambda self, z, **k: (key, 0, 0.01))
@@ -154,6 +162,57 @@ def test_a_well_s_four_tracking_files_arrive_with_the_well_and_a_neighbour_s_do_
     assert _tracking_pulls(remote) == _names("A1")                            # the record last
     assert len([t for t in remote.transfers if any("/tracks/" in x for x in t[0])]) == 1   # in one rsync
     assert _fetch_lines(log) == []                                            # a whole, tracked well says nothing
+
+
+def _tracking_commands(remote):
+    """The names of the tracking files in each rsync command that moved any."""
+    return [[Path(s).name for s in srcs] for srcs, _dest in remote.transfers if any("/tracks/" in s for s in srcs)]
+
+
+@pytest.mark.parametrize("version, together", [
+    ((0, 0, 0), False), ((2, 6, 9), False), ((3, 0, 0), True), ((3, 2, 7), True),
+], ids=["openrsync", "2.6.9", "3.0", "3.2.7"])
+def test_an_rsync_that_takes_one_remote_source_is_given_one(plate, spawn, remote, monkeypatch, version, together):
+    runner = spawn(plate, "--track", "greedy")
+    _rsync_is(monkeypatch, version)
+    _seed_well(remote, runner._run, "A1", tracks=_track_files("A1"))
+    log: list[str] = []
+    _fetch(runner, "A1", monkeypatch, log)
+    assert _tracking_commands(remote) == ([_names("A1")] if together else [[n] for n in _names("A1")])
+    assert all(src.startswith(f"{runner.host.ssh_alias}:") for srcs, _ in remote.transfers for src in srcs
+               if "/tracks/" in src)
+    assert _local_tracks(plate) == sorted(_names("A1")) and runner._run.tracks_unfetched == set()
+
+
+def test_an_rsync_that_could_not_be_asked_is_given_one_source(plate, spawn, remote, monkeypatch):
+    from services import remote_transport
+
+    runner = spawn(plate, "--track", "greedy")
+
+    def missing():
+        raise OSError("no rsync")
+
+    monkeypatch.setattr(remote_transport, "_rsync_version", missing)
+    _seed_well(remote, runner._run, "A1", tracks=_track_files("A1"))
+    _fetch(runner, "A1", monkeypatch, [])
+    assert _tracking_commands(remote) == [[n] for n in _names("A1")]
+
+
+def test_one_source_at_a_time_a_failed_file_is_reported_once_and_the_rest_are_still_pulled(
+        plate, spawn, remote, monkeypatch):
+    runner = spawn(plate, "--track", "greedy")
+    _rsync_is(monkeypatch, (2, 6, 9))
+    _seed_well(remote, runner._run, "A1", tracks=_track_files("A1"))
+    real = Fetcher._rsync
+    monkeypatch.setattr(Fetcher, "_rsync", lambda self, argv: False if any("A1_tracks" in a for a in argv)
+                        else real(self, argv))
+    log: list[str] = []
+    _fetch(runner, "A1", monkeypatch, log)
+    assert _local_tracks(plate) == ["A1_exchange.zip", "A1_links.csv.gz", "A1_record.json"]
+    assert runner._run.tracks_unfetched == {"A1"}
+    assert _fetch_lines(log) == [
+        "[fetch] Well A1: its tracking files could not be pulled, so they stay on the remote; the well is shown as "
+        "untracked until they are fetched.\n"]
 
 
 def test_a_well_with_no_tracking_files_returns_zero_and_logs_nothing(plate, spawn, remote):

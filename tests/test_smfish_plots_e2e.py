@@ -43,9 +43,9 @@ from review.core.channel_state_controller import (
     set_active_metric,
     set_thresh_frac_on,
     _set_count_cutoff,
-    COUNT_BANK,
 )
 from review.domain.cutoffs import get_thresh_frac_on
+from review.domain.gating_state import COUNT_BANK
 
 COUNT_COL = f"{SMFISH_CHANNEL}_smfish_count"
 COUNT_STAT = f"smFISH Count {SMFISH_CHANNEL.upper()}"

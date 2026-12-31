@@ -37,9 +37,12 @@ from pipeline.sidecar import PER_RUN_BLOCKS
 #: is a row with a reason, never an absence — a block left off on purpose and a
 #: block nobody remembered look identical in code six months later.
 _MERGEABLE = {
-    # None yet. Every block the pipeline declares so far is a per-plate
-    # measurement or decision; the first genuinely combinable one goes here
-    # with the argument for why written beside it.
+    "field_quality": (
+        "Combined record by record under the wells' new labels (`pipeline.field_quality_record.combine_blocks`), a "
+        "plate with no record named in the block, so no plate's copy is kept over the other's."),
+    "plate_sources": (
+        "Built by the merge itself: the plates of both inputs, the second's under their wells' new labels "
+        "(`pipeline.plate_sources`)."),
     "tracking": (
         "What a plate was tracked with, which a merge carries with the tracks themselves and not through the "
         "sidecar's generic copy of plate 1: `datasets.merge_plates.apply._carry_plate_tracks` keeps the block of the "

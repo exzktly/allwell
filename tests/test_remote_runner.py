@@ -1980,6 +1980,7 @@ def test_required_files_list_is_what_we_promised():
         # and the reuse decision that reads it back.
         "pipeline/settings_record.py",
         "pipeline/sidecar.py",
+        "pipeline/plate_sources.py",
         "pipeline/shape_features.py",
         "pipeline/stardist.py",
         "pipeline/suspend.py",

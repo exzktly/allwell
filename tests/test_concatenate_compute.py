@@ -173,7 +173,8 @@ def test_merge_info_unions_and_keeps_user_blocks():
     info2["available_timepoints"] = ["0", "24h"]
     info2["fluor_tokens"] = ["nir", "gfp", "rfp"]
 
-    merged = cc.merge_info(info1, info2, offset_hours=48.0, tp_format=cc.TimepointFormat(kind="hours"))
+    merged = cc.merge_info(info1, info2, offset_hours=48.0, tp_format=cc.TimepointFormat(kind="hours"),
+                           wells=({"A01"}, {"A01"}))
     assert merged["available_timepoints"] == ["0", "24h", "48h", "72h"]
     assert merged["fluor_tokens"] == ["nir", "gfp", "rfp"]
     assert merged["cell_gating"] == {"thresh_frac_on": {"gfp": 5.0}}

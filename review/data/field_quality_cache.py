@@ -104,6 +104,26 @@ def field_quality_block(ctx) -> dict | None:
     return block if isinstance(block, dict) else None
 
 
+def scoring_rows(ctx) -> list[dict]:
+    """The loaded dataset's field records as the scorer takes them, each naming its plate in a merged dataset."""
+    from pipeline.field_quality import records_for_scoring
+
+    return records_for_scoring(field_quality_block(ctx), ctx.state.dataset.pipeline_info)
+
+
+def _not_compared(verdicts, rows) -> str:
+    """How many fields had too few others to be compared with, and in which wells, as a sentence; else ``""``."""
+    wells = [str(row.get("well") or "") for v, row in zip(verdicts, rows, strict=True) if not v.compared]
+    if not wells:
+        return ""
+    from review.domain.field_quality_scores import MIN_FIELDS_FOR_SCORING
+
+    named = sorted(set(wells))
+    shown = ", ".join(named[:4]) + ("…" if len(named) > 4 else "")
+    return (f" {len(wells):,} {'field was' if len(wells) == 1 else 'fields were'} not compared, in {shown}: that takes "
+            f"{MIN_FIELDS_FOR_SCORING} fields measured for sharpness or contrast on one plate at one timepoint.")
+
+
 def flagged_fields(ctx) -> tuple[set[tuple], str]:
     """``(flagged keys, refusal)`` for the loaded dataset.
 
@@ -113,13 +133,15 @@ def flagged_fields(ctx) -> tuple[set[tuple], str]:
     gives every field a robust z against a biased median and the number would
     be wrong with nothing saying so.
     """
-    from pipeline.field_quality import records_for_scoring
+    from pipeline.field_quality_record import shortfall_warning, summarize
     from review.domain.field_quality_scores import score_fields, summarise
 
     block = field_quality_block(ctx)
     if not block:
         return set(), ""
-    rows = records_for_scoring(block)
+    rows = scoring_rows(ctx)
+    if not rows and summarize(block):       # the record holds no field and says why
+        return set(), summarize(block)
     summary = summarise(rows)
     if summary.declined:
         return set(), summary.declined
@@ -129,7 +151,9 @@ def flagged_fields(ctx) -> tuple[set[tuple], str]:
             flagged.add((str(row.get("well") or ""),
                          str(row.get("fov") or ""),
                          str(row.get("timepoint") or "")))
-    return flagged, ""
+    # "Nothing flagged" over a record with gaps is not a clean result. With fields flagged, the exclusion still
+    # applies and the Cell Gating line states the gaps beside it.
+    return flagged, "" if flagged else (shortfall_warning(block) or "")
 
 
 def untrusted_wells(ctx) -> list[str]:
@@ -169,7 +193,8 @@ def field_quality_status(ctx) -> tuple[str, str]:
       FOV labels are untrusted named separately: those are exempt from the
       exclusion however the toggle is set, and a well silently exempt from a
       filter looks exactly like a well that passed it.
-    * **nothing flagged** — said plainly, because it is a real result.
+    * **nothing flagged** — said plainly, because it is a real result, and only of the fields that were compared.
+      Fields with too few others to compare with are counted apart, whatever else is said.
 
     Returns the text plus one of :data:`REGISTER_MUTED` /
     :data:`REGISTER_PLAIN` / :data:`REGISTER_PROBLEM`. Only the middle two
@@ -183,22 +208,31 @@ def field_quality_status(ctx) -> tuple[str, str]:
     something that did not happen).
     """
     from review.domain.field_quality_scores import score_fields, summarise
-    from pipeline.field_quality import records_for_scoring
+    from pipeline.field_quality_record import gaps_text, summarize
 
     block = field_quality_block(ctx)
     if not block:
         return ("This dataset was analysed before field quality was recorded, "
                 "so there is nothing to exclude.", REGISTER_MUTED)
-    rows = records_for_scoring(block)
+    rows = scoring_rows(ctx)
+    if not rows and summarize(block):
+        return (summarize(block), REGISTER_PROBLEM)
+    gaps = gaps_text(block)
     summary = summarise(rows)
     if summary.declined:
-        return (summary.declined, REGISTER_PROBLEM)
+        return (summary.declined + gaps, REGISTER_PROBLEM)
+    if block.get("partial_wells"):
+        gaps = f" Only partly measured: {', '.join(block['partial_wells'])}.{gaps}"
 
     verdicts = score_fields(rows)
     flagged = [v for v in verdicts if v.flagged]
     untrusted = untrusted_wells(ctx)
-    if not flagged:
-        base = (f"All {len(verdicts):,} measured fields look like the rest "
+    apart = _not_compared(verdicts, rows)
+    compared = sum(v.compared for v in verdicts)
+    if not flagged and not compared:
+        base = "No field was flagged."
+    elif not flagged:
+        base = (f"All {compared:,} {'compared' if apart else 'measured'} fields look like the rest "
                 f"of the plate.")
     else:
         drivers: dict[str, int] = {}
@@ -222,6 +256,7 @@ def field_quality_status(ctx) -> tuple[str, str]:
         where = ", ".join(hit[:4]) + ("…" if len(hit) > 4 else "")
         base = (f"{_n_of(len(flagged), len(verdicts))} flagged, {named}"
                 f"{f' — in {where}' if where else ''}.")
+    base += apart
     if untrusted:
         shown = ", ".join(untrusted[:4]) + ("…" if len(untrusted) > 4 else "")
         # Said whether or not anything was flagged, and said as a problem:
@@ -229,7 +264,7 @@ def field_quality_status(ctx) -> tuple[str, str]:
         # their filenames rather than anything about their images.
         return (f"{base} {len(untrusted)} well(s) cannot be filtered because "
                 f"their FOV labels do not identify their fields ({shown}) — "
-                f"every row there is kept whatever this is set to.",
+                f"every row there is kept whatever this is set to.{gaps}",
                 REGISTER_PROBLEM)
     # A finding is NOT a problem. The registers exist so a reader can tell a
     # refusal from a result at a glance; returning the problem register here
@@ -237,7 +272,7 @@ def field_quality_status(ctx) -> tuple[str, str]:
     # cannot be scored", which is the conflation they are for. Amber is
     # reserved for the two states where the software could not do the thing
     # asked of it: a plate it may not score, and wells it may not filter.
-    return (base, REGISTER_PLAIN)
+    return (base + gaps, REGISTER_PROBLEM if gaps else REGISTER_PLAIN)
 
 
 def flagged_detail_by_well(ctx) -> dict[str, tuple[int, str]]:
@@ -250,13 +285,12 @@ def flagged_detail_by_well(ctx) -> dict[str, tuple[int, str]]:
     :func:`flagged_by_well` is the sentence-only view of this, so the two
     cannot describe different wells.
     """
-    from pipeline.field_quality import records_for_scoring
     from review.domain.field_quality_scores import score_fields, summarise
 
     block = field_quality_block(ctx)
     if not block:
         return {}
-    rows = records_for_scoring(block)
+    rows = scoring_rows(ctx)
     if summarise(rows).declined:
         return {}
     per_well: dict[str, list[tuple[str, str]]] = {}

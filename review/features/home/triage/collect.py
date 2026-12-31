@@ -341,14 +341,12 @@ def _error_rows(ctx) -> list[TriageRow]:
 
 
 def _field_quality_rows(ctx) -> list[TriageRow]:
-    from pipeline.field_quality import records_for_scoring
-    from review.data.field_quality_cache import field_quality_block, untrusted_wells
+    from review.data.field_quality_cache import scoring_rows, untrusted_wells
     from review.domain.field_quality_scores import score_fields, summarise
 
-    block = field_quality_block(ctx)
-    if not block:
+    scored = scoring_rows(ctx)
+    if not scored:      # nothing measured here; the Cell Gating line says why
         return []
-    scored = records_for_scoring(block)
     summary = summarise(scored)
     if summary.declined:
         return [TriageRow(

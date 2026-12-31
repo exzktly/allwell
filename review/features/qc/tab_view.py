@@ -43,6 +43,7 @@ from .params import QCParams
 from review.domain.qc_params import _pos, dataset_size_unit
 from core.safe import swallowed
 from ui import theme
+from widgets.breaking_label import breakable
 from widgets.capped_label import CappedLabel
 from widgets.flow_layout import FlowLayout, flow_group
 from ui import text_roles
@@ -640,7 +641,7 @@ def _refresh_field_quality_status(ctx, w) -> None:
     if label is None or box is None:
         return
     text, register = field_quality_status(ctx)
-    label.setText(text)
+    label.setText(breakable(text))      # a note names a folder, which Qt would not wrap
     # Amber for a refusal, the panel's sub-status ink for everything else.
     # A finding and a dataset with nothing to say are two different sentences
     # and they share one style **today**, deliberately: the sibling idiom on

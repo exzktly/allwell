@@ -312,6 +312,8 @@ def execute_plan(
 
     if plan.raw:
         return execute_raw_plan(plan, emit, cancelled, report, report_fraction, workers=workers)
+    if plan.field_quality_warning:
+        emit(f"Note: {plan.field_quality_warning}")
 
     acquisition = read_record(plan.src.root)
 
@@ -451,4 +453,5 @@ def execute_plan(
     record_derivation(plan.dest, tool="subset", sources=(plan.src,),
                       wells=sorted(plan.wells_kept))
 
-    return f"Subset written to {plan.dest.root} ({len(plan.wells_kept)} well(s))."
+    quality = f" {plan.field_quality_warning}" if plan.field_quality_warning else ""
+    return f"Subset written to {plan.dest.root} ({len(plan.wells_kept)} well(s)).{quality}"

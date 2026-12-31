@@ -455,7 +455,8 @@ merged together at `9586baa4c`: 18,974 in the resumed selection, 210 in the remo
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a18` | `claude/quality-a18`, on top of `a-report` | none yet | A36 and A18, being built | none |
-| `c4` | `claude/quality-c4`, on top of `b1b` | none yet | being built | none |
+| `c4` | `claude/quality-c4` `d2eee2ced`, on top of `b1b` | none yet | C4 built and in its first review | none |
+| `a22` | `claude/quality-a22`, on top of the integration branch | none yet | A22 and A28, being built | none |
 
 ## Extra sessions
 
@@ -1921,6 +1922,11 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
 
 **Done when** each of the eleven has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
 test was seen to fail under.
+
+**Also, from the C4 build.** `tests/test_agent_field_image_app.py` fails on the base too: it compares two replies that
+hold `picture_files`, whose names differ at each call; compare them without that key. And
+`tests/test_lazy_targets_resolve.py` does not see a module name built with an f-string, which is how a renamed module
+broke the agent's `field_image`: make it evaluate those too, or refuse them.
 
 ### C25 — widgets that keep themselves alive
 
